@@ -94,4 +94,36 @@ class A0CandidateRankEditionAliasTest {
             albumVersionWord("Go Live",album="Different Album").warnings)
     }
 
+
+    @Test fun exactFeaturedCreditCanMoveFromCanonicalTitleToArtistPrefix() {
+        val query="BTS - Signal (feat. Example Guest)"
+        for(name in listOf("BTS feat. Example Guest - Signal.flac",
+            "0101 - BTS feat. Example Guest - Signal.flac",
+            "01 - BTS feat. Example Guest - Signal.flac",
+            "BTS - Signal (feat. Example Guest).flac")) {
+            val result=match(query,name)
+            assertEquals(name,A0CandidateRank.Match.ALL_TERMS,result.match)
+            assertTrue(name,result.score>=65)
+            assertFalse(name,A0CandidateRank.Warning.IDENTITY_AMBIGUOUS in result.warnings)
+            assertFalse(name,A0CandidateRank.Warning.ARTIST_CONFLICT in result.warnings)
+        }
+    }
+
+    @Test fun featureRelocationNeverDiscardsOtherArtistsOrVersionEvidence() {
+        val query="BTS - Signal (feat. Example Guest)"
+        for(name in listOf("BTS feat. Wrong Guest - Signal.flac",
+            "Other Artist feat. Example Guest - Signal.flac",
+            "BTS feat. Example Guest - Signal (Live).flac",
+            "BTS feat. Example Guest and Extra Artist - Signal.flac",
+            "BTS - Signal.flac",
+            "BTS feat. Example Guest - Signal Signal.flac")) {
+            val result=match(query,name)
+            assertTrue(name,result.match!=A0CandidateRank.Match.ALL_TERMS ||
+                result.warnings.any { it in setOf(
+                    A0CandidateRank.Warning.IDENTITY_AMBIGUOUS,
+                    A0CandidateRank.Warning.ARTIST_CONFLICT,
+                    A0CandidateRank.Warning.VERSION_MISMATCH) })
+        }
+    }
+
 }

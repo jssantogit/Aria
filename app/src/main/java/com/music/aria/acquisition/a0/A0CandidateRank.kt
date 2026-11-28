@@ -120,10 +120,36 @@ internal object A0CandidateRank {
         val prefixIsCanonical=discTrackPrefix?.value?.let(::tokens).orEmpty()
             .any { it in canonicalTitleTokens || it in artistSequence ||
                 it in tokens(expectedAlbum.orEmpty()) }
-        val stem=if(discTrackPrefix!=null && !prefixIsCanonical)
+        val numberedStem=if(discTrackPrefix!=null && !prefixIsCanonical)
             rawStem.substring(discTrackPrefix.range.last+1)
                 .trimStart(' ','_','-','.')
         else rawStem
+        // A catalogue may put an explicit featured artist in the title,
+        // while the same file labels the feature in its artist credit.
+        // Rearrange for scoring ONLY when BOTH separated segments match
+        // exactly, including the same primary artist and guest words.
+        // Do not remove extra credits, edition labels or unknown tokens.
+        val featured=Regex("^(.+?)\\s*\\((feat\\.?)\\s+([^()]+)\\)\\s*$",
+            RegexOption.IGNORE_CASE).matchEntire(canonicalTitle)
+        val creditParts=numberedStem.split(Regex("\\s+[-–—]\\s+"),limit=2)
+        val stem=if(featured!=null && parts.size==2 && artistSequence.isNotEmpty() &&
+            creditParts.size==2) {
+            val base=tokens(featured.groupValues[1])
+            val guest=tokens(featured.groupValues[3])
+            val leading=tokens(creditParts[0])
+            val expectedCredit=artistSequence+listOf("feat")+guest
+            val exactCredit=leading==expectedCredit ||
+                (leading.size==expectedCredit.size+1 &&
+                    leading.first().length in 1..3 &&
+                    leading.first().all(Char::isDigit) &&
+                    leading.first() !in canonicalTitleTokens &&
+                    leading.first() !in artistSequence &&
+                    leading.drop(1)==expectedCredit)
+            if(base.isNotEmpty() && guest.isNotEmpty() &&
+                exactCredit && tokens(creditParts[1])==base)
+                parts[0]+" - "+canonicalTitle
+            else numberedStem
+        } else numberedStem
         val fileTokens=tokens(stem)
         val fileWords=fileTokens.toSet()
         val stemParts=stem.split(Regex("\\s+[-–—]\\s+"),limit=2)
