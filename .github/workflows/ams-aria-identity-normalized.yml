@@ -175,6 +175,52 @@ jobs:
           report.write_text("\n".join(out)+"\n")
           print(report.read_text())
           PY
+          # Verify the previously approved tree before touching five outdated test fixtures.
+          test -z "$(git ls-files -u)"
+          test "$(git write-tree)" = "0cc14e1060d8e41feb0ed80ba0c175a87ada04db"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          base=Path("app/src/test/java/com/music/aria")
+          database=Path("app/src/main/java/com/music/aria/data/catalog/CanonicalCatalogDatabase.kt").read_text()
+          assert re.search(r"\bversion\s*=\s*18,",database)
+          assert "MIGRATION_17_18 = object : Migration(17, 18)" in database
+          assert "MIGRATION_16_17, MIGRATION_17_18," in database
+          assert "CREATE TABLE IF NOT EXISTS \x60catalog_ams_landing_cache\x60" in database
+          paths=[]
+          for name,needs_migration,needs_version in [
+              ("CanonicalCatalogArtistMigrationTest",True,True),
+              ("MusicBrainzEnrichmentMigrationTest",True,False),
+              ("IsrcMusicBrainzIdentityIntegrationTest",False,True),
+              ("RecordingArtistCreditBatchPreviewRoomTest",False,True),
+              ("RecordingArtistCreditPreviewRoomTest",False,True),
+          ]:
+              p=base/(name+".kt")
+              s=p.read_text()
+              if needs_migration:
+                  needle="                CanonicalCatalogDatabase.MIGRATION_16_17,\n"
+                  assert s.count(needle)==1,p
+                  s=s.replace(needle,needle+"                CanonicalCatalogDatabase.MIGRATION_17_18,\n")
+              if needs_version:
+                  s,n=re.subn(r"assertEquals\(17, (cursor|it|cur)\.getInt\(0\)\)",r"assertEquals(18, \1.getInt(0))",s)
+                  assert n==1,p
+              if needs_migration:
+                  # Query the actual new cache after Room has validated the complete
+                  # migration; old catalog/evidence preservation assertions stay intact.
+                  needle="        val sql = database.openHelper.writableDatabase\n"
+                  assert s.count(needle)==1,p
+                  s=s.replace(needle,needle+'''        sql.query("SELECT COUNT(*) FROM catalog_ams_landing_cache").use { cursor ->
+                      assertTrue(cursor.moveToFirst())
+                      assertEquals("New AMS cache must start empty", 0, cursor.getInt(0))
+                  }
+          ''')
+              p.write_text(s)
+              paths.append(str(p))
+              print("UPDATED_SCHEMA_18_TEST|"+name)
+          subprocess.run(["git","add","--",*paths],check=True)
+          PY
+          git diff --cached 0cc14e1060d8e41feb0ed80ba0c175a87ada04db --stat | tee /tmp/aria-normalized/schema-test-adjustments.txt
           git diff --name-only --diff-filter=U > /tmp/aria-normalized/conflicts.txt
           if [ ! -s /tmp/aria-normalized/conflicts.txt ]; then result=0; fi
           git ls-files -u > /tmp/aria-normalized/conflict-stages.tsv
@@ -269,7 +315,7 @@ jobs:
           set -euo pipefail
           tree=$(git write-tree)
           test "$tree" = "$(cat /tmp/aria-normalized/candidate-tree.txt)"
-          test "$tree" = "0cc14e1060d8e41feb0ed80ba0c175a87ada04db"
+          test "$(git diff --name-only 0cc14e1060d8e41feb0ed80ba0c175a87ada04db "$tree" | wc -l)" -eq 5
           ams=da8889af614ec28c9ffb0bd3e1b055657adb45b6
           main=58d8d9143fa04302cb3356df510e77c76a2eae57
           candidate=$(GIT_AUTHOR_DATE=2026-11-28T12:00:00Z GIT_COMMITTER_DATE=2026-11-28T12:00:00Z git commit-tree "$tree" -p "$ams" -p "$main" -m "Reconcile AMS with Aria Android identity")
@@ -321,7 +367,7 @@ jobs:
           git bundle verify /tmp/aria-candidate/candidate.bundle
           git fetch /tmp/aria-candidate/candidate.bundle refs/heads/ams-reconciled-export
           test "$(git rev-parse FETCH_HEAD)" = "$candidate"
-          test "$(git rev-parse "$candidate^{tree}")" = "0cc14e1060d8e41feb0ed80ba0c175a87ada04db"
+          test "$(git rev-parse "$candidate^{tree}")" = "$(cat /tmp/aria-candidate/candidate-tree.txt)"
           test "$(git show -s --format=%P "$candidate")" = "da8889af614ec28c9ffb0bd3e1b055657adb45b6 58d8d9143fa04302cb3356df510e77c76a2eae57"
           target=refs/heads/audit/ams-aria-reconciled-candidate-20261128
           existing=$(git ls-remote origin "$target" | cut -f1)
