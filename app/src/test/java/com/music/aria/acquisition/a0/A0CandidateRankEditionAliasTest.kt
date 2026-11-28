@@ -100,6 +100,8 @@ class A0CandidateRankEditionAliasTest {
         for(name in listOf("BTS feat. Example Guest - Signal.flac",
             "0101 - BTS feat. Example Guest - Signal.flac",
             "01 - BTS feat. Example Guest - Signal.flac",
+            "01 BTS feat. Example Guest - Signal.flac",
+            "01 – BTS feat. Example Guest – Signal.flac",
             "BTS - Signal (feat. Example Guest).flac")) {
             val result=match(query,name)
             assertEquals(name,A0CandidateRank.Match.ALL_TERMS,result.match)
@@ -112,6 +114,8 @@ class A0CandidateRankEditionAliasTest {
     @Test fun featureRelocationNeverDiscardsOtherArtistsOrVersionEvidence() {
         val query="BTS - Signal (feat. Example Guest)"
         for(name in listOf("BTS feat. Wrong Guest - Signal.flac",
+            "01 - BTS feat. Wrong Guest - Signal.flac",
+            "01 - BTS feat. Example Guest - Signal (Live).flac",
             "Other Artist feat. Example Guest - Signal.flac",
             "BTS feat. Example Guest - Signal (Live).flac",
             "BTS feat. Example Guest and Extra Artist - Signal.flac",

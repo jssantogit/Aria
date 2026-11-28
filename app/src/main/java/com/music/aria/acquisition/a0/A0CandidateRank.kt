@@ -131,7 +131,19 @@ internal object A0CandidateRank {
         // Do not remove extra credits, edition labels or unknown tokens.
         val featured=Regex("^(.+?)\\s*\\((feat\\.?)\\s+([^()]+)\\)\\s*$",
             RegexOption.IGNORE_CASE).matchEntire(canonicalTitle)
-        val creditParts=numberedStem.split(Regex("\\s+[-–—]\\s+"),limit=2)
+        // A separated numeric track prefix ("01 - Artist feat. Guest -
+        // Title") must not consume the artist/title delimiter. Strip it
+        // only for this exact-credit comparison, never from the raw claim.
+        val trackPrefix=Regex("^([0-9]{1,3})\\s+[-–—]\\s+").find(numberedStem)
+        val trackNumber=trackPrefix?.groupValues?.get(1)
+        val featureStem=if(trackPrefix!=null && trackNumber!=null &&
+            trackNumber.toIntOrNull()?.let { it in 1..999 }==true &&
+            trackNumber !in canonicalTitleTokens &&
+            trackNumber !in artistSequence &&
+            trackNumber !in tokens(expectedAlbum.orEmpty()))
+            numberedStem.substring(trackPrefix.value.length)
+        else numberedStem
+        val creditParts=featureStem.split(Regex("\\s+[-–—]\\s+"),limit=2)
         val stem=if(featured!=null && parts.size==2 && artistSequence.isNotEmpty() &&
             creditParts.size==2) {
             val base=tokens(featured.groupValues[1])
