@@ -297,24 +297,35 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew -Paria.amsPhysicalSmoke=true :app:assembleDevDebug --stacktrace
-          mapfile -t apks < <(find app/build/outputs/apk/dev/debug -name '*.apk' -type f)
+          mapfile -t apks < <(find app/build/outputs/apk/dev/debug -name '*.apk' -type f | sort)
           test "${#apks[@]}" -gt 0
           aapt=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -1)
           test -x "$aapt"
+          apksigner="$(dirname "$aapt")/apksigner"
+          test -x "$apksigner"
           mkdir -p /tmp/aria-normalized/smoke-apks
+          arm64=0
           for apk in "${apks[@]}"; do
-            "$aapt" dump badging "$apk" > /tmp/aria-normalized/smoke-apks/"$(basename "$apk")".manifest.txt
-            grep -q "^package: name='com.dev.aria.ams.smoke'" /tmp/aria-normalized/smoke-apks/"$(basename "$apk")".manifest.txt
-            grep -q "^application-label:'Aria AMS Smoke'" /tmp/aria-normalized/smoke-apks/"$(basename "$apk")".manifest.txt
+            name=$(basename "$apk")
+            manifest="/tmp/aria-normalized/smoke-apks/$name.manifest.txt"
+            "$aapt" dump badging "$apk" > "$manifest"
+            grep -E '^package:|^application-label:|^native-code:' "$manifest"
+            grep -q "^package: name='com.dev.aria.ams.smoke'" "$manifest" || { echo "::error::Unexpected smoke package in $name"; exit 1; }
+            grep -q "^application-label:'Aria Dev'$" "$manifest" || { echo "::error::Unexpected Aria Dev label in $name"; exit 1; }
+            "$apksigner" verify --verbose "$apk" > "/tmp/aria-normalized/smoke-apks/$name.signature.txt"
+            if grep -q "^native-code:.*'arm64-v8a'" "$manifest"; then arm64=1; fi
             cp "$apk" /tmp/aria-normalized/smoke-apks/
           done
+          test "$arm64" -eq 1 || { echo "::error::No arm64-compatible physical smoke APK"; exit 1; }
           (cd /tmp/aria-normalized/smoke-apks && sha256sum *.apk > SHA256SUMS)
+          cat /tmp/aria-normalized/smoke-apks/SHA256SUMS
       - name: Export verified candidate with original history
         shell: bash
         run: |
           set -euo pipefail
           tree=$(git write-tree)
           test "$tree" = "$(cat /tmp/aria-normalized/candidate-tree.txt)"
+          test "$tree" = "fcb900e48210ea185e6e39b0c0f963aca4e1b6e7"
           test "$(git diff --name-only 0cc14e1060d8e41feb0ed80ba0c175a87ada04db "$tree" | wc -l)" -eq 5
           ams=da8889af614ec28c9ffb0bd3e1b055657adb45b6
           main=58d8d9143fa04302cb3356df510e77c76a2eae57
@@ -368,6 +379,7 @@ jobs:
           git fetch /tmp/aria-candidate/candidate.bundle refs/heads/ams-reconciled-export
           test "$(git rev-parse FETCH_HEAD)" = "$candidate"
           test "$(git rev-parse "$candidate^{tree}")" = "$(cat /tmp/aria-candidate/candidate-tree.txt)"
+          test "$(git rev-parse "$candidate^{tree}")" = "fcb900e48210ea185e6e39b0c0f963aca4e1b6e7"
           test "$(git show -s --format=%P "$candidate")" = "da8889af614ec28c9ffb0bd3e1b055657adb45b6 58d8d9143fa04302cb3356df510e77c76a2eae57"
           target=refs/heads/audit/ams-aria-reconciled-candidate-20261128
           existing=$(git ls-remote origin "$target" | cut -f1)
