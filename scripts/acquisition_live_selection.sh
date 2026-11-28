@@ -60,15 +60,35 @@ with open("acquisition-live-candidates.jsonl","w",encoding="utf-8") as out:
 PY
 # Check identity set, not merely row count. Duplicate/missing rows fail closed.
 if [[ "$rc" != 0 ]] || ! grep -q 'OK (1 test)' "$raw" || ! python3 - "$cases" <<'PY'
-import csv, sys
+import csv, sys, json, collections
 with open("acquisition-live-report.tsv", newline="") as f:
-    ids = [row["case"] for row in csv.DictReader(f, delimiter="\t")]
+    reports = list(csv.DictReader(f, delimiter="\t"))
+    ids = [row["case"] for row in reports]
 requested = sys.argv[1].split(",") if sys.argv[1] else None
 with open("acquisition-live-search.tsv", newline="") as f:
     search_ids = [row["case"] for row in csv.DictReader(f, delimiter="\t")]
 assert search_ids == ids, "Missing or misordered discovery audit"
 assert len(ids) == len(set(ids)), "Duplicate report rows"
 assert (set(ids) == set(requested) if requested else len(ids) == 30), "Incomplete corpus"
+# Reconcile per-candidate audit against the real coordinator's report.
+# An instrumentation success alone must not hide missing candidate evidence.
+groups = collections.defaultdict(list)
+with open("acquisition-live-candidates.jsonl", encoding="utf-8") as f:
+    for line in f:
+        row = json.loads(line)
+        assert row["case"] in ids, "Unexpected candidate case"
+        groups[row["case"]].append(row)
+for report in reports:
+    group = groups[report["case"]]
+    assert len(group) == int(report["observed"]), "Candidate report cardinality mismatch"
+    assert sorted(x["candidate"] for x in group) == list(range(1, len(group)+1)), "Invalid candidate ordinals"
+    assert sum(x["selected"] is True for x in group) == (report["decision"] == "SELECTED"), "Selected candidate missing or duplicated"
+    if report["reason"] not in {"INCOMPLETE_SAMPLE", "CONTRADICTORY_SOURCE", "INVALID_TARGET"}:
+        stages = collections.Counter(x["stage"] for x in group)
+        for stage, field in (("ELIGIBLE","eligible"), ("RANK_REJECTED","rank_rejected"),
+                             ("PREFLIGHT_REJECTED","preflight_rejected"),
+                             ("ALBUM_REJECTED","album_rejected"), ("QUALITY_REJECTED","quality_rejected")):
+            assert stages[stage] == int(report[field]), "Candidate funnel mismatch"
 PY
 then
   echo 'Live calibration incomplete or failed; inspect aggregate report only.'

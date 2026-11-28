@@ -58,7 +58,10 @@ class SoulseekLiveSelectionTest {
         Target("straykids_s_class","Stray Kids - S-Class","5-STAR",195),
         Target("seventeen_super","SEVENTEEN - Super","FML",200),
         Target("seventeen_hot","SEVENTEEN - HOT","Face the Sun",197),
-        Target("seventeen_very_nice","SEVENTEEN - VERY NICE","Love & Letter Repackage Album",192),
+        // MusicBrainz release 554584fc-6a1a-411d-82de-b4afe3c5f775:
+        // track 2, recording title 아주 NICE (VERY NICE), 3:12.
+        // Keep the same slot and release; exercise the existing explicit alias.
+        Target("seventeen_very_nice","SEVENTEEN - 아주 NICE (VERY NICE)","Love & Letter Repackage Album",192),
     )
     // Independent frozen pop/K-pop corpus. Reference metadata provisional.
     private val mixed2=listOf(
