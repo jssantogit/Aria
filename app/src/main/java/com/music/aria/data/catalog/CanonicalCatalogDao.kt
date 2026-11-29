@@ -230,6 +230,8 @@ internal data class CanonicalAcquisitionReleaseEvidenceRow(
     val groupMbid:String?,
     val recordingLinked:Boolean,
     val ambiguousRelease:Boolean,
+    val ambiguousRecording:Boolean,
+    val ambiguousGroup:Boolean,
 )
 
 @Dao
@@ -257,7 +259,25 @@ internal interface CanonicalCatalogDao {
                 WHERE other.entityId = releaseIdentity.entityId
                   AND other.provider = 'musicbrainz' AND other.entityType = 'release'
                   AND other.externalId != releaseIdentity.externalId
-            ) AS ambiguousRelease
+            ) AS ambiguousRelease,
+            EXISTS (
+                SELECT 1 FROM catalog_external_identity AS rec
+                JOIN catalog_external_identity AS other
+                  ON other.entityId = rec.entityId
+                 AND other.provider = 'musicbrainz' AND other.entityType = 'recording'
+                 AND other.externalId != rec.externalId
+                WHERE rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+                  AND rec.externalId = :recordingMbid
+            ) AS ambiguousRecording,
+            (
+                SELECT COUNT(*) FROM catalog_release_group_edition AS edge
+                WHERE edge.releaseId = releaseIdentity.entityId
+            ) > 1 OR EXISTS (
+                SELECT 1 FROM catalog_external_identity AS other
+                WHERE other.entityId = membership.releaseGroupId
+                  AND other.provider = 'musicbrainz' AND other.entityType = 'release-group'
+                  AND other.externalId != groupIdentity.externalId
+            ) AS ambiguousGroup
         FROM catalog_external_identity AS releaseIdentity
         JOIN catalog_release AS edition ON edition.id = releaseIdentity.entityId
         LEFT JOIN catalog_release_group_edition AS membership

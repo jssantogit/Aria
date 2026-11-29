@@ -18,7 +18,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         val recording=ids.recordingMbid?.lowercase(Locale.ROOT)
         val rows=dao.acquisitionReleaseEvidence(release,recording.orEmpty())
         if(rows.isEmpty())return A0CanonicalAcquisitionResolver.Lookup.Missing
-        if(rows.size!=1 || rows.any { it.ambiguousRelease })
+        if(rows.size!=1 || rows.any { it.ambiguousRelease || it.ambiguousRecording || it.ambiguousGroup })
             return A0CanonicalAcquisitionResolver.Lookup.Ambiguous
         val evidence=rows.single()
         return A0CanonicalAcquisitionResolver.Lookup.Found(

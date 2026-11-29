@@ -61,8 +61,9 @@ internal class A0CanonicalAcquisitionResolver(
     class Resolution(
         val status: Status,
         private val resolvedFor: A0CanonicalAcquisitionIntent.CanonicalIds? = null,
-        private val releaseLabels: Set<String> = emptySet(),
+        releaseLabels: Set<String> = emptySet(),
     ) {
+        private val releaseLabels=Collections.unmodifiableSet(releaseLabels.toSet())
         val provesAudioMaster: Boolean get() = false
         val authorizesTransfer: Boolean get() = false
         /**
@@ -92,12 +93,20 @@ internal class A0CanonicalAcquisitionResolver(
                 intent.requestedAlbum.isNullOrBlank() ||
                 observedLabel.isNullOrBlank() || observedLabel.length>120 ||
                 releaseLabels.isEmpty())return false
-            fun matches(label:String)=releaseLabels.any { verified ->
-                A0CanonicalAlbumPolicy.assess(
-                    A0CanonicalAlbumPolicy.Target(verified),
-                    A0CanonicalAlbumPolicy.Claim(label)
-                ).status==A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED
+            // Bibliographic exclusivity is stricter than the peer-folder gate:
+            // no punctuation/diacritic folding or edition descriptor removal.
+            fun key(label:String):String? {
+                if(label.isBlank() || label.length>120 || label.any {
+                    it.isISOControl() || it in '\u202A'..'\u202E' ||
+                        it in '\u2066'..'\u2069' || it in '\u200B'..'\u200F' ||
+                        it=='\u2060' || it=='\uFEFF'
+                })return null
+                return java.text.Normalizer.normalize(label.trim()
+                    .replace(Regex("\\s+")," "),java.text.Normalizer.Form.NFC)
+                    .lowercase(java.util.Locale.ROOT)
             }
+            val verifiedKeys=releaseLabels.mapNotNull(::key).toSet()
+            fun matches(label:String)=key(label)?.let { it in verifiedKeys }==true
             return matches(intent.requestedAlbum) && matches(observedLabel)
         }
         override fun toString(): String = "CanonicalResolution(status=$status)"

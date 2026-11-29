@@ -51,6 +51,12 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(A0CanonicalAcquisitionResolver.Status.PARTIAL,resolver.resolve(intent(other)).status)
             assertEquals(A0CanonicalAcquisitionResolver.Status.MISSING,resolver.resolve(intent(missing)).status)
             assertEquals(A0CanonicalAcquisitionResolver.Status.CONTRADICTED,resolver.resolve(intent(groupId=missing)).status)
+            // A second group edge is ambiguous even if that group has no MBID.
+            dao.upsertCatalogReleaseGroup(CatalogReleaseGroupEntity("unmapped","Album","Artist","Album",null))
+            dao.upsertCatalogReleaseGroupEdition(CatalogReleaseGroupEditionEntity("unmapped","other-edition"))
+            assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent(other)).status)
+            dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",missing,"recording"))
+            assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)
             dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","release",missing,"edition"))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)
         } finally { db.close() }
