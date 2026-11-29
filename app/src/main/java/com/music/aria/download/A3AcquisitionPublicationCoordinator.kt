@@ -56,7 +56,7 @@ internal class A3AcquisitionPublicationCoordinator(
                     check(Thread.currentThread()===owner && guardOpen && !committed) {
                         "A3 publication guard must commit exactly once synchronously"
                     }
-                    journal.available(id,published.contentUri,published.byteCount)
+                    journal.available(id,published.contentUri,published.byteCount,published.sha256Hex)
                     committed=true
                 }
             } finally {
@@ -69,7 +69,8 @@ internal class A3AcquisitionPublicationCoordinator(
             val durable=journal.get(id)
             if(durable?.phase==A3AcquisitionLedger.Phase.AVAILABLE &&
                 durable.contentUri==published.contentUri &&
-                durable.byteCount==published.byteCount)return published
+                durable.byteCount==published.byteCount &&
+                journal.matchesPublishedBytes(id,published.contentUri,published.byteCount,published.sha256Hex))return published
             val removed=runCatching {
                 deletePublishedUri(published.contentUri)
             }.getOrDefault(false)

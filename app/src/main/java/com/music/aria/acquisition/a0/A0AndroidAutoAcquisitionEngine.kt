@@ -174,6 +174,11 @@ internal object A0AndroidAutoAcquisitionEngine {
                     id=checkNotNull(jobs[entry.trackId]),
                     recordingId=entry.recordingIdentity,
                     compatibilityRecordingIds=entry.prepared?.compatibilityRecordingIds.orEmpty(),
+                    canonicalTarget=entry.prepared?.let { track ->
+                        val ids=checkNotNull(track.intent.ids)
+                        A3AcquisitionLedger.CanonicalTarget(checkNotNull(ids.recordingMbid),
+                            checkNotNull(ids.releaseMbid),track.trackMbid,checkNotNull(ids.releaseGroupMbid))
+                    },
                     query=entry.query,
                     album=entry.album,
                 )

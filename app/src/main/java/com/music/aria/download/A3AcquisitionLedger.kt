@@ -57,6 +57,10 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val autoBatchId:String?=null,
         /** Additional HMAC fences for proven former identifiers. Old rows omit this. */
         val autoCompatibilityDigests:List<String> = emptyList(),
+        /** Provenance of the requested catalog slot, not authentication of the audio. */
+        val canonicalRequestDigest:String?=null,
+        /** HMAC of the A2 observed byte digest; only on AVAILABLE. */
+        val publishedByteDigest:String?=null,
     )
 
     /** Input exists only during explicit admission, never in A3 persistence. */
@@ -66,7 +70,16 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val query:String,
         val album:String?,
         val compatibilityRecordingIds:List<String> = emptyList(),
+        val canonicalTarget:CanonicalTarget?=null,
     )
+
+    class CanonicalTarget(val recordingMbid:String,val releaseMbid:String,
+        val trackMbid:String,val groupMbid:String) {
+        init { require(listOf(recordingMbid,releaseMbid,trackMbid,groupMbid)
+            .all { OPAQUE_ID.matches(it.lowercase(Locale.ROOT)) }) }
+        val recordingIdentity:String get()="musicbrainz:recording:${recordingMbid.lowercase(Locale.ROOT)}"
+        override fun toString()="CanonicalTarget(redacted)"
+    }
 
     /** Safe for UI presentation: never contains the ID, query or peer path. */
     class AutomaticIdentityAlreadyReserved:
@@ -112,6 +125,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
             validId(slot.id) && slot.recordingId.isNotBlank() &&
                 slot.recordingId.length<=180 &&
                 !slot.recordingId.any { it.isISOControl() } &&
+                (slot.canonicalTarget==null || slot.recordingId==slot.canonicalTarget.recordingIdentity) &&
                 slot.compatibilityRecordingIds.size<=MAX_COMPATIBILITY_IDS &&
                 slot.compatibilityRecordingIds.all { it.isNotBlank() && it.length<=180 &&
                     !it.any(Char::isISOControl) } &&
@@ -130,6 +144,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 autoReleaseDigest=fingerprint(
                     salt,"release",slot.query,slot.album.orEmpty()),
                 autoBatchId=requests.first().id,
+                canonicalRequestDigest=slot.canonicalTarget?.let { canonicalDigest(salt,it) },
                 autoCompatibilityDigests=slot.compatibilityRecordingIds.map {
                     fingerprint(salt,"recording",it)
                 }.distinct().filterNot { it==fingerprint(salt,"recording",slot.recordingId) },
@@ -249,6 +264,32 @@ internal class A3AcquisitionLedger(private val store:Store) {
         matched.single()
     }
 
+    private fun canonicalDigest(salt:String,target:CanonicalTarget):String =
+        fingerprint(salt,"canonical-request",target.recordingMbid,target.releaseMbid,
+            target.trackMbid,target.groupMbid)
+
+    /** A matching request receipt is provenance ONLY. The caller must not
+     * create a provider identity edge or mark an exact edition playable from it. */
+    fun publishedCanonicalRequest(target:CanonicalTarget):Entry?=synchronized(lock) {
+        val salt=autoSalt ?:return@synchronized null
+        val digest=canonicalDigest(salt,target)
+        items.values.singleOrNull { it.phase==Phase.AVAILABLE &&
+            it.canonicalRequestDigest==digest &&
+            it.autoRecordingDigest==fingerprint(salt,"recording",target.recordingIdentity) &&
+            it.publishedByteDigest!=null }
+    }
+
+    /** Compare a newly observed local byte digest, never a catalog ID or tag.
+     * No I/O or implicit authorization; old receipts without a digest are unknown. */
+    fun matchesPublishedBytes(id:String,uri:String,byteCount:Long,sha256Hex:String):Boolean =
+        synchronized(lock) {
+            val salt=autoSalt ?:return@synchronized false
+            val entry=items[id] ?:return@synchronized false
+            entry.phase==Phase.AVAILABLE && entry.contentUri==uri && entry.byteCount==byteCount &&
+                DIGEST.matches(sha256Hex.lowercase(Locale.ROOT)) &&
+                entry.publishedByteDigest==fingerprint(salt,"published-bytes",sha256Hex)
+        }
+
     private fun recordingDigests(entry:Entry):List<String> =
         listOfNotNull(entry.autoRecordingDigest)+entry.autoCompatibilityDigests
 
@@ -316,7 +357,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
      * local content URI. The future orchestrator must verify it can still open
      * the published file before exposing it as playable.
      */
-    fun available(id:String,contentUri:String,byteCount:Long):Entry =
+    fun available(id:String,contentUri:String,byteCount:Long,observedSha256Hex:String?=null):Entry =
         synchronized(lock) {
             require(validUri(contentUri)) { "A3 expected local content URI" }
             require(byteCount in 1..MAX_BYTES){"A3 invalid published byte count"}
@@ -326,9 +367,16 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 it.phase in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
                 it.contentUri==contentUri
             }){"A3 published URI already owned by another acquisition"}
+            require(observedSha256Hex==null || DIGEST.matches(observedSha256Hex.lowercase(Locale.ROOT))) {
+                "A3 invalid publication digest"
+            }
+            val salt=autoSalt ?: if(observedSha256Hex!=null) ByteArray(32)
+                .also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                else null
             val record=old.copy(phase=Phase.AVAILABLE,
-                contentUri=contentUri,byteCount=byteCount)
-            commit(items + (id to record))
+                contentUri=contentUri,byteCount=byteCount,
+                publishedByteDigest=observedSha256Hex?.let { fingerprint(checkNotNull(salt),"published-bytes",it) })
+            commit(items + (id to record),salt)
             record
         }
 
@@ -404,7 +452,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
             (decoded.autoSalt!=null && !DIGEST.matches(decoded.autoSalt)) ||
             (decoded.autoSalt==null && decoded.jobs.any {
                 it.autoRecordingDigest!=null || it.autoReleaseDigest!=null ||
-                    it.autoCompatibilityDigests.isNotEmpty()
+                    it.autoCompatibilityDigests.isNotEmpty() || it.canonicalRequestDigest!=null ||
+                    it.publishedByteDigest!=null
             }) ||
             decoded.jobs.any { !validId(it.id) ||
                 ((it.autoRecordingDigest==null)!=(it.autoReleaseDigest==null)) ||
@@ -414,6 +463,10 @@ internal class A3AcquisitionLedger(private val store:Store) {
                     !DIGEST.matches(it.autoRecordingDigest)) ||
                 (it.autoReleaseDigest!=null &&
                     !DIGEST.matches(it.autoReleaseDigest)) ||
+                (it.canonicalRequestDigest!=null && (it.autoRecordingDigest==null ||
+                    !DIGEST.matches(it.canonicalRequestDigest))) ||
+                (it.publishedByteDigest!=null && (it.phase!=Phase.AVAILABLE ||
+                    !DIGEST.matches(it.publishedByteDigest))) ||
                 (it.autoCompatibilityDigests.isNotEmpty() && it.autoRecordingDigest==null) ||
                 it.autoCompatibilityDigests.size>MAX_COMPATIBILITY_IDS ||
                 it.autoCompatibilityDigests.any { digest -> !DIGEST.matches(digest) } ||

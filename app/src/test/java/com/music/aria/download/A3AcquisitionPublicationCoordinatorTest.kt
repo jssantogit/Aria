@@ -29,6 +29,38 @@ class A3AcquisitionPublicationCoordinatorTest {
 
     private fun result()=A2LocalAudioPublisher.Published(uri,128,"a".repeat(64),"audio/x-wav")
 
+    @Test fun exactRequestReceiptAndObservedBytesRemainSeparateAfterRestart() {
+        val store=MemoryStore();val ledger=A3AcquisitionLedger(store)
+        val target=A3AcquisitionLedger.CanonicalTarget(
+            "11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444")
+        ledger.reserveAutomaticBatch(listOf(A3AcquisitionLedger.AutomaticSlot(id,
+            target.recordingIdentity,"Artist - Song","Album",canonicalTarget=target)))
+        assertNull(ledger.publishedCanonicalRequest(target))
+        for(phase in listOf(A3AcquisitionLedger.Phase.SEARCHING,A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+            A3AcquisitionLedger.Phase.SELECTED,A3AcquisitionLedger.Phase.TRANSFERRING,A3AcquisitionLedger.Phase.STAGED))
+            ledger.advance(id,phase)
+        A3AcquisitionPublicationCoordinator(ledger) { false }.publish(id) { result() }
+        val reopened=A3AcquisitionLedger(store)
+        assertEquals(id,reopened.publishedCanonicalRequest(target)?.id)
+        val other=A3AcquisitionLedger.CanonicalTarget(target.recordingMbid,
+            "55555555-5555-4555-8555-555555555555",target.trackMbid,target.groupMbid)
+        assertNull(reopened.publishedCanonicalRequest(other))
+        assertTrue(reopened.matchesPublishedBytes(id,uri,128,"a".repeat(64)))
+        assertFalse(reopened.matchesPublishedBytes(id,uri,128,"b".repeat(64)))
+        assertFalse(reopened.matchesPublishedBytes(id,uri,129,"a".repeat(64)))
+        assertFalse(reopened.matchesPublishedBytes(id,uri+"1",128,"a".repeat(64)))
+        for(value in listOf(target.recordingMbid,target.releaseMbid,target.trackMbid,target.groupMbid,"a".repeat(64)))
+            assertFalse(store.data!!.contains(value))
+    }
+
+    @Test fun legacyAvailableReceiptWithoutDigestIsNotByteProof() {
+        val store=MemoryStore();val ledger=staged(store)
+        ledger.advance(id,A3AcquisitionLedger.Phase.PUBLISHING)
+        ledger.available(id,uri,128)
+        assertFalse(A3AcquisitionLedger(store).matchesPublishedBytes(id,uri,128,"a".repeat(64)))
+    }
+
     @Test fun completedPublisherBecomesDurableLocalUriNotSeparateLibraryKind() {
         val store=MemoryStore();val journal=staged(store)
         val deleted=mutableListOf<String>()
@@ -39,6 +71,7 @@ class A3AcquisitionPublicationCoordinatorTest {
         val reopened=A3AcquisitionLedger(store).get(id)!!
         assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,reopened.phase)
         assertEquals(uri,reopened.contentUri)
+        assertTrue(A3AcquisitionLedger(store).matchesPublishedBytes(id,uri,128,"a".repeat(64)))
         assertTrue(deleted.isEmpty())
     }
 

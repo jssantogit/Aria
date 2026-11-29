@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/acquisition-canonical-contract.yml'
       - 'app/src/main/java/com/music/aria/data/catalog/CanonicalCatalogDao.kt'
+      - 'app/src/main/java/com/music/aria/download/A3AcquisitionLedger.kt'
+      - 'app/src/main/java/com/music/aria/download/A3AcquisitionPublicationCoordinator.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AndroidAutoAcquisitionEngine.kt'
+      - 'app/src/test/java/com/music/aria/download/A3AcquisitionPublicationCoordinatorTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0MusicBrainzAcquisitionCatalogReader.kt'
       - 'app/src/test/java/com/music/aria/MusicBrainzAcquisitionCatalogReaderTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionResolver.kt'
@@ -31,4 +35,4 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest'
+          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest'
