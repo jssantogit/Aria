@@ -1,0 +1,3 @@
+# Android launcher variants
+
+All 13 launcher choices use the same connected white Notation mark, with the central band fused into a single filled outline. The default amber gradient and all twelve alternative background treatments, shapes, strokes and alias names are unchanged. Every 108dp mark uses scale 0.08046236, translated about the existing optical center (54,54); this incorporates the separate optical-size proposal once, not twice. The opaque monochrome layer shares the same silhouette and transform. Verify actual launcher masks, themed icons, settings preview and physical-device comparison before acceptance. Android may recolor the themed layer.

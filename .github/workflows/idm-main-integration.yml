@@ -53,16 +53,16 @@ jobs:
             python3 - <<'PY'
           from pathlib import Path
           allowed = {
-              "app/src/main/java/com/music/bitchord/MainActivity.kt",
-              "app/src/main/java/com/music/bitchord/data/catalog/metadata/CanonicalMetadataEnrichment.kt",
-              "app/src/main/java/com/music/bitchord/ui/CanonicalArtistPublicTop.kt",
-              "app/src/main/java/com/music/bitchord/ui/components/HeldContextMenu.kt",
-              "app/src/main/java/com/music/bitchord/ui/screens/DetailScreen.kt",
-              "app/src/main/java/com/music/bitchord/ui/screens/NativeArtistPublicTopSection.kt",
-              "app/src/test/java/com/music/bitchord/ui/screens/NativeArtistPublicTopSectionTest.kt",
-              "sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/LongPressOrigin.kt",
-              "sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/NativeSearchRow.kt",
-              "sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/SearchScreen.kt",
+              "app/src/main/java/com/music/aria/MainActivity.kt",
+              "app/src/main/java/com/music/aria/data/catalog/metadata/CanonicalMetadataEnrichment.kt",
+              "app/src/main/java/com/music/aria/ui/CanonicalArtistPublicTop.kt",
+              "app/src/main/java/com/music/aria/ui/components/HeldContextMenu.kt",
+              "app/src/main/java/com/music/aria/ui/screens/DetailScreen.kt",
+              "app/src/main/java/com/music/aria/ui/screens/NativeArtistPublicTopSection.kt",
+              "app/src/test/java/com/music/aria/ui/screens/NativeArtistPublicTopSectionTest.kt",
+              "sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/components/LongPressOrigin.kt",
+              "sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/NativeSearchRow.kt",
+              "sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/SearchScreen.kt",
           }
           seen = set(Path("/tmp/idm-conflicts.txt").read_text().splitlines())
           print("Conflicting paths:", *sorted(seen), sep="\n- ")

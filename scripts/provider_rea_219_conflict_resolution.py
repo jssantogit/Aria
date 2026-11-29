@@ -15,10 +15,10 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MAIN = "app/src/main/java/com/music/bitchord/MainActivity.kt"
-HELD = "app/src/main/java/com/music/bitchord/ui/components/HeldContextMenu.kt"
-DETAIL = "app/src/main/java/com/music/bitchord/ui/screens/DetailScreen.kt"
-SEARCH = "sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/SearchScreen.kt"
+MAIN = "app/src/main/java/com/music/aria/MainActivity.kt"
+HELD = "app/src/main/java/com/music/aria/ui/components/HeldContextMenu.kt"
+DETAIL = "app/src/main/java/com/music/aria/ui/screens/DetailScreen.kt"
+SEARCH = "sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/SearchScreen.kt"
 EXPECTED = {
     MAIN: [
         ("canonicalAppleArtworkPromotion", "selectedSearchProviderKey"),
@@ -233,7 +233,7 @@ def resolve(path: str, data: str) -> tuple[str, int]:
 
 
 def extract_rea_search_source_state(main: str) -> str:
-    """Shrink the combined BitChordApp bytecode without changing REA UI.
+    """Shrink the combined AriaApp bytecode without changing REA UI.
 
     Both PRs compile separately; the real merged Compose body exceeded JVM's
     64 KiB per-method limit. Move the complete native Search tab observation
@@ -272,7 +272,7 @@ def extract_rea_search_source_state(main: str) -> str:
     if "private fun rememberIntegratedSearchProviderTabs(" in new_main:
         raise RuntimeError("Combined MainActivity: already extracted Search state")
     function = (
-        "\n/** Same REA search-source behavior, split from BitChordApp for JVM method size. */\n"
+        "\n/** Same REA search-source behavior, split from AriaApp for JVM method size. */\n"
         "@Composable\n"
         "private fun rememberIntegratedSearchProviderTabs(\n"
         "    context: Context,\n"
@@ -280,7 +280,7 @@ def extract_rea_search_source_state(main: str) -> str:
         "    selectedTab: Int,\n"
         "    searchSource: SearchSource,\n"
         "    selectedSearchProviderKey: String?,\n"
-        "): List<com.music.bitchord.ui.SearchProviderTab> {\n"
+        "): List<com.music.aria.ui.SearchProviderTab> {\n"
         + body +
         "    return visibleSearchSources\n"
         "}\n"
@@ -311,7 +311,7 @@ def extract_rea_route_calculation(main: str) -> str:
 
 
 def extract_common_canonical_feed_state(main: str) -> str:
-    """Move seven unchanged, provider-neutral state reads outside BitChordApp.
+    """Move seven unchanged, provider-neutral state reads outside AriaApp.
 
     Reuses exactly the same flows and Compose lifecycle; returns their
     inferred value types using a typed generic data class. No provider
@@ -393,7 +393,7 @@ def extract_contiguous_state_observers(
         for _, flow in entries
     )
     helper = (
-        f"\n/** Unchanged {name} Flow reads, separated from BitChordApp bytecode. */\n"
+        f"\n/** Unchanged {name} Flow reads, separated from AriaApp bytecode. */\n"
         f"private data class {class_name}<{', '.join(types)}>(\n"
         + fields + ",\n)\n\n"
         "@Composable\n"
@@ -462,7 +462,7 @@ def extract_additional_common_state(main: str) -> str:
 def extract_integrated_root_shell(main: str) -> str:
     """Bound the JVM method of the *combined* Compose root without changing UI.
 
-    Box's app-shell content can expand into BitChordApp's bytecode. Give the
+    Box's app-shell content can expand into AriaApp's bytecode. Give the
     exact existing screen composition its own non-inline @Composable lambda;
     it still sees all existing state/callbacks, draws in the same order and
     retains its original BoxScope. No visual components or navigation routes
@@ -507,7 +507,7 @@ def extract_integrated_root_shell(main: str) -> str:
     # Each holder has at most 16 captured arguments; the root lambda captures
     # the holder references, not every individual immutable local. Mutable
     # vars retain their original delegated state/callback ownership.
-    app_entry = main.find("private fun BitChordApp(")
+    app_entry = main.find("private fun AriaApp(")
     if app_entry < 0 or app_entry >= start:
         raise RuntimeError("Combined MainActivity: root owner missing")
     before = main[app_entry:start]

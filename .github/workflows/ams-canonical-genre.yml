@@ -1,0 +1,92 @@
+name: AMS · canonical genre and detail integration contracts
+on:
+  push:
+    branches:
+      - integration/ams-canonical-genre-20261126
+      - audit/ams-native-visual-parity-20261126
+      - audit/ams-composition-review-20261127
+      - audit/ams-exact-release-motion-20261127
+      - audit/ams-release-media-review-20261127
+      - audit/ams-style-editorial-evidence-20261127
+      - audit/ams-style-localization-20261127
+      - audit/ams-media-lifecycle-20261127
+      - audit/ams-final-style-evidence-20261127
+      - audit/ams-style-candidate-admission-20261127
+      - audit/ams-genre-relationships-20261127
+      - audit/ams-curator-detail-evidence-20261127
+      - audit/ams-track-discovery-budget-20261127
+      - audit/ams-style-provenance-20261127
+      - audit/ams-style-conflict-quarantine-20261127
+      - audit/ams-style-refresh-quarantine-20261127
+      - audit/ams-detail-permission-reactivity-20261127
+      - audit/ams-native-rating-reconciliation-20261127
+      - audit/ams-detail-host-reconciliation-20261127
+      - audit/ams-provider-overflow-reconciliation-20261127
+      - audit/ams-held-menu-lifecycle-20261127
+      - audit/ams-provider-lifted-menu-20261127
+      - audit/ams-provider-lifted-admission-20261127
+      - audit/ams-held-action-admission-20261127
+      - audit/ams-metadata-write-admission-20261127
+      - audit/ams-artwork-proof-scope-20261127
+      - audit/ams-post-smoke-scroll-20261128
+      - audit/ams-post-smoke-style-density-20261128
+      - audit/ams-silent-editorial-loading-20261128
+      - audit/ams-audio-preview-contract-20261128
+      - audit/ams-preview-playback-parity-20261128
+      - audit/ams-preview-exact-resolution-20261128
+      - audit/ams-preview-admission-search-20261128
+      - audit/ams-preview-queue-marker-20261128
+      - audit/ams-preview-media-transport-20261128
+      - audit/ams-preview-queue-routing-20261128
+      - audit/ams-preview-provider-audio-20261128
+      - audit/ams-preview-detail-controls-20261128
+      - audit/ams-preview-native-actions-20261128
+      - audit/ams-preview-provider-contract-fix-20261128
+      - audit/ams-preview-isolation-review-20261128
+      - audit/ams-preview-detail-callback-fix-20261128
+      - audit/ams-retire-legacy-quality-calls-20261128
+      - audit/ams-preview-transport-marker-20261128
+      - audit/ams-home-preview-actions-20261128
+      - audit/ams-detail-collection-preview-actions-20261128
+      - audit/ams-card-collection-preview-actions-20261128
+      - audit/ams-chart-preview-parity-20261128
+      - audit/ams-local-preview-isolation-20261128
+      - audit/ams-preview-failure-boundary-20261128
+      - audit/ams-smoke4-search-labels-20261128
+      - audit/ams-smoke4-preview-rating-lyrics-20261128
+      - audit/ams-smoke4-stable-hero-motion-20261128
+      - audit/ams-smoke4-gesture-overlay-20261128
+      - audit/ams-smoke4-lyrics-identity-20261128
+      - audit/ams-exact-artist-search-expansion-20261128
+      - audit/ams-exact-artist-search-admission-20261128
+      - audit/ams-search-release-relevance-20261128
+      - audit/ams-preview-lyrics-disabled-quality-contrast-20261128
+      - audit/ams-neutral-player-controls-20261128
+permissions:
+  contents: read
+concurrency:
+  group: ams-canonical-genre-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Native session and canonical projection
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AppleMusicWebNativeCatalogSessionTest' --tests 'com.music.aria.AmsTrackStyleProjectionTest' --tests 'com.music.aria.AppleArtistArtCapabilityTest' --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest' --tests 'com.music.aria.CanonicalHomeEditorialDispatchTest' --tests 'com.music.aria.AppleMusicWebDetailNavigationTest' --tests 'com.music.aria.AppleNativeDetailNavigationTest' --tests 'com.music.aria.ProviderReadLeaseTest' --tests 'com.music.aria.AppleMusicWebSharedDetailAdapterTest' --tests 'com.music.aria.AppleMusicWebSupplementalDetailTest' --tests 'com.music.aria.AppleMusicWebSearchUiSessionTest' --tests 'com.music.aria.ui.screens.AmsVisualParityPolicyTest' --tests 'com.music.aria.ui.components.PlayerAnchoredActionsHighlightTest' --tests 'com.music.aria.ui.screens.NativeArtistSimilarArtworkTest' --tests 'com.music.aria.ui.screens.CanonicalAlbumDetailParityTest' --tests 'com.music.aria.ui.screens.CanonicalArtistReleaseSubtitleTest' --tests 'com.music.aria.NativeTopBarRouteOwnerTest' --tests 'com.music.aria.ui.screens.NativeSearchSecondaryActionTest' --tests 'com.music.aria.ui.components.GlobalAppleVisualTokensTest' --tests 'com.music.aria.AppleSharedDetailAdapterTest' --tests 'com.music.aria.CanonicalGenreEditorialDispatchTest' --tests 'com.music.aria.CanonicalEditorialFeedProjectionTest' --tests 'com.music.aria.AppleMusicWebLandingPersistenceTest' --tests 'com.music.aria.AppleMusicWebCuratorLandingTest' --tests 'com.music.aria.AppleMusicWebCuratorsTest' --tests 'com.music.aria.ui.screens.NativePlaylistHeroActionsTest' --tests 'com.music.aria.ui.screens.NativeReleaseRatingLayoutTest' --tests 'com.music.aria.CanonicalGenreGranularPagingTest' --tests 'com.music.aria.CanonicalHomeGranularPagingTest' --tests 'com.music.aria.AppleMusicWebDiscographyPagingTest' --tests 'com.music.aria.AppleMusicWebPlaylistContractTest' --tests 'com.music.aria.ui.AmsCountryChartIntegrationTest' --tests 'com.music.aria.ui.CanonicalCountryChartPresentationTest' --tests 'com.music.aria.AppleMusicWebChartsTest' --tests 'com.music.aria.AppleMusicWebFoundationTest' --tests 'com.music.aria.AmsPhysicalSmokePolicyTest' --tests 'com.music.aria.ProviderGroupedPresentationTest' --tests 'com.music.aria.ProviderCapabilitySettingsPresentationTest' --tests 'com.music.aria.ProviderSettingsProjectionTest' --tests 'com.music.aria.AppleMusicWebNativeProviderTest' --tests 'com.music.aria.AppleMusicWebEditorialGatewayTest' --tests 'com.music.aria.AppleMusicWebGenericRoutingTest' --tests 'com.music.aria.playback.CanonicalQueuePersistenceV2Test' --tests 'com.music.aria.playback.AmsPreviewResolverTest' --tests 'com.music.aria.playback.SourceScopedMediaSourceFactoryTest' --tests 'com.music.aria.playback.PlaybackFailureAutoAdvancePolicyTest' --tests 'com.music.aria.playback.PlaybackFailureOpenSubsonicBoundaryTest' --tests 'com.music.aria.playback.PlaybackFailureCascadeTest' --tests 'com.music.aria.AmsDetailPreviewProjectionTest' --tests 'com.music.aria.ui.screens.CanonicalRatingPresentationTest' --tests 'com.music.aria.ui.screens.CanonicalExploreGridTest' --tests 'com.music.aria.CanonicalLocalAdapterTest' --tests 'com.music.aria.playback.ProviderPlaybackByteDataSourceTest' --tests 'com.music.aria.NativeMetadataAlbumPresentationTest' --tests 'com.music.aria.ui.screens.CanonicalCatalogEntityRatingsTest' --tests 'com.music.aria.ui.screens.CatalogMetadataPinsTest' --tests 'com.music.aria.ui.screens.CanonicalCatalogRatingMenuTest' --tests 'com.music.aria.ui.screens.CatalogMetadataActionPolicyTest' --tests 'com.music.aria.ui.screens.CatalogMetadataRecordingLabelTest' --tests 'com.music.aria.ui.screens.CanonicalMetadataPlaylistCreateTest' --tests 'com.music.aria.AppleVerifiedGroupCardArtworkResolverTest' --tests 'com.music.aria.data.canvas.VisualArtworkPrefetchTest' --tests 'com.music.aria.AppleVerifiedEditionArtworkResolverTest'
+      - name: Shared shelf artwork presentation guard
+        run: ./gradlew -Pbitchord.bundleWear=false :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.AppleProminentArtworkGuardTest' --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest' --tests 'com.music.aria.ui.player.AppleQualityBadgePolicyTest' --tests 'com.music.aria.ui.player.NowPlayingNativeOverflowGlyphTest' --tests 'com.music.aria.ui.screens.AppleUnifiedSearchResultsTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ams-canonical-genre-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          retention-days: 7

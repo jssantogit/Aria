@@ -53,12 +53,12 @@ jobs:
             fi
             for path in "${conflicts[@]}"; do
               case "$path" in
-                sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt|sharedUi/src/jvmTest/kotlin/com/music/bitchord/ui/screens/HomeGenreFloatingBackClearanceTest.kt)
+                sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/HomeScreen.kt|sharedUi/src/jvmTest/kotlin/com/music/aria/ui/screens/HomeGenreFloatingBackClearanceTest.kt)
                   # PR #225 owns the single root landing policy and its tests.
                   git checkout --theirs -- "$path"
                   git add "$path"
                   ;;
-                app/src/main/java/com/music/bitchord/MainActivity.kt)
+                app/src/main/java/com/music/aria/MainActivity.kt)
                   # Preserve the IDM-specific global toolbar suppression.
                   git checkout --ours -- "$path"
                   git add "$path"
@@ -73,7 +73,7 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
-          p = Path('app/src/main/java/com/music/bitchord/MainActivity.kt')
+          p = Path('app/src/main/java/com/music/aria/MainActivity.kt')
           s = p.read_text()
           old = """rootActionsOffset = when {
                           homeRootVisible -> homeSettingsOffset

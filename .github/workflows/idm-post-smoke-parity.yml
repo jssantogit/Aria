@@ -39,41 +39,41 @@ jobs:
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
           ./gradlew --no-daemon --build-cache :app:testDevDebugUnitTest \
-            --tests 'com.music.bitchord.ItunesArtworkOnlyCapabilityTest' \
-            --tests 'com.music.bitchord.DiscogsVerifiedAppleArtworkTest' \
-            --tests 'com.music.bitchord.AppleSharedDetailAdapterTest' \
-            --tests 'com.music.bitchord.AppleNativeDetailNavigationTest' \
-            --tests 'com.music.bitchord.AppleCoverRecoveryTest' \
-            --tests 'com.music.bitchord.AppleVerifiedEditionArtworkResolverTest' \
-            --tests 'com.music.bitchord.AppleVerifiedGroupCardArtworkResolverTest' \
-            --tests 'com.music.bitchord.NativeMetadataAlbumPresentationTest' \
-            --tests 'com.music.bitchord.ui.screens.NativeSourceAlbumComposeTest' \
-            --tests 'com.music.bitchord.ui.screens.NativeSearchSecondaryActionTest' \
-            --tests 'com.music.bitchord.ui.screens.CanonicalCatalogEntityRatingsTest' \
-            --tests 'com.music.bitchord.ApplePublicSearchPagerTest' \
-            --tests 'com.music.bitchord.AppleArtistArtworkPagingTest' \
-            --tests 'com.music.bitchord.AppleEditorialNativeSearchBridgeTest' \
-            --tests 'com.music.bitchord.AppleEditionDetailEvidenceResetTest' \
-            --tests 'com.music.bitchord.CanonicalCatalogSearchPagingBoundaryTest' \
-            --tests 'com.music.bitchord.CanonicalArtistPublicTopRowsTest' \
-            --tests 'com.music.bitchord.ListenBrainzPopularityClientTest' \
-            --tests 'com.music.bitchord.CanonicalHomeEditorialDispatchTest' \
-            --tests 'com.music.bitchord.CanonicalGenreEditorialDispatchTest' \
-            --tests 'com.music.bitchord.DiscogsEditorialTaxonomyTest' \
-            --tests 'com.music.bitchord.DiscogsGenreEditorialNetworkTest' \
-            --tests 'com.music.bitchord.DiscogsGranularEditorialCursorTest' \
-            --tests 'com.music.bitchord.DiscogsNativeArtistSearchTest' \
-            --tests 'com.music.bitchord.DiscogsNativeNavigationTest' \
-            --tests 'com.music.bitchord.DiscogsNativeArtistCatalogTest' \
-            --tests 'com.music.bitchord.DiscogsNativeReleaseSearchTest' \
-            --tests 'com.music.bitchord.DiscogsNativeCatalogPresentationTest'
+            --tests 'com.music.aria.ItunesArtworkOnlyCapabilityTest' \
+            --tests 'com.music.aria.DiscogsVerifiedAppleArtworkTest' \
+            --tests 'com.music.aria.AppleSharedDetailAdapterTest' \
+            --tests 'com.music.aria.AppleNativeDetailNavigationTest' \
+            --tests 'com.music.aria.AppleCoverRecoveryTest' \
+            --tests 'com.music.aria.AppleVerifiedEditionArtworkResolverTest' \
+            --tests 'com.music.aria.AppleVerifiedGroupCardArtworkResolverTest' \
+            --tests 'com.music.aria.NativeMetadataAlbumPresentationTest' \
+            --tests 'com.music.aria.ui.screens.NativeSourceAlbumComposeTest' \
+            --tests 'com.music.aria.ui.screens.NativeSearchSecondaryActionTest' \
+            --tests 'com.music.aria.ui.screens.CanonicalCatalogEntityRatingsTest' \
+            --tests 'com.music.aria.ApplePublicSearchPagerTest' \
+            --tests 'com.music.aria.AppleArtistArtworkPagingTest' \
+            --tests 'com.music.aria.AppleEditorialNativeSearchBridgeTest' \
+            --tests 'com.music.aria.AppleEditionDetailEvidenceResetTest' \
+            --tests 'com.music.aria.CanonicalCatalogSearchPagingBoundaryTest' \
+            --tests 'com.music.aria.CanonicalArtistPublicTopRowsTest' \
+            --tests 'com.music.aria.ListenBrainzPopularityClientTest' \
+            --tests 'com.music.aria.CanonicalHomeEditorialDispatchTest' \
+            --tests 'com.music.aria.CanonicalGenreEditorialDispatchTest' \
+            --tests 'com.music.aria.DiscogsEditorialTaxonomyTest' \
+            --tests 'com.music.aria.DiscogsGenreEditorialNetworkTest' \
+            --tests 'com.music.aria.DiscogsGranularEditorialCursorTest' \
+            --tests 'com.music.aria.DiscogsNativeArtistSearchTest' \
+            --tests 'com.music.aria.DiscogsNativeNavigationTest' \
+            --tests 'com.music.aria.DiscogsNativeArtistCatalogTest' \
+            --tests 'com.music.aria.DiscogsNativeReleaseSearchTest' \
+            --tests 'com.music.aria.DiscogsNativeCatalogPresentationTest'
       - name: Shared UI search contracts
         run: |
           ./gradlew --no-daemon --build-cache :sharedUi:jvmTest \
-            --tests 'com.music.bitchord.ui.screens.AppleUnifiedSearchResultsTest' \
-            --tests 'com.music.bitchord.ui.screens.DiscogsSearchRelevanceTest' \
-            --tests 'com.music.bitchord.ui.screens.NativeSearchRowTest' \
-            --tests 'com.music.bitchord.ui.screens.NativeHomeArtistPortraitTest'
+            --tests 'com.music.aria.ui.screens.AppleUnifiedSearchResultsTest' \
+            --tests 'com.music.aria.ui.screens.DiscogsSearchRelevanceTest' \
+            --tests 'com.music.aria.ui.screens.NativeSearchRowTest' \
+            --tests 'com.music.aria.ui.screens.NativeHomeArtistPortraitTest'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

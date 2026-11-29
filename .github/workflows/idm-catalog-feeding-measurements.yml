@@ -12,85 +12,85 @@ on:
       - integration/idm-providers-main-20261121
     paths:
       - .github/workflows/idm-catalog-feeding-measurements.yml
-      - app/src/test/java/com/music/bitchord/IdmCatalogFeedingMeasurementTest.kt
-      - app/src/test/java/com/music/bitchord/IdmCatalogCapacityCurveTest.kt
-      - app/src/test/java/com/music/bitchord/CanonicalHomeGranularPagingTest.kt
-      - app/src/test/java/com/music/bitchord/AppleHomeVerifiedPoolCapacityTest.kt
-      - app/src/test/java/com/music/bitchord/AppleNativeHomeDiscoveryTest.kt
-      - app/src/test/java/com/music/bitchord/AppleExploreGenreEditorialTest.kt
-      - app/src/test/java/com/music/bitchord/CanonicalGenreTaxonomyTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsHomeGranularPagingTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsGenreGranularPagingTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsGranularEditorialCursorTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsClientContractTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsTransportSafetyTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsNativeArtistCatalogTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsNativeReleaseSearchTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsNativeArtistSearchTest.kt
-      - app/src/test/java/com/music/bitchord/NativeArtistTrackOriginTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsEvidenceContractTest.kt
-      - app/src/test/java/com/music/bitchord/NativeMetadataAlbumPresentationTest.kt
-      - app/src/test/java/com/music/bitchord/AppleEditorialNativeSearchBridgeTest.kt
-      - app/src/test/java/com/music/bitchord/AppleSharedDetailAdapterTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsMasterVersionPreviewTest.kt
-      - app/src/test/java/com/music/bitchord/ApplePublicSearchPagerTest.kt
-      - app/src/test/java/com/music/bitchord/MusicBrainzCatalogSearchTest.kt
-      - app/src/test/java/com/music/bitchord/CanonicalSearchCategoryFilterTest.kt
-      - app/src/test/java/com/music/bitchord/MusicBrainzCatalogGraphTest.kt
-      - app/src/test/java/com/music/bitchord/AppleArtistDiscographyPagerTest.kt
-      - app/src/test/java/com/music/bitchord/AppleEditorialCatalogRepositoryTest.kt
-      - app/src/test/java/com/music/bitchord/AppleEditorialClassificationTest.kt
-      - app/src/test/java/com/music/bitchord/AppleMusicBrainzEditionMatcherTest.kt
-      - app/src/test/java/com/music/bitchord/AppleAlbumEditionReconciliationServiceTest.kt
-      - app/src/test/java/com/music/bitchord/ItunesCatalogClientTest.kt
-      - app/src/test/java/com/music/bitchord/ItunesEditorialCatalogTest.kt
-      - sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/DiscogsNativeCatalogRows.kt
-      - sharedUi/src/jvmTest/kotlin/com/music/bitchord/ui/screens/DiscogsSearchRelevanceTest.kt
-      - app/src/test/java/com/music/bitchord/IdmCatalogLiveObservationTest.kt
-      - app/src/main/java/com/music/bitchord/data/catalog/metadata/**
-      - app/src/main/java/com/music/bitchord/ui/**
+      - app/src/test/java/com/music/aria/IdmCatalogFeedingMeasurementTest.kt
+      - app/src/test/java/com/music/aria/IdmCatalogCapacityCurveTest.kt
+      - app/src/test/java/com/music/aria/CanonicalHomeGranularPagingTest.kt
+      - app/src/test/java/com/music/aria/AppleHomeVerifiedPoolCapacityTest.kt
+      - app/src/test/java/com/music/aria/AppleNativeHomeDiscoveryTest.kt
+      - app/src/test/java/com/music/aria/AppleExploreGenreEditorialTest.kt
+      - app/src/test/java/com/music/aria/CanonicalGenreTaxonomyTest.kt
+      - app/src/test/java/com/music/aria/DiscogsHomeGranularPagingTest.kt
+      - app/src/test/java/com/music/aria/DiscogsGenreGranularPagingTest.kt
+      - app/src/test/java/com/music/aria/DiscogsGranularEditorialCursorTest.kt
+      - app/src/test/java/com/music/aria/DiscogsClientContractTest.kt
+      - app/src/test/java/com/music/aria/DiscogsTransportSafetyTest.kt
+      - app/src/test/java/com/music/aria/DiscogsNativeArtistCatalogTest.kt
+      - app/src/test/java/com/music/aria/DiscogsNativeReleaseSearchTest.kt
+      - app/src/test/java/com/music/aria/DiscogsNativeArtistSearchTest.kt
+      - app/src/test/java/com/music/aria/NativeArtistTrackOriginTest.kt
+      - app/src/test/java/com/music/aria/DiscogsEvidenceContractTest.kt
+      - app/src/test/java/com/music/aria/NativeMetadataAlbumPresentationTest.kt
+      - app/src/test/java/com/music/aria/AppleEditorialNativeSearchBridgeTest.kt
+      - app/src/test/java/com/music/aria/AppleSharedDetailAdapterTest.kt
+      - app/src/test/java/com/music/aria/DiscogsMasterVersionPreviewTest.kt
+      - app/src/test/java/com/music/aria/ApplePublicSearchPagerTest.kt
+      - app/src/test/java/com/music/aria/MusicBrainzCatalogSearchTest.kt
+      - app/src/test/java/com/music/aria/CanonicalSearchCategoryFilterTest.kt
+      - app/src/test/java/com/music/aria/MusicBrainzCatalogGraphTest.kt
+      - app/src/test/java/com/music/aria/AppleArtistDiscographyPagerTest.kt
+      - app/src/test/java/com/music/aria/AppleEditorialCatalogRepositoryTest.kt
+      - app/src/test/java/com/music/aria/AppleEditorialClassificationTest.kt
+      - app/src/test/java/com/music/aria/AppleMusicBrainzEditionMatcherTest.kt
+      - app/src/test/java/com/music/aria/AppleAlbumEditionReconciliationServiceTest.kt
+      - app/src/test/java/com/music/aria/ItunesCatalogClientTest.kt
+      - app/src/test/java/com/music/aria/ItunesEditorialCatalogTest.kt
+      - sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/DiscogsNativeCatalogRows.kt
+      - sharedUi/src/jvmTest/kotlin/com/music/aria/ui/screens/DiscogsSearchRelevanceTest.kt
+      - app/src/test/java/com/music/aria/IdmCatalogLiveObservationTest.kt
+      - app/src/main/java/com/music/aria/data/catalog/metadata/**
+      - app/src/main/java/com/music/aria/ui/**
   pull_request:
     branches:
       - main
     paths:
       - .github/workflows/idm-catalog-feeding-measurements.yml
-      - app/src/test/java/com/music/bitchord/IdmCatalogFeedingMeasurementTest.kt
-      - app/src/test/java/com/music/bitchord/IdmCatalogCapacityCurveTest.kt
-      - app/src/test/java/com/music/bitchord/CanonicalHomeGranularPagingTest.kt
-      - app/src/test/java/com/music/bitchord/AppleHomeVerifiedPoolCapacityTest.kt
-      - app/src/test/java/com/music/bitchord/AppleNativeHomeDiscoveryTest.kt
-      - app/src/test/java/com/music/bitchord/AppleExploreGenreEditorialTest.kt
-      - app/src/test/java/com/music/bitchord/CanonicalGenreTaxonomyTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsHomeGranularPagingTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsGenreGranularPagingTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsGranularEditorialCursorTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsClientContractTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsTransportSafetyTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsNativeArtistCatalogTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsNativeReleaseSearchTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsNativeArtistSearchTest.kt
-      - app/src/test/java/com/music/bitchord/NativeArtistTrackOriginTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsEvidenceContractTest.kt
-      - app/src/test/java/com/music/bitchord/NativeMetadataAlbumPresentationTest.kt
-      - app/src/test/java/com/music/bitchord/AppleEditorialNativeSearchBridgeTest.kt
-      - app/src/test/java/com/music/bitchord/AppleSharedDetailAdapterTest.kt
-      - app/src/test/java/com/music/bitchord/DiscogsMasterVersionPreviewTest.kt
-      - app/src/test/java/com/music/bitchord/ApplePublicSearchPagerTest.kt
-      - app/src/test/java/com/music/bitchord/MusicBrainzCatalogSearchTest.kt
-      - app/src/test/java/com/music/bitchord/CanonicalSearchCategoryFilterTest.kt
-      - app/src/test/java/com/music/bitchord/MusicBrainzCatalogGraphTest.kt
-      - app/src/test/java/com/music/bitchord/AppleArtistDiscographyPagerTest.kt
-      - app/src/test/java/com/music/bitchord/AppleEditorialCatalogRepositoryTest.kt
-      - app/src/test/java/com/music/bitchord/AppleEditorialClassificationTest.kt
-      - app/src/test/java/com/music/bitchord/AppleMusicBrainzEditionMatcherTest.kt
-      - app/src/test/java/com/music/bitchord/AppleAlbumEditionReconciliationServiceTest.kt
-      - app/src/test/java/com/music/bitchord/ItunesCatalogClientTest.kt
-      - app/src/test/java/com/music/bitchord/ItunesEditorialCatalogTest.kt
-      - sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/DiscogsNativeCatalogRows.kt
-      - sharedUi/src/jvmTest/kotlin/com/music/bitchord/ui/screens/DiscogsSearchRelevanceTest.kt
-      - app/src/test/java/com/music/bitchord/IdmCatalogLiveObservationTest.kt
-      - app/src/main/java/com/music/bitchord/data/catalog/metadata/**
-      - app/src/main/java/com/music/bitchord/ui/**
+      - app/src/test/java/com/music/aria/IdmCatalogFeedingMeasurementTest.kt
+      - app/src/test/java/com/music/aria/IdmCatalogCapacityCurveTest.kt
+      - app/src/test/java/com/music/aria/CanonicalHomeGranularPagingTest.kt
+      - app/src/test/java/com/music/aria/AppleHomeVerifiedPoolCapacityTest.kt
+      - app/src/test/java/com/music/aria/AppleNativeHomeDiscoveryTest.kt
+      - app/src/test/java/com/music/aria/AppleExploreGenreEditorialTest.kt
+      - app/src/test/java/com/music/aria/CanonicalGenreTaxonomyTest.kt
+      - app/src/test/java/com/music/aria/DiscogsHomeGranularPagingTest.kt
+      - app/src/test/java/com/music/aria/DiscogsGenreGranularPagingTest.kt
+      - app/src/test/java/com/music/aria/DiscogsGranularEditorialCursorTest.kt
+      - app/src/test/java/com/music/aria/DiscogsClientContractTest.kt
+      - app/src/test/java/com/music/aria/DiscogsTransportSafetyTest.kt
+      - app/src/test/java/com/music/aria/DiscogsNativeArtistCatalogTest.kt
+      - app/src/test/java/com/music/aria/DiscogsNativeReleaseSearchTest.kt
+      - app/src/test/java/com/music/aria/DiscogsNativeArtistSearchTest.kt
+      - app/src/test/java/com/music/aria/NativeArtistTrackOriginTest.kt
+      - app/src/test/java/com/music/aria/DiscogsEvidenceContractTest.kt
+      - app/src/test/java/com/music/aria/NativeMetadataAlbumPresentationTest.kt
+      - app/src/test/java/com/music/aria/AppleEditorialNativeSearchBridgeTest.kt
+      - app/src/test/java/com/music/aria/AppleSharedDetailAdapterTest.kt
+      - app/src/test/java/com/music/aria/DiscogsMasterVersionPreviewTest.kt
+      - app/src/test/java/com/music/aria/ApplePublicSearchPagerTest.kt
+      - app/src/test/java/com/music/aria/MusicBrainzCatalogSearchTest.kt
+      - app/src/test/java/com/music/aria/CanonicalSearchCategoryFilterTest.kt
+      - app/src/test/java/com/music/aria/MusicBrainzCatalogGraphTest.kt
+      - app/src/test/java/com/music/aria/AppleArtistDiscographyPagerTest.kt
+      - app/src/test/java/com/music/aria/AppleEditorialCatalogRepositoryTest.kt
+      - app/src/test/java/com/music/aria/AppleEditorialClassificationTest.kt
+      - app/src/test/java/com/music/aria/AppleMusicBrainzEditionMatcherTest.kt
+      - app/src/test/java/com/music/aria/AppleAlbumEditionReconciliationServiceTest.kt
+      - app/src/test/java/com/music/aria/ItunesCatalogClientTest.kt
+      - app/src/test/java/com/music/aria/ItunesEditorialCatalogTest.kt
+      - sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/DiscogsNativeCatalogRows.kt
+      - sharedUi/src/jvmTest/kotlin/com/music/aria/ui/screens/DiscogsSearchRelevanceTest.kt
+      - app/src/test/java/com/music/aria/IdmCatalogLiveObservationTest.kt
+      - app/src/main/java/com/music/aria/data/catalog/metadata/**
+      - app/src/main/java/com/music/aria/ui/**
   workflow_dispatch:
     inputs:
       live_scope:
@@ -160,49 +160,49 @@ jobs:
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
-            --tests 'com.music.bitchord.IdmCatalogFeedingMeasurementTest' \
-            --tests 'com.music.bitchord.IdmCatalogCapacityCurveTest' \
-            --tests 'com.music.bitchord.CanonicalHomeGranularPagingTest' \
-            --tests 'com.music.bitchord.AppleHomeVerifiedPoolCapacityTest' \
-            --tests 'com.music.bitchord.AppleNativeHomeDiscoveryTest' \
-            --tests 'com.music.bitchord.AppleExploreGenreEditorialTest' \
-            --tests 'com.music.bitchord.ui.CanonicalGenreTaxonomyTest' \
-            --tests 'com.music.bitchord.DiscogsHomeGranularPagingTest' \
-            --tests 'com.music.bitchord.DiscogsGenreGranularPagingTest' \
-            --tests 'com.music.bitchord.DiscogsGranularEditorialCursorTest' \
-            --tests 'com.music.bitchord.DiscogsClientContractTest' \
-            --tests 'com.music.bitchord.DiscogsTransportSafetyTest' \
-            --tests 'com.music.bitchord.DiscogsNativeArtistCatalogTest' \
-            --tests 'com.music.bitchord.DiscogsNativeReleaseSearchTest' \
-            --tests 'com.music.bitchord.DiscogsNativeArtistSearchTest' \
-            --tests 'com.music.bitchord.NativeArtistTrackOriginTest' \
-            --tests 'com.music.bitchord.DiscogsEvidenceContractTest' \
-            --tests 'com.music.bitchord.NativeMetadataAlbumPresentationTest' \
-            --tests 'com.music.bitchord.AppleEditorialNativeSearchBridgeTest' \
-            --tests 'com.music.bitchord.AppleSharedDetailAdapterTest' \
-            --tests 'com.music.bitchord.DiscogsMasterVersionPreviewTest' \
-            --tests 'com.music.bitchord.ApplePublicSearchPagerTest' \
-            --tests 'com.music.bitchord.MusicBrainzCatalogSearchTest' \
-            --tests 'com.music.bitchord.CanonicalSearchCategoryFilterTest' \
-            --tests 'com.music.bitchord.MusicBrainzCatalogGraphTest' \
-            --tests 'com.music.bitchord.AppleArtistDiscographyPagerTest' \
-            --tests 'com.music.bitchord.AppleEditorialCatalogRepositoryTest' \
-            --tests 'com.music.bitchord.AppleEditorialClassificationTest' \
-            --tests 'com.music.bitchord.AppleMusicBrainzEditionMatcherTest' \
-            --tests 'com.music.bitchord.AppleAlbumEditionReconciliationServiceTest' \
-            --tests 'com.music.bitchord.ItunesCatalogClientTest' \
-            --tests 'com.music.bitchord.ItunesEditorialCatalogTest' \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.aggregateReportAcceptsHttpStatusCountersWithoutLiveNetwork' \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.relevanceReviewIsBoundedAndDoesNotPublishNativeIds' \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.frozenSearchAnchorAllowsOnlyEquivalentApostropheTypography'
+            --tests 'com.music.aria.IdmCatalogFeedingMeasurementTest' \
+            --tests 'com.music.aria.IdmCatalogCapacityCurveTest' \
+            --tests 'com.music.aria.CanonicalHomeGranularPagingTest' \
+            --tests 'com.music.aria.AppleHomeVerifiedPoolCapacityTest' \
+            --tests 'com.music.aria.AppleNativeHomeDiscoveryTest' \
+            --tests 'com.music.aria.AppleExploreGenreEditorialTest' \
+            --tests 'com.music.aria.ui.CanonicalGenreTaxonomyTest' \
+            --tests 'com.music.aria.DiscogsHomeGranularPagingTest' \
+            --tests 'com.music.aria.DiscogsGenreGranularPagingTest' \
+            --tests 'com.music.aria.DiscogsGranularEditorialCursorTest' \
+            --tests 'com.music.aria.DiscogsClientContractTest' \
+            --tests 'com.music.aria.DiscogsTransportSafetyTest' \
+            --tests 'com.music.aria.DiscogsNativeArtistCatalogTest' \
+            --tests 'com.music.aria.DiscogsNativeReleaseSearchTest' \
+            --tests 'com.music.aria.DiscogsNativeArtistSearchTest' \
+            --tests 'com.music.aria.NativeArtistTrackOriginTest' \
+            --tests 'com.music.aria.DiscogsEvidenceContractTest' \
+            --tests 'com.music.aria.NativeMetadataAlbumPresentationTest' \
+            --tests 'com.music.aria.AppleEditorialNativeSearchBridgeTest' \
+            --tests 'com.music.aria.AppleSharedDetailAdapterTest' \
+            --tests 'com.music.aria.DiscogsMasterVersionPreviewTest' \
+            --tests 'com.music.aria.ApplePublicSearchPagerTest' \
+            --tests 'com.music.aria.MusicBrainzCatalogSearchTest' \
+            --tests 'com.music.aria.CanonicalSearchCategoryFilterTest' \
+            --tests 'com.music.aria.MusicBrainzCatalogGraphTest' \
+            --tests 'com.music.aria.AppleArtistDiscographyPagerTest' \
+            --tests 'com.music.aria.AppleEditorialCatalogRepositoryTest' \
+            --tests 'com.music.aria.AppleEditorialClassificationTest' \
+            --tests 'com.music.aria.AppleMusicBrainzEditionMatcherTest' \
+            --tests 'com.music.aria.AppleAlbumEditionReconciliationServiceTest' \
+            --tests 'com.music.aria.ItunesCatalogClientTest' \
+            --tests 'com.music.aria.ItunesEditorialCatalogTest' \
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.aggregateReportAcceptsHttpStatusCountersWithoutLiveNetwork' \
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.relevanceReviewIsBoundedAndDoesNotPublishNativeIds' \
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.frozenSearchAnchorAllowsOnlyEquivalentApostropheTypography'
 
       - name: Exercise shared native search presentation and relevance
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :sharedUi:jvmTest \
-            --tests 'com.music.bitchord.ui.screens.DiscogsSearchRelevanceTest' \
-            --tests 'com.music.bitchord.ui.screens.AppleUnifiedSearchResultsTest' \
-            --tests 'com.music.bitchord.ui.screens.NativeSearchRowTest'
+            --tests 'com.music.aria.ui.screens.DiscogsSearchRelevanceTest' \
+            --tests 'com.music.aria.ui.screens.AppleUnifiedSearchResultsTest' \
+            --tests 'com.music.aria.ui.screens.NativeSearchRowTest'
 
       - name: Check completeness and write aggregate comparison
         shell: bash
@@ -300,8 +300,8 @@ jobs:
               out.write("|---|---:|---:|---:|---:|\n")
               for suite in suites:
                   path = Path("app/build/test-results/testDevDebugUnitTest") / (
-                      ("TEST-com.music.bitchord.ui." if suite == "CanonicalGenreTaxonomyTest"
-                       else "TEST-com.music.bitchord.") + suite + ".xml"
+                      ("TEST-com.music.aria.ui." if suite == "CanonicalGenreTaxonomyTest"
+                       else "TEST-com.music.aria.") + suite + ".xml"
                   )
                   if not path.is_file():
                       raise SystemExit("Missing Home granular regression suite: " + suite)
@@ -316,7 +316,7 @@ jobs:
               out.write("it does not establish remote pagination completeness.\n")
           # This exact test is deliberately secretless and must pass before
           # the expensive live job starts, not merely appear as a skipped suite.
-          schema_report = Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.bitchord.IdmCatalogLiveObservationTest.xml")
+          schema_report = Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.IdmCatalogLiveObservationTest.xml")
           if not schema_report.is_file():
               raise SystemExit("Missing offline live-report schema regression")
           schema_tests = ET.parse(schema_report).getroot().findall("testcase")
@@ -337,7 +337,7 @@ jobs:
               out.write("|---|---:|---:|---:|---:|\n")
               for suite in ("DiscogsSearchRelevanceTest", "AppleUnifiedSearchResultsTest", "NativeSearchRowTest"):
                   path = Path("sharedUi/build/test-results/jvmTest") / (
-                      "TEST-com.music.bitchord.ui.screens." + suite + ".xml"
+                      "TEST-com.music.aria.ui.screens." + suite + ".xml"
                   )
                   if not path.is_file():
                       raise SystemExit("Missing shared search regression suite: " + suite)
@@ -424,7 +424,7 @@ jobs:
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.live_sources_and_collective_fallback_use_canonical_pipeline'
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.live_sources_and_collective_fallback_use_canonical_pipeline'
 
       - name: Summarize exact live results and capability blocks
         if: env.IDM_CATALOG_LIVE_SCOPE == 'full'
@@ -497,7 +497,7 @@ jobs:
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.live_genre_parity_matrix'
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.live_genre_parity_matrix'
 
       - name: Summarize all 45 genre matrix cells
         if: env.IDM_CATALOG_LIVE_SCOPE == 'full'
@@ -539,7 +539,7 @@ jobs:
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.live_artist_parity_matrix'
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.live_artist_parity_matrix'
 
       - name: Summarize all 30 artist matrix cells
         if: env.IDM_CATALOG_LIVE_SCOPE == 'full'
@@ -588,7 +588,7 @@ jobs:
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.live_album_parity_matrix'
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.live_album_parity_matrix'
 
       - name: Summarize selected album matrix cells
         if: env.IDM_CATALOG_LIVE_SCOPE != 'itunes-musicbrainz-search'
@@ -672,7 +672,7 @@ jobs:
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
-            --tests 'com.music.bitchord.IdmCatalogLiveObservationTest.live_search_parity_matrix'
+            --tests 'com.music.aria.IdmCatalogLiveObservationTest.live_search_parity_matrix'
 
       - name: Summarize selected search matrix cells and unresolved labels
         if: env.IDM_CATALOG_LIVE_SCOPE != 'itunes-albums'

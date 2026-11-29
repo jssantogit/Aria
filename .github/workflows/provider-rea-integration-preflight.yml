@@ -115,7 +115,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.bitchord.DislikeSkipPolicyTest'
+          ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.DislikeSkipPolicyTest'
           status=$?
           if [ "$status" -ne 0 ]; then
             python3 - <<'PY'
@@ -194,7 +194,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source=app/src/main/java/com/music/bitchord/ui/screens/DetailScreen.kt
+          source=app/src/main/java/com/music/aria/ui/screens/DetailScreen.kt
           echo "Combined DetailScreen at failed SHA (read-only, runner-local):"
           if test -f "$source"; then
             nl -ba "$source" | sed -n '910,975p;1025,1085p'
