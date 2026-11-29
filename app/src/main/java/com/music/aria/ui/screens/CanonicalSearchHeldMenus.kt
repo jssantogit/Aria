@@ -81,11 +81,15 @@ internal fun CanonicalSearchHeldMenus(
     val publicPins by publicRepository.pins.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val recordingMbid = catalogRow?.takeIf { it.kind == CanonicalSearchKind.RECORDING }?.musicBrainzId
-    val prepared by produceState<A0MusicBrainzAcquisitionCatalogReader.PreparedTrack?>(null, context, recordingMbid) {
+    val trackMbid = catalogRow?.takeIf { it.kind == CanonicalSearchKind.RECORDING }?.trackMbid
+    val prepared by produceState<Pair<String?,A0MusicBrainzAcquisitionCatalogReader.PreparedTrack>?>(
+        null, context, recordingMbid, trackMbid,
+    ) {
         value = null
-        if(recordingMbid!=null) value = SoulseekDownloadAction.prepareCatalogRecording(context, recordingMbid)
+        if(recordingMbid!=null) value = SoulseekDownloadAction.prepareCatalogRecording(context, recordingMbid,trackMbid)
+            ?.let { trackMbid to it }
     }
-    var submitting by remember(recordingMbid) { mutableStateOf(false) }
+    var submitting by remember(recordingMbid,trackMbid) { mutableStateOf(false) }
 
     HeldContextMenu(
         item = catalogRow,
@@ -105,8 +109,11 @@ internal fun CanonicalSearchHeldMenus(
             subtitle = row.subtitle.orEmpty().take(240),
             artworkUrl = trustedCatalogMetadataPinArtwork(row.artworkUri),
         )
-        val downloadTarget=prepared?.takeIf { row.kind==CanonicalSearchKind.RECORDING &&
-            it.intent.ids?.recordingMbid.equals(row.musicBrainzId,ignoreCase=true) }
+        val downloadTarget=prepared?.takeIf { it.first==row.trackMbid }?.second?.takeIf {
+            row.kind==CanonicalSearchKind.RECORDING &&
+                it.intent.ids?.recordingMbid.equals(row.musicBrainzId,ignoreCase=true) &&
+                (row.trackMbid==null || it.trackMbid.equals(row.trackMbid,ignoreCase=true))
+        }
         BrowseActionsSheet(
             target = BrowseTarget(
                 browseId = route,
@@ -135,7 +142,7 @@ internal fun CanonicalSearchHeldMenus(
                 submitting=true
                 scope.launch {
                     try {
-                        val result=SoulseekDownloadAction.submitCatalogRecording(context,downloadTarget)
+                        val result=SoulseekDownloadAction.submitCatalogRecording(context,downloadTarget,row.trackMbid)
                         val message=when(result) {
                             SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
                             SoulseekDownloadAction.Result.NETWORK_RESTRICTED -> "Download bloqueado pela opção Somente Wi-Fi."

@@ -75,6 +75,19 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     ):PreparedTrack? = prepare(releaseMbid,recordingMbid,trackMbid,expectedGroupMbid,quality,
         Scope.RECORDING_IN_RELEASE_CONTEXT)
 
+    /** A row on a release page already holds an exact Track MBID. Resolve its
+     * persisted release context, not the first recording match in the cache.
+     * An invalid/stale explicit slot must never fall back to a different slot. */
+    suspend fun prepareRecordingFromSlot(recordingMbid:String,trackMbid:String,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedTrack? {
+        val track=dao.catalogMusicBrainzTrack(trackMbid.lowercase(Locale.ROOT)) ?:return null
+        val release=dao.musicBrainzReleaseEnrichment(track.releaseId)?.mbid ?:return null
+        return prepareRecordingFromTrack(release,recordingMbid,trackMbid,quality=quality)
+            ?.takeIf { it.intent.expectedDurationSeconds!=null }
+    }
+
     /** Only for a metadata-only recording row with no explicit edition context.
      * Never fetch or pick an arbitrary edition; absent or multiple cached slots
      * are unavailable. The selected slot still passes the full relationship check. */

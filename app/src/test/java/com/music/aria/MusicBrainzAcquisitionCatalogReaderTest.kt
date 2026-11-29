@@ -162,6 +162,27 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(recordingRequest.trackMbid,unique.trackMbid)
             assertEquals(recordingRequest.scope,unique.scope)
             assertNull(reader.prepareUniqueRecording(missing))
+            assertEquals(track,reader.prepareRecordingFromSlot(rec,track)?.trackMbid)
+            assertNull(reader.prepareRecordingFromSlot(missing,track))
+            assertNull(reader.prepareRecordingFromSlot(rec,missing))
+            // Two valid editions: a search-only recording must abstain, while
+            // an explicit track on either page retains its own album context.
+            dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
+                trackMbid=missing,releaseId="other-edition",recordingId="recording",mediumNumber=1,
+                trackNumber=1,title="Song",durationMs=180_000,artistDisplay="Artist"))
+            dao.upsertMusicBrainzReleaseEnrichment(MusicBrainzReleaseEnrichmentEntity(
+                releaseId="other-edition",mbid=other,title="Other Album",artistDisplay="Artist",
+                releaseDate=null,country=null,status="Official",fetchedAtEpochMs=1L))
+            assertNull(reader.prepareUniqueRecording(rec))
+            val otherSlot=reader.prepareRecordingFromSlot(rec,missing)!!
+            assertEquals(other,otherSlot.intent.ids?.releaseMbid)
+            assertEquals("Other Album",otherSlot.intent.requestedAlbum)
+            assertEquals(release,reader.prepareRecordingFromSlot(rec,track)?.intent?.ids?.releaseMbid)
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,reader.preflight(listOf(otherSlot)))
+            dao.deleteObsoleteCatalogMusicBrainzTracks("other-edition",listOf(missing))
+            assertNull(reader.prepareRecordingFromSlot(rec,missing))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,reader.preflight(listOf(otherSlot)))
+            assertEquals(track,reader.prepareUniqueRecording(rec)?.trackMbid)
             assertFalse(recordingRequest.intent.strictExactRelease)
             assertEquals(prepared.intent.requestedAlbum,recordingRequest.intent.requestedAlbum)
             assertEquals(prepared.compatibilityRecordingIds,recordingRequest.compatibilityRecordingIds)

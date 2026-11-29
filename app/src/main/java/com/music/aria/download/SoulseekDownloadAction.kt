@@ -18,7 +18,7 @@ internal object SoulseekDownloadAction {
     enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
 
     /** Read-only menu capability. Does not start discovery or a transfer. */
-    suspend fun prepareCatalogRecording(context:Context,recordingMbid:String):
+    suspend fun prepareCatalogRecording(context:Context,recordingMbid:String,trackMbid:String?=null):
         A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = withContext(Dispatchers.IO) {
         val app=context.applicationContext
         if(!BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" || !A0AndroidAutoConsent.enabled(app))
@@ -28,7 +28,9 @@ internal object SoulseekDownloadAction {
                 val quality=A0SoulseekQualityProfiles.snapshot(AppSettings.downloadQualityProfile.value,
                     AppSettings.downloadCustomOptions.value)
                 val reader=A0MusicBrainzAcquisitionCatalogReader(CanonicalCatalogDatabase.get(app).catalogDao())
-                reader.prepareUniqueRecording(recordingMbid,quality)?.takeIf {
+                val target=if(trackMbid==null) reader.prepareUniqueRecording(recordingMbid,quality)
+                    else reader.prepareRecordingFromSlot(recordingMbid,trackMbid,quality)
+                target?.takeIf {
                     reader.preflight(listOf(it))==A0MusicBrainzAcquisitionCatalogReader.Preflight.READY
                 }
             }
@@ -40,12 +42,15 @@ internal object SoulseekDownloadAction {
      * fallback if a once-valid canonical target became ambiguous or stale. */
     suspend fun submitCatalogRecording(context:Context,
         target:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack,
+        explicitTrackMbid:String?=null,
     ):Result {
         if(target.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT ||
             !target.scopeMatchesIntent)return Result.UNSUPPORTED
         if(!AppSettings.downloadsAllowedNow)return Result.NETWORK_RESTRICTED
         val mbid=target.intent.ids?.recordingMbid ?:return Result.UNSUPPORTED
-        val fresh=prepareCatalogRecording(context,mbid) ?:return Result.REFUSED
+        if(explicitTrackMbid!=null && !target.trackMbid.equals(explicitTrackMbid,ignoreCase=true))
+            return Result.REFUSED
+        val fresh=prepareCatalogRecording(context,mbid,explicitTrackMbid) ?:return Result.REFUSED
         val entry=SoulseekBatchPlan.fromPrepared(target) ?:return Result.REFUSED
         if(fresh.trackMbid!=target.trackMbid || fresh.query!=target.query ||
             fresh.intent.ids?.releaseMbid!=target.intent.ids?.releaseMbid ||
