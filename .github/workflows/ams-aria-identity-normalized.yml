@@ -475,6 +475,45 @@ jobs:
           subprocess.run(["git","add","--",str(p),str(t)],check=True)
           print("IDM_AMS_SEARCH_IDENTITY_CONTRACT_RECONCILED")
           PY
+          # Remove duplicate declarations introduced by nonconflicting edits.
+          python3 - <<'PY'
+          import re,subprocess
+          from pathlib import Path
+          root=Path("app/src/main/java/com/music/aria/ui/screens")
+          p=root/"AppleNativeDetailNavigation.kt"
+          data=p.read_text()
+          # Remove only the less restrictive AMS-era implementation; the IDM
+          # implementation shares the verified related-album admission policy.
+          pattern=re.compile(r"internal fun appleNativeShelfEntryForRoute\(.*?^}",re.M|re.S)
+          matches=list(pattern.finditer(data))
+          assert len(matches)==2,(p,len(matches))
+          weak=[m for m in matches if "-> artist.albums" in m.group() and "-> album.relatedAlbums" in m.group()]
+          strong=[m for m in matches if "appleNativeArtistAlbumEntries(artist)" in m.group() and "appleNativeRelatedAlbumEntries(album)" in m.group()]
+          assert len(weak)==len(strong)==1
+          data=data[:weak[0].start()]+data[weak[0].end():]
+          # A documentation comment adjacent to the removed function must
+          # not be left attached to an unrelated declaration.
+          data=re.sub(r"/\*\* A retained artist and an open album may coexist for Back navigation\.\n \* Only the visible route may nominate a related item\. \*/\n\n+", "",data)
+          assert len(list(pattern.finditer(data)))==1
+          p.write_text(data)
+          q=root/"CanonicalCatalogReleaseOverflowMenu.kt"
+          data=q.read_text()
+          needle="    sourceStoreUrl: String? = null,\n"
+          assert data.count(needle)==2,(q,data.count(needle))
+          pos=data.rfind(needle)
+          data=data[:pos]+data[pos+len(needle):]
+          q.write_text(data)
+          r=root/"CanonicalProviderDetailHost.kt"
+          data=r.read_text()
+          for name in ("BuiltInProviderKeys","ProviderCapability","ProviderRuntime"):
+              needle="import com.music.aria.data.providers."+name+"\n"
+              assert data.count(needle)==2,(r,name,data.count(needle))
+              pos=data.rfind(needle)
+              data=data[:pos]+data[pos+len(needle):]
+          r.write_text(data)
+          subprocess.run(["git","add","--",str(p),str(q),str(r)],check=True)
+          print("IDM_AMS_DUPLICATE_DECLARATIONS_REMOVED")
+          PY
           test -z "$(git ls-files -u)"
           git diff --cached --check
           tree=$(git write-tree)
