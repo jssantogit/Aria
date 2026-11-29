@@ -4,10 +4,61 @@ import android.content.Context
 import com.music.aria.BuildConfig
 import com.music.aria.data.model.Song
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.acquisition.a0.A0AndroidAutoConsent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Shared explicit download action. UI and instrumentation enter the same queue. */
 internal object SoulseekDownloadAction {
     enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
+
+    /** Read-only menu capability. Does not start discovery or a transfer. */
+    suspend fun prepareCatalogRecording(context:Context,recordingMbid:String):
+        A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = withContext(Dispatchers.IO) {
+        val app=context.applicationContext
+        if(!BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" || !A0AndroidAutoConsent.enabled(app))
+            return@withContext null
+        try {
+            withTimeoutOrNull(5_000L) {
+                val quality=A0SoulseekQualityProfiles.snapshot(AppSettings.downloadQualityProfile.value,
+                    AppSettings.downloadCustomOptions.value)
+                val reader=A0MusicBrainzAcquisitionCatalogReader(CanonicalCatalogDatabase.get(app).catalogDao())
+                reader.prepareUniqueRecording(recordingMbid,quality)?.takeIf {
+                    reader.preflight(listOf(it))==A0MusicBrainzAcquisitionCatalogReader.Preflight.READY
+                }
+            }
+        }catch(e:CancellationException) { throw e }
+        catch(_:Exception) { null }
+    }
+
+    /** Called only by an explicit catalog download action. No legacy title
+     * fallback if a once-valid canonical target became ambiguous or stale. */
+    suspend fun submitCatalogRecording(context:Context,
+        target:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack,
+    ):Result {
+        if(target.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT ||
+            !target.scopeMatchesIntent)return Result.UNSUPPORTED
+        if(!AppSettings.downloadsAllowedNow)return Result.NETWORK_RESTRICTED
+        val mbid=target.intent.ids?.recordingMbid ?:return Result.UNSUPPORTED
+        val fresh=prepareCatalogRecording(context,mbid) ?:return Result.REFUSED
+        val entry=SoulseekBatchPlan.fromPrepared(target) ?:return Result.REFUSED
+        if(fresh.trackMbid!=target.trackMbid || fresh.query!=target.query ||
+            fresh.intent.ids?.releaseMbid!=target.intent.ids?.releaseMbid ||
+            fresh.intent.ids?.releaseGroupMbid!=target.intent.ids?.releaseGroupMbid ||
+            fresh.intent.requestedAlbum!=target.intent.requestedAlbum ||
+            fresh.intent.expectedDurationSeconds!=target.intent.expectedDurationSeconds ||
+            fresh.intent.artistCredits!=target.intent.artistCredits || fresh.intent.title!=target.intent.title ||
+            fresh.intent.requestedVersion!=target.intent.requestedVersion ||
+            fresh.compatibilityRecordingIds!=target.compatibilityRecordingIds ||
+            !entry.matchesQuality(fresh.intent.quality))return Result.REFUSED
+        // Do not fabricate a source Song or mark the MBID as a verified local asset.
+        return if(Downloads.enqueueSoulseekAuto(context,listOf(entry))) Result.QUEUED else Result.REFUSED
+    }
 
     fun submit(context:Context,requested:List<Song>,from:DownloadTarget?,playing:Song?=null):Result {
         val pilot = BuildConfig.FLAVOR == "dev" && BuildConfig.DEBUG

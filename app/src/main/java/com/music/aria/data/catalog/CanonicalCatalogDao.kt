@@ -234,6 +234,9 @@ internal data class CanonicalAcquisitionReleaseEvidenceRow(
     val ambiguousGroup:Boolean,
 )
 
+/** Cached context for a recording-only catalog action; never a guessed release. */
+internal data class CanonicalAcquisitionRecordingSlot(val releaseMbid:String,val trackMbid:String)
+
 /** Exact edition-track metadata, captured under one Room transaction. */
 internal data class CanonicalAcquisitionTrackSelection(
     val track:CatalogMusicBrainzTrackEntity,
@@ -243,6 +246,19 @@ internal data class CanonicalAcquisitionTrackSelection(
 
 @Dao
 internal interface CanonicalCatalogDao {
+
+    /** A second cached slot is ambiguity, not a ranking tie to break. */
+    @Query("""
+        SELECT DISTINCT releaseIdentity.externalId AS releaseMbid, track.trackMbid AS trackMbid
+        FROM catalog_external_identity AS rec
+        JOIN catalog_musicbrainz_track AS track ON track.recordingId = rec.entityId
+        JOIN catalog_external_identity AS releaseIdentity ON releaseIdentity.entityId = track.releaseId
+          AND releaseIdentity.provider = 'musicbrainz' AND releaseIdentity.entityType = 'release'
+        WHERE rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+          AND rec.externalId = :recordingMbid
+        LIMIT 2
+    """)
+    suspend fun acquisitionRecordingSlots(recordingMbid:String):List<CanonicalAcquisitionRecordingSlot>
 
     @Transaction
     suspend fun acquisitionTrackSelection(

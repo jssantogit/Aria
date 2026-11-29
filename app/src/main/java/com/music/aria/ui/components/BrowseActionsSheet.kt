@@ -211,6 +211,8 @@ fun BrowseActionsSheet(
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
     onRenameDraftChanged: (Boolean) -> Unit = {},
+    /** Explicit metadata recording action; not a release or a local-asset badge. */
+    onDownloadTrack: (() -> Unit)? = null,
 ) {
     val menu = presentation == SongActionsPresentation.Menu
     var renaming by remember { mutableStateOf(startRenaming) }
@@ -268,6 +270,9 @@ fun BrowseActionsSheet(
             }
             onSelect?.let { select ->
                 ActionRow(Icons.Rounded.CheckCircle, "Selecionar", onClick = select)
+            }
+            onDownloadTrack?.let { download ->
+                ActionRow(AriaIcons.Download, "Baixar", onClick = download)
             }
             onDownloadAll?.let { download ->
                 // Saying which of the three it is, rather than offering the same row

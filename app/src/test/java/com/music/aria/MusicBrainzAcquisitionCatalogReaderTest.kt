@@ -158,6 +158,10 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
                 reader.preflight(listOf(prepared)))
             val recordingRequest=reader.prepareRecordingFromTrack(release,rec,track,group)!!
+            val unique=reader.prepareUniqueRecording(rec)!!
+            assertEquals(recordingRequest.trackMbid,unique.trackMbid)
+            assertEquals(recordingRequest.scope,unique.scope)
+            assertNull(reader.prepareUniqueRecording(missing))
             assertFalse(recordingRequest.intent.strictExactRelease)
             assertEquals(prepared.intent.requestedAlbum,recordingRequest.intent.requestedAlbum)
             assertEquals(prepared.compatibilityRecordingIds,recordingRequest.compatibilityRecordingIds)
@@ -246,6 +250,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,
                 reader.preflight(listOf(prepared)))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)
+            assertNull(reader.prepareUniqueRecording(rec))
             dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","release",missing,"edition"))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)
         } finally { db.close() }

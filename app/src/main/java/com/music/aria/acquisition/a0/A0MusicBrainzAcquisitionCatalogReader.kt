@@ -75,6 +75,24 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     ):PreparedTrack? = prepare(releaseMbid,recordingMbid,trackMbid,expectedGroupMbid,quality,
         Scope.RECORDING_IN_RELEASE_CONTEXT)
 
+    /** Only for a metadata-only recording row with no explicit edition context.
+     * Never fetch or pick an arbitrary edition; absent or multiple cached slots
+     * are unavailable. The selected slot still passes the full relationship check. */
+    suspend fun prepareUniqueRecording(recordingMbid:String,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedTrack? {
+        val recording=recordingMbid.lowercase(Locale.ROOT)
+        val slot=dao.acquisitionRecordingSlots(recording).singleOrNull() ?:return null
+        val target=prepareRecordingFromTrack(slot.releaseMbid,recording,slot.trackMbid,quality=quality)
+            ?:return null
+        if(target.intent.expectedDurationSeconds==null)return null
+        // Recheck uniqueness after the relational read; the worker repeats the
+        // exact slot checks before opening any network connection.
+        if(dao.acquisitionRecordingSlots(recording).singleOrNull()!=slot)return null
+        return target
+    }
+
     private suspend fun prepare(
         releaseMbid:String,recordingMbid:String,trackMbid:String,
         expectedGroupMbid:String?,quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
