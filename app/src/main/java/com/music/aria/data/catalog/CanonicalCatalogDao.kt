@@ -225,8 +225,55 @@ internal data class CanonicalLocalTagScanRow(
     val parsedFingerprint: String?,
 )
 
+/** Single-snapshot acquisition evidence; never infers aliases from display text. */
+internal data class CanonicalAcquisitionReleaseEvidenceRow(
+    val groupMbid:String?,
+    val recordingLinked:Boolean,
+    val ambiguousRelease:Boolean,
+)
+
 @Dao
 internal interface CanonicalCatalogDao {
+
+    @Query("""
+        SELECT DISTINCT groupIdentity.externalId AS groupMbid,
+            EXISTS (
+                SELECT 1 FROM catalog_musicbrainz_track AS track
+                JOIN catalog_external_identity AS rec
+                  ON rec.entityId = track.recordingId
+                 AND rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+                WHERE track.releaseId = releaseIdentity.entityId
+                  AND rec.externalId = :recordingMbid
+                  AND NOT EXISTS (
+                      SELECT 1 FROM catalog_external_identity AS other
+                      WHERE other.entityId = rec.entityId
+                        AND other.provider = 'musicbrainz'
+                        AND other.entityType = 'recording'
+                        AND other.externalId != rec.externalId
+                  )
+            ) AS recordingLinked,
+            EXISTS (
+                SELECT 1 FROM catalog_external_identity AS other
+                WHERE other.entityId = releaseIdentity.entityId
+                  AND other.provider = 'musicbrainz' AND other.entityType = 'release'
+                  AND other.externalId != releaseIdentity.externalId
+            ) AS ambiguousRelease
+        FROM catalog_external_identity AS releaseIdentity
+        JOIN catalog_release AS edition ON edition.id = releaseIdentity.entityId
+        LEFT JOIN catalog_release_group_edition AS membership
+          ON membership.releaseId = edition.id
+        LEFT JOIN catalog_external_identity AS groupIdentity
+          ON groupIdentity.entityId = membership.releaseGroupId
+         AND groupIdentity.provider = 'musicbrainz' AND groupIdentity.entityType = 'release-group'
+        WHERE releaseIdentity.provider = 'musicbrainz'
+          AND releaseIdentity.entityType = 'release'
+          AND releaseIdentity.externalId = :releaseMbid
+        LIMIT 2
+    """)
+    suspend fun acquisitionReleaseEvidence(
+        releaseMbid:String, recordingMbid:String,
+    ):List<CanonicalAcquisitionReleaseEvidenceRow>
+
 
     @Upsert
     suspend fun upsertMediaAssetTags(tags: MediaAssetTagsEntity)
