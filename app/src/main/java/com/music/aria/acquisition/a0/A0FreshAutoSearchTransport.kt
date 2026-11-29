@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Reusable READ-ONLY Soulseek discovery for a future opted-in Android worker.
@@ -48,6 +49,7 @@ internal class A0FreshAutoSearchTransport(
         val admitted:Int,val unsupportedFormat:Int,val truncatedSlots:Int,
         val connectFailed:Int,val initFailed:Int,val replyFailed:Int,
         val replyTimeout:Int,val replyEof:Int,val replyRejected:String,
+        val serverPolicyNotice:String,
     )
     private val app=context.applicationContext
     private val closed=AtomicBoolean(false)
@@ -175,6 +177,7 @@ internal class A0FreshAutoSearchTransport(
             val indirectOffers=AtomicInteger()
             val rejectedServerOffers=AtomicInteger()
             val ignoredServerFrames=AtomicInteger()
+            val policyNotice=AtomicReference(A0ServerPolicyNoticeAudit.Status.NOT_RECEIVED)
             val indirectSubmitted=AtomicInteger()
             val indirectConnected=AtomicInteger()
             val indirectFailed=AtomicInteger()
@@ -277,7 +280,9 @@ internal class A0FreshAutoSearchTransport(
             }
             executor.execute {
                 val framed=A0ProgressiveServerFrameReader(
-                    connection.getInputStream())
+                    connection.getInputStream(),
+                    policyAuditTarget=entry.query,
+                    onPolicyAudit={ policyNotice.set(it) })
                 connection.soTimeout=750
                 var accepted=0
                 try {
@@ -549,7 +554,8 @@ internal class A0FreshAutoSearchTransport(
                     counts.validBeforeLimit,counts.unsupportedFormat,snapshot.truncatedSlots.size,
                     indirectConnectFailed.get(),indirectInitFailed.get(),indirectReplyFailed.get(),
                     replyTimeout.get(),replyEof.get(),replyRejected.entries.sortedBy { it.key.name }
-                        .joinToString(",") { "${it.key.name}:${it.value.get()}" }.ifEmpty { "NONE" }))
+                        .joinToString(",") { "${it.key.name}:${it.value.get()}" }.ifEmpty { "NONE" },
+                    policyNotice.get().name))
             }catch(_:Exception){}
             Log.d("BitChord","soulseek_auto_search replies=${snapshot.choices.size}" +
                 " scope=$traceScope slot=$slotIndex" +

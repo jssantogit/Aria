@@ -38,8 +38,8 @@ set -e
 printf 'case\tsearch\tdecision\treason\tobserved\teligible\trank_rejected\tpreflight_rejected\talbum_rejected\tquality_rejected\ttruncated\telapsed_ms\trank_detail\tpreflight_detail\talbum_detail\tquality_detail\tartist_credit_gaps\tmissing_title\tmissing_artist\ttie_resolution\ttie_groups\n' > acquisition-live-report.tsv
 awk -F= '/^INSTRUMENTATION_STATUS: aria_live=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==21) print $2}' "$raw" >> acquisition-live-report.tsv
 cat acquisition-live-report.tsv
-printf 'case\tinitial_kind\tfallback_1_kind\tfallback_2_kind\ttickets\tbudget_skipped\tinitial_replies\tfallback_1_replies\tfallback_2_replies\tinitial_files\tfallback_1_files\tfallback_2_files\treachability\tdirect_accepted\tindirect_offers\tindirect_connected\traw_responses\tshadow_title_filtered\tadmitted\tunsupported_format\ttruncated_slots\tconnect_failed\tinit_failed\treply_failed\treply_timeout\treply_eof\treply_rejected\n' > acquisition-live-search.tsv
-awk -F= '/^INSTRUMENTATION_STATUS: aria_search=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==27) print $2}' "$raw" >> acquisition-live-search.tsv
+printf 'case\tinitial_kind\tfallback_1_kind\tfallback_2_kind\ttickets\tbudget_skipped\tinitial_replies\tfallback_1_replies\tfallback_2_replies\tinitial_files\tfallback_1_files\tfallback_2_files\treachability\tdirect_accepted\tindirect_offers\tindirect_connected\traw_responses\tshadow_title_filtered\tadmitted\tunsupported_format\ttruncated_slots\tconnect_failed\tinit_failed\treply_failed\treply_timeout\treply_eof\treply_rejected\tserver_policy_notice\n' > acquisition-live-search.tsv
+awk -F= '/^INSTRUMENTATION_STATUS: aria_search=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==28) print $2}' "$raw" >> acquisition-live-search.tsv
 cat acquisition-live-search.tsv
 # Only the structured candidate payload is exported; never raw logcat.
 python3 - "$raw" "$names" <<'PY'
@@ -66,7 +66,9 @@ with open("acquisition-live-report.tsv", newline="") as f:
     ids = [row["case"] for row in reports]
 requested = sys.argv[1].split(",") if sys.argv[1] else None
 with open("acquisition-live-search.tsv", newline="") as f:
-    search_ids = [row["case"] for row in csv.DictReader(f, delimiter="\t")]
+    searches = list(csv.DictReader(f, delimiter="\t"))
+    search_ids = [row["case"] for row in searches]
+    assert all(row["server_policy_notice"] in {"NOT_RECEIVED","NO_OVERLAP","POSSIBLE_OVERLAP","MALFORMED"} for row in searches), "Invalid policy audit"
 assert search_ids == ids, "Missing or misordered discovery audit"
 assert len(ids) == len(set(ids)), "Duplicate report rows"
 assert (ids == requested if requested else len(ids) == 30), "Incomplete or misordered corpus"

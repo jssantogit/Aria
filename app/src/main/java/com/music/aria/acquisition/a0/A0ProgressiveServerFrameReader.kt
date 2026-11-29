@@ -15,7 +15,9 @@ import java.net.SocketTimeoutException
  * This class is single-reader only. It never persists or logs wire bytes.
  */
 internal class A0ProgressiveServerFrameReader(
-    private val input: InputStream
+    private val input: InputStream,
+    private val policyAuditTarget:String?=null,
+    private val onPolicyAudit:((A0ServerPolicyNoticeAudit.Status)->Unit)?=null,
 ) {
     private val lengthField=ByteArray(4)
     private var lengthReceived=0
@@ -24,9 +26,13 @@ internal class A0ProgressiveServerFrameReader(
 
     val atFrameBoundary:Boolean get()=lengthReceived==0 && body==null
 
-    fun readEvent(onIgnoredCode:(Int)->Unit = {}):A0IndirectSearchWire.Offer? =
-        A0IndirectSearchWire.readServerEvent(
-            ByteArrayInputStream(readRawFrame()),onIgnoredCode)
+    fun readEvent(onIgnoredCode:(Int)->Unit = {}):A0IndirectSearchWire.Offer? {
+        val frame=readRawFrame()
+        if(policyAuditTarget!=null && onPolicyAudit!=null) {
+            A0ServerPolicyNoticeAudit.inspect(frame,policyAuditTarget)?.let(onPolicyAudit)
+        }
+        return A0IndirectSearchWire.readServerEvent(ByteArrayInputStream(frame),onIgnoredCode)
+    }
 
     /**
      * At shutdown, complete only an already-started frame. Bounded by the

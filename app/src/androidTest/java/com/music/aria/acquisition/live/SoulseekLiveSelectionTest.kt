@@ -265,9 +265,9 @@ class SoulseekLiveSelectionTest {
                         a.reachability,a.directAccepted,a.indirectOffers,a.indirectConnected,
                         a.rawResponses,a.shadowTitleFiltered,a.admitted,a.unsupportedFormat,
                         a.truncatedSlots,a.connectFailed,a.initFailed,a.replyFailed,
-                        a.replyTimeout,a.replyEof,a.replyRejected)
+                        a.replyTimeout,a.replyEof,a.replyRejected,a.serverPolicyNotice)
                 } ?: listOf(target.id,"NOT_COMPLETED","NONE","NONE",0,0,0,0,0,0,0,0,
-                    "UNKNOWN",0,0,0,0,0,0,0,0,0,0,0,0,0,"NONE")
+                    "UNKNOWN",0,0,0,0,0,0,0,0,0,0,0,0,0,"NONE","NOT_RECEIVED")
                 instrument.sendStatus(0,Bundle().apply {
                     putString("aria_search",discoveryRow.joinToString("\t"))
                 })
