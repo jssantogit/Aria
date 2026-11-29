@@ -81,6 +81,32 @@ internal object SoulseekDownloadRouting {
     }
 
     /**
+     * Automatic ranking must never inherit a truncated manual suggestion.
+     * Preserve the complete structured display identity within the existing
+     * wire budget; otherwise refuse before queueing. No inferred aliases.
+     */
+    fun automaticQuery(
+        artist:String,title:String,pilotAvailable:Boolean,
+        creditedArtists:List<String> = emptyList(),
+    ):String? {
+        if(!pilotAvailable)return null
+        fun unsafe(value:String)=value.any {
+            it.isISOControl() || it in '\u202A'..'\u202E' ||
+                it in '\u2066'..'\u2069' || it in '\u200B'..'\u200F' ||
+                it=='\u2060' || it=='\uFEFF'
+        }
+        val rawCredit=creditedArtists.firstOrNull { credit(it)!=null } ?: artist
+        if(unsafe(rawCredit) || unsafe(title))return null
+        val reliable=credit(rawCredit) ?: return null
+        val name=text(title)
+        if(Regex("\\s+[-–—]\\s+").containsMatchIn(reliable))return null
+        val query="$reliable - $name"
+        return query.takeIf {
+            com.music.aria.acquisition.a0.A0SearchQuery.canonicalArtistTitle(it)!=null
+        }
+    }
+
+    /**
      * Read-only bridge for future #178 catalogue-aware ranking. Manual search
      * never mints Recording/Release MBIDs, even with album/artist text.
      * Existing route() and the actual transfer authorization are unchanged.

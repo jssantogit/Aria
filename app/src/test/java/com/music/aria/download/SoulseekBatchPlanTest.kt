@@ -129,4 +129,16 @@ class SoulseekBatchPlanTest {
         assertNull(SoulseekBatchPlan.expectedDuration(null,0))
         assertNull(SoulseekBatchPlan.expectedDuration(null,9000))
     }
+
+    @Test fun automaticBatchPreservesIdentityOrRefusesEntireMalformedPlan() {
+        val title="A descriptive song title with enough words to exceed sixty characters (Live)"
+        val tracks=listOf(song("1",title),song("2","Second"))
+        val plan=SoulseekBatchPlan.prepare(tracks,"Album",true,true,automatic=true)
+        assertEquals("ILLIT - $title",plan!!.first().query)
+        assertNull(SoulseekBatchPlan.prepare(tracks+song("3","X".repeat(121)),
+            "Album",true,true,automatic=true))
+        assertNull(SoulseekBatchPlan.prepare(tracks+song("3","---"),
+            "Album",true,true,automatic=true))
+    }
+
 }

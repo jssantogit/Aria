@@ -40,7 +40,7 @@ internal object SoulseekAutoQueueAdmission {
                         !entry.album.any(Char::isISOControl))) &&
                     (entry.durationSeconds==null ||
                         entry.durationSeconds in 15..7200) &&
-                    runCatching { A0SearchQuery.normalize(entry.query) }.isSuccess
+                    A0SearchQuery.canonicalArtistTitle(entry.query)!=null
             })return Refusal.INVALID_TRACK_METADATA
         return null
     }

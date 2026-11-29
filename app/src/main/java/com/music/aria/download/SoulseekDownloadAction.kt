@@ -31,16 +31,17 @@ internal object SoulseekDownloadAction {
                 releaseTitle = from?.title,
                 isRelease = from != null && !from.playlist,
                 pilotAvailable = pilot,
+                automatic = true,
             )
         } else requested.singleOrNull()?.let { song ->
-            val routed = SoulseekDownloadRouting.route(
-                artist = song.artist, title = song.title, count = 1,
+            val query = SoulseekDownloadRouting.automaticQuery(
+                artist = song.artist, title = song.title,
                 pilotAvailable = pilot, creditedArtists = song.artists.map { it.name },
             )
-            (routed as? SoulseekDownloadRouting.Decision.ManualSearch)?.let {
+            query?.let {
                 listOf(SoulseekBatchPlan.Entry(
                     trackId = song.videoId,
-                    query = it.query,
+                    query = it,
                     album = SoulseekDownloadRouting.albumHint(
                         songAlbum = song.albumName,
                         playingAlbum = playing?.albumName,

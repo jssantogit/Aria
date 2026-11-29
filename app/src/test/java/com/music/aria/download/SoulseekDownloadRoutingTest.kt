@@ -128,4 +128,22 @@ class SoulseekDownloadRoutingTest {
         ))
     }
 
+
+    @Test fun automaticQueryPreservesCompleteLongTitleAndVersion() {
+        val title="A descriptive song title with enough words to exceed sixty characters (Live)"
+        assertEquals("Artist - $title",SoulseekDownloadRouting.automaticQuery("Artist",title,true))
+        assertNull(SoulseekDownloadRouting.automaticQuery("Artist","X".repeat(121)+" (Live)",true))
+        assertNull(SoulseekDownloadRouting.automaticQuery("Artist","界".repeat(60),true))
+    }
+
+    @Test fun automaticQueryRefusesUnknownOrAmbiguousStructuredIdentity() {
+        assertNull(SoulseekDownloadRouting.automaticQuery("Unknown Artist","Track",true))
+        assertNull(SoulseekDownloadRouting.automaticQuery("Artist - Other","Track",true))
+        assertNull(SoulseekDownloadRouting.automaticQuery("Artist","---",true))
+        assertNull(SoulseekDownloadRouting.automaticQuery("Artist","Song\u202e",true))
+        assertEquals("ILLIT - Magnetic",SoulseekDownloadRouting.automaticQuery(
+            "Music","Magnetic",true,listOf("ILLIT")))
+        assertEquals("Artist - Song - Live",SoulseekDownloadRouting.automaticQuery("Artist","Song - Live",true))
+    }
+
 }

@@ -48,6 +48,9 @@ class SoulseekAutoQueueAdmissionTest {
     @Test fun malformedIntentMetadataNeverEntersTheServiceQueue() {
         val invalid=listOf(
             entry(query=" "),
+            entry(query="Magnetic"),
+            entry(query="ILLIT - ---"),
+            entry(query="--- - Magnetic"),
             entry(query="a".repeat(121)),
             entry(id=""),
             entry(id="a".repeat(181)),

@@ -19,6 +19,13 @@ on:
       - 'scripts/acquisition_live_selection.sh'
       - 'scripts/acquisition_live_install.sh'
       - 'scripts/acquisition_live_corpora.sh'
+      - 'app/src/main/java/com/music/aria/download/SoulseekDownloadRouting.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekBatchPlan.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekDownloadAction.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekAutoQueueAdmission.kt'
+      - 'app/src/test/java/com/music/aria/download/SoulseekDownloadRoutingTest.kt'
+      - 'app/src/test/java/com/music/aria/download/SoulseekBatchPlanTest.kt'
+      - 'app/src/test/java/com/music/aria/download/SoulseekAutoQueueAdmissionTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoCandidateSelectionPolicy.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoDiscoveryCoordinator.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0CandidateRank.kt'
@@ -61,7 +68,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleDevDebug :app:assembleDevDebugAndroidTest
       - name: Verify ranking regression contracts
-        run: ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0SearchRecoveryPlanTest' --tests 'com.music.aria.acquisition.a0.A0SoulseekSearchResponseParserTest' --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' --tests 'com.music.aria.acquisition.a0.A0SearchTicketRegistryTest' --tests 'com.music.aria.acquisition.a0.A0MultiSearchCandidateEvidenceTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.acquisition.a0.A0ServerPolicyNoticeAuditTest'
+        run: ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0SearchRecoveryPlanTest' --tests 'com.music.aria.acquisition.a0.A0SoulseekSearchResponseParserTest' --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' --tests 'com.music.aria.acquisition.a0.A0SearchTicketRegistryTest' --tests 'com.music.aria.acquisition.a0.A0MultiSearchCandidateEvidenceTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.acquisition.a0.A0ServerPolicyNoticeAuditTest' --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' --tests 'com.music.aria.download.SoulseekBatchPlanTest' --tests 'com.music.aria.download.SoulseekAutoQueueAdmissionTest'
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

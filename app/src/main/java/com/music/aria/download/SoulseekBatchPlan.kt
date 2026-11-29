@@ -62,22 +62,29 @@ internal object SoulseekBatchPlan {
         releaseTitle: String?,
         isRelease: Boolean,
         pilotAvailable: Boolean,
+        automatic:Boolean=false,
     ): List<Entry>? {
         if(!isRelease || !pilotAvailable || tracks.size !in 2..MAX_TRACKS) return null
         val entries=tracks.map { song ->
             if(song.trackId.isBlank() || song.trackId.length>180) return null
+            val query=if(automatic) SoulseekDownloadRouting.automaticQuery(
+                artist=song.artist,title=song.title,pilotAvailable=true,
+                creditedArtists=song.creditedArtists,
+            ) ?: return null else {
             val routed=SoulseekDownloadRouting.route(
                 artist=song.artist,title=song.title,count=1,
                 pilotAvailable=true,creditedArtists=song.creditedArtists,
             )
             if(routed !is SoulseekDownloadRouting.Decision.ManualSearch) return null
+            routed.query
+            }
             val album=SoulseekDownloadRouting.albumHint(
                 songAlbum=song.album,playingAlbum=null,targetAlbum=releaseTitle,
                 samePlayingTrack=false,fromAlbum=true,
             )
             Entry(
                 trackId=song.trackId,
-                query=routed.query,
+                query=query,
                 album=album,
                 durationSeconds=song.durationSeconds?.takeIf{it in 15..7200},
             )
