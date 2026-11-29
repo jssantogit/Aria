@@ -378,17 +378,25 @@ jobs:
               data=pattern.sub(lambda m: next(it)[2],data)
               if path.endswith("/DetailScreen.kt"):
                   old="model = (offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),"
-                  assert data.count(old)==1,(path,data.count(old))
-                  data=data.replace(old,"model = promotionalArtwork ?: (offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),")
+                  # Nonconflicting IDM hunks may already have been applied
+                  # by the three-way merge. Verify their presence rather than
+                  # requiring the older AMS spelling to still exist.
+                  new="model = promotionalArtwork ?: (offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),"
+                  assert data.count(old)+data.count(new)==1,(path,"artwork model",data.count(old),data.count(new))
+                  if old in data: data=data.replace(old,new)
                   old="onState = { artFailed = it is AsyncImagePainter.State.Error },"
-                  assert data.count(old)==1,(path,data.count(old))
-                  data=data.replace(old,"""onState = { state ->
-                      artFailed = state is AsyncImagePainter.State.Error
-                      promotionLoaded = state is AsyncImagePainter.State.Success &&
-                          com.music.aria.ui.components.appleVerifiedAssetLoadMatches(
-                              promotionalArtwork, state.result.request.data,
-                          )
-                  },""")
+                  if old in data:
+                      assert data.count(old)==1,(path,"image callback",data.count(old))
+                      data=data.replace(old,"""onState = { state ->
+                          artFailed = state is AsyncImagePainter.State.Error
+                          promotionLoaded = state is AsyncImagePainter.State.Success &&
+                              com.music.aria.ui.components.appleVerifiedAssetLoadMatches(
+                                  promotionalArtwork, state.result.request.data,
+                              )
+                      },""")
+                  assert data.count("promotionLoaded = state is AsyncImagePainter.State.Success")==1
+                  assert "promotionalArtwork, state.result.request.data," in data
+                  print("IDM_AMS_ARTWORK_CALLBACK_VERIFIED")
               if path.endswith("/HomeScreen.kt"):
                   # Preserve the silent feed: only real sections, never a
                   # synthetic playlist status row. Keep scoped Discogs proof.
