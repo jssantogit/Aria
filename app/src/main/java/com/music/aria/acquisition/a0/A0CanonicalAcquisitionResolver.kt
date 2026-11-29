@@ -23,7 +23,18 @@ internal class A0CanonicalAcquisitionResolver(
         val releaseMbid: String?,
         val releaseGroupMbid: String?,
         recordingMbidsOnRelease: Set<String>,
+        // Only labels the trusted catalogue reader has verified as belonging
+        // to this edition, excluding labels shared with competing editions.
+        // Empty is the safe default when exclusivity cannot be established.
+        uniqueReleaseLabels: Set<String> = emptySet(),
     ) {
+        internal val uniqueReleaseLabels: Set<String> =
+            Collections.unmodifiableSet(uniqueReleaseLabels.filter {
+                it.isNotBlank() && it.length<=120 &&
+                    it.none { ch -> ch.isISOControl() || ch in '\u202A'..'\u202E' ||
+                        ch in '\u2066'..'\u2069' || ch in '\u200B'..'\u200F' ||
+                        ch=='\u2060' || ch=='\uFEFF' }
+            }.takeIf { it.size<=32 }?.toSet().orEmpty())
         val recordingMbidsOnRelease: Set<String> =
             Collections.unmodifiableSet(recordingMbidsOnRelease.toSet())
         override fun toString(): String = "CatalogFacts(redacted)"
@@ -50,6 +61,7 @@ internal class A0CanonicalAcquisitionResolver(
     class Resolution(
         val status: Status,
         private val resolvedFor: A0CanonicalAcquisitionIntent.CanonicalIds? = null,
+        private val releaseLabels: Set<String> = emptySet(),
     ) {
         val provesAudioMaster: Boolean get() = false
         val authorizesTransfer: Boolean get() = false
@@ -66,6 +78,27 @@ internal class A0CanonicalAcquisitionResolver(
             return same(requested.recordingMbid, source.recordingMbid) &&
                 same(requested.releaseMbid, source.releaseMbid) &&
                 same(requested.releaseGroupMbid, source.releaseGroupMbid)
+        }
+        /**
+         * Read-only bibliographic comparison, not a candidate admission gate.
+         * BOTH labels must be grounded by the same verified edition. A
+         * release-group match, abbreviated peer folder, or shared recording
+         * never creates aliases. Exact-master policy is unchanged.
+         */
+        fun hasVerifiedAlbumLabel(
+            intent:A0CanonicalAcquisitionIntent,observedLabel:String?
+        ):Boolean {
+            if(status!=Status.CONFIRMED_RELATION || !isFor(intent) ||
+                intent.requestedAlbum.isNullOrBlank() ||
+                observedLabel.isNullOrBlank() || observedLabel.length>120 ||
+                releaseLabels.isEmpty())return false
+            fun matches(label:String)=releaseLabels.any { verified ->
+                A0CanonicalAlbumPolicy.assess(
+                    A0CanonicalAlbumPolicy.Target(verified),
+                    A0CanonicalAlbumPolicy.Claim(label)
+                ).status==A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED
+            }
+            return matches(intent.requestedAlbum) && matches(observedLabel)
         }
         override fun toString(): String = "CanonicalResolution(status=$status)"
     }
@@ -110,7 +143,9 @@ internal class A0CanonicalAcquisitionResolver(
                 return Resolution(
                     if (sameRelease && recordingLinked && sameGroup)
                         Status.CONFIRMED_RELATION else Status.PARTIAL,
-                    ids
+                    ids,
+                    if(sameRelease && recordingLinked && sameGroup)
+                        facts.uniqueReleaseLabels else emptySet(),
                 )
             }
         }

@@ -1,0 +1,31 @@
+name: Acquisition — canonical metadata contracts
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/soulseek-publication-20261128]
+    paths:
+      - '.github/workflows/acquisition-canonical-contract.yml'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionResolver.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionIntent.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalIdentityPolicy.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionResolverTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0CanonicalIdentityPolicyTest.kt'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run offline canonical contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest'

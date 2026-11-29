@@ -113,4 +113,41 @@ class A0CanonicalAcquisitionResolverTest {
         assertFalse(result.authorizesTransfer)
         assertFalse(result.toString().contains(recording))
     }
+
+    @Test fun verifiedLabelsRequireTheSameRecordingAndEditionAndBothGroundedNames() = runBlocking {
+        val resolver=A0CanonicalAcquisitionResolver({
+            A0CanonicalAcquisitionResolver.Lookup.Found(
+                A0CanonicalAcquisitionResolver.CatalogFacts(release,group,
+                    setOf(recording),uniqueReleaseLabels=setOf(
+                        "Blue Sky (Repackage)","Blue Sky Expanded Edition")))
+        })
+        val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(
+            title="Song",requestedAlbum="Blue Sky (Repackage)",
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(recording,release,group))
+        val result=resolver.resolve(intent)
+        assertTrue(result.hasVerifiedAlbumLabel(intent,"Blue Sky Expanded Edition"))
+        assertFalse(result.hasVerifiedAlbumLabel(intent,"Blue Sky"))
+        assertFalse(result.hasVerifiedAlbumLabel(intent,"Blue Sky Expanded Edition Live"))
+        assertFalse(result.hasVerifiedAlbumLabel(intent,"Blue Sky Expanded Edition\u202e"))
+        assertFalse(result.hasVerifiedAlbumLabel(target(),"Blue Sky Expanded Edition"))
+        assertFalse(result.hasVerifiedAlbumLabel(target(otherRelease),"Blue Sky Expanded Edition"))
+        assertFalse(result.hasVerifiedAlbumLabel(A0CanonicalAcquisitionIntent.manual(
+            "Song",requestedAlbum="Blue Sky (Repackage)"),"Blue Sky Expanded Edition"))
+        assertFalse(result.provesAudioMaster)
+        assertFalse(result.authorizesTransfer)
+    }
+
+    @Test fun missingOrSharedEditionLabelsDoNotCreateAliasEvidence() = runBlocking {
+        val intent=target()
+        val missing=A0CanonicalAcquisitionResolver({ found() }).resolve(intent)
+        assertFalse(missing.hasVerifiedAlbumLabel(intent,"Blue Sky"))
+        val partial=A0CanonicalAcquisitionResolver({
+            A0CanonicalAcquisitionResolver.Lookup.Found(
+                A0CanonicalAcquisitionResolver.CatalogFacts(release,group,
+                    emptySet(),setOf("Blue Sky","Other Name")))
+        }).resolve(intent)
+        assertFalse(partial.hasVerifiedAlbumLabel(intent,"Other Name"))
+        assertEquals(A0CanonicalAcquisitionResolver.Status.PARTIAL,partial.status)
+    }
+
 }
