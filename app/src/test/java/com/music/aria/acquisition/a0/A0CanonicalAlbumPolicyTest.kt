@@ -262,4 +262,20 @@ class A0CanonicalAlbumPolicyTest {
             equivalent.status)
     }
 
+
+    @Test fun structuralAuditNeverExportsUntrustedDirectoryWords() {
+        val target=A0CanonicalAlbumPolicy.Target("Blue Sky",expectedArtist="Mira")
+        fun shape(folder:String)=policy.diagnosticShape(target,
+            A0CanonicalAlbumPolicy.Claim(folder,A0CanonicalAlbumPolicy.ClaimSource.DIRECTORY_HINT))
+        assertEquals("EXACT:MISSING_0:EXTRA_0:NONE",shape("Blue Sky"))
+        assertEquals("ORDERED_WITH_EXTRA:MISSING_0:EXTRA_2:TECHNICAL,YEAR",
+            shape("Mira Blue Sky FLAC 2024"))
+        assertEquals("PARTIAL:MISSING_1:EXTRA_1:OTHER",shape("Blue secret-name".replace("secret-name","secretname")))
+        assertEquals("DISJOINT:MISSING_2:EXTRA_1:OTHER",shape("secretname"))
+        assertFalse(shape("secretname").contains("secretname"))
+        assertEquals(A0CanonicalAlbumPolicy.Status.INCONCLUSIVE_MANUAL,
+            policy.assess(target,A0CanonicalAlbumPolicy.Claim("Blue Sky FLAC",
+                A0CanonicalAlbumPolicy.ClaimSource.DIRECTORY_HINT)).status)
+    }
+
 }

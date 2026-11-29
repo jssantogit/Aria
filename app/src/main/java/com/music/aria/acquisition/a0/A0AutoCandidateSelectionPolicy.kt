@@ -162,6 +162,7 @@ internal object A0AutoCandidateSelectionPolicy {
         val preflight:String="NOT_EVALUATED",
         val album:String="NOT_EVALUATED",
         val quality:String="NOT_EVALUATED",
+        val albumShape:String="NOT_EVALUATED",
     )
     fun preview(
         target:SoulseekBatchPlan.Entry,
@@ -221,11 +222,12 @@ internal object A0AutoCandidateSelectionPolicy {
                 sizeBytes=claim.sizeBytes,
                 expectedAlbum=target.album
             )
+            var albumShape="NOT_EVALUATED"
             fun audit(stage:String,reason:String,preflight:String="NOT_EVALUATED",
                 album:String="NOT_EVALUATED",quality:String="NOT_EVALUATED") {
                 if(onAudit!=null)try {
                     onAudit(choice,CandidateAudit(ranked.score,ranked.match,ranked.warnings,
-                        stage,reason,preflight,album,quality))
+                        stage,reason,preflight,album,quality,albumShape))
                 }catch(_:Exception){}
             }
             if(ranked.match!=A0CandidateRank.Match.ALL_TERMS ||
@@ -281,11 +283,17 @@ internal object A0AutoCandidateSelectionPolicy {
             // ignored, and ONLY when the immediate parent names the exact
             // requested release. Never promote an unrelated album, an
             // artist-only folder or a composite/remastered edition.
-            val album=if(nearest.reason==
+            val parentUsed=nearest.reason==
                 A0CanonicalAlbumPolicy.Reason.ALBUM_HINT_GENERIC &&
-                '/' in directory) {
-                assessFolder(directory.substringBeforeLast('/').substringAfterLast('/'))
-            }else nearest
+                '/' in directory
+            val evaluatedFolder=if(parentUsed)
+                directory.substringBeforeLast('/').substringAfterLast('/')
+            else folder
+            val album=if(parentUsed)assessFolder(evaluatedFolder) else nearest
+            if(onAudit!=null)albumShape=(if(parentUsed)"PARENT:" else "LEAF:")+
+                A0CanonicalAlbumPolicy.diagnosticShape(albumTarget,
+                    A0CanonicalAlbumPolicy.Claim(evaluatedFolder,
+                        A0CanonicalAlbumPolicy.ClaimSource.DIRECTORY_HINT))
             if(album.status !in setOf(
                     A0CanonicalAlbumPolicy.Status.UNCONSTRAINED,
                     A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED)) {

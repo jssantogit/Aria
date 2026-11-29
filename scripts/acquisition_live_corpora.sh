@@ -5,8 +5,9 @@ umask 077
 # frozen corpus independently. Never let a failed corpus skip the next one.
 root=acquisition-live-results
 mkdir -p "$root"
-printf 'corpus\texit_code\n' > "$root/run-status.tsv"
+printf 'corpus\texit_code\tstatus\n' > "$root/run-status.tsv"
 failed=0
+observed=0
 run_corpus() {
   local corpus="$1" cases="$2" rc=0 f
   rm -f acquisition-live-report.tsv acquisition-live-search.tsv acquisition-live-candidates.jsonl
@@ -16,8 +17,16 @@ run_corpus() {
   for f in acquisition-live-report.tsv acquisition-live-search.tsv acquisition-live-candidates.jsonl; do
     if [[ -f "$f" ]]; then mv "$f" "$root/$corpus/$f"; fi
   done
-  printf '%s\t%s\n' "$corpus" "$rc" >> "$root/run-status.tsv"
-  if (( rc != 0 )); then failed=1; fi
+  local status=FAILED
+  if (( rc == 0 )); then
+    status=OBSERVED
+    observed=1
+  elif (( rc == 2 )); then
+    status=NO_PEER_OBSERVATIONS
+  else
+    failed=1
+  fi
+  printf '%s\t%s\t%s\n' "$corpus" "$rc" "$status" >> "$root/run-status.tsv"
 }
 case "${ARIA_LIVE_CORPUS:-kpop1}" in
   pending123)
@@ -36,4 +45,8 @@ case "${ARIA_LIVE_CORPUS:-kpop1}" in
   *) echo 'Unknown frozen corpus'; exit 1 ;;
 esac
 cat "$root/run-status.tsv"
+if (( observed == 0 )); then
+  echo "No real peer observations across the entire live."
+  failed=1
+fi
 exit "$failed"

@@ -161,6 +161,7 @@ class SoulseekLiveSelectionTest {
                 preset=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS,strict=true)
             var completed=0
             var observations=0
+            var noReplies=0
             val args=InstrumentationRegistry.getArguments()
             val targets=when(args.getString("aria_live_corpus") ?: "kpop1") {
                 "kpop1" -> kpop1
@@ -295,6 +296,7 @@ class SoulseekLiveSelectionTest {
                         put("preflight",audit?.preflight?:"NOT_EVALUATED")
                         put("album",audit?.album?:"NOT_EVALUATED")
                         put("quality",audit?.quality?:"NOT_EVALUATED")
+                        put("album_shape",audit?.albumShape?:"NOT_EVALUATED")
                         put("availability",candidate.peerAvailability.tier.name)
                         put("format",candidate.claim.format.lowercase().takeIf {
                             it in setOf("flac","wav","mp3","aac","opus","ogg","m4a")
@@ -311,10 +313,14 @@ class SoulseekLiveSelectionTest {
                 }
                 completed++
                 if(search=="FOUND" || search=="SCREENED_OUT")observations++
+                if(search=="NO_REPLY")noReplies++
                 if(search=="STOP")break // no automatic reconnect on account/protocol failure
             }
             assertTrue("Live corpus stopped early",completed==cases.size)
-            assertTrue("No real peer observations",observations>0)
+            // A focused corpus of known discovery failures can legitimately
+            // finish with no valid reply. The wrapper reports that separately
+            // and still rejects a whole live with no peer observations.
+            assertTrue("No observations and non-terminal discovery",observations>0 || noReplies==cases.size)
             // Success means telemetry collected, NOT proof of selection accuracy.
         } finally { vault.forget() }
     }

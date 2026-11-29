@@ -46,7 +46,7 @@ python3 - "$raw" "$names" <<'PY'
 import base64, json, sys
 from pathlib import Path
 source, names = sys.argv[1:]
-fields = {"case","candidate","selected","stage","reason","score","match","warnings","preflight","album","quality","availability","format","duration","bitrate","sample_rate","bit_depth","tie_resolution"}
+fields = {"case","candidate","selected","stage","reason","score","match","warnings","preflight","album","quality","album_shape","availability","format","duration","bitrate","sample_rate","bit_depth","tie_resolution"}
 with open("acquisition-live-candidates.jsonl","w",encoding="utf-8") as out:
     for line in Path(source).read_text(errors="replace").splitlines():
         prefix="INSTRUMENTATION_STATUS: aria_candidate="
@@ -93,4 +93,10 @@ PY
 then
   echo 'Live calibration incomplete or failed; inspect aggregate report only.'
   exit 1
+fi
+
+# Distinguish completed no-reply cases from infrastructure/test failures.
+if ! awk -F '\t' 'NR>1 && ($2=="FOUND" || $2=="SCREENED_OUT") { seen=1 } END { exit !seen }' acquisition-live-report.tsv; then
+  echo 'NO_PEER_OBSERVATIONS: completed corpus without valid replies.'
+  exit 2
 fi

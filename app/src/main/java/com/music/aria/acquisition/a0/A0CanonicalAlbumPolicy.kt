@@ -163,6 +163,36 @@ internal object A0CanonicalAlbumPolicy {
             Reason.MATCHING_NAME_IS_UNVERIFIED)
     }
 
+    /** Privacy-safe structural audit: no peer-supplied words or path text. */
+    internal fun diagnosticShape(target:Target,claim:Claim):String {
+        val expected=normalize(target.requestedAlbum).split(' ').filter(String::isNotEmpty)
+        val observed=normalize(claim.advertisedAlbum).split(' ').filter(String::isNotEmpty)
+        if(expected.isEmpty())return "UNCONSTRAINED"
+        if(claim.advertisedAlbum.orEmpty().any(::hasDisplayControl))return "UNSAFE"
+        if(observed.isEmpty())return "ABSENT"
+        val missing=expected.toSet()-observed.toSet()
+        val extras=observed.toSet()-expected.toSet()-
+            normalize(target.expectedArtist).split(' ').toSet()
+        val ordered=observed.windowed(expected.size).any { it==expected }
+        val shape=when {
+            observed==expected -> "EXACT"
+            ordered -> "ORDERED_WITH_EXTRA"
+            missing.isEmpty() -> "REORDERED"
+            missing.size==expected.toSet().size -> "DISJOINT"
+            else -> "PARTIAL"
+        }
+        val kinds=linkedSetOf<String>()
+        for(word in extras) kinds.add(when {
+            word in setOf("flac","mp3","wav","aac","ogg","opus","lossless","kbps","khz","bit") -> "TECHNICAL"
+            word.matches(Regex("(?:19|20)[0-9]{2}")) -> "YEAR"
+            word in setOf("album","ep","single","repackage","deluxe","edition","version","remaster","remastered","live","remix","soundtrack","original","limited","bonus") -> "EDITION_DESCRIPTOR"
+            else -> "OTHER"
+        })
+        return shape+":MISSING_"+missing.size.coerceAtMost(128)+
+            ":EXTRA_"+extras.size.coerceAtMost(128)+
+            ":"+kinds.sorted().joinToString(",").ifEmpty { "NONE" }
+    }
+
     private val genericFolders = setOf(
         "music", "downloads", "general", "unknown", "unknown album",
         "other", "misc", "tracks", "flac", "mp3", "lossless",
