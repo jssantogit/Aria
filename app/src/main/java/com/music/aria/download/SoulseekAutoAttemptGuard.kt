@@ -23,7 +23,11 @@ internal class SoulseekAutoAttemptGuard(
     private data class Fingerprint(val query:String,val album:String?)
     private val slots=LinkedHashSet<String>()
     private val hints=LinkedHashSet<Fingerprint>()
-    private val reservations=LinkedHashMap<String,Fingerprint>()
+    private data class Reservation(val hint:Fingerprint,val keys:Set<String>)
+    private val reservations=LinkedHashMap<String,Reservation>()
+    private fun keys(e:SoulseekBatchPlan.Entry):Set<String> =
+        (listOf(e.recordingIdentity)+e.prepared?.compatibilityRecordingIds.orEmpty())
+            .map { it.trim().lowercase(Locale.ROOT).replace(Regex("\\s+")," ") }.toSet()
     val slotCount:Int get()=reservations.size
 
     private fun fingerprint(e:SoulseekBatchPlan.Entry)=Fingerprint(
@@ -41,13 +45,14 @@ internal class SoulseekAutoAttemptGuard(
         if(entries.size !in 1..SoulseekBatchPlan.MAX_TRACKS ||
             entries.any { it.trackId.isBlank() || it.query.isBlank() })
             return Refusal.INVALID_BATCH
-        if(entries.map { it.recordingIdentity }.distinct().size!=entries.size)
+        val requested=entries.flatMap { keys(it) }
+        if(requested.distinct().size!=requested.size)
             return Refusal.DUPLICATE_IN_REQUEST
-        if(slots.size+entries.size>maxSlots)return Refusal.CAPACITY_REACHED
+        if(reservations.size+entries.size>maxSlots)return Refusal.CAPACITY_REACHED
         val newHints=entries.map(::fingerprint)
         if(newHints.distinct().size!=newHints.size)
             return Refusal.DUPLICATE_IN_REQUEST
-        if(entries.any { it.recordingIdentity in slots })
+        if(requested.any { it in slots })
             return Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED
         if(newHints.any { it in hints })
             return Refusal.RELEASE_HINT_PREVIOUSLY_ATTEMPTED
@@ -59,9 +64,10 @@ internal class SoulseekAutoAttemptGuard(
         if(refusal(entries)!=null)return false
         val newHints=entries.map(::fingerprint)
         entries.zip(newHints).forEach { (entry,hint) ->
-            slots.add(entry.recordingIdentity)
+            val identities=keys(entry)
+            slots.addAll(identities)
             hints.add(hint)
-            reservations[entry.recordingIdentity]=hint
+            reservations[entry.recordingIdentity]=Reservation(hint,identities)
         }
         return true
     }
@@ -73,9 +79,10 @@ internal class SoulseekAutoAttemptGuard(
     fun rollback(entries:List<SoulseekBatchPlan.Entry>) {
         entries.forEach { entry ->
             val hint=fingerprint(entry)
-            if(reservations[entry.recordingIdentity]==hint) {
+            val reservation=Reservation(hint,keys(entry))
+            if(reservations[entry.recordingIdentity]==reservation) {
                 reservations.remove(entry.recordingIdentity)
-                slots.remove(entry.recordingIdentity)
+                slots.removeAll(reservation.keys)
                 hints.remove(hint)
             }
         }

@@ -55,6 +55,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val autoReleaseDigest:String?=null,
         /** Opaque root ID joins every slot of one explicit album request. */
         val autoBatchId:String?=null,
+        /** Additional HMAC fences for proven former identifiers. Old rows omit this. */
+        val autoCompatibilityDigests:List<String> = emptyList(),
     )
 
     /** Input exists only during explicit admission, never in A3 persistence. */
@@ -63,6 +65,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val recordingId:String,
         val query:String,
         val album:String?,
+        val compatibilityRecordingIds:List<String> = emptyList(),
     )
 
     /** Safe for UI presentation: never contains the ID, query or peer path. */
@@ -109,6 +112,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
             validId(slot.id) && slot.recordingId.isNotBlank() &&
                 slot.recordingId.length<=180 &&
                 !slot.recordingId.any { it.isISOControl() } &&
+                slot.compatibilityRecordingIds.size<=MAX_COMPATIBILITY_IDS &&
+                slot.compatibilityRecordingIds.all { it.isNotBlank() && it.length<=180 &&
+                    !it.any(Char::isISOControl) } &&
                 slot.query.isNotBlank() && slot.query.length<=120 &&
                 !slot.query.any { it.isISOControl() } &&
                 (slot.album==null || (slot.album.length<=120 &&
@@ -124,14 +130,18 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 autoReleaseDigest=fingerprint(
                     salt,"release",slot.query,slot.album.orEmpty()),
                 autoBatchId=requests.first().id,
+                autoCompatibilityDigests=slot.compatibilityRecordingIds.map {
+                    fingerprint(salt,"recording",it)
+                }.distinct().filterNot { it==fingerprint(salt,"recording",slot.recordingId) },
             )
         }
-        val existingRecordings=items.values.mapNotNull { it.autoRecordingDigest }.toSet()
+        val existingRecordings=items.values.flatMap(::recordingDigests).toSet()
         val existingReleases=items.values.mapNotNull { it.autoReleaseDigest }.toSet()
+        val requestedRecordings=rows.flatMap(::recordingDigests)
         if(rows.any { it.id in items ||
-            it.autoRecordingDigest in existingRecordings ||
+            recordingDigests(it).any { digest -> digest in existingRecordings } ||
             it.autoReleaseDigest in existingReleases } ||
-            rows.map { it.autoRecordingDigest }.distinct().size!=rows.size ||
+            requestedRecordings.distinct().size!=requestedRecordings.size ||
             rows.map { it.autoReleaseDigest }.distinct().size!=rows.size) {
             throw AutomaticIdentityAlreadyReserved()
         }
@@ -228,7 +238,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val recording=fingerprint(salt,"recording",recordingId)
         val release=fingerprint(salt,"release",query,album.orEmpty())
         val matched=items.values.filter {
-            it.autoRecordingDigest==recording ||
+            recording in recordingDigests(it) ||
                 it.autoReleaseDigest==release
         }
         if(matched.isEmpty())return@synchronized null
@@ -238,6 +248,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
             throw AutomaticIdentityAlreadyReserved()
         matched.single()
     }
+
+    private fun recordingDigests(entry:Entry):List<String> =
+        listOfNotNull(entry.autoRecordingDigest)+entry.autoCompatibilityDigests
 
     private fun fingerprint(salt:String,kind:String,vararg values:String):String {
         val mac=Mac.getInstance("HmacSHA256")
@@ -390,7 +403,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
         if(decoded.version!=VERSION || decoded.jobs.size>MAX_JOBS ||
             (decoded.autoSalt!=null && !DIGEST.matches(decoded.autoSalt)) ||
             (decoded.autoSalt==null && decoded.jobs.any {
-                it.autoRecordingDigest!=null || it.autoReleaseDigest!=null
+                it.autoRecordingDigest!=null || it.autoReleaseDigest!=null ||
+                    it.autoCompatibilityDigests.isNotEmpty()
             }) ||
             decoded.jobs.any { !validId(it.id) ||
                 ((it.autoRecordingDigest==null)!=(it.autoReleaseDigest==null)) ||
@@ -400,14 +414,16 @@ internal class A3AcquisitionLedger(private val store:Store) {
                     !DIGEST.matches(it.autoRecordingDigest)) ||
                 (it.autoReleaseDigest!=null &&
                     !DIGEST.matches(it.autoReleaseDigest)) ||
+                (it.autoCompatibilityDigests.isNotEmpty() && it.autoRecordingDigest==null) ||
+                it.autoCompatibilityDigests.size>MAX_COMPATIBILITY_IDS ||
+                it.autoCompatibilityDigests.any { digest -> !DIGEST.matches(digest) } ||
                 (it.phase in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
                     (!validUri(it.contentUri.orEmpty()) ||
                     it.byteCount==null || it.byteCount !in 1L..MAX_BYTES)) ||
                 (it.phase !in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
                     (it.contentUri!=null || it.byteCount!=null))
             } || decoded.jobs.map{it.id}.toSet().size!=decoded.jobs.size ||
-            decoded.jobs.mapNotNull{it.autoRecordingDigest}.distinct().size !=
-                decoded.jobs.count { it.autoRecordingDigest!=null } ||
+            decoded.jobs.flatMap(::recordingDigests).let { it.distinct().size!=it.size } ||
             decoded.jobs.mapNotNull{it.autoReleaseDigest}.distinct().size !=
                 decoded.jobs.count { it.autoReleaseDigest!=null }) {
             throw IOException("A3 acquisition journal consistency violation")
@@ -434,6 +450,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
         const val VERSION=1
         val DIGEST=Regex("[0-9a-f]{64}")
         const val MAX_JOBS=2048
+        const val MAX_COMPATIBILITY_IDS=8
         val MAX_BYTES=com.music.aria.acquisition.a0.A0ObservedTransferLimits.MAX_AUDIO_BYTES
         val OPAQUE_ID=Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         val ACTIVE=setOf(Phase.REQUESTED,Phase.SEARCHING,Phase.AWAITING_SELECTION,

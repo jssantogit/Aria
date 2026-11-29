@@ -41,7 +41,13 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         val trackMbid:String,
         val query:String,
         val intent:A0CanonicalAcquisitionIntent,
+        private val catalogRecordingId:String?=null,
     ) {
+        /** Conservative duplicate fences only: never proof of a peer file. */
+        val compatibilityRecordingIds:List<String> get() = listOfNotNull(
+            trackMbid,intent.ids?.recordingMbid,catalogRecordingId
+        ).filter { it.isNotBlank() && it.length<=180 && !it.any(Char::isISOControl) }
+            .map { it.trim().lowercase(Locale.ROOT).replace(Regex("\\s+")," ") }.distinct()
         val authorizesTransfer:Boolean get()=false
         override fun toString()="PreparedCatalogTrack(redacted)"
     }
@@ -80,7 +86,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
                 strictExactRelease=true,expectedDurationSeconds=duration,quality=quality,
             )
         }.getOrNull() ?:return null
-        return PreparedTrack(track,query,intent)
+        return PreparedTrack(track,query,intent,selection.track.recordingId)
     }
 
     enum class Preflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM }
@@ -104,7 +110,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
                 fresh.intent.title!=intent.title || fresh.intent.artistCredits!=intent.artistCredits ||
                 fresh.intent.requestedAlbum!=intent.requestedAlbum ||
                 fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||
-                fresh.intent.requestedVersion!=intent.requestedVersion)
+                fresh.intent.requestedVersion!=intent.requestedVersion ||
+                fresh.compatibilityRecordingIds!=track.compatibilityRecordingIds)
                 return Preflight.STALE_TARGET
             recordings.add(recording.lowercase(Locale.ROOT))
         }

@@ -173,6 +173,7 @@ internal object A0AndroidAutoAcquisitionEngine {
                 A3AcquisitionLedger.AutomaticSlot(
                     id=checkNotNull(jobs[entry.trackId]),
                     recordingId=entry.recordingIdentity,
+                    compatibilityRecordingIds=entry.prepared?.compatibilityRecordingIds.orEmpty(),
                     query=entry.query,
                     album=entry.album,
                 )

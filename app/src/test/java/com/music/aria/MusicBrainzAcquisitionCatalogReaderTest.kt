@@ -6,6 +6,7 @@ import com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolver
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.data.catalog.*
 import com.music.aria.download.SoulseekBatchPlan
+import com.music.aria.download.A3AcquisitionLedger
 import com.music.aria.download.SoulseekAutoQueueAdmission
 import com.music.aria.download.SoulseekAutoAttemptGuard
 import com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicy
@@ -25,6 +26,48 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @RunWith(RobolectricTestRunner::class)
 class MusicBrainzAcquisitionCatalogReaderTest {
+    @Test fun canonicalDuplicateFencesSurviveLegacyJournalAndRestart() {
+        class Store(var raw:String?=null):A3AcquisitionLedger.Store {
+            override fun read()=raw
+            override fun commit(raw:String):Boolean { this.raw=raw;return true }
+        }
+        val rec="11111111-1111-4111-8111-111111111111"
+        val track="66666666-6666-4666-8666-666666666666"
+        val canonical="musicbrainz:recording:$rec"
+        val first="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val second="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        fun legacy(id:String,recording:String)=A3AcquisitionLedger.AutomaticSlot(
+            id,recording,"Artist - Song","Old Album")
+        fun modern(id:String)=A3AcquisitionLedger.AutomaticSlot(
+            id,canonical,"Artist - Renamed Song","New Album",listOf(rec,track,"internal-recording"))
+        fun blocked(action:()->Unit) {
+            try { action();fail("duplicate recording fence must hold") }
+            catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+        }
+        for(oldId in listOf(rec,track,"internal-recording")) {
+            val old=Store();A3AcquisitionLedger(old).reserveAutomaticBatch(listOf(legacy(first,oldId)))
+            // Simulate an earlier version which never wrote the optional field.
+            old.raw=old.raw!!.replace(",\"autoCompatibilityDigests\":[]","")
+            val reopened=A3AcquisitionLedger(old)
+            val before=old.raw
+            blocked { reopened.reserveAutomaticBatch(listOf(modern(second))) }
+            assertEquals(before,old.raw)
+        }
+        val store=Store();A3AcquisitionLedger(store).reserveAutomaticBatch(listOf(modern(first)))
+        assertFalse(store.raw!!.contains(rec));assertFalse(store.raw!!.contains(track))
+        assertFalse(store.raw!!.contains("internal-recording"))
+        val reopened=A3AcquisitionLedger(store)
+        for(oldId in listOf(rec,track,"internal-recording")) {
+            blocked { reopened.reserveAutomaticBatch(listOf(legacy(second,oldId))) }
+            blocked { reopened.reservedForExplicitManualReview(oldId,"Artist - Renamed Song","New Album") }
+        }
+        assertEquals(first,reopened.reservedForExplicitManualReview(canonical,
+            "Artist - Renamed Song","New Album")?.id)
+        val fresh=Store();val ledger=A3AcquisitionLedger(fresh)
+        blocked { ledger.reserveAutomaticBatch(listOf(modern(first),legacy(second,track))) }
+        assertNull(fresh.raw);assertTrue(ledger.all().isEmpty())
+    }
+
     @Test fun matchingPeerFolderCannotProveExactCatalogEdition() {
         val quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
             preset=A0CanonicalAcquisitionIntent.QualityPreset.HIGH_QUALITY)
@@ -112,6 +155,19 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertSame(prepared,entry.copy().prepared)
             assertEquals(track,entry.trackId)
             assertEquals("musicbrainz:recording:$rec",entry.recordingIdentity)
+            assertEquals(setOf(rec,track,"recording"),prepared.compatibilityRecordingIds.toSet())
+            val legacyEntry=entry.copy(trackId=rec,query="Artist - Old Song",album="Old Album",prepared=null)
+            val legacyGuard=SoulseekAutoAttemptGuard()
+            assertTrue(legacyGuard.reserve(listOf(legacyEntry)))
+            assertEquals(SoulseekAutoAttemptGuard.Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED,
+                legacyGuard.refusal(listOf(entry)))
+            legacyGuard.rollback(listOf(legacyEntry))
+            assertTrue(legacyGuard.reserve(listOf(entry)))
+            assertEquals(SoulseekAutoAttemptGuard.Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED,
+                legacyGuard.refusal(listOf(legacyEntry)))
+            legacyGuard.rollback(listOf(entry))
+            assertEquals(0,legacyGuard.slotCount)
+            assertTrue(legacyGuard.reserve(listOf(legacyEntry)))
             assertTrue(entry.canonicalMetadataMatches())
             assertFalse(entry.copy(album="Other").canonicalMetadataMatches())
             assertFalse(entry.copy(trackId=rec).canonicalMetadataMatches())
