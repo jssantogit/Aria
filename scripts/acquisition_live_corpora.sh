@@ -30,9 +30,11 @@ run_corpus() {
 }
 case "${ARIA_LIVE_CORPUS:-kpop1}" in
   pending123)
-    run_corpus kpop1 lesserafim_antifragile,seventeen_very_nice
-    run_corpus mixed2 mj_bad,exo_love_shot,gaga_bad_romance
-    run_corpus mixed3 prince_purple_rain,beyonce_halo,rihanna_umbrella,adele_hello
+    # Counterbalance previous order; preserve exactly the nine frozen IDs.
+    # The previously stale-ticket-heavy track now runs before Love Shot.
+    run_corpus kpop1 seventeen_very_nice,lesserafim_antifragile
+    run_corpus mixed2 gaga_bad_romance,mj_bad,exo_love_shot
+    run_corpus mixed3 adele_hello,rihanna_umbrella,beyonce_halo,prince_purple_rain
     ;;
   batch123)
     run_corpus kpop1 lesserafim_antifragile,straykids_gods_menu,seventeen_very_nice

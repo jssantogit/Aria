@@ -70,7 +70,7 @@ internal object A0IndirectSearchWire {
         }
     }
 
-    /** Read one validated code-9 response; optionally skip ONE known stale frame. */
+    /** Read one code-9 response on an outbound P socket after PierceFirewall. */
     fun readIndirectReply(
         input: InputStream,
         expectedSearchToken: Int,
@@ -78,30 +78,14 @@ internal object A0IndirectSearchWire {
         // Already validated against the search token and server-advertised peer.
         onValidatedParsedReply: ((A0SoulseekSearchResponse) -> Unit)? = null,
         acceptedSearchTokens: Set<Int> = setOf(expectedSearchToken),
-        // Caller must bound socket timeout/deadline; never grants admission.
-        skipKnownStaleReply: ((Int)->Boolean)? = null,
         onValidatedReply: ((ByteArray, String) -> Unit)? = null
     ): A0OneShotPublicSearchWire.Observation {
         require(expectedSearchToken > 0 && expectedPeerUsername.isNotBlank())
-        fun readFrame():ByteArray {
-            val length = le32(input)
-            if (length !in 6..1_048_572) throw A0SoulseekSearchResponseParser.RejectedReply(
-                A0SoulseekSearchResponseParser.FailureKind.FRAME_HEADER)
-            return le32Bytes(length) + exact(input, length)
-        }
-        var frame=readFrame()
-        val reply=try {
-            A0SoulseekSearchResponseParser.parse(frame,acceptedSearchTokens)
-        } catch(error:A0SoulseekSearchResponseParser.RejectedReply) {
-            val stale=error.rejectedToken
-            if(error.kind!=A0SoulseekSearchResponseParser.FailureKind.UNSOLICITED_TICKET ||
-                stale==null || stale in acceptedSearchTokens ||
-                skipKnownStaleReply?.invoke(stale)!=true)throw error
-            // The prior frame was fully consumed. Never publish it, never
-            // add its ticket to the active registry, never loop on stale data.
-            frame=readFrame()
-            A0SoulseekSearchResponseParser.parse(frame,acceptedSearchTokens)
-        }
+        val length = le32(input)
+        if (length !in 6..1_048_572) throw A0SoulseekSearchResponseParser.RejectedReply(
+            A0SoulseekSearchResponseParser.FailureKind.FRAME_HEADER)
+        val frame = le32Bytes(length) + exact(input, length)
+        val reply = A0SoulseekSearchResponseParser.parse(frame, acceptedSearchTokens)
         if (reply.peerUsername != expectedPeerUsername) throw A0SoulseekSearchResponseParser.RejectedReply(
             A0SoulseekSearchResponseParser.FailureKind.PEER_MISMATCH)
         onValidatedParsedReply?.invoke(reply)

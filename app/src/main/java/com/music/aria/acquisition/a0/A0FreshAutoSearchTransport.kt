@@ -48,7 +48,6 @@ internal class A0FreshAutoSearchTransport(
         val admitted:Int,val unsupportedFormat:Int,val truncatedSlots:Int,
         val connectFailed:Int,val initFailed:Int,val replyFailed:Int,
         val replyTimeout:Int,val replyEof:Int,val replyRejected:String,
-        val staleReadAttempts:Int,val staleReadRecovered:Int,
     )
     private val app=context.applicationContext
     private val closed=AtomicBoolean(false)
@@ -186,8 +185,6 @@ internal class A0FreshAutoSearchTransport(
             val indirectConnectOther=AtomicInteger()
             val indirectInitFailed=AtomicInteger()
             val indirectReplyFailed=AtomicInteger()
-            val staleReadAttempts=AtomicInteger()
-            val staleReadRecovered=AtomicInteger()
             val replyTimeout=AtomicInteger()
             val replyEof=AtomicInteger()
             val replyRejected=ConcurrentHashMap<A0SoulseekSearchResponseParser.FailureKind,AtomicInteger>()
@@ -302,7 +299,6 @@ internal class A0FreshAutoSearchTransport(
                                     activePeers.add(peer)
                                     var connected=false
                                     var initSent=false
-                                    var retriedStale=false
                                     try {
                                         workerStages.inStage(
                                             A0PeerWorkStageCounts.Stage.CONNECTING) {
@@ -327,32 +323,10 @@ internal class A0FreshAutoSearchTransport(
                                                         if(!publishParsed(parsed,offer.username))
                                                             throw IOException("Invalid Soulseek indirect reply")
                                                         validIndirect.incrementAndGet()
-                                                        if(retriedStale)staleReadRecovered.incrementAndGet()
                                                         tickets.creditValidated(parsed.token,parsed.files.size)
                                                     }
                                                 },
-                                                acceptedSearchTokens=tickets.accepted,
-                                                skipKnownStaleReply={ stale ->
-                                                    // One short read on the SAME socket, only
-                                                    // after a known prior-session ticket.
-                                                    // No extra query, connection or transfer.
-                                                    val remaining=TimeUnit.NANOSECONDS.toMillis(
-                                                        deadline-System.nanoTime())
-                                                    if(stopped() || !readerGate.isOpen() ||
-                                                        remaining<=0 ||
-                                                        !A0RecentSearchTickets.shared.wasSent(stale))
-                                                        false
-                                                    else {
-                                                        peer.soTimeout=minOf(350L,remaining)
-                                                            .coerceAtLeast(1L).toInt()
-                                                        replyRejected.computeIfAbsent(
-                                                            A0SoulseekSearchResponseParser.FailureKind.PRIOR_SESSION_TICKET
-                                                        ) { AtomicInteger() }.incrementAndGet()
-                                                        retriedStale=true
-                                                        staleReadAttempts.incrementAndGet()
-                                                        true
-                                                    }
-                                                }
+                                                acceptedSearchTokens=tickets.accepted
                                             )
                                         }
                                     }catch(error:IOException) {
@@ -575,8 +549,7 @@ internal class A0FreshAutoSearchTransport(
                     counts.validBeforeLimit,counts.unsupportedFormat,snapshot.truncatedSlots.size,
                     indirectConnectFailed.get(),indirectInitFailed.get(),indirectReplyFailed.get(),
                     replyTimeout.get(),replyEof.get(),replyRejected.entries.sortedBy { it.key.name }
-                        .joinToString(",") { "${it.key.name}:${it.value.get()}" }.ifEmpty { "NONE" },
-                    staleReadAttempts.get(),staleReadRecovered.get()))
+                        .joinToString(",") { "${it.key.name}:${it.value.get()}" }.ifEmpty { "NONE" }))
             }catch(_:Exception){}
             Log.d("BitChord","soulseek_auto_search replies=${snapshot.choices.size}" +
                 " scope=$traceScope slot=$slotIndex" +

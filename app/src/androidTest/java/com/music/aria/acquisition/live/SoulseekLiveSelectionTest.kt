@@ -173,7 +173,9 @@ class SoulseekLiveSelectionTest {
             val requested=InstrumentationRegistry.getArguments().getString("aria_live_cases").orEmpty()
             val ids=requested.takeUnless { it=="all" }.orEmpty().split(',').filter { it.isNotBlank() }
             require(ids.distinct().size==ids.size && ids.all { id -> targets.any { it.id==id } })
-            val cases=if(ids.isEmpty())targets else targets.filter { it.id in ids }
+            // Explicit focused order is part of the controlled live experiment.
+            // Full corpus retains frozen order; focused IDs are already validated.
+            val cases=if(ids.isEmpty())targets else ids.map { id -> targets.single { it.id==id } }
             fun <E:Enum<E>> counts(values:Map<E,Int>?):String =
                 values.orEmpty().entries.sortedBy { it.key.name }
                     .joinToString(",") { "${it.key.name}:${it.value.coerceIn(0,512)}" }
@@ -263,10 +265,9 @@ class SoulseekLiveSelectionTest {
                         a.reachability,a.directAccepted,a.indirectOffers,a.indirectConnected,
                         a.rawResponses,a.shadowTitleFiltered,a.admitted,a.unsupportedFormat,
                         a.truncatedSlots,a.connectFailed,a.initFailed,a.replyFailed,
-                        a.replyTimeout,a.replyEof,a.replyRejected,
-                        a.staleReadAttempts,a.staleReadRecovered)
+                        a.replyTimeout,a.replyEof,a.replyRejected)
                 } ?: listOf(target.id,"NOT_COMPLETED","NONE","NONE",0,0,0,0,0,0,0,0,
-                    "UNKNOWN",0,0,0,0,0,0,0,0,0,0,0,0,0,"NONE",0,0)
+                    "UNKNOWN",0,0,0,0,0,0,0,0,0,0,0,0,0,"NONE")
                 instrument.sendStatus(0,Bundle().apply {
                     putString("aria_search",discoveryRow.joinToString("\t"))
                 })

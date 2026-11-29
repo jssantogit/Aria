@@ -165,33 +165,6 @@ class A0IndirectSearchWireTest {
         ) }
     }
 
-    @Test fun oneKnownStaleFrameMayBeSkippedButOnlyCurrentTicketIsPublished() {
-        val stale=searchReply("peer",71,"stale.wav")
-        val current=searchReply("peer",72,"Ringingsound.wav")
-        val observed=mutableListOf<Int>()
-        val skipped=mutableListOf<Int>()
-        val answer=A0IndirectSearchWire.readIndirectReply(
-            ByteArrayInputStream(stale+current),72,"peer",
-            onValidatedParsedReply={observed.add(it.token)},
-            skipKnownStaleReply={token -> skipped.add(token); token==71})
-        assertEquals(listOf(71),skipped)
-        assertEquals(listOf(72),observed)
-        assertEquals(1,answer.untrustedFilenameMatches)
-        for (stream in listOf(stale+stale+current,
-            stale+searchReply("other",72,"Ringingsound.wav"))) {
-            observed.clear()
-            reject { A0IndirectSearchWire.readIndirectReply(
-                ByteArrayInputStream(stream),72,"peer",
-                onValidatedParsedReply={observed.add(it.token)},
-                skipKnownStaleReply={it==71}) }
-            assertTrue(observed.isEmpty())
-        }
-        reject { A0IndirectSearchWire.readIndirectReply(
-            ByteArrayInputStream(searchReply("peer",99,"unknown.wav")+current),
-            72,"peer",skipKnownStaleReply={it==71}) }
-    }
-
-
     private fun offer(
         username:String="peer", type:String="P", ip:ByteArray=byteArrayOf(4,4,8,8),
         port:Int=4815, token:Int=31415, obfuscation:Int=0,
