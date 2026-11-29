@@ -10,7 +10,7 @@ permissions:
 jobs:
   reconcile:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
@@ -311,18 +311,71 @@ jobs:
             --tests 'com.music.aria.MetadataRatingAdmissionThreadTest' \
             --tests 'com.music.aria.AmsTrackStyleProjectionTest' \
             --tests 'com.music.aria.CanonicalPlaybackArtworkContractTest'
-      - name: Full Android unit suite on the reconciled candidate
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :app:testDevDebugUnitTest --stacktrace
       - name: Verify native Death Metal style landing live
+        id: native_style_live
+        continue-on-error: true
         env:
           AMS_STYLE_LANDING_LIVE: '1'
         shell: bash
         run: |
           set -euo pipefail
+          result_dir=app/build/test-results/testDevDebugUnitTest
+          trap 'if [ -d "$result_dir" ]; then cp -r "$result_dir" /tmp/aria-normalized/style-live-results; fi' EXIT
           ./gradlew :app:testDevDebugUnitTest --tests 'com.music.aria.AmsTrackGenreAndHeroLiveTest.deathMetalNativeStyleLandingHasContent' --info --stacktrace
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          cases = [c for p in Path("app/build/test-results/testDevDebugUnitTest").glob("TEST-*.xml")
+                   for c in ET.parse(p).getroot().iter("testcase")
+                   if c.get("name") == "deathMetalNativeStyleLandingHasContent"]
+          assert len(cases) == 1 and not any(cases[0].find(x) is not None for x in ("failure","error","skipped")), "Live test must actually execute and pass"
+          PY
+      - name: Prewarm verified Robolectric runtime dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Robolectric resolves these outside Gradle. Avoid 928 cascading failures
+          # when a mirror returns an HTTP error. Do not skip tests or change SDKs.
+          for version in 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
+            artifact="android-all-instrumented-$version"
+            rel="org/robolectric/android-all-instrumented/$version"
+            dest="$HOME/.m2/repository/$rel"
+            mkdir -p "$dest"
+            tmp=$(mktemp -d)
+            ok=0
+            for base in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
+              rm -f "$tmp/"*
+              for ext in pom jar; do
+                name="$artifact.$ext"
+                if ! curl --fail --silent --show-error --location --retry 2 --retry-all-errors --connect-timeout 15 --max-time 180 "$base/$rel/$name" -o "$tmp/$name"; then break; fi
+                if ! curl --fail --silent --show-error --location --retry 2 --retry-all-errors --connect-timeout 15 --max-time 30 "$base/$rel/$name.sha1" -o "$tmp/$name.sha1"; then break; fi
+                expected=$(awk 'NR==1 {print $1}' "$tmp/$name.sha1")
+                if ! [[ "$expected" =~ ^[0-9a-fA-F]{40}$ ]]; then break; fi
+                if ! printf '%s  %s\n' "$expected" "$tmp/$name" | sha1sum --check --status; then break; fi
+                if [ "$ext" = jar ]; then
+                  unzip -tq "$tmp/$name" >/dev/null || break
+                  ok=1
+                fi
+              done
+              if [ "$ok" = 1 ]; then
+                cp "$tmp/"* "$dest/"
+                echo "ROBOLECTRIC_PREFETCH|version=$version|status=verified|source=$base"
+                break
+              fi
+            done
+            rm -rf "$tmp"
+            test "$ok" = 1 || { echo "::error::Unable to fetch verified Robolectric runtime $version"; exit 1; }
+          done
+      - name: Full Android unit suite on the reconciled candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDevDebugUnitTest --stacktrace
+      - name: Require successful native style live before smoke
+        if: always()
+        shell: bash
+        run: |
+          test "${{ steps.native_style_live.outcome }}" = "success" || { echo "::error::Native style live did not pass"; exit 1; }
       - name: Assemble isolated physical smoke APK
         shell: bash
         run: |
