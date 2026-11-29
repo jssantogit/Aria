@@ -1,9 +1,7 @@
-name: AMS · namespace-normalized Aria reconciliation
+name: IDM + AMS · frozen candidate reconciliation
 on:
   push:
-    branches: [audit/ams-aria-identity-resolved-navigation-20261128]
-  pull_request:
-    branches: [audit/ams-aria-identity-resolved-core-20261128]
+    branches: [integration/idm-ams-reconciliation-20261129]
   workflow_dispatch:
 permissions:
   contents: read
@@ -285,194 +283,83 @@ jobs:
           PY
             echo "::notice::Remaining conflicts need semantic reconciliation; no production changes"
           fi
-      - name: Require conflict-free candidate and compile Android
+      - name: Reconcile normalized IDM against effective AMS
         shell: bash
         run: |
           set -euo pipefail
           test -s /tmp/aria-normalized/candidate-tree.txt
           test ! -s /tmp/aria-normalized/conflicts.txt
           test -z "$(git ls-files -u)"
-          git diff --cached --check
-          chmod +x gradlew
-          ./gradlew :app:compileDevDebugKotlin :app:compileDevDebugUnitTestKotlin --stacktrace
-      - name: AMS Android contracts on reconciled tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :app:testDevDebugUnitTest \
-            --tests 'com.music.aria.AppleMusicWebNativeCatalogSessionTest' \
-            --tests 'com.music.aria.AppleMusicWebSearchUiSessionTest' \
-            --tests 'com.music.aria.AmsDetailPreviewProjectionTest' \
-            --tests 'com.music.aria.playback.AmsPreviewResolverTest' \
-            --tests 'com.music.aria.AmsPhysicalSmokePolicyTest' \
-            --tests 'com.music.aria.NativeTopBarRouteOwnerTest' \
-            --tests 'com.music.aria.HomeSettingsOverflowAlignmentTest' \
-            --tests 'com.music.aria.ui.screens.AmsVisualParityPolicyTest' \
-            --tests 'com.music.aria.MetadataRatingAdmissionThreadTest' \
-            --tests 'com.music.aria.AmsTrackStyleProjectionTest' \
-            --tests 'com.music.aria.CanonicalPlaybackArtworkContractTest'
-      - name: Verify rich native style landing corpus live
-        id: native_style_live
-        continue-on-error: true
-        env:
-          AMS_STYLE_RICHNESS_LIVE: '1'
-          AMS_STYLE_RICHNESS_TAGS: 'alternative rock|ambient techno|death metal|drone|boom bap|house'
-        shell: bash
-        run: |
-          set -euo pipefail
-          result_dir=app/build/test-results/testDevDebugUnitTest
-          trap 'if [ -d "$result_dir" ]; then cp -r "$result_dir" /tmp/aria-normalized/style-live-results; fi' EXIT
-          ./gradlew :app:testDevDebugUnitTest --tests 'com.music.aria.AmsTrackGenreAndHeroLiveTest.nativeStyleRichnessCorpus' --info --stacktrace
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          cases = [c for p in Path("app/build/test-results/testDevDebugUnitTest").glob("TEST-*.xml")
-                   for c in ET.parse(p).getroot().iter("testcase")
-                   if c.get("name") == "nativeStyleRichnessCorpus"]
-          assert len(cases) == 1 and not any(cases[0].find(x) is not None for x in ("failure","error","skipped")), "Live test must actually execute and pass"
-          PY
-      - name: Prewarm verified Robolectric runtime dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Robolectric resolves these outside Gradle. Avoid 928 cascading failures
-          # when a mirror returns an HTTP error. Do not skip tests or change SDKs.
-          for version in 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
-            artifact="android-all-instrumented-$version"
-            rel="org/robolectric/android-all-instrumented/$version"
-            dest="$HOME/.m2/repository/$rel"
-            mkdir -p "$dest"
-            tmp=$(mktemp -d)
-            ok=0
-            for base in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
-              rm -f "$tmp/"*
-              for ext in pom jar; do
-                name="$artifact.$ext"
-                if ! curl --fail --silent --show-error --location --retry 2 --retry-all-errors --connect-timeout 15 --max-time 180 "$base/$rel/$name" -o "$tmp/$name"; then break; fi
-                if ! curl --fail --silent --show-error --location --retry 2 --retry-all-errors --connect-timeout 15 --max-time 30 "$base/$rel/$name.sha1" -o "$tmp/$name.sha1"; then break; fi
-                expected=$(awk 'NR==1 {print $1}' "$tmp/$name.sha1")
-                if ! [[ "$expected" =~ ^[0-9a-fA-F]{40}$ ]]; then break; fi
-                if ! printf '%s  %s\n' "$expected" "$tmp/$name" | sha1sum --check --status; then break; fi
-                if [ "$ext" = jar ]; then
-                  unzip -tq "$tmp/$name" >/dev/null || break
-                  ok=1
-                fi
-              done
-              if [ "$ok" = 1 ]; then
-                cp "$tmp/"* "$dest/"
-                echo "ROBOLECTRIC_PREFETCH|version=$version|status=verified|source=$base"
-                break
-              fi
-            done
-            rm -rf "$tmp"
-            test "$ok" = 1 || { echo "::error::Unable to fetch verified Robolectric runtime $version"; exit 1; }
-          done
-      - name: Full Android unit suite on the reconciled candidate
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :app:testDevDebugUnitTest --stacktrace
-      - name: Require successful native style live before smoke
-        if: always()
-        shell: bash
-        run: |
-          test "${{ steps.native_style_live.outcome }}" = "success" || { echo "::error::Native style live did not pass"; exit 1; }
-          echo "::error::Focal audit only; full 40-style audit required before smoke or candidate export"
-          exit 1
-      - name: Assemble isolated physical smoke APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew -Paria.amsPhysicalSmoke=true :app:assembleDevDebug --stacktrace
-          mapfile -t apks < <(find app/build/outputs/apk/dev/debug -name '*.apk' -type f | sort)
-          test "${#apks[@]}" -gt 0
-          aapt=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -1)
-          test -x "$aapt"
-          apksigner="$(dirname "$aapt")/apksigner"
-          test -x "$apksigner"
-          mkdir -p /tmp/aria-normalized/smoke-apks
-          arm64=0
-          for apk in "${apks[@]}"; do
-            name=$(basename "$apk")
-            manifest="/tmp/aria-normalized/smoke-apks/$name.manifest.txt"
-            "$aapt" dump badging "$apk" > "$manifest"
-            grep -E '^package:|^application-label:|^native-code:' "$manifest"
-            grep -q "^package: name='com.dev.aria.ams.smoke'" "$manifest" || { echo "::error::Unexpected smoke package in $name"; exit 1; }
-            grep -q "^application-label:'Aria Dev'$" "$manifest" || { echo "::error::Unexpected Aria Dev label in $name"; exit 1; }
-            "$apksigner" verify --verbose "$apk" > "/tmp/aria-normalized/smoke-apks/$name.signature.txt"
-            if grep -q "^native-code:.*'arm64-v8a'" "$manifest"; then arm64=1; fi
-            cp "$apk" /tmp/aria-normalized/smoke-apks/
-          done
-          test "$arm64" -eq 1 || { echo "::error::No arm64-compatible physical smoke APK"; exit 1; }
-          (cd /tmp/aria-normalized/smoke-apks && sha256sum *.apk > SHA256SUMS)
-          cat /tmp/aria-normalized/smoke-apks/SHA256SUMS
-      - name: Export verified candidate with original history
-        shell: bash
-        run: |
-          set -euo pipefail
-          tree=$(git write-tree)
-          test "$tree" = "$(cat /tmp/aria-normalized/candidate-tree.txt)"
-          test "$(git diff --name-only fcb900e48210ea185e6e39b0c0f963aca4e1b6e7 "$tree" | wc -l)" -eq 18
+          effective=$(git write-tree)
+          test "$effective" = "$(cat /tmp/aria-normalized/candidate-tree.txt)"
+          idm=2d0a875adf354940cbb7ca6271775c09bef49be9
           ams=da8889af614ec28c9ffb0bd3e1b055657adb45b6
           main=58d8d9143fa04302cb3356df510e77c76a2eae57
-          candidate=$(GIT_AUTHOR_DATE=2026-11-28T12:00:00Z GIT_COMMITTER_DATE=2026-11-28T12:00:00Z git commit-tree "$tree" -p "$ams" -p "$main" -m "Reconcile AMS with Aria Android identity")
-          git update-ref refs/heads/ams-reconciled-export "$candidate"
-          git bundle create /tmp/aria-normalized/candidate.bundle refs/heads/ams-reconciled-export "^$ams" "^$main"
-          printf '%s\n' "$candidate" > /tmp/aria-normalized/candidate-commit.txt
-      - name: Collect contract reports
-        if: always()
+          common=460930789fa029a1a3649b9fd79adc00c71a2278
+          test "$(git merge-base "$idm" "$ams")" = "$common"
+          for pair in idm-base:$common idm-tip:$idm; do
+            label="${pair%%:*}"
+            sha="${pair#*:}"
+            git worktree add --detach "/tmp/aria-$label" "$sha"
+            python3 /tmp/ams-normalize.py "/tmp/aria-$label"
+            git -C "/tmp/aria-$label" add -A
+            git -C "/tmp/aria-$label" write-tree > "/tmp/aria-normalized/$label-tree"
+          done
+          base=$(git commit-tree "$(cat /tmp/aria-normalized/idm-base-tree)" -m "Normalized common IDM AMS ancestor")
+          idm_tip=$(git commit-tree "$(cat /tmp/aria-normalized/idm-tip-tree)" -p "$base" -m "Normalized IDM frozen tip")
+          ams_tip=$(git commit-tree "$effective" -p "$base" -m "Effective AMS with audited patches and Aria identity")
+          printf '%s\n' "IDM=$idm" "AMS=$ams" "MAIN=$main" "COMMON=$common" "EFFECTIVE_AMS_TREE=$effective" "NORMALIZED_IDM=$idm_tip" "NORMALIZED_AMS=$ams_tip" > /tmp/aria-normalized/integration-inputs.txt
+          git merge --abort || git reset --hard HEAD
+          git switch --detach "$ams_tip"
+          set +e
+          git merge --no-commit --no-ff "$idm_tip" > /tmp/aria-normalized/idm-ams-merge.log 2>&1
+          result=$?
+          set -e
+          git diff --name-only --diff-filter=U > /tmp/aria-normalized/idm-ams-conflicts.txt
+          git ls-files -u > /tmp/aria-normalized/idm-ams-conflict-stages.tsv
+          git status --short > /tmp/aria-normalized/idm-ams-status.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          report=Path("/tmp/aria-normalized")
+          paths=(report/"idm-ams-conflicts.txt").read_text().splitlines()
+          out=[]
+          for path in paths:
+              print("IDM_AMS_CONFLICT|"+path)
+              p=Path(path)
+              if not p.is_file(): continue
+              inside=False
+              out.append("=== "+path+" ===")
+              for line in p.read_text(errors="replace").splitlines():
+                  if line.startswith("<<<<<<<"): inside=True
+                  if inside: out.append(line)
+                  if line.startswith(">>>>>>>"): inside=False
+          (report/"idm-ams-conflict-hunks.txt").write_text("\n".join(out)+"\n")
+          print("IDM_AMS_CONFLICT_COUNT|"+str(len(paths)))
+          PY
+          test "$result" -eq 0
+          test ! -s /tmp/aria-normalized/idm-ams-conflicts.txt
+          test -z "$(git ls-files -u)"
+          git diff --cached --check
+          tree=$(git write-tree)
+          printf '%s\n' "$tree" > /tmp/aria-normalized/idm-ams-tree.txt
+          git diff --stat "$effective" "$tree" > /tmp/aria-normalized/idm-ams-stat.txt
+          # Real ancestry: preserve both development tips and frozen identity main.
+          candidate=$(git commit-tree "$tree" -p "$idm" -p "$ams" -p "$main" -m "Reconcile IDM and effective AMS on Aria identity")
+          git update-ref refs/heads/idm-ams-candidate "$candidate"
+          git bundle create /tmp/aria-normalized/idm-ams-candidate.bundle refs/heads/idm-ams-candidate "^$idm" "^$ams" "^$main"
+          printf '%s\n' "$candidate" > /tmp/aria-normalized/idm-ams-candidate.txt
+          echo "IDM_AMS_CANDIDATE|$candidate|$tree"
+      - name: Integrated Android and shared UI validation
         shell: bash
         run: |
-          if [ -d app/build/test-results/testDevDebugUnitTest ]; then
-            cp -r app/build/test-results/testDevDebugUnitTest /tmp/aria-normalized/android-contracts
-            python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          for path in sorted(Path("app/build/test-results/testDevDebugUnitTest").glob("TEST-*.xml")):
-              for case in ET.parse(path).getroot().iter("testcase"):
-                  for failure in case.findall("failure") + case.findall("error"):
-                      print("FAILED_TEST|"+case.get("classname","")+"|"+case.get("name","")+"|"+failure.get("type","")+"|"+failure.get("message","").split("\\n")[0][:400])
-          PY
-          fi
+          set -euo pipefail
+          test -s /tmp/aria-normalized/idm-ams-candidate.txt
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugKotlin :app:compileDevDebugUnitTestKotlin :app:testDevDebugUnitTest :sharedUi:jvmTest --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ams-aria-normalized-${{ github.sha }}
+          name: idm-ams-reconciliation-${{ github.sha }}
           path: /tmp/aria-normalized/
           if-no-files-found: error
           retention-days: 7
-
-  publish-isolated-candidate:
-    # Publication is blocked by workflows permission; retain bundle for authorized maintainer.
-    if: false && github.repository == 'jssantogit/Aria' && github.event_name == 'pull_request' && github.event.pull_request.number == 243 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'audit/ams-aria-identity-resolved-navigation-20261128' && github.base_ref == 'audit/ams-aria-identity-resolved-core-20261128'
-    needs: reconcile
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: ams-aria-normalized-${{ github.sha }}
-          path: /tmp/aria-candidate
-      - name: Publish only the verified isolated candidate
-        shell: bash
-        run: |
-          set -euo pipefail
-          candidate=$(cat /tmp/aria-candidate/candidate-commit.txt)
-          git bundle verify /tmp/aria-candidate/candidate.bundle
-          git fetch /tmp/aria-candidate/candidate.bundle refs/heads/ams-reconciled-export
-          test "$(git rev-parse FETCH_HEAD)" = "$candidate"
-          test "$(git rev-parse "$candidate^{tree}")" = "$(cat /tmp/aria-candidate/candidate-tree.txt)"
-          test "$(git rev-parse "$candidate^{tree}")" = "fcb900e48210ea185e6e39b0c0f963aca4e1b6e7"
-          test "$(git show -s --format=%P "$candidate")" = "da8889af614ec28c9ffb0bd3e1b055657adb45b6 58d8d9143fa04302cb3356df510e77c76a2eae57"
-          target=refs/heads/audit/ams-aria-reconciled-candidate-20261128
-          existing=$(git ls-remote origin "$target" | cut -f1)
-          if [ -n "$existing" ]; then
-            test "$existing" = "$candidate"
-          else
-            git push origin "$candidate:$target"
-          fi
-          echo "Published isolated candidate $candidate" >> "$GITHUB_STEP_SUMMARY"
