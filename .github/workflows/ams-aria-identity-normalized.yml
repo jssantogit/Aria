@@ -432,6 +432,49 @@ jobs:
           cat /tmp/aria-normalized/idm-ams-conflicts.txt
           test ! -s /tmp/aria-normalized/idm-ams-conflicts.txt
 
+          # Reconcile independent search semantics, including automatic merges.
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          p=Path("sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/AppleEditorialSearchModels.kt")
+          data=p.read_text()
+          old="else appleUnifiedArtistFold(credit) == appleUnifiedArtistFold(primary.title)"
+          new="""else exact.map { it.browseId }.distinct().size == 1 &&
+                      appleUnifiedArtistFold(credit) == appleUnifiedArtistFold(primary.title)"""
+          assert data.count(old)+data.count(new)==1, "expected exact-credit guard"
+          if old in data: data=data.replace(old,new)
+          assert "if (primary != null && uniqueTracks.size + uniqueAlbums.size < 4)" in data
+          # Distinct IDs, not list positions, define the other exact artists.
+          old="val otherArtists = exact.drop(1).distinctBy { it.browseId }.take(3)"
+          assert data.count(old)==1
+          data=data.replace(old,"val otherArtists = exact.filter { it.browseId != primary.browseId }.distinctBy { it.browseId }.take(3)")
+          p.write_text(data)
+          t=Path("sharedUi/src/jvmTest/kotlin/com/music/aria/ui/screens/AppleUnifiedSearchResultsTest.kt")
+          data=t.read_text()
+          old="""        assertEquals(listOf(AppleUnifiedSearchEntry.Artist(primary), AppleUnifiedSearchEntry.Track(verified)),
+                      appleUnifiedSearchEntries("ILLIT", listOf(primary, homonym),
+                          listOf(unknown, other, verified), emptyList()))"""
+          assert data.count(old)==1
+          data=data.replace(old,"""        // A sparse result may show a separately identified homonym and
+                  // its own products, but an unscoped credit cannot identify either.
+                  assertEquals(listOf(
+                      AppleUnifiedSearchEntry.Artist(primary),
+                      AppleUnifiedSearchEntry.Track(verified),
+                      AppleUnifiedSearchEntry.Artist(homonym),
+                      AppleUnifiedSearchEntry.Track(other),
+                  ), appleUnifiedSearchEntries("ILLIT", listOf(primary, homonym),
+                      listOf(unknown, other, verified), emptyList()))
+                  val dense = (4..7).map { track(it).copy(artistBrowseId = primary.browseId) }
+                  val denseRows = appleUnifiedSearchEntries("ILLIT", listOf(primary, homonym),
+                      listOf(unknown, other) + dense, emptyList())
+                  assertEquals(listOf(AppleUnifiedSearchEntry.Artist(primary)) +
+                      dense.map { AppleUnifiedSearchEntry.Track(it) }, denseRows)""")
+          # Keep both original suites and their separate exact-title behavior.
+          assert "sparseExactArtistDoesNotHideExactTitleOrNamesakes" in data
+          t.write_text(data)
+          subprocess.run(["git","add","--",str(p),str(t)],check=True)
+          print("IDM_AMS_SEARCH_IDENTITY_CONTRACT_RECONCILED")
+          PY
           test -z "$(git ls-files -u)"
           git diff --cached --check
           tree=$(git write-tree)
@@ -449,7 +492,27 @@ jobs:
           set -euo pipefail
           test -s /tmp/aria-normalized/idm-ams-candidate.txt
           chmod +x gradlew
-          ./gradlew :app:compileDevDebugKotlin :app:compileDevDebugUnitTestKotlin :app:testDevDebugUnitTest :sharedUi:jvmTest --stacktrace
+          ./gradlew :app:compileDevDebugKotlin :app:compileDevDebugUnitTestKotlin :app:testDevDebugUnitTest :sharedUi:jvmTest --continue --stacktrace
+      - name: Collect integrated test reports
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in app:app/build/test-results/testDevDebugUnitTest shared:sharedUi/build/test-results/jvmTest; do
+            label="${pair%%:*}"
+            dir="${pair#*:}"
+            if [ -d "$dir" ]; then
+              cp -r "$dir" "/tmp/aria-normalized/$label-test-results"
+            fi
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for path in sorted(Path("/tmp/aria-normalized").glob("*-test-results/TEST-*.xml")):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  for failure in list(case.findall("failure"))+list(case.findall("error")):
+                      print("INTEGRATED_FAILED_TEST|"+case.get("classname","")+"|"+case.get("name","")+"|"+failure.get("message","")[:500])
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
