@@ -376,6 +376,21 @@ jobs:
                   assert m.groups()==(a,b),(path,m.group()[:180])
               it=iter(entries)
               data=pattern.sub(lambda m: next(it)[2],data)
+              if path.endswith("/SearchScreen.kt"):
+                  # IDM's nonconflicting edit to the opening expression is
+                  # merged automatically; retain the AMS condition on BOTH
+                  # the prefix and the reviewed ') else null' suffix.
+                  old="val discogsNext = discogsUnifiedNextPage("
+                  new="val discogsNext = if (discogsMixedMore) discogsUnifiedNextPage("
+                  assert data.count(old)+data.count(new)==1,(path,"continuation expression")
+                  if old in data: data=data.replace(old,new)
+                  old="val discogsUnshown = discogsUnifiedSearchEntries("
+                  new="val discogsUnshown = discogsMixedMore && discogsUnifiedSearchEntries("
+                  assert data.count(old)+data.count(new)==1,(path,"unshown rows")
+                  if old in data: data=data.replace(old,new)
+                  lines=data.splitlines()
+                  start=next(i for i,line in enumerate(lines) if "val pinnedMixedMore =" in line)
+                  print("IDM_AMS_SEARCH_PAGING|\\n"+"\\n".join(lines[start:start+23]))
               if path.endswith("/DetailScreen.kt"):
                   old="model = (offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),"
                   # Nonconflicting IDM hunks may already have been applied
