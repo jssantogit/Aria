@@ -326,7 +326,26 @@ internal class A0FreshAutoSearchTransport(
                                                         tickets.creditValidated(parsed.token,parsed.files.size)
                                                     }
                                                 },
-                                                acceptedSearchTokens=tickets.accepted
+                                                acceptedSearchTokens=tickets.accepted,
+                                                skipKnownStaleReply={ stale ->
+                                                    // One short read on the SAME socket, only
+                                                    // after a known prior-session ticket.
+                                                    // No extra query, connection or transfer.
+                                                    val remaining=TimeUnit.NANOSECONDS.toMillis(
+                                                        deadline-System.nanoTime())
+                                                    if(stopped() || !readerGate.isOpen() ||
+                                                        remaining<=0 ||
+                                                        !A0RecentSearchTickets.shared.wasSent(stale))
+                                                        false
+                                                    else {
+                                                        peer.soTimeout=minOf(350L,remaining)
+                                                            .coerceAtLeast(1L).toInt()
+                                                        replyRejected.computeIfAbsent(
+                                                            A0SoulseekSearchResponseParser.FailureKind.PRIOR_SESSION_TICKET
+                                                        ) { AtomicInteger() }.incrementAndGet()
+                                                        true
+                                                    }
+                                                }
                                             )
                                         }
                                     }catch(error:IOException) {
