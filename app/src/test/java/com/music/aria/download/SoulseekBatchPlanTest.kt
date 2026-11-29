@@ -141,4 +141,13 @@ class SoulseekBatchPlanTest {
             "Album",true,true,automatic=true))
     }
 
+
+    @Test fun automaticBatchPreservesAlbumQualifierForQueueAdmission() {
+        val album="A".repeat(120)+" (Live)"
+        val plan=SoulseekBatchPlan.prepare(listOf(song("1","One",album),
+            song("2","Two",album)),"Different",true,true,automatic=true)!!
+        assertTrue(plan.all { it.album==album })
+        assertFalse(SoulseekAutoQueueAdmission.allows(plan,true,true,true,true))
+    }
+
 }

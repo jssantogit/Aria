@@ -42,7 +42,7 @@ internal object SoulseekDownloadAction {
                 listOf(SoulseekBatchPlan.Entry(
                     trackId = song.videoId,
                     query = it,
-                    album = SoulseekDownloadRouting.albumHint(
+                    album = SoulseekDownloadRouting.automaticAlbumHint(
                         songAlbum = song.albumName,
                         playingAlbum = playing?.albumName,
                         targetAlbum = from?.title,

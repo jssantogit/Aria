@@ -146,4 +146,20 @@ class SoulseekDownloadRoutingTest {
         assertEquals("Artist - Song - Live",SoulseekDownloadRouting.automaticQuery("Artist","Song - Live",true))
     }
 
+
+    @Test fun automaticAlbumHintNeverTruncatesOrDiscardsAuthoritativeMetadata() {
+        val album="A".repeat(120)+" (Remastered)"
+        assertEquals(album,SoulseekDownloadRouting.automaticAlbumHint(
+            album,"Other","Different release",true,true))
+        val unsafe="Album\u202e"
+        assertEquals(unsafe,SoulseekDownloadRouting.automaticAlbumHint(
+            unsafe,"Other","Different release",true,true))
+        assertEquals("  \n",SoulseekDownloadRouting.automaticAlbumHint(
+            "  \n","Other",null,true,false))
+        assertEquals("Release",SoulseekDownloadRouting.automaticAlbumHint(
+            " ",null,"Release",false,true))
+        assertNull(SoulseekDownloadRouting.automaticAlbumHint(
+            null,"Wrong track","Playlist",false,false))
+    }
+
 }

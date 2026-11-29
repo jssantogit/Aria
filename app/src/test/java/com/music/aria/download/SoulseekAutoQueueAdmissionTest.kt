@@ -56,6 +56,9 @@ class SoulseekAutoQueueAdmissionTest {
             entry(id="a".repeat(181)),
             entry(query="ILLIT\u0000 Magnetic"),
             entry().copy(album="x".repeat(121)),
+            entry().copy(album="Album\u202e"),
+            entry().copy(album=" "),
+            entry(query="ILLIT - Song\u200b"),
             entry().copy(durationSeconds=14),
             entry().copy(durationSeconds=7201),
         )

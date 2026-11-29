@@ -71,14 +71,17 @@ internal object SoulseekBatchPlan {
                 artist=song.artist,title=song.title,pilotAvailable=true,
                 creditedArtists=song.creditedArtists,
             ) ?: return null else {
-            val routed=SoulseekDownloadRouting.route(
-                artist=song.artist,title=song.title,count=1,
-                pilotAvailable=true,creditedArtists=song.creditedArtists,
-            )
-            if(routed !is SoulseekDownloadRouting.Decision.ManualSearch) return null
-            routed.query
+                val routed=SoulseekDownloadRouting.route(
+                    artist=song.artist,title=song.title,count=1,
+                    pilotAvailable=true,creditedArtists=song.creditedArtists,
+                )
+                if(routed !is SoulseekDownloadRouting.Decision.ManualSearch) return null
+                routed.query
             }
-            val album=SoulseekDownloadRouting.albumHint(
+            val album=if(automatic) SoulseekDownloadRouting.automaticAlbumHint(
+                songAlbum=song.album,playingAlbum=null,targetAlbum=releaseTitle,
+                samePlayingTrack=false,fromAlbum=true,
+            ) else SoulseekDownloadRouting.albumHint(
                 songAlbum=song.album,playingAlbum=null,targetAlbum=releaseTitle,
                 samePlayingTrack=false,fromAlbum=true,
             )

@@ -32,6 +32,28 @@ internal object SoulseekDownloadRouting {
         return cleaned.takeIf { it.isNotBlank() && key !in unknownArtistLabels }
     }
 
+    internal fun unsafeIdentity(value:String)=value.any {
+        it.isISOControl() || it in '\u202A'..'\u202E' ||
+            it in '\u2066'..'\u2069' || it in '\u200B'..'\u200F' ||
+            it=='\u2060' || it=='\uFEFF'
+    }
+
+    /**
+     * Automatic album identity is not a wire query. Keep the complete first
+     * authoritative display label; a malformed or oversized label must reach
+     * admission unchanged and be refused, never fall back to a weaker album.
+     * The manual suggestion retains its legacy display bound.
+     */
+    fun automaticAlbumHint(
+        songAlbum:String?,playingAlbum:String?,targetAlbum:String?,
+        samePlayingTrack:Boolean,fromAlbum:Boolean,
+    ):String? = sequenceOf(songAlbum,
+        playingAlbum.takeIf { samePlayingTrack },
+        targetAlbum.takeIf { fromAlbum })
+        .filterNotNull()
+        .firstOrNull { it.isNotBlank() || unsafeIdentity(it) }
+        ?.let { if(unsafeIdentity(it)) it else text(it) }
+
     /** Resolve only an album hint backed by the same track or album page.
      * Never turn a playlist/radio title into an album assertion.
      */
@@ -90,13 +112,8 @@ internal object SoulseekDownloadRouting {
         creditedArtists:List<String> = emptyList(),
     ):String? {
         if(!pilotAvailable)return null
-        fun unsafe(value:String)=value.any {
-            it.isISOControl() || it in '\u202A'..'\u202E' ||
-                it in '\u2066'..'\u2069' || it in '\u200B'..'\u200F' ||
-                it=='\u2060' || it=='\uFEFF'
-        }
         val rawCredit=creditedArtists.firstOrNull { credit(it)!=null } ?: artist
-        if(unsafe(rawCredit) || unsafe(title))return null
+        if(unsafeIdentity(rawCredit) || unsafeIdentity(title))return null
         val reliable=credit(rawCredit) ?: return null
         val name=text(title)
         if(Regex("\\s+[-–—]\\s+").containsMatchIn(reliable))return null

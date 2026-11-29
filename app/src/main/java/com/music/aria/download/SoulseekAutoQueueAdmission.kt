@@ -35,9 +35,10 @@ internal object SoulseekAutoQueueAdmission {
                 entry.trackId.isNotBlank() && entry.trackId.length<=180 &&
                     !entry.trackId.any(Char::isISOControl) &&
                     entry.query.isNotBlank() && entry.query.length<=120 &&
-                    !entry.query.any(Char::isISOControl) &&
+                    !SoulseekDownloadRouting.unsafeIdentity(entry.query) &&
                     (entry.album==null || (entry.album.length<=120 &&
-                        !entry.album.any(Char::isISOControl))) &&
+                        entry.album.isNotBlank() &&
+                        !SoulseekDownloadRouting.unsafeIdentity(entry.album))) &&
                     (entry.durationSeconds==null ||
                         entry.durationSeconds in 15..7200) &&
                     A0SearchQuery.canonicalArtistTitle(entry.query)!=null
