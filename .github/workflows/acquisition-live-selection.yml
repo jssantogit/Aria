@@ -6,7 +6,7 @@ on:
       corpus:
         description: 'Frozen corpus'
         type: choice
-        options: [kpop1, mixed2, mixed3, batch123, pending123]
+        options: [kpop1, mixed2, mixed3, batch123, pending123, controls123]
         default: kpop1
       cases:
         description: 'Comma-separated frozen corpus IDs; empty means all 30'
@@ -67,10 +67,10 @@ jobs:
       - name: Read-only live discovery and selection
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
-          # Push rechecks the 9 unresolved cases; manual batch123 retains full mixed runs.
+          # Push compares the 9 unresolved cases with 6 known positive controls.
           # All network sessions remain exclusive to the dedicated account.
           ARIA_LIVE_CASES: ${{ github.event_name == 'push' && '' || inputs.cases }}
-          ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && 'pending123' || inputs.corpus }}
+          ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && 'controls123' || inputs.corpus }}
           # Requested calibration audit: sanitized basenames only; explicit false disables.
           ARIA_LIVE_NAMES: ${{ vars.SOULSEEK_LIVE_EXPORT_FILENAMES != 'false' && 'true' || 'false' }}
           SLSK_USER: ${{ secrets.SOULSEEK_CI_USERNAME || secrets.SOULSEEK_USERNAME || secrets.SOULSEEK_USER }}
@@ -93,6 +93,7 @@ jobs:
             acquisition-live-results/*/acquisition-live-report.tsv
             acquisition-live-results/*/acquisition-live-search.tsv
             acquisition-live-results/run-status.tsv
+            acquisition-live-results/control-status.tsv
           if-no-files-found: ignore
           retention-days: 3
       - name: Upload separate candidate audit (no peer identifiers)
