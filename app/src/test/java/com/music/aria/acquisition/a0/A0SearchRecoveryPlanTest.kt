@@ -303,4 +303,30 @@ class A0SearchRecoveryPlanTest {
             .next(6000,false,setOf("ILLIT Magnetic")))
     }
 
+
+    @Test fun compactCanonicalLatinAliasUsesArtistAndAlbumNotNakedPhrase() {
+        val query="Example Artist - 아주 NICE (VERY NICE)"
+        val plan=A0SearchRecoveryPlan(query,"Verified Album")
+        val sent=mutableSetOf(A0SearchQuery.normalize(query))
+        val first=checkNotNull(plan.next(6000,false,sent))
+        assertEquals("Example Artist VERY NICE",first)
+        assertEquals(A0SearchRecoveryPlan.VariantKind.ARTIST_QUALIFIED_ALIAS,
+            plan.variantKind(first))
+        sent.add(first)
+        val second=checkNotNull(plan.next(12000,false,sent))
+        assertEquals("Example Artist Verified Album VERY NICE",second)
+        sent.add(second)
+        assertNull(plan.next(14000,false,sent))
+        assertFalse(plan.authorizesTransfer)
+        val absent=A0SearchRecoveryPlan(query)
+        val used=mutableSetOf(A0SearchQuery.normalize(query))
+        repeat(2) {
+            absent.next(6000L+6000L*it,false,used)?.let { wire ->
+                assertTrue(wire.startsWith("Example Artist "))
+                used.add(wire)
+            }
+        }
+        assertFalse("VERY NICE" in used)
+    }
+
 }

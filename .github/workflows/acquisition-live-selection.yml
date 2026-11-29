@@ -65,7 +65,7 @@ jobs:
       - name: Read-only live discovery and selection
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
-          # Push rechecks the 10 unresolved cases; manual batch123 retains full mixed runs.
+          # Push rechecks the 9 unresolved cases; manual batch123 retains full mixed runs.
           # All network sessions remain exclusive to the dedicated account.
           ARIA_LIVE_CASES: ${{ github.event_name == 'push' && '' || inputs.cases }}
           ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && 'pending123' || inputs.corpus }}

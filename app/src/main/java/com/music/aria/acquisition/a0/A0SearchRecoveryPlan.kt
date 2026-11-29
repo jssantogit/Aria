@@ -12,6 +12,21 @@ internal class A0SearchRecoveryPlan(original:String,album:String?=null,releaseWi
     private val latinTitleAlias=A0CjkTitleAliases.latinAlias(
         original.split(Regex("\\s+[-–—]\\s+"),limit=2).getOrNull(1).orEmpty())
 
+    // A short two-word alias can be a common phrase, e.g. "VERY NICE".
+    // The nominal live saw unrelated titles flood the bounded shadow.
+    // Prefer the exact canonical artist plus alias; never send the naked
+    // short alias for this case. Keep the independent identity gates.
+    private val compactLatinAlias=latinTitleAlias?.takeIf {
+        it.length<=10 && it.split(' ').size==2
+    }
+    private val artistQualifiedAlias=compactLatinAlias?.let { alias ->
+        runCatching {
+            val artist=original.split(Regex("\\s+[-–—]\\s+"),limit=2).first()
+            val credit=A0ArtistCreditAliases.latinAlias(artist) ?: artist
+            A0SearchQuery.normalize("$credit $alias")
+        }.getOrNull()
+    }
+
     // A generic title (e.g. "Normal") can match many unrelated releases.
     // Search the artist + canonical album + title before broad title-only.
     // This changes discovery text only: the original identity and all A3
@@ -110,7 +125,11 @@ internal class A0SearchRecoveryPlan(original:String,album:String?=null,releaseWi
         }
         // Keep the ranked candidates, not merely the first two raw choices.
         // An album-wide query sent by a sibling must not consume a fallback.
-        val scoped=if(shortLatinTitle) {
+        val scoped=if(compactLatinAlias!=null && artistQualifiedAlias!=null) {
+            listOfNotNull(albumWide,artistQualifiedAlias,albumQualified,editionVariant)+
+                normal.filterNot { it.equals(compactLatinAlias,ignoreCase=true) ||
+                    it.equals(A0SearchQuery.titleOnlyFallback(original),ignoreCase=true) }
+        } else if(shortLatinTitle) {
             // Never send the naked short token, even via variants(). An
             // unavailable/same-title album may leave no useful alternative.
             val naked=A0SearchQuery.titleOnlyFallback(original)
@@ -122,12 +141,14 @@ internal class A0SearchRecoveryPlan(original:String,album:String?=null,releaseWi
     /** Enum-only search-kind diagnostics. Never emit wire text or identifiers. */
     internal enum class VariantKind {
         NONE, ALBUM_WIDE, ALBUM_QUALIFIED, ALBUM_CONTEXT, EDITION_EQUIVALENT,
-        TITLE_ONLY_OR_ALIAS, NORMALIZED_VARIANT, OTHER,
+        TITLE_ONLY_OR_ALIAS, ARTIST_QUALIFIED_ALIAS, NORMALIZED_VARIANT, OTHER,
     }
     internal fun variantKind(wireText:String):VariantKind = when {
         albumWide!=null && wireText==albumWide -> VariantKind.ALBUM_WIDE
         shortTitleAlbumContext!=null && wireText==shortTitleAlbumContext ->
             VariantKind.ALBUM_CONTEXT
+        artistQualifiedAlias!=null && wireText==artistQualifiedAlias ->
+            VariantKind.ARTIST_QUALIFIED_ALIAS
         albumQualified!=null && wireText==albumQualified ->
             VariantKind.ALBUM_QUALIFIED
         A0SearchQuery.editionSpellingVariant(originalQuery)==wireText ->
