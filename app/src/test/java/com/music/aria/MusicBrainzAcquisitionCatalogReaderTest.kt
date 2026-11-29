@@ -38,8 +38,29 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
                 trackMbid="66666666-6666-4666-8666-666666666666",
                 releaseId="edition",recordingId="recording",mediumNumber=1,
-                trackNumber=1,title="Song",durationMs=180_000))
-            val resolver=A0MusicBrainzAcquisitionCatalogReader(dao).resolver()
+                trackNumber=1,title="Song",durationMs=180_000,
+                artistDisplay="Artist"))
+            dao.upsertMusicBrainzReleaseEnrichment(MusicBrainzReleaseEnrichmentEntity(
+                releaseId="edition",mbid=release,title="Album (Expanded)",
+                artistDisplay="Various Artists",releaseDate=null,country=null,
+                status="Official",fetchedAtEpochMs=1L))
+            val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
+            val track="66666666-6666-4666-8666-666666666666"
+            val prepared=reader.prepareTrack(release,rec,track,group)!!
+            assertEquals("Artist - Song",prepared.query)
+            assertEquals(track,prepared.trackMbid)
+            assertEquals("Album (Expanded)",prepared.intent.requestedAlbum)
+            assertEquals(180,prepared.intent.expectedDurationSeconds)
+            assertTrue(prepared.intent.strictExactRelease)
+            assertFalse(prepared.authorizesTransfer)
+            assertEquals(release,prepared.intent.ids?.releaseMbid)
+            assertEquals(rec,prepared.intent.ids?.recordingMbid)
+            assertNull(reader.prepareTrack(other,rec,track,group))
+            assertNull(reader.prepareTrack(release,rec,missing,group))
+            assertNull(reader.prepareTrack(release,missing,track,group))
+            assertNull(reader.prepareTrack(release,rec,track,missing))
+            assertNull(reader.prepareTrack(release,rec,"Song",group))
+            val resolver=reader.resolver()
             fun intent(edition:String=release,groupId:String=group)=
                 A0CanonicalAcquisitionIntent.confirmedCatalog(
                     title="Song",requestedAlbum="Album",
@@ -56,6 +77,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             dao.upsertCatalogReleaseGroupEdition(CatalogReleaseGroupEditionEntity("unmapped","other-edition"))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent(other)).status)
             dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",missing,"recording"))
+            assertNull(reader.prepareTrack(release,rec,track,group))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)
             dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","release",missing,"edition"))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)

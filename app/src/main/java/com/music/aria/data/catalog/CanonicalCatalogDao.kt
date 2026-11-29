@@ -234,8 +234,37 @@ internal data class CanonicalAcquisitionReleaseEvidenceRow(
     val ambiguousGroup:Boolean,
 )
 
+/** Exact edition-track metadata, captured under one Room transaction. */
+internal data class CanonicalAcquisitionTrackSelection(
+    val track:CatalogMusicBrainzTrackEntity,
+    val release:MusicBrainzReleaseEnrichmentEntity,
+    val groupMbid:String?,
+)
+
 @Dao
 internal interface CanonicalCatalogDao {
+
+    @Transaction
+    suspend fun acquisitionTrackSelection(
+        releaseMbid:String,recordingMbid:String,trackMbid:String,
+    ):CanonicalAcquisitionTrackSelection? {
+        val evidence=acquisitionReleaseEvidence(releaseMbid,recordingMbid)
+            .singleOrNull() ?: return null
+        if(!evidence.recordingLinked || evidence.ambiguousRelease ||
+            evidence.ambiguousRecording || evidence.ambiguousGroup)return null
+        val releaseId=entityIdForExternalIdentity("musicbrainz","release",releaseMbid)
+            ?:return null
+        val recordingId=entityIdForExternalIdentity("musicbrainz","recording",recordingMbid)
+            ?:return null
+        val track=catalogMusicBrainzTrack(trackMbid) ?: return null
+        if(track.releaseId!=releaseId || track.recordingId!=recordingId ||
+            track.mediumNumber<=0 || track.trackNumber<=0)return null
+        val release=musicBrainzReleaseEnrichment(releaseId) ?: return null
+        if(release.mbid!=releaseMbid || !release.status.equals("Official",ignoreCase=true) ||
+            release.isVideoOnlyMedia==true || release.isVideoOnlyContent==true)return null
+        return CanonicalAcquisitionTrackSelection(track,release,evidence.groupMbid)
+    }
+
 
     @Query("""
         SELECT DISTINCT groupIdentity.externalId AS groupMbid,
