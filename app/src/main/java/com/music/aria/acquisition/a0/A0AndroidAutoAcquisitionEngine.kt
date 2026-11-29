@@ -45,7 +45,7 @@ internal object A0AndroidAutoConsent {
  */
 internal object A0AndroidAutoAcquisitionEngine {
     private enum class EngineGate {
-        REQUEST_NOT_EXPLICIT, OPT_IN_OFF, PILOT_DISABLED,
+        REQUEST_NOT_EXPLICIT, OPT_IN_OFF, PILOT_DISABLED, INVALID_CANONICAL_TARGET,
         NETWORK_RESTRICTED, DOWNLOAD_DESTINATION_UNAVAILABLE,
         CONSENT_POLICY_REJECTED, SESSION_STOP,
         CREDENTIALS_UNAVAILABLE, ACCOUNT_INVALID,
@@ -94,6 +94,9 @@ internal object A0AndroidAutoAcquisitionEngine {
         if(!userRequested)return gate(EngineGate.REQUEST_NOT_EXPLICIT)
         if(!optedIn)return gate(EngineGate.OPT_IN_OFF)
         if(!pilot)return gate(EngineGate.PILOT_DISABLED)
+        if(entries.any { !it.canonicalMetadataMatches() || !it.matchesQuality(quality) } ||
+            entries.map { it.recordingIdentity }.distinct().size!=entries.size)
+            return gate(EngineGate.INVALID_CANONICAL_TARGET)
         if(!AppSettings.downloadsAllowedNow)
             return gate(EngineGate.NETWORK_RESTRICTED)
         check(Looper.myLooper()!=Looper.getMainLooper()) {
@@ -142,7 +145,7 @@ internal object A0AndroidAutoAcquisitionEngine {
             entries.map { entry ->
                 A3AcquisitionLedger.AutomaticSlot(
                     id=checkNotNull(jobs[entry.trackId]),
-                    recordingId=entry.trackId,
+                    recordingId=entry.recordingIdentity,
                     query=entry.query,
                     album=entry.album,
                 )

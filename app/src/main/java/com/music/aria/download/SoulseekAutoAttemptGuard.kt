@@ -41,13 +41,13 @@ internal class SoulseekAutoAttemptGuard(
         if(entries.size !in 1..SoulseekBatchPlan.MAX_TRACKS ||
             entries.any { it.trackId.isBlank() || it.query.isBlank() })
             return Refusal.INVALID_BATCH
-        if(entries.map { it.trackId }.distinct().size!=entries.size)
+        if(entries.map { it.recordingIdentity }.distinct().size!=entries.size)
             return Refusal.DUPLICATE_IN_REQUEST
         if(slots.size+entries.size>maxSlots)return Refusal.CAPACITY_REACHED
         val newHints=entries.map(::fingerprint)
         if(newHints.distinct().size!=newHints.size)
             return Refusal.DUPLICATE_IN_REQUEST
-        if(entries.any { it.trackId in slots })
+        if(entries.any { it.recordingIdentity in slots })
             return Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED
         if(newHints.any { it in hints })
             return Refusal.RELEASE_HINT_PREVIOUSLY_ATTEMPTED
@@ -59,9 +59,9 @@ internal class SoulseekAutoAttemptGuard(
         if(refusal(entries)!=null)return false
         val newHints=entries.map(::fingerprint)
         entries.zip(newHints).forEach { (entry,hint) ->
-            slots.add(entry.trackId)
+            slots.add(entry.recordingIdentity)
             hints.add(hint)
-            reservations[entry.trackId]=hint
+            reservations[entry.recordingIdentity]=hint
         }
         return true
     }
@@ -73,9 +73,9 @@ internal class SoulseekAutoAttemptGuard(
     fun rollback(entries:List<SoulseekBatchPlan.Entry>) {
         entries.forEach { entry ->
             val hint=fingerprint(entry)
-            if(reservations[entry.trackId]==hint) {
-                reservations.remove(entry.trackId)
-                slots.remove(entry.trackId)
+            if(reservations[entry.recordingIdentity]==hint) {
+                reservations.remove(entry.recordingIdentity)
+                slots.remove(entry.recordingIdentity)
                 hints.remove(hint)
             }
         }

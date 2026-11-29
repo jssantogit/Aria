@@ -1,5 +1,8 @@
 package com.music.aria.download
 
+import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+
 /**
  * One album/EP/single release request becomes an ordered list of separate
  * manual authorizations. There is no automatic selection, implicit retry,
@@ -55,7 +58,38 @@ internal object SoulseekBatchPlan {
         val query: String,
         val album: String?,
         val durationSeconds: Int?,
-    )
+        val prepared: A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = null,
+    ) {
+        /** A queue slot and a recording are different identities. Legacy
+         * requests retain their original conservative source-ID fence. */
+        val recordingIdentity: String get() = prepared?.intent?.ids?.recordingMbid
+            ?.let { "musicbrainz:recording:${it.lowercase(java.util.Locale.ROOT)}" } ?: trackId
+
+        fun canonicalMetadataMatches(): Boolean {
+            val catalog=prepared ?: return true
+            val intent=catalog.intent
+            return intent.origin==A0CanonicalAcquisitionIntent.Origin.CANONICAL_CATALOG &&
+                intent.ids?.recordingMbid!=null && intent.ids.releaseMbid!=null &&
+                intent.strictExactRelease && trackId==catalog.trackMbid &&
+                query==catalog.query && album==intent.requestedAlbum &&
+                !album.isNullOrBlank() && durationSeconds==intent.expectedDurationSeconds
+        }
+
+        fun matchesQuality(profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):Boolean {
+            val requested=prepared?.intent?.quality ?: return true
+            return requested.preset==profile.preset && requested.strict==profile.strict &&
+                requested.allowedCodecs==profile.allowedCodecs &&
+                requested.minBitrateKbps==profile.minBitrateKbps &&
+                requested.minSampleRateHz==profile.minSampleRateHz &&
+                requested.minBitDepth==profile.minBitDepth
+        }
+    }
+
+    /** Preparation is not a download authorization; the caller must still
+     * submit through the existing explicit queue and its admission gates. */
+    fun fromPrepared(track:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack):Entry? =
+        Entry(track.trackMbid,track.query,track.intent.requestedAlbum,
+            track.intent.expectedDurationSeconds,track).takeIf { it.canonicalMetadataMatches() }
 
     fun prepare(
         tracks: List<SourceTrack>,

@@ -415,6 +415,10 @@ object Downloads {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=QUALITY_PROFILE_INVALID")
             return false
         }
+        if(entries.any { !it.matchesQuality(quality) }) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=CANONICAL_QUALITY_CHANGED")
+            return false
+        }
         val captured=entries.map { it.copy() }
         val id="soulseek-auto:"+UUID.randomUUID().toString()
         val album=if(captured.size>1) captured.mapNotNull { it.album }

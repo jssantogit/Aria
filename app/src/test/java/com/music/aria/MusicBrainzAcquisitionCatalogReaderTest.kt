@@ -5,6 +5,15 @@ import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolver
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.data.catalog.*
+import com.music.aria.download.SoulseekBatchPlan
+import com.music.aria.download.SoulseekAutoQueueAdmission
+import com.music.aria.download.SoulseekAutoAttemptGuard
+import com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicy
+import com.music.aria.acquisition.a0.A0ObservedCandidateHandoff
+import com.music.aria.acquisition.a0.A0SoulseekSearchFile
+import com.music.aria.acquisition.a0.A0SoulseekSearchResponse
+import com.music.aria.acquisition.a0.A0CanonicalAlbumPolicy
+import java.net.Socket
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,6 +25,33 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @RunWith(RobolectricTestRunner::class)
 class MusicBrainzAcquisitionCatalogReaderTest {
+    @Test fun matchingPeerFolderCannotProveExactCatalogEdition() {
+        val quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+            preset=A0CanonicalAcquisitionIntent.QualityPreset.HIGH_QUALITY)
+        val prepared=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            "66666666-6666-4666-8666-666666666666","ILLIT - Magnetic",
+            A0CanonicalAcquisitionIntent.confirmedCatalog(title="Magnetic",artistCredits=listOf("ILLIT"),
+                requestedAlbum="SUPER REAL ME",ids=A0CanonicalAcquisitionIntent.CanonicalIds(
+                    "11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222"),
+                strictExactRelease=true,expectedDurationSeconds=161,quality=quality))
+        val entry=SoulseekBatchPlan.fromPrepared(prepared)!!
+        val collector=A0ObservedCandidateHandoff(Socket(),"local",177,true,
+            searchPhrase=entry.query,requestedAlbum=entry.album,
+            expectedDurationSeconds=161,qualityProfile=quality,collectReleaseShadow=true)
+        val file=A0SoulseekSearchFile("Shared\\ILLIT\\SUPER REAL ME\\ILLIT - Magnetic.mp3",
+            6_440_000L,"mp3",mapOf(0 to 320,1 to 161))
+        collector.offerParsed(A0SoulseekSearchResponse("peer",177,listOf(file),emptyList(),true,128_000,0),"peer")
+        val offers=collector.releaseShadowChoices()
+        assertEquals(1,offers.size)
+        val legacy=A0AutoCandidateSelectionPolicy.preview(entry.copy(prepared=null),offers,quality)
+        assertEquals(A0AutoCandidateSelectionPolicy.Status.PROVISIONAL,legacy.status)
+        val exact=A0AutoCandidateSelectionPolicy.preview(entry,offers,quality)
+        assertEquals(A0AutoCandidateSelectionPolicy.Status.MANUAL_REVIEW,exact.status)
+        assertEquals(1,exact.rejectionDetails.album[A0CanonicalAlbumPolicy.Reason.EXACT_RELEASE_NOT_PROVEN])
+        assertEquals(A0AutoCandidateSelectionPolicy.Reason.INVALID_TARGET,
+            A0AutoCandidateSelectionPolicy.preview(entry.copy(album="Other"),offers,quality).reason)
+    }
+
     @Test fun onlyExactEditionTrackLinksConfirmRelationAndNeverInventAliases() = runBlocking {
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
@@ -55,6 +91,32 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertFalse(prepared.authorizesTransfer)
             assertEquals(release,prepared.intent.ids?.releaseMbid)
             assertEquals(rec,prepared.intent.ids?.recordingMbid)
+            val entry=SoulseekBatchPlan.fromPrepared(prepared)!!
+            assertSame(prepared,entry.copy().prepared)
+            assertEquals(track,entry.trackId)
+            assertEquals("musicbrainz:recording:$rec",entry.recordingIdentity)
+            assertTrue(entry.canonicalMetadataMatches())
+            assertFalse(entry.copy(album="Other").canonicalMetadataMatches())
+            assertFalse(entry.copy(trackId=rec).canonicalMetadataMatches())
+            assertFalse(entry.copy(query="Other - Song").canonicalMetadataMatches())
+            assertFalse(entry.copy(durationSeconds=181).canonicalMetadataMatches())
+            assertTrue(entry.matchesQuality(A0CanonicalAcquisitionIntent.QualityProfileSnapshot()))
+            assertFalse(entry.matchesQuality(A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+                preset=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS)))
+            assertTrue(SoulseekAutoQueueAdmission.allows(listOf(entry),true,true,true,true))
+            assertFalse(SoulseekAutoQueueAdmission.allows(listOf(entry.copy(album="Other")),true,true,true,true))
+            val second=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(missing,prepared.query,
+                A0CanonicalAcquisitionIntent.confirmedCatalog(title="Song",artistCredits=listOf("Artist"),
+                    requestedAlbum="Other Album",ids=A0CanonicalAcquisitionIntent.CanonicalIds(rec,other,group),
+                    strictExactRelease=true,expectedDurationSeconds=180))
+            val secondEntry=SoulseekBatchPlan.fromPrepared(second)!!
+            assertFalse(SoulseekAutoQueueAdmission.allows(listOf(entry,secondEntry),true,true,true,true))
+            val guard=SoulseekAutoAttemptGuard()
+            assertTrue(guard.reserve(listOf(entry)))
+            assertEquals(SoulseekAutoAttemptGuard.Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED,
+                guard.refusal(listOf(secondEntry)))
+            guard.rollback(listOf(entry))
+            assertTrue(guard.reserve(listOf(secondEntry)))
             assertNull(reader.prepareTrack(other,rec,track,group))
             assertNull(reader.prepareTrack(release,rec,missing,group))
             assertNull(reader.prepareTrack(release,missing,track,group))

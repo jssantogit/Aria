@@ -29,10 +29,11 @@ internal object SoulseekAutoQueueAdmission {
         if(!downloadsAllowed)return Refusal.NETWORK_RESTRICTED
         if(entries.size !in 1..SoulseekBatchPlan.MAX_TRACKS)
             return Refusal.BATCH_SIZE_INVALID
-        if(entries.map { it.trackId }.distinct().size!=entries.size)
+        if(entries.map { it.trackId }.distinct().size!=entries.size ||
+            entries.map { it.recordingIdentity }.distinct().size!=entries.size)
             return Refusal.DUPLICATE_TRACK_IDS
         if(!entries.all { entry ->
-                entry.trackId.isNotBlank() && entry.trackId.length<=180 &&
+                entry.canonicalMetadataMatches() && entry.trackId.isNotBlank() && entry.trackId.length<=180 &&
                     !entry.trackId.any(Char::isISOControl) &&
                     entry.query.isNotBlank() && entry.query.length<=120 &&
                     !SoulseekDownloadRouting.unsafeIdentity(entry.query) &&

@@ -176,7 +176,8 @@ internal object A0AutoCandidateSelectionPolicy {
     ):Decision {
         val parts=target.query.split(Regex("\\s+[-–—]\\s+"),limit=2)
         val expected=target.durationSeconds
-        if(target.trackId.isBlank() || target.trackId.length>180 ||
+        if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile) ||
+            target.trackId.isBlank() || target.trackId.length>180 ||
             parts.size!=2 || parts.any { it.isBlank() } ||
             A0ReleaseDiscoveryShadowAdapter.titleTokens(target.query).isEmpty() ||
             expected==null || expected !in 15..7200)
@@ -274,7 +275,9 @@ internal object A0AutoCandidateSelectionPolicy {
                 .substringBeforeLast('/',"")
             val folder=directory.substringAfterLast('/',"")
             val albumTarget=A0CanonicalAlbumPolicy.Target(
-                target.album,expectedArtist=artist)
+                target.album,
+                exactReleaseMbid=target.prepared?.intent?.takeIf { it.strictExactRelease }?.ids?.releaseMbid,
+                expectedArtist=artist)
             fun assessFolder(name:String)=A0CanonicalAlbumPolicy.assess(
                 albumTarget,A0CanonicalAlbumPolicy.Claim(name,
                     A0CanonicalAlbumPolicy.ClaimSource.DIRECTORY_HINT))
