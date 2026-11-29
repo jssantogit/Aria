@@ -83,5 +83,35 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         return PreparedTrack(track,query,intent)
     }
 
+    enum class Preflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM }
+
+    /** Re-read exact edition slots after the queue wait, before any reservation
+     * or peer request. An existing local identity claim blocks a duplicate,
+     * even if its URI is stale: storage reconciliation belongs to the library.
+     * This does not assert that the asset is readable or of the requested master. */
+    suspend fun preflight(tracks:List<PreparedTrack>):Preflight {
+        if(tracks.isEmpty())return Preflight.READY
+        val recordings=ArrayList<String>(tracks.size)
+        for(track in tracks) {
+            val intent=track.intent
+            val ids=intent.ids ?:return Preflight.STALE_TARGET
+            val release=ids.releaseMbid ?:return Preflight.STALE_TARGET
+            val recording=ids.recordingMbid ?:return Preflight.STALE_TARGET
+            val group=ids.releaseGroupMbid ?:return Preflight.STALE_TARGET
+            val fresh=prepareTrack(release,recording,track.trackMbid,group,intent.quality)
+                ?:return Preflight.STALE_TARGET
+            if(!intent.strictExactRelease || fresh.query!=track.query ||
+                fresh.intent.title!=intent.title || fresh.intent.artistCredits!=intent.artistCredits ||
+                fresh.intent.requestedAlbum!=intent.requestedAlbum ||
+                fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||
+                fresh.intent.requestedVersion!=intent.requestedVersion)
+                return Preflight.STALE_TARGET
+            recordings.add(recording.lowercase(Locale.ROOT))
+        }
+        if(dao.musicBrainzRecordingLocalAssetClaims(recordings.distinct()).isNotEmpty())
+            return Preflight.LOCAL_ASSET_CLAIM
+        return Preflight.READY
+    }
+
     fun resolver()=A0CanonicalAcquisitionResolver(::lookup)
 }

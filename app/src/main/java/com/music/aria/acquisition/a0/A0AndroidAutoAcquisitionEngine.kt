@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Looper
 import com.music.aria.BuildConfig
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.aria.download.A1AndroidDownloadDestination
 import com.music.aria.download.A1DownloadDestinationPolicy
 import com.music.aria.download.A3AndroidAcquisitionLedger
@@ -49,6 +52,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         NETWORK_RESTRICTED, DOWNLOAD_DESTINATION_UNAVAILABLE,
         CONSENT_POLICY_REJECTED, SESSION_STOP,
         CREDENTIALS_UNAVAILABLE, ACCOUNT_INVALID,
+        CANONICAL_TARGET_STALE, CANONICAL_LIBRARY_UNAVAILABLE, LOCAL_ASSET_CLAIM,
         SCRATCH_CLEANUP_FAILED, READY_TO_RESERVE,
     }
     private fun refused(size:Int):A0AutoDiscoveryCoordinator.Report =
@@ -113,6 +117,29 @@ internal object A0AndroidAutoAcquisitionEngine {
             !AppSettings.downloadsAllowedNow ||
             !SoulseekActiveSession.isCurrent(generation) ||
             Thread.currentThread().isInterrupted
+        if(stopped())return gate(EngineGate.SESSION_STOP)
+        val canonicalTracks=entries.mapNotNull { it.prepared }
+        if(canonicalTracks.isNotEmpty()) {
+            // This engine runs on a foreground service worker, not the UI.
+            // No catalog/network fallback on a failed or timed-out Room read.
+            val preflight=try {
+                runBlocking {
+                    withTimeoutOrNull(5_000L) {
+                        A0MusicBrainzAcquisitionCatalogReader(
+                            CanonicalCatalogDatabase.get(app).catalogDao()
+                        ).preflight(canonicalTracks)
+                    }
+                }
+            }catch(_:Exception) { null }
+            when(preflight) {
+                null -> return gate(EngineGate.CANONICAL_LIBRARY_UNAVAILABLE)
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET ->
+                    return gate(EngineGate.CANONICAL_TARGET_STALE)
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM ->
+                    return gate(EngineGate.LOCAL_ASSET_CLAIM)
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.READY -> Unit
+            }
+        }
         if(stopped())return gate(EngineGate.SESSION_STOP)
         // Do not permanently reserve a recording just because an account
         // was never configured. This read opens NO socket and the secret is

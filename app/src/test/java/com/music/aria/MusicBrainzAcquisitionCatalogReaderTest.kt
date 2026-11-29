@@ -91,6 +91,23 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertFalse(prepared.authorizesTransfer)
             assertEquals(release,prepared.intent.ids?.releaseMbid)
             assertEquals(rec,prepared.intent.ids?.recordingMbid)
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
+                reader.preflight(listOf(prepared)))
+            fun asset(id:String,provider:String,recording:String)=MediaAssetEntity(
+                id=id,recordingId=recording,provider=provider,sourceKey=id,
+                uri="content://media/external/audio/media/$id",path=null,
+                dateAddedSeconds=null,dateModifiedSeconds=null,artworkUri=null)
+            dao.upsertRecording(RecordingEntity("homonym","Song","Artist",180_000))
+            dao.upsertMediaAsset(asset("1","local-mediastore","homonym"))
+            dao.upsertMediaAsset(asset("2","remote-provider","recording"))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
+                reader.preflight(listOf(prepared)))
+            dao.upsertMediaAsset(asset("3","local-mediastore","recording"))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM,
+                reader.preflight(listOf(prepared)))
+            dao.deleteMediaAsset("local-mediastore","3")
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
+                reader.preflight(listOf(prepared)))
             val entry=SoulseekBatchPlan.fromPrepared(prepared)!!
             assertSame(prepared,entry.copy().prepared)
             assertEquals(track,entry.trackId)
@@ -140,6 +157,8 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent(other)).status)
             dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",missing,"recording"))
             assertNull(reader.prepareTrack(release,rec,track,group))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,
+                reader.preflight(listOf(prepared)))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)
             dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","release",missing,"edition"))
             assertEquals(A0CanonicalAcquisitionResolver.Status.AMBIGUOUS,resolver.resolve(intent()).status)
