@@ -74,7 +74,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
     )
 
     class CanonicalTarget(val recordingMbid:String,val releaseMbid:String,
-        val trackMbid:String,val groupMbid:String) {
+        val trackMbid:String,val groupMbid:String,val strictExactRelease:Boolean=true) {
         init { require(listOf(recordingMbid,releaseMbid,trackMbid,groupMbid)
             .all { OPAQUE_ID.matches(it.lowercase(Locale.ROOT)) }) }
         val recordingIdentity:String get()="musicbrainz:recording:${recordingMbid.lowercase(Locale.ROOT)}"
@@ -265,7 +265,10 @@ internal class A3AcquisitionLedger(private val store:Store) {
     }
 
     private fun canonicalDigest(salt:String,target:CanonicalTarget):String =
-        fingerprint(salt,"canonical-request",target.recordingMbid,target.releaseMbid,
+        // Keep the previous exact-edition digest intact. A recording request
+        // can never be retrieved as an exact-edition receipt.
+        fingerprint(salt,if(target.strictExactRelease) "canonical-request" else "canonical-recording-request",
+            target.recordingMbid,target.releaseMbid,
             target.trackMbid,target.groupMbid)
 
     /** A matching request receipt is provenance ONLY. The caller must not

@@ -37,12 +37,16 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
      * The actual UI row and its edition context must supply all three MBIDs.
      * Display titles (including track-position prefixes) are not used.
      */
+    enum class Scope { EXACT_EDITION, RECORDING_IN_RELEASE_CONTEXT }
+
     class PreparedTrack internal constructor(
         val trackMbid:String,
         val query:String,
         val intent:A0CanonicalAcquisitionIntent,
         private val catalogRecordingId:String?=null,
+        val scope:Scope=Scope.EXACT_EDITION,
     ) {
+        val scopeMatchesIntent:Boolean get()=intent.strictExactRelease==(scope==Scope.EXACT_EDITION)
         /** Conservative duplicate fences only: never proof of a peer file. */
         val compatibilityRecordingIds:List<String> get() = listOfNotNull(
             trackMbid,intent.ids?.recordingMbid,catalogRecordingId
@@ -57,6 +61,24 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         expectedGroupMbid:String?=null,
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
             A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedTrack? = prepare(releaseMbid,recordingMbid,trackMbid,expectedGroupMbid,quality,Scope.EXACT_EDITION)
+
+    /** Explicit single-recording request, anchored to a verified release slot.
+     * Album, duration and version constraints remain; a peer's metadata can
+     * support a provisional match, not an authenticated master or edition.
+     * Never called as a fallback from an unsuccessful exact-edition request. */
+    suspend fun prepareRecordingFromTrack(
+        releaseMbid:String,recordingMbid:String,trackMbid:String,
+        expectedGroupMbid:String?=null,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedTrack? = prepare(releaseMbid,recordingMbid,trackMbid,expectedGroupMbid,quality,
+        Scope.RECORDING_IN_RELEASE_CONTEXT)
+
+    private suspend fun prepare(
+        releaseMbid:String,recordingMbid:String,trackMbid:String,
+        expectedGroupMbid:String?,quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        scope:Scope,
     ):PreparedTrack? {
         fun id(value:String)=value.lowercase(Locale.ROOT).takeIf {
             Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").matches(it)
@@ -83,10 +105,10 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             A0CanonicalAcquisitionIntent.confirmedCatalog(
                 title=title,artistCredits=listOf(artist),requestedAlbum=album,
                 ids=A0CanonicalAcquisitionIntent.CanonicalIds(recording,release,group),
-                strictExactRelease=true,expectedDurationSeconds=duration,quality=quality,
+                strictExactRelease=scope==Scope.EXACT_EDITION,expectedDurationSeconds=duration,quality=quality,
             )
         }.getOrNull() ?:return null
-        return PreparedTrack(track,query,intent,selection.track.recordingId)
+        return PreparedTrack(track,query,intent,selection.track.recordingId,scope)
     }
 
     enum class Preflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM }
@@ -104,9 +126,11 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             val release=ids.releaseMbid ?:return Preflight.STALE_TARGET
             val recording=ids.recordingMbid ?:return Preflight.STALE_TARGET
             val group=ids.releaseGroupMbid ?:return Preflight.STALE_TARGET
-            val fresh=prepareTrack(release,recording,track.trackMbid,group,intent.quality)
+            if(!track.scopeMatchesIntent || (tracks.size!=1 && track.scope!=Scope.EXACT_EDITION))
+                return Preflight.STALE_TARGET
+            val fresh=prepare(release,recording,track.trackMbid,group,intent.quality,track.scope)
                 ?:return Preflight.STALE_TARGET
-            if(!intent.strictExactRelease || fresh.query!=track.query ||
+            if(!fresh.scopeMatchesIntent || fresh.scope!=track.scope || fresh.query!=track.query ||
                 fresh.intent.title!=intent.title || fresh.intent.artistCredits!=intent.artistCredits ||
                 fresh.intent.requestedAlbum!=intent.requestedAlbum ||
                 fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||

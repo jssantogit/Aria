@@ -70,7 +70,7 @@ internal object SoulseekBatchPlan {
             val intent=catalog.intent
             return intent.origin==A0CanonicalAcquisitionIntent.Origin.CANONICAL_CATALOG &&
                 intent.ids?.recordingMbid!=null && intent.ids.releaseMbid!=null &&
-                intent.strictExactRelease && trackId==catalog.trackMbid &&
+                catalog.scopeMatchesIntent && trackId==catalog.trackMbid &&
                 query==catalog.query && album==intent.requestedAlbum &&
                 !album.isNullOrBlank() && durationSeconds==intent.expectedDurationSeconds
         }
@@ -90,6 +90,11 @@ internal object SoulseekBatchPlan {
     fun fromPrepared(track:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack):Entry? =
         Entry(track.trackMbid,track.query,track.intent.requestedAlbum,
             track.intent.expectedDurationSeconds,track).takeIf { it.canonicalMetadataMatches() }
+
+    /** Do not reinterpret an album/EP request as a set of recording-only requests. */
+    fun scopesMatchBatch(entries:List<Entry>):Boolean = entries.size==1 || entries.none {
+        it.prepared?.scope==A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT
+    }
 
     fun prepare(
         tracks: List<SourceTrack>,

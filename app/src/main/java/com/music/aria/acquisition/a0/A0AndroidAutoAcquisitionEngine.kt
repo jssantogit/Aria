@@ -98,7 +98,8 @@ internal object A0AndroidAutoAcquisitionEngine {
         if(!userRequested)return gate(EngineGate.REQUEST_NOT_EXPLICIT)
         if(!optedIn)return gate(EngineGate.OPT_IN_OFF)
         if(!pilot)return gate(EngineGate.PILOT_DISABLED)
-        if(entries.any { !it.canonicalMetadataMatches() || !it.matchesQuality(quality) } ||
+        if(!SoulseekBatchPlan.scopesMatchBatch(entries) ||
+            entries.any { !it.canonicalMetadataMatches() || !it.matchesQuality(quality) } ||
             entries.map { it.recordingIdentity }.distinct().size!=entries.size)
             return gate(EngineGate.INVALID_CANONICAL_TARGET)
         if(!AppSettings.downloadsAllowedNow)
@@ -177,7 +178,8 @@ internal object A0AndroidAutoAcquisitionEngine {
                     canonicalTarget=entry.prepared?.let { track ->
                         val ids=checkNotNull(track.intent.ids)
                         A3AcquisitionLedger.CanonicalTarget(checkNotNull(ids.recordingMbid),
-                            checkNotNull(ids.releaseMbid),track.trackMbid,checkNotNull(ids.releaseGroupMbid))
+                            checkNotNull(ids.releaseMbid),track.trackMbid,checkNotNull(ids.releaseGroupMbid),
+                            strictExactRelease=track.intent.strictExactRelease)
                     },
                     query=entry.query,
                     album=entry.album,

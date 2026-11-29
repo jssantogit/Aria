@@ -32,6 +32,7 @@ internal object SoulseekAutoQueueAdmission {
         if(entries.map { it.trackId }.distinct().size!=entries.size ||
             entries.map { it.recordingIdentity }.distinct().size!=entries.size)
             return Refusal.DUPLICATE_TRACK_IDS
+        if(!SoulseekBatchPlan.scopesMatchBatch(entries))return Refusal.INVALID_TRACK_METADATA
         if(!entries.all { entry ->
                 entry.canonicalMetadataMatches() && entry.trackId.isNotBlank() && entry.trackId.length<=180 &&
                     !entry.trackId.any(Char::isISOControl) &&

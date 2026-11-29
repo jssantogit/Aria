@@ -43,6 +43,9 @@ class A3AcquisitionPublicationCoordinatorTest {
         A3AcquisitionPublicationCoordinator(ledger) { false }.publish(id) { result() }
         val reopened=A3AcquisitionLedger(store)
         assertEquals(id,reopened.publishedCanonicalRequest(target)?.id)
+        val recordingScope=A3AcquisitionLedger.CanonicalTarget(target.recordingMbid,
+            target.releaseMbid,target.trackMbid,target.groupMbid,strictExactRelease=false)
+        assertNull(reopened.publishedCanonicalRequest(recordingScope))
         val other=A3AcquisitionLedger.CanonicalTarget(target.recordingMbid,
             "55555555-5555-4555-8555-555555555555",target.trackMbid,target.groupMbid)
         assertNull(reopened.publishedCanonicalRequest(other))
@@ -52,6 +55,25 @@ class A3AcquisitionPublicationCoordinatorTest {
         assertFalse(reopened.matchesPublishedBytes(id,uri+"1",128,"a".repeat(64)))
         for(value in listOf(target.recordingMbid,target.releaseMbid,target.trackMbid,target.groupMbid,"a".repeat(64)))
             assertFalse(store.data!!.contains(value))
+    }
+
+    @Test fun recordingRequestReceiptNeverRepresentsExactEdition() {
+        val store=MemoryStore();val ledger=A3AcquisitionLedger(store)
+        val target=A3AcquisitionLedger.CanonicalTarget(
+            "11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444",
+            strictExactRelease=false)
+        ledger.reserveAutomaticBatch(listOf(A3AcquisitionLedger.AutomaticSlot(id,
+            target.recordingIdentity,"Artist - Song","Album",canonicalTarget=target)))
+        for(phase in listOf(A3AcquisitionLedger.Phase.SEARCHING,A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+            A3AcquisitionLedger.Phase.SELECTED,A3AcquisitionLedger.Phase.TRANSFERRING,A3AcquisitionLedger.Phase.STAGED))
+            ledger.advance(id,phase)
+        A3AcquisitionPublicationCoordinator(ledger) { false }.publish(id) { result() }
+        val reopened=A3AcquisitionLedger(store)
+        assertEquals(id,reopened.publishedCanonicalRequest(target)?.id)
+        val exact=A3AcquisitionLedger.CanonicalTarget(target.recordingMbid,target.releaseMbid,
+            target.trackMbid,target.groupMbid)
+        assertNull(reopened.publishedCanonicalRequest(exact))
     }
 
     @Test fun legacyAvailableReceiptWithoutDigestIsNotByteProof() {

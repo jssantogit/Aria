@@ -93,6 +93,27 @@ class MusicBrainzAcquisitionCatalogReaderTest {
         assertEquals(1,exact.rejectionDetails.album[A0CanonicalAlbumPolicy.Reason.EXACT_RELEASE_NOT_PROVEN])
         assertEquals(A0AutoCandidateSelectionPolicy.Reason.INVALID_TARGET,
             A0AutoCandidateSelectionPolicy.preview(entry.copy(album="Other"),offers,quality).reason)
+        val recordingIntent=A0CanonicalAcquisitionIntent.confirmedCatalog(title="Magnetic",
+            artistCredits=listOf("ILLIT"),requestedAlbum="SUPER REAL ME",ids=prepared.intent.ids!!,
+            strictExactRelease=false,expectedDurationSeconds=161,quality=quality)
+        // A bare false flag must not change the original scope.
+        assertNull(SoulseekBatchPlan.fromPrepared(A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            prepared.trackMbid,prepared.query,recordingIntent)))
+        val recording=SoulseekBatchPlan.fromPrepared(A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            prepared.trackMbid,prepared.query,recordingIntent,scope=
+                A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT))!!
+        assertEquals(entry.recordingIdentity,recording.recordingIdentity)
+        val provisional=A0AutoCandidateSelectionPolicy.preview(recording,offers,quality)
+        assertEquals(A0AutoCandidateSelectionPolicy.Status.PROVISIONAL,provisional.status)
+        assertFalse(provisional.canTransfer)
+        assertFalse(SoulseekBatchPlan.scopesMatchBatch(listOf(entry,recording)))
+        assertTrue(SoulseekAutoQueueAdmission.allows(listOf(recording),true,true,true,true))
+        assertEquals(A0AutoCandidateSelectionPolicy.Reason.INVALID_TARGET,
+            A0AutoCandidateSelectionPolicy.preview(recording.copy(album="Other"),offers,quality).reason)
+        assertEquals(A0AutoCandidateSelectionPolicy.Reason.INVALID_TARGET,
+            A0AutoCandidateSelectionPolicy.preview(recording,offers,
+                A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+                    preset=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS)).reason)
     }
 
     @Test fun onlyExactEditionTrackLinksConfirmRelationAndNeverInventAliases() = runBlocking {
@@ -136,6 +157,15 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(rec,prepared.intent.ids?.recordingMbid)
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
                 reader.preflight(listOf(prepared)))
+            val recordingRequest=reader.prepareRecordingFromTrack(release,rec,track,group)!!
+            assertFalse(recordingRequest.intent.strictExactRelease)
+            assertEquals(prepared.intent.requestedAlbum,recordingRequest.intent.requestedAlbum)
+            assertEquals(prepared.compatibilityRecordingIds,recordingRequest.compatibilityRecordingIds)
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
+                reader.preflight(listOf(recordingRequest)))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,
+                reader.preflight(listOf(prepared,recordingRequest)))
+            assertNull(reader.prepareRecordingFromTrack(other,rec,track,group))
             fun asset(id:String,provider:String,recording:String)=MediaAssetEntity(
                 id=id,recordingId=recording,provider=provider,sourceKey=id,
                 uri="content://media/external/audio/media/$id",path=null,
