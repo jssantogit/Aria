@@ -1,0 +1,94 @@
+name: IDM AMS · exact candidate semantic audit
+on:
+  push:
+    branches: [audit/idm-ams-validated-semantics-20261129]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-reconciliation-c3a5ef0a5404cdb76882828aaa27f6ebc175c3ac
+          run-id: 46312020959
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-validated
+      - name: Verify immutable Green candidate and review shared contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=/tmp/idm-ams-validated
+          candidate=32a1fd79b1800490056a0c1e37a99571767ed3b6
+          tree=ab72a6f8a105515134867d7d386f36a9e5b585b7
+          idm=2d0a875adf354940cbb7ca6271775c09bef49be9
+          ams=da8889af614ec28c9ffb0bd3e1b055657adb45b6
+          main=58d8d9143fa04302cb3356df510e77c76a2eae57
+          git bundle verify "$dir/idm-ams-candidate.bundle"
+          git fetch "$dir/idm-ams-candidate.bundle" refs/heads/idm-ams-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$candidate"
+          test "$(git rev-parse "$candidate^{tree}")" = "$tree"
+          test "$(git show -s --format=%P "$candidate")" = "$idm $ams $main"
+          export CANDIDATE="$candidate" ARTIFACT="$dir"
+          mkdir -p /tmp/idm-ams-review
+          git diff --name-status "$main" "$candidate" -- .github/workflows > /tmp/idm-ams-review/workflows.txt
+          python3 - <<'PY'
+          import os,re,subprocess,xml.etree.ElementTree as ET
+          from pathlib import Path
+          candidate=os.environ["CANDIDATE"]
+          artifact=Path(os.environ["ARTIFACT"])
+          report=Path("/tmp/idm-ams-review")
+          app="app/src/main/java/com/music/aria/"
+          shared="sharedUi/src/jvmSharedMain/kotlin/com/music/aria/"
+          checks={
+              shared+"ui/screens/HomeScreen.kt": ["homeReadyEditorialShelves", "nativeShelfArtworkModel", "editorialShelfArtworkFor", "DiscogsSourceAttribution", "emptyPlaylistNotice", "feedMoreSkeleton"],
+              shared+"ui/screens/SearchScreen.kt": ["pinnedMixedMore", "discogsContinuationLoading", "pinnedMoreVisible", "nativeCatalogPaginationAtEnd"],
+              shared+"ui/screens/AppleEditorialSearchModels.kt": ["creditedToPrimary", "otherArtists", "uniqueTracks.size + uniqueAlbums.size"],
+              app+"ui/components/RemoteArtwork.kt": ["remoteArtworkResolutionKey", "LaunchedEffect(key)", "supplied ?: resolved"],
+              app+"ui/screens/CanonicalMetadataRecordingRatingDialog.kt": ["writeMetadataRatingAfterAdmission", "admissionDispatcher", "hazeState"],
+              app+"ui/screens/CanonicalCatalogEntityMenu.kt": ["isCurrent", "canPin", "onViewSource", "amsCollectionMenuAction"],
+              app+"ui/screens/CanonicalCatalogReleaseOverflowMenu.kt": ["isCurrent", "sourceStoreUrl", "ratingOpen", "onAddAmsCollection"],
+              app+"ui/screens/CanonicalProviderDetailHost.kt": ["detailAuthorized", "searchAuthorized", "appleNativeDetailDisplayAllowed", "discogsNativePageDisplayAllowed", "verifiedCover", "sourceArtworkStoreUrl", "isAms"],
+              app+"ui/screens/DetailScreen.kt": ["promotionLoaded", "DiscogsSourceAttribution", "releaseHeroOverride", "canPlayMetadata", "trackRating"],
+              app+"MainActivity.kt": ["providerOverflowPage(", "currentCollectionPreviews", "CanonicalCatalogReleaseOverflowMenu(", "providerShelfHeld.dismiss()"],
+              shared+"ui/player/ArtworkMeshBackdrop.kt": ["playerControlBandLuminance", "whiteControlsWash", "playerForegroundForMesh"],
+              shared+"ui/player/NowPlayingScreen.kt": ["controlBandLuminance", "lightArtworkStatusBand", "whiteControlsWash"],
+          }
+          out=[]
+          for path,needles in checks.items():
+              raw=subprocess.check_output(["git","show",candidate+":"+path],text=True)
+              lines=raw.splitlines()
+              out.append("=== "+path+" ===")
+              for needle in needles:
+                  matches=[i for i,line in enumerate(lines) if needle in line]
+                  out.append("SIGNAL|"+needle+"|"+str(len(matches)))
+                  for i in matches[:5]:
+                      out.extend(f"{j+1}: {lines[j]}" for j in range(max(0,i-2),min(len(lines),i+3)))
+              print("REVIEW_FILE|"+path+"|"+str(len(lines)))
+          (report/"semantic-excerpts.txt").write_text("\n".join(out)+"\n")
+          print("\n".join(out))
+          for label in ("app","shared"):
+              files=list((artifact/(label+"-test-results")).glob("TEST-*.xml"))
+              assert files,(label,"test XML absent")
+              counts=dict(tests=0,failures=0,errors=0,skipped=0)
+              for p in files:
+                  root=ET.parse(p).getroot()
+                  for k in counts: counts[k]+=int(root.get(k,"0"))
+              assert counts["failures"]==0 and counts["errors"]==0,(label,counts)
+              print("VERIFIED_TEST_COUNTS|"+label+"|"+"|".join(f"{k}={v}" for k,v in counts.items()))
+          PY
+          cat /tmp/idm-ams-review/workflows.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idm-ams-exact-candidate-semantic-review
+          path: /tmp/idm-ams-review/
+          if-no-files-found: error
+          retention-days: 7
