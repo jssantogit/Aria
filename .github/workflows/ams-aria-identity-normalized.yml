@@ -335,6 +335,12 @@ jobs:
                   if line.startswith(">>>>>>>"): inside=False
           (report/"idm-ams-conflict-hunks.txt").write_text("\n".join(out)+"\n")
           print("IDM_AMS_CONFLICT_COUNT|"+str(len(paths)))
+          # Expose conflict hunks in the job log as well as the artifact, so
+          # reviewers can inspect both sides without reconstructing binary ZIPs.
+          for line in out:
+              print("IDM_AMS_HUNK|"+line)
+          # Record complete stage identities, including add/delete conflicts.
+          print((report/"idm-ams-conflict-stages.tsv").read_text())
           PY
           test "$result" -eq 0
           test ! -s /tmp/aria-normalized/idm-ams-conflicts.txt
