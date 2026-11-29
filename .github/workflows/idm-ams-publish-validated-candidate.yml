@@ -1,0 +1,59 @@
+name: IDM AMS · publish exact validated candidate
+on:
+  push:
+    branches: [integration/idm-ams-candidate-publication-20261129]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'jssantogit/Aria' && github.ref == 'refs/heads/integration/idm-ams-candidate-publication-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch exact successful reconciliation artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-reconciliation-c3a5ef0a5404cdb76882828aaa27f6ebc175c3ac
+          run-id: 46312020959
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-validated
+      - name: Verify original commit, parents, tree and publish isolated ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          idm=2d0a875adf354940cbb7ca6271775c09bef49be9
+          ams=da8889af614ec28c9ffb0bd3e1b055657adb45b6
+          main=58d8d9143fa04302cb3356df510e77c76a2eae57
+          candidate=32a1fd79b1800490056a0c1e37a99571767ed3b6
+          tree=ab72a6f8a105515134867d7d386f36a9e5b585b7
+          target=refs/heads/integration/idm-ams-validated-20261129
+          dir=/tmp/idm-ams-validated
+          test "$(cat "$dir/idm-ams-candidate.txt")" = "$candidate"
+          test "$(cat "$dir/idm-ams-tree.txt")" = "$tree"
+          test ! -s "$dir/idm-ams-conflicts.txt"
+          test ! -s "$dir/idm-ams-conflict-stages.tsv"
+          test "$(git ls-remote origin refs/heads/fix/idm-post-smoke-parity-20261126 | cut -f1)" = "$idm"
+          test "$(git ls-remote origin refs/heads/integration/idm-ams-reconciliation-20261129 | cut -f1)" = "c3a5ef0a5404cdb76882828aaa27f6ebc175c3ac"
+          git bundle verify "$dir/idm-ams-candidate.bundle"
+          git fetch "$dir/idm-ams-candidate.bundle" refs/heads/idm-ams-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$candidate"
+          test "$(git rev-parse "$candidate^{tree}")" = "$tree"
+          test "$(git show -s --format=%P "$candidate")" = "$idm $ams $main"
+          git diff --check "$main" "$candidate"
+          existing=$(git ls-remote origin "$target" | cut -f1)
+          if [ -n "$existing" ]; then
+            test "$existing" = "$candidate"
+          else
+            git push origin "$candidate:$target"
+          fi
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$candidate"
+          printf 'PUBLISHED_EXACT_CANDIDATE|%s|%s\n' "$candidate" "$tree"
+          echo "Published exact tested candidate $candidate at $target (no PR merge)" >> "$GITHUB_STEP_SUMMARY"
