@@ -31,6 +31,14 @@ CASES = {
         "independent_url": "https://open.spotify.com/album/3r5m8utqRZYJnpep7xxVyq",
     },
 }
+# Exact, independently observed catalog pair, never a global title synonym.
+# The release and source collection are separately checked by preflight.
+TITLE_ALIASES = {
+    ("seventeen_very_nice", 2,
+     "e187d542-8850-4169-9544-734fa6866555",
+     "802c0b08-8f2f-4a7f-ab07-40aa1e7576b0",
+     "1130828898"): ("nice very nice", "very nice"),
+}
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 def norm(value):
@@ -70,9 +78,14 @@ def preflight(case_id, mb, source):
         if rec in recs or track in tracks or skey in sources:
             return "DUPLICATE_IDENTITY"
         recs.add(rec); tracks.add(track); sources.add(skey)
-        for field in ("title", "artist"):
-            if not norm(a.get(field)) or norm(a.get(field)) != norm(b.get(field)):
-                return "LABEL_MISMATCH"
+        if not norm(a.get("artist")) or norm(a.get("artist")) != norm(b.get("artist")):
+            return "LABEL_MISMATCH"
+        left_title, right_title = norm(a.get("title")), norm(b.get("title"))
+        alias = TITLE_ALIASES.get((case_id, position, rec, track, skey))
+        if not left_title or not right_title or (
+            left_title != right_title and alias != (left_title, right_title)
+        ):
+            return "LABEL_MISMATCH"
         duration = a.get("seconds")
         peer = b.get("seconds")
         if type(duration) is not int or type(peer) is not int or not (

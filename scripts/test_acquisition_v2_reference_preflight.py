@@ -20,6 +20,23 @@ class ReferencePreflightTest(unittest.TestCase):
     def test_alignment_never_claims_proof(self):
         self.assertEqual("METADATA_ALIGNED_NOT_PROOF",preflight(self.case,self.mb,self.source))
 
+    def test_observed_alias_is_bound_to_all_three_ids(self):
+        a, b = self.mb["tracks"][1], self.source["tracks"][1]
+        a.update(title="NICE VERY NICE", recording="e187d542-8850-4169-9544-734fa6866555",
+                 track="802c0b08-8f2f-4a7f-ab07-40aa1e7576b0")
+        b.update(title="VERY NICE", track_key="1130828898")
+        self.assertEqual("METADATA_ALIGNED_NOT_PROOF", preflight(self.case,self.mb,self.source))
+        for row, field, wrong in (
+            (a, "recording", "33333333-3333-4333-8333-000000000002"),
+            (a, "track", "44444444-4444-4444-8444-000000000002"),
+            (b, "track_key", "1130828899"),
+            (b, "title", "VERY NICE (Live)"),
+        ):
+            original = row[field]
+            row[field] = wrong
+            self.assertEqual("LABEL_MISMATCH", preflight(self.case,self.mb,self.source))
+            row[field] = original
+
     def test_target_identity_is_pinned(self):
         self.mb["tracks"][1]["title"]="Other song"
         self.source["tracks"][1]["title"]="Other song"

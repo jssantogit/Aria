@@ -24,6 +24,25 @@ def fetch(url):
         raise ValueError("invalid root")
     return result
 
+def fetch_catalog(url):
+    # A single bounded retry for temporary upstream failures, not for 404 or
+    # invalid data. No automatic switching to a different release.
+    try:
+        return fetch(url)
+    except HTTPError as exc:
+        if exc.code not in (429, 500, 502, 503, 504):
+            raise
+        delay = exc.headers.get("Retry-After", "") if exc.headers else ""
+        if delay and (not delay.isdigit() or int(delay)>10):
+            raise
+        time.sleep(max(2, int(delay) if delay else 2))
+        return fetch(url)
+
+def error_kind(exc):
+    if isinstance(exc, HTTPError):
+        return f"HTTP_{exc.code}"
+    return type(exc).__name__
+
 def credit(row):
     return "".join(x["name"]+x.get("joinphrase","") for x in row["artist-credit"])
 
@@ -74,20 +93,24 @@ def collect(output):
         mb=None
         try:
             query=urlencode({"inc":"recordings+artist-credits+release-groups","fmt":"json"})
-            mb=musicbrainz(fetch("https://musicbrainz.org/ws/2/release/"+spec["release"]+"?"+query),spec["release"])
+            mb=musicbrainz(fetch_catalog("https://musicbrainz.org/ws/2/release/"+spec["release"]+"?"+query),spec["release"])
             (output/(name+"-musicbrainz.json")).write_text(json.dumps(mb,ensure_ascii=False,indent=2),encoding="utf-8")
             report["musicbrainz_tracks"]=len(mb["tracks"])
         except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError) as exc:
-            report["musicbrainz_error"]=type(exc).__name__
+            report["musicbrainz_error"]=error_kind(exc)
         time.sleep(1.1)
         ident=int(spec["source_candidate"].rsplit(":",1)[1]) if spec["source_candidate"] else 1446231540
         try:
-            source=itunes(fetch("https://itunes.apple.com/lookup?"+urlencode({"id":ident,"entity":"song","country":"US","limit":200})),ident)
+            source=itunes(fetch_catalog("https://itunes.apple.com/lookup?"+urlencode({"id":ident,"entity":"song","country":"US","limit":200})),ident)
             (output/(name+"-itunes.json")).write_text(json.dumps(source,ensure_ascii=False,indent=2),encoding="utf-8")
             report["itunes_tracks"]=len(source["tracks"])
             report["preflight"]=preflight(name,mb,source) if mb else "NO_CANONICAL_SNAPSHOT"
+            if mb:
+                report["album_title_exact"] = mb["title"].casefold() == source["title"].casefold()
+                report["album_date_exact"] = (mb.get("date") or "") == (source.get("date") or "")[:10]
+                report["duration_matches"] = sum(a["seconds"] == b["seconds"] for a,b in zip(mb["tracks"],source["tracks"]))
         except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError) as exc:
-            report["itunes_error"]=type(exc).__name__
+            report["itunes_error"]=error_kind(exc)
         time.sleep(1.1)
     (output/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=False,indent=2))

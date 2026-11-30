@@ -7,6 +7,8 @@ on:
       - '.github/workflows/acquisition-reference-snapshot.yml'
       - 'scripts/acquisition_v2_collect_references.py'
       - 'scripts/test_acquisition_v2_collect_references.py'
+      - 'scripts/acquisition_v2_reference_preflight.py'
+      - 'scripts/test_acquisition_v2_reference_preflight.py'
 permissions:
   contents: read
 jobs:
