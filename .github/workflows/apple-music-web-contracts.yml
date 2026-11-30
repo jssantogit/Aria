@@ -64,4 +64,3 @@ jobs:
           path: app/build/test-results/testDevDebugUnitTest/
           if-no-files-found: ignore
           retention-days: 7
-

@@ -368,12 +368,12 @@ fun SearchScreen(
     val discogsNext = if (discogsMixedMore) discogsUnifiedNextPage(
         query, discogsArtistRows, discogsHasMore, discogsReleaseHasMore,
     ) else null
-    val pinnedMoreVisible = (pinnedMixedMore && catalogSearchMusicBrainzVisible &&
-        (canonicalSearchHasMore || canonicalSearchLoadingMore)) ||
-        (discogsMixedMore && (discogsUnshown || discogsNext != null))
     val discogsContinuationLoading = discogsUnifiedContinuationLoading(
         discogsUnshown, discogsNext, discogsArtistLoadingMore, discogsReleaseLoadingMore,
     )
+    val pinnedMoreVisible = (pinnedMixedMore && catalogSearchMusicBrainzVisible &&
+        (canonicalSearchHasMore || canonicalSearchLoadingMore)) ||
+        (discogsMixedMore && (discogsUnshown || discogsNext != null || discogsContinuationLoading))
     LaunchedEffect(listState, results, loadingMore, searchingLibrary, searchingAddons, searchingCanonical) {
         if (results !is UiState.Success || searchingLibrary || searchingAddons || searchingCanonical) return@LaunchedEffect
         snapshotFlow {
@@ -591,7 +591,7 @@ fun SearchScreen(
                                 onDiscogsArtistOpen, onDiscogsReleaseOpen,
                                 visibleLimit = discogsGeneralVisibleRows,
                             )
-                            if (discogsUnshown || discogsNext != null) {
+                            if (!pinnedMixedMore && (discogsUnshown || discogsNext != null)) {
                                 item(key = "discogs:general:more") {
                                     NativeCatalogSearchLoadMore(
                                         label = stringResource(Res.string.canonical_more_results),

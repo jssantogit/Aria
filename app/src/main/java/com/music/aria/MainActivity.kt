@@ -7408,7 +7408,7 @@ private fun AriaApp(
                         browseRenameDirty = false
                     }
                 }
-    
+
             }
             CanonicalSearchContextOverlays()
             com.music.aria.ui.screens.AmsSearchHeldMenu(amsSearchHeld, viewModel, hazeState,
