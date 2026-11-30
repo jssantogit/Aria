@@ -87,6 +87,13 @@ internal fun discogsGenreRecordingProof(
         identityText(mb.title) != identityText(release.title) ||
         identityText(mb.artistDisplay.orEmpty()) != identityText(artist)) return emptyList()
     val rows = release.tracklist
+    if (release.nativeTracklistIncomplete) return emptyList()
+    release.nativeTracklist?.let { native ->
+        if (native.map { it.position to it.title } != rows ||
+            native.any { it.workTitle != null ||
+                (it.creditSpecified && identityText(it.artistCredit.orEmpty()) != identityText(artist)) })
+            return emptyList()
+    }
     val tracks = mb.tracks.sortedWith(compareBy<com.music.aria.data.catalog.metadata.MusicBrainzCatalogTrack> {
         it.mediumNumber
     }.thenBy { it.trackNumber })
