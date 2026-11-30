@@ -50,8 +50,12 @@ class A0V2LocalReceiptInstrumentedTest {
             val result=A0V2PostTransferGate.assess(intent,"mp3",receipt.byteCount,
                 receipt.file.length(),decoded,tags)
             assertFalse(result.authorizesPublication)
+            val integrity=A0V2ReceiptIntegrity.inspect(receipt,root)
+            assertEquals("Initial integrity: "+integrity.detail.name,
+                A0V2ReceiptIntegrity.Status.MATCH,integrity.status)
             val bound=A0V2AndroidReceiptValidation.inspect(intent,"mp3",receipt,root)
-            assertEquals(A0V2AndroidReceiptValidation.Status.OBSERVED,bound.status)
+            assertEquals("Bound integrity: before="+bound.before+" after="+bound.after,
+                A0V2AndroidReceiptValidation.Status.OBSERVED,bound.status)
             assertEquals(A0V2ReceiptIntegrity.Status.MATCH,bound.before)
             assertEquals(A0V2ReceiptIntegrity.Status.MATCH,bound.after)
             assertEquals(result.status,bound.verdict?.status)
