@@ -1,0 +1,142 @@
+name: IDM AMS · reconcile PR structural gates
+on:
+  push:
+    branches: [fix/idm-main-pr-gates-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    if: github.repository == 'jssantogit/Aria' && github.ref == 'refs/heads/fix/idm-main-pr-gates-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Repair exact PR candidate structural contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=572a212d8fae7d0d756ae484e7b3a9616c92e845
+          main=58d8d9143fa04302cb3356df510e77c76a2eae57
+          test "$(git rev-parse origin/main)" = "$main"
+          test "$(git rev-parse origin/integration/idm-providers-main-20261121)" = "$base"
+          git switch --detach "$base"
+          test "$(git rev-parse 'HEAD^{tree}')" = 5e230149c48ceb96195b5dd0c45791a5b925bb8e
+          git merge-base --is-ancestor 8fac282fccb5bd14887f224156f0b5c52d37c67e HEAD
+          mkdir -p /tmp/pr-gates
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("scripts/verify-aria-android-identity.py")
+          data=p.read_text()
+          start=data.index("require(set(re.findall(r'applicationId")
+          end=data.index("for dependency in",start)
+          data=data[:start]+"""# Preserve the two ordinary installed IDs and allow ONLY the isolated
+          # AMS dev smoke package, selected by its exact explicit Gradle property.
+          # Match complete assignments, not just the first quoted literal.
+          assignments = [line.strip() for line in gradle.splitlines()
+                         if re.match(r"\\s*applicationId\\s*=", line)]
+          require(assignments == [
+              'applicationId = "com.music.aria"',
+              'applicationId = if (amsPhysicalSmoke) "com.dev.aria.ams.smoke" else "com.dev.aria"',
+          ], "Aria installed package identity changed")
+          require('val amsPhysicalSmoke = providers.gradleProperty("aria.amsPhysicalSmoke").orNull == "true"' in gradle,
+                  "AMS smoke requires explicit build opt-in")
+          require('buildConfigField("boolean", "AMS_PHYSICAL_SMOKE", "false")' in gradle and
+                  'buildConfigField("boolean", "AMS_PHYSICAL_SMOKE", amsPhysicalSmoke.toString())' in gradle,
+                  "AMS smoke BuildConfig admission changed")
+          """+data[end:]
+          p.write_text(data)
+          p=Path(".github/workflows/idm-rea-topbar-integration.yml")
+          data=p.read_text()
+          assert 'expected_parent="6dd7e30e43aba64e08aa68852f55ee0855b7041e"' in data
+          assert 'git push origin HEAD:refs/heads/integration/idm-providers-main-20261121' in data
+          p.write_text("""# The one-shot REA import is already an ancestor of the integrated IDM.
+          # Retain a read-only regression check rather than replaying the historical merge.
+          name: IDM + REA global toolbar integration (no main merge)
+          on:
+            push:
+              branches: [integration/idm-providers-main-20261121]
+            pull_request:
+              branches: [main]
+          permissions:
+            contents: read
+          jobs:
+            integrate:
+              name: Verify integrated REA toolbar contract
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                  with:
+                    fetch-depth: 0
+                    persist-credentials: false
+                - name: Verify reviewed REA ancestry and combined toolbar
+                  shell: bash
+                  run: |
+                    set -euo pipefail
+                    git merge-base --is-ancestor 8fac282fccb5bd14887f224156f0b5c52d37c67e HEAD
+                    python3 - <<'PYCODE'
+                    from pathlib import Path
+                    source = Path("app/src/main/java/com/music/aria/MainActivity.kt").read_text()
+                    for expected in (
+                        "showActions = !appleSearchRootChrome && !showSources,",
+                        "rootActionsOffset = nativeTopBarActionsOffset(",
+                        "backButtonOffset = nativeTopBarBackOffset(),",
+                        "if (!showSources) FrostedTopBar(",
+                    ):
+                        assert expected in source, expected
+                    print("Reviewed REA toolbar preserved; no historical merge replay.")
+                    PYCODE
+          """)
+          PY
+          git diff --check
+          git add -- scripts/verify-aria-android-identity.py .github/workflows/idm-rea-topbar-integration.yml
+          git diff --cached --name-only
+          python3 scripts/verify-aria-android-identity.py
+          git -c user.name="Aria CI" -c user.email="actions@users.noreply.github.com" commit -m "Reconcile Android identity gate and retire completed REA integration replay"
+          test "$(git show -s --format=%P HEAD)" = "$base"
+          test "$(git diff --name-only "$base" HEAD | wc -l)" = 2
+          git diff --exit-code "$base" HEAD -- app shared sharedUi
+          git rev-parse HEAD > /tmp/pr-gates/candidate-sha.txt
+          git rev-parse 'HEAD^{tree}' > /tmp/pr-gates/candidate-tree.txt
+          git update-ref refs/heads/idm-pr-gate-followup HEAD
+          git bundle create /tmp/pr-gates/pr-gates.bundle refs/heads/idm-pr-gate-followup "^$base"
+          printf 'PR_GATE_CANDIDATE|%s|%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - name: Publish only verified structural follow-up
+        env:
+          ARIA_CI_TOKEN: ${{ secrets.ARIA_CI_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ARIA_CI_TOKEN"
+          base=572a212d8fae7d0d756ae484e7b3a9616c92e845
+          candidate=$(cat /tmp/pr-gates/candidate-sha.txt)
+          test "$(git rev-parse HEAD)" = "$candidate"
+          test "$(git show -s --format=%P "$candidate")" = "$base"
+          umask 077
+          askpass=$(mktemp)
+          trap 'rm -f "$askpass"' EXIT
+          cat > "$askpass" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$ARIA_CI_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          target=refs/heads/integration/idm-providers-main-20261121
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 58d8d9143fa04302cb3356df510e77c76a2eae57
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$base"
+          git push origin "$candidate:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$candidate"
+          printf 'PR_GATES_PUBLISHED|%s\n' "$candidate"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idm-pr-gate-followup
+          path: /tmp/pr-gates/
+          if-no-files-found: ignore
