@@ -3766,8 +3766,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * MusicBrainz shelves or starts per-card requests. The 6h positive and
      * 15m negative TTLs prevent rate-limit bursts across tab re-entries.
      */
-    fun loadCanonicalPublicPlaylists(genreTag: String? = null) {
-        if (genreTag != null && canonicalAllExploreGenres.none { it.tag == genreTag }) return
+    internal fun clearContextualPublicPlaylists() {
+        publicPlaylistQueryJobs.values.forEach { it.cancel() }
+        publicPlaylistQueryJobs.clear()
+        publicPlaylistQueryAt.clear()
+        _canonicalPublicPlaylists.value = emptyMap()
+        _canonicalPublicPlaylistSearchStatus.value = emptyMap()
+    }
+
+    fun loadCanonicalPublicPlaylists(genreTag: String? = null, genreQuery: String? = null) {
+        val label = if (genreTag == null) null else
+            com.music.aria.data.catalog.metadata.nativeGenreLabelKey(
+                genreQuery ?: canonicalAllExploreGenres.firstOrNull { it.tag == genreTag }?.tag,
+            ) ?: return
+        val required = listOf(ProviderCapability.PUBLIC_PLAYLISTS to BuiltInProviderKeys.LISTENBRAINZ) +
+            listOfNotNull(genreTag?.let { com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(it) }
+                ?.let { ProviderCapability.EDITORIAL_DISCOGRAPHY to it })
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), required) ?: return
         val key = genreTag ?: "home"
         val now = System.currentTimeMillis()
         val previous = publicPlaylistQueryAt[key]
@@ -3779,8 +3794,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         publicPlaylistQueryAt[key] = now
         _canonicalPublicPlaylistSearchStatus.update { old -> old + (key to UiState.Loading) }
         publicPlaylistQueryJobs[key] = viewModelScope.launch(Dispatchers.IO) {
-            val results = if (genreTag == null) publicPlaylistClient.searchHome()
-                else publicPlaylistClient.searchGenre(genreTag)
+            val results = if (label == null) publicPlaylistClient.searchHome()
+                else publicPlaylistClient.searchGenre(label)
+            if (!lease.isCurrent()) return@launch
             if (results != null) {
                 _canonicalPublicPlaylists.update { old -> old + (key to results) }
                 publicPlaylistQueryAt[key] = System.currentTimeMillis()
@@ -3792,6 +3808,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     old + (key to UiState.Error("Playlists públicas indisponíveis no momento."))
                 }
             }
+        }.also { job ->
+            val unregister = lease.cancelJobOnRevoke(job)
+            job.invokeOnCompletion { unregister() }
         }
     }
 

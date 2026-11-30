@@ -1209,6 +1209,9 @@ private fun AriaApp(
         homeSelected = selectedTab == TAB_HOME,
         exploreSelected = selectedTab == TAB_EXPLORE,
         genreTag = activeCanonicalGenre?.tag,
+        genreQuery = com.music.aria.ui.contextualPlaylistGenreQuery(
+            activeCanonicalGenre?.tag, discoveredGenres, catalogEditorialOrder,
+        ),
     )
     val canonicalPublicPlaylists = publicPlaylistUi.playlists
     val canonicalPublicPlaylistDetail = publicPlaylistUi.detail
