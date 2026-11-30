@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.music.aria.acquisition.a0.A0V2RecoveryRound
 import com.music.aria.acquisition.a0.A0CandidateRank
 import com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicy
 import com.music.aria.acquisition.a0.A0AutoDiscoveryCoordinator
@@ -241,6 +242,22 @@ class SoulseekLiveSelectionTest {
                 } finally { transport.close() }
                 val selected=decision
                 val truncated=selected?.reason==A0AutoCandidateSelectionPolicy.Reason.INCOMPLETE_SAMPLE
+                // Compare the exact same retained observations in memory; V2 never
+                // reaches the transfer port. No independent audio labels here.
+                val offers=evidence.keys.toList()
+                val shadow=if(selected!=null && selected.examined==offers.size)
+                    A0V2RecoveryRound.evaluate(entry,profile,offers,sampleTruncated=truncated)
+                    else null
+                val v2=shadow?.final
+                val v2Winner=v2?.selectedIndex?.let { offers.getOrNull(it) }
+                val v2Relation=when {
+                    shadow==null -> "NOT_EVALUATED"
+                    winner==null && v2Winner==null -> "BOTH_ABSTAIN"
+                    winner==null -> "V2_ONLY"
+                    v2Winner==null -> "V1_ONLY"
+                    winner===v2Winner -> "SAME_OFFER"
+                    else -> "DIFFERENT_OFFER"
+                }
                 val row=listOf(target.id,search,
                     if(reachedBoundary)"SELECTED" else if(selected==null)"NO_DECISION" else "ABSTAINED",
                     selected?.reason?.name?:"NONE",
@@ -256,7 +273,9 @@ class SoulseekLiveSelectionTest {
                     selected?.rejectionDetails?.missingTitleTerms?:0,
                     selected?.rejectionDetails?.missingArtistCredit?:0,
                     selected?.tieResolution?.name?:"NONE",
-                    selected?.tieGroups?:0).joinToString("\t")
+                    selected?.tieGroups?:0,v2?.status?.name?:"NOT_EVALUATED",
+                    v2?.reason?.name?:"NONE",v2Relation,shadow?.planned?:0,
+                    if(v2?.alternativeEncode==true)1 else 0).joinToString("\t")
                 instrument.sendStatus(0,Bundle().apply { putString("aria_live",row) })
                 val discoveryRow=searchAudit?.let { a ->
                     listOf(target.id,a.initialKind,a.fallbackOne,a.fallbackTwo,
@@ -290,6 +309,12 @@ class SoulseekLiveSelectionTest {
                                 "[REDACTED]" else safe)
                         }
                         put("selected",candidate===winner)
+                        put("v2_selected",candidate===v2Winner)
+                        val assessment=v2?.assessments?.getOrNull(index)
+                        put("v2_identity",assessment?.identity?.name?:"NOT_EVALUATED")
+                        put("v2_quality",assessment?.quality?.name?:"NOT_EVALUATED")
+                        put("v2_conflicts",assessment?.conflicts?.map { it.name }?.sorted()?.joinToString(",").orEmpty())
+                        put("v2_unknown",assessment?.unknown?.map { it.name }?.sorted()?.joinToString(",").orEmpty())
                         put("stage",audit?.stage?:"NOT_EVALUATED")
                         put("reason",audit?.reason?:selected?.reason?.name?:"NOT_EVALUATED")
                         put("score",audit?.score?:org.json.JSONObject.NULL)
