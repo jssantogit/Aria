@@ -4149,6 +4149,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.music.aria.data.catalog.metadata.AuthorizedLastFmPublicGenreReader()
     }
 
+    internal val itunesGenreVerifiedRecordings = ItunesGenreVerifiedRecordingMemo()
+
     internal val itunesGenreDiscoverySession by lazy {
         ItunesGenreDiscoverySession(viewModelScope)
     }
@@ -4720,6 +4722,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     appleMusicWebEditorialUi.purgeRevoked()
                     musicBrainzGenreDirectory.purgeRevoked()
                     itunesGenreDiscoverySession.purgeRevoked()
+                    itunesGenreVerifiedRecordings.purgeRevoked()
                     amsCountryCharts.purgeRevoked()
                     amsDailyCharts.purgeRevoked()
                     amsDailyCharts.load()
@@ -6279,6 +6282,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (evidence != null && currentAlbum() && mbLease?.isCurrent() == true &&
                         (evidence.discogsEdition == null || discogsLease?.isCurrent() == true)
                     ) {
+                        itunesGenreVerifiedRecordings.record(album, evidence) {
+                            lease.isCurrent() && mbLease.isCurrent()
+                        }
                         val refined = appleNativeReconciledAlbumDetail(
                             response, row.browseId, evidence,
                         )
