@@ -20,7 +20,7 @@ private fun admittedDiscogsRecordingProofs(proofs: List<DiscogsGenreRecordingPro
         .mapNotNull { it.distinct().singleOrNull() }
         .filter {
             it.releaseId in 1..999_999_999_999L &&
-                it.position.matches(Regex("[1-9][0-9]*")) &&
+                discogsGenrePositionValid(it.position) &&
                 it.recordingMbid.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) &&
                 it.title.isNotBlank() && it.artist.isNotBlank()
         }
