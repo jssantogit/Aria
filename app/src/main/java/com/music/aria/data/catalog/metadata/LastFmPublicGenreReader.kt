@@ -121,22 +121,69 @@ internal class AuthorizedLastFmPublicGenreReader(
     },
     private val endpoint: () -> String = { com.music.aria.data.settings.AppSettings.lastfmEndpoint.value },
     private val apiKey: () -> String = { com.music.aria.data.settings.AppSettings.lastfmApiKey.value },
+    private val nowMillis: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     private val mutex = kotlinx.coroutines.sync.Mutex()
+    private data class Cached(
+        val gate: com.music.aria.data.providers.ProviderPolicyGate,
+        val ticket: com.music.aria.data.providers.ProviderRequestTicket,
+        val credentialDigest: String,
+        val read: LastFmPublicGenreRead,
+        val fetchedAt: Long,
+        val ttl: Long,
+    )
+    private var cached: Cached? = null
+
+    private fun credentialDigest(address: String, key: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest((address + "\u0000" + key).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     suspend fun readTopTags(): LastFmPublicGenreRead {
         mutex.lock()
         try {
-            val currentGate = gate() ?: return LastFmPublicGenreRead.Denied
-            val ticket = currentGate.open(
+            val currentGate = gate()
+            val ticket = currentGate?.open(
                 com.music.aria.data.providers.ProviderCapability.COMMUNITY_DISCOVERY,
                 com.music.aria.data.providers.BuiltInProviderKeys.LASTFM,
-            ) ?: return LastFmPublicGenreRead.Denied
+            )
+            if (currentGate == null || ticket == null) {
+                cached = null
+                return LastFmPublicGenreRead.Denied
+            }
             val address = endpoint()
             val key = apiKey()
-            if (!isOfficialLastFmPublicConfiguration(address, key)) return LastFmPublicGenreRead.NeedsConfiguration
-            return reader.readTopTags(key) {
-                gate() === currentGate && currentGate.accept(ticket) && endpoint() == address && apiKey() == key
+            if (!isOfficialLastFmPublicConfiguration(address, key)) {
+                cached = null
+                return LastFmPublicGenreRead.NeedsConfiguration
             }
+            val digest = credentialDigest(address, key)
+            fun isCurrent() = gate() === currentGate && currentGate.accept(ticket) &&
+                endpoint() == address && apiKey() == key
+            cached?.let { prior ->
+                if (prior.gate === currentGate && currentGate.accept(prior.ticket) &&
+                    prior.credentialDigest == digest && isCurrent() &&
+                    nowMillis() - prior.fetchedAt in 0L until prior.ttl
+                ) return prior.read
+            }
+            cached = null
+            val result = when (val call = com.music.aria.data.providers.ProviderQueryExecutor(currentGate).execute(
+                com.music.aria.data.providers.ProviderCapability.COMMUNITY_DISCOVERY,
+                com.music.aria.data.providers.BuiltInProviderKeys.LASTFM,
+            ) { reader.readTopTags(key, ::isCurrent) }) {
+                is com.music.aria.data.providers.ProviderCallResult.Success -> call.value
+                is com.music.aria.data.providers.ProviderCallResult.Failed -> LastFmPublicGenreRead.Unavailable
+                else -> LastFmPublicGenreRead.Denied
+            }
+            if (!isCurrent()) return LastFmPublicGenreRead.Denied
+            val ttl = when (result) {
+                is LastFmPublicGenreRead.Success -> if (result.evidence.isNotEmpty()) 6L * 60 * 60 * 1000 else 15L * 60 * 1000
+                LastFmPublicGenreRead.RateLimited -> 5L * 60 * 1000
+                LastFmPublicGenreRead.Unavailable, LastFmPublicGenreRead.Malformed,
+                LastFmPublicGenreRead.NeedsConfiguration -> 15L * 60 * 1000
+                LastFmPublicGenreRead.Denied -> 0L
+            }
+            if (ttl > 0) cached = Cached(currentGate, ticket, digest, result, nowMillis(), ttl)
+            return result
         } finally {
             mutex.unlock()
         }

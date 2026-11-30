@@ -58,4 +58,20 @@ class ItunesGenreProbeBatchTest {
         assertEquals(listOf("jazz"), result.observations.map { it.key.nativeId })
         assertEquals(setOf("jazz"), result.attemptedLabels)
     }
+
+    @Test fun communityHintsPrioritizeOnlyObservedNativeGenres() = runBlocking {
+        val terms = mutableListOf<String>()
+        val source = AppleNativeGenreSearchSource { term, _ ->
+            terms += term
+            AppleEditorialLoad.Success(emptyList(), AppleEditorialReadState.COMPLETE)
+        }
+        val evidence = listOf(edition(1, "Jazz"), edition(2, "Soul Jazz"))
+        val hints = listOf(LastFmCommunityGenreEvidence("favorites", 10000),
+            LastFmCommunityGenreEvidence("soul jazz", 100))
+        val result = probeItunesGenreTaxonomy(source, evidence, requestBudget = 1, communityHints = hints)
+        assertEquals(listOf("Soul Jazz"), terms)
+        assertEquals(setOf("jazz", "soul jazz"), result.observations.map { it.key.nativeId }.toSet())
+        probeItunesGenreTaxonomy(source, evidence, requestBudget = 1)
+        assertEquals(listOf("Soul Jazz", "Jazz"), terms)
+    }
 }
