@@ -73,13 +73,19 @@ if len(ids) != 15 or set(ids) != controls | pending:
     raise SystemExit("Incomplete control experiment")
 with (root / "control-status.tsv").open("w", newline="") as f:
     writer = csv.writer(f, delimiter="\t", lineterminator="\n")
-    writer.writerow(["group", "cases", "observed", "selected", "no_reply"])
+    writer.writerow(["group", "cases", "observed", "selected", "no_reply", "v2_provisional", "standard_rate_combined", "recover_evidence", "v2_abstained"])
     for name, group in (("CONTROL", controls), ("PENDING", pending)):
         subset = [row for row in rows if row["case"] in group]
         writer.writerow([name, len(subset),
             sum(row["search"] in {"FOUND", "SCREENED_OUT"} for row in subset),
             sum(row["decision"] == "SELECTED" for row in subset),
-            sum(row["search"] == "NO_REPLY" for row in subset)])
+            sum(row["search"] == "NO_REPLY" for row in subset),
+            sum(row["v2_status"] == "PROVISIONAL" for row in subset),
+            sum(row["v2_status"] == "PROVISIONAL" or
+                row["standard_rate_reason"] == "COMPATIBLE_DECLARATIONS" for row in subset),
+            sum(row["v2_status"] == "RECOVER_EVIDENCE" for row in subset),
+            sum(row["v2_status"] == "ABSTAIN" and
+                row["standard_rate_reason"] != "COMPATIBLE_DECLARATIONS" for row in subset)])
 if not any(row["case"] in controls and row["decision"] == "SELECTED" for row in rows):
     raise SystemExit("No positive control reproduced")
 PY

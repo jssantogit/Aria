@@ -7,4 +7,11 @@ adb shell am instrument -w -r \
   com.dev.aria.test/androidx.test.runner.AndroidJUnitRunner \
   > acquisition-v2-receipt-result.txt 2>&1
 cat acquisition-v2-receipt-result.txt
-grep -q 'OK (3 tests)' acquisition-v2-receipt-result.txt
+# Require the exact four test methods in the frozen Android suite.
+grep -Eq '^OK \(4 tests\)[[:space:]]*
+ acquisition-v2-receipt-result.txt
+grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*
+ acquisition-v2-receipt-result.txt
+if grep -Eq '^(FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -[12])' acquisition-v2-receipt-result.txt; then
+  exit 1
+fi

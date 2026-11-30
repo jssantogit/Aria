@@ -105,6 +105,7 @@ jobs:
           script: bash scripts/acquisition_live_corpora.sh
       # Keep the per-case quarantine increment distinct from prior strategies.
       # Also reconcile the standard-rate cohort separately from quarantine.
+      # For controls123, report pending recovery separately from positive controls.
       - name: Summarize differential selection (not accuracy)
         if: success()
         run: python3 scripts/acquisition_v2_summarize_live.py acquisition-live-results
