@@ -55,6 +55,25 @@ class DynamicGenreTaxonomyTest {
             com.music.aria.ui.DiscogsGenrePageSnapshot()).isEmpty())
     }
 
+    @Test fun discogsOfficialPunctuationSurvivesObservationAndExactRouting() {
+        val row = com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate(
+            1, 2, "Album", "Artist", 1990, listOf("Album"),
+            nativeGenres = listOf("Funk / Soul", "Folk, World, & Country", "bad/path"),
+        )
+        val observed = observedDiscogsGenres(listOf(row))
+        assertEquals(setOf("Funk / Soul", "Folk, World, & Country"), observed.map { it.title }.toSet())
+        for (genre in observed) {
+            val tag = discogsNativeGenreTag(genre)
+            assertEquals(BuiltInProviderKeys.DISCOGS, nativeGenreRouteProvider(tag))
+            assertEquals(genre.title, observedDiscogsGenreQuery(tag, observed)?.sourceName)
+        }
+        assertNull(discogsNativeLabelKey("../Rock"))
+        assertNull(discogsNativeLabelKey("Rock / .."))
+        assertNull(discogsNativeLabelKey("https://example.com"))
+        assertFalse(com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery("bad/path", false).isValid())
+        assertTrue(com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery("Soul", true, "Funk / Soul").isValid())
+    }
+
     @Test fun musicBrainzDirectoryUsesNativeIdsAndRawCursor() {
         val id="12345678-1234-1234-1234-123456789abc"
         val raw="""{"genre-count":3,"genre-offset":0,"genres":[{"id":"$id","name":"Soul Jazz"},{"id":"invalid","name":"favorite"}]}"""

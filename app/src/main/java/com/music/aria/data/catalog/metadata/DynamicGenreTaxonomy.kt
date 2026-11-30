@@ -30,7 +30,7 @@ internal fun nativeGenreLabelKey(raw: String?): String? {
     val label = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC)
         .replace(Regex("\\s+"), " ")
     if (label.length !in 2..80 || label.none(Char::isLetter) ||
-        label.any { !it.isLetterOrDigit() && it !in " -&/+'’()." }) return null
+        label.any { !it.isLetterOrDigit() && it !in " -&/+'’().," }) return null
     return label.lowercase(Locale.ROOT)
 }
 
@@ -141,6 +141,16 @@ internal fun nativeGenreRouteProvider(tag: String): ProviderKey? = when {
 
 internal const val DISCOGS_NATIVE_GENRE_PREFIX = "discogs-native:"
 
+/** Discogs genre labels are query parameter values, not URL paths. Permit
+ * the documented spaced slash separator (Funk / Soul), not path syntax. */
+internal fun discogsNativeLabelKey(raw: String?): String? =
+    nativeGenreLabelKey(raw)?.takeIf { label ->
+        '/' !in label || ('/' !in label.replace(" / ", "") &&
+            label.split(" / ").all { part -> part.any(Char::isLetter) &&
+                part.firstOrNull()?.isLetterOrDigit() == true &&
+                part.lastOrNull()?.isLetterOrDigit() == true })
+    }
+
 internal fun discogsNativeGenreKey(tag: String): Pair<NativeGenreKind,String>? {
     if (!tag.startsWith(DISCOGS_NATIVE_GENRE_PREFIX)) return null
     val parts = tag.removePrefix(DISCOGS_NATIVE_GENRE_PREFIX).split(':',limit=2)
@@ -150,7 +160,7 @@ internal fun discogsNativeGenreKey(tag: String): Pair<NativeGenreKind,String>? {
         else -> return null
     }
     val label = parts.getOrNull(1) ?: return null
-    if (nativeGenreLabelKey(label) != label || label.contains('/')) return null
+    if (discogsNativeLabelKey(label) != label) return null
     return kind to label
 }
 
@@ -172,8 +182,7 @@ internal fun observedDiscogsGenres(
             }) return@flatMap emptyList()
         (first.nativeGenres.map { NativeGenreKind.GENRE to it } +
             first.nativeStyles.map { NativeGenreKind.STYLE to it }).mapNotNull { (kind,title) ->
-            val label = nativeGenreLabelKey(title) ?: return@mapNotNull null
-            if (label.contains('/')) return@mapNotNull null
+            val label = discogsNativeLabelKey(title) ?: return@mapNotNull null
             NativeGenreObservation(NativeGenreKey(BuiltInProviderKeys.DISCOGS,null,label,kind),
                 title.trim(),NativeGenreEvidence.VERIFIED_METADATA)
         }
