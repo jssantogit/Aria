@@ -3917,8 +3917,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val observedCategory = if (com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) != null) {
-            val products = (_appleHomeReleases.value as? UiState.Success)?.data.orEmpty() +
-                _appleGenreReleases.value.values.flatMap { (it as? UiState.Success)?.data.orEmpty() }
+            val products = itunesGenreSeedProducts(_appleHomeReleases.value, _appleGenreReleases.value) +
+                itunesGenreDiscoverySession.currentEvidence()
             com.music.aria.data.catalog.metadata.itunesObservedGenreForTag(tag, products)
                 ?: run {
                     _appleGenreReleases.update { it + (tag to UiState.Error("Gênero não disponível na fonte.")) }
@@ -4144,6 +4144,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Provenance of the last MB genre snapshot; not an Apple storefront claim. */
     var canonicalGenreResultTag: String? = null
         private set
+
+    internal val itunesGenreDiscoverySession by lazy {
+        ItunesGenreDiscoverySession(viewModelScope)
+    }
 
     internal val musicBrainzGenreDirectory by lazy {
         MusicBrainzGenreDirectory(viewModelScope,{ ProviderRuntime.gateOrNull() },musicBrainzEditorialSearch)
@@ -4711,6 +4715,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     discogsNativeCatalog.purgeRevoked()
                     appleMusicWebEditorialUi.purgeRevoked()
                     musicBrainzGenreDirectory.purgeRevoked()
+                    itunesGenreDiscoverySession.purgeRevoked()
                     amsCountryCharts.purgeRevoked()
                     amsDailyCharts.purgeRevoked()
                     amsDailyCharts.load()

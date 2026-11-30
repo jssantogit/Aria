@@ -17,10 +17,10 @@ internal fun observedItunesExploreGenres(
     ordered: List<ProviderKey>,
     home: UiState<List<ItunesEditorialRelease>>,
     genres: Map<String, UiState<List<ItunesEditorialRelease>>>,
+    probed: List<ItunesEditorialRelease> = emptyList(),
 ): List<CanonicalExploreGenre> {
     if (BuiltInProviderKeys.ITUNES !in ordered) return emptyList()
-    val products = (home as? UiState.Success)?.data.orEmpty() +
-        genres.values.flatMap { (it as? UiState.Success)?.data.orEmpty() }
+    val products = itunesGenreSeedProducts(home, genres) + probed
     return observedItunesGenres(products, "br").filterNot { row ->
         canonicalAllExploreGenres.any { known ->
             AppleExploreGenrePolicy.matches(known.tag, row.title)
@@ -58,7 +58,21 @@ internal fun rememberDynamicExploreGenres(
     visible: Boolean,
     discogs: DiscogsNativeCatalogSession,
     mb: MusicBrainzGenreDirectory,
+    itunes: ItunesGenreDiscoverySession,
 ): List<CanonicalExploreGenre> {
+    val probed = itunes.evidence.collectAsStateWithLifecycle().value
+    val policy = com.music.aria.data.providers.ProviderRuntime.state
+    policy?.collectAsStateWithLifecycle()?.value
+    val communityAuthorized = com.music.aria.data.providers.ProviderRuntime.gateOrNull()?.open(
+        com.music.aria.data.providers.ProviderCapability.COMMUNITY_DISCOVERY,
+        BuiltInProviderKeys.LASTFM,
+    ) != null
+    val seeds = remember(home, genres) { itunesGenreSeedProducts(home, genres) }
+    LaunchedEffect(ordered, visible, seeds, communityAuthorized) {
+        if (visible && BuiltInProviderKeys.ITUNES in ordered) itunes.load(seeds)
+        else itunes.purgeRevoked()
+    }
+    val admittedProbed = if (BuiltInProviderKeys.ITUNES in ordered) itunes.currentEvidence() else emptyList()
     val mbGenres = mb.genres.collectAsStateWithLifecycle().value
     val discogsHome = discogs.homePaging.collectAsStateWithLifecycle().value
     val discogsGenre = discogs.genrePaging.collectAsStateWithLifecycle().value
@@ -67,11 +81,10 @@ internal fun rememberDynamicExploreGenres(
         if (visible && BuiltInProviderKeys.APPLE_MUSIC_WEB in ordered) session.loadTaxonomy()
         else session.purgeRevoked()
     }
-    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre,mbGenres) {
-        val discovered = observedItunesExploreGenres(ordered,home,genres) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
+    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre,mbGenres,probed,admittedProbed) {
+        val discovered = observedItunesExploreGenres(ordered,home,genres,admittedProbed) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
             observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre) + observedMusicBrainzExploreGenres(ordered,mbGenres)
-        val products = (home as? UiState.Success)?.data.orEmpty() +
-            genres.values.flatMap { (it as? UiState.Success)?.data.orEmpty() }
+        val products = seeds + admittedProbed
         val observations = observedItunesGenres(products, "br") +
             observedAmsGenres(ams.nativeGenres, "br") +
             discogsHome.landingGenres + observedDiscogsGenres(discogsHome.releases + discogsGenre.releases) +
