@@ -88,6 +88,25 @@ internal object A0V2RecoveryRound {
         transport:A0FreshPeerFolderTransport,
         requestCurrent:()->Boolean,
         sampleTruncated:Boolean=false):Report {
+        return recoverCatalogAudited(target,profile,observed,reader,edition,
+            requestCurrent,sampleTruncated) { index,source,slots,current ->
+            transport.inspectInventory(index,source,slots) { !current() }
+        }
+    }
+
+    /** Same database and cancellation fences as the transport wrapper.
+     * An injectable read-only observation permits a deterministic stale
+     * reference test, without a real peer or an authenticated account.
+     */
+    internal suspend fun recoverCatalogAudited(target:SoulseekBatchPlan.Entry,
+        profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        observed:List<A0ObservedCandidateHandoff.Choice>,
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+        requestCurrent:()->Boolean,
+        sampleTruncated:Boolean=false,
+        probe:(Int,A0ObservedCandidateHandoff.Choice,List<SoulseekBatchPlan.Entry>,()->Boolean)->A0V2FolderInventoryAudit.Result?,
+    ):Report {
         val snapshot=observed.toList()
         val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated)
         if(!requestCurrent())return blocked(baseline)
@@ -99,7 +118,7 @@ internal object A0V2RecoveryRound {
             val scope=coroutineContext
             fun current()=scope[kotlinx.coroutines.Job]?.isActive!=false && requestCurrent()
             recoverAudited(target,profile,snapshot,reference,::current,sampleTruncated) { index,source,slots ->
-                transport.inspectInventory(index,source,slots) { !current() }
+                probe(index,source,slots,::current)
             }
         }
         if(!requestCurrent())return blocked(result)

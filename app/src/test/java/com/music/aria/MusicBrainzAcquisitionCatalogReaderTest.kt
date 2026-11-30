@@ -363,6 +363,46 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(0,recovered.final.selectedIndex)
             assertEquals(1,recovered.corroborated)
             assertFalse(recovered.authorizesTransfer)
+            // Exercise the real catalog-backed orchestration, not just scoring
+            // an already assembled inventory. All peer data here is synthetic.
+            val raw=inventory.map { choice -> A0SoulseekSearchFile(choice.remotePath,
+                choice.claim.sizeBytes,choice.claim.format,mapOf(0 to 320,1 to 180)) }
+            var probes=0
+            val audited=A0V2RecoveryRound.recoverCatalogAudited(request,profile,listOf(source),
+                reader,edition(slots),{true}) { index,anchor,reference,current ->
+                assertTrue(current())
+                probes++
+                com.music.aria.acquisition.a0.A0V2FolderInventoryAudit.inspect(
+                    index,anchor,reference,raw,inventory)
+            }
+            assertEquals(1,probes)
+            assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,audited.final.status)
+            assertFalse(audited.authorizesTransfer)
+            val unverified=A0V2RecoveryRound.recoverCatalogAudited(request,profile,listOf(source),
+                reader,edition(slots.dropLast(1)),{true}) { _,_,_,_ ->
+                fail("Incomplete crosswalk must not trigger a probe")
+                null
+            }
+            assertNull(unverified.final.selectedIndex)
+            val staleDuringProbe=A0V2RecoveryRound.recoverCatalogAudited(request,profile,listOf(source),
+                reader,edition(slots),{true}) { index,anchor,reference,_ ->
+                // Keep the IDs and order stable while changing sibling metadata.
+                runBlocking {
+                    dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
+                        trackMbid=track(1),releaseId="edition",recordingId="rec1",
+                        mediumNumber=1,trackNumber=1,title="Morning",durationMs=181_000,
+                        artistDisplay="Artist"))
+                }
+                com.music.aria.acquisition.a0.A0V2FolderInventoryAudit.inspect(
+                    index,anchor,reference,raw,inventory)
+            }
+            assertNull(staleDuringProbe.final.selectedIndex)
+            assertEquals(0,staleDuringProbe.corroborated)
+            assertTrue(staleDuringProbe.evaluatedCandidates.isEmpty())
+            dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
+                trackMbid=track(1),releaseId="edition",recordingId="rec1",
+                mediumNumber=1,trackNumber=1,title="Morning",durationMs=180_000,
+                artistDisplay="Artist"))
             val incomplete=A0V2RecoveryRound.evaluateCatalog(request,profile,listOf(source),
                 reader,edition(slots.dropLast(1)),inventories)
             assertEquals(A0V2SelectionPolicy.Reason.INVALID_TARGET,incomplete.final.reason)
