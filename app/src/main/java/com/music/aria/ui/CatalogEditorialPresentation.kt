@@ -72,7 +72,7 @@ internal fun personalHomeShelves(shelves: List<HomeShelf>): List<HomeShelf> =
             id.startsWith("local:") || id.startsWith("server:") ||
                 id.startsWith("downloads:")
         }
-        shelf.copy(items = own).takeIf { own.isNotEmpty() }
+        shelf.copy(items = own, catalogRole = null).takeIf { own.isNotEmpty() }
     }
 
 /**

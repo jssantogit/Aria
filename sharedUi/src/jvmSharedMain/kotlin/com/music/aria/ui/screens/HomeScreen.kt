@@ -533,6 +533,20 @@ fun HomeScreen(
 internal fun homeReadyEditorialShelves(shelves: List<HomeShelf>): List<HomeShelf> =
     shelves.filter { it.items.isNotEmpty() }
 
+/**
+ * Explicit roles identify migrated shelves across translations, insertion and
+ * content updates. Ambiguous roles stay on positional keys until the producer
+ * emits a distinct identity; never alias two LazyColumn items.
+ */
+internal fun homeShelfRenderKeys(shelves: List<HomeShelf>): List<String> {
+    val counts = shelves.mapNotNull { it.catalogRole }.groupingBy { it }.eachCount()
+    return shelves.mapIndexed { index, shelf ->
+        val role = shelf.catalogRole
+        if (role != null && counts[role] == 1) "catalog-module:" + role.moduleId
+        else "legacy-shelf:" + index + ":" + shelf.title
+    }
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves: List<HomeShelf>,
     onItemClick: (ShelfItem, String) -> Unit,
@@ -545,8 +559,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onAdditionalGenrePage: (() -> Unit)? = null,
     editorialArtwork: Map<String, EditorialShelfArtwork> = emptyMap(),
 ) {
+    val renderKeys = homeShelfRenderKeys(shelves)
     shelves.forEachIndexed { index, shelf ->
-        item(key = shelf.title + index) {
+        item(key = renderKeys[index]) {
             CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
