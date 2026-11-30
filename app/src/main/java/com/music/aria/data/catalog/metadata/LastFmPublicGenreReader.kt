@@ -19,6 +19,8 @@ internal data class LastFmPublicTagResponse(val status: Int, val body: String)
 
 internal fun interface LastFmPublicTagTransport {
     suspend fun topTags(apiKey: String): LastFmPublicTagResponse
+    suspend fun topTracks(apiKey: String, tag: String): LastFmPublicTagResponse =
+        LastFmPublicTagResponse(501, "")
 }
 
 /** Anonymous read; no session key, user name, secret, signature or writes.
@@ -35,11 +37,22 @@ internal class KtorLastFmPublicTagTransport(
         }
     },
 ) : LastFmPublicTagTransport {
-    override suspend fun topTags(apiKey: String): LastFmPublicTagResponse {
+    override suspend fun topTags(apiKey: String): LastFmPublicTagResponse =
+        read(apiKey, "tag.getTopTags")
+
+    override suspend fun topTracks(apiKey: String, tag: String): LastFmPublicTagResponse =
+        read(apiKey, "tag.getTopTracks", tag)
+
+    private suspend fun read(apiKey: String, method: String, tag: String? = null): LastFmPublicTagResponse {
         val response = client.get("https://ws.audioscrobbler.com/2.0/") {
-            parameter("method", "tag.getTopTags")
+            parameter("method", method)
             parameter("api_key", apiKey)
             parameter("format", "json")
+            if (tag != null) {
+                parameter("tag", tag)
+                parameter("limit", 50)
+                parameter("page", 1)
+            }
         }
         val channel = response.bodyAsChannel()
         try {
@@ -78,6 +91,25 @@ internal sealed interface LastFmPublicGenreRead {
 internal class LastFmPublicGenreReader(
     private val transport: LastFmPublicTagTransport = KtorLastFmPublicTagTransport(),
 ) {
+    suspend fun readTopTracks(apiKey: String, tag: String, isCurrent: () -> Boolean): LastFmGenreTrackRead {
+        if (!isCurrent()) return LastFmGenreTrackRead.Denied
+        if (!isOfficialLastFmPublicConfiguration("", apiKey))
+            return LastFmGenreTrackRead.Unavailable
+        val label = nativeGenreLabelKey(tag) ?: return LastFmGenreTrackRead.Unavailable
+        val response = try { transport.topTracks(apiKey, label) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { return if (isCurrent()) LastFmGenreTrackRead.Unavailable else LastFmGenreTrackRead.Denied }
+        if (!isCurrent()) return LastFmGenreTrackRead.Denied
+        if (response.status == 429) return LastFmGenreTrackRead.RateLimited
+        if (response.status != 200 || response.body.length > 1_000_000)
+            return LastFmGenreTrackRead.Unavailable
+        val error = (runCatching { Json.parseToJsonElement(response.body) as? JsonObject }
+            .getOrNull()?.get("error") as? JsonPrimitive)?.intOrNull
+        if (error == 29) return LastFmGenreTrackRead.RateLimited
+        return parseLastFmGenreTrackHints(label, response.body)?.let { LastFmGenreTrackRead.Success(it) }
+            ?: LastFmGenreTrackRead.Unavailable
+    }
+
     suspend fun readTopTags(apiKey: String, isCurrent: () -> Boolean): LastFmPublicGenreRead {
         if (!isCurrent()) return LastFmPublicGenreRead.Denied
         if (apiKey.isBlank() || apiKey.length > 128 || apiKey.any { it.isWhitespace() || it.isISOControl() })
