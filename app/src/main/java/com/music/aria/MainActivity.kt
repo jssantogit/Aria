@@ -1697,6 +1697,21 @@ private fun AriaApp(
             } == true,
         shelves = activeGenrePagingTag?.let(catalogRuntime.amsEditorial.genres::get),
     )
+    val discogsGenrePopularity = com.music.aria.ui.rememberNativeDiscogsGenrePopularity(
+        viewModel = viewModel,
+        tag = activeGenrePagingTag,
+        enabled = selectedTab == TAB_EXPLORE && genrePopularityAuthorized &&
+            activeGenrePagingTag?.let { tag ->
+                com.music.aria.ui.shouldDispatchCanonicalGenreSource(
+                    tag, com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS,
+                    catalogEditorialOrder, viewModel.canonicalGenreResultTag,
+                    canonicalGenreResults, appleGenreReleases, discogsGenreReleases,
+                    catalogRuntime.amsEditorial.genres,
+                )
+            } == true,
+        shelves = activeGenrePagingTag?.let(discogsGenreReleases::get),
+        paging = discogsGenrePaging,
+    )
     val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
         tag = activeCanonicalGenre?.tag,
         genrePlaylists = activeGenrePlaylists,
@@ -1720,6 +1735,8 @@ private fun AriaApp(
         nativeRecordingEvidence = nativeGenrePopularity.evidence,
         amsPopularity = amsGenrePopularity.snapshot,
         amsRecordingEvidence = amsGenrePopularity.evidence,
+        discogsPopularity = discogsGenrePopularity.snapshot,
+        discogsRecordingEvidence = discogsGenrePopularity.evidence,
     )
     val genreMbOwnsReleases = com.music.aria.ui
         .canonicalGenreShowsMusicBrainzReleases(canonicalGenreState)
@@ -2536,7 +2553,10 @@ private fun AriaApp(
     val onBrowseLongPress: (ShelfItem) -> Unit = { item ->
         val id = item.browseId
         val type = id?.let { viewModel.browseTypeOf(it) }
-        if (id?.startsWith("apple_music_web:") == true) {
+        if (id?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
+            // A position-only route cannot be treated as a playable track or album ID.
+            Unit
+        } else if (id?.startsWith("apple_music_web:") == true) {
             // Same lifted-card menu as native catalog search; no legacy media actions.
             amsShelfHeld.hold(item, amsHoldScope)
         } else if (id?.startsWith("discogs:") == true || id?.startsWith("itunes:") == true) {
@@ -2828,6 +2848,15 @@ private fun AriaApp(
                     }
                 }
             } else if (viewModel.openAppleMusicWebDetail(item)) appleShelfReturnTab = selectedTab
+            return@click
+        }
+        if (item.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
+            val tag = activeGenrePagingTag ?: return@click
+            if (selectedTab == TAB_EXPLORE && genreDiscogsOwnsReleases && genrePopularityAuthorized &&
+                (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { shelf ->
+                    shelf.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS &&
+                        item in shelf.items
+                }) viewModel.discogsNativeCatalog.openGenreRecording(tag, item, discogsGenrePopularity.snapshot)
             return@click
         }
         if (viewModel.discogsNativeCatalog.openFromShelf(item)) return@click
