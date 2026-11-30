@@ -1,0 +1,221 @@
+name: IDM AMS · cross-provider visual parity gate
+on:
+  push:
+    branches: [audit/idm-ams-visual-parity-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-complete-candidate
+          run-id: 46343535877
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-complete
+      - name: Restore exact Green candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate=5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5
+          git bundle verify /tmp/idm-ams-complete/idm-ams-final-candidate.bundle
+          git fetch /tmp/idm-ams-complete/idm-ams-final-candidate.bundle refs/heads/idm-ams-final-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$candidate"
+          test "$(git rev-parse "$candidate^{tree}")" = 2f4961ad50139d138e62da1fe9297af16cee419b
+          git switch --detach "$candidate"
+          mkdir -p /tmp/idm-ams-visual
+          echo "$candidate" > /tmp/idm-ams-visual/production-sha.txt
+          git diff --check 58d8d9143fa04302cb3356df510e77c76a2eae57 HEAD
+      - name: Install audit-only cross-provider Compose fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=app/src/test/java/com/music/aria/ui/screens/CrossProviderAlbumVisualParityTest.kt
+          test ! -e "$p"
+          cat > "$p" <<'KT'
+          package com.music.aria.ui.screens
+
+          import android.app.Application
+          import androidx.compose.foundation.layout.PaddingValues
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.darkColorScheme
+          import androidx.compose.material3.lightColorScheme
+          import androidx.compose.runtime.key
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.ui.geometry.Rect
+          import androidx.compose.ui.test.assertIsDisplayed
+          import androidx.compose.ui.test.hasText
+          import androidx.compose.ui.test.junit4.createComposeRule
+          import androidx.compose.ui.test.onNodeWithTag
+          import androidx.compose.ui.test.onNodeWithText
+          import androidx.compose.ui.test.performScrollToNode
+          import androidx.compose.ui.unit.dp
+          import com.music.aria.data.model.BrowseType
+          import com.music.aria.data.model.DetailPage
+          import com.music.aria.data.model.UiState
+          import org.junit.Assert.assertEquals
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.runner.RunWith
+          import org.robolectric.RobolectricTestRunner
+          import org.robolectric.annotation.Config
+          import org.robolectric.annotation.ConscryptMode
+
+          /** Equivalent content/capabilities, not an assertion that distinct
+           * editorial heroes, legal attributions or playback must look identical. */
+          @RunWith(RobolectricTestRunner::class)
+          @Config(application = Application::class, sdk = [35], qualifiers = "w393dp-h851dp")
+          @ConscryptMode(ConscryptMode.Mode.OFF)
+          class CrossProviderAlbumVisualParityTest {
+              @get:Rule val compose = createComposeRule()
+              private data class Fixture(val name: String, val route: String, val track: String)
+              private val fixtures = listOf(
+                  Fixture("iTunes", "itunes:br:album:101", "itunes:br:track:1"),
+                  Fixture("Discogs", "discogs:release:101", "discogs:track:101:0"),
+                  Fixture("AMS", "apple_music_web:br:album:101", "apple_music_web:br:song:1"),
+              )
+              private fun dimensions(rect: Rect) = rect.width to rect.height
+              private fun compare(dark: Boolean) {
+                  val selected = mutableStateOf(fixtures.first())
+                  compose.setContent {
+                      MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                          val item = selected.value
+                          key(item.route) {
+                              DetailScreen(
+                                  page = DetailPage(
+                                      browseId = item.route,
+                                      title = "Álbum de teste",
+                                      subtitle = "Artista",
+                                      thumbnailUrl = null,
+                                      type = BrowseType.ALBUM,
+                                      songs = UiState.Success(emptyList()),
+                                  ),
+                                  currentSong = null,
+                                  isPlaying = false,
+                                  onSongClick = { _, _ -> error("No admitted audio") },
+                                  onSongLongPress = { error("No local Song") },
+                                  onSongSwipe = { error("No queue") },
+                                  onShuffle = { error("No admitted audio") },
+                                  onSectionItemClick = {},
+                                  onArtistClick = { _, _ -> },
+                                  onAddSuggested = {},
+                                  metadataTracks = listOf(
+                                      NativeMetadataTrack(item.track, "Faixa de teste", "Artista", 1, 1,
+                                          durationMs = 190000L),
+                                  ),
+                                  contentPadding = PaddingValues(bottom = 0.dp),
+                              )
+                          }
+                      }
+                  }
+                  var baseline: List<Pair<Float, Float>>? = null
+                  for (fixture in fixtures) {
+                      compose.runOnIdle { selected.value = fixture }
+                      val frame = compose.onNodeWithTag("native-album-detail-frame")
+                      frame.assertExists()
+                      val title = compose.onNodeWithTag("native-release-title")
+                      title.assertExists()
+                      val credit = compose.onNodeWithTag("native-release-credit")
+                      credit.assertExists()
+                      val measured = listOf(
+                          dimensions(title.fetchSemanticsNode().boundsInRoot),
+                          dimensions(credit.fetchSemanticsNode().boundsInRoot),
+                          dimensions(frame.fetchSemanticsNode().boundsInRoot),
+                      )
+                      val reference = baseline
+                      if (reference == null) baseline = measured
+                      else assertEquals("Shared release geometry: ${fixture.name}, dark=$dark", reference, measured)
+                      frame.performScrollToNode(hasText("Faixa de teste"))
+                      compose.onNodeWithText("Faixa de teste").assertIsDisplayed()
+                      compose.onNodeWithText("3:10").assertDoesNotExist()
+                      compose.onNodeWithTag("album-hero-playback-actions").assertDoesNotExist()
+                      println("VISUAL_ALBUM_FIXTURE|${fixture.name}|dark=$dark|$measured")
+                  }
+              }
+              @Test fun sameNativeAlbumGeometryInLightMode() = compare(false)
+              @Test fun sameNativeAlbumGeometryInDarkMode() = compare(true)
+          }
+          KT
+          # Production sources remain identical to the tested commit.
+          test -z "$(git diff --name-only HEAD)"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run cross-provider Compose and visual contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:testDevDebugUnitTest \
+            --tests '*CrossProviderAlbumVisualParityTest' \
+            --tests '*NativeSourceAlbumComposeTest' \
+            --tests '*NativeArtistSharedSectionsComposeTest' \
+            --tests '*NativeAlbumHeroActionsTest' \
+            --tests '*NativePlaylistHeroActionsTest' \
+            --tests '*NativeReleaseRatingLayoutTest' \
+            --tests '*CanonicalAlbumDetailParityTest' \
+            --tests '*AmsVisualParityPolicyTest' \
+            --tests '*NativeSearchLongPressComposeTest' \
+            --tests '*AppleSearchChromeComposeTest' \
+            --tests '*CanonicalPlaylistArtworkParityComposeTest' \
+            --tests '*CanonicalPlaylistTrackMenuComposeTest' \
+            --tests '*NativeSearchSecondaryActionTest' \
+            --tests '*NativeArtistReleaseHoldTest' \
+            --tests '*NativeMetadataAlbumPresentationTest' \
+            --tests '*ProviderOverflowAdmissionTest' \
+            :sharedUi:jvmTest --continue --stacktrace
+      - name: Collect visual test evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          import shutil
+          dst=Path("/tmp/idm-ams-visual")
+          for label,folder in [("android","app/build/test-results/testDevDebugUnitTest"),("shared","sharedUi/build/test-results/jvmTest")]:
+              files=list(Path(folder).glob("TEST-*.xml"))
+              assert files,(label,"no reports")
+              shutil.copytree(folder,dst/(label+"-reports"),dirs_exist_ok=True)
+              counts=dict(tests=0,failures=0,errors=0,skipped=0)
+              for p in files:
+                  root=ET.parse(p).getroot()
+                  for k in counts: counts[k]+=int(root.get(k,"0"))
+                  for case in root.iter("testcase"):
+                      for f in list(case.findall("failure"))+list(case.findall("error")):
+                          print("VISUAL_FAILED|"+case.get("classname","")+"|"+case.get("name","")+"|"+f.get("message","")[:600])
+                  if "CrossProviderAlbumVisualParityTest" in p.name:
+                      print(root.findtext("system-out") or "")
+                      assert int(root.get("tests","0"))==2
+              print("VISUAL_COUNTS|"+label+"|"+"|".join(f"{k}={v}" for k,v in counts.items()))
+              assert counts["failures"]==counts["errors"]==0
+          assert list(Path("app/build/test-results/testDevDebugUnitTest").glob("*CrossProviderAlbumVisualParityTest.xml"))
+          PY
+      - name: Build exact production candidate APK for physical visual smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5
+          test -z "$(git diff --name-only HEAD)"
+          ./gradlew :app:assembleDevDebug --stacktrace
+          find app/build/outputs/apk/dev/debug -name '*.apk' -type f -exec cp {} /tmp/idm-ams-visual/ \;
+          find /tmp/idm-ams-visual -maxdepth 1 -name '*.apk' -print -exec sha256sum {} \;
+          test -n "$(find /tmp/idm-ams-visual -maxdepth 1 -name '*.apk' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idm-ams-visual-parity-evidence
+          path: /tmp/idm-ams-visual/
+          if-no-files-found: error
+          retention-days: 7
