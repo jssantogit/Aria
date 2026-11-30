@@ -147,6 +147,27 @@ class AppleExploreGenreEditorialTest {
             shelves.flatMap { it.items }.map { it.browseId })
     }
 
+    @Test fun genreDiscoveryDiversifiesAdmittedArtistsWithoutChangingTheLandingPool() {
+        val candidates = (1L..24L).map { id ->
+            edition(id, "K-Pop").copy(
+                artistId = if (id <= 12L) 42L else id,
+                artistName = if (id <= 12L) "Band" else "Artist $id",
+                releaseDate = "2024-01-01",
+                format = ItunesEditorialReleaseFormat.ALBUM,
+            )
+        }
+        val shelves = com.music.aria.ui.appleFirstGenreShelves("k-pop", candidates, null,
+            "Lançamentos", "2026-11-30")
+        val discovery = shelves.single { it.title == "Para descobrir" }
+        val ids = discovery.items.map { card -> candidates.single { it.appleScopedId == card.browseId }.artistId }
+        assertTrue(ids.distinct().size > 1)
+        val displayed = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(24, displayed.size)
+        assertEquals(candidates.map { it.appleScopedId }.toSet(), displayed.toSet())
+        assertEquals(displayed.size, displayed.distinct().size)
+        assertTrue(shelves.none { it.title == "Lançamentos" })
+    }
+
     @Test fun genrePresentationPreservesStorefrontAndNativeAppleAlbumRouting() {
         val shelves = com.music.aria.ui.appleFirstGenreShelves(
             tag = "hip-hop",

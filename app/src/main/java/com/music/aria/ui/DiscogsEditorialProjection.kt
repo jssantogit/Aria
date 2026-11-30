@@ -203,9 +203,14 @@ internal fun discogsEditorialShelves(
     // Keep the discovery hero even on a genuinely sparse landing, but
     // reserve the "more" rail for works not already represented above.
     // An extra section repeating the same Master IDs is not extra coverage.
-    val discovery = unique.take(2)
-    val albums = unique.filter { kind(it) == 1 }.take(12)
-    val singles = unique.filter { kind(it) == 2 }.take(12)
+    fun diverse(rows: List<DiscogsEditorialCandidate>, limit: Int) =
+        editorialDiversePrefix(rows, limit) { release ->
+            release.creditedArtists.firstOrNull()?.first?.takeIf { it > 0L }?.let { "id:$it" }
+                ?: editorialCreditKey(release.artist)?.let { "credit:$it" }
+        }
+    val discovery = diverse(unique, 2)
+    val albums = diverse(unique.filter { kind(it) == 1 }, 12)
+    val singles = diverse(unique.filter { kind(it) == 2 }, 12)
     val shown = (discovery + albums + singles).map { it.masterId }.toSet()
     val more = unique.filterNot { it.masterId in shown }
     return listOfNotNull(
@@ -213,7 +218,7 @@ internal fun discogsEditorialShelves(
         make("Para descobrir", discovery, 2, CatalogShelfRole.HOME_DISCOVERY),
         make("Álbuns", albums, 12, CatalogShelfRole.HOME_ALBUMS),
         make("Singles e EPs", singles, 12, CatalogShelfRole.HOME_SINGLES_EPS),
-        make("Mais para explorar", more, 12, CatalogShelfRole.HOME_MORE),
+        make("Mais para explorar", diverse(more, 12), 12, CatalogShelfRole.HOME_MORE),
         artistShelf,
     )
 }

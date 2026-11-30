@@ -270,10 +270,10 @@ internal fun canonicalGenreEditorialShelves(
     // before the hero uses all the limited results from a sparse tag search.
     // Every MusicBrainz ReleaseGroup still appears in at most one section.
     val assigned = mutableSetOf<String>()
-    fun take(candidates: List<CanonicalCatalogSearchRow>, limit: Int): List<CanonicalCatalogSearchRow> {
-        val picked = candidates.asSequence()
-            .filter { it.musicBrainzId.lowercase(Locale.ROOT) !in assigned }
-            .take(limit).toList()
+    fun take(candidates: List<CanonicalCatalogSearchRow>, limit: Int, diverse: Boolean = false): List<CanonicalCatalogSearchRow> {
+        val available = candidates.filter { it.musicBrainzId.lowercase(Locale.ROOT) !in assigned }
+        val picked = if (diverse) editorialDiversePrefix(available, limit) { editorialCreditKey(it.subtitle) }
+            else available.take(limit)
         picked.forEach { assigned += it.musicBrainzId.lowercase(Locale.ROOT) }
         return picked
     }
@@ -303,11 +303,11 @@ internal fun canonicalGenreEditorialShelves(
     val launchSeed = take(fresh, 1)
     val albumSeed = take(albums, 1)
     val singleSeed = take(singles, 1)
-    val discoveries = take(featured, if (eligible.size >= 12) 4 else 2)
+    val discoveries = take(featured, if (eligible.size >= 12) 4 else 2, diverse = true)
     val launches = launchSeed + take(fresh, 11)
-    val albumShelf = albumSeed + take(albums, 15)
-    val singleShelf = singleSeed + take(singles, 15)
-    val more = take(eligible, 16)
+    val albumShelf = albumSeed + take(albums, 15, diverse = true)
+    val singleShelf = singleSeed + take(singles, 15, diverse = true)
+    val more = take(eligible, 16, diverse = true)
     // The detail heading already names the genre: don't append ' · Rock'
     // to each shelf. Missing evidence omits that shelf, not a fake release.
     return listOfNotNull(

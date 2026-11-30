@@ -335,9 +335,11 @@ internal fun appleFirstGenreShelves(
         it.format == ItunesEditorialReleaseFormat.UNCLASSIFIED
     }
     val assigned = mutableSetOf<String>()
-    fun takeUnique(rows: List<ItunesEditorialRelease>, max: Int): List<ItunesEditorialRelease> {
-        val selected = rows.asSequence().filter { it.appleScopedId !in assigned }
-            .take(max).toList()
+    fun takeUnique(rows: List<ItunesEditorialRelease>, max: Int, diverse: Boolean = false): List<ItunesEditorialRelease> {
+        val available = rows.filter { it.appleScopedId !in assigned }
+        val selected = if (diverse) editorialDiversePrefix(available, max) { row ->
+            row.artistId?.takeIf { it > 0L }?.let { "${row.storefront}:$it" }
+        } else available.take(max)
         selected.forEach { assigned += it.appleScopedId }
         return selected
     }
@@ -345,12 +347,12 @@ internal fun appleFirstGenreShelves(
     val albumSeed = takeUnique(albums, 1)
     val singlesSeed = takeUnique(singles, 1)
     val otherSeed = takeUnique(unclassified, 1)
-    val discovery = takeUnique(releases, if (releases.size >= 12) 4 else 2)
+    val discovery = takeUnique(releases, if (releases.size >= 12) 4 else 2, diverse = true)
     val launches = recentSeed + takeUnique(recent, 11)
-    val albumRail = albumSeed + takeUnique(albums, 11)
-    val singleRail = singlesSeed + takeUnique(singles, 11)
-    val otherRail = otherSeed + takeUnique(unclassified, 11)
-    val more = takeUnique(releases, 16)
+    val albumRail = albumSeed + takeUnique(albums, 11, diverse = true)
+    val singleRail = singlesSeed + takeUnique(singles, 11, diverse = true)
+    val otherRail = otherSeed + takeUnique(unclassified, 11, diverse = true)
+    val more = takeUnique(releases, 16, diverse = true)
     fun shelf(title: String, items: List<ItunesEditorialRelease>, role: CatalogShelfRole): HomeShelf? =
         items.takeIf { it.isNotEmpty() }?.let {
             HomeShelf(title, it.map(ItunesEditorialRelease::asAttributableShelfItem), catalogRole = role)
