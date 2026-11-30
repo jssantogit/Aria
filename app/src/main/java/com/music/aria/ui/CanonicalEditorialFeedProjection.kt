@@ -234,6 +234,8 @@ internal fun projectCanonicalGenreState(
     amsPagingByTag: Map<String?,AmsEditorialPaging> = emptyMap(),
     nativePopularity: NativeGenrePopularitySnapshot? = null,
     nativeRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    amsPopularity: NativeGenrePopularitySnapshot? = null,
+    amsRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
 ): UiState<List<HomeShelf>> {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
         ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
@@ -309,7 +311,13 @@ internal fun projectCanonicalGenreState(
         nativeItunesGenrePopularityShelf(currentNativeItunesGenreRanking(
             tag, nativePopularity, nativeRecordingEvidence, genrePopularityAuthorized,
         )) else null
-    val popular = nativePopular ?: genrePopular?.takeIf {
+    val amsPopular = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+        chosen.state is UiState.Success && genrePopularityAuthorized && amsPopularity?.tag == tag)
+        amsGenrePopularityShelf(releases, rankNativeGenreRecordings(
+            amsPopularity.requested, amsRecordingEvidence, BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            amsPopularity.observations,
+        )) else null
+    val popular = nativePopular ?: amsPopular ?: genrePopular?.takeIf {
         genrePopularityAuthorized && it.tag == tag &&
             BuiltInProviderKeys.MUSICBRAINZ in ordered &&
             (com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag) == null ||
