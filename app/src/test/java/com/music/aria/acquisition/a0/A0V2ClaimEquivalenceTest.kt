@@ -28,4 +28,22 @@ class A0V2ClaimEquivalenceTest {
         assertFalse(A0V2ClaimEquivalence.compatible(target,claim("Artist - Song.mp3"),
             claim("Artist - Song (Live).mp3")))
     }
+
+    @Test fun batchComparisonPreservesPairwiseSemanticsAcrossUnicodeAndNumbering() {
+        val samples=listOf(claim("Artist - Song.mp3"),claim("01 - Artist - Song.mp3"),
+            claim("02 - Artist - Song.mp3"),claim("０１ - Artist - Song.mp3"),
+            claim("Artist - Ｓｏｎｇ.mp3"),claim("Artist - Song.mp3",7_200_001L),
+            claim("Artist - Song.mp3").copy(durationSeconds=null))
+        for(a in samples)for(b in samples)for(c in samples) {
+            val expected=A0V2ClaimEquivalence.compatible(target,a,b) &&
+                A0V2ClaimEquivalence.compatible(target,a,c) &&
+                A0V2ClaimEquivalence.compatible(target,b,c)
+            assertEquals(expected,A0V2ClaimEquivalence.allCompatible(target,listOf(a,b,c)))
+        }
+        assertTrue(A0V2ClaimEquivalence.allCompatible(target,List(512) { samples[0] }))
+        assertFalse(A0V2ClaimEquivalence.allCompatible(target,List(513) { samples[0] }))
+        assertTrue(A0V2ClaimEquivalence.compatible(target,samples[0],samples[4]))
+        assertTrue(A0V2ClaimEquivalence.compatible(target,samples[6],samples[6]))
+        assertFalse(A0V2ClaimEquivalence.compatible(target,samples[0],samples[6]))
+    }
 }

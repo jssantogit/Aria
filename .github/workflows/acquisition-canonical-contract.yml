@@ -11,6 +11,8 @@ on:
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AlternativeEncodePolicy.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2AlternativeEncodePolicyTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ClaimEquivalence.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2SourcePlan.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2SourcePlanTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2RecoveryPlanner.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2RecoveryRound.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ContextCorroboration.kt'
@@ -57,7 +59,7 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest' --tests 'com.music.aria.acquisition.a0.A0V2SelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2AlternativeEncodePolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2ReplayTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest' --tests 'com.music.aria.acquisition.a0.A0V2ClaimEquivalenceTest' --tests 'com.music.aria.acquisition.a0.A0V2ContextCorroborationTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceivedIdentityGateTest' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test'
+          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest' --tests 'com.music.aria.acquisition.a0.A0V2SelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2AlternativeEncodePolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2ReplayTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest' --tests 'com.music.aria.acquisition.a0.A0V2ClaimEquivalenceTest' --tests 'com.music.aria.acquisition.a0.A0V2SourcePlanTest' --tests 'com.music.aria.acquisition.a0.A0V2ContextCorroborationTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceivedIdentityGateTest' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test'
       - name: Compile Android shadow instrumentation and validate report script
         run: |
           bash -n scripts/acquisition_live_selection.sh

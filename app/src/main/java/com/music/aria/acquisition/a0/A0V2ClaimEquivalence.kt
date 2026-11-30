@@ -22,27 +22,44 @@ internal object A0V2ClaimEquivalence {
         val remainder=value.substring(match.value.length)
         return if(remainder.isBlank())Name(null,value) else Name(number,remainder)
     }
-    fun compatible(intent:A0CanonicalAcquisitionIntent,a:A0CandidateClaimClusters.Claim,
-        b:A0CandidateClaimClusters.Claim):Boolean {
-        if(A0CandidateClaimClusters.sameClaim(a,b))return true
-        if(a.format.lowercase(Locale.ROOT)!=b.format.lowercase(Locale.ROOT) ||
-            a.sizeBytes!=b.sizeBytes || a.durationSeconds==null ||
-            a.durationSeconds!=b.durationSeconds || a.bitrateKbps!=b.bitrateKbps ||
-            a.sampleRateHz!=b.sampleRateHz || a.bitDepth!=b.bitDepth)return false
-        val protected=(listOf(intent.title,intent.requestedAlbum.orEmpty())+intent.artistCredits)
+    private data class Prepared(
+        val exactName:String,val name:Name,val format:String,val size:Long,
+        val duration:Int?,val rate:Int?,val sample:Int?,val depth:Int?,
+    )
+    private fun protectedNumbers(intent:A0CanonicalAcquisitionIntent)=
+        (listOf(intent.title,intent.requestedAlbum.orEmpty())+intent.artistCredits)
             .flatMap(A0CandidateRank::tokens).filter { it.all(Char::isDigit) }
             .flatMap { listOfNotNull(it,it.toIntOrNull()?.toString()) }.toSet()
-        val first=name(a.filename,protected)
-        val second=name(b.filename,protected)
-        return first.remainder==second.remainder &&
-            (first.number==second.number || first.number==null || second.number==null)
+
+    private fun prepare(claim:A0CandidateClaimClusters.Claim,protected:Set<String>)=
+        Prepared(Normalizer.normalize(claim.filename,Normalizer.Form.NFKC)
+            .lowercase(Locale.ROOT),name(claim.filename,protected),
+            claim.format.lowercase(Locale.ROOT),claim.sizeBytes,claim.durationSeconds,
+            claim.bitrateKbps,claim.sampleRateHz,claim.bitDepth)
+
+    private fun compatible(a:Prepared,b:Prepared):Boolean {
+        if(a.format!=b.format || a.size!=b.size || a.duration!=b.duration ||
+            a.rate!=b.rate || a.sample!=b.sample || a.depth!=b.depth)return false
+        // Preserve sameClaim's NFKC equality before the narrower NFC
+        // track-prefix exception, including null-duration exact claims.
+        if(a.exactName==b.exactName)return true
+        return a.duration!=null && a.name.remainder==b.name.remainder &&
+            (a.name.number==b.name.number || a.name.number==null || b.name.number==null)
+    }
+    fun compatible(intent:A0CanonicalAcquisitionIntent,a:A0CandidateClaimClusters.Claim,
+        b:A0CandidateClaimClusters.Claim):Boolean {
+        val protected=protectedNumbers(intent)
+        return compatible(prepare(a,protected),prepare(b,protected))
     }
     fun allCompatible(intent:A0CanonicalAcquisitionIntent,claims:List<A0CandidateClaimClusters.Claim>):Boolean {
         if(claims.isEmpty() || claims.size>512)return false
-        // Every pair, not representative-only clustering. Bounded by the
-        // existing 512 observation limit; exits on the first contradiction.
-        for(i in claims.indices)for(j in 0 until i)
-            if(!compatible(intent,claims[i],claims[j]))return false
+        // Normalize each declaration once instead of repeating Unicode and
+        // target tokenization for every pair. Do NOT collapse nontransitive
+        // numbering or compatibility-normalized spelling into a single key.
+        val protected=protectedNumbers(intent)
+        val prepared=claims.map { prepare(it,protected) }
+        for(i in prepared.indices)for(j in 0 until i)
+            if(!compatible(prepared[i],prepared[j]))return false
         return true
     }
 }
