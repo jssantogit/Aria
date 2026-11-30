@@ -11,12 +11,19 @@ class ReferencePreflightTest(unittest.TestCase):
         for pos in range(1,16):
             row = {"disc": 1, "position": pos, "title": f"Track {pos}",
                    "artist": "Artist", "seconds": 192}
+            if pos == spec["target"]:
+                row.update(title=spec["target_titles"][0], artist=spec["target_artist"])
             self.mb["tracks"].append(dict(row, recording=f"11111111-1111-4111-8111-{pos:012d}",
                                          track=f"22222222-2222-4222-8222-{pos:012d}"))
             self.source["tracks"].append(dict(row, track_key=str(pos)))
 
     def test_alignment_never_claims_proof(self):
         self.assertEqual("METADATA_ALIGNED_NOT_PROOF",preflight(self.case,self.mb,self.source))
+
+    def test_target_identity_is_pinned(self):
+        self.mb["tracks"][1]["title"]="Other song"
+        self.source["tracks"][1]["title"]="Other song"
+        self.assertEqual("TARGET_IDENTITY_MISMATCH",preflight(self.case,self.mb,self.source))
 
     def test_partial_and_reordered_are_rejected(self):
         other=copy.deepcopy(self.source)

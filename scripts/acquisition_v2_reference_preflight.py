@@ -14,6 +14,8 @@ CASES = {
         "release": "554584fc-6a1a-411d-82de-b4afe3c5f775",
         "group": "2a499ff4-0ed0-4f41-b2f5-ad001f74961f",
         "count": 15, "target": 2, "seconds": 192,
+        "target_titles": ["아주 NICE (VERY NICE)", "NICE VERY NICE", "VERY NICE"],
+        "target_artist": "SEVENTEEN",
         "source_candidate": "itunes:US:1130828885",
         "reference_url": "https://musicbrainz.org/release/554584fc-6a1a-411d-82de-b4afe3c5f775",
         "independent_url": "https://music.apple.com/us/album/love-letter/1130828885",
@@ -22,6 +24,7 @@ CASES = {
         "release": "4a75fe9a-d39d-400e-ba13-b2247896fd4b",
         "group": "7f266820-472e-41c7-b77c-a4671d9d2bdd",
         "count": 15, "target": 1, "seconds": 200,
+        "target_titles": ["Love Shot"], "target_artist": "EXO",
         "source_candidate": None,
         "rejected_sources": ["itunes:US:1446231540", "apple_music:US:1446231540"],
         "reference_url": "https://musicbrainz.org/release/4a75fe9a-d39d-400e-ba13-b2247896fd4b",
@@ -76,8 +79,11 @@ def preflight(case_id, mb, source):
             15 <= duration <= 7200 and 15 <= peer <= 7200 and abs(duration-peer) <= 3
         ):
             return "DURATION_MISMATCH"
-        if position == case["target"] and abs(duration-case["seconds"]) > 1:
-            return "TARGET_DURATION_MISMATCH"
+        if position == case["target"]:
+            if norm(a.get("title")) not in {norm(title) for title in case["target_titles"]} or norm(a.get("artist")) != norm(case["target_artist"]):
+                return "TARGET_IDENTITY_MISMATCH"
+            if abs(duration-case["seconds"]) > 1:
+                return "TARGET_DURATION_MISMATCH"
     return "METADATA_ALIGNED_NOT_PROOF"
 
 def main():
