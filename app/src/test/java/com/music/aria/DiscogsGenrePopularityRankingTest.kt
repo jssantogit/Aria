@@ -25,6 +25,37 @@ class DiscogsGenrePopularityRankingTest {
         ).map { it.proof })
     }
 
+    @Test fun presentationKeepsDistinctReleasePositionsAndNoPlayableId() {
+        val ranked = currentDiscogsGenreRanking("jazz", snapshot, rows, true)
+        val shelf = requireNotNull(discogsGenrePopularityShelf(ranked))
+        assertEquals(2, shelf.items.map { it.browseId }.distinct().size)
+        assertTrue(shelf.items.all { it.videoId == null })
+        assertEquals(second, discogsGenreRecordingSelection(shelf.items.first(), ranked))
+        assertNull(discogsGenreRecordingSelection(shelf.items.first().copy(title = "Other"), ranked))
+        assertNull(discogsGenreRecordingSelection(shelf.items.first(), emptyList()))
+    }
+
+    @Test fun compositorRequiresCurrentDiscogsOwnershipAndPopularityPermission() {
+        val source = com.music.aria.data.model.HomeShelf("Álbuns", listOf(
+            com.music.aria.data.model.ShelfItem("Album", "Artist", null, null, "discogs:release:101"),
+        ), catalogRole = com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS)
+        fun project(allowed: Boolean, current: List<DiscogsGenreRecordingProof>) =
+            projectCanonicalGenreState(
+                tag = "jazz", genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = com.music.aria.data.model.UiState.Loading,
+                ordered = listOf(com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS),
+                releasesHeading = "Lançamentos", genrePopularityAuthorized = allowed,
+                discogsByTag = mapOf("jazz" to com.music.aria.data.model.UiState.Success(listOf(source))),
+                discogsPopularity = snapshot, discogsRecordingEvidence = current,
+            )
+        fun popular(state: com.music.aria.data.model.UiState<List<com.music.aria.data.model.HomeShelf>>) =
+            (state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
+                .filter { it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS }
+        assertEquals(2, popular(project(true, rows)).single().items.size)
+        assertTrue(popular(project(false, rows)).isEmpty())
+        assertTrue(popular(project(true, emptyList())).isEmpty())
+    }
+
     @Test fun revocationChangedGenreAndMissingProofCannotPublish() {
         assertTrue(currentDiscogsGenreRanking("pop", snapshot, rows, true).isEmpty())
         assertTrue(currentDiscogsGenreRanking("jazz", snapshot, rows, false).isEmpty())
