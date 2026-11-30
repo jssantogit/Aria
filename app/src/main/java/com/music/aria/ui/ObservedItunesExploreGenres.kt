@@ -68,8 +68,15 @@ internal fun rememberDynamicExploreGenres(
         else session.purgeRevoked()
     }
     return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre,mbGenres) {
-        observedItunesExploreGenres(ordered,home,genres) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
+        val discovered = observedItunesExploreGenres(ordered,home,genres) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
             observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre) + observedMusicBrainzExploreGenres(ordered,mbGenres)
+        val products = (home as? UiState.Success)?.data.orEmpty() +
+            genres.values.flatMap { (it as? UiState.Success)?.data.orEmpty() }
+        val observations = observedItunesGenres(products, "br") +
+            observedAmsGenres(ams.nativeGenres, "br") +
+            discogsHome.landingGenres + observedDiscogsGenres(discogsHome.releases + discogsGenre.releases) +
+            mbGenres
+        projectNativeGenreRelations(discovered, interpretNativeGenres(observations, ordered))
     }
 }
 

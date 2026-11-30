@@ -193,7 +193,7 @@ internal fun canonicalExploreGenreShelf(
     verifiedCovers: Map<String, String> = emptyMap(),
     discovered: List<CanonicalExploreGenre> = emptyList(),
 ): HomeShelf =
-    HomeShelf(heading, (canonicalExploreGenres + discovered).distinctBy { it.tag }.map { genre ->
+    HomeShelf(heading, (canonicalExploreGenres + discovered.filter { it.parentTag == null }).distinctBy { it.tag }.map { genre ->
         ShelfItem(
             title = genre.title,
             subtitle = "",

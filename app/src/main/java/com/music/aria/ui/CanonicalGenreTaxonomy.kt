@@ -72,18 +72,21 @@ internal val idmParityCapacityGenres = listOf("rock", "electronic", "jazz")
 internal fun canonicalGenreBrowseId(genre: CanonicalExploreGenre): String =
     "catalog:GENRE:" + genre.tag
 
-internal fun canonicalExploreGenreRelationsShelf(genre: CanonicalExploreGenre): HomeShelf? {
-    val neighbours = if (genre.parentTag == null) {
-        canonicalExploreSubgenres.filter { it.parentTag == genre.tag }
-    } else {
-        // A subgenre points to OTHER styles under the same parent; no self-link,
-        // unrelated style or unsupported invented popularity ordering.
-        canonicalExploreSubgenres.filter {
-            it.parentTag == genre.parentTag && it.tag != genre.tag
-        }
+internal fun canonicalExploreGenreRelationsShelf(
+    genre: CanonicalExploreGenre,
+    discovered: List<CanonicalExploreGenre> = emptyList(),
+): HomeShelf? {
+    val categories = (canonicalAllExploreGenres + discovered).distinctBy { it.tag }
+    // Resolve again against the current snapshot, not an obsolete navigation object.
+    val current = categories.firstOrNull { it.tag == genre.tag } ?: return null
+    val children = categories.filter { it.parentTag == current.tag && it.tag != current.tag }
+    val neighbours = children.ifEmpty {
+        val parent = current.parentTag?.takeIf { tag -> categories.any { it.tag == tag } }
+            ?: return null
+        categories.filter { it.parentTag == parent && it.tag != current.tag }
     }
     if (neighbours.isEmpty()) return null
-    val label = if (genre.parentTag == null) "Subgêneros" else "Estilos relacionados"
+    val label = if (children.isNotEmpty()) "Subgêneros" else "Estilos relacionados"
     return HomeShelf(label, neighbours.map { related ->
         ShelfItem(
             title = related.title,

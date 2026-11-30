@@ -4858,7 +4858,7 @@ private fun AriaApp(
                             ) "Dados fornecidos pelo Discogs · Abrir fonte" to
                                 "https://www.discogs.com/" else null,
                             categoryNavigationShelf =
-                                com.music.aria.ui.canonicalExploreGenreRelationsShelf(visibleGenre),
+                                com.music.aria.ui.canonicalExploreGenreRelationsShelf(visibleGenre, discoveredGenres),
                             // The global FrostedTopBar owns this back button.
                             // An in-list back overlays the global ⋯ on genre pages.
                             onBack = null,
