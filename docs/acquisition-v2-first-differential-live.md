@@ -21,3 +21,21 @@ Six controls, all FOUND, V1 6/6, V2 2/6. Narrow FLAC cohort adds one provisional
 ## Third focused live (46401958983, aa9cde1c)
 
 400 retained offers / six controls; V1 6/6, V2 2/6, narrow and profile variants both add two provisional selections (God's Menu same V1 offer; Whitney different offer). Combined 4/6, no new independent audio judgment. Whitney's eligible offers this time both 271 s/44.1 kHz/16-bit, unlike second live. Magnetic 28 eligible (24 FLAC16,4 FLAC24); Tick-Tack 33 (25 FLAC16,7 FLAC24,1 WAV16). Both profile variants fail IDENTITY_UNPROVEN after technical checks. Sanitized labels include neutral year/EP album decorations and one 0105 track prefix. No original paths exported, so exact failure per offer cannot be established. Separate normalized-label counterfactual recognizes exact nearby artist + album with allowlisted edge year/EP annotations, and explicit disc-one track prefixes; rejects other discs, arbitrary decorations, different track positions and distant artist folders. Previous experiments preserved; synthetic tests pending.
+
+## Discovery follow-up — separate from the lossless cohort
+
+Re-read discovery TSV from first differential live (46385832150, artifact 15362290189). Seven pending cases with zero retained offers:
+
+| Case | Reachability | Indirect offers | Connected | Valid responses | Rejection |
+| --- | --- | ---: | ---: | ---: | --- |
+| ANTIFRAGILE | NO_PEER_ROUTES_OBSERVED | 0 | 0 | 0 | NONE |
+| Bad Romance | INDIRECT_OFFERS_ONLY | 1 | 0 | 0 | NONE |
+| Bad | UNSUPPORTED_SERVER_OFFERS | 0 | 0 | 0 | NONE |
+| Hello | PEER_CONNECTION_WITHOUT_VALID_REPLY | 2 | 2 | 0 | PRIOR_SESSION_TICKET:1, UNSOLICITED_TICKET:1 |
+| Umbrella | PEER_CONNECTION_WITHOUT_VALID_REPLY | 2 | 2 | 0 | PRIOR_SESSION_TICKET:1, one timeout |
+| Halo | PEER_CONNECTION_WITHOUT_VALID_REPLY | 1 | 1 | 0 | one timeout |
+| Purple Rain | PEER_CONNECTION_WITHOUT_VALID_REPLY | 6 | 6 | 0 | UNSOLICITED_TICKET:6 |
+
+All seven reported NO_OVERLAP in the server policy-notice audit and zero budget-skipped queries. That is not proof that server-side filtering is absent. Do not accept stale/unsolicited tickets to improve coverage. A recorded prior-session ticket is diagnostic, not current-request authorization. The first three rounds reproduced all six V1 positive controls, while the number of admitted offers varied. Three rounds are independent observations, not replay of the same sample across dates. The pending cases were not rerun in rounds two or three.
+
+Next discovery experiment (not executed): isolated local protocol fixture with delayed prior-session replies, unknown tickets, current valid replies and unsupported server offer types; compare current exclusive sessions with a bounded correlation-window design, only if the fixture demonstrates a missed valid current response. No new network retries, policy relaxations or budget increases until a discriminating result.
