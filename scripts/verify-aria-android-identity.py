@@ -25,8 +25,20 @@ settings = (ROOT / "settings.gradle.kts").read_text(encoding="utf-8")
 require(set(re.findall(r'include\("(:[^"]+)"\)', settings)) == {":app", ":shared", ":sharedUi"},
         "Unexpected product module in Gradle settings")
 gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
-require(set(re.findall(r'applicationId\s*=\s*"([^"]+)"', gradle)) == {"com.music.aria", "com.dev.aria"},
-        "Aria installed package identity changed")
+# Preserve the two ordinary installed IDs and allow ONLY the isolated
+# AMS dev smoke package, selected by its exact explicit Gradle property.
+# Match complete assignments, not just the first quoted literal.
+assignments = [line.strip() for line in gradle.splitlines()
+               if re.match(r"\s*applicationId\s*=", line)]
+require(assignments == [
+    'applicationId = "com.music.aria"',
+    'applicationId = if (amsPhysicalSmoke) "com.dev.aria.ams.smoke" else "com.dev.aria"',
+], "Aria installed package identity changed")
+require('val amsPhysicalSmoke = providers.gradleProperty("aria.amsPhysicalSmoke").orNull == "true"' in gradle,
+        "AMS smoke requires explicit build opt-in")
+require('buildConfigField("boolean", "AMS_PHYSICAL_SMOKE", "false")' in gradle and
+        'buildConfigField("boolean", "AMS_PHYSICAL_SMOKE", amsPhysicalSmoke.toString())' in gradle,
+        "AMS smoke BuildConfig admission changed")
 for dependency in ("play-services-wearable", "wear-remote-interactions", "libadb-android", "../wearos/protocol"):
     require(dependency not in gradle, f"Retired watch dependency returned: {dependency}")
 for workflow in ("desktop-removal-gate.yml", "tv-wear-removal-gate.yml"):
