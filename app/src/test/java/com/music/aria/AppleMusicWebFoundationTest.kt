@@ -26,21 +26,27 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
 class AppleMusicWebFoundationTest {
-    @Test fun defaultInventoryIsBlockedEvenWhenUserExplicitlyEnablesAllCapabilities() {
+    @Test fun readyInventoryRequiresExplicitIndependentCapabilityChoices() {
         val inventory = ProviderCapabilityRegistry.inventory()
-        val rows = inventory.filter { it.key == BuiltInProviderKeys.APPLE_MUSIC_WEB }
-        assertEquals(setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY,
-            ProviderCapability.CHART_MOST_PLAYED, ProviderCapability.AUDIO_PLAYBACK), rows.map { it.capability }.toSet())
-        assertTrue(rows.all { it.readiness == ProviderReadiness.BLOCKED })
-        val choices = rows.groupBy { it.capability }.mapValues { (_, items) ->
-            listOf(ProviderChoice(items.first().key, enabled = true, order = 0))
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val rows = inventory.filter { it.key == key }
+        val caps = setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            ProviderCapability.CHART_MOST_PLAYED, ProviderCapability.AUDIO_PLAYBACK)
+        assertEquals(caps, rows.map { it.capability }.toSet())
+        assertTrue(rows.all { it.readiness == ProviderReadiness.READY })
+        val descriptors = ProviderCapabilityRegistry.descriptorsFrom(inventory)
+        val gate = ProviderPolicyGate(ProviderCapabilityPolicy(descriptors))
+        for (cap in caps) assertNull(gate.open(cap,key))
+        for (enabled in caps) {
+            gate.replace(ProviderCapabilityPolicy(descriptors, choices=mapOf(
+                enabled to listOf(ProviderChoice(key,enabled=true,order=0))
+            )))
+            val ticket = requireNotNull(gate.open(enabled,key))
+            for (other in caps - enabled) assertNull(gate.open(other,key))
+            gate.replace(ProviderCapabilityPolicy(descriptors))
+            assertFalse(gate.accept(ticket))
+            assertNull(gate.open(enabled,key))
         }
-        val policy = ProviderCapabilityPolicy(ProviderCapabilityRegistry.descriptorsFrom(inventory), choices)
-        val gate = ProviderPolicyGate(policy)
-        assertNull(gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.APPLE_MUSIC_WEB))
-        assertNull(gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.APPLE_MUSIC_WEB))
-        assertNull(gate.open(ProviderCapability.CHART_MOST_PLAYED, BuiltInProviderKeys.APPLE_MUSIC_WEB))
-        assertNull(gate.open(ProviderCapability.AUDIO_PLAYBACK, BuiltInProviderKeys.APPLE_MUSIC_WEB))
     }
 
     @Test fun cacheKeysSeparateMarketLanguageCapabilityAndNeverContainCredentials() {

@@ -276,24 +276,9 @@ class AppleMusicWebNativeProviderTest {
             ),
         )
         empty.replace(withChoice)
-        assertNull(empty.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.APPLE_MUSIC_WEB))
-        // A standalone explicitly READY descriptor models a future validated
-        // opt-in, without unblocking the production inventory prematurely.
-        val ready = descriptors.map { descriptor ->
-            if (descriptor.key == BuiltInProviderKeys.APPLE_MUSIC_WEB) {
-                descriptor.copy(
-                    capabilityReadiness = descriptor.capabilityReadiness.mapValues {
-                        com.music.aria.data.providers.ProviderReadiness.READY
-                    },
-                )
-            } else descriptor
-        }
-        empty.replace(ProviderCapabilityPolicy(ready, choices = mapOf(
-            ProviderCapability.CATALOG_SEARCH to listOf(
-                ProviderChoice(BuiltInProviderKeys.APPLE_MUSIC_WEB, enabled = true, order = 0),
-            ),
-        )))
-        assertNotNull(empty.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.APPLE_MUSIC_WEB))
+        val ticket = requireNotNull(empty.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.APPLE_MUSIC_WEB))
+        assertTrue(empty.accept(ticket))
+        assertNull(empty.open(ProviderCapability.AUDIO_PLAYBACK, BuiltInProviderKeys.APPLE_MUSIC_WEB))
         assertNull(empty.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.APPLE_MUSIC_WEB))
         assertNull(empty.open(ProviderCapability.CHART_MOST_PLAYED, BuiltInProviderKeys.APPLE_MUSIC_WEB))
     }

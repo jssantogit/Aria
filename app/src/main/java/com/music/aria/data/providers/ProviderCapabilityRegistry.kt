@@ -51,11 +51,15 @@ internal data class OpenSubsonicProviderAccountState(
  * prior to PR #216 reconciliation) remain [ProviderReadiness.NOT_IMPLEMENTED]
  * and never claim READY. Retired providers (JioSaavn, YouTube) are excluded.
  */
-/** The smoke APK has its own package and preferences. Explicit provider
- * choices are still required; no production/release build can pass this gate. */
+/** Homologated native adapter. Readiness does not grant any capability:
+ * explicit choices and the runtime policy gate remain authoritative.
+ * The isolated smoke package still requires its original opt-in. */
 internal fun amsReadinessForBuild(debug: Boolean, optIn: Boolean, applicationId: String): ProviderReadiness =
-    if (debug && optIn && applicationId == "com.dev.aria.ams.smoke") ProviderReadiness.READY
-    else ProviderReadiness.BLOCKED
+    when {
+        applicationId == "com.dev.aria.ams.smoke" && debug && optIn -> ProviderReadiness.READY
+        !optIn && applicationId in setOf("com.music.aria", "com.dev.aria") -> ProviderReadiness.READY
+        else -> ProviderReadiness.BLOCKED
+    }
 
 internal object ProviderCapabilityRegistry {
     private fun amsReadiness() = amsReadinessForBuild(
@@ -136,10 +140,10 @@ internal object ProviderCapabilityRegistry {
             displayName = "Apple Music",
             readiness = amsReadiness(),
             supportsReordering = true,
-            notes = "Native most-played charts; isolated debug smoke only until visual approval",
+            notes = "Native most-played charts; explicit provider choice required",
         ))
         // Separate native Web adapter; policy owns ordering and explicit opt-in.
-        // Until the canonical consumer is wired, readiness is deliberately BLOCKED.
+        // The canonical consumer is homologated; explicit choice still gates dispatch.
         for (capability in listOf(
             ProviderCapability.CATALOG_SEARCH,
             ProviderCapability.EDITORIAL_DISCOGRAPHY,
@@ -151,7 +155,7 @@ internal object ProviderCapabilityRegistry {
                 displayName = "Apple Music",
                 readiness = amsReadiness(),
                 supportsReordering = true,
-                notes = "Kotlin-native Apple Web; isolated debug smoke only until visual approval",
+                notes = "Kotlin-native Apple Music; explicit provider choice required",
             ))
         }
 

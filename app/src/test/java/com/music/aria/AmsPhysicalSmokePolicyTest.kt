@@ -5,16 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AmsPhysicalSmokePolicyTest {
-    @Test fun onlyExplicitIsolatedDebugPackageCanExposeAms() {
-        val packageId = "com.dev.aria.ams.smoke"
-        assertEquals(ProviderReadiness.READY,amsReadinessForBuild(true,true,packageId))
-        for (debug in listOf(false,true)) for (optIn in listOf(false,true)) {
-            for (id in listOf("com.music.aria","com.dev.aria","com.dev.aria.ams.smoke.benchmark")) {
-                assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(debug,optIn,id))
+    @Test fun homologatedNormalBuildsAreReadyButSmokeRemainsIsolated() {
+        val smoke = "com.dev.aria.ams.smoke"
+        for (debug in listOf(false,true)) {
+            for (id in listOf("com.music.aria","com.dev.aria")) {
+                assertEquals(ProviderReadiness.READY,amsReadinessForBuild(debug,false,id))
+                assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(debug,true,id))
+            }
+            for (optIn in listOf(false,true)) {
+                assertEquals(ProviderReadiness.BLOCKED,
+                    amsReadinessForBuild(debug,optIn,"com.dev.aria.ams.smoke.benchmark"))
             }
         }
-        assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(false,true,packageId))
-        assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(true,false,packageId))
+        assertEquals(ProviderReadiness.READY,amsReadinessForBuild(true,true,smoke))
+        assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(false,true,smoke))
+        assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(true,false,smoke))
     }
 
     @Test fun smokeReadinessDoesNotAuthorizeAnyImplicitChoice() {
