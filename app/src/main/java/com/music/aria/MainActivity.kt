@@ -2816,24 +2816,11 @@ private fun AriaApp(
                 val tag = activeGenrePagingTag ?: return@click
                 if (selectedTab != TAB_EXPLORE || !genreAppleOwnsReleases ||
                     !genrePopularityAuthorized ||
-                    com.music.aria.data.providers.ProviderRuntime.gateOrNull()?.open(
-                        com.music.aria.data.providers.ProviderCapability.CHART_MOST_PLAYED,
-                        com.music.aria.data.providers.BuiltInProviderKeys.LISTENBRAINZ,
-                    ) == null ||
                     (canonicalGenreState as? UiState.Success)?.data.orEmpty().none { shelf ->
                         shelf.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS &&
                             item in shelf.items
                     }) return@click
-                val fresh = viewModel.itunesGenreVerifiedRecordings.evidenceFor(
-                    tag, "br", (viewModel.appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty(),
-                )
-                val ranked = com.music.aria.ui.currentNativeItunesGenreRanking(
-                    tag, nativeGenrePopularity.snapshot, fresh, true,
-                )
-                val recording = com.music.aria.ui.nativeItunesGenrePopularityClick(item, ranked)
-                    ?: return@click
-                val album = com.music.aria.ui.nativeItunesGenreAlbumRoute(recording) ?: return@click
-                if (viewModel.openAppleHomeAlbum(album, "Álbum", recording.artist, null))
+                if (viewModel.openNativeItunesGenreTrack(tag, item, nativeGenrePopularity.snapshot))
                     appleShelfReturnTab = selectedTab
                 return@click
             }
