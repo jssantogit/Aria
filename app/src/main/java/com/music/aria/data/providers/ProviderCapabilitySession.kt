@@ -115,8 +115,29 @@ class ProviderCapabilitySession(
     suspend fun update(
         capability: ProviderCapability,
         next: List<ProviderChoice>,
+    ): Boolean = lock.withLock { updateLocked(capability, next) }
+
+    /** Modify only the selected provider, using the current durable sibling choices under the lock. */
+    suspend fun updateChoice(
+        capability: ProviderCapability,
+        key: ProviderKey,
+        enabled: Boolean,
     ): Boolean = lock.withLock {
         if (!initialized) return@withLock false
+        val previous = choices[capability].orEmpty()
+        val next = if (previous.any { it.key == key }) {
+            previous.map { if (it.key == key) it.copy(enabled = enabled) else it }
+        } else {
+            previous + ProviderChoice(key, enabled, (previous.maxOfOrNull { it.order } ?: -1) + 1)
+        }
+        updateLocked(capability, next)
+    }
+
+    private suspend fun updateLocked(
+        capability: ProviderCapability,
+        next: List<ProviderChoice>,
+    ): Boolean {
+        if (!initialized) return false
         require(next.distinctBy { it.key }.size == next.size) {
             "Duplicate provider instance for $capability"
         }
@@ -124,7 +145,7 @@ class ProviderCapabilitySession(
             choices[capability] == next &&
             quarantinedSlots.none { it.first == capability }
         ) {
-            return@withLock true // same durable preference, no revocation or I/O
+            return true // same durable preference, no revocation or I/O
         }
 
         // Revoke ONLY currently admitted instances that the next selection
@@ -147,7 +168,7 @@ class ProviderCapabilitySession(
             // Keep revoked slots closed, but do not disturb unrelated siblings.
             storageFailure = true
             publishSnapshot()
-            return@withLock false
+            return false
         }
 
         choices = choices + (capability to next.toList())
@@ -156,7 +177,7 @@ class ProviderCapabilitySession(
         gate.replace(effectivePolicy())
         if (quarantinedSlots.isEmpty()) storageFailure = false
         publishSnapshot()
-        true
+        return true
     }
 
     /**

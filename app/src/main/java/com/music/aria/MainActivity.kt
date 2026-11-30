@@ -8322,8 +8322,17 @@ private fun ConnectionEditors(
                 tokenInput = tokenInput,
                 onTokenInputChange = { tokenInput = it },
                 onSave = {
-                    AppSettings.setListenBrainzToken(tokenInput.trim())
-                    onCloseListenBrainz()
+                    val token = tokenInput.trim()
+                    scope.launch {
+                        val refreshed = withContext(Dispatchers.IO) {
+                            AppSettings.setListenBrainzToken(token)
+                            ProviderRuntime.refreshListeningCredentialsFromLegacyUi()
+                        }
+                        if (refreshed == true) onCloseListenBrainz()
+                        else android.widget.Toast.makeText(context,
+                            "Token salvo; não foi possível atualizar o provedor.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 },
                 onDismiss = { onCloseListenBrainz() },
             )

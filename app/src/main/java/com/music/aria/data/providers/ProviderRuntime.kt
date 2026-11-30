@@ -228,6 +228,15 @@ internal object ProviderRuntime {
         updateChoices = true,
     )
 
+    /** An explicit legacy switch must not overwrite a different provider's persisted choice. */
+    fun updateListeningChoiceFromLegacyUi(key: ProviderKey, enabled: Boolean): Boolean {
+        if (key != BuiltInProviderKeys.LASTFM && key != BuiltInProviderKeys.LISTENBRAINZ) return false
+        val current = session ?: return false
+        return kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            current.updateChoice(ProviderCapability.LISTENING_STATISTICS, key, enabled)
+        }
+    }
+
     /** Login/logout only changes readiness; it must not override user opt-outs. */
     fun refreshListeningCredentialsFromLegacyUi(): Boolean? = synchronizeListening(
         AppSettings.lastfmEnabled.value && AppSettings.lastfmScrobbleEnabled.value,

@@ -60,6 +60,45 @@ class ProviderCapabilitySessionTest {
 
     @Before fun clear() { prefs.edit().clear().commit() }
 
+    @Test fun explicitListeningChoicePreservesSiblingConsentAndOrder(): Unit = runBlocking {
+        val capability = ProviderCapability.LISTENING_STATISTICS
+        val lastfm = BuiltInProviderKeys.LASTFM
+        val listenbrainz = BuiltInProviderKeys.LISTENBRAINZ
+        val prior = listOf(ProviderChoice(listenbrainz, false, 0), ProviderChoice(lastfm, false, 1))
+        val candidate = ProviderCapabilitySession(store, listOf(lastfm, listenbrainz).map {
+            ProviderDescriptor(it, setOf(capability), ProviderReadiness.READY)
+        })
+        assertTrue(candidate.initialize(mapOf(capability to prior)))
+        assertTrue(candidate.updateChoice(capability, lastfm, true))
+        val expected = listOf(prior[0], prior[1].copy(enabled = true))
+        assertEquals(expected, candidate.state.value.configured[capability])
+        assertTrue(candidate.gate.open(capability, lastfm) != null)
+        assertTrue(candidate.gate.open(capability, listenbrainz) == null)
+        assertEquals(expected, (store.read() as ProviderPreferenceStore.Read.Loaded).choices[capability])
+        prefs.edit().putString(ProviderPreferenceStore.STORAGE_KEY, "{broken").commit()
+        assertFalse(candidate.updateChoice(capability, lastfm, false))
+        assertTrue(candidate.gate.open(capability, lastfm) == null)
+        assertEquals(expected, candidate.state.value.configured[capability])
+    }
+
+    @Test fun credentialRefreshDoesNotGrantListeningConsent(): Unit = runBlocking {
+        val capability = ProviderCapability.LISTENING_STATISTICS
+        val key = BuiltInProviderKeys.LISTENBRAINZ
+        val candidate = ProviderCapabilitySession(store, emptyList())
+        val coordinator = ProviderAuthorityCoordinator(candidate)
+        assertTrue(coordinator.migrateOnce(
+            lyricsOrder = emptyList(), enabledLyrics = emptySet(), sources = emptyList(),
+            includeMusicBrainzBaseline = false, includeDefaultArtworkBaseline = false,
+            listenBrainzConfigured = false, listenBrainzEnabled = false,
+        ))
+        val before = candidate.state.value.configured[capability]
+        assertTrue(coordinator.updateListeningSettings(false, true, false, true, updateChoices = false))
+        assertEquals(before, candidate.state.value.configured[capability])
+        assertTrue(candidate.gate.open(capability, key) == null)
+        assertTrue(candidate.updateChoice(capability, key, true))
+        assertTrue(candidate.gate.open(capability, key) != null)
+    }
+
     @Test fun organizePersistsTwoIndependentCapabilitiesAsOneTransaction(): Unit = runBlocking {
         val original = mapOf(
             ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(musicBrainz, true, 0)),

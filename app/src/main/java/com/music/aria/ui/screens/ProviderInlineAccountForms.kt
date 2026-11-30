@@ -146,6 +146,20 @@ internal fun ProviderLastFmAccountForm() {
     var advanced by remember { mutableStateOf(false) }
     val connected = sessionKey.isNotBlank()
 
+    fun changeListeningChoice(commit: () -> Boolean) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                if (!withContext(Dispatchers.IO) { commit() }) {
+                    feedback = "Não foi possível salvar a preferência do provedor."
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun signIn() {
         if (busy || username.isBlank() || password.isBlank()) return
         val requestPassword = password
@@ -244,11 +258,12 @@ internal fun ProviderLastFmAccountForm() {
                 trailing = {
                     Switch(
                         checked = lastfmEnabled,
-                        onCheckedChange = AppSettings::setLastfmEnabled,
+                        onCheckedChange = { value -> changeListeningChoice { AppSettings.setLastfmEnabledFromLegacyUi(value) } },
+                        enabled = !busy,
                         colors = appleSettingsSwitchColors(),
                     )
                 },
-                onClick = { AppSettings.setLastfmEnabled(!lastfmEnabled) },
+                onClick = { changeListeningChoice { AppSettings.setLastfmEnabledFromLegacyUi(!lastfmEnabled) } },
             )
             RowDivider()
             SettingsRow(
@@ -257,11 +272,12 @@ internal fun ProviderLastFmAccountForm() {
                 trailing = {
                     Switch(
                         checked = scrobbleEnabled,
-                        onCheckedChange = AppSettings::setLastfmScrobbleEnabled,
+                        onCheckedChange = { value -> changeListeningChoice { AppSettings.setLastfmScrobbleEnabledFromLegacyUi(value) } },
+                        enabled = !busy,
                         colors = appleSettingsSwitchColors(),
                     )
                 },
-                onClick = { AppSettings.setLastfmScrobbleEnabled(!scrobbleEnabled) },
+                onClick = { changeListeningChoice { AppSettings.setLastfmScrobbleEnabledFromLegacyUi(!scrobbleEnabled) } },
             )
             RowDivider()
             SettingsRow(

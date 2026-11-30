@@ -27,6 +27,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
@@ -45,6 +50,8 @@ fun AccountAndScrobblingScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsStateWithLifecycle()
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
     val listenBrainzPrimaryArtistOnly by AppSettings.listenBrainzPrimaryArtistOnly.collectAsStateWithLifecycle()
@@ -127,7 +134,15 @@ fun AccountAndScrobblingScreen(
                                 if (checked && listenBrainzToken.isBlank()) {
                                     onOpenListenBrainzLogin()
                                 } else {
-                                    AppSettings.setListenBrainzEnabled(checked)
+                                    scope.launch {
+                                        if (!withContext(Dispatchers.IO) {
+                                                AppSettings.setListenBrainzEnabledFromLegacyUi(checked)
+                                            }) {
+                                            android.widget.Toast.makeText(context,
+                                                "Não foi possível salvar a preferência do provedor.",
+                                                android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 }
                             },
                             colors = appleSettingsSwitchColors(),

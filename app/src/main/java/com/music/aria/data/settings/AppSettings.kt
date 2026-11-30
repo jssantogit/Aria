@@ -18,6 +18,7 @@ import com.music.aria.data.canvas.normalizedVisualStillCacheBytes
 import com.music.aria.data.canvas.normalizedVisualMotionCacheBytes
 import com.music.aria.data.lyrics.LyricsSource
 import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.sources.SourceKind
 import com.music.aria.playback.EqLayout
 import com.music.aria.playback.EqualizerPreset
@@ -1574,6 +1575,29 @@ object AppSettings {
     fun setShowCacheFolder(value: Boolean) {
         showCacheFolder.value = value
         prefs.edit().putBoolean(KEY_SHOW_CACHE_FOLDER, value).apply()
+    }
+
+    /** Explicit user consent; authentication and logout retain their readiness-only path. */
+    fun setLastfmEnabledFromLegacyUi(value: Boolean): Boolean {
+        if (!ProviderRuntime.updateListeningChoiceFromLegacyUi(
+                BuiltInProviderKeys.LASTFM, value && lastfmScrobbleEnabled.value,
+            )) return false
+        setLastfmEnabled(value)
+        return true
+    }
+
+    fun setLastfmScrobbleEnabledFromLegacyUi(value: Boolean): Boolean {
+        if (!ProviderRuntime.updateListeningChoiceFromLegacyUi(
+                BuiltInProviderKeys.LASTFM, lastfmEnabled.value && value,
+            )) return false
+        setLastfmScrobbleEnabled(value)
+        return true
+    }
+
+    fun setListenBrainzEnabledFromLegacyUi(value: Boolean): Boolean {
+        if (!ProviderRuntime.updateListeningChoiceFromLegacyUi(BuiltInProviderKeys.LISTENBRAINZ, value)) return false
+        setListenBrainzEnabled(value)
+        return true
     }
 
     fun setLastfmEnabled(value: Boolean) {

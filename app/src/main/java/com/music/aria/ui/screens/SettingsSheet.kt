@@ -176,6 +176,9 @@ import com.music.aria.data.stats.Backup
 import com.music.aria.playback.AudioCache
 import com.music.aria.ui.player.fullBleedArtworkAvailable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.music.aria.data.providers.ProviderRuntime
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -1636,8 +1639,16 @@ internal fun SettingsScreen(
                 tokenInput = tokenInput,
                 onTokenInputChange = { tokenInput = it },
                 onSave = {
-                    AppSettings.setListenBrainzToken(tokenInput.trim())
-                    showListenBrainzTokenDialog = false
+                    val token = tokenInput.trim()
+                    scrobbleScope.launch {
+                        val refreshed = withContext(Dispatchers.IO) {
+                            AppSettings.setListenBrainzToken(token)
+                            ProviderRuntime.refreshListeningCredentialsFromLegacyUi()
+                        }
+                        if (refreshed == true) showListenBrainzTokenDialog = false
+                        else Toast.makeText(context, "Token salvo; não foi possível atualizar o provedor.",
+                            Toast.LENGTH_SHORT).show()
+                    }
                 },
                 onDismiss = { showListenBrainzTokenDialog = false },
             )
