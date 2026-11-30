@@ -140,6 +140,14 @@ class AppleExploreGenreEditorialTest {
         assertEquals(1, requests.size)
     }
 
+    @Test fun artworkEnrichmentCannotEraseAnOtherwiseConsistentGenreObservation() {
+        val original = edition(1,"Soul Jazz")
+        val updated = original.copy(artworkUrl="https://is1-ssl.mzstatic.com/new.jpg")
+        assertEquals("soul jazz",observedItunesGenres(listOf(original,updated),"br").single().key.nativeId)
+        assertTrue(observedItunesGenres(listOf(original,updated.copy(genre="Jazz")),"br").isEmpty())
+        assertTrue(observedItunesGenres(listOf(original,updated.copy(artistId=99)),"br").isEmpty())
+    }
+
     @Test fun observedCategoriesReachExploreAndSearchWithoutCrossProviderFallback() {
         val order = listOf(com.music.aria.data.providers.BuiltInProviderKeys.ITUNES)
         val home = com.music.aria.data.model.UiState.Success(listOf(edition(1,"Soul Jazz"),edition(2,"Jazz")))

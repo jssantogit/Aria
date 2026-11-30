@@ -78,9 +78,18 @@ internal fun observedItunesGenres(
         it.title.isNotBlank() && it.artistName.isNotBlank()
 }.groupBy { it.appleScopedId }.values.mapNotNull { observations ->
     val first = observations.first()
-    if (observations.any { it != first }) return@mapNotNull null
-    val title = first.genre ?: return@mapNotNull null
-    val label = nativeGenreLabelKey(title) ?: return@mapNotNull null
+    // Artwork upgrades or optional enrichment may differ across admitted
+    // snapshots. They do not contradict a genre observation. Conflicting
+    // product identity or genre labels, however, must withdraw that evidence.
+    if (observations.any {
+            it.artistId != first.artistId || it.title.trim() != first.title.trim() ||
+                it.artistName.trim() != first.artistName.trim()
+        } || observations.mapNotNull { it.upc?.takeIf(String::isNotBlank) }.distinct().size > 1)
+        return@mapNotNull null
+    val labels = observations.mapNotNull { nativeGenreLabelKey(it.genre) }.distinct()
+    val label = labels.singleOrNull() ?: return@mapNotNull null
+    val title = observations.firstNotNullOfOrNull { it.genre?.takeIf { name -> nativeGenreLabelKey(name) == label } }
+        ?: return@mapNotNull null
     NativeGenreObservation(
         NativeGenreKey(BuiltInProviderKeys.ITUNES, storefront, label, NativeGenreKind.UNSPECIFIED),
         title.trim(), NativeGenreEvidence.VERIFIED_METADATA,
