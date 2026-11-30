@@ -4,6 +4,7 @@ import com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
@@ -39,7 +40,10 @@ internal fun projectCanonicalHomeEditorial(
         canonicalHomeShelves, releasesHeading,
     )
     val musicBrainzExtraShelves = canonicalHomeShelves
-        .filter { it.title in setOf("Álbuns para descobrir", "Singles e EPs") }
+        .filter {
+            it.matchesCatalogRole(CatalogShelfRole.HOME_ALBUMS, "Álbuns para descobrir") ||
+                it.matchesCatalogRole(CatalogShelfRole.HOME_SINGLES_EPS, "Singles e EPs")
+        }
         .mapNotNull { shelf ->
             // These are independently typed MusicBrainz releases from the
             // same admitted source, never Apple, local, or server cards.
