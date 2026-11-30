@@ -19,19 +19,29 @@ internal class A0V2VerifiedTitleAlias private constructor(
     private val release:String,private val group:String,
     private val canonicalTitle:String,private val alternateQuery:String,
     private val sourceReleaseKey:String,private val sourceTrackKey:String,
+    private val provider:A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider,
+    private val mediumNumber:Int,private val trackNumber:Int,
+    private val canonicalQuery:String,private val album:String?,
+    private val duration:Int?,private val credits:List<String>,
 ) {
     fun queryFor(target:SoulseekBatchPlan.Entry):String? {
         val intent=target.prepared?.intent ?:return null
         return alternateQuery.takeIf { target.canonicalMetadataMatches() &&
             target.trackId==trackId && intent.ids?.recordingMbid==recording &&
             intent.ids?.releaseMbid==release && intent.ids?.releaseGroupMbid==group &&
-            intent.title==canonicalTitle && !intent.strictExactRelease &&
+            intent.title==canonicalTitle && target.query==canonicalQuery &&
+            intent.requestedAlbum==album && intent.expectedDurationSeconds==duration &&
+            intent.artistCredits==credits && !intent.strictExactRelease &&
             intent.requestedVersion.isEmpty() }
     }
-    fun matchesEdition(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition):Boolean =
-        edition.releaseMbid==release && edition.groupMbid==group &&
-            edition.sourceReleaseKey==sourceReleaseKey &&
-            edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey }?.recordingMbid==recording
+    fun matchesEdition(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition):Boolean {
+        val slot=edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey } ?:return false
+        return edition.releaseMbid==release && edition.groupMbid==group &&
+            edition.provider==provider && edition.sourceReleaseKey==sourceReleaseKey &&
+            edition.slots.count { it.recordingMbid==recording }==1 &&
+            slot.recordingMbid==recording && slot.mediumNumber==mediumNumber &&
+            slot.trackNumber==trackNumber
+    }
 
     companion object {
         /** The caller must already have independently verified the crosswalk
@@ -50,14 +60,25 @@ internal class A0V2VerifiedTitleAlias private constructor(
                 edition.slots.count { it.recordingMbid==recording }!=1 ||
                 edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey }?.recordingMbid!=recording)
                 return null
+            val slot=edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey } ?:return null
+            if(slot.mediumNumber<=0 || slot.trackNumber<=0 ||
+                edition.sourceReleaseKey.isBlank() || sourceTrackKey.isBlank() ||
+                intent.expectedDurationSeconds==null || intent.artistCredits.isEmpty())return null
             val canonical=A0CandidateRank.tokens(intent.title)
             val alternate=A0CandidateRank.tokens(alternateTitle)
-            if(canonical.isEmpty() || alternate==canonical || alternate.toSet()!=canonical.toSet())
-                return null
+            // Never reorder or remove a version descriptor. A richer
+            // catalog version contract is required before aliasing such titles.
+            val versionWords=setOf("version","ver","live","remix","acoustic","demo",
+                "instrumental","karaoke","cover","edit","remaster","remastered",
+                "extended","radio","nightcore","slowed","sped","reverb","bootleg")
+            if(canonical.isEmpty() || alternate==canonical || alternate.toSet()!=canonical.toSet() ||
+                canonical.any { it in versionWords })return null
             val query=com.music.aria.download.SoulseekDownloadRouting.automaticQuery(
                 intent.artistCredits.joinToString(" "),alternateTitle,true) ?:return null
             return A0V2VerifiedTitleAlias(target.trackId,recording,release,group,
-                intent.title,query,edition.sourceReleaseKey,sourceTrackKey)
+                intent.title,query,edition.sourceReleaseKey,sourceTrackKey,edition.provider,
+                slot.mediumNumber,slot.trackNumber,target.query,intent.requestedAlbum,
+                intent.expectedDurationSeconds,intent.artistCredits.toList())
         }
     }
 }
