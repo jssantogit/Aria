@@ -2554,8 +2554,8 @@ private fun AriaApp(
         val id = item.browseId
         val type = id?.let { viewModel.browseTypeOf(it) }
         if (id?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
-            // A position-only route cannot be treated as a playable track or album ID.
-            Unit
+            // The held menu rechecks the exact ranked recording proof.
+            providerShelfHeld.hold(item)
         } else if (id?.startsWith("apple_music_web:") == true) {
             // Same lifted-card menu as native catalog search; no legacy media actions.
             amsShelfHeld.hold(item, amsHoldScope)
@@ -7535,10 +7535,23 @@ private fun AriaApp(
                 onCollectionPlayback = ::runAmsCardCollectionAction,
                 onPreviewPlay = { song -> playFrom(listOf(song),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH)) },
                 onPreviewNext = playNext, onPreviewQueue = addToQueue)
+            val discogsHeldRecordingFor: (ShelfItem) -> com.music.aria.ui.DiscogsGenreRecordingProof? = recording@{ card ->
+                val tag = activeGenrePagingTag ?: return@recording null
+                if (pageRouteKey != "$TAB_KEY$TAB_EXPLORE" || !genreDiscogsOwnsReleases ||
+                    !genrePopularityAuthorized ||
+                    (canonicalGenreState as? UiState.Success)?.data.orEmpty().none { shelf ->
+                        shelf.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS &&
+                            card in shelf.items
+                    }) return@recording null
+                viewModel.discogsNativeCatalog.currentGenreRecordingSelection(tag, card, discogsGenrePopularity.snapshot)
+            }
             com.music.aria.ui.screens.ProviderShelfHeldMenu(
                 held = providerShelfHeld,
+                discogsRecordingFor = discogsHeldRecordingFor,
                 allowed = { card ->
-                    com.music.aria.ui.providerShelfHeldCardAllowed(
+                    if (card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true)
+                        discogsHeldRecordingFor(card) != null
+                    else com.music.aria.ui.providerShelfHeldCardAllowed(
                         card, when (pageRouteKey) {
                             "$TAB_KEY$TAB_HOME" -> (canonicalHomeState as? UiState.Success)?.data.orEmpty()
                             "$TAB_KEY$TAB_EXPLORE" -> (canonicalGenreState as? UiState.Success)?.data.orEmpty()
