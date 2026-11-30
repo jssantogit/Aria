@@ -67,6 +67,24 @@ class ItunesGenreVerifiedRecordingMemoTest {
             listOf(album.copy(tracks = emptyList()))).map { it.recordingMbid })
     }
 
+    @Test fun identityOnlyReadIsScopedToRequestedAlbumsAndOriginalLease() {
+        var current = true
+        var now = 1L
+        val memo = ItunesGenreVerifiedRecordingMemo { now }
+        memo.record(album, proof()) { current }
+        val evidence = memo.verifiedTracksFor("br", setOf(album.appleScopedId)).single()
+        assertEquals(mbid, evidence.recordingMbid)
+        assertEquals(track.scopedId, evidence.nativeTrackId)
+        assertEquals(album.appleScopedId, evidence.nativeAlbumId)
+        assertTrue(memo.verifiedTracksFor("us", setOf(album.appleScopedId)).isEmpty())
+        assertTrue(memo.verifiedTracksFor("br", setOf("itunes:br:album:99")).isEmpty())
+        current = false
+        assertTrue(memo.verifiedTracksFor("br", setOf(album.appleScopedId)).isEmpty())
+        current = true
+        now += 6L * 60 * 60 * 1000
+        assertTrue(memo.verifiedTracksFor("br", setOf(album.appleScopedId)).isEmpty())
+    }
+
     @Test fun conflictingReconciliationWithdrawsEarlierProof() {
         val memo = ItunesGenreVerifiedRecordingMemo { 1L }
         memo.record(album, proof()) { true }
