@@ -50,6 +50,23 @@ class ItunesGenreVerifiedRecordingMemoTest {
         assertTrue(memo.evidenceFor(tag, "br", listOf(landing)).isEmpty())
     }
 
+    @Test fun newerTrackObservationsCannotBeOverriddenByCachedProof() {
+        val memo = ItunesGenreVerifiedRecordingMemo { 1L }
+        memo.record(album, proof()) { true }
+        assertEquals(listOf(mbid), memo.evidenceFor(tag, "br", listOf(album)).map { it.recordingMbid })
+        assertTrue(memo.evidenceFor(tag, "br", listOf(album.copy(
+            tracks = listOf(track.copy(id = 999)),
+        ))).isEmpty())
+        assertTrue(memo.evidenceFor(tag, "br", listOf(album.copy(
+            tracks = listOf(track.copy(trackNumber = 2)),
+        ))).isEmpty())
+        assertTrue(memo.evidenceFor(tag, "br", listOf(album.copy(
+            musicBrainzRecordingIds = mapOf(track.scopedId to "22222222-2222-4222-8222-222222222222"),
+        ))).isEmpty())
+        assertEquals(listOf(mbid), memo.evidenceFor(tag, "br",
+            listOf(album.copy(tracks = emptyList()))).map { it.recordingMbid })
+    }
+
     @Test fun conflictingReconciliationWithdrawsEarlierProof() {
         val memo = ItunesGenreVerifiedRecordingMemo { 1L }
         memo.record(album, proof()) { true }
