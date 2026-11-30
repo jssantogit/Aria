@@ -58,9 +58,10 @@ class CatalogModulePageTest {
         val second = next.begin(releases, CatalogModuleReadKind.APPEND)
         val done = second.succeed(second.slots.getValue(releases).pending!!, shelf(releases, "c"), "p1")
         val result = done.slots.getValue(releases)
-        assertEquals(listOf("a", "b", "c"), result.shelf!!.items.map { it.browseId })
-        assertEquals("native:destination", result.shelf.moreBrowseId)
-        assertEquals("native:params", result.shelf.moreParams)
+        val mergedShelf = requireNotNull(result.shelf)
+        assertEquals(listOf("a", "b", "c"), mergedShelf.items.map { it.browseId })
+        assertEquals("native:destination", mergedShelf.moreBrowseId)
+        assertEquals("native:params", mergedShelf.moreParams)
         assertNull(result.nextCursor)
         assertSame(done, done.begin(releases, CatalogModuleReadKind.APPEND))
     }
