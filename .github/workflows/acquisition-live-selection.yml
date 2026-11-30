@@ -104,6 +104,7 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash scripts/acquisition_live_corpora.sh
       # Keep the per-case quarantine increment distinct from prior strategies.
+      # Also reconcile the standard-rate cohort separately from quarantine.
       - name: Summarize differential selection (not accuracy)
         if: success()
         run: python3 scripts/acquisition_v2_summarize_live.py acquisition-live-results
