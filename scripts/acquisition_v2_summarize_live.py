@@ -103,7 +103,13 @@ def aggregate(root):
         variant_reasons = collections.Counter(r.get("variant_reason", "NOT_RECORDED") for r in rows)
         normalized = collections.Counter(r.get("normalized_relation", "NOT_RECORDED") for r in rows)
         normalized_reasons = collections.Counter(r.get("normalized_reason", "NOT_RECORDED") for r in rows)
+        quarantine = collections.Counter(r.get("quarantine_relation", "NOT_RECORDED") for r in rows)
+        quarantine_reasons = collections.Counter(r.get("quarantine_reason", "NOT_RECORDED") for r in rows)
         return {
+            "quarantine_comparison": dict(sorted(quarantine.items())),
+            "quarantine_reasons": dict(sorted(quarantine_reasons.items())),
+            "quarantine_combined_provisional": sum(r["v2_status"] == "PROVISIONAL" or r.get("quarantine_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),
+            "quarantine_increment_over_normalized": sum(r.get("quarantine_reason") == "COMPATIBLE_DECLARATIONS" and r.get("normalized_reason") != "COMPATIBLE_DECLARATIONS" for r in rows),
             "normalized_comparison": dict(sorted(normalized.items())),
             "normalized_reasons": dict(sorted(normalized_reasons.items())),
             "normalized_combined_provisional": sum(r["v2_status"] == "PROVISIONAL" or r.get("normalized_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),
