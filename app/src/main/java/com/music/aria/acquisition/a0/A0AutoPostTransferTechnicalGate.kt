@@ -45,6 +45,9 @@ internal object A0AutoPostTransferTechnicalGate {
         receiptByteCount:Long,
         actualByteCount:Long,
         decoded:Decoded?,
+        // V1 retains its historical floor. V2 shadow uses the requested
+        // profile as the sole quality threshold, with actual PCM properties.
+        enforceLegacyLosslessFloor:Boolean=true,
     ):Assessment {
         if(receiptByteCount<44L || actualByteCount!=receiptByteCount)
             return Assessment(Status.REJECT,Reason.BYTE_COUNT_MISMATCH)
@@ -98,8 +101,9 @@ internal object A0AutoPostTransferTechnicalGate {
         // not just the extension. Missing measurements stay review-only.
         if(codec in setOf(A0CanonicalAcquisitionIntent.Codec.FLAC,
                 A0CanonicalAcquisitionIntent.Codec.PCM_WAV) &&
-            (decoded.sampleRateHz==null || decoded.sampleRateHz<44_100 ||
-                decoded.bitDepth==null || decoded.bitDepth<16))
+            (decoded.sampleRateHz==null || decoded.bitDepth==null ||
+                (enforceLegacyLosslessFloor &&
+                    (decoded.sampleRateHz<44_100 || decoded.bitDepth<16))))
             return Assessment(Status.REVIEW,Reason.QUALITY_MISMATCH)
 
         val checked=A0DownloadQualityPolicy.evaluate(
