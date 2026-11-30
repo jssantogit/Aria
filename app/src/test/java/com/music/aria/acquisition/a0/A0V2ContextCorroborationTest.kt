@@ -147,4 +147,33 @@ class A0V2ContextCorroborationTest {
             A0V2RecoveryPlanner.Action.INSPECT_CONTEXT)),plan.steps)
         assertFalse(plan.authorizesNetwork)
     }
+
+    @Test fun rawFolderAuditNeverHidesRelevantDeclarationsDuringScreening() {
+        val source=offer("Artist - Song")
+        val retained=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
+            offer("Artist - Sunshine"))
+        fun raw(c:A0ObservedCandidateHandoff.Choice)=A0SoulseekSearchFile(
+            c.remotePath,c.claim.sizeBytes,c.claim.format,
+            mapOf(0 to 320,1 to 180))
+        val files=retained.map(::raw)
+        val slots=listOf(target)+siblings
+        fun audit(rawFiles:List<A0SoulseekSearchFile>,choices:List<A0ObservedCandidateHandoff.Choice> = retained,
+            truncated:Boolean=false)=A0V2FolderInventoryAudit.inspect(0,source,slots,rawFiles,choices,truncated)
+        val result=audit(files)
+        assertEquals(A0V2FolderInventoryAudit.Status.COMPLETE_RELEVANT_SAMPLE,result.status)
+        assertEquals(4,result.inventory?.choices?.size)
+        assertFalse(result.authorizesNetwork)
+        assertFalse(result.authorizesTransfer)
+        assertEquals(A0V2FolderInventoryAudit.Status.INCOMPLETE,audit(files,retained.dropLast(1)).status)
+        assertEquals(A0V2FolderInventoryAudit.Status.INCOMPLETE,audit(files,truncated=true).status)
+        assertEquals(A0V2FolderInventoryAudit.Status.INCOMPLETE,audit(files.drop(1)).status)
+        assertEquals(A0V2FolderInventoryAudit.Status.CONTRADICTORY,
+            audit(files+files.first().copy(attributes=mapOf(0 to 320,1 to 190))).status)
+        assertEquals(A0V2FolderInventoryAudit.Status.INCOMPLETE,
+            audit(files+raw(offer("Artist - Morning (Remix)"))).status)
+        assertEquals(A0V2FolderInventoryAudit.Status.INVALID,
+            audit(files+raw(offer("Artist - Sunshine",directory="Shared/Artist/Other"))).status)
+        assertEquals(A0V2FolderInventoryAudit.Status.COMPLETE_RELEVANT_SAMPLE,
+            audit(files+raw(offer("Artist - Unrelated"))).status)
+    }
 }
