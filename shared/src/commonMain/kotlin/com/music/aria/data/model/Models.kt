@@ -468,6 +468,19 @@ data class AccountChannel(
     val key: String get() = pageId ?: dataSyncId ?: name
 }
 
+/**
+ * Explicit presentation roles emitted by trusted catalog producers.
+ * Wire IDs are stable across translations and provider changes; not browse IDs.
+ * A null role denotes an unmigrated shelf, never inferred evidence.
+ */
+enum class CatalogShelfRole(val moduleId: String) {
+    HOME_RELEASES("home/releases"),
+    HOME_DISCOVERY("home/discovery"),
+    HOME_ALBUMS("home/albums"),
+    HOME_SINGLES_EPS("home/singles-eps"),
+    HOME_MORE("home/more"),
+}
+
 data class HomeShelf(
     val title: String,
     val items: List<ShelfItem>,
@@ -475,6 +488,8 @@ data class HomeShelf(
     val subtitle: String = "",
     val moreBrowseId: String? = null,
     val moreParams: String? = null,
+    /** Optional semantic role; legacy shelves and navigation remain unchanged. */
+    val catalogRole: CatalogShelfRole? = null,
 )
 
 /**
