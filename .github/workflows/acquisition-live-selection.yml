@@ -74,7 +74,8 @@ jobs:
         run: ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0SearchRecoveryPlanTest' --tests 'com.music.aria.acquisition.a0.A0SoulseekSearchResponseParserTest' --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' --tests 'com.music.aria.acquisition.a0.A0SearchTicketRegistryTest' --tests 'com.music.aria.acquisition.a0.A0MultiSearchCandidateEvidenceTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.acquisition.a0.A0ServerPolicyNoticeAuditTest' --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' --tests 'com.music.aria.download.SoulseekBatchPlanTest' --tests 'com.music.aria.download.SoulseekAutoQueueAdmissionTest' --tests 'com.music.aria.acquisition.a0.A0V2LosslessCohortAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest'
       - name: Verify differential report schema before connecting
         run: |
-          bash -n scripts/acquisition_live_selection.sh scripts/acquisition_live_corpora.sh
+          bash -n scripts/acquisition_live_selection.sh
+          bash -n scripts/acquisition_live_corpora.sh
           python3 -m unittest discover -s scripts -p test_acquisition_v2_summarize_live.py
       - name: Enable KVM
         run: |
@@ -84,7 +85,8 @@ jobs:
       - name: Read-only live discovery and selection
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
-          # Push compares the 9 unresolved cases with 6 known positive controls.
+          # Explicit lossless marker runs only the six positive controls;
+          # the general controls marker also runs the nine unresolved cases.
           # All network sessions remain exclusive to the dedicated account.
           ARIA_LIVE_CASES: ${{ github.event_name == 'push' && '' || inputs.cases }}
           ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && (contains(github.event.head_commit.message, '[acquisition-live-lossless]') && 'lossless_controls' || 'controls123') || inputs.corpus }}
