@@ -142,7 +142,7 @@ class AmsTrackStyleProjectionTest {
     @Test fun rawTrackCandidatesDoNotExhaustDiscoveryBeforeAlbumAdmission() {
         val songs = (1..14).map { index ->
             AppleMusicWebItem(index.toString(),AppleMusicWebKind.SONG,"br","Track",
-                albumId=(100+index).toString(),genreNames=listOf("Jazz Fusion"),
+                artistName="Verified Artist",albumId=(100+index).toString(),genreNames=listOf("Jazz Fusion"),
                 storeUrl="https://music.apple.com/br/album/album/${100+index}?i=$index")
         }
         val albums = (101..114).map { AppleMusicWebItem(it.toString(),AppleMusicWebKind.ALBUM,"br","Album") }
