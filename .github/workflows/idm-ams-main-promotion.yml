@@ -1,0 +1,154 @@
+name: IDM AMS · approved smoke main promotion candidate
+on:
+  push:
+    branches: [integration/idm-ams-main-promotion-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-complete-candidate
+          run-id: 46343535877
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-artwork-only-followup
+          run-id: 46347422441
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-artwork
+      - name: Restore approved integration and exact Green artwork follow-up
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5
+          art=07dcea0f684b1d551c652be7af69e290a8b6d04e
+          main=58d8d9143fa04302cb3356df510e77c76a2eae57
+          test "$(git rev-parse origin/main)" = "$main"
+          git bundle verify /tmp/idm-ams-base/idm-ams-final-candidate.bundle
+          git fetch /tmp/idm-ams-base/idm-ams-final-candidate.bundle refs/heads/idm-ams-final-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = 2f4961ad50139d138e62da1fe9297af16cee419b
+          git bundle verify /tmp/idm-ams-artwork/artwork-followup.bundle
+          git fetch /tmp/idm-ams-artwork/artwork-followup.bundle refs/heads/idm-ams-artwork-followup
+          test "$(git rev-parse FETCH_HEAD)" = "$art"
+          test "$(git rev-parse "$art^{tree}")" = ac39986697e77256e8e413d94c8f16fd34edc271
+          test "$(git show -s --format=%P "$art")" = "$base"
+          git switch --detach "$art"
+          mkdir -p /tmp/idm-ams-promotion
+      - name: Promote AMS readiness after maintainer smoke approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("app/src/main/java/com/music/aria/data/providers/ProviderCapabilityRegistry.kt")
+          data=p.read_text()
+          old="""/** The smoke APK has its own package and preferences. Explicit provider
+           * choices are still required; no production/release build can pass this gate. */
+          internal fun amsReadinessForBuild(debug: Boolean, optIn: Boolean, applicationId: String): ProviderReadiness =
+              if (debug && optIn && applicationId == "com.dev.aria.ams.smoke") ProviderReadiness.READY
+              else ProviderReadiness.BLOCKED"""
+          new="""/** Homologated native adapter. Readiness does not grant any capability:
+           * explicit choices and the runtime policy gate remain authoritative.
+           * The isolated smoke package still requires its original opt-in. */
+          internal fun amsReadinessForBuild(debug: Boolean, optIn: Boolean, applicationId: String): ProviderReadiness =
+              when {
+                  applicationId == "com.dev.aria.ams.smoke" && debug && optIn -> ProviderReadiness.READY
+                  !optIn && applicationId in setOf("com.music.aria", "com.dev.aria") -> ProviderReadiness.READY
+                  else -> ProviderReadiness.BLOCKED
+              }"""
+          assert data.count(old)==1,(p,"readiness")
+          data=data.replace(old,new)
+          data=data.replace("Native most-played charts; isolated debug smoke only until visual approval","Native most-played charts; explicit provider choice required")
+          data=data.replace("Kotlin-native Apple Web; isolated debug smoke only until visual approval","Kotlin-native Apple Music; explicit provider choice required")
+          data=data.replace("// Until the canonical consumer is wired, readiness is deliberately BLOCKED.","// The canonical consumer is homologated; explicit choice still gates dispatch.")
+          p.write_text(data)
+          p=Path("app/src/test/java/com/music/aria/AmsPhysicalSmokePolicyTest.kt")
+          data=p.read_text()
+          a=data.index("    @Test fun onlyExplicitIsolatedDebugPackageCanExposeAms()")
+          b=data.index("    @Test fun smokeReadinessDoesNotAuthorizeAnyImplicitChoice()",a)
+          data=data[:a]+"""    @Test fun homologatedNormalBuildsAreReadyButSmokeRemainsIsolated() {
+                  val smoke = "com.dev.aria.ams.smoke"
+                  for (debug in listOf(false,true)) {
+                      for (id in listOf("com.music.aria","com.dev.aria")) {
+                          assertEquals(ProviderReadiness.READY,amsReadinessForBuild(debug,false,id))
+                          assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(debug,true,id))
+                      }
+                      for (optIn in listOf(false,true)) {
+                          assertEquals(ProviderReadiness.BLOCKED,
+                              amsReadinessForBuild(debug,optIn,"com.dev.aria.ams.smoke.benchmark"))
+                      }
+                  }
+                  assertEquals(ProviderReadiness.READY,amsReadinessForBuild(true,true,smoke))
+                  assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(false,true,smoke))
+                  assertEquals(ProviderReadiness.BLOCKED,amsReadinessForBuild(true,false,smoke))
+              }
+
+          """+data[b:]
+          p.write_text(data)
+          PY
+          git grep -n -E 'AMS_PHYSICAL_SMOKE|amsReadinessForBuild|amsPhysicalSmoke' -- app/src/main app/build.gradle.kts > /tmp/idm-ams-promotion/readiness-audit.txt
+          cat /tmp/idm-ams-promotion/readiness-audit.txt
+          git add -- app/src
+          git diff --cached --check
+          git -c user.name="Aria CI" -c user.email="actions@users.noreply.github.com" commit -m "Promote homologated AMS to normal Android builds with explicit capability choices"
+          git diff --check 58d8d9143fa04302cb3356df510e77c76a2eae57 HEAD
+          git update-ref refs/heads/idm-ams-main-candidate HEAD
+          git bundle create /tmp/idm-ams-promotion/idm-ams-main-candidate.bundle refs/heads/idm-ams-main-candidate "^2d0a875adf354940cbb7ca6271775c09bef49be9" "^da8889af614ec28c9ffb0bd3e1b055657adb45b6" "^58d8d9143fa04302cb3356df510e77c76a2eae57"
+          git bundle verify /tmp/idm-ams-promotion/idm-ams-main-candidate.bundle
+          git rev-parse HEAD > /tmp/idm-ams-promotion/candidate-sha.txt
+          git rev-parse 'HEAD^{tree}' > /tmp/idm-ams-promotion/candidate-tree.txt
+          printf 'MAIN_PROMOTION_CANDIDATE|%s|%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Full Android and shared UI regression suite on promotion candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugKotlin :app:compileDevDebugUnitTestKotlin :app:testDevDebugUnitTest :sharedUi:jvmTest --continue --stacktrace
+      - name: Verify test reports
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          import shutil
+          dst=Path("/tmp/idm-ams-promotion")
+          for label,folder,minimum in [("android","app/build/test-results/testDevDebugUnitTest",5301),("shared","sharedUi/build/test-results/jvmTest",178)]:
+              files=list(Path(folder).glob("TEST-*.xml"))
+              assert files,(label,"no XML")
+              counts=dict(tests=0,failures=0,errors=0,skipped=0)
+              for p in files:
+                  root=ET.parse(p).getroot()
+                  for k in counts: counts[k]+=int(root.get(k,"0"))
+                  for case in root.iter("testcase"):
+                      for failure in list(case.findall("failure"))+list(case.findall("error")):
+                          print("PROMOTION_FAILED|"+case.get("classname","")+"|"+case.get("name","")+"|"+failure.get("message","")[:600])
+              shutil.copytree(folder,dst/(label+"-reports"),dirs_exist_ok=True)
+              print("PROMOTION_COUNTS|"+label+"|"+"|".join(f"{k}={v}" for k,v in counts.items()))
+              assert counts["tests"]>=minimum and counts["failures"]==counts["errors"]==0,(label,counts)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idm-ams-main-promotion-candidate
+          path: /tmp/idm-ams-promotion/
+          if-no-files-found: error
+          retention-days: 7
