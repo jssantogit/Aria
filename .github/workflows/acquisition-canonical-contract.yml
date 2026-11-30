@@ -8,6 +8,7 @@ on:
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2SelectionPolicy.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ClaimEquivalence.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2RecoveryPlanner.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2RecoveryRound.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ContextCorroboration.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ReceivedIdentityGate.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AndroidReceivedTagProbe.kt'

@@ -52,6 +52,38 @@ class A0V2ContextCorroborationTest {
         assertEquals(A0V2ContextCorroboration.Status.INVALID,
             A0V2ContextCorroboration.evaluate(target,source,siblings,inventory,profile,true).status)
     }
+    @Test fun recoveryRoundRescoresOriginalOfferWithoutInventingSources() {
+        val source=offer("Artist - Song")
+        val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
+            offer("Artist - Sunshine"))
+        val observed=listOf(source)
+        val report=A0V2RecoveryRound.evaluate(target,profile,observed,siblings,
+            listOf(A0V2RecoveryRound.Inventory(0,inventory)))
+        assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,report.initial.status)
+        assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,report.final.status)
+        assertEquals(0,report.final.selectedIndex)
+        assertEquals(1,report.inspected)
+        assertEquals(1,report.corroborated)
+        assertFalse(report.authorizesTransfer)
+        val replay=A0V2Replay.evaluate(target,profile,observed,
+            listOf(A0V2Replay.Label.COMPATIBLE),siblings=siblings,
+            inventories=listOf(A0V2RecoveryRound.Inventory(0,inventory)))
+        assertEquals(A0V2Replay.Outcome.COMPATIBLE_UNSELECTED,replay.v1)
+        assertEquals(A0V2Replay.Outcome.CORRECT,replay.v2)
+        assertEquals(1,replay.v2InspectedProbes)
+        assertEquals(1,replay.v2Corroborated)
+        val clipped=A0V2RecoveryRound.evaluate(target,profile,observed,siblings,
+            listOf(A0V2RecoveryRound.Inventory(0,inventory,true)))
+        assertNull(clipped.final.selectedIndex)
+        assertEquals(0,clipped.inspected)
+        val duplicate=A0V2RecoveryRound.evaluate(target,profile,observed,siblings,
+            listOf(A0V2RecoveryRound.Inventory(0,inventory),A0V2RecoveryRound.Inventory(0,inventory)))
+        assertNull(duplicate.final.selectedIndex)
+        val conflict=A0V2RecoveryRound.evaluate(target,profile,observed,siblings,
+            listOf(A0V2RecoveryRound.Inventory(0,inventory+offer("Artist - Song",seconds=190))))
+        assertNull(conflict.final.selectedIndex)
+        assertEquals(1,conflict.contradictory)
+    }
     @Test fun foreignSourcesAndContradictoryClaimsNeverCorroborate() {
         val source=offer("Artist - Song")
         val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),

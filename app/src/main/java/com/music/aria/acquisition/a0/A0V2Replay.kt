@@ -18,6 +18,8 @@ internal object A0V2Replay {
         val v2Recovery:Int,val v2Reason:A0V2SelectionPolicy.Reason?,
         val invalid:Boolean=false,
         val v2RecoveryProbes:Int=0,
+        val v2InspectedProbes:Int=0,
+        val v2Corroborated:Int=0,
     )
     data class Metrics(val cases:Int,val invalid:Int,val correct:Int,val wrong:Int,
         val unjudged:Int,val compatibleUnselected:Int,val noCompatibleKnown:Int) {
@@ -35,7 +37,9 @@ internal object A0V2Replay {
     fun evaluate(target:SoulseekBatchPlan.Entry,
         profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         observed:List<A0ObservedCandidateHandoff.Choice>,labels:List<Label>,
-        sampleTruncated:Boolean=false):Result {
+        sampleTruncated:Boolean=false,
+        siblings:List<SoulseekBatchPlan.Entry> = emptyList(),
+        inventories:List<A0V2RecoveryRound.Inventory> = emptyList()):Result {
         val intent=A0V2EvidenceExtractor.intent(target,profile)
         val seen=HashMap<Pair<String,String>,A0CandidateClaimClusters.Claim>()
         val contradictory=observed.size<=512 && observed.any {
@@ -50,8 +54,8 @@ internal object A0V2Replay {
         val first=v1.sequentialAlternatives.firstOrNull()
         val index=first?.let { source -> observed.indexOfFirst { it===source } }
             ?.takeIf { it>=0 }
-        val v2=A0V2SelectionPolicy.preview(intent,
-            observed.map { A0V2EvidenceExtractor.extract(target,intent,it) })
+        val round=A0V2RecoveryRound.evaluate(target,profile,observed,siblings,inventories)
+        val v2=round.final
         val compatible=labels.count { it==Label.COMPATIBLE }
         fun outcome(index:Int?):Outcome=when(index?.let(labels::get)) {
             Label.COMPATIBLE -> Outcome.CORRECT
@@ -61,7 +65,8 @@ internal object A0V2Replay {
         }
         return Result(outcome(index),outcome(v2.selectedIndex),index!=null,v2.selectedIndex!=null,
             compatible,labels.count { it==Label.INCOMPATIBLE },labels.count { it==Label.UNKNOWN },
-            v2.recoverIndices.size,v2.reason,
-            v2RecoveryProbes=A0V2RecoveryPlanner.plan(v2,observed).steps.size)
+            round.initial.recoverIndices.size,v2.reason,
+            v2RecoveryProbes=round.planned,v2InspectedProbes=round.inspected,
+            v2Corroborated=round.corroborated)
     }
 }
