@@ -1,4 +1,4 @@
-name: IDM AMS · cross-provider visual parity gate
+name: IDM AMS · cross-provider visual parity and enabled smoke APK
 on:
   push:
     branches: [audit/idm-ams-visual-parity-20261130]
@@ -208,7 +208,20 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = 5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5
           test -z "$(git diff --name-only HEAD)"
-          ./gradlew :app:assembleDevDebug --stacktrace
+          # Explicit smoke flavor: the ordinary dev APK intentionally blocks AMS.
+          ./gradlew :app:assembleDevDebug -Paria.amsPhysicalSmoke=true --stacktrace
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          configs=list(Path("app/build/generated").rglob("BuildConfig.java"))
+          valid=[p for p in configs if "AMS_PHYSICAL_SMOKE = true" in p.read_text() and '"com.dev.aria.ams.smoke"' in p.read_text()]
+          assert valid, "AMS smoke BuildConfig not found"
+          for p in valid: print("AMS_SMOKE_CONFIG|"+str(p))
+          metadata=Path("app/build/outputs/apk/dev/debug/output-metadata.json")
+          data=json.loads(metadata.read_text())
+          assert data["applicationId"]=="com.dev.aria.ams.smoke",data["applicationId"]
+          print("AMS_SMOKE_APPLICATION_ID|"+data["applicationId"])
+          PY
           find app/build/outputs/apk/dev/debug -name '*.apk' -type f -exec cp {} /tmp/idm-ams-visual/ \;
           find /tmp/idm-ams-visual -maxdepth 1 -name '*.apk' -print -exec sha256sum {} \;
           test -n "$(find /tmp/idm-ams-visual -maxdepth 1 -name '*.apk' -print -quit)"
