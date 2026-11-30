@@ -239,6 +239,7 @@ internal class DiscogsNativeCatalogSession(
         )
     }
 
+    internal val genreRecordingMemo = DiscogsGenreRecordingMemo()
     private val genreRecordingCandidateReader by lazy {
         com.music.aria.data.catalog.metadata.DiscogsRecordingEditionCandidateReader()
     }
@@ -269,7 +270,33 @@ internal class DiscogsNativeCatalogSession(
         } ?: return emptyList()
         if (!current() || editorialClient.cachedMasterReleaseEvidence(candidate.releaseId) != release)
             return emptyList()
-        return discogsGenreRecordingProof(release, editions)
+        val proof = discogsGenreRecordingProof(release, editions)
+        genreRecordingMemo.record(candidate, proof) {
+            lease.isCurrent() && editorialClient.cachedMasterReleaseEvidence(candidate.releaseId) == release
+        }
+        return proof
+    }
+
+    internal fun currentGenreRecordingProof(tag: String): List<DiscogsGenreRecordingProof> {
+        if (editorialLease() == null || _genrePaging.value.tag != tag ||
+            _genreEditorial.value[tag] !is UiState.Success) return emptyList()
+        return genreRecordingMemo.current(_genrePaging.value.releases)
+    }
+
+    internal suspend fun probeGenreRecordingProof(tag: String) {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return
+        repeat(2) {
+            if (!lease.isCurrent() || _genrePaging.value.tag != tag ||
+                _genreEditorial.value[tag] !is UiState.Success) return
+            val candidate = genreRecordingMemo.reserve(tag, _genrePaging.value.releases)
+                ?: return
+            resolveGenreRecordingProof(tag, candidate)
+        }
     }
 
     private val editorialArtworkMemo = DiscogsEditorialArtworkMemo()
@@ -868,6 +895,7 @@ internal class DiscogsNativeCatalogSession(
     /** Removing consent closes even previously painted provider-owned results. */
     fun purgeRevoked() {
         taxonomyDiscovery.purgeRevoked()
+        genreRecordingMemo.purgeRevoked()
         if (ProviderRuntime.gateOrNull()?.open(
                 ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.ITUNES,
             ) == null || editorialLease() == null
