@@ -4205,15 +4205,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal fun currentAmsGenreRecordingEvidence(tag: String): List<NativeGenreRecordingEvidence> {
+    internal val amsGenreIdentityMemo = AmsGenreIdentityMemo()
+    private val amsRecordingIdentityResolver by lazy {
+        com.music.aria.data.catalog.metadata.AmsRecordingIdentityResolver()
+    }
+
+    private fun currentAmsGenreIdentityShelves(tag: String): List<HomeShelf> {
         val session = appleMusicWebEditorialUi
-        val shelves = (session.state.value.genres[tag] as? UiState.Success)?.data.orEmpty()
+        return (session.state.value.genres[tag] as? UiState.Success)?.data.orEmpty()
             .filter { it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_SONGS }
             .map { shelf -> shelf.copy(items = shelf.items.filter { session.containsCard(tag, it) }) }
+    }
+
+    internal fun currentAmsGenreRecordingEvidence(tag: String): List<NativeGenreRecordingEvidence> {
+        val shelves = currentAmsGenreIdentityShelves(tag)
         val memo = itunesGenreVerifiedRecordings.verifiedTracksFor(
             "br", amsGenreIdentityAlbumIds("br", shelves),
         )
-        return amsGenreRecordingEvidence("br", shelves, memo)
+        return (amsGenreRecordingEvidence("br", shelves, memo) +
+            amsGenreIdentityMemo.current(shelves.flatMap { it.items }))
+            .groupBy { it.nativeTrackId }.values.mapNotNull { it.distinct().singleOrNull() }
+    }
+
+    internal suspend fun probeAmsGenreIdentities(tag: String) {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return
+        repeat(4) {
+            currentCoroutineContext().ensureActive()
+            if (!lease.isCurrent()) return
+            val known = currentAmsGenreRecordingEvidence(tag).map { it.nativeTrackId }.toSet()
+            val card = amsGenreIdentityMemo.reserve(
+                tag, currentAmsGenreIdentityShelves(tag).flatMap { it.items }, known,
+            ) ?: return
+            fun currentCard() = lease.isCurrent() &&
+                card in currentAmsGenreIdentityShelves(tag).flatMap { it.items }
+            try {
+                val album = amsGenreIdentityAlbumIds("br", listOf(HomeShelf(
+                    "Músicas do estilo", listOf(card),
+                    catalogRole = com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_SONGS,
+                ))).singleOrNull()?.substringAfterLast(':') ?: return@repeat
+                if (!currentCard()) return@repeat
+                val claim = appleMusicWebNativeCatalog.genreSongIdentity(card) ?: return@repeat
+                if (!currentCard()) return@repeat
+                val mbid = withContext(Dispatchers.IO) { amsRecordingIdentityResolver.resolve(claim) }
+                    ?: return@repeat
+                currentCoroutineContext().ensureActive()
+                if (currentCard()) amsGenreIdentityMemo.record(card, NativeGenreRecordingEvidence(
+                    BuiltInProviderKeys.APPLE_MUSIC_WEB, requireNotNull(card.browseId), mbid,
+                    card.title, card.subtitle, "apple_music_web:br:album:$album",
+                )) { lease.isCurrent() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Unverified identity never changes AMS editorial membership.
+            }
+        }
     }
 
     internal suspend fun measureAmsGenrePopularity(
