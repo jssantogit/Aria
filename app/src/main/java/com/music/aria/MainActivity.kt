@@ -1670,6 +1670,19 @@ private fun AriaApp(
     val appleGenreVisibleCounts by viewModel.appleGenreVisibleCounts.collectAsStateWithLifecycle()
     val activeGenrePagingTag = activeCanonicalGenre?.tag
     val appleGenreRevealed = activeGenrePagingTag?.let(appleGenreVisibleCounts::get) ?: 24
+    val nativeGenrePopularity = com.music.aria.ui.rememberNativeItunesGenrePopularity(
+        viewModel = viewModel,
+        tag = activeGenrePagingTag,
+        enabled = selectedTab == TAB_EXPLORE && genrePopularityAuthorized &&
+            activeGenrePagingTag?.let { tag ->
+                com.music.aria.ui.shouldDispatchCanonicalGenreSource(
+                    tag, catalogApple, catalogEditorialOrder, viewModel.canonicalGenreResultTag,
+                    canonicalGenreResults, appleGenreReleases, discogsGenreReleases,
+                    catalogRuntime.amsEditorial.genres,
+                )
+            } == true,
+        releases = activeGenrePagingTag?.let(appleGenreReleases::get),
+    )
     val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
         tag = activeCanonicalGenre?.tag,
         genrePlaylists = activeGenrePlaylists,
@@ -1689,6 +1702,8 @@ private fun AriaApp(
         appleVisibleCount = appleGenreRevealed,
         amsByTag = catalogRuntime.amsEditorial.genres,
         amsPagingByTag = catalogRuntime.amsEditorial.paging,
+        nativePopularity = nativeGenrePopularity.snapshot,
+        nativeRecordingEvidence = nativeGenrePopularity.evidence,
     )
     val genreMbOwnsReleases = com.music.aria.ui
         .canonicalGenreShowsMusicBrainzReleases(canonicalGenreState)
@@ -2796,6 +2811,32 @@ private fun AriaApp(
         // Storefront-scoped Apple cards cannot fall through to old MB browse
         // or playback navigation. No title-to-MBID lookup is performed here.
         if (item.browseId?.startsWith("itunes:") == true) {
+            if (com.music.aria.ui.AppleCatalogBrowseRoute.parse(item.browseId)?.kind ==
+                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK) {
+                val tag = activeGenrePagingTag ?: return@click
+                if (selectedTab != TAB_EXPLORE || !genreAppleOwnsReleases ||
+                    !genrePopularityAuthorized ||
+                    com.music.aria.data.providers.ProviderRuntime.gateOrNull()?.open(
+                        com.music.aria.data.providers.ProviderCapability.CHART_MOST_PLAYED,
+                        com.music.aria.data.providers.BuiltInProviderKeys.LISTENBRAINZ,
+                    ) == null ||
+                    (canonicalGenreState as? UiState.Success)?.data.orEmpty().none { shelf ->
+                        shelf.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS &&
+                            item in shelf.items
+                    }) return@click
+                val fresh = viewModel.itunesGenreVerifiedRecordings.evidenceFor(
+                    tag, "br", (viewModel.appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty(),
+                )
+                val ranked = com.music.aria.ui.currentNativeItunesGenreRanking(
+                    tag, nativeGenrePopularity.snapshot, fresh, true,
+                )
+                val recording = com.music.aria.ui.nativeItunesGenrePopularityClick(item, ranked)
+                    ?: return@click
+                val album = com.music.aria.ui.nativeItunesGenreAlbumRoute(recording) ?: return@click
+                if (viewModel.openAppleHomeAlbum(album, "Álbum", recording.artist, null))
+                    appleShelfReturnTab = selectedTab
+                return@click
+            }
             if (viewModel.openAppleHomeAlbum(
                 item.browseId, item.title, item.subtitle, item.thumbnailUrl,
             )) {
