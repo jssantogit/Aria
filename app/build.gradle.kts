@@ -55,6 +55,9 @@ val listenTogetherServer: String = (
 // See the root build.gradle.kts for the Android version.
 val betaSuffix = rootProject.extra["ariaBetaSuffix"] as String
 
+// Explicit, isolated dev-only physical smoke build; never a release opt-in.
+val amsPhysicalSmoke = providers.gradleProperty("aria.amsPhysicalSmoke").orNull == "true"
+
 android {
     namespace = "com.music.aria"
     // InnerTubeX's AAR requires compiling against 37; targetSdk (runtime behaviour) stays 36.
@@ -70,6 +73,7 @@ android {
         versionName = rootProject.extra["ariaVersionName"] as String
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "AMS_PHYSICAL_SMOKE", "false")
 
         // Last.fm credentials are supplied locally and never committed.
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
@@ -107,8 +111,9 @@ android {
     productFlavors {
         create("dev") {
             dimension = "env"
-            applicationId = "com.dev.aria"
-            resValue("string", "app_name", "Aria Dev")
+            applicationId = if (amsPhysicalSmoke) "com.dev.aria.ams.smoke" else "com.dev.aria"
+            resValue("string", "app_name", if (amsPhysicalSmoke) "Aria AMS Smoke" else "Aria Dev")
+            buildConfigField("boolean", "AMS_PHYSICAL_SMOKE", amsPhysicalSmoke.toString())
         }
         create("prod") {
             dimension = "env"
@@ -238,6 +243,18 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+// Robolectric fetches its Android framework JARs at test runtime, outside Gradle's
+// repositories. The default repo1.maven.org endpoint returned HTTP 429 in Android CI
+// while resolving android-all-instrumented for API 34. Use the Maven Central mirror
+// used by Robolectric upstream, without changing the SDK or weakening any tests.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty(
+        "robolectric.dependency.repo.url",
+        "https://maven-central.storage-download.googleapis.com/maven2/",
+    )
+}
+
 
 dependencies {
     implementation(project(":shared"))

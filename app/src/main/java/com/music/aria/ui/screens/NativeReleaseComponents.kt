@@ -2,6 +2,7 @@ package com.music.aria.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -229,25 +230,18 @@ internal fun NativePlaylistHeroActions(
     onShuffle: () -> Unit,
 ) {
     Spacer(Modifier.height(18.dp))
-    if (canPlay) {
-        Box(Modifier.fillMaxWidth().testTag("playlist-hero-playback-actions")) {
-            NativeReleaseActionRow(
-                onPlay = onPlay,
-                onShuffle = onShuffle,
-                isLocal = false,
-                compactForAlbum = true,
-                reservePinAction = true,
-                pinTargetLabel = "playlist",
-                isPinnedInLibrary = isPinned,
-                onTogglePin = onTogglePin,
-            )
-        }
-    } else {
-        NativeReleasePinOnlyAction(
-            targetLabel = "playlist",
-            isPinned = isPinned,
+    Box(Modifier.fillMaxWidth().testTag("playlist-hero-playback-actions")) {
+        NativeReleaseActionRow(
+            onPlay = onPlay,
+            onShuffle = onShuffle,
+            isLocal = false,
+            canPlay = canPlay,
+            canShuffle = canPlay,
+            compactForAlbum = true,
+            reservePinAction = true,
+            pinTargetLabel = "playlist",
+            isPinnedInLibrary = isPinned,
             onTogglePin = onTogglePin,
-            tag = "playlist-hero-pin-only",
         )
     }
 }
@@ -289,6 +283,14 @@ internal fun NativeAlbumHeroActions(
     }
 }
 
+/**
+ * Artist, album and playlist pages use the same content-clearance origin,
+ * regardless of online, MediaStore, Navidrome, library or nested context.
+ * Only artist photography (not interactive content) may bleed behind chrome.
+ */
+@Composable
+internal fun nativeCollectionTopChromeInset(): Dp = topBarContentPadding()
+
 @Suppress("UNUSED_PARAMETER") // Rating/editing are owned by the top toolbar, kept for existing caller API.
 @Composable
 internal fun NativeReleaseHeaderLayout(
@@ -304,21 +306,10 @@ internal fun NativeReleaseHeaderLayout(
     topInset: Dp? = null,
     onCreditClick: (() -> Unit)? = null,
     inlineAlbumMetadata: Boolean = false,
+    immersiveArtwork: Boolean = false,
     actions: @Composable () -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .padding(top = topInset ?: topBarContentPadding(), bottom = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier.size(sleeveSize)
-                .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
-                .background(palette.elevated)
-                .thumbnailBorder(SLEEVE_SHAPE),
-            content = artwork,
-        )
-        Spacer(Modifier.height(20.dp))
+    val labels: @Composable () -> Unit = {
         // Ratings are shown by the shared top-right circular toolbar action.
         // Keep album/playlist identity centred and free of inline badges.
         Text(
@@ -404,6 +395,32 @@ internal fun NativeReleaseHeaderLayout(
                     modifier = Modifier.padding(horizontal = HEADER_GUTTER),
                 )
             }
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = if (immersiveArtwork) 0.dp else topInset ?: nativeCollectionTopChromeInset(), bottom = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (immersiveArtwork) {
+            Box(Modifier.fillMaxWidth().aspectRatio(0.88f)
+                .testTag("native-release-editorial-hero")) {
+                artwork()
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) { labels() }
+            }
+        } else {
+            Box(
+                Modifier.size(sleeveSize)
+                    .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
+                    .background(palette.elevated)
+                    .thumbnailBorder(SLEEVE_SHAPE),
+                content = artwork,
+            )
+            Spacer(Modifier.height(20.dp))
+            labels()
         }
         actions()
     }

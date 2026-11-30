@@ -105,4 +105,3 @@ Aria is an independent derivative of [BitChord](https://github.com/kushagrasingh
 - **Lyrics providers** — credit to [lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [PaxSenix](https://lyrics.paxsenix.org), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [Unison](https://unison.boidu.dev), [Megalobiz](https://www.megalobiz.com), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net), [Musixmatch](https://www.musixmatch.com) and [Genius](https://genius.com).
 
 Licensed under the GNU General Public License v3.0; see [LICENSE](LICENSE). Distributed derivative builds must comply with the applicable license obligations, including corresponding source. Aria is not affiliated with the music services it interoperates with.
-

@@ -1,0 +1,36 @@
+# The one-shot REA import is already an ancestor of the integrated IDM.
+# Retain a read-only regression check rather than replaying the historical merge.
+name: IDM + REA global toolbar integration (no main merge)
+on:
+  push:
+    branches: [integration/idm-providers-main-20261121]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  integrate:
+    name: Verify integrated REA toolbar contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reviewed REA ancestry and combined toolbar
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 8fac282fccb5bd14887f224156f0b5c52d37c67e HEAD
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          source = Path("app/src/main/java/com/music/aria/MainActivity.kt").read_text()
+          for expected in (
+              "showActions = !appleSearchRootChrome && !showSources,",
+              "rootActionsOffset = nativeTopBarActionsOffset(",
+              "backButtonOffset = nativeTopBarBackOffset(),",
+              "if (!showSources) FrostedTopBar(",
+          ):
+              assert expected in source, expected
+          print("Reviewed REA toolbar preserved; no historical merge replay.")
+          PYCODE

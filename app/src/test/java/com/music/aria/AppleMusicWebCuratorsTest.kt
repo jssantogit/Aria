@@ -1,0 +1,214 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.provider.applemusicweb.*
+import com.music.aria.data.providers.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class AppleMusicWebCuratorsTest {
+    private val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+    private val search = ProviderCapability.CATALOG_SEARCH
+    private val editorial = ProviderCapability.EDITORIAL_DISCOGRAPHY
+    private fun gate(vararg caps: ProviderCapability) = ProviderPolicyGate(ProviderCapabilityPolicy(
+        listOf(ProviderDescriptor(key, setOf(search,editorial), ProviderReadiness.READY)),
+        caps.associateWith { listOf(ProviderChoice(key,true,0)) },
+    ))
+
+    private val curator = """{"data":[{"id":"123","type":"apple-curators","attributes":{"name":"Apple Music Metal"},
+      "relationships":{"grouping":{"data":[{"relationships":{"tabs":{"data":[{"relationships":{"children":{"data":[
+      {"attributes":{"name":"Lançamentos recentes"},"relationships":{"room":{"data":[{"id":"456","type":"rooms"}]}}},
+      {"attributes":{"name":"Playlists"},"relationships":{"room":{"data":[{"id":"789","type":"rooms"}]}}}
+      ]}}}]}}}]}}}]}"""
+
+    @Test fun curatorKeepsNativeIdentityAndRoomProvenance() = runBlocking {
+        var requests = 0
+        val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { cap,path,args ->
+            requests++
+            assertEquals(editorial,cap)
+            assertEquals("/v1/catalog/br/apple-curators/123",path)
+            assertEquals("grouping,playlists",args["include"])
+            curator
+        })
+        assertEquals(ProviderCallResult.Denied, AppleMusicWebEditorialGateway(catalog,gate(search)).appleCurator("123","br"))
+        assertEquals(0,requests)
+        val outcome = (AppleMusicWebEditorialGateway(catalog,gate(editorial)).appleCurator("123","br")
+            as ProviderCallResult.Success).value.outcome as AppleMusicWebOutcome.Complete
+        val value = outcome.value
+        assertEquals("123",value.identity.id)
+        assertEquals(listOf("456"),value.rooms.filter(::isAppleMusicWebCuratorReleaseRoom).map { it.id })
+        assertTrue(value.rooms.all { it.curatorId == "123" && it.genreId == null })
+        assertNull(resolveAppleMusicWebHomeRoom(value.rooms,"br",AppleMusicWebHomeShelf.RECENT_RELEASES))
+    }
+
+    @Test fun curatorSearchCannotSelectParentExternalOrAmbiguousIdentity() = runBlocking {
+        val ref = AppleMusicWebCuratorRef("123","br","Apple Music Metal")
+        assertEquals(ref,resolveAppleMusicWebGenreCurator(listOf(ref),"br","metal"))
+        assertNull(resolveAppleMusicWebGenreCurator(listOf(ref),"br","hard rock"))
+        assertNull(resolveAppleMusicWebGenreCurator(listOf(ref),"fr","metal"))
+        assertNull(resolveAppleMusicWebGenreCurator(listOf(ref,ref.copy(id="456")),"br","metal"))
+        val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { _,_,_ ->
+            """{"results":{"apple-curators":{"data":[{"id":"123","type":"curators","attributes":{"name":"Apple Music Metal"}}]}}}"""
+        })
+        assertTrue(AppleMusicWebEditorialGateway(catalog,gate(search)).searchAppleCurators("Metal","br") is ProviderCallResult.Failed)
+    }
+
+    @Test fun localizedCuratorNamesAndPublicReferenceRemainScoped() {
+        val rnb = AppleMusicWebCuratorRef("123","br","Apple Music: R&B")
+        val electronic = AppleMusicWebCuratorRef("124","br","Apple Music: eletrônica")
+        assertEquals(rnb,resolveAppleMusicWebGenreCurator(listOf(rnb),"br","rnb"))
+        assertEquals(electronic,resolveAppleMusicWebGenreCurator(listOf(electronic),"br","electronic"))
+        assertNull(resolveAppleMusicWebGenreCurator(listOf(electronic),"br","house"))
+        assertEquals("976439543",appleMusicWebPublicCuratorReference("br","metal"))
+        assertNull(appleMusicWebPublicCuratorReference("us","metal"))
+        assertNull(appleMusicWebPublicCuratorReference("br","folk"))
+        assertTrue("R&B" in appleMusicWebCuratorQueries("rnb"))
+        assertTrue("eletrônica" in appleMusicWebCuratorQueries("electronic"))
+    }
+
+    @Test fun parentCuratorRequiresExactStyleEvidenceAndDoesNotInventAlbums() {
+        val parent = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
+        val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Metal"))
+        val room = AppleMusicWebRoomRef("br",null,"123","Playlists",parent.id)
+        assertTrue(amsSupportsEditorialTag("death metal"))
+        assertNull(resolveAppleMusicWebGenreCurator(listOf(parent),"br","death metal"))
+        assertTrue(amsVerifiedStyleParent(parent,"death metal"))
+        assertFalse(amsVerifiedStyleParent(parent.copy(id="999"),"death metal"))
+        assertFalse(appleMusicWebCuratedAlbumMatches(parent,"death metal",album))
+        assertTrue(appleMusicWebCuratedAlbumMatches(parent,"death metal",album.copy(genreNames=listOf("Death Metal"))))
+        val playlist = AppleMusicWebItem("pl.123",AppleMusicWebKind.PLAYLIST,"br","Death Metal Essentials")
+        assertTrue(appleMusicWebCuratedPlaylistMatches(parent,"death metal",playlist,room))
+        assertFalse(appleMusicWebCuratedPlaylistMatches(parent,"thrash metal",playlist,room))
+        assertFalse(appleMusicWebCuratedPlaylistMatches(parent,"death metal",playlist.copy(title="Best of Metal"),room))
+        assertFalse(appleMusicWebCuratedPlaylistMatches(parent,"death metal",playlist,room.copy(curatorId="999")))
+    }
+
+    @Test fun classicMetalReferenceAndLinkedAlbumMembershipStayScoped() {
+        assertTrue(amsExactStylePlaylistTitle("Metal clássico: essenciais","heavy metal"))
+        assertFalse(amsExactStylePlaylistTitle("Metal clássico","death metal"))
+        val identity=AppleMusicWebItem("pl.cd0d991ea9b74d6298e094799ea94ee7",AppleMusicWebKind.PLAYLIST,"br","Metal clássico",artistName="Apple Music: metal")
+        assertTrue(amsVerifiedStylePlaylistReference(identity,"heavy metal","br"))
+        assertFalse(amsVerifiedStylePlaylistReference(identity.copy(artistName="User"),"heavy metal","br"))
+        val song=AppleMusicWebItem("123",AppleMusicWebKind.SONG,"br","Song",storeUrl="https://music.apple.com/br/album/album/456?i=123")
+        val album=AppleMusicWebItem("456",AppleMusicWebKind.ALBUM,"br","Album")
+        val playlist=AppleMusicWebPlaylist(identity,listOf(song,song.copy(id="999"),song.copy(storefront="us")))
+        assertEquals("456",com.music.aria.ui.amsStyleSongAlbumId(song,"br"))
+        assertNull(com.music.aria.ui.amsStyleSongAlbumId(song.copy(albumId="789"),"br"))
+        val shelf=com.music.aria.ui.amsStylePlaylistAlbumShelf(playlist,"br",listOf(album,album.copy(id="789")))
+        assertEquals("Álbuns das playlists",shelf?.title)
+        assertEquals(listOf(album.scopedId),shelf?.items?.map { it.browseId })
+    }
+
+    @Test fun sharedCuratorDoesNotMakeEveryAlbumBelongToBothGenres() {
+        val shared = AppleMusicWebCuratorRef("982356287","br","Apple Music: pagode e samba")
+        val samba = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Samba"))
+        val pagode = samba.copy(id="2",genreNames=listOf("Pagode"))
+        assertTrue(appleMusicWebCuratorMatches(shared,"br","samba"))
+        assertTrue(appleMusicWebCuratorMatches(shared,"br","pagode"))
+        assertTrue(appleMusicWebCuratedAlbumMatches(shared,"samba",samba))
+        assertFalse(appleMusicWebCuratedAlbumMatches(shared,"pagode",samba))
+        assertTrue(appleMusicWebCuratedAlbumMatches(shared,"pagode",pagode))
+        assertFalse(appleMusicWebCuratedAlbumMatches(shared,"samba",pagode))
+        assertFalse(appleMusicWebCuratedAlbumMatches(shared,"pagode",samba.copy(genreNames=emptyList())))
+        assertFalse(appleMusicWebCuratorMatches(shared.copy(id="999"),"br","pagode"))
+        assertEquals(15,amsEditorialGenreCorpus.distinct().size)
+        assertEquals(listOf("pop","rock","rap","electronic","jazz","k-pop","metal","rnb",
+            "soul","samba","blues","pagode","forro","reggae","indie"),amsEditorialGenreCorpus)
+        assertTrue(amsEditorialGenreCorpus.none { it in setOf("folk","hard rock","house","techno","trance","smooth jazz","bluegrass","trap") })
+    }
+
+    @Test fun forroSharedCuratorRequiresExplicitGenreEvidence() {
+        val ref = AppleMusicWebCuratorRef("1586015196","br","Apple Music Forró e piseiro")
+        val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Forró"))
+        assertEquals("1586015196",appleMusicWebPublicCuratorReference("br","forro"))
+        assertNull(appleMusicWebPublicCuratorReference("us","forro"))
+        assertTrue("forró" in appleMusicWebCuratorQueries("forro"))
+        assertTrue("Apple Music forró e piseiro" in appleMusicWebCuratorQueries("forro"))
+        assertTrue(appleMusicWebCuratorMatches(ref,"br","forro"))
+        assertTrue(appleMusicWebCuratorIsSharedForTag(ref,"forro"))
+        assertTrue(appleMusicWebCuratedAlbumMatches(ref,"forro",album))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"forro",album.copy(genreNames=listOf("Piseiro"))))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"forro",album.copy(genreNames=listOf("Brazilian"))))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"forro",album.copy(genreNames=emptyList())))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"forro",album.copy(storefront="us")))
+        assertFalse(appleMusicWebCuratorMatches(ref.copy(id="999"),"br","forro"))
+    }
+
+    @Test fun soulCombinedLabelRequiresVerifiedSoulReleaseRoom() {
+        val ref = AppleMusicWebCuratorRef("976439585","br","Apple Music Soul e funk")
+        val room = AppleMusicWebRoomRef("br",null,"123","Lançamentos recentes",ref.id)
+        val combined = AppleMusicWebItem("6779424635",AppleMusicWebKind.ALBUM,"br","Mood 2",genreNames=listOf("R&B/Soul"))
+        assertEquals(AppleMusicWebCuratedAlbumEvidence.SOUL_COMBINED_LABEL,
+            appleMusicWebCuratedAlbumEvidence(ref,"soul",combined,room))
+        assertEquals(AppleMusicWebCuratedAlbumEvidence.EXACT_GENRE_LABEL,
+            appleMusicWebCuratedAlbumEvidence(ref,"soul",combined.copy(genreNames=listOf("Soul")),room))
+        assertFalse(appleMusicWebGenreNameMatches("R&B/Soul","soul"))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"soul",combined))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"soul",combined,room.copy(curatorId="999")))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"soul",combined,room.copy(storefront="us")))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"soul",combined,room.copy(title="Playlists")))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"soul",combined,room.copy(genreId="21")))
+        for (labels in listOf(listOf("Funk"),listOf("R&B"),listOf("Hip-Hop/Rap"),listOf("Music"),emptyList())) {
+            assertFalse(appleMusicWebCuratedAlbumMatches(ref,"soul",combined.copy(genreNames=labels),room))
+        }
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"soul",combined.copy(storefront="us"),room))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref.copy(id="999"),"soul",combined,room.copy(curatorId="999")))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"samba",combined,room))
+    }
+
+    @Test fun reggaeCuratorIsExactAndDoesNotBorrowRapIdentity() {
+        val ref = AppleMusicWebCuratorRef("976439552","br","Apple Music: reggae")
+        val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A")
+        assertEquals("976439552",appleMusicWebPublicCuratorReference("br","reggae"))
+        assertNull(appleMusicWebPublicCuratorReference("us","reggae"))
+        assertNull(appleMusicWebPublicCuratorReference("br","trap"))
+        assertTrue(appleMusicWebCuratorMatches(ref,"br","reggae"))
+        assertFalse(appleMusicWebCuratorIsSharedForTag(ref,"reggae"))
+        assertTrue(appleMusicWebCuratedAlbumMatches(ref,"reggae",album))
+        assertFalse(appleMusicWebCuratedAlbumMatches(ref,"reggae",album.copy(storefront="us")))
+        assertFalse(appleMusicWebCuratorMatches(AppleMusicWebCuratorRef("989061413","br","Apple Music: hip-hop/rap"),"br","reggae"))
+        assertEquals(15,amsEditorialGenreCorpus.distinct().size)
+        assertTrue("reggae" in amsEditorialGenreCorpus && "trap" !in amsEditorialGenreCorpus)
+    }
+
+    @Test fun wrongCuratorIdentityOrTypeCannotPublishRooms() = runBlocking {
+        for (body in listOf(curator.replace("\"id\":\"123\"","\"id\":\"124\""),
+            curator.replace("\"apple-curators\"","\"curators\""))) {
+            val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { _,_,_ -> body })
+            assertTrue(AppleMusicWebEditorialGateway(catalog,gate(editorial)).appleCurator("123","br") is ProviderCallResult.Failed)
+        }
+        assertFalse(AppleMusicWebOperationRegistry.allows(search,"/v1/catalog/br/apple-curators/123"))
+        assertFalse(AppleMusicWebOperationRegistry.allows(editorial,"/v1/catalog/br/apple-curators/123/playlists"))
+    }
+
+    @Test fun liveKnownMetalPage() = runBlocking {
+        org.junit.Assume.assumeTrue(System.getenv("AMS_CURATOR_LIVE") == "1")
+        val gate = gate(search,editorial)
+        val gateway = AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
+            admission = RateLimitedProviderTransport { gate },
+        )),gate)
+        // Exact public reference supplied by the user. Test anchor only;
+        // production discovery does not hardcode this ID.
+        val response = gateway.appleCurator("976439543","br")
+        val page = ((response as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value
+        println("AMS_CURATOR|tag=metal|stage=detail|rooms=" + (page?.rooms?.size ?: 0) +
+            "|reason=" + when (val cause = (response as? ProviderCallResult.Failed)?.cause) {
+                is AppleMusicWebHttpException -> "http_" + cause.status
+                is AppleMusicWebProtocolException -> "protocol"
+                else -> if (page != null) "success" else "unavailable"
+            })
+        assertNotNull(page)
+        assertNotNull(resolveAppleMusicWebGenreCurator(listOf(page!!.identity),"br","metal"))
+        val releases = page.rooms.filter(::isAppleMusicWebCuratorReleaseRoom)
+        assertTrue(releases.isNotEmpty())
+        val albums = linkedSetOf<String>()
+        for (room in releases.take(3)) {
+            val result = gateway.roomContents(room,AppleMusicWebKind.ALBUM)
+            val rows = ((result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value
+            println("AMS_CURATOR|tag=metal|stage=room|albums=" + (rows?.items?.size ?: 0))
+            assertNotNull(rows)
+            albums += rows!!.items.map { it.scopedId }
+        }
+        assertTrue(albums.size >= 6)
+    }
+}

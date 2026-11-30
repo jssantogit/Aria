@@ -224,6 +224,9 @@ internal fun PlayerScrubber(
             mixing = mixing,
             mixPulse = mixPulse,
             transitionWindow = transitionWindow,
+            activeColor = LocalPlayerTint.current.copy(alpha = 0.92f),
+            inactiveColor = LocalPlayerTint.current.copy(alpha = 0.26f),
+            markerColor = LocalPlayerTint.current.copy(alpha = 0.5f),
         )
         Box(
             modifier = Modifier
@@ -301,17 +304,8 @@ private const val MIXING_LABEL_REST = 0.5f
  */
 private const val BADGE_SIZE_BUMP = 0.5f
 
-/**
- * The colour every secondary line and glyph in the player is set in — artist,
- * timestamps, quality badge, the lyrics/output/queue row, the menu glyphs.
- *
- * Apple Music sets those in the sleeve's own colour lifted pale rather than a
- * translucent white — see [com.music.aria.ui.theme.rememberPlayerTint].
- * Provided at the top of the player; white anywhere it isn't, while the
- * sleeve is still being read, and while a Spotify Canvas fills the screen,
- * where there is no sleeve colour to echo. The title, transport, seek and
- * volume bars stay white on purpose.
- */
+/** Neutral black/white foreground for the player. Artwork colors belong to
+ * the backdrop, never the controls; alpha still expresses emphasis and state. */
 internal val LocalPlayerTint = compositionLocalOf { Color.White }
 
 /**
@@ -342,6 +336,7 @@ internal fun PlaybackQualityLabel(
     val racingLossless by NerdStats.racingLossless.collectAsStateWithLifecycle()
     LosslessOrStats(
         isLoading = isLoading,
+        isAudioPreview = song.isAudioPreview,
         stillRacing = song.videoId in racingLossless,
         losslessRequested = effectiveQuality == AudioQuality.LOSSLESS,
         nerdStats = nerdStats,
@@ -480,7 +475,7 @@ internal fun TransportRow(
             // would shunt everything below it on every load.
             Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
-                    color = Color.White,
+                    color = LocalPlayerTint.current,
                     strokeWidth = 3.dp,
                     modifier = Modifier.size(if (compact) 30.dp else 38.dp),
                 )
@@ -539,6 +534,9 @@ internal fun VolumeRow(
             onValueChangeFinished = onValueChangeFinished,
             idleHeight = 6.dp,
             activeHeight = 10.dp,
+            activeColor = LocalPlayerTint.current.copy(alpha = 0.92f),
+            inactiveColor = LocalPlayerTint.current.copy(alpha = 0.26f),
+            markerColor = LocalPlayerTint.current.copy(alpha = 0.5f),
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(10.dp))
@@ -587,6 +585,7 @@ internal fun playerPanelMotionMillis(base: Int, reduced: Boolean): Int =
 @Composable
 internal fun PlayerActionRow(
     lyricsOpen: Boolean,
+    lyricsEnabled: Boolean = true,
     queueOpen: Boolean,
     shuffleEnabled: Boolean,
     repeatMode: Int,
@@ -638,6 +637,7 @@ internal fun PlayerActionRow(
                     // opening either closes the other; lit to say which is up.
                     onClick = onToggleLyrics,
                     highlighted = lyricsOpen,
+                    enabled = lyricsEnabled,
                 )
             }
             AnimatedContent(
@@ -825,7 +825,7 @@ private fun TransportGlyph(
         Icon(
             painter = painterResource(icon),
             contentDescription = contentDescription,
-            tint = Color.White.copy(alpha = alpha),
+            tint = LocalPlayerTint.current.copy(alpha = alpha),
             modifier = Modifier
                 .size(size)
                 .then(if (heightScale != 1f) Modifier.graphicsLayer { scaleY = heightScale } else Modifier),
@@ -1205,6 +1205,7 @@ private fun BottomGlyph(
      * ask for a window.
      */
     tapWindowMs: Long = 0L,
+    enabled: Boolean = true,
 ) {
     val haptics = rememberHaptics()
     // Read only from the click handler, never during composition, so writing it
@@ -1221,6 +1222,7 @@ private fun BottomGlyph(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
             ) {
                 val now = uptimeMillis()
                 if (now - lastTap.longValue >= tapWindowMs) {
@@ -1232,7 +1234,7 @@ private fun BottomGlyph(
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        val tint = LocalPlayerTint.current.copy(alpha = if (highlighted) 1f else 0.75f)
+        val tint = LocalPlayerTint.current.copy(alpha = if (!enabled) 0.30f else if (highlighted) 1f else 0.75f)
         if (icon != null) {
             Icon(
                 imageVector = icon,
@@ -1578,6 +1580,7 @@ private fun formatTime(ms: Long): String {
 @Composable
 private fun LosslessOrStats(
     isLoading: Boolean,
+    isAudioPreview: Boolean,
     stillRacing: Boolean,
     losslessRequested: Boolean,
     nerdStats: NerdStats.Snapshot?,
@@ -1591,8 +1594,17 @@ private fun LosslessOrStats(
         measuredHighQuality = nerdStats?.isHiQuality == true,
         measuredMediumQuality = nerdStats?.isMediumQuality == true,
         resolving = stillRacing || (isLoading && losslessRequested && nerdStats == null),
+        isAudioPreview = isAudioPreview,
     )
     when {
+        measuredBadge == AppleQualityBadgeKind.PREVIEW -> LosslessLabel(
+            text = stringResource(Res.string.audio_preview),
+            iconPainter = rememberVectorPainter(Icons.Rounded.Headphones),
+            iconSize = 13.dp,
+            animated = false,
+            modifier = modifier,
+            appleStyle = appleStyle,
+        )
         // Still resolving — either the player itself is buffering, or a
         // module is still racing YouTube for this track in the background
         // (see [NerdStats.racingLossless]) even though YouTube already won
@@ -1684,14 +1696,14 @@ private fun LosslessOrStats(
 private fun AppleDolbyAtmosBadge(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
+            .background(LocalPlayerTint.current.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
             .padding(horizontal = 7.dp, vertical = 3.5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(Res.drawable.ic_apple_nowplaying_dolby_atmos),
             contentDescription = "Dolby Atmos",
-            tint = LocalPlayerTint.current.copy(alpha = 0.9f),
+            tint = LocalPlayerTint.current,
             modifier = Modifier.size(width = 83.dp, height = 15.dp),
         )
     }
@@ -1732,7 +1744,7 @@ private fun LosslessLabel(
         // call in place rather than through an offscreen buffer: the glyph and
         // the word never overlap, so there is nothing a buffer would fix.
         modifier = modifier
-            .then(if (appleStyle) Modifier.background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
+            .then(if (appleStyle) Modifier.background(LocalPlayerTint.current.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
                 .padding(horizontal = 7.dp, vertical = 3.5.dp) else Modifier)
             .graphicsLayer {
                 alpha = pulse?.value ?: 1f
@@ -1741,7 +1753,7 @@ private fun LosslessLabel(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = LocalPlayerTint.current.copy(alpha = if (appleStyle) 0.85f else if (animated) 0.7f else 0.45f)
+        val tint = LocalPlayerTint.current
         // At the drawable's own size — the wave is wide, the double-D
         // nearly square, and one box squashed one of them.
         Icon(
@@ -1753,7 +1765,7 @@ private fun LosslessLabel(
         )
         Spacer(Modifier.width(if (appleStyle) 5.dp else 4.dp))
         if (animated) {
-            ShimmerText(text = text)
+            ShimmerText(text = text, foreground = tint)
         } else {
             Text(
                 text = text,
@@ -1764,7 +1776,7 @@ private fun LosslessLabel(
                     // otherwise make the 11sp Apple badge visibly too tall.
                     lineHeight = if (appleStyle) 13.sp else MaterialTheme.typography.labelMedium.lineHeight,
                 ),
-                color = LocalPlayerTint.current.copy(alpha = if (appleStyle) 0.9f else 0.45f),
+                color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1793,6 +1805,7 @@ private fun ShimmerText(
         fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
     ),
     baseAlpha: Float = 0.55f,
+    foreground: Color = Color.Unspecified,
 ) {
     val transition = rememberInfiniteTransition(label = "lossless-shimmer")
     val progress = transition.animateFloat(
@@ -1804,7 +1817,7 @@ private fun ShimmerText(
         ),
         label = "lossless-shimmer-progress",
     )
-    val tint = LocalPlayerTint.current
+    val tint = if (foreground == Color.Unspecified) LocalPlayerTint.current else foreground
     val baseColor = tint.copy(alpha = baseAlpha)
     // The glyphs are laid out and drawn once, in the plain tint, and the moving
     // band is painted over them in the draw phase with SrcIn — which keeps the

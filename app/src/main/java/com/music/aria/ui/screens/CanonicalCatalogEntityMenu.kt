@@ -23,10 +23,41 @@ internal data class CanonicalCatalogEntityMenuSpec(
     val musicBrainzUrl: String,
     val ratingLabel: String,
     val playlistKind: CanonicalSearchKind?,
+    val sourceUrl: String? = musicBrainzUrl.takeIf(String::isNotBlank),
+    val sourceLabel: String = "Ver no MusicBrainz",
 )
 
-internal fun canonicalCatalogEntityMenuSpec(browseId: String?): CanonicalCatalogEntityMenuSpec? {
+internal fun canonicalCatalogEntityMenuSpec(
+    browseId: String?, sourceStoreUrl: String? = null,
+): CanonicalCatalogEntityMenuSpec? {
     val target = browseId?.let(::canonicalCatalogEntityRatingTarget) ?: return null
+    if (target.entityId.startsWith("apple_music_web:")) {
+        val (type,label) = when(target.entityType) {
+            "ARTIST" -> BrowseType.ARTIST to "Avaliar artista"
+            "ALBUM" -> BrowseType.ALBUM to "Avaliar álbum"
+            "PLAYLIST" -> BrowseType.PLAYLIST to "Avaliar playlist"
+            else -> return null
+        }
+        return CanonicalCatalogEntityMenuSpec(type,target,"",label,null,
+            sourceUrl=appleMusicWebVerifiedRouteUrl(sourceStoreUrl,browseId),
+            sourceLabel="Abrir no Apple Music")
+    }
+    if (target.entityId.startsWith("itunes:") || target.entityId.startsWith("discogs:")) {
+        val isDiscogs = target.entityId.startsWith("discogs:")
+        val artist = target.entityType == "ARTIST"
+        val source = if (isDiscogs)
+            com.music.aria.ui.discogsNativeAttributionUrl(browseId)
+        else verifiedAppleDetailStoreUrl(sourceStoreUrl, browseId)
+        return CanonicalCatalogEntityMenuSpec(
+            browseType = if (artist) BrowseType.ARTIST else BrowseType.ALBUM,
+            ratingTarget = target,
+            musicBrainzUrl = "",
+            ratingLabel = if (artist) "Avaliar artista" else "Avaliar álbum",
+            playlistKind = null,
+            sourceUrl = source,
+            sourceLabel = if (isDiscogs) "Abrir no Discogs" else "Abrir no Apple Music",
+        )
+    }
     val (type, endpoint, label) = when (target.entityType) {
         "ARTIST" -> Triple(BrowseType.ARTIST, "artist", "Avaliar artista")
         "ALBUM" -> Triple(BrowseType.ALBUM, "release", "Avaliar álbum")
@@ -63,11 +94,22 @@ internal fun CanonicalCatalogEntityMenuBody(
     subtitle: String,
     artworkUrl: String?,
     presentation: SongActionsPresentation = SongActionsPresentation.Menu,
+    sourceStoreUrl: String? = null,
     onDismiss: () -> Unit,
     onRate: (CanonicalCatalogEntityMenuSpec) -> Unit,
     onAddVerifiedRecordings: ((CanonicalCatalogEntityMenuSpec) -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
+    onOpenLabel: String? = null,
+    isCurrent: () -> Boolean = { true },
+    onAddAmsCollection: (() -> Unit)? = null,
+    onAmsPlay: (() -> Unit)? = null,
+    onAmsShuffle: (() -> Unit)? = null,
+    onAmsPlayNext: (() -> Unit)? = null,
+    onAmsAddToQueue: (() -> Unit)? = null,
 ) {
-    val spec = remember(browseId) { canonicalCatalogEntityMenuSpec(browseId) } ?: return
+    val spec = remember(browseId,sourceStoreUrl) {
+        canonicalCatalogEntityMenuSpec(browseId,sourceStoreUrl)
+    } ?: return
     val context = LocalContext.current
     val repository = remember(context) {
         CatalogMetadataPinRepository.get(context.applicationContext)
@@ -81,7 +123,9 @@ internal fun CanonicalCatalogEntityMenuBody(
             artworkUrl = trustedCatalogMetadataPinArtwork(artworkUrl),
         )
     }
-    val canPin = validCatalogMetadataPin(pin)
+    // Only expose pinning for sources with a verified Library reopen route.
+    val canPin = (browseId.startsWith("catalog:") || browseId.startsWith("apple_music_web:")) &&
+        validCatalogMetadataPin(pin)
     val pinned = pinnedItems.any { it.browseId == browseId }
 
     BrowseActionsSheet(
@@ -94,31 +138,46 @@ internal fun CanonicalCatalogEntityMenuBody(
             fromCard = false,
         ),
         presentation = presentation,
-        // This identity is a MusicBrainz entity only; never supply onPlay,
-        // onShuffle, onPlayNext or onAddToQueue.
-        onAddToPlaylist = if (spec.playlistKind != null && onAddVerifiedRecordings != null) {
+        onOpen = onOpen?.let { open -> { if (isCurrent()) open() } },
+        onOpenLabel = onOpenLabel,
+        // Only AMS collections can receive explicitly admitted sample actions.
+        onPlay = amsCollectionMenuAction(spec,onAmsPlay,isCurrent,onDismiss),
+        onShuffle = amsCollectionMenuAction(spec,onAmsShuffle,isCurrent,onDismiss),
+        onPlayNext = amsCollectionMenuAction(spec,onAmsPlayNext,isCurrent,onDismiss),
+        onAddToQueue = amsCollectionMenuAction(spec,onAmsAddToQueue,isCurrent,onDismiss),
+        onAddToPlaylist = if (onAddAmsCollection != null && spec.ratingTarget.entityId.startsWith("apple_music_web:") &&
+            spec.browseType in setOf(BrowseType.ALBUM,BrowseType.PLAYLIST)) {
+            { if (isCurrent()) { onDismiss(); onAddAmsCollection() } }
+        } else if (spec.playlistKind != null && onAddVerifiedRecordings != null) {
             {
-                onDismiss()
-                onAddVerifiedRecordings(spec)
+                if (isCurrent()) {
+                    onDismiss()
+                    onAddVerifiedRecordings(spec)
+                }
             }
         } else null,
         onEditRating = {
-            onDismiss()
-            onRate(spec)
+            if (isCurrent()) {
+                onDismiss()
+                onRate(spec)
+            }
         },
         isPinned = pinned,
         onTogglePin = if (canPin) {
             {
-                repository.toggle(pin)
-                onDismiss()
+                if (isCurrent()) {
+                    repository.toggle(pin)
+                    onDismiss()
+                }
             }
         } else null,
-        onShare = {
+        onShare = share@{
+            if (!isCurrent()) return@share
             onDismiss()
             val text = buildString {
                 append(title)
                 if (subtitle.isNotBlank()) append(" — ").append(subtitle)
-                append("\n").append(spec.musicBrainzUrl)
+                spec.sourceUrl?.let { append("\n").append(it) }
             }
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -126,12 +185,22 @@ internal fun CanonicalCatalogEntityMenuBody(
             }
             context.startActivity(Intent.createChooser(share, "Compartilhar catálogo"))
         },
-        onViewSource = {
-            onDismiss()
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(spec.musicBrainzUrl)),
-            )
-        },
-        viewSourceLabel = "Ver no MusicBrainz",
+        onViewSource = spec.sourceUrl?.let { source -> {
+            if (isCurrent()) {
+                onDismiss()
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+                }
+                Unit
+            }
+        } },
+        viewSourceLabel = spec.sourceLabel,
     )
+}
+
+internal fun amsCollectionMenuAction(spec: CanonicalCatalogEntityMenuSpec, action: (() -> Unit)?,
+    isCurrent: () -> Boolean, dismiss: () -> Unit): (() -> Unit)? {
+    if (action == null || !spec.ratingTarget.entityId.startsWith("apple_music_web:") ||
+        spec.browseType !in setOf(BrowseType.ALBUM,BrowseType.PLAYLIST)) return null
+    return { if (isCurrent()) { dismiss(); action() } }
 }

@@ -144,11 +144,14 @@ fun LibraryScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            // The Apple Library heading shares the vertical band of the
-            // floating root actions. The generic page inset placed it an
-            // entire toolbar-height too low in device comparisons.
+            // The shared content inset clears the physically lowered buttons.
+            // Lift the large ROOT heading into the same band as their circles,
+            // without lifting the category rows under those buttons.
             contentPadding = if (navigationHome) PaddingValues(
-                top = (contentPadding.calculateTopPadding() - 48.dp).coerceAtLeast(0.dp),
+                top = rootLandingTitleListTopInset(
+                    contentPadding.calculateTopPadding(),
+                    titleInnerTop = 4.dp,
+                ),
                 bottom = contentPadding.calculateBottomPadding(),
             ) else contentPadding,
         ) {
@@ -465,6 +468,7 @@ fun LibraryGridPage(
     onItemLongPress: (ShelfItem) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    rankByBrowseId: Map<String,Int> = emptyMap(),
     onNewPlaylist: (() -> Unit)? = null,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
@@ -476,7 +480,7 @@ fun LibraryGridPage(
     // Pinning wins over the default order, but an explicit sort is a stronger,
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
-    val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
+    val sortedShelf = if (rankByBrowseId.isNotEmpty()) shelf else shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
@@ -499,8 +503,9 @@ fun LibraryGridPage(
                 }
             }
             items(sortedShelf.items, key = { it.browseId ?: it.title }) { item ->
+                val rank = rankByBrowseId[item.browseId]
                 ShelfCard(
-                    item = item,
+                    item = if (rank == null) item else item.copy(title = "$rank. ${item.title}"),
                     onClick = { onItemClick(item) },
                     onLongPress = { onItemLongPress(item) },
                     modifier = Modifier.fillMaxWidth(),

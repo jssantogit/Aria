@@ -1,6 +1,5 @@
 package com.music.aria.ui.player
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -18,7 +17,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
-import com.music.aria.ui.theme.rememberPlayerTint
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import androidx.compose.animation.core.AnimationVector1D
@@ -685,27 +683,33 @@ internal fun AppleQueueHeaderAction(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = imageVector,
-            contentDescription = description,
-            tint = Color.White,
+        // Measure a stationary slot, not the press-scaled glyph. The menu
+        // spotlight must not move or resize as the touch animation settles.
+        Box(
             modifier = Modifier.size(34.dp)
-                .graphicsLayer {
+                .then(if (onBoundsChanged == null) Modifier else Modifier.onGloballyPositioned { coords ->
+                    val origin = coords.positionOnScreen()
+                    if (origin.x.isFinite() && origin.y.isFinite()) {
+                        onBoundsChanged(androidx.compose.ui.unit.IntRect(
+                            origin.x.toInt(), origin.y.toInt(),
+                            (origin.x + coords.size.width).toInt(),
+                            (origin.y + coords.size.height).toInt(),
+                        ))
+                    }
+                }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = imageVector,
+                contentDescription = description,
+                tint = LocalPlayerTint.current,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
                     alpha = pressAlpha
-                }
-                .then(if (onBoundsChanged == null) Modifier else Modifier.onGloballyPositioned { coords ->
-                    // The menu opens in another Dialog with a different window
-                    // origin. Publish screen coordinates, matching its scrim.
-                    val origin = coords.positionOnScreen()
-                    onBoundsChanged(androidx.compose.ui.unit.IntRect(
-                        origin.x.toInt(), origin.y.toInt(),
-                        (origin.x + coords.size.width).toInt(),
-                        (origin.y + coords.size.height).toInt(),
-                    ))
-                }),
-        )
+                },
+            )
+        }
     }
 }
 
@@ -846,15 +850,8 @@ fun NowPlayingScreen(
     // lies beneath the status bar when the player expands to full bleed.
     val artTopLuminance = rememberArtworkTopBandLuminance(remoteArt, ART_PX)
     val artworkStatusScrimAlpha = topBandScrimAlpha(artTopLuminance)
-    // The sleeve's own colour, lifted pale, read off the decode the scrim above
-    // already made. Plain white until it is known, and for a sleeve with no
-    // colour to give.
-    val artworkTint = rememberPlayerTint(remoteArt, ART_PX) ?: Color.White
 
-    // Media-player convention: the player always owns light status icons. The
-    // top treatment below, rather than a window-flag flip per cover, provides
-    // their contrast and stays visually stable through artwork transitions.
-    StatusBarIcons(dark = false)
+    // Status contrast is resolved after the actual artwork and overlay state.
     // Composed only while the player is, so closing it brings the bar back.
     // The layout below reads [stableStatusBarInsets] and keeps its place.
     val hideStatusBar by PlayerSettings.hideStatusBar.collectAsStateWithLifecycle()
@@ -882,6 +879,7 @@ fun NowPlayingScreen(
     val openListenTogetherMembers: () -> Unit = { showListenTogetherMembers = true }
 
     val syncedLyricsEnabled by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
+    val lyricsAllowed = playerLyricsAllowed(song.isAudioPreview)
     val lyricsOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
     // A lambda, not a value: read by the lyric strip and panel in scopes of
     // their own, so a tick recomposes them and not the player around them.
@@ -978,9 +976,10 @@ fun NowPlayingScreen(
     var queueOpen by remember {
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.QUEUE)
     }
-    var lyricsOpen by remember {
-        mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
+    var lyricsRequested by remember {
+        mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS && lyricsAllowed)
     }
+    val lyricsOpen = lyricsAllowed && lyricsRequested
     val queueSlide = remember { mutableFloatStateOf(0f) }
     // Expensive, song-scoped preparation is deliberately staggered. The small
     // backdrop decode runs after the track hand-off has settled; lyrics and
@@ -1035,13 +1034,15 @@ fun NowPlayingScreen(
     // open but the half-player was not, so every trip into lyrics briefly
     // started an exit animation and reversed it on the following frame.
     val openLyrics: () -> Unit = {
-        lyricsControlsOpen = true
-        lyricsOpen = true
-        queueOpen = false
+        if (lyricsAllowed) {
+            lyricsControlsOpen = true
+            lyricsRequested = true
+            queueOpen = false
+        }
     }
     val closeLyrics: () -> Unit = {
         lyricsControlsOpen = false
-        lyricsOpen = false
+        lyricsRequested = false
     }
     val toggleLyrics: () -> Unit = {
         if (lyricsOpen) closeLyrics() else openLyrics()
@@ -1071,7 +1072,7 @@ fun NowPlayingScreen(
     // phone's to make, so the request is handed down and the sheet comes back
     // through [PlayerHost.LyricsShareSheet].
     var lyricsShare by remember { mutableStateOf<LyricsShareRequest?>(null) }
-    val lyricsShareEnabled = lyricsShareAvailable
+    val lyricsShareEnabled = lyricsAllowed && lyricsShareAvailable
     val lyricPicker = rememberLyricsPicker(
         song = song,
         lines = lyrics,
@@ -1085,12 +1086,22 @@ fun NowPlayingScreen(
     LaunchedEffect(lyricsShareRequestToken) {
         if (lyricsShareRequestToken > 0) {
             onLyricsShareRequestConsumed()
-            queueOpen = false
-            lyricsOpen = true
-            if (lyricsShareAvailable) lyricPicker.beginPicking()
+            if (lyricsAllowed) {
+                openLyrics()
+                if (lyricsShareEnabled) lyricPicker.beginPicking()
+            }
         }
     }
-    // Nothing here resets [lyricsOpen] on a track change, deliberately. The
+    LaunchedEffect(lyricsAllowed) {
+        if (!lyricsAllowed) {
+            closeLyrics()
+            showLyricsProviders = false
+            lyricsShare = null
+            lyricPicker.cancel()
+            if (lyricsOffsetOpen) onDismissLyricsOffset()
+        }
+    }
+    // Ordinary tracks retain [lyricsOpen] on a track change, deliberately. The
     // panel is a place, not a property of the track: someone reading along who
     // skips — or who simply lets the queue run on — means to carry on reading,
     // so the words change underneath them and the panel stays. Closing it
@@ -1598,6 +1609,7 @@ fun NowPlayingScreen(
     val playerActions: @Composable () -> Unit = {
         PlayerActionRow(
             lyricsOpen = lyricsOpen,
+            lyricsEnabled = lyricsAllowed,
             queueOpen = queueOpen,
             shuffleEnabled = shuffleEnabled,
             repeatMode = repeatMode,
@@ -1641,7 +1653,7 @@ fun NowPlayingScreen(
                 onOpenCast = { showCast = true },
             )
         }
-        if (showLyricsProviders) {
+        if (lyricsAllowed && showLyricsProviders) {
             LyricsProviderSheet(
                 hazeState = playerHaze,
                 currentSource = lyricsSource,
@@ -1673,13 +1685,13 @@ fun NowPlayingScreen(
                 },
             )
         }
-        if (lyricsOffsetOpen) {
+        if (lyricsAllowed && lyricsOffsetOpen) {
             LyricsOffsetSheet(
                 hazeState = playerHaze,
                 onDismiss = onDismissLyricsOffset,
             )
         }
-        lyricsShare?.let { request ->
+        lyricsShare?.takeIf { lyricsAllowed }?.let { request ->
             PlayerPlatform.host.LyricsShareSheet(
                 hazeState = playerHaze,
                 request = request,
@@ -1823,17 +1835,21 @@ fun NowPlayingScreen(
         // look at and keeps the subtree drawing.
         .graphicsLayer { alpha = if (docking()) dockFade().coerceAtLeast(DOCK_FADE_FLOOR) else 1f }
 
-    // Every secondary line and glyph in the player — artist, timestamps,
-    // quality badge, the lyrics/output/queue row — reads this rather than a
-    // fixed white, see [LocalPlayerTint].
-    // Back to plain white while a Spotify Canvas fills the screen: the video
-    // is the backdrop then, not the sleeve the tint was read from.
-    val playerTint by animateColorAsState(
-        targetValue = if (spotifyCanvasPresentation) Color.White else artworkTint,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "playerTint",
-    )
-    CompositionLocalProvider(LocalPlayerTint provides playerTint) {
+    // Artwork supplies the backdrop only. All foreground controls use the
+    // same neutral contrast policy, with their existing emphasis/disabled
+    // alpha. Scrimmed panels and video retain white foregrounds.
+    val controlBandLuminance = remember(artMesh) { playerControlBandLuminance(artMesh) }
+    val playerForeground = remember(controlBandLuminance, spotifyCanvasPresentation, tabletArtworkBackdrop, lyricsOpen, queueOpen, landscape) {
+        if (spotifyCanvasPresentation || tabletArtworkBackdrop || lyricsOpen || queueOpen || landscape) Color.White
+        else if (playerQualityUsesDarkForeground(controlBandLuminance)) Color.Black else Color.White
+    }
+    val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
+        showAudioPipeline || showCast || showAudioOutput || showLyricsProviders || lyricsShare != null
+    val lightArtworkStatusBand = heroMode && art.loaded && !canvasRendered &&
+        !landscape && !tabletArtworkBackdrop && !playerSubviewOpen &&
+        (artTopLuminance?.let { it >= 0.75f } == true)
+    StatusBarIcons(dark = lightArtworkStatusBand)
+    CompositionLocalProvider(LocalPlayerTint provides playerForeground) {
         if (landscape) {
             // Paused always wins outright over a scrub in progress — see
             // [ARTWORK_PAUSE_SHRINK_SCALE].
@@ -2003,7 +2019,7 @@ fun NowPlayingScreen(
                                     onOpenArtist = onOpenArtist,
                                 )
                             },
-                            lyricStrip = if (syncedLyricsEnabled) {
+                            lyricStrip = if (lyricsAllowed && syncedLyricsEnabled) {
                                 {
                                     CurrentLyricStrip(
                                         lines = lyricsTranslation.displayedLyrics,
@@ -2241,6 +2257,8 @@ fun NowPlayingScreen(
                     ArtworkMeshBackdrop(
                         mesh = artMesh,
                         seam = if (canvasFirstPortrait) renderedCanvasBottom else if (heroMode) heroHeight else 0.dp,
+                        whiteControlsWash = if (playerForeground == Color.White && !canvasFirstPortrait)
+                            playerWhiteControlsWash(controlBandLuminance) else 0f,
                         modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
                     )
                 }
@@ -2325,13 +2343,10 @@ fun NowPlayingScreen(
                 // artwork, rather than changing the status-bar glyph colour per cover.
                 // A subview replaces that hero with an artwork-derived mesh, so it gets
                 // only a modest floor rather than an opaque status-bar surface.
-                val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
-                    showAudioPipeline || showCast || showAudioOutput || showLyricsProviders ||
-                    lyricsShare != null
-                val topGradientAlpha = if (playerSubviewOpen) {
-                    maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
-                } else {
-                    artworkStatusScrimAlpha
+                val topGradientAlpha = when {
+                    lightArtworkStatusBand -> 0f
+                    playerSubviewOpen -> maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
+                    else -> artworkStatusScrimAlpha
                 }
 
                 val steps = 8
@@ -3249,7 +3264,7 @@ fun NowPlayingScreen(
                             Icon(
                                 imageVector = if (showNext) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = LocalPlayerTint.current,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
                                     .offset {
@@ -3353,10 +3368,10 @@ fun NowPlayingScreen(
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontSize = 20.sp,
                                             ),
-                                            color = Color.White,
+                                            color = LocalPlayerTint.current,
                                             enabled = scrolling,
                                             leading = if (song.isExplicit == true) {
-                                                { ExplicitBadge(color = Color.White) }
+                                                { ExplicitBadge(color = LocalPlayerTint.current) }
                                             } else {
                                                 null
                                             },
@@ -3399,7 +3414,7 @@ fun NowPlayingScreen(
                                     song = song,
                                     geometry = CompactRatingGeometry.CIRCULAR,
                                     modifier = Modifier.padding(end = 8.dp),
-                                    color = Color.White.copy(alpha = 0.84f),
+                                    color = LocalPlayerTint.current.copy(alpha = 0.84f),
                                     onClick = onEditCanonicalRating,
                                 )
                             }
@@ -3465,7 +3480,7 @@ fun NowPlayingScreen(
                         // panel, and doesn't then listen for the sleeve leaving the
                         // header — which is its first frame of moving.
                         val lyricsPanelVisible = lyricsOpen && collapseDone
-                        if (lyricsPanelVisible || playerPrewarmStage >= 2) {
+                        if (lyricsAllowed && (lyricsPanelVisible || playerPrewarmStage >= 2)) {
                                 LyricsTranslationMotion(
                                     trigger = lyricsTranslation.transition,
                                     reduceMotion = lyricsTranslation.reduceMotion,
@@ -3679,7 +3694,7 @@ fun NowPlayingScreen(
                     // accompanied by a dedicated lyrics button in the bottom row. Its
                     // one-line slot remains, invisibly, so opening lyrics cannot grow
                     // the half-player merely to make room for the source label.
-                    if (!lyricsOpen && syncedLyricsEnabled) {
+                    if (lyricsAllowed && !lyricsOpen && syncedLyricsEnabled) {
                         CurrentLyricStrip(
                             lines = lyricsTranslation.displayedLyrics,
                             trackKey = song.videoId,
@@ -3695,7 +3710,7 @@ fun NowPlayingScreen(
                             onClick = openLyrics,
                         )
                     }
-                    if (!lyricsOpen && !syncedLyricsEnabled) {
+                    if (lyricsAllowed && !lyricsOpen && !syncedLyricsEnabled) {
                         Text(
                             text = "\u00A0",
                             style = MaterialTheme.typography.titleMedium,

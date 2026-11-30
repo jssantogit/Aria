@@ -88,7 +88,7 @@ class IsrcMusicBrainzIdentityIntegrationTest {
                 else -> error("unexpected MusicBrainz path $path")
             }
         }
-        val sharedClient = MusicBrainzClient(
+        val sharedClient = authorizedMusicBrainzClient(
             transport = transport,
             rateLimiter = MusicBrainzRateLimiter(
                 nowMillis = { virtualTime },
@@ -148,7 +148,7 @@ class IsrcMusicBrainzIdentityIntegrationTest {
 
         database.openHelper.readableDatabase.query("PRAGMA user_version").use { cursor ->
             assertTrue(cursor.moveToFirst())
-            assertEquals(17, cursor.getInt(0))
+            assertEquals(18, cursor.getInt(0))
         }
         database.close()
         context.deleteDatabase(databaseName)
@@ -174,7 +174,7 @@ class IsrcMusicBrainzIdentityIntegrationTest {
                 assertEquals("isrc/$ISRC", path)
                 """{"isrc":"$ISRC","recordings":[{"id":"$MBID"}]}"""
             }
-            val client = MusicBrainzClient(
+            val client = authorizedMusicBrainzClient(
                 transport = transport,
                 rateLimiter = MusicBrainzRateLimiter(
                     nowMillis = { virtualTime },

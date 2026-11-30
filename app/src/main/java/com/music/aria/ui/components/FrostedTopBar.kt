@@ -162,6 +162,12 @@ private fun leadingInset(hasBack: Boolean): Dp = if (hasBack) BackInset else Wor
  * A 52dp parent clips hit testing to the old row even while children paint
  * below it. Reserve the entire last circle and the normal content gap.
  */
+/**
+ * This is the physical hit-test host height. The controls are visually
+ * centred in a 52dp navigation row, then shifted toward the large title.
+ * A 52dp parent clips hit testing to the old row even while children paint
+ * below it. Reserve the entire last circle and the normal content gap.
+ */
 internal val FloatingTopChromeHostHeight: Dp
     get() = TopBarContentHeight / 2 +
         HomeFloatingActionRestOffset +
@@ -236,7 +242,7 @@ fun FrostedTopBar(
     /** No empty action capsule on the Home root when its menu lives in the header. */
     showActions: Boolean = true,
     separateActions: Boolean = false,
-    /** Only root tabs with large in-list titles need the actions lowered to match. */
+    /** Displacement from the base row; one resting Y for all screens, Home scrolls. */
     rootActionsOffset: Dp = 0.dp,
     categoryBackButton: Boolean = false,
     backButtonOffset: Dp = 0.dp,
@@ -279,7 +285,8 @@ fun FrostedTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .height(FloatingTopChromeHostHeight),
+                .height(FloatingTopChromeHostHeight)
+                .testTag("native-global-floating-chrome-host"),
         ) {
             /* Temporarily hidden: keep the scrolling center-title implementation
              * intact so it can be restored without rebuilding its transitions.
@@ -363,6 +370,7 @@ fun FrostedTopBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .offset(y = topChromeChildOffset(0.dp))
                         .padding(horizontal = max(leadingInset(false), ActionsInset))
                         .offset(y = topChromeChildOffset(0.dp))
                         .graphicsLayer { alpha = titleAlpha }
@@ -392,6 +400,7 @@ fun FrostedTopBar(
                         reducedMotion = reduceMotion,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
+                            .offset(y = topChromeChildOffset(0.dp))
                             .padding(start = 4.dp)
                             .offset(y = topChromeChildOffset(0.dp))
                             .size(48.dp)

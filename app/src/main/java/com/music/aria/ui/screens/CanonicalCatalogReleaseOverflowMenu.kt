@@ -25,12 +25,27 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
     onDismiss: () -> Unit,
     hazeState: dev.chrisbanes.haze.HazeState,
     anchorBounds: androidx.compose.ui.unit.IntRect? = null,
+    sourceStoreUrl: String? = null,
+    loadAmsLabels: (suspend () -> List<CatalogMetadataRecordingLabel>?)? = null,
+    onAmsPlay: (() -> Unit)? = null,
+    onAmsShuffle: (() -> Unit)? = null,
+    onAmsPlayNext: (() -> Unit)? = null,
+    onAmsAddToQueue: (() -> Unit)? = null,
     onSettings: () -> Unit,
+    isCurrent: () -> Boolean = { true },
 ) {
-    val spec = remember(browseId) { canonicalCatalogEntityMenuSpec(browseId) }
+    val spec = remember(browseId, sourceStoreUrl) {
+        canonicalCatalogEntityMenuSpec(browseId, sourceStoreUrl)
+    }
     var ratingOpen by remember(browseId) { mutableStateOf(false) }
     var playlistOpen by remember(browseId) { mutableStateOf(false) }
-    if (playlistOpen && spec?.playlistKind != null) {
+    if (playlistOpen && loadAmsLabels != null) {
+        CanonicalSearchMetadataPlaylistPicker(
+            target=CatalogSearchPlaylistTarget(null,browseId,title,subtitle),
+            onDismiss={ playlistOpen=false },loadSourceLabels=loadAmsLabels,
+            isCurrent = isCurrent,
+        )
+    } else if (playlistOpen && spec?.playlistKind != null) {
         CanonicalSearchMetadataPlaylistPicker(
             target = CatalogSearchPlaylistTarget(
                 kind = spec.playlistKind,
@@ -39,6 +54,8 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                 artist = subtitle,
             ),
             onDismiss = { playlistOpen = false },
+            loadSourceLabels = null,
+            isCurrent = isCurrent,
         )
     }
     if (ratingOpen && spec != null) {
@@ -46,6 +63,7 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
             target = spec.ratingTarget,
             title = spec.ratingLabel,
             onDismiss = { ratingOpen = false },
+            isCurrent = isCurrent,
         )
     }
 
@@ -61,9 +79,14 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                     title = title,
                     subtitle = subtitle,
                     artworkUrl = cover,
+                    sourceStoreUrl = sourceStoreUrl,
                     onDismiss = onDismiss,
                     onRate = { ratingOpen = true },
+                    isCurrent = isCurrent,
                     onAddVerifiedRecordings = { playlistOpen = true },
+                    onAddAmsCollection = loadAmsLabels?.let { { playlistOpen=true } },
+                    onAmsPlay = onAmsPlay, onAmsShuffle = onAmsShuffle,
+                    onAmsPlayNext = onAmsPlayNext, onAmsAddToQueue = onAmsAddToQueue,
                 )
             }
             com.music.aria.FrostedMenuRow(

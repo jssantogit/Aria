@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,6 +65,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +98,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -110,6 +114,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.music.aria.ui.components.ResilientAppleCover
 import coil3.compose.LocalPlatformContext
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
@@ -174,6 +179,7 @@ import com.music.aria.ui.components.ROW_DIVIDER_INSET
 import com.music.aria.ui.components.SHELF_CARD_WIDTH
 import com.music.aria.ui.components.SongRow
 import com.music.aria.ui.components.NativeDetailTrackRowLayout
+import com.music.aria.ui.components.NativeDetailTrackArtwork
 import com.music.aria.ui.components.NativeDetailTrackNumber
 import com.music.aria.ui.components.CanonicalSongRatingStars
 import com.music.aria.ui.components.SearchPlayingBars
@@ -191,6 +197,15 @@ import com.music.aria.ui.theme.ArtworkPalette
 import com.music.aria.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
+
+/** Exact source-owned artist identities must not acquire an unrelated
+ * portrait or signature by matching the display name. */
+internal fun nativeArtistAllowsNameBasedAuxiliaryVisuals(browseId: String): Boolean =
+    !browseId.startsWith("discogs:") && !browseId.startsWith("apple_music_web:")
+
+internal fun nativeShelfCardIsArtist(browseId: String?): Boolean =
+    com.music.aria.ui.AppleMusicWebNativeRoute.parse(browseId)?.kind ==
+        com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ARTIST
 
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
@@ -280,8 +295,37 @@ private fun String.looksLikeCredit() = CREDIT_SEPARATOR.containsMatchIn(this)
  * the tint — since that picture runs edge to edge up under the bar. Nothing in
  * either is re-blurred while the page scrolls.
  */
+/**
+ * Source-neutral, non-playable track metadata. Apple/iTunes and other catalogs
+ * must not invent a Song, RecordingId or a MusicBrainz identity to render the
+ * very same numbered rows used by the existing complete DetailScreen.
+ */
+data class NativeMetadataTrack(
+    val key: String,
+    val title: String,
+    val credit: String?,
+    val trackNumber: Int?,
+    val discNumber: Int?,
+    /** Preserve exact source positions such as A1 or CD2-3. */
+    val sourcePosition: String? = null,
+    val durationMs: Long? = null,
+    val workTitle: String? = null,
+    val artworkUri: String? = null,
+    val releaseCaption: String? = null,
+    /** Source-owned URL, never a playable media identifier. */
+    val sourceStoreUrl: String? = null,
+    /** Source evidence only; playback still requires current admission and resolution. */
+    val hasAudioPreview: Boolean = false,
+)
+
+internal data class NativeDetailAttribution(
+    val text: String,
+    val url: String?,
+    val disclaimer: String?,
+)
+
 @Composable
-fun DetailScreen(
+internal fun DetailScreen(
     page: DetailPage,
     currentSong: Song?,
     isPlaying: Boolean,
@@ -303,6 +347,8 @@ fun DetailScreen(
      * wherever it is seen rather than only from its own page.
      */
     onSectionItemLongPress: ((ShelfItem) -> Unit)? = null,
+    /** Artist cards only: Group MBID -> exact promotional artwork and store URL. */
+    appleGroupCardPromotions: Map<String, Pair<String, String>> = emptyMap(),
     /**
      * Whether the filter box is open under the header. Owned by the caller
      * because the control that opens it sits in the top bar, beside the sort
@@ -346,6 +392,30 @@ fun DetailScreen(
     folder: LocalFolder? = null,
     /** Public tracklist metadata; never manufactured as a playable Song. */
     canonicalTracks: List<CanonicalCatalogSearchRow> = emptyList(),
+    /** Generic non-playable tracks rendered through the original numbered list. */
+    metadataTracks: List<NativeMetadataTrack> = emptyList(),
+    /** Indexed playable subset; keeps the full tracklist and repeated entries. */
+    metadataPlayableSongs: Map<Int, Song> = emptyMap(),
+    /** Apple artist ID-confirmed recordings, metadata only and never a top chart. */
+    appleArtistTracks: List<AppleEditorialTrackSearchRow> = emptyList(),
+    sourceArtistTracksRanked: Boolean = false,
+    onMetadataTrackHold: ((NativeMetadataTrack) -> Unit)? = null,
+    onMetadataTrackOpenAlbum: ((NativeMetadataTrack) -> Unit)? = null,
+    sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
+    /** Explicit Apple Music URL → MusicBrainz artist relation; never inferred. */
+    verifiedAppleArtistMbid: String? = null,
+    /** Exact artist photo if the source has an independently proven identity. */
+    artistHeroOverride: String? = null,
+    sourceArtistStoreUrl: String? = null,
+    releaseHeroOverride: String? = null,
+    releaseMotionOverride: CanvasArtwork? = null,
+    /** Do not run a covered detail's video decoder under the expanded player. */
+    detailMotionVisible: Boolean = true,
+    /** Source-owned album credit ID, supplied only after provider verification. */
+    sourceAlbumArtistBrowseId: String? = null,
+    sourceAlbumArtistDisplayName: String? = null,
+    /** Source-specific supplemental content inside this single native list. */
+    footerContent: LazyListScope.(ArtworkPalette) -> Unit = {},
     onCanonicalTrackPlay: ((String) -> Unit)? = null,
     /** Full-screen lifted metadata menu owned by the root, not an M3 dropdown. */
     onCanonicalTrackHold: ((CanonicalCatalogSearchRow) -> Unit)? = null,
@@ -361,6 +431,14 @@ fun DetailScreen(
     /** MBID, title, creator and description only: no internal DTO in public API. */
     onCanonicalArtistPlaylistOpen: ((String, String, String, String?) -> Unit)? = null,
     onCanonicalArtistPlaylistHold: ((String, String, String, String?) -> Unit)? = null,
+    /** The source's exact dated recent release, rendered as the same native card. */
+    sourceFeaturedRelease: ShelfItem? = null,
+    /** Optional explicit submit for source-owned discography beyond cached pages. */
+    onArtistReleaseSearch: ((String) -> Unit)? = null,
+    /** Same Apple discography pager from the native "Ver tudo" grid. */
+    onArtistReleaseLoadMore: (() -> Unit)? = null,
+    /** Exact product link accompanying a verified external promotional cover. */
+    sourceArtworkStoreUrl: String? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -385,9 +463,23 @@ fun DetailScreen(
     // locally available recordings never constitute ranking evidence.
     val legacyRankedArtistFeed = isArtist &&
         nativeArtistLegacyRankedFeed(page.browseId)
+    val appleIdentityAuthorized = if (isArtist && page.browseId.startsWith("itunes:")) {
+        // A disabled identity provider cannot keep publishing a previously
+        // resolved Apple→MB crosswalk or its related-artist shelves.
+        val identitySnapshot = com.music.aria.data.providers.ProviderRuntime.state
+            ?.collectAsStateWithLifecycle()?.value
+        identitySnapshot != null &&
+            com.music.aria.data.providers.ProviderRuntime.gateOrNull()?.open(
+            com.music.aria.data.providers.ProviderCapability.IDENTITY,
+            com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        ) != null
+    } else false
     val publicArtistMbid = page.browseId.takeIf {
         isArtist && it.startsWith("catalog:ARTIST:")
-    }?.removePrefix("catalog:ARTIST:")
+    }?.removePrefix("catalog:ARTIST:") ?: verifiedAppleArtistMbid?.takeIf {
+        appleIdentityAuthorized &&
+            Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").matches(it)
+    }
     val publicTopRows = if (publicArtistMbid != null &&
         onCanonicalPublicTopOpen != null
     ) canonicalPublicTopTracks.filter {
@@ -401,6 +493,14 @@ fun DetailScreen(
         it.kind == CanonicalSearchKind.RECORDING &&
             it.artistScopeMbid?.equals(publicArtistMbid, ignoreCase = true) == true
     } else emptyList()
+    val artistTrackOrigin = nativeArtistTrackOrigin(
+        hasAppleMetadata = isArtist && appleArtistTracks.isNotEmpty(),
+        hasVerifiedCatalog = isArtist && publicTopRows.isNotEmpty() &&
+            onCanonicalPublicTopOpen != null,
+        hasScopedCatalog = isArtist && scopedCanonicalArtistTracks.isNotEmpty(),
+        hasOwnedAudio = isArtist && songs.isNotEmpty(),
+        hasSourceMetadata = isArtist && metadataTracks.isNotEmpty(),
+    )
     val artistVisibleSections = nativeArtistVisibleSections(
         NativeArtistSectionEvidence(
             context = if (isLocalArtist) NativeArtistContext.LIBRARY
@@ -421,7 +521,7 @@ fun DetailScreen(
     if (editingCatalogRating && catalogRatingTarget != null) {
         CanonicalCatalogEntityRatingDialog(
             target = catalogRatingTarget,
-            title = if (isArtist) "Avaliar artista" else "Avaliar álbum",
+            title = canonicalCatalogRatingLabel(catalogRatingTarget),
             onDismiss = { editingCatalogRating = false },
             anchorBounds = if (isArtist) artistRatingAnchor else null,
             artworkUrl = page.thumbnailUrl,
@@ -440,8 +540,10 @@ fun DetailScreen(
             artworkUrl = trustedCatalogMetadataPinArtwork(page.thumbnailUrl),
         )
     }
-    val canPinCatalogRelease = catalogRatingTarget?.entityType in setOf("ALBUM", "RELEASE_GROUP") &&
+    val canPinCatalogRelease = page.browseId.startsWith("catalog:") &&
+        catalogRatingTarget?.entityType in setOf("ALBUM", "RELEASE_GROUP") &&
         validCatalogMetadataPin(catalogPin)
+    val canPinAmsPlaylist = page.type == BrowseType.PLAYLIST && page.browseId.startsWith("apple_music_web:") && validCatalogMetadataPin(catalogPin)
     // Prefetch one hero and the first visible cards from any metadata
     // provider. The same Coil memory/disk cache serves their eventual native
     // AsyncImage nodes, so this never creates another image pipeline.
@@ -492,9 +594,29 @@ fun DetailScreen(
     LaunchedEffect(topReleaseId) { topReleaseId?.let { onLoadReleaseLibrary?.invoke(it) } }
     // Apple Music's hero photo and title logo for this artist, found by name.
     // Null until (and unless) it arrives; the YouTube header stands in meanwhile.
-    var appleArt by remember(page.browseId) {
-        mutableStateOf(if (isArtist) AppleArtistArtRepository.cached(page.title) else null)
+    val exactAmsArtist = isArtist && page.browseId.startsWith("apple_music_web:")
+    val exactAppleArtist = isArtist && (page.browseId.startsWith("itunes:") || exactAmsArtist)
+    // A Discogs Artist ID proves neither an Apple portrait nor a
+    // name-matched handwritten signature. Homonyms must not leak visuals
+    // from another artist into this source-native catalog page.
+    val allowAuxiliaryNameVisuals = nativeArtistAllowsNameBasedAuxiliaryVisuals(
+        page.browseId,
+    )
+    val artistArtPolicy = com.music.aria.data.providers.ProviderRuntime.state
+        ?.collectAsStateWithLifecycle()?.value
+    val exactAmsArtAllowed = exactAmsArtist && artistArtPolicy != null &&
+        com.music.aria.data.providers.ProviderRuntime.gateOrNull()?.open(
+            com.music.aria.data.providers.ProviderCapability.ARTIST_ARTWORK,
+            com.music.aria.data.providers.BuiltInProviderKeys.APPLE_ARTIST_ART,
+        ) != null
+    var loadedAppleArt by remember(page.browseId) {
+        mutableStateOf(
+            if (isArtist && !exactAppleArtist && allowAuxiliaryNameVisuals)
+                AppleArtistArtRepository.cached(page.title)
+            else null
+        )
     }
+    val appleArt = loadedAppleArt.takeUnless { exactAmsArtist && !exactAmsArtAllowed }
     // Secondary provider: handwritten signature from the user's own
     // artist-signature API. Drawn only when Apple has no title logo.
     val signatureEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
@@ -506,11 +628,18 @@ fun DetailScreen(
     // nobody, so a title that reads as several artists waits for that swap; any
     // other name starts the moment the page opens.
     val nameSettled = !page.title.looksLikeCredit() || page.songs !is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, nameSettled) {
-        if (isArtist && nameSettled) appleArt = AppleArtistArtRepository.artFor(page.title) ?: appleArt
+    LaunchedEffect(page.browseId, page.title, nameSettled, sourceArtistStoreUrl, exactAmsArtAllowed) {
+        if (exactAmsArtist)
+            loadedAppleArt = if (exactAmsArtAllowed)
+                AppleArtistArtRepository.artForExactStoreArtist(page.browseId, sourceArtistStoreUrl) else null
+        else if (isArtist && !exactAppleArtist && allowAuxiliaryNameVisuals && nameSettled)
+            loadedAppleArt = AppleArtistArtRepository.artFor(page.title) ?: loadedAppleArt
     }
     LaunchedEffect(page.browseId, page.title, nameSettled, signatureEnabled, signatureBaseUrl, signatureUpdates) {
-        if (!isArtist || !nameSettled) return@LaunchedEffect
+        if (!isArtist || !nameSettled || !allowAuxiliaryNameVisuals) {
+            signature = null
+            return@LaunchedEffect
+        }
         val base = ArtistSignatureRepository.effectiveBaseUrl(signatureEnabled, signatureBaseUrl)
         if (base == null) {
             signature = null
@@ -530,7 +659,7 @@ fun DetailScreen(
         }
     }
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: page.thumbnailUrl,
+        imageUrl = appleArt?.heroUrl ?: artistHeroOverride ?: releaseHeroOverride ?: page.thumbnailUrl,
         keyColors = appleArt?.keyColors(),
     )
 
@@ -560,6 +689,21 @@ fun DetailScreen(
     // an album's track numbers stay the album's rather than becoming positions
     // in the filtered list.
     val matches = remember(songs, query) { songs.matching(query) }
+    val metadataVisibleTrackIndices = remember(metadataTracks, query, songSort) {
+        canonicalMetadataAlbumVisibleIndices(
+            metadataTracks.map { it.title to it.credit }, query, songSort,
+        )
+    }
+    val metadataHeaderQueue = remember(metadataTracks, metadataPlayableSongs) {
+        metadataTracks.indices.mapNotNull(metadataPlayableSongs::get)
+    }
+    val metadataFilteredQueue = remember(metadataVisibleTrackIndices, metadataPlayableSongs) {
+        metadataVisibleTrackIndices.filter { it in metadataPlayableSongs }
+    }
+    fun playMetadataRow(originalIndex: Int) {
+        val selected = metadataFilteredQueue.indexOf(originalIndex)
+        if (selected >= 0) onSongClick(metadataFilteredQueue.mapNotNull(metadataPlayableSongs::get),selected)
+    }
     // What a tap plays: the filtered set of tracks currently standing in the
     // list. When no filter is active, matches contains the full running order
     // and plays the complete release/playlist from the tapped position.
@@ -568,7 +712,11 @@ fun DetailScreen(
     // entering LazyListScope; that builder is not a composition context.
     // Keep one credit source for both canonical and Song-backed rows.
     val albumRowCredit = if (page.type == BrowseType.ALBUM) {
-        val sourceCount = if (songs.isNotEmpty()) songs.size else canonicalTracks.size
+        val sourceCount = when {
+            songs.isNotEmpty() -> songs.size
+            canonicalTracks.isNotEmpty() -> canonicalTracks.size
+            else -> metadataTracks.size
+        }
         val sourceDuration = if (songs.isNotEmpty()) songs.playtime() else null
         page.headerLines(sourceCount, sourceDuration).first
     } else null
@@ -629,10 +777,20 @@ fun DetailScreen(
     // which case the tracks themselves know who it is.
     val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
     var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas) {
+    LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, releaseMotionOverride) {
         // An artist's clip is set below, by the lookup that finds it.
         if (isArtist) return@LaunchedEffect
-        if (!canvasEnabled || page.type != BrowseType.ALBUM) {
+        if (!canvasEnabled) {
+            canvas = null
+            return@LaunchedEffect
+        }
+        if (page.browseId.startsWith("apple_music_web:")) {
+            canvas = releaseMotionOverride.takeIf {
+                page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST
+            }
+            return@LaunchedEffect
+        }
+        if (page.type != BrowseType.ALBUM) {
             canvas = null
             return@LaunchedEffect
         }
@@ -652,7 +810,7 @@ fun DetailScreen(
     // of a screen still filled with artwork. Done as an effect rather than in
     // the tap, so the row it scrolls to is already in the list by the time it
     // runs.
-    val searchStop = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
+    val searchStop = with(LocalDensity.current) { nativeCollectionTopChromeInset().roundToPx() }
     LaunchedEffect(searching) {
         if (searching) {
             focusSearch = true
@@ -688,7 +846,14 @@ fun DetailScreen(
                 // Capping against the window's own height is what keeps the ratio's
                 // math honest once the width it's fed is no longer guaranteed to be
                 // the narrow one it was written for.
-                val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
+                val artHeight = nativeArtistHeroHeight(
+                    hasStill = !artistHeroOverride.isNullOrBlank() ||
+                        !appleArt?.heroUrl.isNullOrBlank() ||
+                        !page.thumbnailUrl.isNullOrBlank(),
+                    hasCanvas = canvas != null,
+                    expandedHeight = (maxWidth / ARTIST_PHOTO_RATIO)
+                        .coerceAtMost(maxHeight * 0.6f),
+                )
                 val sleeveSize = if (nativeReleaseUsesAlbumGeometry(page.browseId, page.type))
                     nativeReleaseSleeveSize(maxWidth, maxHeight)
                 else (maxWidth * SLEEVE_FRACTION)
@@ -705,33 +870,49 @@ fun DetailScreen(
                 // the artist or release metadata came from.
                 val detailListItems: LazyListScope.() -> Unit = {
             item(key = "header") {
-                if (isArtist) {
-                    ArtistHeader(artistName = page.title, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
-                } else {
-                    ReleaseHeader(
-                        page = page,
-                        palette = palette,
-                        sleeveSize = sleeveSize,
-                        canvas = canvas,
-                        offlinePoster = offlineAlbumPoster,
-                        songs = songs,
-                        canonicalTracks = canonicalTracks,
-                        onPlay = {
-                            if (songs.isNotEmpty()) onSongClick(songs, 0)
-                            else canonicalTracks.firstOrNull { it.hasCatalogedAsset }
-                                ?.musicBrainzId?.let { onCanonicalTrackPlay?.invoke(it) }
-                        },
-                        onShuffle = { if (songs.isNotEmpty()) onShuffle(songs) },
-                        // A folder's credit says where its tracks live, not who made them.
-                        onArtistClick = onArtistClick.takeIf { folder == null },
-                        onToggleLibrary = onToggleLibrary,
-                        rating = catalogRating,
-                        onRate = if (catalogRatingTarget != null && !isArtist)
-                            ({ editingCatalogRating = true }) else null,
-                        isCatalogPinned = catalogPins.any { it.browseId == page.browseId },
-                        onToggleCatalogPin = if (canPinCatalogRelease)
-                            ({ catalogPinRepo.toggle(catalogPin); Unit }) else null,
-                        metaOverride = folderCategoryMeta,
+                Column {
+                    if (isArtist) {
+                        ArtistHeader(artistName = page.title, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
+                    } else {
+                        ReleaseHeader(
+                            page = page,
+                            palette = palette,
+                            sleeveSize = sleeveSize,
+                            canvas = canvas.takeIf { detailMotionVisible },
+                            offlinePoster = offlineAlbumPoster,
+                            songs = songs,
+                            canonicalTracks = canonicalTracks,
+                            metadataTracks = metadataTracks,
+                            canPlayMetadata = metadataHeaderQueue.isNotEmpty(),
+                            sourceAlbumArtistBrowseId = sourceAlbumArtistBrowseId,
+                            sourceAlbumArtistDisplayName = sourceAlbumArtistDisplayName,
+                            sourceAlbumMetadata = sourceAlbumMetadata,
+                            onPlay = {
+                                if (songs.isNotEmpty()) onSongClick(songs, 0)
+                                else if (metadataHeaderQueue.isNotEmpty()) onSongClick(metadataHeaderQueue,0)
+                                else canonicalTracks.firstOrNull { it.hasCatalogedAsset }
+                                    ?.musicBrainzId?.let { onCanonicalTrackPlay?.invoke(it) }
+                            },
+                            onShuffle = { if (songs.isNotEmpty()) onShuffle(songs)
+                                else if (metadataHeaderQueue.isNotEmpty()) onShuffle(metadataHeaderQueue) },
+                            // A folder's credit says where its tracks live, not who made them.
+                            onArtistClick = onArtistClick.takeIf { folder == null },
+                            onToggleLibrary = onToggleLibrary,
+                            rating = catalogRating,
+                            onRate = if (catalogRatingTarget != null && !isArtist)
+                                ({ editingCatalogRating = true }) else null,
+                            isCatalogPinned = catalogPins.any { it.browseId == page.browseId },
+                            onToggleCatalogPin = if (canPinCatalogRelease || canPinAmsPlaylist)
+                                ({ catalogPinRepo.toggle(catalogPin); Unit }) else null,
+                            metaOverride = folderCategoryMeta,
+                            releaseHeroOverride = releaseHeroOverride,
+                            sourceArtworkStoreUrl = sourceArtworkStoreUrl,
+                        )
+                    }
+                    DiscogsSourceAttribution(
+                        page.browseId,
+                        modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+                        color = palette.onBackgroundVariant,
                     )
                 }
             }
@@ -747,6 +928,9 @@ fun DetailScreen(
                         autoFocus = focusSearch,
                         onFocused = { focusSearch = false },
                         palette = palette,
+                        onSubmit = onArtistReleaseSearch?.let { search ->
+                            { query.trim().takeIf { it.length >= 2 }?.let(search) }
+                        },
                     )
                 }
             }
@@ -754,15 +938,19 @@ fun DetailScreen(
             val description = page.description
 
             if (isArtist && (songs.isNotEmpty() || publicTopRows.isNotEmpty() ||
+                appleArtistTracks.isNotEmpty() || scopedCanonicalArtistTracks.isNotEmpty() ||
+                metadataTracks.isNotEmpty() || page.sections.isNotEmpty() ||
                 catalogRatingTarget?.entityType == "ARTIST")) {
                 item(key = "actions") {
                     // The native artist action row does not disappear merely
                     // because MusicBrainz has rankings but no MediaAsset.
                     ActionRow(
-                        onPlay = { if (songs.isNotEmpty()) onSongClick(songs, 0) },
-                        onShuffle = { if (songs.isNotEmpty()) onShuffle(songs) },
-                        canPlay = songs.isNotEmpty(),
-                        canShuffle = songs.isNotEmpty(),
+                        onPlay = { if (songs.isNotEmpty()) onSongClick(songs, 0)
+                            else if (metadataHeaderQueue.isNotEmpty()) onSongClick(metadataHeaderQueue,0) },
+                        onShuffle = { if (songs.isNotEmpty()) onShuffle(songs)
+                            else if (metadataHeaderQueue.isNotEmpty()) onShuffle(metadataHeaderQueue) },
+                        canPlay = songs.isNotEmpty() || metadataHeaderQueue.isNotEmpty(),
+                        canShuffle = songs.isNotEmpty() || metadataHeaderQueue.isNotEmpty(),
                         isSubscribed = if (catalogRatingTarget?.entityType == "ARTIST") null else
                             page.subscription?.takeIf { onToggleSubscription != null }?.subscribed,
                         onToggleSubscription = onToggleSubscription,
@@ -779,6 +967,11 @@ fun DetailScreen(
 
             // The first release on the shelves below, pulled out as a card of its own.
             val topRelease = if (isLocalArtist) localArtistRecent
+                // Verified Apple/MusicBrainz relation supplements the Apple
+                // storefront page; it must never hide Apple's own top album.
+                else if (isArtist && (page.browseId.startsWith("itunes:") ||
+                    page.browseId.startsWith("apple_music_web:")))
+                    sourceFeaturedRelease
                 else if (isArtist && publicArtistMbid == null) page.sections.topRelease()
                 else null
             if (isArtist && publicArtistMbid != null && canonicalFeaturedRelease != null &&
@@ -801,6 +994,10 @@ fun DetailScreen(
                         onClick = { onSectionItemClick(topRelease) },
                         onLongPress = onSectionItemLongPress?.let { { it(topRelease) } },
                         saved = topRelease.browseId?.let { releaseLibrary[it]?.saved },
+                        applePromotion = appleGroupCardBadgeFor(
+                            topRelease.browseId, topRelease.thumbnailUrl,
+                            appleGroupCardPromotions,
+                        ),
                         onToggleSaved = onToggleReleaseLibrary?.let { toggle ->
                             topRelease.browseId?.let { id -> { toggle(id) } }
                         },
@@ -860,12 +1057,33 @@ fun DetailScreen(
                 }
             }
             if (!isArtist) aboutItem()
+            if (isArtist && artistTrackOrigin == NativeArtistTrackOrigin.APPLE_METADATA) {
+                item(key = "apple-artist-tracks") {
+                    AppleArtistMetadataTracksSection(
+                        tracks = appleArtistTracks,
+                        palette = palette,
+                    )
+                }
+            }
+
+            if (isArtist && artistTrackOrigin == NativeArtistTrackOrigin.SOURCE_METADATA) {
+                item(key = "source-artist-tracks") {
+                    NativeArtistSourceMetadataTracksSection(metadataTracks, query, palette,
+                        ranked = sourceArtistTracksRanked, onTrackHold = onMetadataTrackHold,
+                        onTrackClick = if (metadataPlayableSongs.isEmpty()) onMetadataTrackOpenAlbum else ({ track ->
+                            val index = metadataTracks.indexOf(track)
+                            if (index in metadataPlayableSongs) playMetadataRow(index)
+                            else onMetadataTrackOpenAlbum?.invoke(track)
+                            Unit
+                        }))
+                }
+            }
 
             // An already verified catalog shelf is not hidden while an
             // unrelated legacy Song feed is loading or failed. Both online
             // and Library artists use the native track shelf geometry.
-            if (isArtist && publicArtistMbid != null &&
-                publicTopRows.isNotEmpty() && onCanonicalPublicTopOpen != null
+            if (isArtist && artistTrackOrigin == NativeArtistTrackOrigin.VERIFIED_CATALOG &&
+                publicArtistMbid != null && onCanonicalPublicTopOpen != null
             ) {
                 item(key = "canonical-artist-public-top") {
                     NativeArtistPublicTopSection(
@@ -877,8 +1095,8 @@ fun DetailScreen(
                         onRecordingHold = onCanonicalTrackHold,
                     )
                 }
-            } else if (isArtist && publicArtistMbid != null &&
-                scopedCanonicalArtistTracks.isNotEmpty()
+            } else if (isArtist && artistTrackOrigin == NativeArtistTrackOrigin.SCOPED_CATALOG &&
+                publicArtistMbid != null
             ) {
                 item(key = "canonical-artist-recordings") {
                     NativeArtistPublicTopSection(
@@ -892,6 +1110,10 @@ fun DetailScreen(
                         onRecordingHold = onCanonicalTrackHold,
                     )
                 }
+            } else if (isArtist && (artistTrackOrigin == NativeArtistTrackOrigin.APPLE_METADATA ||
+                artistTrackOrigin == NativeArtistTrackOrigin.SOURCE_METADATA)) {
+                // The source track shelf was painted above; never draw a
+                // second MusicBrainz or Song rail by enrichment fallback.
             } else when (val state = page.songs) {
                 is UiState.Loading -> detailSkeleton(
                     isArtist = isArtist,
@@ -975,6 +1197,81 @@ fun DetailScreen(
                         if (index < canonicalVisibleTrackIndices.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = NUMBERED_ROW_DIVIDER_INSET),
+                                thickness = 0.5.dp,
+                                color = palette.divider,
+                            )
+                        }
+                    }
+                } else if (!isArtist && metadataTracks.isNotEmpty()) {
+                    // iTunes and Discogs have a real source tracklist without a
+                    // RecordingId or playable asset. This is the SAME native
+                    // numbered album list used for MusicBrainz, not another
+                    // screen, Song queue, or pretend playback affordance.
+                    if (metadataVisibleTrackIndices.isEmpty()) {
+                        item(key = "metadata:track:no-matches") {
+                            MessageState(stringResource(R.string.nothing_matches, query))
+                        }
+                    }
+                    itemsIndexed(
+                        items = metadataVisibleTrackIndices,
+                        key = { _, original ->
+                            "metadata:track:${metadataTracks[original].key}:$original"
+                        },
+                    ) { visibleIndex, originalIndex ->
+                        val track = metadataTracks[originalIndex]
+                        val trackRating = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+                            .byRecordingId[track.key.takeIf { it.startsWith("apple_music_web:") }]
+                        val playlist = page.type == BrowseType.PLAYLIST
+                        val subtitle = if (playlist) track.credit?.takeIf { it.isNotBlank() }
+                            else nativeMetadataAlbumTrackSubtitle(track, albumRowCredit.orEmpty())
+                        NativeDetailTrackRowLayout(
+                            onClick = if (originalIndex in metadataPlayableSongs) ({ playMetadataRow(originalIndex) })
+                                else if (playlist) onMetadataTrackOpenAlbum?.let { open -> { open(track) } } else null,
+                            onLongPress = if (track.sourceStoreUrl != null ||
+                                (playlist && onMetadataTrackOpenAlbum != null))
+                                onMetadataTrackHold?.let { hold -> { hold(track) } } else null,
+                            onMore = null,
+                            modifier = if (playlist) Modifier.heightIn(min = 68.dp) else Modifier,
+                            textGap = if (playlist) 14.dp else PAGE_GUTTER,
+                            leading = {
+                                if (playlist) NativeDetailTrackArtwork(showPlayingBars=isPlaying &&
+                                    currentSong?.videoId == metadataPlayableSongs[originalIndex]?.videoId &&
+                                    metadataPlayableSongs.containsKey(originalIndex)) {
+                                    Box(Modifier.fillMaxSize().clip(publicPlaylistTrackCoverShape())) {
+                                        CoverPlaceholder(page.placeholderIcon(), modifier=Modifier.matchParentSize())
+                                        AsyncImage(model=track.artworkUri.artworkAt(ROW_ART_PX),
+                                            contentDescription=null,contentScale=ContentScale.Crop,
+                                            modifier=Modifier.matchParentSize())
+                                    }
+                                } else NativeMetadataAlbumTrackPosition(track, originalIndex, palette)
+                            },
+                            title = {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            subtitle = {
+                                if (subtitle != null) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.onBackgroundVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                            rating = { CanonicalRatingStars(trackRating, color = palette.onBackground) },
+                            showRatingSlot = trackRating != null,
+                            actions = {},
+                        )
+                        if (visibleIndex < metadataVisibleTrackIndices.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = if (playlist) ROW_DIVIDER_INSET else NUMBERED_ROW_DIVIDER_INSET),
                                 thickness = 0.5.dp,
                                 color = palette.divider,
                             )
@@ -1077,7 +1374,11 @@ fun DetailScreen(
                     }) canonicalTracks.sumOf { it.durationMs ?: 0L }
                     else null
                     val minutes = total?.let { ((it + 30_000L) / 60_000L).coerceAtLeast(1L) }
-                    val count = if (songs.isNotEmpty()) songs.size else canonicalTracks.size
+                    val count = when {
+                        songs.isNotEmpty() -> songs.size
+                        metadataTracks.isNotEmpty() -> metadataTracks.size
+                        else -> canonicalTracks.size
+                    }
                     val summary = count.takeIf { it > 0 }?.let {
                         "$it ${if (it == 1) "música" else "músicas"}" +
                             (minutes?.let { min ->
@@ -1085,8 +1386,18 @@ fun DetailScreen(
                             } ?: "")
                     }
                     NativeAlbumMetadataFooter(
-                        metadata = CanonicalAlbumFooterMetadata(year, summary),
+                        metadata = sourceAlbumMetadata ?: CanonicalAlbumFooterMetadata(year, summary),
                         palette = palette,
+                    )
+                }
+            }
+
+            if (page.type == BrowseType.PLAYLIST && page.browseId.startsWith("apple_music_web:") &&
+                metadataTracks.isNotEmpty() && query.isBlank()) {
+                item(key="ams-playlist-member-summary") {
+                    NativePlaylistDetailFooter(
+                        "${metadataTracks.size} ${if (metadataTracks.size == 1) "música carregada" else "músicas carregadas"}",
+                        palette,
                     )
                 }
             }
@@ -1123,7 +1434,14 @@ fun DetailScreen(
             }
 
             // Albums / Singles & EPs carousels (artist pages).
-            items(page.sections) { shelf ->
+            val visibleReleaseSections = if (isArtist && searching && query.isNotBlank()) {
+                page.sections.mapNotNull { section ->
+                    section.copy(items = section.items.filter { item ->
+                        item.title.contains(query.trim(), ignoreCase = true)
+                    }).takeIf { it.items.isNotEmpty() }
+                }
+            } else page.sections
+            items(visibleReleaseSections) { shelf ->
                 val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
                 val displayItems = remember(shelf.items) {
                     if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
@@ -1133,7 +1451,8 @@ fun DetailScreen(
                     releases = displayItems,
                     palette = palette,
                     horizontalPadding = ARTIST_CONTENT_GUTTER,
-                    topPadding = 22.dp,
+                    topPadding = NATIVE_ARTIST_RELEASE_TOP_SPACING,
+                    itemSpacing = NATIVE_ARTIST_RELEASE_ITEM_SPACING,
                     onShowAll = if (canShowAll) { { onActiveShelfChange(shelf) } } else null,
                 ) { item ->
                         SectionCard(
@@ -1141,6 +1460,9 @@ fun DetailScreen(
                             palette = palette,
                             onClick = { onSectionItemClick(item) },
                             onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                            applePromotion = appleGroupCardBadgeFor(
+                                item.browseId, item.thumbnailUrl, appleGroupCardPromotions,
+                            ),
                         )
                 }
             }
@@ -1150,6 +1472,8 @@ fun DetailScreen(
                 item(key = "artist-included-in") {
                     NativeArtistIncludedInShelf(
                         artistMbid = publicArtistMbid,
+                        title = if (page.browseId.startsWith("itunes:"))
+                            "Com participação em" else "Incluído em",
                         palette = palette,
                         onOpen = onCanonicalFeaturedReleaseOpen,
                         onLongPress = onCanonicalArtistEntityHold,
@@ -1178,8 +1502,13 @@ fun DetailScreen(
                 }
             }
             if (isArtist) aboutItem()
+            footerContent(palette)
         }
 
+                // An immersive hero reaches the window edge. Translating the
+                // whole list on edge pulls exposes an empty strip above it.
+                // Keep normal scrolling and nested horizontal shelves intact.
+                val allowReleaseOverscroll = !amsReleaseUsesImmersiveLayout(releaseHeroOverride)
                 if (isArtist) {
                     NativeArtistDetailFrame(
                         palette = palette,
@@ -1188,10 +1517,11 @@ fun DetailScreen(
                         contentPadding = PaddingValues(
                             bottom = contentPadding.calculateBottomPadding(),
                         ),
-                        canvas = canvas,
+                        canvas = canvas.takeIf { detailMotionVisible }
+                            .takeUnless { exactAmsArtist && !exactAmsArtAllowed },
                         // Preserve the legacy cover fallback at this adapter
                         // boundary; the shared native frame only sees artwork.
-                        heroUrl = appleArt?.heroUrl
+                        heroUrl = appleArt?.heroUrl ?: artistHeroOverride
                             ?: page.thumbnailUrl?.artworkAt(HEADER_ART_PX),
                         content = detailListItems,
                     )
@@ -1200,6 +1530,7 @@ fun DetailScreen(
                         palette = palette,
                         listState = listState,
                         bottomPadding = contentPadding.calculateBottomPadding(),
+                        allowOverscroll = allowReleaseOverscroll,
                         content = detailListItems,
                     )
                 } else {
@@ -1209,6 +1540,7 @@ fun DetailScreen(
                     NativeAlbumDetailFrame(
                         palette = palette,
                         listState = listState,
+                        allowOverscroll = allowReleaseOverscroll,
                         contentPadding = PaddingValues(
                             bottom = contentPadding.calculateBottomPadding(),
                         ),
@@ -1230,11 +1562,13 @@ fun DetailScreen(
     }
 } else {
     ArtistShelfGridPage(
-        shelf = targetShelf,
+        shelf = nativeLiveArtistShelf(targetShelf, page.sections),
         palette = palette,
         onItemClick = onSectionItemClick,
         onItemLongPress = onSectionItemLongPress,
         contentPadding = contentPadding,
+        appleGroupCardPromotions = appleGroupCardPromotions,
+        onNearEnd = onArtistReleaseLoadMore,
     )
 }
 }
@@ -1288,6 +1622,11 @@ private fun ReleaseHeader(
     offlinePoster: String?,
     songs: List<Song>,
     canonicalTracks: List<CanonicalCatalogSearchRow>,
+    metadataTracks: List<NativeMetadataTrack> = emptyList(),
+    canPlayMetadata: Boolean = false,
+    sourceAlbumArtistBrowseId: String? = null,
+    sourceAlbumArtistDisplayName: String? = null,
+    sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
@@ -1297,6 +1636,8 @@ private fun ReleaseHeader(
     isCatalogPinned: Boolean = false,
     onToggleCatalogPin: (() -> Unit)? = null,
     metaOverride: String? = null,
+    releaseHeroOverride: String? = null,
+    sourceArtworkStoreUrl: String? = null,
 ) {
     // Do not display a partial sum as if the album's total were complete.
     val allCanonicalDurationsKnown = canonicalTracks.isNotEmpty() &&
@@ -1313,10 +1654,17 @@ private fun ReleaseHeader(
         )
     }
     val (credit, originalMeta) = page.headerLines(
-        if (songs.isNotEmpty()) songs.size else canonicalTracks.size,
+        when {
+            songs.isNotEmpty() -> songs.size
+            metadataTracks.isNotEmpty() -> metadataTracks.size
+            else -> canonicalTracks.size
+        },
         if (songs.isNotEmpty()) songs.playtime() else canonicalTime,
     )
-    val meta = if (page.type == BrowseType.ALBUM) "" else metaOverride ?: originalMeta
+    val amsPlaylist = page.type == BrowseType.PLAYLIST && page.browseId.startsWith("apple_music_web:")
+    val meta = if (amsPlaylist) listOf("Playlist",credit).filter { it.isNotBlank() }.joinToString(" · ")
+        else if (page.type == BrowseType.ALBUM) nativeAlbumHeaderCaption(sourceAlbumMetadata)
+        else metaOverride ?: originalMeta
     // Every row on a release carries the same credit — see [pageCredit] — so
     // the first one speaks for the whole page, the same source the rows'
     // own long-press "Open artist" already reads from.
@@ -1346,8 +1694,10 @@ private fun ReleaseHeader(
     }
     val creditArtistId = artist?.let { song ->
         detailAlbumArtistBrowseId(page.browseId, song.artistId, song.artist)
-    } ?: albumArtistRoute
-    val creditName = artist?.artist?.takeIf(String::isNotBlank) ?: credit
+    } ?: albumArtistRoute ?: sourceAlbumArtistBrowseId
+    val creditName = (if (sourceAlbumArtistBrowseId != null)
+        sourceAlbumArtistDisplayName?.takeIf(String::isNotBlank) else null)
+        ?: artist?.artist?.takeIf(String::isNotBlank) ?: credit
     val onCreditClick: (() -> Unit)? =
         if (creditArtistId != null && creditName.isNotBlank() && onArtistClick != null) {
             { onArtistClick(creditArtistId, creditName) }
@@ -1357,10 +1707,20 @@ private fun ReleaseHeader(
     // albums, nested artist albums and normal/smart playlists. This adapter
     // retains legacy artwork, Canvas, user library actions and credit links;
     // no provider-specific detail DTO enters the visual composition.
+    val immersive = amsReleaseUsesImmersiveLayout(releaseHeroOverride)
+    var editorialFailed by remember(page.browseId, releaseHeroOverride) { mutableStateOf(false) }
+    val editorialHero = releaseHeroOverride.takeUnless { editorialFailed }
+    val promotionalArtwork = page.thumbnailUrl.takeIf {
+        sourceArtworkStoreUrl != null && offlinePoster == null && canvas == null
+    }
+    var promotionLoaded by remember(page.browseId, promotionalArtwork, sourceArtworkStoreUrl) {
+        mutableStateOf(false)
+    }
     NativeReleaseHeaderLayout(
         title = page.title,
-        credit = credit,
-        meta = meta,
+        immersiveArtwork = immersive,
+        credit = if (amsPlaylist && !immersive) "" else credit,
+        meta = if (amsPlaylist && immersive) "" else meta,
         inlineAlbumMetadata = page.type == BrowseType.ALBUM,
         palette = palette,
         sleeveSize = sleeveSize,
@@ -1368,6 +1728,25 @@ private fun ReleaseHeader(
         onRate = onRate,
         onCreditClick = onCreditClick,
         artwork = {
+            if (immersive) {
+                // The image/decoder may load, fail or be recreated while scrolling.
+                // Keep the same hero slot; show the exact release cover underneath.
+                CoverPlaceholder(icon=page.placeholderIcon(),base=palette.elevated,
+                    tint=palette.onBackgroundVariant,modifier=Modifier.matchParentSize())
+                ResilientAppleCover(
+                    model=(offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),
+                    contentDescription=null,contentScale=ContentScale.Crop,
+                    modifier=Modifier.matchParentSize())
+                if (editorialHero != null) {
+                    ResilientAppleCover(model = editorialHero, contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onState = { if (it is AsyncImagePainter.State.Error) editorialFailed = true },
+                        modifier = Modifier.matchParentSize())
+                }
+                canvas?.let { clip -> CanvasArtworkPlayer(canvas=clip,isPlaying=true,modifier=Modifier.matchParentSize()) }
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0f to Color.Transparent, 0.60f to Color.Transparent, 1f to palette.background)))
+            } else {
             var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
             if (page.thumbnailUrl == null || artFailed) {
                 CoverPlaceholder(
@@ -1377,11 +1756,17 @@ private fun ReleaseHeader(
                     modifier = Modifier.matchParentSize(),
                 )
             }
-            AsyncImage(
-                model = (offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),
+            ResilientAppleCover(
+                model = promotionalArtwork ?: (offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onState = { artFailed = it is AsyncImagePainter.State.Error },
+                onState = { state ->
+                    artFailed = state is AsyncImagePainter.State.Error
+                    promotionLoaded = state is AsyncImagePainter.State.Success &&
+                        com.music.aria.ui.components.appleVerifiedAssetLoadMatches(
+                            promotionalArtwork, state.result.request.data,
+                        )
+                },
                 modifier = Modifier.matchParentSize(),
             )
             canvas?.let { clip ->
@@ -1391,12 +1776,35 @@ private fun ReleaseHeader(
                     modifier = Modifier.matchParentSize(),
                 )
             }
+            }
         },
         actions = {
-            if (songs.isNotEmpty() || canonicalTracks.isNotEmpty() ||
+            // Cross-provider promotional artwork is paired with the exact
+            // Apple product, without changing the native release controls.
+            val promotionBadge = com.music.aria.data.catalog.metadata
+                .appleApprovedBadgeForStoreUrl(sourceArtworkStoreUrl)
+            if (promotionLoaded && promotionalArtwork != null &&
+                sourceArtworkStoreUrl != null && promotionBadge != null
+            ) {
+                val uriHandler = LocalUriHandler.current
+                Spacer(Modifier.height(8.dp))
+                AsyncImage(
+                    model = promotionBadge,
+                    contentDescription = "Abrir no Apple Music",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.width(112.dp).height(32.dp)
+                        .clickable { runCatching { uriHandler.openUri(sourceArtworkStoreUrl) } },
+                )
+            }
+            if (amsPlaylist && onToggleCatalogPin != null) {
+                NativePlaylistHeroActions(canPlay = songs.isNotEmpty() || canPlayMetadata,isPinned = isCatalogPinned,
+                    onTogglePin = onToggleCatalogPin,onPlay = onPlay,onShuffle = onShuffle)
+            } else if (page.type == BrowseType.ALBUM ||
+                songs.isNotEmpty() || canonicalTracks.isNotEmpty() ||
+                metadataTracks.isNotEmpty() ||
                 onToggleCatalogPin != null || onRate != null) {
                 val library = page.library?.takeIf { onToggleLibrary != null }
-                val canPlay = songs.isNotEmpty() ||
+                val canPlay = songs.isNotEmpty() || canPlayMetadata ||
                     (canonicalTracks.any { it.hasCatalogedAsset } &&
                         page.browseId.startsWith("catalog:"))
                 Spacer(Modifier.height(18.dp))
@@ -1412,7 +1820,7 @@ private fun ReleaseHeader(
                     ),
                     pinTargetLabel = if (page.type == BrowseType.PLAYLIST)
                         "playlist" else "álbum",
-                    canShuffle = songs.isNotEmpty(),
+                    canShuffle = songs.isNotEmpty() || canPlayMetadata,
                     isSaved = library?.saved,
                     onToggleLibrary = if (library == null) null else onToggleLibrary,
                     reservePinAction = onToggleCatalogPin != null,
@@ -1441,6 +1849,7 @@ internal fun DetailSearchField(
     palette: ArtworkPalette,
     placeholder: String? = null,
     horizontalInset: Dp = HEADER_GUTTER,
+    onSubmit: (() -> Unit)? = null,
 ) = NativeDetailSearchField(
     query = query,
     onQueryChange = onQueryChange,
@@ -1450,6 +1859,7 @@ internal fun DetailSearchField(
     palette = palette,
     placeholder = placeholder,
     horizontalInset = horizontalInset,
+    onSubmit = onSubmit,
 )
 
 internal fun List<Song>.sortedForDetail(sort: SongSort): List<Song> = when (sort) {
@@ -1565,6 +1975,7 @@ private fun StatChip(icon: ImageVector, text: String, palette: ArtworkPalette) {
 /** "Signed by **Name**" — the artist's name in bold, whatever order the language puts it in. */
 /** Compact row used inside the artist song grid; no swipe, to keep the
  *  horizontal pager's gestures unambiguous. */
+/** All artist track rows use the same native layout, with source-owned actions. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompactSongRow(
@@ -1576,56 +1987,55 @@ private fun CompactSongRow(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(48.dp)) {
-            AsyncImage(
-                model = com.music.aria.ui.player.rememberPlaybackArtworkImageModel(song, ROW_ART_PX),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .thumbnailBorder(RoundedCornerShape(7.dp))
-                    .background(palette.elevated),
-            )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+    NativeDetailTrackRowLayout(
+        onClick = onClick,
+        onLongPress = onLongPress,
+        onMore = null,
+        horizontalInset = 0.dp,
+        textGap = 12.dp,
+        leading = {
+            Box(Modifier.size(NATIVE_ARTIST_TRACK_COVER_SIZE)) {
+                AsyncImage(
+                    model = com.music.aria.ui.player.rememberPlaybackArtworkImageModel(
+                        song, ROW_ART_PX,
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(NATIVE_ARTIST_TRACK_COVER_SIZE)
+                        .clip(RoundedCornerShape(7.dp))
+                        .thumbnailBorder(RoundedCornerShape(7.dp))
+                        .background(palette.elevated),
+                )
+                if (isCurrent && isPlaying)
+                    SearchPlayingBars(Modifier.align(Alignment.Center))
+            }
+        },
+        title = {
             ExplicitSongTitle(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isCurrent) palette.accent else palette.onBackground,
             )
-            // An artist page already identifies the performer. Display the
-            // actual album tag on this legacy local song, never a guessed one.
+        },
+        subtitle = {
             song.albumName?.trim()?.takeIf(String::isNotBlank)?.let { album ->
                 Text(
-                    text = album,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = album, style = MaterialTheme.typography.bodyMedium,
                     color = palette.onBackgroundVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        // The weighted title/album block truncates before trailing stars.
-        CanonicalSongRatingStars(
-            song = song,
-            modifier = Modifier.padding(start = 8.dp),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (downloadedTint != null) {
-            DownloadedBadge(song.videoId, downloadedTint)
-        }
-        // Artist detail tracks open their lifted menu by holding the row.
-        // The old trailing three-dot icon is intentionally retired here.
-    }
+        },
+        rating = {
+            CanonicalSongRatingStars(
+                song = song,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        showRatingSlot = true,
+        actions = {
+            if (downloadedTint != null) DownloadedBadge(song.videoId, downloadedTint)
+        },
+    )
 }
 
 /**
@@ -1721,7 +2131,10 @@ private fun SuggestedSongRow(
 private fun List<HomeShelf>.topRelease(): ShelfItem? =
     asSequence()
         .flatMap { it.items.asSequence() }
-        .filter { it.browseId?.startsWith("MPRE") == true }
+        .filter { item ->
+            item.browseId?.startsWith("MPRE") == true ||
+                item.browseId?.startsWith("discogs:release:") == true
+        }
         .withIndex()
         .maxWithOrNull(
             compareBy<IndexedValue<ShelfItem>> { it.value.releaseYear() ?: 0 }
@@ -1732,6 +2145,16 @@ private val RELEASE_YEAR = Regex("""\b(19|20)\d{2}\b""")
 
 private fun ShelfItem.releaseYear(): Int? =
     RELEASE_YEAR.find(subtitle)?.value?.toIntOrNull()
+
+/**
+ * Apple storefront classification may be explicitly unknown. A valid dated
+ * product is still a recent release, but "Álbum recente" would invent its
+ * format. This changes only its label, not the shared top-release card.
+ */
+internal fun appleSourceRecentReleaseNeedsGenericLabel(item: ShelfItem): Boolean =
+    (item.browseId?.startsWith("itunes:") == true ||
+        item.browseId?.startsWith("apple_music_web:") == true) &&
+        (item.subtitle.isBlank() || Regex("""^(19|20)\d{2}$""").matches(item.subtitle.trim()))
 
 /** "Recent Single" and "Recent EP" where the card says so, otherwise "Recent Album". */
 @androidx.annotation.StringRes
@@ -1760,24 +2183,18 @@ private fun TopReleaseCard(
     onLongPress: (() -> Unit)?,
     saved: Boolean?,
     onToggleSaved: (() -> Unit)?,
+    applePromotion: AppleGroupCardBadge? = null,
 ) {
     val haptics = rememberHaptics()
-    val observeCaaCover = rememberCaaCoverLoadObserver(item.thumbnailUrl)
     NativeArtistTopReleaseCard(
         title = item.title,
         subtitle = item.subtitle,
-        label = stringResource(item.recentLabel()),
+        label = if (appleSourceRecentReleaseNeedsGenericLabel(item))
+            "Lançamento recente" else stringResource(item.recentLabel()),
         palette = palette,
         onClick = onClick,
         onLongPress = onLongPress,
-        artwork = {
-            AsyncImage(
-                model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
-                contentDescription = null,
-                onState = observeCaaCover,
-                modifier = Modifier.fillMaxSize(),
-            )
-        },
+        artwork = { ArtistCardArtwork(item, applePromotion) },
         trailing = if (onToggleSaved != null && saved != null) {
             {
                 Spacer(Modifier.width(10.dp))
@@ -1858,6 +2275,7 @@ internal fun NativeArtistReleaseCard(
     selected: Boolean = false,
     onToggleSelection: (() -> Unit)? = null,
     artworkShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(10.dp),
+    centeredPortraitCaption: Boolean = false,
 ) {
     val shape = artworkShape
     Column(
@@ -1898,6 +2316,8 @@ internal fun NativeArtistReleaseCard(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = palette.onBackground,
+            modifier = if (centeredPortraitCaption) Modifier.fillMaxWidth() else Modifier,
+            textAlign = if (centeredPortraitCaption) TextAlign.Center else TextAlign.Start,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1922,28 +2342,56 @@ private fun SectionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier.width(SHELF_CARD_WIDTH),
     onLongPress: (() -> Unit)? = null,
+    applePromotion: AppleGroupCardBadge? = null,
 ) {
-    val observeCaaCover = rememberCaaCoverLoadObserver(item.thumbnailUrl)
-    NativeArtistReleaseCard(
-        title = item.title,
-        // A release in an artist's carousel needs its YEAR, not that artist
-        // repeated beneath every cover. Accept only an explicit year metadata
-        // segment; no extraction from titles or inferred scan timestamps.
-        subtitle = canonicalArtistShelfYearFromSubtitle(item.subtitle).orEmpty(),
-        palette = palette,
-        onClick = onClick,
-        modifier = modifier,
-        onLongPress = onLongPress,
-        artwork = {
-            AsyncImage(
-                model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
-                contentDescription = null,
-                onState = observeCaaCover,
-                modifier = Modifier.fillMaxSize(),
-            )
-        },
+    Column(modifier) {
+        val portrait = nativeShelfCardIsArtist(item.browseId)
+        NativeArtistReleaseCard(
+            title = item.title,
+            // Artist identity cards retain the same circular portrait and label
+            // as the canonical similar-artist shelf, including its show-all grid.
+            // Release cards still show only a validated year.
+            subtitle = if (portrait) "" else canonicalArtistShelfYearFromSubtitle(item.subtitle).orEmpty(),
+            centeredPortraitCaption = portrait,
+            palette = palette,
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            onLongPress = onLongPress,
+            artworkShape = if (portrait) nativeArtistSimilarArtworkShape else RoundedCornerShape(10.dp),
+            artwork = {
+                if (portrait) NativeArtistPortraitArtwork(item.thumbnailUrl)
+                else ArtistCardArtwork(item, applePromotion)
+            },
+        )
+        DiscogsSourceAttribution(item.browseId, color = palette.onBackgroundVariant)
+    }
+}
+
+/** Only album artwork is rendered, with verified Apple provenance kept internal. */
+@Composable
+private fun ArtistCardArtwork(
+    item: ShelfItem,
+    applePromotion: AppleGroupCardBadge?,
+) {
+    val observer = rememberCaaCoverLoadObserver(item.thumbnailUrl)
+    ResilientAppleCover(
+        // Proof is retained solely to avoid rewriting an Apple CDN image
+        // into an unverified resolution. No store emblem is rendered.
+        model = if (applePromotion != null) item.thumbnailUrl
+            else item.thumbnailUrl.artworkAt(CARD_ART_PX),
+        contentDescription = null,
+        onState = observer,
+        modifier = Modifier.fillMaxSize(),
     )
 }
+
+/** Never drain a short grid on first paint; request more only after scroll. */
+internal fun nativeArtistShelfShouldPage(
+    scrolling: Boolean,
+    lastVisibleIndex: Int,
+    totalItems: Int,
+): Boolean = scrolling && totalItems > 0 &&
+    lastVisibleIndex >= totalItems - 4
 
 @Composable
 private fun ArtistShelfGridPage(
@@ -1953,8 +2401,23 @@ private fun ArtistShelfGridPage(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    appleGroupCardPromotions: Map<String, Pair<String, String>> = emptyMap(),
+    onNearEnd: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
+    LaunchedEffect(gridState, shelf.items.size, onNearEnd) {
+        if (onNearEnd != null) {
+            snapshotFlow {
+                val layout = gridState.layoutInfo
+                nativeArtistShelfShouldPage(
+                    scrolling = gridState.isScrollInProgress,
+                    lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index ?: -1,
+                    totalItems = layout.totalItemsCount,
+                )
+            }.first { it }
+            onNearEnd()
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
@@ -1977,6 +2440,9 @@ private fun ArtistShelfGridPage(
                     onClick = { onItemClick(item) },
                     onLongPress = onItemLongPress?.let { { it(item) } },
                     modifier = Modifier.fillMaxWidth(),
+                    applePromotion = appleGroupCardBadgeFor(
+                        item.browseId, item.thumbnailUrl, appleGroupCardPromotions,
+                    ),
                 )
             }
         }
@@ -2057,3 +2523,12 @@ private fun List<Song>.playtime(): String? {
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
     }
 }
+
+/** Only source-proven hero geometry, not image load/decoder readiness. */
+internal fun amsReleaseUsesImmersiveLayout(sourceHero: String?): Boolean =
+    !sourceHero.isNullOrBlank()
+
+/** Do not render provisional square geometry before the exact AMS release arrives. */
+internal fun amsReleaseAwaitingHeader(page: DetailPage): Boolean =
+    page.browseId.startsWith("apple_music_web:") &&
+        page.type in setOf(BrowseType.ALBUM,BrowseType.PLAYLIST) && page.songs is UiState.Loading

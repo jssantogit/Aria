@@ -13,6 +13,23 @@ import org.junit.Test
 
 class CanonicalPlaybackArtworkContractTest {
     @Test
+    fun `late thumbnail invalidates artwork state for the same song`() {
+        val preview = Song(videoId = "apple_music_web:br:song:123", title = "Track",
+            artist = "Artist", thumbnailUrl = null, isAudioPreview = true)
+        val cover = "https://is1-ssl.mzstatic.com/image/thumb/example/300x300bb.jpg"
+        fun key(song: Song?) = com.music.aria.ui.components.remoteArtworkResolutionKey(song)
+        assertEquals(preview.videoId to null, key(preview))
+        assertEquals(preview.videoId to cover, key(preview.copy(thumbnailUrl = cover)))
+        assertNotEquals(key(preview), key(preview.copy(thumbnailUrl = cover)))
+        assertNotEquals(key(preview.copy(thumbnailUrl = cover)),
+            key(preview.copy(thumbnailUrl = "https://is1-ssl.mzstatic.com/image/thumb/other/300x300bb.jpg")))
+        assertNotEquals(key(preview.copy(thumbnailUrl = cover)),
+            key(preview.copy(videoId = "apple_music_web:br:song:456", thumbnailUrl = cover)))
+        assertEquals(key(preview), key(preview.copy(thumbnailUrl = " ")))
+        assertNull(key(null))
+    }
+
+    @Test
     fun `artwork key is canonical recording plus selected media asset only`() {
         val first = CanonicalPlaybackArtworkIdentity(
             recordingId = "recording-1",

@@ -64,10 +64,15 @@ class CanonicalCatalogArtistMigrationTest {
                 CanonicalCatalogDatabase.MIGRATION_14_15,
                 CanonicalCatalogDatabase.MIGRATION_15_16,
                 CanonicalCatalogDatabase.MIGRATION_16_17,
+                CanonicalCatalogDatabase.MIGRATION_17_18,
             )
             .allowMainThreadQueries()
             .build()
         val sql = database.openHelper.writableDatabase
+        sql.query("SELECT COUNT(*) FROM catalog_ams_landing_cache").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("New AMS cache must start empty", 0, cursor.getInt(0))
+        }
 
         sql.query(
             "SELECT title, artistDisplay, durationMs FROM catalog_recording WHERE id = 'recording-1'",
@@ -96,7 +101,7 @@ class CanonicalCatalogArtistMigrationTest {
         }
         sql.query("PRAGMA user_version").use { cursor ->
             assertTrue(cursor.moveToFirst())
-            assertEquals(17, cursor.getInt(0))
+            assertEquals(18, cursor.getInt(0))
         }
         sql.query("SELECT COUNT(*) FROM catalog_artist").use { cursor ->
             assertTrue(cursor.moveToFirst())

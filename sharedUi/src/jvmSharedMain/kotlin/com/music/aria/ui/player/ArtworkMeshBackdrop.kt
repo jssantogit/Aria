@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -325,6 +326,7 @@ fun ArtworkMeshBackdrop(
      * several times a second.
      */
     blurRadius: Dp = 32.dp,
+    whiteControlsWash: Float = 0f,
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -398,6 +400,20 @@ fun ArtworkMeshBackdrop(
         // draw lambda invalidates the drawing and leaves composition out of it.
         incoming?.let { drawMesh(it, seamY, alpha = fade.value) }
 
+        // A second subtle wash affects the lower controls, not the sleeve.
+        // Keep the treatment neutral; only medium-toned white foreground needs it.
+        if (whiteControlsWash > 0f && seamY < size.height) {
+            val start = seamY + (size.height - seamY) * 0.08f
+            val end = seamY + (size.height - seamY) * 0.28f
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = whiteControlsWash)),
+                    startY = start, endY = end,
+                ),
+                topLeft = androidx.compose.ui.geometry.Offset(0f,seamY),
+                size = androidx.compose.ui.geometry.Size(size.width,size.height-seamY),
+            )
+        }
         // Enough of a scrim to keep white text off a bright sleeve, and no
         // more. The old backdrop needed a heavier one because it lightened
         // every colour it drew to a fixed band; these are the sleeve's own,
@@ -451,6 +467,28 @@ private fun DrawScope.drawMesh(mesh: ArtworkMesh, seamY: Float, alpha: Float) {
 
 /** Drawn only until an artwork has been read — never a colour anyone chose. */
 private val FallbackBackdrop = Color(0xFF121212)
+
+/** Sample the wider lower control region, not the cover or only its centre. */
+internal fun playerControlBandLuminance(mesh: ArtworkMesh?): Float {
+    val image = mesh?.image ?: return 0f
+    val pixels = image.argbPixels()
+    if (pixels.isEmpty()) return 0f
+    val x0 = image.width / 10
+    val x1 = (image.width * 9 / 10).coerceAtLeast(x0 + 1)
+    val y0 = image.height / 4
+    val y1 = image.height
+    var total = 0f
+    var count = 0
+    for (y in y0 until y1) for (x in x0 until x1) {
+        val c = Color(pixels[y * image.width + x])
+        total += Color(c.red * 0.78f,c.green * 0.78f,c.blue * 0.78f).luminance()
+        count++
+    }
+    return if (count > 0) total / count else 0f
+}
+
+internal fun playerForegroundForMesh(mesh: ArtworkMesh?): Color =
+    if (playerQualityUsesDarkForeground(playerControlBandLuminance(mesh))) Color.Black else Color.White
 
 /** A screen cannot recover detail discarded here; small is the performance feature. */
 private const val FULL_BLUR_SOURCE_PX = 128

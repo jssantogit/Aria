@@ -1,0 +1,151 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.provider.applemusicweb.*
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.UiState
+import com.music.aria.data.providers.*
+import com.music.aria.ui.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class AppleMusicWebNativeCatalogSessionTest {
+    private val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
+    private val editorial = ProviderCapability.EDITORIAL_DISCOGRAPHY
+    private val search = ProviderCapability.CATALOG_SEARCH
+    private fun gate(vararg caps: ProviderCapability) = ProviderPolicyGate(
+        ProviderCapabilityPolicy(listOf(ProviderDescriptor(provider,setOf(editorial,search),ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(provider,true,0)) }),
+    )
+
+    @Test fun nativeRouteNeverReinterpretsItunesOrMusicBrainz() {
+        val id = "apple_music_web:br:album:123"
+        assertEquals(id,AppleMusicWebNativeRoute.parse(id)?.browseId)
+        for (bad in listOf("itunes:br:album:123","catalog:RELEASE:123",
+            "apple_music_web:br:song:123","apple_music_web:BR:album:123",
+            "apple_music_web:br:album:0","apple_music_web:br:album:123:extra")) {
+            assertNull(AppleMusicWebNativeRoute.parse(bad))
+        }
+    }
+
+    @Test fun blockedRuntimeDoesNotConstructReaderOrBorrowOtherCapability(): Unit = runBlocking {
+        var factories = 0
+        var current: ProviderPolicyGate? = null
+        val session = AppleMusicWebNativeCatalogSession({ current }) {
+            factories++
+            error("No reader may be constructed")
+        }
+        assertEquals(ProviderCallResult.Denied,session.genre("soul","br"))
+        current = gate(search)
+        assertEquals(ProviderCallResult.Denied,session.genre("soul","br"))
+        assertEquals(ProviderCallResult.Denied,session.detail("apple_music_web:br:artist:123"))
+        current = gate(editorial)
+        assertEquals(ProviderCallResult.Denied,session.search(CatalogSearchRequest(CatalogSearchKind.ARTIST,"A")))
+        assertEquals(0,factories)
+    }
+
+    @Test fun genreUsesCanonicalShelfAndNativeAlbumRouteWithoutPlayback(): Unit = runBlocking {
+        val g = gate(editorial)
+        var calls = 0
+        val session = AppleMusicWebNativeCatalogSession({ g }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
+                calls++
+                if (path.endsWith("/976439585")) """{"data":[{"id":"976439585","type":"apple-curators","attributes":{"name":"Apple Music Soul e funk"},
+                  "relationships":{"grouping":{"data":[{"relationships":{"tabs":{"data":[{"relationships":{"children":{"data":[
+                  {"attributes":{"name":"Lançamentos recentes"},"relationships":{"room":{"data":[{"id":"456","type":"rooms"}]}}}
+                  ]}}}]}}}]}}}]}"""
+                else """{"data":[
+                    {"id":"123","type":"albums","attributes":{"name":"Accepted","artistName":"Artist","genreNames":["R&B/Soul"]}},
+                    {"id":"124","type":"albums","attributes":{"name":"Rejected","genreNames":["Funk"]}}
+                    ]}"""
+            }),policy)
+        }
+        val outcome = (session.genre("soul","br") as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete
+        val shelves = outcome.value.shelves
+        val item = shelves.single().items.single()
+        assertEquals("apple_music_web:br:album:123",item.browseId)
+        assertEquals("Artist",item.subtitle)
+        assertNull(item.videoId)
+        assertEquals(2,calls)
+        val state = projectCanonicalGenreState(
+            tag="soul",genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,
+            ordered=listOf(provider),releasesHeading="Lançamentos",
+            amsByTag=mapOf("soul" to UiState.Success(shelves)),
+        )
+        assertEquals(shelves,(state as UiState.Success).data)
+        val other = BuiltInProviderKeys.DISCOGS
+        assertFalse(shouldDispatchCanonicalGenreSource("soul",other,listOf(provider,other),
+            null,UiState.Loading,emptyMap(),emptyMap(),mapOf("soul" to UiState.Success(shelves))))
+        assertTrue(shouldDispatchCanonicalGenreSource("soul",other,listOf(provider,other),
+            null,UiState.Loading,emptyMap(),emptyMap(),mapOf("soul" to UiState.Error("unavailable"))))
+        assertTrue(shouldDispatchCanonicalGenreSource("unknown",other,listOf(provider,other),
+            null,UiState.Loading,emptyMap(),emptyMap()))
+        val disabled = projectCanonicalGenreState(
+            tag="soul",genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,
+            ordered=emptyList(),releasesHeading="Lançamentos",
+            amsByTag=mapOf("soul" to UiState.Success(shelves)),
+        )
+        assertFalse(disabled is UiState.Success && disabled.data.isNotEmpty())
+    }
+
+    @Test fun exactEditorialCursorRejectsForeignScopeAndCyclesAndFiltersSharedCurator(): Unit = runBlocking {
+        val g = gate(editorial)
+        val curator = AppleMusicWebCuratorRef("976439585","br","Apple Music Soul e funk")
+        val room = AppleMusicWebRoomRef("br",null,"456","Lançamentos recentes",curator.id)
+        val cursor = "/v1/editorial/br/rooms/456/contents?offset=25"
+        val next = "/v1/editorial/br/rooms/456/contents?offset=50"
+        var calls = 0
+        val session = AppleMusicWebNativeCatalogSession({ g }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _,path,args ->
+                calls++
+                assertEquals("/v1/editorial/br/rooms/456/contents",path)
+                assertEquals("25",args["offset"])
+                """{"data":[
+                    {"id":"123","type":"albums","attributes":{"name":"Accepted","genreNames":["R&B/Soul"]}},
+                    {"id":"124","type":"albums","attributes":{"name":"Rejected","genreNames":["Funk"]}}
+                    ],"next":"$next"}"""
+            }),policy)
+        }
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,cursor),
+            curator=curator,tag="soul")
+        assertTrue(session.nextEditorial(request.copy(tag="metal")) is ProviderCallResult.Failed)
+        assertTrue(session.nextEditorial(request.copy(position=request.position.copy(
+            room=room.copy(curatorId="999")))) is ProviderCallResult.Failed)
+        assertEquals(0,calls)
+        val outcome = (session.nextEditorial(request) as ProviderCallResult.Success).value as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("apple_music_web:br:album:123"),outcome.value.shelves.single().items.map { it.browseId })
+        val continuation = outcome.value.pending.single() as AmsEditorialRequest.Room
+        assertEquals(next,continuation.position.cursor)
+        assertEquals(setOf(cursor),continuation.position.visited)
+        assertTrue(session.nextEditorial(request.copy(position=request.position.copy(
+            visited=setOf(next)))) is ProviderCallResult.Failed)
+        assertEquals(2,calls)
+    }
+
+    @Test fun genreCoverUsesOnlyAdmittedTypedAmsCardsAndProviderOrder() {
+        val art = "https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg"
+        val good = com.music.aria.data.model.ShelfItem("Release","Artist",art,null,"apple_music_web:br:album:123")
+        fun state(item: com.music.aria.data.model.ShelfItem) =
+            com.music.aria.data.model.UiState.Success(listOf(com.music.aria.data.model.HomeShelf("Lançamentos",listOf(item))))
+        val covers = com.music.aria.ui.amsExploreGenreCoverMap(mapOf(
+            "soul" to state(good),
+            "metal" to state(good.copy(browseId="apple_music_web:us:album:123")),
+            "reggae" to state(good.copy(browseId="itunes:br:album:123")),
+            "blues" to state(good.copy(thumbnailUrl="https://evil.example/cover.jpg")),
+            "unknown" to state(good),
+        ))
+        assertEquals(mapOf("soul" to art),covers)
+        val ams = com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val itunes = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
+        val alternate = mapOf("soul" to "other-cover","metal" to "verified-metal")
+        assertEquals(art,com.music.aria.ui.orderedAppleExploreGenreCovers(
+            listOf(ams,itunes),alternate,covers)["soul"])
+        assertEquals("other-cover",com.music.aria.ui.orderedAppleExploreGenreCovers(
+            listOf(itunes,ams),alternate,covers)["soul"])
+        assertTrue(com.music.aria.ui.orderedAppleExploreGenreCovers(
+            emptyList(),alternate,covers).isEmpty())
+    }
+
+}
