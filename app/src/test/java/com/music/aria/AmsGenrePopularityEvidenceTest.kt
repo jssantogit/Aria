@@ -37,6 +37,30 @@ class AmsGenrePopularityEvidenceTest {
         assertEquals(listOf(card), amsGenrePopularityShelf(shelves, ranked)?.items)
     }
 
+    @Test fun compositorPublishesOnlyTheCurrentAuthorizedAmsRanking() {
+        val tag = "death metal"
+        val source = listOf(shelf(card))
+        val evidence = amsGenreRecordingEvidence("br", source, listOf(proof))
+        val snapshot = NativeGenrePopularitySnapshot(tag, evidence,
+            listOf(ListenBrainzPopularityEvidence.Known(mbid, 40, 20)))
+        fun project(authorized: Boolean, current: List<NativeGenreRecordingEvidence>, route: String = tag) =
+            projectCanonicalGenreState(
+                tag = route, genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = com.music.aria.data.model.UiState.Loading,
+                ordered = listOf(BuiltInProviderKeys.APPLE_MUSIC_WEB),
+                releasesHeading = "Lançamentos", genrePopularityAuthorized = authorized,
+                amsByTag = mapOf(route to com.music.aria.data.model.UiState.Success(source)),
+                amsPopularity = snapshot, amsRecordingEvidence = current,
+            )
+        fun popular(state: com.music.aria.data.model.UiState<List<HomeShelf>>) =
+            (state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
+                .filter { it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS }
+        assertEquals(listOf(card), popular(project(true, evidence)).single().items)
+        assertTrue(popular(project(false, evidence)).isEmpty())
+        assertTrue(popular(project(true, emptyList())).isEmpty())
+        assertTrue(popular(project(true, evidence, "jazz fusion")).isEmpty())
+    }
+
     @Test fun differentAlbumSongMarketOrCreditsCannotReuseIdentity() {
         for (bad in listOf(
             card.copy(appleStoreUrl = "https://music.apple.com/br/album/album/88?i=9"),
