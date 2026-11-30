@@ -283,23 +283,31 @@ internal class DiscogsNativeCatalogSession(
         return genreRecordingMemo.current(_genrePaging.value.releases)
     }
 
-    internal fun openGenreRecording(
+    internal fun currentGenreRecordingSelection(
         tag: String,
         item: ShelfItem,
         snapshot: DiscogsGenrePopularitySnapshot?,
-    ): Boolean {
+    ): DiscogsGenreRecordingProof? {
         val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
             ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
             ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.DISCOGS,
             ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
             ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
-        )) ?: return false
-        val proof = discogsGenreRecordingSelection(item, currentDiscogsGenreRanking(
+        )) ?: return null
+        return discogsGenreRecordingSelection(item, currentDiscogsGenreRanking(
             tag, snapshot, currentGenreRecordingProof(tag), lease.isCurrent(),
-        )) ?: return false
+        ))
+    }
+
+    internal fun openGenreRecording(
+        tag: String,
+        item: ShelfItem,
+        snapshot: DiscogsGenrePopularitySnapshot?,
+    ): Boolean {
+        val proof = currentGenreRecordingSelection(tag, item, snapshot) ?: return false
         val release = _genrePaging.value.releases.filter { it.releaseId == proof.releaseId }
             .distinct().singleOrNull() ?: return false
-        if (!lease.isCurrent() || _genrePaging.value.tag != tag) return false
+        if (currentGenreRecordingSelection(tag, item, snapshot) != proof) return false
         openReleaseFromSearch(DiscogsNativeReleaseSearchRow(release.releaseId, release.title))
         return true
     }
