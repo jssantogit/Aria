@@ -4151,6 +4151,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     internal val itunesGenreVerifiedRecordings = ItunesGenreVerifiedRecordingMemo()
 
+    private val itunesGenreIdentityProbeBudget = ItunesGenreIdentityProbeBudget()
+    private val itunesGenreIdentityReconciler by lazy {
+        com.music.aria.data.catalog.metadata.AppleAlbumEditionReconciliationService()
+    }
+
+    /** Optional exact identity enrichment; never mutate the native release list. */
+    internal suspend fun probeNativeItunesGenreIdentities(tag: String) {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
+            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return
+        fun releases() = (_appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty()
+        repeat(2) {
+            currentCoroutineContext().ensureActive()
+            if (!lease.isCurrent()) return
+            val rows = releases()
+            val verified = itunesGenreVerifiedRecordings.evidenceFor(tag, "br", rows)
+                .mapNotNull { it.nativeAlbumId }.toSet()
+            val candidate = itunesGenreIdentityProbeBudget.reserve(tag, "br", rows, verified)
+                ?: return
+            fun currentCandidate() = lease.isCurrent() &&
+                itunesGenreIdentityProbeCandidates(tag, "br",
+                    releases().filter { it.appleScopedId == candidate.appleScopedId },
+                    emptySet(), emptySet(), limit = 1).singleOrNull() == candidate
+            try {
+                if (!currentCandidate()) return@repeat
+                val album = withContext(Dispatchers.IO) {
+                    val result = appleEditorialRepository.albumDetail(candidate.appleCollectionId, "br")
+                        as? AppleEditorialLoad.Success ?: return@withContext null
+                    if (result.state != AppleEditorialReadState.COMPLETE) return@withContext null
+                    result.releases.singleOrNull { it.appleScopedId == candidate.appleScopedId &&
+                        it.storefront == "br" && it.appleCollectionId == candidate.appleCollectionId &&
+                        it.artistId == candidate.artistId && it.artistName == candidate.artistName &&
+                        it.title == candidate.title && it.trackCount == candidate.trackCount &&
+                        (candidate.upc == null || candidate.upc == it.upc) &&
+                        com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy.matches(tag, it.genre) }
+                } ?: return@repeat
+                if (!currentCandidate()) return@repeat
+                val proof = withContext(Dispatchers.IO) {
+                    itunesGenreIdentityReconciler.resolveIdentity(album)
+                } ?: return@repeat
+                currentCoroutineContext().ensureActive()
+                if (currentCandidate()) itunesGenreVerifiedRecordings.record(album, proof) {
+                    lease.isCurrent()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Optional evidence failures never replace the native genre page.
+            }
+        }
+    }
+
     internal fun openNativeItunesGenreTrack(
         tag: String,
         item: ShelfItem,
