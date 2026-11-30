@@ -255,7 +255,7 @@ class SoulseekLiveSelectionTest {
                 val v2Winner=v2?.selectedIndex?.let { offers.getOrNull(it) }
                 // Independent counterfactual on the same complete observations.
                 // Never alter V1/V2 selection or perform a second search.
-                val lossless=if(v2?.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
+                val lossless=if(shadow!=null && v2?.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
                     shadow.evaluatedCandidates.size==offers.size && !truncated) {
                     A0V2EvidenceExtractor.intent(entry,profile)?.let { intent ->
                         A0V2LosslessCohortAudit.evaluate(intent,offers.mapIndexed { i,choice ->
