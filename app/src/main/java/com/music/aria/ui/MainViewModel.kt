@@ -4205,6 +4205,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun currentAmsGenreRecordingEvidence(tag: String): List<NativeGenreRecordingEvidence> {
+        val session = appleMusicWebEditorialUi
+        val shelves = (session.state.value.genres[tag] as? UiState.Success)?.data.orEmpty()
+            .filter { it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_SONGS }
+            .map { shelf -> shelf.copy(items = shelf.items.filter { session.containsCard(tag, it) }) }
+        val memo = itunesGenreVerifiedRecordings.verifiedTracksFor(
+            "br", amsGenreIdentityAlbumIds("br", shelves),
+        )
+        return amsGenreRecordingEvidence("br", shelves, memo)
+    }
+
+    internal suspend fun measureAmsGenrePopularity(
+        tag: String,
+        requested: List<NativeGenreRecordingEvidence>,
+    ): NativeGenrePopularitySnapshot? {
+        val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to provider,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return null
+        val current = currentAmsGenreRecordingEvidence(tag).toSet()
+        val admitted = requested.filter { it in current }
+        val ids = nativeGenrePopularityRows(admitted, setOf(provider)).map { it.musicBrainzId }
+        if (ids.isEmpty() || !lease.isCurrent()) return null
+        val result = try {
+            withContext(Dispatchers.IO) { listenBrainzPopularityClient.recordingPopularity(ids) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { return null }
+        val observations = (result as? ListenBrainzPopularityFetchResult.Success)
+            ?.observations ?: return null
+        val remaining = currentAmsGenreRecordingEvidence(tag).toSet()
+        if (!lease.isCurrent() || admitted.none { it in remaining }) return null
+        return NativeGenrePopularitySnapshot(tag, admitted, observations)
+    }
+
     internal fun openNativeItunesGenreTrack(
         tag: String,
         item: ShelfItem,
