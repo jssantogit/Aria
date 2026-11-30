@@ -1,0 +1,202 @@
+name: IDM AMS · provider menu admission regression
+on:
+  push:
+    branches: [audit/idm-ams-menu-admission-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-reconciliation-c3a5ef0a5404cdb76882828aaa27f6ebc175c3ac
+          run-id: 46312020959
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-exact-candidate-semantic-review
+          run-id: 46341351808
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-pagination
+      - name: Verify original and pagination follow-up
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=32a1fd79b1800490056a0c1e37a99571767ed3b6
+          follow=541e359f5139cb7790fffed80d0add835d1ff2a6
+          git bundle verify /tmp/idm-ams-base/idm-ams-candidate.bundle
+          git fetch /tmp/idm-ams-base/idm-ams-candidate.bundle refs/heads/idm-ams-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          git bundle verify /tmp/idm-ams-pagination/followup.bundle
+          git fetch /tmp/idm-ams-pagination/followup.bundle refs/heads/idm-ams-audited-followup
+          test "$(git rev-parse FETCH_HEAD)" = "$follow"
+          test "$(git rev-parse "$follow^{tree}")" = ad5d00a6e633262e3742dd08536aa5a199d79863
+          test "$(git show -s --format=%P "$follow")" = "$base"
+          git switch --detach "$follow"
+      - name: Bind root menu actions to the same source lease and route
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/idm-ams-menu
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("app/src/main/java/com/music/aria")
+          p=root/"ui/NativeCatalogProviderState.kt"
+          data=p.read_text()
+          assert "fun rememberProviderOverflowAdmission(" not in data
+          data+="""
+
+          /** A retained menu or editor must not acquire authority from a new
+           * provider session. Keep the original lease, including AMS chart roots.
+           * All checks are safe on IO: only policy and navigation snapshots. */
+          internal fun providerOverflowAdmission(
+              expectedRoute: String,
+              currentRoute: () -> String?,
+              stillMounted: () -> Boolean,
+              leaseCurrent: () -> Boolean,
+          ): () -> Boolean = {
+              stillMounted() && currentRoute() == expectedRoute && leaseCurrent()
+          }
+
+          @Composable
+          internal fun rememberProviderOverflowAdmission(
+              viewModel: MainViewModel,
+              route: String,
+          ): () -> Boolean {
+              val mounted = androidx.compose.runtime.remember(viewModel, route) {
+                  java.util.concurrent.atomic.AtomicBoolean(true)
+              }
+              androidx.compose.runtime.DisposableEffect(mounted) {
+                  onDispose { mounted.set(false) }
+              }
+              return androidx.compose.runtime.remember(viewModel, route, mounted) {
+                  val gate = ProviderRuntime.gateOrNull()
+                  val ams = route.startsWith("apple_music_web:")
+                  val discogs = route.startsWith("discogs:")
+                  val amsLease = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                      ?.takeIf { ams && it.route.browseId == route }?.lease
+                  val ticket = if (!ams) gate?.open(
+                      ProviderCapability.EDITORIAL_DISCOGRAPHY,
+                      if (discogs) BuiltInProviderKeys.DISCOGS else BuiltInProviderKeys.ITUNES,
+                  ) else null
+                  providerOverflowAdmission(route, currentRoute = {
+                      when {
+                          ams -> viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()?.route?.browseId
+                          discogs -> viewModel.discogsNativeCatalog.browseId.value
+                          else -> appleNativeDetailRouteKey(
+                              appleNativeDetailKind(
+                                  viewModel.appleEditorialDetail.value,
+                                  viewModel.appleEditorialArtistDetail.value,
+                              ),
+                              viewModel.appleArtistNavigation.value,
+                              viewModel.appleAlbumNavigation.value,
+                          )
+                      }
+                  }, stillMounted = mounted::get, leaseCurrent = {
+                      gate != null && ProviderRuntime.gateOrNull() === gate &&
+                          if (ams) {
+                              val stack = viewModel.appleMusicWebDetailNavigation.stack.value
+                              amsLease != null && stack.lastOrNull()?.lease === amsLease &&
+                                  stack.all { it.lease.isCurrent() }
+                          } else ticket != null && gate.accept(ticket)
+                  })
+              }
+          }
+          """
+          p.write_text(data)
+          p=root/"MainActivity.kt"
+          data=p.read_text()
+          old="                val collectionSource = QueueSource(source.title,PlaybackSourceType.BROWSE,source.browseId)\n"
+          assert data.count(old)==1
+          data=data.replace(old,old+"""                val overflowAdmission = com.music.aria.ui.rememberProviderOverflowAdmission(
+                              viewModel, source.browseId,
+                          )
+          """)
+          old="                    loadAmsLabels = if (ams) ({ viewModel.loadAmsCollectionLabels(source.browseId) }) else null,\n"
+          assert data.count(old)==1
+          data=data.replace(old,old+"                    isCurrent = overflowAdmission,\n")
+          p.write_text(data)
+          p=root/"ui/screens/CanonicalCatalogReleaseOverflowMenu.kt"
+          data=p.read_text()
+          def replace(old,new):
+              global data
+              assert data.count(old)==1,(p,old,data.count(old))
+              data=data.replace(old,new)
+          replace("    onSettings: () -> Unit,\n","    onSettings: () -> Unit,\n    isCurrent: () -> Boolean = { true },\n")
+          replace("onDismiss={ playlistOpen=false },loadSourceLabels=loadAmsLabels,","onDismiss={ playlistOpen=false },loadSourceLabels=loadAmsLabels,\n            isCurrent = isCurrent,")
+          replace("            onDismiss = { playlistOpen = false },\n","            onDismiss = { playlistOpen = false },\n            loadSourceLabels = null,\n            isCurrent = isCurrent,\n")
+          replace("            onDismiss = { ratingOpen = false },\n","            onDismiss = { ratingOpen = false },\n            isCurrent = isCurrent,\n")
+          replace("                    onRate = { ratingOpen = true },\n","                    onRate = { ratingOpen = true },\n                    isCurrent = isCurrent,\n")
+          p.write_text(data)
+          test=Path("app/src/test/java/com/music/aria/ProviderOverflowAdmissionTest.kt")
+          assert not test.exists()
+          test.write_text("""package com.music.aria
+
+          import com.music.aria.data.providers.*
+          import com.music.aria.ui.providerOverflowAdmission
+          import org.junit.Assert.*
+          import org.junit.Test
+
+          class ProviderOverflowAdmissionTest {
+              private val provider = BuiltInProviderKeys.ITUNES
+              private val capability = ProviderCapability.EDITORIAL_DISCOGRAPHY
+              private fun policy(enabled: Boolean) = ProviderCapabilityPolicy(
+                  listOf(BuiltInProviderDescriptors.itunes(ProviderReadiness.READY)),
+                  mapOf(capability to listOf(ProviderChoice(provider, enabled, 0))),
+              )
+              @Test fun originalMenuCannotSurviveRouteChangeDisposalOrLeaseRevocation() {
+                  val gate = ProviderPolicyGate(policy(true))
+                  val ticket = requireNotNull(gate.open(capability, provider))
+                  var route = "itunes:br:album:123"
+                  var mounted = true
+                  val action = providerOverflowAdmission(route, { route }, { mounted }) { gate.accept(ticket) }
+                  assertTrue(action())
+                  route = "itunes:br:album:456"
+                  assertFalse(action())
+                  route = "itunes:br:album:123"
+                  assertTrue(action())
+                  mounted = false
+                  assertFalse(action())
+                  mounted = true
+                  gate.replace(policy(false))
+                  assertFalse(action())
+                  gate.replace(policy(true))
+                  assertFalse(action())
+              }
+          }
+          """)
+          PY
+          git diff --check
+          git add -- app/src/main/java/com/music/aria/MainActivity.kt app/src/main/java/com/music/aria/ui/NativeCatalogProviderState.kt app/src/main/java/com/music/aria/ui/screens/CanonicalCatalogReleaseOverflowMenu.kt app/src/test/java/com/music/aria/ProviderOverflowAdmissionTest.kt
+          git -c user.name="Aria CI" -c user.email="actions@users.noreply.github.com" commit -m "Bind provider overflow menus and editors to original admission"
+          git update-ref refs/heads/idm-ams-menu-followup HEAD
+          git bundle create /tmp/idm-ams-menu/menu-followup.bundle refs/heads/idm-ams-menu-followup "^541e359f5139cb7790fffed80d0add835d1ff2a6"
+          git diff 541e359f5139cb7790fffed80d0add835d1ff2a6 HEAD > /tmp/idm-ams-menu/menu-followup.patch
+          printf 'MENU_CANDIDATE|%s|%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android compile and focal menu contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugKotlin :app:testDevDebugUnitTest --tests 'com.music.aria.ProviderOverflowAdmissionTest' --tests 'com.music.aria.ProviderReadLeaseTest' --tests 'com.music.aria.ui.screens.CanonicalCatalogEntityRatingsTest' --continue --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idm-ams-menu-admission-followup
+          path: /tmp/idm-ams-menu/
+          if-no-files-found: error
+          retention-days: 7
