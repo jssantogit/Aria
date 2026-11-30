@@ -105,7 +105,13 @@ def aggregate(root):
         normalized_reasons = collections.Counter(r.get("normalized_reason", "NOT_RECORDED") for r in rows)
         quarantine = collections.Counter(r.get("quarantine_relation", "NOT_RECORDED") for r in rows)
         quarantine_reasons = collections.Counter(r.get("quarantine_reason", "NOT_RECORDED") for r in rows)
+        standard_rate = collections.Counter(r.get("standard_rate_relation", "NOT_RECORDED") for r in rows)
+        standard_rate_reasons = collections.Counter(r.get("standard_rate_reason", "NOT_RECORDED") for r in rows)
         return {
+            "standard_rate_comparison": dict(sorted(standard_rate.items())),
+            "standard_rate_reasons": dict(sorted(standard_rate_reasons.items())),
+            "standard_rate_combined_provisional": sum(r["v2_status"] == "PROVISIONAL" or r.get("standard_rate_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),
+            "standard_rate_increment_over_quarantine": sum(r.get("standard_rate_reason") == "COMPATIBLE_DECLARATIONS" and r.get("quarantine_reason") != "COMPATIBLE_DECLARATIONS" for r in rows),
             "quarantine_comparison": dict(sorted(quarantine.items())),
             "quarantine_reasons": dict(sorted(quarantine_reasons.items())),
             "quarantine_combined_provisional": sum(r["v2_status"] == "PROVISIONAL" or r.get("quarantine_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),

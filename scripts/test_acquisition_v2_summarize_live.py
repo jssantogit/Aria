@@ -14,7 +14,7 @@ class SummaryTest(unittest.TestCase):
         self.path.mkdir()
         (self.root / "run-status.tsv").write_text(
             "corpus\texit_code\tstatus\nkpop1\t0\tOBSERVED\n")
-    def write(self, rows, lossless=False, variants=False, normalized=False, quarantine=False):
+    def write(self, rows, lossless=False, variants=False, normalized=False, quarantine=False, standard_rate=False):
         fields = ["case","search","decision","observed","truncated","v2_status",
                   "v2_reason","v2_relation","v2_planned_probes"]
         if lossless:
@@ -25,6 +25,8 @@ class SummaryTest(unittest.TestCase):
             fields += ["normalized_reason","normalized_relation"]
         if quarantine:
             fields += ["quarantine_reason","quarantine_relation"]
+        if standard_rate:
+            fields += ["standard_rate_reason","standard_rate_relation"]
         with (self.path/"acquisition-live-report.tsv").open("w",newline="") as f:
             writer=csv.writer(f,delimiter="\t")
             writer.writerow(fields)
@@ -116,6 +118,19 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(0,report["normalized_combined_provisional"])
         self.assertEqual(1,report["quarantine_combined_provisional"])
         self.assertEqual(1,report["quarantine_increment_over_normalized"])
+    def test_standard_rate_increment_is_separate_from_quarantine(self):
+        self.write([
+            ["a","FOUND","SELECTED",4,0,"ABSTAIN","AMBIGUOUS_CLAIMS","V1_ONLY",0,
+             "TECHNICAL_CONFLICT","ABSTAINED","TECHNICAL_CONFLICT","ABSTAINED",
+             "TECHNICAL_CONFLICT","ABSTAINED","TECHNICAL_CONFLICT","ABSTAINED",
+             "COMPATIBLE_DECLARATIONS","DIFFERENT_V1_OFFER"]
+        ],lossless=True,variants=True,normalized=True,quarantine=True,standard_rate=True)
+        self.candidate_audit("a",["BASELINE_COMPATIBLE","NORMALIZED_COMPATIBLE",
+                                  "BASELINE_COMPATIBLE","BASELINE_COMPATIBLE"])
+        report=aggregate(self.root)["all"]
+        self.assertEqual(0,report["quarantine_combined_provisional"])
+        self.assertEqual(1,report["standard_rate_combined_provisional"])
+        self.assertEqual(1,report["standard_rate_increment_over_quarantine"])
     def test_duplicate_or_failed_run_rejected(self):
         row=["a","FOUND","SELECTED",1,0,"PROVISIONAL","NONE","SAME_OFFER",0]
         self.write([row,row])
