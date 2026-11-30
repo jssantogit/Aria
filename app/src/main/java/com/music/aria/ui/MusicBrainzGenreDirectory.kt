@@ -18,6 +18,7 @@ internal class MusicBrainzGenreDirectory(
     private var lease: ProviderReadLease? = null
     private var owner: ProviderPolicyGate? = null
     private var loadedAt = 0L
+    private var checkpoint = MusicBrainzGenreCheckpoint()
     fun purgeRevoked() {
         if (owner !== gate() || lease?.isCurrent() != true) {
             job?.cancel()
@@ -25,6 +26,7 @@ internal class MusicBrainzGenreDirectory(
             lease = null
             owner = null
             loadedAt = 0L
+            checkpoint = MusicBrainzGenreCheckpoint()
             _genres.value = emptyList()
         }
     }
@@ -37,20 +39,27 @@ internal class MusicBrainzGenreDirectory(
             ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ)) ?: return
         owner = current
         lease = access
-        val task = scope.launch(Dispatchers.IO,start=CoroutineStart.LAZY) {
-            val rows = mutableListOf<NativeGenreObservation>()
-            var offset = 0
+        val task = scope.launch(start=CoroutineStart.LAZY) {
+            if (checkpoint.complete) checkpoint = MusicBrainzGenreCheckpoint()
             for (index in 1..20) {
-                val read = search.genreDirectoryPage(offset) as? MusicBrainzCatalogSearchResult.Success ?: break
+                val offset = checkpoint.nextOffset ?: break
+                val read = withContext(Dispatchers.IO) { search.genreDirectoryPage(offset) }
+                    as? MusicBrainzCatalogSearchResult.Success ?: break
                 if (lease !== access || !access.isCurrent() || gate() !== current) return@launch
-                rows += read.page.items
-                _genres.value = dynamicNativeGenres(rows,setOf(BuiltInProviderKeys.MUSICBRAINZ))
-                val next = read.page.nextOffset ?: break
-                if (next <= offset) break
-                offset = next
+                val updated = checkpoint.accept(read.page)
+                if (updated == null) {
+                    // Directory changed during traversal: restart on next visit.
+                    // Keep the published snapshot until a fresh page succeeds.
+                    checkpoint = MusicBrainzGenreCheckpoint()
+                    break
+                }
+                checkpoint = updated
+                _genres.value = dynamicNativeGenres(updated.rows,setOf(BuiltInProviderKeys.MUSICBRAINZ))
+                if (updated.complete) {
+                    loadedAt = System.currentTimeMillis()
+                    break
+                }
             }
-            if (lease === access && access.isCurrent() && gate() === current && rows.isNotEmpty())
-                loadedAt = System.currentTimeMillis()
         }
         job = task
         val unregister = access.cancelJobOnRevoke(task)
