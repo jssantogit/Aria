@@ -165,6 +165,19 @@ internal class AuthorizedLastFmPublicGenreReader(
         val ttl: Long,
     )
     @Volatile private var cached: Cached? = null
+    private data class CachedTracks(
+        val owner: com.music.aria.data.providers.ProviderPolicyGate,
+        val ticket: com.music.aria.data.providers.ProviderRequestTicket,
+        val digest: String,
+        val read: LastFmGenreTrackRead,
+        val at: Long,
+        val ttl: Long,
+    )
+    private val trackCache = linkedMapOf<String, CachedTracks>()
+    private val trackAttempts = mutableListOf<Long>()
+    private var trackBackoffUntil = 0L
+
+
 
     private fun credentialDigest(address: String, key: String): String =
         java.security.MessageDigest.getInstance("SHA-256")
@@ -181,6 +194,65 @@ internal class AuthorizedLastFmPublicGenreReader(
             prior.credentialDigest != credentialDigest(address, key) ||
             nowMillis() - prior.fetchedAt !in 0L until prior.ttl) return emptyList()
         return (prior.read as? LastFmPublicGenreRead.Success)?.evidence.orEmpty()
+    }
+
+    /** Public community evidence with independent consent, a bounded first
+     * page, shared transport and a process-wide retry budget. */
+    suspend fun readTopTracks(tag: String): LastFmGenreTrackRead {
+        val label = nativeGenreLabelKey(tag) ?: return LastFmGenreTrackRead.Unavailable
+        mutex.lock()
+        try {
+            val owner = gate()
+            val capability = com.music.aria.data.providers.ProviderCapability.COMMUNITY_DISCOVERY
+            val provider = com.music.aria.data.providers.BuiltInProviderKeys.LASTFM
+            val ticket = owner?.open(capability, provider)
+            if (owner == null || ticket == null) {
+                trackCache.clear()
+                return LastFmGenreTrackRead.Denied
+            }
+            val address = endpoint()
+            val key = apiKey()
+            if (!isOfficialLastFmPublicConfiguration(address, key)) {
+                trackCache.clear()
+                return LastFmGenreTrackRead.Unavailable
+            }
+            val digest = credentialDigest(address, key)
+            fun current() = gate() === owner && owner.accept(ticket) &&
+                endpoint() == address && apiKey() == key
+            val now = nowMillis()
+            trackCache.entries.removeAll { (_, value) ->
+                value.owner !== owner || !owner.accept(value.ticket) ||
+                    value.digest != digest || now - value.at !in 0L until value.ttl
+            }
+            trackCache[label]?.let { if (current()) return it.read }
+            trackAttempts.removeAll { now - it !in 0L until 6L * 60 * 60 * 1000 }
+            if (now < trackBackoffUntil || trackAttempts.size >= 12)
+                return LastFmGenreTrackRead.RateLimited
+            if (!current()) return LastFmGenreTrackRead.Denied
+            trackAttempts += now
+            val result = when (val call = com.music.aria.data.providers.ProviderQueryExecutor(owner)
+                .execute(capability, provider) { reader.readTopTracks(key, label, ::current) }) {
+                is com.music.aria.data.providers.ProviderCallResult.Success -> call.value
+                is com.music.aria.data.providers.ProviderCallResult.Failed -> LastFmGenreTrackRead.Unavailable
+                else -> LastFmGenreTrackRead.Denied
+            }
+            if (!current()) return LastFmGenreTrackRead.Denied
+            val ttl = when (result) {
+                is LastFmGenreTrackRead.Success ->
+                    if (result.hints.isEmpty()) 15L * 60 * 1000 else 6L * 60 * 60 * 1000
+                LastFmGenreTrackRead.RateLimited -> 5L * 60 * 1000
+                LastFmGenreTrackRead.Unavailable -> 15L * 60 * 1000
+                LastFmGenreTrackRead.Denied -> 0L
+            }
+            if (result == LastFmGenreTrackRead.RateLimited) trackBackoffUntil = nowMillis() + ttl
+            if (ttl > 0) {
+                trackCache[label] = CachedTracks(owner, ticket, digest, result, nowMillis(), ttl)
+                while (trackCache.size > 16) trackCache.remove(trackCache.keys.first())
+            }
+            return result
+        } finally {
+            mutex.unlock()
+        }
     }
 
     suspend fun readTopTags(): LastFmPublicGenreRead {
