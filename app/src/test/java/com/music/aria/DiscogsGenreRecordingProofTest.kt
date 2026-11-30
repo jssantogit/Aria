@@ -79,13 +79,29 @@ class DiscogsGenreRecordingProofTest {
         assertNotNull(discogsGenreRecordingCard(proof.last()))
     }
 
+    @Test fun nativeTracklistCannotHideSubtracksOrConflictingCredits() {
+        assertTrue(discogsGenreRecordingProof(release.copy(nativeTracklistIncomplete = true), listOf(edition)).isEmpty())
+        val wrong = DiscogsNativeTrack("1", "Song", artistCredit = "Other", creditSpecified = true)
+        assertTrue(discogsGenreRecordingProof(release.copy(nativeTracklist = listOf(wrong)), listOf(edition)).isEmpty())
+        val movement = DiscogsNativeTrack("1", "Song", workTitle = "Work")
+        assertTrue(discogsGenreRecordingProof(release.copy(nativeTracklist = listOf(movement)), listOf(edition)).isEmpty())
+        assertEquals(1, discogsGenreRecordingProof(release.copy(
+            nativeTracklist = listOf(DiscogsNativeTrack("1", "Song")),
+        ), listOf(edition)).size)
+    }
+
     @Test fun directReleaseRelationRejectsMasterForeignHostAndEndedLinks() {
         val relations = Json.parseToJsonElement("""[
-            {"type":"discogs","target-type":"url","direction":"forward","url":{"resource":"https://www.discogs.com/release/123-Artist-Album"}},
+            {"type":"discogs","type-id":"4a78823c-1c53-4176-a5f3-58026c76f2bc","target-type":"url","direction":"forward","url":{"resource":"https://www.discogs.com/release/123-Artist-Album"}},
             {"type":"discogs","target-type":"url","direction":"forward","url":{"resource":"https://www.discogs.com/master/456"}},
             {"type":"discogs","target-type":"url","direction":"forward","url":{"resource":"https://example.com/release/789"}},
-            {"type":"discogs","target-type":"url","direction":"forward","ended":true,"url":{"resource":"https://discogs.com/release/999"}}
+            {"type":"discogs","type-id":"4a78823c-1c53-4176-a5f3-58026c76f2bc","target-type":"url","direction":"forward","ended":true,"url":{"resource":"https://discogs.com/release/999"}}
         ]""")
         assertEquals(listOf(123L), musicBrainzDiscogsReleaseIds(relations))
+        val invalid = Json.parseToJsonElement("""[
+            {"type":"discogs","type-id":"4a78823c-1c53-4176-a5f3-58026c76f2bc","target-type":"url","direction":"forward","url":{"resource":"https://www.discogs.com/release/123"}},
+            {"type":"discogs","type-id":"4a78823c-1c53-4176-a5f3-58026c76f2bc","target-type":"url","direction":"forward","url":{"resource":"https://www.discogs.com/master/456"}}
+        ]""")
+        assertTrue(musicBrainzDiscogsReleaseIds(invalid).isEmpty())
     }
 }
