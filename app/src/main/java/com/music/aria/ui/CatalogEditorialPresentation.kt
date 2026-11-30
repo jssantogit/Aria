@@ -114,5 +114,5 @@ internal fun musicBrainzGenreEditorialShelves(
                 browseId = canonicalNativeBrowseId(row),
             )
         }.toList()
-    return if (cards.isEmpty()) emptyList() else listOf(HomeShelf(releasesHeading, cards))
+    return if (cards.isEmpty()) emptyList() else listOf(HomeShelf(releasesHeading, cards, catalogRole = CatalogShelfRole.GENRE_RELEASES))
 }

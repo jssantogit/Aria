@@ -234,6 +234,7 @@ internal fun projectCanonicalGenreState(
     amsPagingByTag: Map<String?,AmsEditorialPaging> = emptyMap(),
 ): UiState<List<HomeShelf>> {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
+        ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
     if (tag == null) return UiState.Success(emptyList())
     // Do not leave the page forever Loading when Apple's genre contract
     // does not recognize the tag. Only permitted providers can fill releases.
@@ -309,7 +310,8 @@ internal fun projectCanonicalGenreState(
     val all = releases + listOfNotNull(popular) +
         listOfNotNull(knownArtists) +
         listOfNotNull(playlistShelf?.takeIf { it.items.isNotEmpty() &&
-            releases.none { shelf -> shelf.title == "Playlists" } }) +
+            releases.none { shelf -> shelf.matchesCatalogRole(CatalogShelfRole.GENRE_PLAYLISTS, "Playlists") ||
+                shelf.catalogRole == CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS } }) +
         listOfNotNull(continuation, discogsContinuation, appleContinuation)
     val amsContinuation = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsEditorialContinuationShelf(all,amsPagingByTag[tag],true) else null

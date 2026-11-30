@@ -25,6 +25,7 @@ class CanonicalGenrePopularShelfTest {
         )
         val shelf = canonicalGenrePopularShelf(snapshot)!!
         assertEquals("Músicas populares", shelf.title)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS, shelf.catalogRole)
         assertEquals(listOf("catalog:RECORDING:$b", "catalog:RECORDING:$a"),
             shelf.items.map { it.browseId })
         assertTrue(shelf.items.all { it.videoId == null })

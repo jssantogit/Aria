@@ -252,6 +252,7 @@ internal fun canonicalGenreEditorialShelves(
     playlists: List<ListenBrainzPublicPlaylist> = emptyList(),
 ): List<HomeShelf> {
     val playlistShelf = canonicalPublicPlaylistShelf("Playlists", playlists)
+        ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
     val eligible = rows.asSequence()
         .filter { it.kind == CanonicalSearchKind.RELEASE_GROUP &&
             canonicalEditorialReleaseType(it) != null &&

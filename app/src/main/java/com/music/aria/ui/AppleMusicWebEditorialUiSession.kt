@@ -71,7 +71,8 @@ internal fun amsEditorialContinuationShelf(
             card.browseId?.let(seen::add) == true
     }
     return cards.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf(if (genre) "Mais do gênero" else "Mais do catálogo",it)
+        HomeShelf(if (genre) "Mais do gênero" else "Mais do catálogo",it,
+            catalogRole = CatalogShelfRole.GENRE_CONTINUATION.takeIf { genre })
     }
 }
 

@@ -513,6 +513,10 @@ enum class CatalogShelfRole(val moduleId: String) {
     GENRE_LIVE_ALBUMS("genre/live-albums"),
     GENRE_COMING_SOON("genre/coming-soon"),
     GENRE_EMERGING_ARTISTS("genre/emerging-artists"),
+    GENRE_MEMBER_ARTISTS("genre/member-artists"),
+    GENRE_POPULAR_SONGS("genre/popular-songs"),
+    GENRE_PUBLIC_PLAYLISTS("genre/public-playlists"),
+    GENRE_CONTINUATION("genre/continuation"),
 }
 
 data class HomeShelf(

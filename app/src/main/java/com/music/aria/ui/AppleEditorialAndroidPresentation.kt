@@ -303,7 +303,7 @@ internal fun appleGenreContinuationShelf(
             item.browseId?.let(shownIds::add) == true
         }
     return additional.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do gênero", it)
+        HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }
 }
 
