@@ -2081,6 +2081,30 @@ internal class AppleMusicWebNativeCatalogSession(
         return amsPreviewRecordingDuration(key, complete?.value)
     }
 
+    /** Exact native song metadata, not a title lookup or preview length. */
+    suspend fun genreSongIdentity(card: ShelfItem): com.music.aria.data.catalog.metadata.AmsRecordingIdentityClaim? {
+        val key = card.browseId ?: return null
+        val market = amsSongStorefront(key) ?: return null
+        val album = amsGenreIdentityAlbumIds(market, listOf(HomeShelf(
+            "Músicas do estilo", listOf(card), catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS,
+        ))).singleOrNull()?.substringAfterLast(':') ?: return null
+        val result = admitted(editorial) { gateway -> gateway.songCollections(key.substringAfterLast(':'), market) }
+        val complete = (result as? ProviderCallResult.Success)?.value?.outcome
+            as? AppleMusicWebOutcome.Complete ?: return null
+        val collection = complete.value
+        val song = collection.song
+        if (collection.hasMore || collection.albumIds.singleOrNull() != album ||
+            song.scopedId != key || song.kind != AppleMusicWebKind.SONG ||
+            song.storefront != market || song.title != card.title || song.artistName != card.subtitle ||
+            (song.albumId != null && song.albumId != album)) return null
+        val isrc = song.isrc?.let { com.music.aria.data.catalog.metadata.normalizedRecordingIsrc(it) }
+            ?: return null
+        val duration = song.durationMillis?.takeIf { it > 0 } ?: return null
+        return com.music.aria.data.catalog.metadata.AmsRecordingIdentityClaim(
+            isrc, card.title, card.subtitle, duration,
+        )
+    }
+
     /** Do not infer an album from a song title or query parameter. */
     suspend fun songAlbumRoute(key: String): String? {
         val parts = key.split(':')
