@@ -17,6 +17,7 @@ internal data class NativeGenreRecordingEvidence(
     val recordingMbid: String,
     val title: String,
     val artist: String,
+    val nativeAlbumId: String? = null,
 )
 
 private val nativePopularityMbid = Regex(
@@ -60,7 +61,7 @@ internal fun itunesGenreRecordingEvidence(
                 track.artistId?.let { it > 0 } != true) return@mapNotNull null
             val mbid = links[track.scopedId] ?: return@mapNotNull null
             NativeGenreRecordingEvidence(BuiltInProviderKeys.ITUNES, track.scopedId,
-                mbid, track.title, track.artistName.orEmpty())
+                mbid, track.title, track.artistName.orEmpty(), editions.first().appleScopedId)
         }
     }.groupBy { it.nativeTrackId }.values.mapNotNull { claims ->
         claims.distinct().singleOrNull()
