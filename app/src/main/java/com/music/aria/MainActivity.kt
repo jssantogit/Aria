@@ -656,6 +656,7 @@ private fun CanonicalHomeEditorialEffects(
             viewModel.clearCanonicalGenreSupplement()
             if (nativeOwner in catalogEditorialOrder) when (nativeOwner) {
                 apple -> if (appleGenreReleases[tag] == null) viewModel.loadAppleGenreEditorial(tag, emptyList())
+                discogs -> if (discogsGenreReleases[tag] == null) viewModel.discogsNativeCatalog.loadGenreEditorial(tag)
                 com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->
                     if (amsEditorial.genres[tag] == null) viewModel.loadAmsGenreEditorial(tag)
             }
@@ -1172,6 +1173,7 @@ private fun AriaApp(
     val discoveredGenres = com.music.aria.ui.rememberDynamicExploreGenres(
         catalogEditorialOrder, appleHomeReleases, appleGenreReleases, catalogRuntime.amsEditorial,
         viewModel.appleMusicWebEditorialUi, selectedTab == TAB_EXPLORE || selectedTab == TAB_SEARCH,
+        viewModel.discogsNativeCatalog,
     )
     val canonicalExplorePublicPopularity by viewModel.canonicalExplorePublicPopularity.collectAsStateWithLifecycle()
     // World charts own their provider permissions and their own Home route.

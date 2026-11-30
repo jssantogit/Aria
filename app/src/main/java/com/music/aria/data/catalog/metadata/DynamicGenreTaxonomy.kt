@@ -134,5 +134,58 @@ internal fun amsNativeGenreId(tag: String): String? =
 internal fun nativeGenreRouteProvider(tag: String): ProviderKey? = when {
     itunesNativeGenreLabel(tag) != null -> BuiltInProviderKeys.ITUNES
     amsNativeGenreId(tag) != null -> BuiltInProviderKeys.APPLE_MUSIC_WEB
+    discogsNativeGenreKey(tag) != null -> BuiltInProviderKeys.DISCOGS
     else -> null
+}
+
+internal const val DISCOGS_NATIVE_GENRE_PREFIX = "discogs-native:"
+
+internal fun discogsNativeGenreKey(tag: String): Pair<NativeGenreKind,String>? {
+    if (!tag.startsWith(DISCOGS_NATIVE_GENRE_PREFIX)) return null
+    val parts = tag.removePrefix(DISCOGS_NATIVE_GENRE_PREFIX).split(':',limit=2)
+    val kind = when (parts.firstOrNull()) {
+        "genre" -> NativeGenreKind.GENRE
+        "style" -> NativeGenreKind.STYLE
+        else -> return null
+    }
+    val label = parts.getOrNull(1) ?: return null
+    if (nativeGenreLabelKey(label) != label || label.contains('/')) return null
+    return kind to label
+}
+
+internal fun discogsNativeGenreTag(row: NativeGenreObservation): String =
+    DISCOGS_NATIVE_GENRE_PREFIX + (if (row.key.kind == NativeGenreKind.STYLE) "style:" else "genre:") + row.key.nativeId
+
+/** Only hydrated Master classifications are observed, not index hints.
+ * Co-occurrence in a Master does not establish a taxonomy parent edge. */
+internal fun observedDiscogsGenres(
+    rows: List<com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate>,
+): List<NativeGenreObservation> {
+    val observations = rows.filter {
+        it.masterId > 0 && it.releaseId > 0 && it.title.isNotBlank() && it.artist.isNotBlank()
+    }.groupBy { it.masterId }.values.flatMap { sameMaster ->
+        val first = sameMaster.first()
+        if (sameMaster.any { it.releaseId != first.releaseId ||
+                it.nativeGenres.mapNotNull(::nativeGenreLabelKey).toSet() != first.nativeGenres.mapNotNull(::nativeGenreLabelKey).toSet() ||
+                it.nativeStyles.mapNotNull(::nativeGenreLabelKey).toSet() != first.nativeStyles.mapNotNull(::nativeGenreLabelKey).toSet()
+            }) return@flatMap emptyList()
+        (first.nativeGenres.map { NativeGenreKind.GENRE to it } +
+            first.nativeStyles.map { NativeGenreKind.STYLE to it }).mapNotNull { (kind,title) ->
+            val label = nativeGenreLabelKey(title) ?: return@mapNotNull null
+            if (label.contains('/')) return@mapNotNull null
+            NativeGenreObservation(NativeGenreKey(BuiltInProviderKeys.DISCOGS,null,label,kind),
+                title.trim(),NativeGenreEvidence.VERIFIED_METADATA)
+        }
+    }
+    return dynamicNativeGenres(observations,setOf(BuiltInProviderKeys.DISCOGS))
+}
+
+internal fun observedDiscogsGenreQuery(tag: String, observations: List<NativeGenreObservation>):
+    com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery? {
+    val (kind,label) = discogsNativeGenreKey(tag) ?: return null
+    val row = observations.singleOrNull { it.key.provider == BuiltInProviderKeys.DISCOGS &&
+        it.key.kind == kind && it.key.nativeId == label } ?: return null
+    return com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery(
+        row.title, isStyle = kind == NativeGenreKind.STYLE,
+    ).takeIf { it.isValid() }
 }

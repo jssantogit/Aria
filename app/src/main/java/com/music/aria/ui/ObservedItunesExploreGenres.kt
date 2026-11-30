@@ -3,6 +3,7 @@ package com.music.aria.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebGenre
 import com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebGenreNameMatches
 import com.music.aria.data.catalog.metadata.*
@@ -55,12 +56,32 @@ internal fun rememberDynamicExploreGenres(
     ams: AppleMusicWebEditorialUiState,
     session: AppleMusicWebEditorialUiSession,
     visible: Boolean,
+    discogs: DiscogsNativeCatalogSession,
 ): List<CanonicalExploreGenre> {
+    val discogsHome = discogs.homePaging.collectAsStateWithLifecycle().value
+    val discogsGenre = discogs.genrePaging.collectAsStateWithLifecycle().value
     LaunchedEffect(ordered,visible) {
         if (visible && BuiltInProviderKeys.APPLE_MUSIC_WEB in ordered) session.loadTaxonomy()
         else session.purgeRevoked()
     }
-    return remember(ordered,home,genres,ams.nativeGenres) {
-        observedItunesExploreGenres(ordered,home,genres) + observedAmsExploreGenres(ordered,ams.nativeGenres)
+    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre) {
+        observedItunesExploreGenres(ordered,home,genres) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
+            observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre)
     }
+}
+
+internal fun observedDiscogsExploreGenres(
+    ordered: List<ProviderKey>, home: DiscogsHomePageSnapshot, genre: DiscogsGenrePageSnapshot,
+): List<CanonicalExploreGenre> {
+    if (BuiltInProviderKeys.DISCOGS !in ordered) return emptyList()
+    return dynamicNativeGenres(home.landingGenres + observedDiscogsGenres(home.releases + genre.releases),
+        setOf(BuiltInProviderKeys.DISCOGS)).filterNot { row ->
+        canonicalAllExploreGenres.any { known ->
+            discogsEditorialQueriesForTag(known.tag).any { query ->
+                query.requiredGenre == null &&
+                    query.isStyle == (row.key.kind == NativeGenreKind.STYLE) &&
+                    nativeGenreLabelKey(query.sourceName) == row.key.nativeId
+            }
+        }
+    }.map { CanonicalExploreGenre(discogsNativeGenreTag(it),it.title) }
 }

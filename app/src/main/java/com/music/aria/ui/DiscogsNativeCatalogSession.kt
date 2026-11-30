@@ -369,6 +369,7 @@ internal class DiscogsNativeCatalogSession(
     private var homeEditorialAtMs = 0L
     private var genreEditorialAtMs = 0L
     private var genreEditorialTag: String? = null
+    private var activeNativeGenreQuery: com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery? = null
     private var homeEditorialExpiryJob: Job? = null
     private var genreEditorialExpiryJob: Job? = null
     private val _homeEditorialGeneration = MutableStateFlow(0L)
@@ -419,6 +420,7 @@ internal class DiscogsNativeCatalogSession(
                 genrePagingJob?.cancel()
                 ++genrePagingEpoch
                 _genrePaging.value = DiscogsGenrePageSnapshot()
+                activeNativeGenreQuery = null
                 genreEditorialAtMs = 0L
                 _genreEditorial.value = emptyMap()
             }
@@ -683,7 +685,8 @@ internal class DiscogsNativeCatalogSession(
 
     /** Typed Discogs Genre or Style, verified by hydrated source Master data. */
     fun loadGenreEditorial(tag: String, force: Boolean = false) {
-        if (canonicalAllExploreGenres.none { it.tag == tag }) return
+        val native = com.music.aria.data.catalog.metadata.discogsNativeGenreKey(tag) != null
+        if (!native && canonicalAllExploreGenres.none { it.tag == tag }) return
         val now = System.currentTimeMillis()
         val lease = editorialLease()
         if (lease == null) {
@@ -691,12 +694,26 @@ internal class DiscogsNativeCatalogSession(
             genrePagingJob?.cancel()
             ++genrePagingEpoch
             _genrePaging.value = DiscogsGenrePageSnapshot()
+            activeNativeGenreQuery = null
             genreEditorialExpiryJob?.cancel()
             ++genreEditorialExpiryEpoch
             genreEditorialAtMs = 0L
             _genreEditorial.value = mapOf(tag to UiState.Error(
                 "Ative Busca e Discografia do Discogs em Provedores.",
             ))
+            return
+        }
+        val nativeQuery = if (native) {
+            val observations = com.music.aria.data.catalog.metadata.dynamicNativeGenres(
+                _homePaging.value.landingGenres + com.music.aria.data.catalog.metadata.observedDiscogsGenres(
+                    _homePaging.value.releases + _genrePaging.value.releases),
+                setOf(BuiltInProviderKeys.DISCOGS),
+            )
+            com.music.aria.data.catalog.metadata.observedDiscogsGenreQuery(tag, observations)
+                ?: activeNativeGenreQuery?.takeIf { genreEditorialTag == tag }
+        } else null
+        if (native && nativeQuery == null) {
+            _genreEditorial.value = mapOf(tag to UiState.Error("Gênero não disponível na fonte."))
             return
         }
         if (!force && genreEditorialTag == tag &&
@@ -711,7 +728,8 @@ internal class DiscogsNativeCatalogSession(
         _genrePaging.value = DiscogsGenrePageSnapshot(tag = tag)
         genreEditorialTag = tag
         genreEditorialAtMs = now
-        val queries = discogsEditorialQueriesForTag(tag)
+        activeNativeGenreQuery = nativeQuery
+        val queries = nativeQuery?.let(::listOf) ?: discogsEditorialQueriesForTag(tag)
         if (queries.isEmpty()) {
             genreEditorialAtMs = 0L
             genreEditorialExpiryJob?.cancel()
@@ -763,7 +781,7 @@ internal class DiscogsNativeCatalogSession(
         ) return
         val current = _genrePaging.value
         if (current.cursor == null) return
-        val queries = discogsEditorialQueriesForTag(tag)
+        val queries = activeNativeGenreQuery?.let(::listOf) ?: discogsEditorialQueriesForTag(tag)
         if (queries.getOrNull(current.queryIndex) == null) return
         if (current.tag != tag || current.loading ||
             genrePagingJob?.isActive == true
@@ -820,6 +838,7 @@ internal class DiscogsNativeCatalogSession(
             genrePagingJob?.cancel()
             ++genrePagingEpoch
             _genrePaging.value = DiscogsGenrePageSnapshot()
+            activeNativeGenreQuery = null
             homeEditorialExpiryJob?.cancel()
             genreEditorialExpiryJob?.cancel()
             ++homeEditorialExpiryEpoch

@@ -58,6 +58,8 @@ internal data class DiscogsEditorialCandidate(
     val formats: List<String>,
     /** Exact artist IDs from the same verified release, never a name match. */
     val creditedArtists: List<Pair<Long, String>> = emptyList(),
+    val nativeGenres: List<String> = emptyList(),
+    val nativeStyles: List<String> = emptyList(),
 ) {
     val browseId: String get() = "discogs:release:$releaseId"
 }
@@ -551,6 +553,8 @@ internal class DiscogsNativeGenreEditorial(
             year = release.year ?: master.year, formats = release.formats,
             creditedArtists = if (release.artistIds.size == release.artistNames.size)
                 release.artistIds.zip(release.artistNames) else emptyList(),
+            nativeGenres = master.genres,
+            nativeStyles = master.styles,
         )
     }
 

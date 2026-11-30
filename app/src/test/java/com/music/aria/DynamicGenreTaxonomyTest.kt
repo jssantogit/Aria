@@ -35,6 +35,26 @@ class DynamicGenreTaxonomyTest {
         assertEquals(listOf(item.scopedId),shelf.items.map { it.browseId })
     }
 
+    @Test fun discogsNativeStyleRetainsItsTypeAndExactPredicate() {
+        val row = com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate(
+            1,2,"Album","Artist",1990,listOf("Album"),
+            nativeGenres=listOf("Jazz"),nativeStyles=listOf("Soul-Jazz","Free Jazz"))
+        val observed = observedDiscogsGenres(listOf(row))
+        assertEquals(3,observed.size)
+        assertTrue(observed.all { it.parent == null })
+        val home = com.music.aria.ui.initialDiscogsHomePageSnapshot(listOf(row),1)
+        val genres = com.music.aria.ui.observedDiscogsExploreGenres(listOf(BuiltInProviderKeys.DISCOGS),
+            home,com.music.aria.ui.DiscogsGenrePageSnapshot())
+        val free = genres.single { it.title == "Free Jazz" }
+        assertEquals(BuiltInProviderKeys.DISCOGS,nativeGenreRouteProvider(free.tag))
+        val query = requireNotNull(observedDiscogsGenreQuery(free.tag,observed))
+        assertTrue(query.isStyle)
+        assertEquals("Free Jazz",query.sourceName)
+        assertNull(observedDiscogsGenreQuery("discogs-native:genre:free jazz",observed))
+        assertTrue(com.music.aria.ui.observedDiscogsExploreGenres(emptyList(),home,
+            com.music.aria.ui.DiscogsGenrePageSnapshot()).isEmpty())
+    }
+
     @Test fun onlyExplicitSameScopeAcyclicRelationshipsSurvive() {
         val root = NativeGenreKey(BuiltInProviderKeys.DISCOGS,null,"Jazz",NativeGenreKind.GENRE)
         val style = root.copy(nativeId="Soul Jazz",kind=NativeGenreKind.STYLE)
