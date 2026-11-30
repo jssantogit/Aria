@@ -25,6 +25,7 @@ internal object A0V2RecoveryRound {
         val inspected:Int,
         val corroborated:Int,
         val contradictory:Int,
+        internal val evaluatedCandidates:List<A0V2SelectionPolicy.Candidate> = emptyList(),
     ) {
         val authorizesTransfer:Boolean get()=false
     }
@@ -54,10 +55,10 @@ internal object A0V2RecoveryRound {
         val initial=A0V2SelectionPolicy.preview(intent,original)
         val steps=A0V2RecoveryPlanner.plan(initial,observed).steps
         if(steps.isEmpty() || inventories.isEmpty() || inventories.size>3)
-            return Report(initial,initial,steps.size,0,0,0)
+            return Report(initial,initial,steps.size,0,0,0,original.toList())
         if(inventories.any { it.anchorIndex !in observed.indices || it.choices.size>128 } ||
             inventories.map { folder(observed[it.anchorIndex]) }.distinct().size!=inventories.size)
-            return Report(initial,initial,steps.size,0,0,0)
+            return Report(initial,initial,steps.size,0,0,0,original.toList())
         val updated=original.toMutableList()
         var inspected=0
         var corroborated=0
@@ -92,6 +93,6 @@ internal object A0V2RecoveryRound {
             A0V2SelectionPolicy.Decision(A0V2SelectionPolicy.Status.ABSTAIN,
                 A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE)
             else A0V2SelectionPolicy.preview(intent,updated)
-        return Report(initial,final,steps.size,inspected,corroborated,conflicts)
+        return Report(initial,final,steps.size,inspected,corroborated,conflicts,updated.toList())
     }
 }

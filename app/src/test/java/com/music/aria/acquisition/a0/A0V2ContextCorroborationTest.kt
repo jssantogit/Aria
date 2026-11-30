@@ -100,4 +100,27 @@ class A0V2ContextCorroborationTest {
                 siblings.dropLast(1)+slot(4,"Sunshine",edition="55555555-5555-4555-8555-555555555555"),
                 inventory,profile).status)
     }
+    @Test fun recoveredOfferFlowsIntoBoundReceiptValidationWithoutRevertingEvidence() {
+        val source=offer("Artist - Song")
+        val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
+            offer("Artist - Sunshine"))
+        val observed=listOf(source)
+        assertNull(A0V2AttemptLifecycle.previewObserved(target,profile,observed).begin())
+        val flow=A0V2AttemptLifecycle.previewObserved(target,profile,observed,siblings,
+            listOf(A0V2RecoveryRound.Inventory(0,inventory)))
+        val attempt=flow.begin()!!
+        assertEquals(0,attempt.candidateIndex)
+        assertTrue(flow.accepted(attempt))
+        assertTrue(flow.received(attempt))
+        val decoded=A0AutoPostTransferTechnicalGate.Decoded(
+            A0CanonicalAcquisitionIntent.Codec.MP3,"mp3",180_000,320,44_100,null,true)
+        assertTrue(flow.validate(attempt,source.claim.sizeBytes,source.claim.sizeBytes,decoded,
+            A0V2ReceivedIdentityGate.Tags("Song","Artist","Album")))
+        assertEquals(A0V2AttemptLifecycle.State.VALIDATED,flow.state)
+        assertFalse(flow.authorizesTransfer)
+        assertTrue(flow.beginPublication(attempt))
+        assertTrue(flow.publicationOutcome(attempt,A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN))
+        assertEquals(A0V2AttemptLifecycle.State.RECONCILE,flow.state)
+        assertNull(flow.begin())
+    }
 }
