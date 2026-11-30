@@ -4151,6 +4151,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     internal val itunesGenreVerifiedRecordings = ItunesGenreVerifiedRecordingMemo()
 
+    internal fun openNativeItunesGenreTrack(
+        tag: String,
+        item: ShelfItem,
+        snapshot: NativeGenrePopularitySnapshot?,
+    ): Boolean {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return false
+        val fresh = itunesGenreVerifiedRecordings.evidenceFor(
+            tag, "br", (_appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty(),
+        )
+        val ranked = currentNativeItunesGenreRanking(tag, snapshot, fresh, lease.isCurrent())
+        val recording = nativeItunesGenrePopularityClick(item, ranked) ?: return false
+        val album = nativeItunesGenreAlbumRoute(recording) ?: return false
+        return lease.isCurrent() && openAppleHomeAlbum(album, "Álbum", recording.artist, null)
+    }
+
     internal suspend fun measureNativeItunesGenrePopularity(
         tag: String,
         requested: List<NativeGenreRecordingEvidence>,
