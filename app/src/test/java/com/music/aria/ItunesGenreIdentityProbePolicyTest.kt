@@ -23,6 +23,28 @@ class ItunesGenreIdentityProbePolicyTest {
         ).map { it.appleCollectionId })
     }
 
+    @Test fun navigationAndFailuresCannotResetProbeBudget() {
+        var now = 0L
+        val budget = ItunesGenreIdentityProbeBudget { now }
+        val rows = (1L..5L).map(::album)
+        assertEquals(1L, budget.reserve(tag, "br", rows, emptySet())!!.appleCollectionId)
+        assertEquals(2L, budget.reserve(tag, "br", rows, emptySet())!!.appleCollectionId)
+        assertNull(budget.reserve(tag, "br", rows, emptySet()))
+        now += 6L * 60 * 60 * 1000
+        assertEquals(1L, budget.reserve(tag, "br", rows, emptySet())!!.appleCollectionId)
+    }
+
+    @Test fun globalBudgetLimitsDiscoveryAcrossDifferentGenres() {
+        val budget = ItunesGenreIdentityProbeBudget { 0L }
+        repeat(12) { index ->
+            val genre = "Genre ${index + 1}"
+            val nativeTag = "itunes-native:${genre.lowercase()}"
+            val row = album(index.toLong() + 1).copy(genre = genre)
+            assertNotNull(budget.reserve(nativeTag, "br", listOf(row), emptySet()))
+        }
+        assertNull(budget.reserve(tag, "br", listOf(album(99)), emptySet()))
+    }
+
     @Test fun rejectsConflictingOrUnboundedCandidates() {
         val a = album(1)
         val rows = listOf(a, a.copy(genre = "Pop"), album(2).copy(trackCount = 25),
