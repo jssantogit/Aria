@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.ProviderKey
@@ -74,11 +75,18 @@ internal fun personalHomeShelves(shelves: List<HomeShelf>): List<HomeShelf> =
         shelf.copy(items = own).takeIf { own.isNotEmpty() }
     }
 
+/**
+ * Legacy headings are accepted only for unmigrated shelves during rollout.
+ * An explicit role always wins, even when a different slot shares the title.
+ */
+internal fun HomeShelf.matchesCatalogRole(role: CatalogShelfRole, legacyHeading: String): Boolean =
+    catalogRole?.let { it == role } ?: (title == legacyHeading)
+
 /** MusicBrainz-native public release groups; never turn them into iTunes IDs. */
 internal fun musicBrainzHomeEditorialShelves(
     shelves: List<HomeShelf>,
     releasesHeading: String,
-): List<HomeShelf> = shelves.filter { it.title == releasesHeading }
+): List<HomeShelf> = shelves.filter { it.matchesCatalogRole(CatalogShelfRole.HOME_RELEASES, releasesHeading) }
     .mapNotNull { shelf ->
         val rows = shelf.items.filter { item ->
             item.browseId.orEmpty().startsWith("catalog:RELEASE_GROUP:") ||
