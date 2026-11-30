@@ -60,6 +60,7 @@ internal object SoulseekDownloadAction {
             fresh.intent.artistCredits!=target.intent.artistCredits || fresh.intent.title!=target.intent.title ||
             fresh.intent.requestedVersion!=target.intent.requestedVersion ||
             fresh.compatibilityRecordingIds!=target.compatibilityRecordingIds ||
+            fresh.requiresUniqueRecordingSlot!=target.requiresUniqueRecordingSlot ||
             !entry.matchesQuality(fresh.intent.quality))return Result.REFUSED
         // Do not fabricate a source Song or mark the MBID as a verified local asset.
         return if(Downloads.enqueueSoulseekAuto(context,listOf(entry))) Result.QUEUED else Result.REFUSED

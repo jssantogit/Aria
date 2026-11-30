@@ -43,8 +43,9 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         val trackMbid:String,
         val query:String,
         val intent:A0CanonicalAcquisitionIntent,
-        private val catalogRecordingId:String?=null,
+        internal val catalogRecordingId:String?=null,
         val scope:Scope=Scope.EXACT_EDITION,
+        val requiresUniqueRecordingSlot:Boolean=false,
     ) {
         val scopeMatchesIntent:Boolean get()=intent.strictExactRelease==(scope==Scope.EXACT_EDITION)
         /** Conservative duplicate fences only: never proof of a peer file. */
@@ -103,6 +104,50 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         // Recheck uniqueness after the relational read; the worker repeats the
         // exact slot checks before opening any network connection.
         if(dao.acquisitionRecordingSlots(recording).singleOrNull()!=slot)return null
+        return PreparedTrack(target.trackMbid,target.query,target.intent,
+            target.catalogRecordingId,target.scope,requiresUniqueRecordingSlot=true)
+    }
+
+    /** The provider adapter must supply ONLY an independently verified edition
+     * crosswalk, in canonical track order. Never build this from a search hit,
+     * a cover, UPC alone, or a Discogs master. This validates the MB side of
+     * that proof; it does not verify provider data or authenticate audio. */
+    enum class ReconciledProvider { ITUNES, APPLE_MUSIC, DISCOGS }
+    class ReconciledSlot(val sourceTrackKey:String,val recordingMbid:String,
+        val mediumNumber:Int,val trackNumber:Int) {
+        override fun toString()="ReconciledSlot(redacted)"
+    }
+    class ReconciledEdition(val provider:ReconciledProvider,val sourceReleaseKey:String,
+        val releaseMbid:String,val groupMbid:String,slots:List<ReconciledSlot>) {
+        val slots:List<ReconciledSlot> = java.util.Collections.unmodifiableList(slots.toList())
+        override fun toString()="ReconciledEdition(redacted)"
+    }
+
+    /** Single recording only: no album fallback, no provider-specific ranking,
+     * no persistence or transfer authorization. Source adapter is responsible
+     * for freshness, storefront, exact release and independent crosswalk proof. */
+    suspend fun prepareReconciledRecording(edition:ReconciledEdition,
+        sourceReleaseKey:String,sourceTrackKey:String,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedTrack? {
+        fun safeKey(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
+        if(!safeKey(sourceReleaseKey) || edition.sourceReleaseKey!=sourceReleaseKey ||
+            !safeKey(sourceTrackKey) || edition.slots.size !in 1..64 ||
+            edition.slots.any { !safeKey(it.sourceTrackKey) || it.mediumNumber<=0 || it.trackNumber<=0 } ||
+            edition.slots.map { it.sourceTrackKey }.distinct().size!=edition.slots.size)return null
+        val release=edition.releaseMbid.lowercase(Locale.ROOT)
+        val group=edition.groupMbid.lowercase(Locale.ROOT)
+        val cached=dao.acquisitionEditionSlots(release,group) ?:return null
+        if(cached.size!=edition.slots.size || cached.zip(edition.slots).any { (mb,source) ->
+            !mb.recordingMbid.equals(source.recordingMbid,ignoreCase=true) ||
+                mb.mediumNumber!=source.mediumNumber || mb.trackNumber!=source.trackNumber
+        })return null
+        val index=edition.slots.indexOfFirst { it.sourceTrackKey==sourceTrackKey }
+        val slot=cached.getOrNull(index) ?:return null
+        val target=prepareRecordingFromTrack(release,slot.recordingMbid,slot.trackMbid,group,quality)
+            ?.takeIf { it.intent.expectedDurationSeconds!=null } ?:return null
+        if(dao.acquisitionEditionSlots(release,group)!=cached)return null
         return target
     }
 
@@ -159,9 +204,12 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             val group=ids.releaseGroupMbid ?:return Preflight.STALE_TARGET
             if(!track.scopeMatchesIntent || (tracks.size!=1 && track.scope!=Scope.EXACT_EDITION))
                 return Preflight.STALE_TARGET
-            val fresh=prepare(release,recording,track.trackMbid,group,intent.quality,track.scope)
+            val fresh=if(track.requiresUniqueRecordingSlot) prepareUniqueRecording(recording,intent.quality)
+                else prepare(release,recording,track.trackMbid,group,intent.quality,track.scope)
                 ?:return Preflight.STALE_TARGET
-            if(!fresh.scopeMatchesIntent || fresh.scope!=track.scope || fresh.query!=track.query ||
+            if(!fresh.scopeMatchesIntent || fresh.scope!=track.scope || fresh.requiresUniqueRecordingSlot!=track.requiresUniqueRecordingSlot ||
+                fresh.trackMbid!=track.trackMbid || fresh.intent.ids?.releaseMbid!=release ||
+                fresh.intent.ids?.releaseGroupMbid!=group || fresh.query!=track.query ||
                 fresh.intent.title!=intent.title || fresh.intent.artistCredits!=intent.artistCredits ||
                 fresh.intent.requestedAlbum!=intent.requestedAlbum ||
                 fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||

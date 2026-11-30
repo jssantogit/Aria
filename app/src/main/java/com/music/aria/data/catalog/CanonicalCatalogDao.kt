@@ -237,6 +237,10 @@ internal data class CanonicalAcquisitionReleaseEvidenceRow(
 /** Cached context for a recording-only catalog action; never a guessed release. */
 internal data class CanonicalAcquisitionRecordingSlot(val releaseMbid:String,val trackMbid:String)
 
+/** Ordered canonical edition slots for a source-verified crosswalk. */
+internal data class CanonicalAcquisitionEditionSlot(val trackMbid:String,val recordingMbid:String,
+    val mediumNumber:Int,val trackNumber:Int)
+
 /** Exact edition-track metadata, captured under one Room transaction. */
 internal data class CanonicalAcquisitionTrackSelection(
     val track:CatalogMusicBrainzTrackEntity,
@@ -259,6 +263,25 @@ internal interface CanonicalCatalogDao {
         LIMIT 2
     """)
     suspend fun acquisitionRecordingSlots(recordingMbid:String):List<CanonicalAcquisitionRecordingSlot>
+
+    /** Resolve a complete cached edition without accepting titles as identity.
+     * A source match must independently establish completeness and order. */
+    @Transaction
+    suspend fun acquisitionEditionSlots(releaseMbid:String,groupMbid:String):List<CanonicalAcquisitionEditionSlot>? {
+        val releaseId=entityIdForExternalIdentity("musicbrainz","release",releaseMbid) ?:return null
+        val tracks=catalogMusicBrainzTracks(releaseId)
+        if(tracks.size !in 1..64 || tracks.any { it.mediumNumber<=0 || it.trackNumber<=0 } ||
+            tracks.map { it.mediumNumber to it.trackNumber }.distinct().size!=tracks.size)return null
+        val result=ArrayList<CanonicalAcquisitionEditionSlot>(tracks.size)
+        for(track in tracks) {
+            val rec=externalIdentitiesForEntity("musicbrainz","recording",track.recordingId)
+                .singleOrNull()?.externalId ?:return null
+            val selected=acquisitionTrackSelection(releaseMbid,rec,track.trackMbid) ?:return null
+            if(selected.groupMbid!=groupMbid)return null
+            result.add(CanonicalAcquisitionEditionSlot(track.trackMbid,rec,track.mediumNumber,track.trackNumber))
+        }
+        return result
+    }
 
     @Transaction
     suspend fun acquisitionTrackSelection(

@@ -161,6 +161,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             val unique=reader.prepareUniqueRecording(rec)!!
             assertEquals(recordingRequest.trackMbid,unique.trackMbid)
             assertEquals(recordingRequest.scope,unique.scope)
+            assertTrue(unique.requiresUniqueRecordingSlot)
             assertNull(reader.prepareUniqueRecording(missing))
             assertEquals(track,reader.prepareRecordingFromSlot(rec,track)?.trackMbid)
             assertNull(reader.prepareRecordingFromSlot(missing,track))
@@ -174,9 +175,29 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 releaseId="other-edition",mbid=other,title="Other Album",artistDisplay="Artist",
                 releaseDate=null,country=null,status="Official",fetchedAtEpochMs=1L))
             assertNull(reader.prepareUniqueRecording(rec))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,reader.preflight(listOf(unique)))
             val otherSlot=reader.prepareRecordingFromSlot(rec,missing)!!
             assertEquals(other,otherSlot.intent.ids?.releaseMbid)
             assertEquals("Other Album",otherSlot.intent.requestedAlbum)
+            // All external providers enter through the same ordered canonical
+            // proof; two editions of the same recording cannot be confused.
+            for(provider in A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.values()) {
+                val proof=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(provider,
+                    "source-album",other,group,listOf(A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
+                        "source-track",rec,1,1)))
+                val matched=reader.prepareReconciledRecording(proof,"source-album","source-track")!!
+                assertEquals(missing,matched.trackMbid)
+                assertEquals(other,matched.intent.ids?.releaseMbid)
+                assertNull(reader.prepareReconciledRecording(proof,"wrong-album","source-track"))
+                assertNull(reader.prepareReconciledRecording(proof,"source-album","wrong-track"))
+                val wrong=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(provider,
+                    "source-album",other,group,listOf(A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
+                        "source-track",rec,1,2)))
+                assertNull(reader.prepareReconciledRecording(wrong,"source-album","source-track"))
+                val incomplete=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(provider,
+                    "source-album",other,group,emptyList())
+                assertNull(reader.prepareReconciledRecording(incomplete,"source-album","source-track"))
+            }
             assertEquals(release,reader.prepareRecordingFromSlot(rec,track)?.intent?.ids?.releaseMbid)
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,reader.preflight(listOf(otherSlot)))
             dao.deleteObsoleteCatalogMusicBrainzTracks("other-edition",listOf(missing))
