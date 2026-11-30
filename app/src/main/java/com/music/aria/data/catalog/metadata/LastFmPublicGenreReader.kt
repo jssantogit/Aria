@@ -105,3 +105,40 @@ internal class LastFmPublicGenreReader(
         }
     }
 }
+
+/** A custom scrobbling endpoint's API key must not be sent to Last.fm. */
+internal fun isOfficialLastFmPublicConfiguration(endpoint: String, apiKey: String): Boolean =
+    (endpoint.isBlank() || endpoint.trim().removeSuffix("/") == "https://ws.audioscrobbler.com/2.0") &&
+        apiKey.isNotBlank() && apiKey.length <= 128 &&
+        apiKey.none { it.isWhitespace() || it.isISOControl() }
+
+/** Production adapter: the independent provider gate and credential must remain
+ * current throughout the public read. No history or session credentials are used. */
+internal class AuthorizedLastFmPublicGenreReader(
+    private val reader: LastFmPublicGenreReader = LastFmPublicGenreReader(),
+    private val gate: () -> com.music.aria.data.providers.ProviderPolicyGate? = {
+        com.music.aria.data.providers.ProviderRuntime.gateOrNull()
+    },
+    private val endpoint: () -> String = { com.music.aria.data.settings.AppSettings.lastfmEndpoint.value },
+    private val apiKey: () -> String = { com.music.aria.data.settings.AppSettings.lastfmApiKey.value },
+) {
+    private val mutex = kotlinx.coroutines.sync.Mutex()
+    suspend fun readTopTags(): LastFmPublicGenreRead {
+        mutex.lock()
+        try {
+            val currentGate = gate() ?: return LastFmPublicGenreRead.Denied
+            val ticket = currentGate.open(
+                com.music.aria.data.providers.ProviderCapability.COMMUNITY_DISCOVERY,
+                com.music.aria.data.providers.BuiltInProviderKeys.LASTFM,
+            ) ?: return LastFmPublicGenreRead.Denied
+            val address = endpoint()
+            val key = apiKey()
+            if (!isOfficialLastFmPublicConfiguration(address, key)) return LastFmPublicGenreRead.NeedsConfiguration
+            return reader.readTopTags(key) {
+                gate() === currentGate && currentGate.accept(ticket) && endpoint() == address && apiKey() == key
+            }
+        } finally {
+            mutex.unlock()
+        }
+    }
+}

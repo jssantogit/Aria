@@ -76,6 +76,7 @@ internal object ProviderCapabilityRegistry {
         discogsTokenConfigured: Boolean = false,
         openSubsonicAccountId: String? = null,
         openSubsonicConfigured: Boolean = false,
+        lastfmPublicConfigured: Boolean = false,
     ): List<ProviderInventoryEntry> = buildList {
         // 1. Catalog, Identity & Discography
         add(
@@ -266,6 +267,16 @@ internal object ProviderCapabilityRegistry {
             }
 
         // 4. Listening Statistics, Charts & Public Playlists
+        add(ProviderInventoryEntry(
+            key = BuiltInProviderKeys.LASTFM,
+            capability = ProviderCapability.COMMUNITY_DISCOVERY,
+            tab = ProviderSettingsTab.STATISTICS_AND_CHARTS,
+            displayName = "Last.fm",
+            readiness = if (lastfmPublicConfigured) ProviderReadiness.READY
+                else ProviderReadiness.NEEDS_CONFIGURATION,
+            supportsReordering = false,
+            notes = "Public tag evidence, separate from scrobbling; official API key only",
+        ))
         add(
             ProviderInventoryEntry(
                 key = BuiltInProviderKeys.LASTFM,

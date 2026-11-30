@@ -39,6 +39,8 @@ internal fun ProviderCapability.functionSettingsText(): ProviderFunctionText = w
         "Rankings de vendas", "Consulta classificações de vendas de músicas e lançamentos.")
     ProviderCapability.LISTENING_STATISTICS -> ProviderFunctionText(
         "Scrobbling", "Registra na sua conta as músicas que você escuta.")
+    ProviderCapability.COMMUNITY_DISCOVERY -> ProviderFunctionText(
+        "Descoberta comunitária", "Consulta tags públicas para descobrir gêneros, sem enviar seu histórico.")
     ProviderCapability.PERSONAL_RECOMMENDATIONS -> ProviderFunctionText(
         "Recomendações", "Sugere músicas com base no seu histórico de escuta.")
     ProviderCapability.PUBLIC_PLAYLISTS -> ProviderFunctionText(

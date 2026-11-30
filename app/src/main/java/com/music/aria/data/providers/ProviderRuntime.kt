@@ -256,6 +256,9 @@ internal object ProviderRuntime {
             authority.updateListeningSettings(
                 lastfmConfigured = AppSettings.lastfmSessionKey.value.isNotBlank() &&
                     AppSettings.lastfmApiKey.value.isNotBlank(),
+                lastfmPublicConfigured = com.music.aria.data.catalog.metadata.isOfficialLastFmPublicConfiguration(
+                    AppSettings.lastfmEndpoint.value, AppSettings.lastfmApiKey.value,
+                ),
                 listenBrainzConfigured = AppSettings.listenBrainzToken.value.isNotBlank(),
                 lastfmEnabled = lastfmEnabled,
                 listenBrainzEnabled = listenBrainzEnabled,

@@ -193,6 +193,7 @@ private fun ProviderCapability.providerFunctionIcon(): ImageVector = when (this)
     ProviderCapability.CHART_SALES,
     ProviderCapability.LISTENING_STATISTICS,
     ProviderCapability.PERSONAL_RECOMMENDATIONS,
+    ProviderCapability.COMMUNITY_DISCOVERY,
     ProviderCapability.PUBLIC_PLAYLISTS -> Icons.Rounded.Tune
     ProviderCapability.PERSONAL_LIBRARY -> Icons.Rounded.LibraryMusic
     ProviderCapability.AUDIO_PLAYBACK, ProviderCapability.EXTENSION_PLAYBACK ->
