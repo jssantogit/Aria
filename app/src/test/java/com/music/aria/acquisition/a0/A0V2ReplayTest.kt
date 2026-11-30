@@ -53,13 +53,14 @@ class A0V2ReplayTest {
         assertEquals(Signal.UNKNOWN,extract(unknown).releaseContext)
     }
     @Test fun recoveryGroupsSamePeerFolderAndDoesNotAuthorizeNetwork() {
-        val a=offer("peer","Magnetic.mp3","Shared\\Favorites")
-        val b=offer("peer","01 - Magnetic.mp3","Shared\\Favorites")
+        val a=offer("peer","ILLIT - Magnetic.mp3","Shared\\Favorites")
+        val b=offer("peer","01 - ILLIT - Magnetic.mp3","Shared\\Favorites")
         val intent=A0V2EvidenceExtractor.intent(target,quality)!!
         val observations=listOf(a,b)
         val decision=A0V2SelectionPolicy.preview(intent,
             observations.map { A0V2EvidenceExtractor.extract(target,intent,it) })
         assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,decision.status)
+        assertTrue(decision.assessments.all { it.unknown==setOf(A0V2SelectionPolicy.Reason.RELEASE_CONTEXT) })
         val plan=A0V2RecoveryPlanner.plan(decision,observations)
         assertEquals(1,plan.steps.size)
         assertEquals(setOf(0,1),plan.steps.single().candidateIndices.toSet())
@@ -80,16 +81,17 @@ class A0V2ReplayTest {
 
     @Test fun recoveryBudgetCountsDistinctFoldersRatherThanRepeatedOffers() {
         val same=(1..5).map {
-            offer("peer","0"+it+" - Magnetic.mp3","Shared\\Favorites")
+            offer("peer","0"+it+" - ILLIT - Magnetic.mp3","Shared\\Favorites")
         }
-        val b=offer("second","Magnetic.mp3","Shared\\Favorites")
-        val c=offer("third","Magnetic.mp3","Shared\\Favorites")
-        val d=offer("fourth","Magnetic.mp3","Shared\\Favorites")
+        val b=offer("second","ILLIT - Magnetic.mp3","Shared\\Favorites")
+        val c=offer("third","ILLIT - Magnetic.mp3","Shared\\Favorites")
+        val d=offer("fourth","ILLIT - Magnetic.mp3","Shared\\Favorites")
         val offers=same+listOf(b,c,d)
         val intent=A0V2EvidenceExtractor.intent(target,quality)!!
         val decision=A0V2SelectionPolicy.preview(intent,
             offers.map { A0V2EvidenceExtractor.extract(target,intent,it) })
         assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,decision.status)
+        assertTrue(decision.assessments.all { it.unknown==setOf(A0V2SelectionPolicy.Reason.RELEASE_CONTEXT) })
         val plan=A0V2RecoveryPlanner.plan(decision,offers)
         assertEquals(3,plan.steps.size)
         assertEquals(listOf(0,1,2),plan.steps[0].candidateIndices)
@@ -97,5 +99,17 @@ class A0V2ReplayTest {
         assertEquals(listOf(6),plan.steps[2].candidateIndices)
         assertFalse(plan.authorizesNetwork)
         assertTrue(plan.steps.sumOf { it.candidateIndices.size }<=9)
+    }
+
+    @Test fun unknownArtistAndReleaseContextDoNotReserveFolderBudget() {
+        val observations=listOf(offer("peer","Magnetic.mp3","Shared\\Favorites"),
+            offer("peer","01 - Magnetic.mp3","Shared\\Favorites"))
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(target,quality))
+        val decision=A0V2SelectionPolicy.preview(intent,
+            observations.map { A0V2EvidenceExtractor.extract(target,intent,it) })
+        assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,decision.status)
+        assertTrue(decision.assessments.all {
+            A0V2SelectionPolicy.Reason.ARTIST in it.unknown })
+        assertTrue(A0V2RecoveryPlanner.plan(decision,observations).steps.isEmpty())
     }
 }
