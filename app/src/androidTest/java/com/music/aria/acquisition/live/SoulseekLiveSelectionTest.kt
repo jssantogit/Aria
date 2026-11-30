@@ -174,12 +174,14 @@ class SoulseekLiveSelectionTest {
                 else -> error("Unknown corpus")
             }
             val includeNames=args.getString("aria_live_names")=="true"
+            val recoverContext=args.getString("aria_live_recovery")=="true"
             val requested=InstrumentationRegistry.getArguments().getString("aria_live_cases").orEmpty()
             val ids=requested.takeUnless { it=="all" }.orEmpty().split(',').filter { it.isNotBlank() }
             require(ids.distinct().size==ids.size && ids.all { id -> targets.any { it.id==id } })
             // Explicit focused order is part of the controlled live experiment.
             // Full corpus retains frozen order; focused IDs are already validated.
             val cases=if(ids.isEmpty())targets else ids.map { id -> targets.single { it.id==id } }
+            require(!recoverContext || (cases.size==1 && cases.single().id==A0LiveRecoveryReference.CASE))
             fun <E:Enum<E>> counts(values:Map<E,Int>?):String =
                 values.orEmpty().entries.sortedBy { it.key.name }
                     .joinToString(",") { "${it.key.name}:${it.value.coerceIn(0,512)}" }
@@ -251,6 +253,29 @@ class SoulseekLiveSelectionTest {
                 val shadow=if(selected!=null && selected.examined==offers.size)
                     A0V2RecoveryRound.evaluate(entry,profile,offers,sampleTruncated=truncated)
                     else null
+                // Explicit counterfactual only. V1, original V2 and the
+                // existing report schema remain untouched. No transfer port.
+                if(recoverContext) {
+                    val report=kotlinx.coroutines.runBlocking {
+                        A0LiveRecoveryReference.open(context,profile).use { reference ->
+                            if(selected==null || selected.examined!=offers.size || truncated) null
+                            else com.music.aria.acquisition.a0.A0FreshPeerFolderTransport(
+                                context,generation,profile).use { folder ->
+                                A0V2RecoveryRound.recoverCatalog(reference.target,profile,offers,
+                                    reference.reader,reference.edition,folder,
+                                    { SoulseekActiveSession.isCurrent(generation) &&
+                                        !Thread.currentThread().isInterrupted })
+                            }
+                        }
+                    }
+                    val row=listOf(target.id,report?.initial?.status?.name?:"NOT_EVALUATED",
+                        report?.final?.status?.name?:"NOT_EVALUATED",
+                        report?.final?.reason?.name?:"NONE",
+                        report?.planned?:0,report?.inspected?:0,report?.corroborated?:0,
+                        report?.contradictory?:0,report?.final?.selectedIndex?.plus(1)?:0)
+                        .joinToString("\t")
+                    instrument.sendStatus(0,Bundle().apply { putString("aria_recovery",row) })
+                }
                 val v2=shadow?.final
                 val v2Winner=v2?.selectedIndex?.let { offers.getOrNull(it) }
                 // Independent counterfactual on the same complete observations.
