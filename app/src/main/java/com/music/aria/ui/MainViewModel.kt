@@ -4151,6 +4151,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     internal val itunesGenreVerifiedRecordings = ItunesGenreVerifiedRecordingMemo()
 
+    internal suspend fun measureNativeItunesGenrePopularity(
+        tag: String,
+        requested: List<NativeGenreRecordingEvidence>,
+    ): NativeGenrePopularitySnapshot? {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return null
+        val ids = nativeGenrePopularityRows(requested, setOf(BuiltInProviderKeys.ITUNES))
+            .map { it.musicBrainzId }
+        if (ids.isEmpty()) return null
+        val result = try {
+            withContext(Dispatchers.IO) { listenBrainzPopularityClient.recordingPopularity(ids) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        if (!lease.isCurrent()) return null
+        val observations = (result as? ListenBrainzPopularityFetchResult.Success)
+            ?.observations ?: return null
+        return NativeGenrePopularitySnapshot(tag, requested, observations)
+    }
+
     internal val itunesGenreDiscoverySession by lazy {
         ItunesGenreDiscoverySession(viewModelScope)
     }
