@@ -46,6 +46,39 @@ class DiscogsGenreRecordingProofTest {
         assertTrue(discogsGenreRecordingProof(release, listOf(edition.copy(tracks = listOf(track.copy(recordingTitle = "Other"))))).isEmpty())
     }
 
+    @Test fun explicitMultiDiscPositionsMustAgreeWithNativeMediumBoundaries() {
+        val other = track.copy(trackMbid = recordingId, title = "Second",
+            recordingTitle = "Second", mediumNumber = 2)
+        val source = release.copy(tracklist = listOf("1-1" to "Song", "2-1" to "Second"))
+        val graph = edition.copy(tracks = listOf(track, other))
+        val proof = discogsGenreRecordingProof(source, listOf(graph))
+        assertEquals(listOf("1-1", "2-1"), proof.map { it.position })
+        assertTrue(discogsGenreRecordingProof(source, listOf(graph.copy(
+            tracks = listOf(track, other.copy(mediumNumber = 1, trackNumber = 2)),
+        ))).isEmpty())
+        assertTrue(discogsGenreRecordingProof(source.copy(
+            tracklist = listOf("1-1" to "Song", "3-1" to "Second"),
+        ), listOf(graph)).isEmpty())
+    }
+
+    @Test fun vinylSidesRequireBothEditionFormatsAndCompleteOrderedPositions() {
+        val other = track.copy(trackMbid = recordingId, title = "Second",
+            recordingTitle = "Second", trackNumber = 2)
+        val source = release.copy(formats = listOf("Vinyl"),
+            tracklist = listOf("A1" to "Song", "B1" to "Second"))
+        val graph = edition.copy(tracks = listOf(track, other), editionFormats = listOf("12\" Vinyl"))
+        val proof = discogsGenreRecordingProof(source, listOf(graph))
+        assertEquals(listOf("A1", "B1"), proof.map { it.position })
+        assertTrue(discogsGenreRecordingProof(source, listOf(graph.copy(editionFormats = listOf("CD")))).isEmpty())
+        assertTrue(discogsGenreRecordingProof(source.copy(
+            tracklist = listOf("A1" to "Song", "C1" to "Second"),
+        ), listOf(graph)).isEmpty())
+        assertTrue(discogsGenreRecordingProof(source.copy(
+            tracklist = listOf("B1" to "Song", "A1" to "Second"),
+        ), listOf(graph)).isEmpty())
+        assertNotNull(discogsGenreRecordingCard(proof.last()))
+    }
+
     @Test fun directReleaseRelationRejectsMasterForeignHostAndEndedLinks() {
         val relations = Json.parseToJsonElement("""[
             {"type":"discogs","target-type":"url","direction":"forward","url":{"resource":"https://www.discogs.com/release/123-Artist-Album"}},
