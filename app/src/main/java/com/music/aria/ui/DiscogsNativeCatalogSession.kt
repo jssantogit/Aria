@@ -283,6 +283,27 @@ internal class DiscogsNativeCatalogSession(
         return genreRecordingMemo.current(_genrePaging.value.releases)
     }
 
+    internal fun openGenreRecording(
+        tag: String,
+        item: ShelfItem,
+        snapshot: DiscogsGenrePopularitySnapshot?,
+    ): Boolean {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return false
+        val proof = discogsGenreRecordingSelection(item, currentDiscogsGenreRanking(
+            tag, snapshot, currentGenreRecordingProof(tag), lease.isCurrent(),
+        )) ?: return false
+        val release = _genrePaging.value.releases.filter { it.releaseId == proof.releaseId }
+            .distinct().singleOrNull() ?: return false
+        if (!lease.isCurrent() || _genrePaging.value.tag != tag) return false
+        openReleaseFromSearch(DiscogsNativeReleaseSearchRow(release.releaseId, release.title))
+        return true
+    }
+
     internal suspend fun probeGenreRecordingProof(tag: String) {
         val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
             ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
