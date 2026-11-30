@@ -138,7 +138,8 @@ internal const val AMS_STYLE_METADATA_TARGET = 12
 internal fun amsStyleNeedsTrackDiscovery(
     songs: List<AppleMusicWebItem>, market: String, tag: String, albums: List<AppleMusicWebItem>,
 ): Boolean = (amsStyleTrackAlbumShelf(amsStyleTrackAlbumIds(songs,market,tag),market,albums)
-    ?.items?.size ?: 0) < AMS_STYLE_METADATA_TARGET
+    ?.items?.size ?: 0) < AMS_STYLE_METADATA_TARGET ||
+    (amsStyleSongShelf(songs,market,tag)?.items?.size ?: 0) < 12
 
 internal fun amsStyleTrackAlbumShelf(ids: List<String>, market: String, albums: List<AppleMusicWebItem>): HomeShelf? {
     val byId = albums.asSequence().filter {
@@ -179,7 +180,9 @@ internal fun amsStyleSongShelf(songs: List<AppleMusicWebItem>, market: String, e
             videoId=null,browseId=item.scopedId,appleStoreUrl=url,
             hasAudioPreview=rows.any { appleMusicWebAudioPreviewUrl(it.previewUrl) != null })
     }
-    return cards.take(24).takeIf { it.isNotEmpty() }?.let {
+    val selected = if (exactTag == null) cards.take(24) else
+        editorialDiversePrefix(cards,24) { editorialCreditKey(it.subtitle) }
+    return selected.takeIf { it.isNotEmpty() }?.let {
         HomeShelf(if (exactTag == null) "Músicas das playlists" else "Músicas do estilo",it,
             catalogRole = if (exactTag == null) CatalogShelfRole.GENRE_PLAYLIST_SONGS else CatalogShelfRole.GENRE_STYLE_SONGS)
     }
@@ -1388,14 +1391,29 @@ internal class AppleMusicWebNativeCatalogSession(
                     if ((admittedShelf()?.items?.size ?: 0) >= AMS_STYLE_METADATA_TARGET) break
                 }
             }
-            val artists = when (val read = gateway.search(AppleMusicWebKind.ARTIST,tag,storefront,limit=25)) {
-                ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
-                ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
-                is ProviderCallResult.Failed -> {
-                    if ((read.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return@admitted read
-                    emptyList()
+            val artists = mutableListOf<AppleMusicWebItem>()
+            var artistCursor: String? = null
+            val artistVisited = hashSetOf<String>()
+            // Only extend the native search when verified artist membership
+            // is still sparse. Never fabricate an offset or retry a cursor.
+            for (index in 1..2) {
+                when (val read = gateway.search(AppleMusicWebKind.ARTIST,tag,storefront,
+                    page=index,limit=25,continuation=artistCursor)) {
+                    ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                    ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                    is ProviderCallResult.Failed -> {
+                        if ((read.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return@admitted read
+                        break
+                    }
+                    is ProviderCallResult.Success -> {
+                        val page = (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value ?: break
+                        artists += page.items
+                        if ((amsStyleArtistShelf(artists,storefront,tag)?.items?.size ?: 0) >= 8) break
+                        val next = page.nextCursor ?: break
+                        if (!artistVisited.add(next)) break
+                        artistCursor = next
+                    }
                 }
-                is ProviderCallResult.Success -> (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
             }
             val combined = albums + direct
             val provenIds = ids + amsStyleAlbumLabelIds(combined,storefront,tag)

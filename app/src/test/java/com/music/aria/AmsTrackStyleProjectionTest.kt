@@ -64,6 +64,41 @@ class AmsTrackStyleProjectionTest {
         assertNull(amsStyleSongShelf(listOf(song,song.copy(title="Other")),"br","death metal"))
     }
 
+    @Test fun trackDiscoveryAlsoRequiresVerifiedSongCoverage() {
+        val albums=(1..12).map { i ->
+            AppleMusicWebItem(i.toString(),AppleMusicWebKind.ALBUM,"br","Album $i")
+        }
+        val songs=albums.mapIndexed { index, album ->
+            val id=(100+index).toString()
+            AppleMusicWebItem(id,AppleMusicWebKind.SONG,"br","Song $id",
+                artistName="Artist $index",albumId=album.id,
+                genreNames=listOf("Jazz Fusion"),
+                storeUrl="https://music.apple.com/br/album/album/${album.id}?i=$id")
+        }
+        assertFalse(amsStyleNeedsTrackDiscovery(songs,"br","jazz fusion",albums))
+        // An exact link can nominate an album even when the song credit is
+        // incomplete; such songs cannot satisfy the display coverage target.
+        val missingCredit=songs.map { it.copy(artistName=null) }
+        assertEquals(12,amsStyleTrackAlbumIds(missingCredit,"br","jazz fusion").size)
+        assertTrue(amsStyleNeedsTrackDiscovery(missingCredit,"br","jazz fusion",albums))
+    }
+
+    @Test fun exactStyleSongsPreferDistinctCreditsBeforeTheVisibleCap() {
+        val songs=(1..30).map { index ->
+            AppleMusicWebItem(index.toString(),AppleMusicWebKind.SONG,"br","Song $index",
+                artistName=if (index<=24) "Band" else "Artist $index",
+                albumId="100",genreNames=listOf("Death Metal"),
+                storeUrl="https://music.apple.com/br/album/album/100?i=$index")
+        }
+        val shelf=requireNotNull(amsStyleSongShelf(songs,"br","death metal"))
+        assertEquals(24,shelf.items.size)
+        assertEquals(songs.first().scopedId,shelf.items.first().browseId)
+        assertEquals(7,shelf.items.map { it.subtitle }.distinct().size)
+        assertEquals(24,shelf.items.map { it.browseId }.distinct().size)
+        val playlist=requireNotNull(amsStyleSongShelf(songs,"br",null))
+        assertEquals(songs.take(24).map { it.scopedId },playlist.items.map { it.browseId })
+    }
+
     @Test fun styleArtistsRequireExactGenreAndStorefront() {
         val artist = AppleMusicWebItem("1",AppleMusicWebKind.ARTIST,"br","Artist",genreNames=listOf("Death Metal"))
         val broad = artist.copy(id="2",genreNames=listOf("Metal"))
