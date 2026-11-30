@@ -3,6 +3,7 @@ package com.music.aria.ui
 import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
 import kotlinx.coroutines.CancellationException
@@ -62,9 +63,18 @@ internal fun amsEditorialContinuationShelf(
 internal fun amsHomeWithTrendingContinuation(
     initial: List<HomeShelf>, paging: AmsEditorialPaging?,
 ): List<HomeShelf> {
-    val headings = listOf("Músicas em alta","Novas músicas em destaque","Playlists atualizadas","Mais tocadas por cidade","Agora em turnê","Em breve")
+    // The continuation adapter still emits these canonical source labels.
+    // Match explicit semantic roles first; labels only identify legacy shelves.
+    val roles = linkedMapOf(
+        "Músicas em alta" to CatalogShelfRole.HOME_TRENDING_SONGS,
+        "Novas músicas em destaque" to CatalogShelfRole.HOME_BEST_NEW_SONGS,
+        "Playlists atualizadas" to CatalogShelfRole.HOME_UPDATED_PLAYLISTS,
+        "Mais tocadas por cidade" to CatalogShelfRole.HOME_CITY_CHARTS,
+        "Agora em turnê" to CatalogShelfRole.HOME_ON_TOUR,
+        "Em breve" to CatalogShelfRole.HOME_COMING_SOON,
+    )
     val explicit = paging?.additionalByHeading.orEmpty()
-    val extras = headings.associateWith { heading ->
+    val extras = roles.keys.associateWith { heading ->
         explicit[heading].orEmpty().filter { card ->
             val route = AppleMusicWebNativeRoute.parse(card.browseId)
             when (heading) {
@@ -77,10 +87,11 @@ internal fun amsHomeWithTrendingContinuation(
     var result = initial
     for ((heading,extra) in extras) {
         if (extra.isEmpty()) continue
-        val index = result.indexOfFirst { it.title == heading }
-        result = if (index < 0) result + HomeShelf(heading,extra.distinctBy { it.browseId })
+        val role = roles.getValue(heading)
+        val index = result.indexOfFirst { it.matchesCatalogRole(role, heading) }
+        result = if (index < 0) result + HomeShelf(heading,extra.distinctBy { it.browseId }, catalogRole = role)
         else result.mapIndexed { i,shelf ->
-            if (i == index) shelf.copy(items=(shelf.items + extra).distinctBy { it.browseId }) else shelf
+            if (i == index) shelf.copy(items=(shelf.items + extra).distinctBy { it.browseId }, catalogRole = role) else shelf
         }
     }
     return result

@@ -516,9 +516,17 @@ internal fun projectAppleMusicWebHomeRoom(
         AppleMusicWebHomeShelf.ON_TOUR -> "Agora em turnê"
         AppleMusicWebHomeShelf.COMING_SOON -> "Em breve"
     }
-    return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it, catalogRole = CatalogShelfRole.HOME_RELEASES.takeIf {
-        shelf == AppleMusicWebHomeShelf.RECENT_RELEASES
-    }) }
+    val role = when (shelf) {
+        AppleMusicWebHomeShelf.RECENT_RELEASES -> CatalogShelfRole.HOME_RELEASES
+        AppleMusicWebHomeShelf.NEW_THIS_WEEK -> CatalogShelfRole.HOME_NEW_THIS_WEEK
+        AppleMusicWebHomeShelf.TRENDING_SONGS -> CatalogShelfRole.HOME_TRENDING_SONGS
+        AppleMusicWebHomeShelf.BEST_NEW_SONGS -> CatalogShelfRole.HOME_BEST_NEW_SONGS
+        AppleMusicWebHomeShelf.UPDATED_PLAYLISTS -> CatalogShelfRole.HOME_UPDATED_PLAYLISTS
+        AppleMusicWebHomeShelf.CITY_CHARTS -> CatalogShelfRole.HOME_CITY_CHARTS
+        AppleMusicWebHomeShelf.ON_TOUR -> CatalogShelfRole.HOME_ON_TOUR
+        AppleMusicWebHomeShelf.COMING_SOON -> CatalogShelfRole.HOME_COMING_SOON
+    }
+    return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it, catalogRole = role) }
 }
 
 /** ViewModel-owned runtime boundary with the current provider gate and Room.

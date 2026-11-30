@@ -53,6 +53,7 @@ class AppleMusicWebEditorialUiSessionTest {
             listOf(song,wrong,album,song.copy(storefront="us")),4,0,0,null)
         val shelf = projectAppleMusicWebHomeRoom(ref,page,"br",kind)!!
         assertEquals("Músicas em alta",shelf.title)
+        assertEquals(CatalogShelfRole.HOME_TRENDING_SONGS, shelf.catalogRole)
         assertEquals(listOf(song.scopedId),shelf.items.map { it.browseId })
         assertTrue(shelf.items.all { it.videoId == null })
         val foreign = ref.copy(curatorId="10")
@@ -61,6 +62,14 @@ class AppleMusicWebEditorialUiSessionTest {
         val paging = AmsEditorialPaging(additional=extra,additionalByHeading=mapOf("Músicas em alta" to extra))
         val combined = amsHomeWithTrendingContinuation(listOf(shelf),paging).single()
         assertEquals(listOf(song.scopedId,other.scopedId),combined.items.map { it.browseId })
+        val translated = shelf.copy(title = "Trending songs")
+        val translatedCombined = amsHomeWithTrendingContinuation(listOf(translated), paging).single()
+        assertEquals("Trending songs", translatedCombined.title)
+        assertEquals(combined.items, translatedCombined.items)
+        val wrongRole = shelf.copy(catalogRole = CatalogShelfRole.HOME_BEST_NEW_SONGS)
+        val separated = amsHomeWithTrendingContinuation(listOf(wrongRole), paging)
+        assertEquals(wrongRole, separated.first())
+        assertEquals(CatalogShelfRole.HOME_TRENDING_SONGS, separated.last().catalogRole)
         assertNull(amsEditorialContinuationShelf(listOf(shelf),paging,false))
     }
 
