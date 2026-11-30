@@ -4265,6 +4265,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal suspend fun measureDiscogsGenrePopularity(
+        tag: String,
+        requested: List<DiscogsGenreRecordingProof>,
+    ): DiscogsGenrePopularitySnapshot? {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return null
+        val current = discogsNativeCatalog.currentGenreRecordingProof(tag).toSet()
+        val admitted = requested.filter { it in current }
+        val ids = discogsGenrePopularityIds(admitted)
+        if (ids.isEmpty() || !lease.isCurrent()) return null
+        val response = try {
+            withContext(Dispatchers.IO) { listenBrainzPopularityClient.recordingPopularity(ids) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { return null }
+        val observations = (response as? ListenBrainzPopularityFetchResult.Success)
+            ?.observations ?: return null
+        val remaining = discogsNativeCatalog.currentGenreRecordingProof(tag).toSet()
+        if (!lease.isCurrent() || admitted.none { it in remaining }) return null
+        return DiscogsGenrePopularitySnapshot(tag, admitted, observations)
+    }
+
     internal suspend fun measureAmsGenrePopularity(
         tag: String,
         requested: List<NativeGenreRecordingEvidence>,
