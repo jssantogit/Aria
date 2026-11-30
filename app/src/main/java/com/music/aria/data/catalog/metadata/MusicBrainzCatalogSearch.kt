@@ -687,6 +687,7 @@ internal class MusicBrainzCatalogSearch(
      */
     suspend fun searchReleasesByBarcode(
         barcode: String, limit: Int = 12, offset: Int = 0,
+        identityOnly: Boolean = false,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseHit> {
         if (!Regex("^[0-9]{8,14}$").matches(barcode) || limit !in 1..100 ||
             offset < 0
@@ -696,7 +697,7 @@ internal class MusicBrainzCatalogSearch(
             )
         }
         return searchReleasesInternal(
-            "barcode:$barcode", limit, offset, fieldedQuery = true,
+            "barcode:$barcode", limit, offset, fieldedQuery = true, identityOnly = identityOnly,
         )
     }
 
@@ -712,6 +713,7 @@ internal class MusicBrainzCatalogSearch(
         artist: String,
         limit: Int = 12,
         offset: Int = 0,
+        identityOnly: Boolean = false,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseHit> {
         if (title.length !in 2..100 || artist.length !in 1..100 ||
             title.isBlank() || artist.isBlank() || limit !in 1..12 || offset < 0 ||
@@ -724,7 +726,7 @@ internal class MusicBrainzCatalogSearch(
                 .replace("\"", "\\\"") + "\""
         return searchReleasesInternal(
             "release:${quote(title)} AND artist:${quote(artist)} AND status:official",
-            limit, offset, fieldedQuery = true,
+            limit, offset, fieldedQuery = true, identityOnly = identityOnly,
         )
     }
 
@@ -740,8 +742,10 @@ internal class MusicBrainzCatalogSearch(
 
     private suspend fun searchReleasesInternal(
         query: String, limit: Int, offset: Int, fieldedQuery: Boolean = false,
+        identityOnly: Boolean = false,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseHit> =
-        search("release", query, limit, offset, fieldedQuery) { raw ->
+        search("release", query, limit, offset, fieldedQuery,
+            if (identityOnly) ProviderCapability.IDENTITY else capability) { raw ->
             val result = json.decodeFromString<ReleaseSearchEnvelope>(raw)
             result.pageOrNull(result.releases?.size, MusicBrainzReleaseHit::musicBrainzId) {
                 result.releases?.mapNotNull { release ->
@@ -962,6 +966,7 @@ internal class MusicBrainzCatalogSearch(
         limit: Int,
         offset: Int,
         fieldedQuery: Boolean = false,
+        readCapability: ProviderCapability = capability,
         decode: (String) -> MusicBrainzCatalogPage<T>?,
     ): MusicBrainzCatalogSearchResult<T> {
         val query = rawQuery.trim().replace(Regex("\\s+"), " ")
@@ -980,7 +985,7 @@ internal class MusicBrainzCatalogSearch(
                 "dismax" to if (fieldedQuery) "false" else "true",
                 "limit" to limit.toString(),
                 "offset" to offset.toString(),
-            ), capability = capability)
+            ), capability = readCapability)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
