@@ -1,0 +1,71 @@
+package com.music.aria.acquisition.a0
+
+import com.music.aria.download.SoulseekBatchPlan
+import java.net.Socket
+import org.junit.Assert.*
+import org.junit.Test
+
+class A0V2ContextCorroborationTest {
+    private val profile=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+        preset=A0CanonicalAcquisitionIntent.QualityPreset.HIGH_QUALITY)
+    private val release="11111111-1111-4111-8111-111111111111"
+    private val group="22222222-2222-4222-8222-222222222222"
+    private fun slot(n:Int,title:String,strict:Boolean=false,
+        edition:String=release):SoulseekBatchPlan.Entry {
+        val id="33333333-3333-4333-8333-"+n.toString().padStart(12,'0')
+        val track="44444444-4444-4444-8444-"+n.toString().padStart(12,'0')
+        val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(title=title,
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(id,edition,group),
+            artistCredits=listOf("Artist"),requestedAlbum="Album",
+            strictExactRelease=strict,expectedDurationSeconds=180,quality=profile)
+        return SoulseekBatchPlan.fromPrepared(A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            track,"Artist - "+title,intent,scope=if(strict)
+                A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION else
+                A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT))!!
+    }
+    private val target=slot(1,"Song")
+    private val siblings=listOf(slot(2,"Morning"),slot(3,"Evening"),slot(4,"Sunshine"))
+    private fun offer(title:String,peer:String="source",directory:String="Shared/Artist/Favorites",
+        seconds:Int=180):A0ObservedCandidateHandoff.Choice {
+        val socket=Socket()
+        return try {
+            val holder=A0ObservedCandidateHandoff(socket,"local",177,true,
+                searchPhrase=target.query,requestedAlbum=target.album,
+                expectedDurationSeconds=180,qualityProfile=profile,collectReleaseShadow=true)
+            val file=A0SoulseekSearchFile(directory.replace('/','\\')+"\\"+title+".mp3",
+                seconds*40_000L,"mp3",mapOf(0 to 320,1 to seconds))
+            assertTrue(holder.offerParsed(A0SoulseekSearchResponse(peer,177,listOf(file),
+                emptyList(),true,128_000,0),peer))
+            holder.releaseShadowChoices().single()
+        } finally { socket.close() }
+    }
+    @Test fun independentSiblingsCorroborateMissingReleaseContextOnly() {
+        val source=offer("Artist - Song")
+        val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
+            offer("Artist - Sunshine"))
+        val result=A0V2ContextCorroboration.evaluate(target,source,siblings,inventory,profile)
+        assertEquals(A0V2ContextCorroboration.Status.CORROBORATED,result.status)
+        assertEquals(3,result.matchedSiblings)
+        assertFalse(result.authorizesTransfer)
+        assertEquals(A0V2ContextCorroboration.Status.INSUFFICIENT,
+            A0V2ContextCorroboration.evaluate(target,source,siblings,inventory.dropLast(1),profile).status)
+        assertEquals(A0V2ContextCorroboration.Status.INVALID,
+            A0V2ContextCorroboration.evaluate(target,source,siblings,inventory,profile,true).status)
+    }
+    @Test fun foreignSourcesAndContradictoryClaimsNeverCorroborate() {
+        val source=offer("Artist - Song")
+        val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
+            offer("Artist - Sunshine",peer="other"))
+        assertEquals(A0V2ContextCorroboration.Status.INSUFFICIENT,
+            A0V2ContextCorroboration.evaluate(target,source,siblings,inventory,profile).status)
+        assertEquals(A0V2ContextCorroboration.Status.CONTRADICTORY,
+            A0V2ContextCorroboration.evaluate(target,source,siblings,
+                inventory+offer("Artist - Morning",seconds=190),profile).status)
+        assertEquals(A0V2ContextCorroboration.Status.INVALID,
+            A0V2ContextCorroboration.evaluate(slot(1,"Song",strict=true),source,siblings,inventory,profile).status)
+        assertEquals(A0V2ContextCorroboration.Status.INVALID,
+            A0V2ContextCorroboration.evaluate(target,source,
+                siblings.dropLast(1)+slot(4,"Sunshine",edition="55555555-5555-4555-8555-555555555555"),
+                inventory,profile).status)
+    }
+}
