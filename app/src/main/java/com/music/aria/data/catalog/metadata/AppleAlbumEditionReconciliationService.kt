@@ -204,6 +204,8 @@ internal class AppleAlbumEditionReconciliationService(
     private val policyGate: () -> ProviderPolicyGate? = {
         ProviderRuntime.gateForCacheReadOrNull()
     },
+    private val identitySource: AppleAlbumEditionEvidenceSource =
+        MusicBrainzBarcodeEditionEvidenceSource(identityOnly = true),
 ) {
     suspend fun resolve(album: ItunesEditorialRelease): AppleTriSourceEditorialEntry? =
         resolveScoped(album, identityOnly = false)
@@ -248,8 +250,7 @@ internal class AppleAlbumEditionReconciliationService(
         )) ?: return null
 
         val data = try {
-            if (identityOnly) MusicBrainzBarcodeEditionEvidenceSource(identityOnly = true).discover(album)
-            else source.discover(album)
+            if (identityOnly) identitySource.discover(album) else source.discover(album)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
