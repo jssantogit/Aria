@@ -3,6 +3,7 @@ package com.music.aria.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebGenre
 import com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebGenreNameMatches
@@ -71,12 +72,17 @@ internal fun rememberDynamicExploreGenres(
     LaunchedEffect(ordered, visible, communityAuthorized) {
         if (visible && communityAuthorized && ordered.any {
                 it == BuiltInProviderKeys.ITUNES || it == BuiltInProviderKeys.DISCOGS
-            }) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { community.readTopTags() }
+            }) while (true) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { community.readTopTags() }
+            delay(60_000)
+        }
     }
     val seeds = remember(home, genres) { itunesGenreSeedProducts(home, genres) }
     LaunchedEffect(ordered, visible, seeds, communityAuthorized) {
-        if (visible && BuiltInProviderKeys.ITUNES in ordered) itunes.load(seeds, community::currentHints)
-        else itunes.purgeRevoked()
+        if (visible && BuiltInProviderKeys.ITUNES in ordered) while (true) {
+            itunes.load(seeds, community::currentHints)
+            delay(60_000)
+        } else itunes.purgeRevoked()
     }
     val admittedProbed = if (BuiltInProviderKeys.ITUNES in ordered) itunes.currentEvidence() else emptyList()
     val mbGenres = mb.genres.collectAsStateWithLifecycle().value
@@ -89,9 +95,10 @@ internal fun rememberDynamicExploreGenres(
         discogsTaxonomySeeds(discogsHome, discogsGenre)
     }
     LaunchedEffect(ordered, visible, discogsSeeds) {
-        if (visible && BuiltInProviderKeys.DISCOGS in ordered)
+        if (visible && BuiltInProviderKeys.DISCOGS in ordered) while (true) {
             discogs.taxonomyDiscovery.load(discogsSeeds, community::currentHints)
-        else discogs.taxonomyDiscovery.purgeRevoked()
+            delay(60_000)
+        } else discogs.taxonomyDiscovery.purgeRevoked()
     }
     LaunchedEffect(ordered,visible) {
         if (visible && BuiltInProviderKeys.MUSICBRAINZ in ordered) mb.load() else mb.purgeRevoked()
