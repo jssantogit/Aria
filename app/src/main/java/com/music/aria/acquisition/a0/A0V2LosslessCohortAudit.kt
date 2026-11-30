@@ -21,6 +21,18 @@ internal object A0V2LosslessCohortAudit {
     private val simple=Regex("^([0-9]{1,3})[ ._-]+")
     private fun tokens(s:String)=A0CandidateRank.tokens(s)
     private data class Label(val position:Int?)
+    private fun plausibleWav(c:A0CandidateClaimClusters.Claim):Boolean {
+        val duration=c.durationSeconds ?:return false
+        val rate=c.sampleRateHz ?:return false
+        val depth=c.bitDepth ?:return false
+        // PCM byte count must be plausible for 1..8 channels, allowing
+        // small header/padding and rounded duration differences. No claim
+        // of channel count or actual decode from file size alone.
+        val perSecond=rate.toLong()*depth/8L
+        val lower=perSecond*(duration-1).coerceAtLeast(1)
+        val upper=perSecond*(duration+1)*8L+1_048_576L
+        return c.sizeBytes in lower..upper
+    }
     private fun label(intent:A0CanonicalAcquisitionIntent,offer:Offer):Label? {
         val name=offer.candidate.claim.filename
         val path=offer.remotePath.replace('\\','/')
@@ -62,7 +74,21 @@ internal object A0V2LosslessCohortAudit {
         if(stem.firstOrNull()?.isDigit()==true && raw!=title)return null
         return Label(null)
     }
-    fun evaluate(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>):Result {
+    fun evaluate(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>):Result =
+        evaluateInternal(intent,offers,false)
+
+    /**
+     * Counterfactual profile-compatible encodings. Same duration and sample
+     * rate, explicit full labels and consistent positions remain mandatory.
+     * FLAC/WAV and 16/24-bit differences are independent quality properties,
+     * NOT proof of identical audio. Never retry across encodes.
+     * Preserve the first live's narrower policy for direct comparisons.
+     */
+    fun evaluateProfileVariants(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>):Result =
+        evaluateInternal(intent,offers,true)
+
+    private fun evaluateInternal(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
+        profileVariants:Boolean):Result {
         fun stop(reason:Reason)=Result(null,reason)
         if(intent.strictExactRelease || intent.requestedVersion.isNotEmpty() ||
             intent.requestedAlbum.isNullOrBlank() || offers.size !in 2..512)
@@ -73,16 +99,26 @@ internal object A0V2LosslessCohortAudit {
             return stop(Reason.NOT_APPLICABLE)
         val eligible=current.assessments.indices.filter { current.assessments[it].eligible }
         val first=candidates[eligible.first()].claim
-        // No cross-codec, cross-depth, cross-rate or duration inference.
-        // Require the exact expected duration and measured-quality fields
-        // as declarations before comparing distinct files.
-        if(first.format!="flac" || first.durationSeconds!=intent.expectedDurationSeconds ||
+        // All offers must already be independently eligible for the SAME
+        // profile. The variant experiment is limited to LOSSLESS/CUSTOM/
+        // HI_RES; never select a lossy file or relax a quality constraint.
+        if(profileVariants && intent.quality.preset !in setOf(
+                A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS,
+                A0CanonicalAcquisitionIntent.QualityPreset.CUSTOM,
+                A0CanonicalAcquisitionIntent.QualityPreset.HI_RES))
+            return stop(Reason.NOT_APPLICABLE)
+        val formats=if(profileVariants)setOf("flac","wav") else setOf("flac")
+        if(first.format !in formats || first.durationSeconds!=intent.expectedDurationSeconds ||
             first.sampleRateHz==null || first.bitDepth==null ||
             eligible.any {
                 val c=candidates[it].claim
-                c.format!="flac" || c.durationSeconds!=first.durationSeconds ||
-                    c.sampleRateHz!=first.sampleRateHz || c.bitDepth!=first.bitDepth ||
-                    c.sizeBytes !in 44L..A0ObservedTransferLimits.MAX_AUDIO_BYTES
+                c.format !in formats || c.durationSeconds!=first.durationSeconds ||
+                    c.sampleRateHz!=first.sampleRateHz || c.bitDepth==null ||
+                    (!profileVariants && c.bitDepth!=first.bitDepth) ||
+                    (profileVariants && (c.bitDepth !in setOf(16,24) ||
+                        !c.filename.endsWith("."+c.format,ignoreCase=true))) ||
+                    c.sizeBytes !in 44L..A0ObservedTransferLimits.MAX_AUDIO_BYTES ||
+                    (profileVariants && c.format=="wav" && !plausibleWav(c))
             })return stop(Reason.TECHNICAL_CONFLICT)
         val positions=eligible.map {
             label(intent,offers[it]) ?:return stop(Reason.IDENTITY_UNPROVEN)

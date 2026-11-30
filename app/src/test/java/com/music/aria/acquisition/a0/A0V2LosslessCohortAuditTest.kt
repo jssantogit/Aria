@@ -10,9 +10,9 @@ class A0V2LosslessCohortAuditTest {
             preset=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS,strict=true))
     private fun offer(name:String,size:Long=20_000_000,depth:Int=16,
         folder:String="Shared/Artist/Album",duration:Int=180,speed:Int=128_000,
-        format:String="flac")=A0V2LosslessCohortAudit.Offer(
+        format:String="flac",sampleRate:Int=44_100)=A0V2LosslessCohortAudit.Offer(
         A0V2SelectionPolicy.Candidate(A0CandidateClaimClusters.Claim(name,format,size,null,
-            duration,44_100,depth),A0V2SelectionPolicy.IdentityEvidence(
+            duration,sampleRate,depth),A0V2SelectionPolicy.IdentityEvidence(
             Signal.SUPPORTED,Signal.SUPPORTED,Signal.UNKNOWN,Signal.SUPPORTED),
             A0PeerAvailability.assess(true,false,0,speed)),folder+"/"+name)
     @Test fun equivalentLabelsNotEquivalentBytes() {
@@ -40,5 +40,40 @@ class A0V2LosslessCohortAuditTest {
             assertEquals(A0V2LosslessCohortAudit.Reason.TECHNICAL_CONFLICT,
                 A0V2LosslessCohortAudit.evaluate(intent,listOf(offer("02 - Song.flac"),other)).reason)
         }
+    }
+
+    @Test fun profileVariantsAreSeparateFromNarrowBaseline() {
+        val offers=listOf(offer("02 - Song.flac",20_000_000),
+            offer("02. Song.flac",30_000_000,depth=24),
+            offer("Artist_Album_02_Song.wav",31_752_044,format="wav",speed=256_000))
+        assertNull(A0V2LosslessCohortAudit.evaluate(intent,offers).selectedIndex)
+        val result=A0V2LosslessCohortAudit.evaluateProfileVariants(intent,offers)
+        assertEquals(A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,result.reason)
+        assertEquals(2,result.selectedIndex)
+        assertFalse(result.authorizesTransfer)
+    }
+    @Test fun profileVariantsNeverBridgeDurationRatePositionOrIdentityConflict() {
+        val first=offer("02 - Song.flac")
+        for(other in listOf(offer("02 - Song.flac",depth=24,duration=183),
+            offer("02 - Song.flac",depth=24,sampleRate=96_000),
+            offer("03 - Song.flac",depth=24),
+            offer("Other - Song.flac",depth=24),
+            offer("Song.wav",size=200,format="wav"),
+            offer("Song.flac",depth=8))) {
+            assertNull(other.candidate.claim.filename,
+                A0V2LosslessCohortAudit.evaluateProfileVariants(intent,listOf(first,other)).selectedIndex)
+        }
+    }
+    @Test fun profileVariantsDoNotRelaxCustomDepthRequirement() {
+        val custom=A0CanonicalAcquisitionIntent.manual("Song",listOf("Artist"),"Album",
+            expectedDurationSeconds=180,quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+                preset=A0CanonicalAcquisitionIntent.QualityPreset.CUSTOM,
+                allowedCodecs=setOf(A0CanonicalAcquisitionIntent.Codec.FLAC),
+                minBitDepth=24,strict=true))
+        val offers=listOf(offer("02 - Song.flac",depth=16,speed=1_000_000),
+            offer("02 - Song.flac",depth=24,size=30_000_000),
+            offer("02. Song.flac",depth=24,size=31_000_000,speed=256_000))
+        val result=A0V2LosslessCohortAudit.evaluateProfileVariants(custom,offers)
+        assertEquals(2,result.selectedIndex)
     }
 }
