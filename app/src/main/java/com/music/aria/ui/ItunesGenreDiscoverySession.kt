@@ -30,22 +30,32 @@ internal class ItunesGenreDiscoverySession(
     private var job: Job? = null
     private var completed = emptySet<String>()
     private var lastAttempt: Long? = null
+    private var startedAt: Long? = null
+    private var expiry: Job? = null
+    private val lifetime = 5L * 60 * 60 * 1000
+
+    private fun isCurrent(): Boolean =
+        owner === gate() && lease?.isCurrent() == true &&
+            startedAt?.let { nowMillis() - it in 0L until lifetime } == true
 
     fun purgeRevoked() {
-        if (owner !== gate() || lease?.isCurrent() != true) {
+        if (!isCurrent()) {
             job?.cancel()
+            expiry?.cancel()
             job = null
+            expiry = null
             owner = null
             lease = null
             completed = emptySet()
             lastAttempt = null
+            startedAt = null
             _evidence.value = emptyList()
         }
     }
 
     /** Safe for the UI and route resolver, without mutating state during compose. */
     fun currentEvidence(): List<ItunesEditorialRelease> =
-        if (owner === gate() && lease?.isCurrent() == true) _evidence.value else emptyList()
+        if (isCurrent()) _evidence.value else emptyList()
 
     fun load(seeds: List<ItunesEditorialRelease>,
              communityHintsNow: () -> List<LastFmCommunityGenreEvidence> = { emptyList() }) {
@@ -62,13 +72,20 @@ internal class ItunesGenreDiscoverySession(
         owner = current
         lease = access
         lastAttempt = now
+        if (startedAt == null) {
+            startedAt = now
+            expiry = scope.launch {
+                delay(lifetime)
+                if (!isCurrent()) purgeRevoked()
+            }
+        }
 
         val task = scope.launch(start = CoroutineStart.LAZY) {
             val result = withContext(Dispatchers.IO) {
                 probeItunesGenreTaxonomy(source, products, completedLabels = completed,
                     communityHintsNow = communityHintsNow)
             }
-            if (owner !== current || lease !== access || gate() !== current || !access.isCurrent()) return@launch
+            if (owner !== current || lease !== access || !isCurrent()) return@launch
             // Raw rows are retained for conflict detection, never used as a
             // replacement for the existing exact-match album shelf.
             _evidence.value = result.evidence.distinct()
