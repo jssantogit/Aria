@@ -5,6 +5,7 @@ on:
     branches: [integration/soulseek-publication-20261128]
     paths:
       - '.github/workflows/acquisition-canonical-contract.yml'
+      - 'scripts/aria-robolectric-frameworks.py'
       - 'scripts/acquisition_v2_summarize_live.py'
       - 'scripts/acquisition_v2_reference_preflight.py'
       - 'scripts/test_acquisition_v2_reference_preflight.py'
@@ -79,11 +80,18 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Cache verified Robolectric frameworks
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/aria-robolectric-frameworks
+          key: aria-robolectric-frameworks-v1-${{ hashFiles('scripts/aria-robolectric-frameworks.py') }}
+      - name: Prepare verified Robolectric frameworks
+        run: python3 scripts/aria-robolectric-frameworks.py "$HOME/.cache/aria-robolectric-frameworks"
       - name: Run offline canonical contracts
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest' --tests 'com.music.aria.acquisition.a0.A0V2SelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2AlternativeEncodePolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2ReplayTest' --tests 'com.music.aria.acquisition.a0.A0V2OrderedIdentityAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2LosslessCohortAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest' --tests 'com.music.aria.acquisition.a0.A0V2ClaimEquivalenceTest' --tests 'com.music.aria.acquisition.a0.A0V2SourcePlanTest' --tests 'com.music.aria.acquisition.a0.A0V2PostTransferLifecycleTest' --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' --tests 'com.music.aria.acquisition.a0.A0V2ContextCorroborationTest' --tests 'com.music.aria.acquisition.a0.A0PeerFolderContentsWireTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceivedIdentityGateTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceiptIntegrityTest' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test'
+          ./gradlew --no-daemon -PariaRobolectricFrameworkDir="$HOME/.cache/aria-robolectric-frameworks" :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest' --tests 'com.music.aria.acquisition.a0.A0V2SelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2AlternativeEncodePolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2ReplayTest' --tests 'com.music.aria.acquisition.a0.A0V2OrderedIdentityAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2LosslessCohortAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest' --tests 'com.music.aria.acquisition.a0.A0V2ClaimEquivalenceTest' --tests 'com.music.aria.acquisition.a0.A0V2SourcePlanTest' --tests 'com.music.aria.acquisition.a0.A0V2PostTransferLifecycleTest' --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' --tests 'com.music.aria.acquisition.a0.A0V2ContextCorroborationTest' --tests 'com.music.aria.acquisition.a0.A0PeerFolderContentsWireTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceivedIdentityGateTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceiptIntegrityTest' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test'
       - name: Compile Android shadow instrumentation and validate report script
         run: |
           bash -n scripts/acquisition_live_selection.sh
