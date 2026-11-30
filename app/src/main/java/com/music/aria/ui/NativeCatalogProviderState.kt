@@ -174,3 +174,61 @@ internal fun providerShelfHeldCardAllowed(
 ): Boolean = card.videoId == null && card.title.isNotBlank() &&
     providerHeldOverflowRoute(card.browseId, appleAllowed, discogsAllowed) != null &&
     visibleShelves.any { card in it.items }
+
+
+/** A retained menu or editor must not acquire authority from a new
+ * provider session. Keep the original lease, including AMS chart roots.
+ * All checks are safe on IO: only policy and navigation snapshots. */
+internal fun providerOverflowAdmission(
+    expectedRoute: String,
+    currentRoute: () -> String?,
+    stillMounted: () -> Boolean,
+    leaseCurrent: () -> Boolean,
+): () -> Boolean = {
+    stillMounted() && currentRoute() == expectedRoute && leaseCurrent()
+}
+
+@Composable
+internal fun rememberProviderOverflowAdmission(
+    viewModel: MainViewModel,
+    route: String,
+): () -> Boolean {
+    val mounted = androidx.compose.runtime.remember(viewModel, route) {
+        java.util.concurrent.atomic.AtomicBoolean(true)
+    }
+    androidx.compose.runtime.DisposableEffect(mounted) {
+        onDispose { mounted.set(false) }
+    }
+    return androidx.compose.runtime.remember(viewModel, route, mounted) {
+        val gate = ProviderRuntime.gateOrNull()
+        val ams = route.startsWith("apple_music_web:")
+        val discogs = route.startsWith("discogs:")
+        val amsLease = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+            ?.takeIf { ams && it.route.browseId == route }?.lease
+        val ticket = if (!ams) gate?.open(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            if (discogs) BuiltInProviderKeys.DISCOGS else BuiltInProviderKeys.ITUNES,
+        ) else null
+        providerOverflowAdmission(route, currentRoute = {
+            when {
+                ams -> viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()?.route?.browseId
+                discogs -> viewModel.discogsNativeCatalog.browseId.value
+                else -> appleNativeDetailRouteKey(
+                    appleNativeDetailKind(
+                        viewModel.appleEditorialDetail.value,
+                        viewModel.appleEditorialArtistDetail.value,
+                    ),
+                    viewModel.appleArtistNavigation.value,
+                    viewModel.appleAlbumNavigation.value,
+                )
+            }
+        }, stillMounted = mounted::get, leaseCurrent = {
+            gate != null && ProviderRuntime.gateOrNull() === gate &&
+                if (ams) {
+                    val stack = viewModel.appleMusicWebDetailNavigation.stack.value
+                    amsLease != null && stack.lastOrNull()?.lease === amsLease &&
+                        stack.all { it.lease.isCurrent() }
+                } else ticket != null && gate.accept(ticket)
+        })
+    }
+}

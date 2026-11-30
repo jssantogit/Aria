@@ -6548,6 +6548,9 @@ private fun AriaApp(
                 val collectionPreviewPolicy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
                 val collectionPreviews = collectionPreviewPolicy != null && currentCollectionPreviews().isNotEmpty()
                 val collectionSource = QueueSource(source.title,PlaybackSourceType.BROWSE,source.browseId)
+                val overflowAdmission = com.music.aria.ui.rememberProviderOverflowAdmission(
+                    viewModel, source.browseId,
+                )
                 com.music.aria.ui.screens.CanonicalCatalogReleaseOverflowMenu(
                     browseId = source.browseId,
                     title = source.title,
@@ -6555,6 +6558,7 @@ private fun AriaApp(
                     cover = source.thumbnailUrl,
                     sourceStoreUrl = sourceUrl,
                     loadAmsLabels = if (ams) ({ viewModel.loadAmsCollectionLabels(source.browseId) }) else null,
+                    isCurrent = overflowAdmission,
                     onAmsPlay = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
                         if (songs.isNotEmpty()) playFrom(songs,0,collectionSource) }) else null,
                     onAmsShuffle = if (collectionPreviews) ({ val songs = currentCollectionPreviews()

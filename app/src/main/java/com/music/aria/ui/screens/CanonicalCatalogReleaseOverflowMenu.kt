@@ -32,6 +32,7 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
     onAmsPlayNext: (() -> Unit)? = null,
     onAmsAddToQueue: (() -> Unit)? = null,
     onSettings: () -> Unit,
+    isCurrent: () -> Boolean = { true },
 ) {
     val spec = remember(browseId, sourceStoreUrl) {
         canonicalCatalogEntityMenuSpec(browseId, sourceStoreUrl)
@@ -42,6 +43,7 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
         CanonicalSearchMetadataPlaylistPicker(
             target=CatalogSearchPlaylistTarget(null,browseId,title,subtitle),
             onDismiss={ playlistOpen=false },loadSourceLabels=loadAmsLabels,
+            isCurrent = isCurrent,
         )
     } else if (playlistOpen && spec?.playlistKind != null) {
         CanonicalSearchMetadataPlaylistPicker(
@@ -52,6 +54,8 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                 artist = subtitle,
             ),
             onDismiss = { playlistOpen = false },
+            loadSourceLabels = null,
+            isCurrent = isCurrent,
         )
     }
     if (ratingOpen && spec != null) {
@@ -59,6 +63,7 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
             target = spec.ratingTarget,
             title = spec.ratingLabel,
             onDismiss = { ratingOpen = false },
+            isCurrent = isCurrent,
         )
     }
 
@@ -77,6 +82,7 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                     sourceStoreUrl = sourceStoreUrl,
                     onDismiss = onDismiss,
                     onRate = { ratingOpen = true },
+                    isCurrent = isCurrent,
                     onAddVerifiedRecordings = { playlistOpen = true },
                     onAddAmsCollection = loadAmsLabels?.let { { playlistOpen=true } },
                     onAmsPlay = onAmsPlay, onAmsShuffle = onAmsShuffle,
