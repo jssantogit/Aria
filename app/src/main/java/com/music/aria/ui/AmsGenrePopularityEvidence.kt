@@ -7,6 +7,21 @@ import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl
 
+private fun amsGenreIdentityAlbum(card: ShelfItem, market: String): String? {
+    val song = card.browseId ?: return null
+    if (amsSongStorefront(song) != market) return null
+    val url = appleMusicWebVerifiedRouteUrl(card.appleStoreUrl, song) ?: return null
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    val fields = uri.path.trim('/').split('/')
+    if (fields.firstOrNull() != market || fields.getOrNull(1) != "album") return null
+    val id = "itunes:$market:album:${fields.last()}"
+    return id.takeIf { AppleCatalogBrowseRoute.parse(it)?.kind == ItunesCatalogItemType.ALBUM }
+}
+
+internal fun amsGenreIdentityAlbumIds(market: String, shelves: List<HomeShelf>): Set<String> =
+    shelves.filter { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS }
+        .flatMap { it.items }.mapNotNull { amsGenreIdentityAlbum(it, market) }.toSet()
+
 /**
  * AMS supplies its own exact genre membership. An independently reconciled
  * iTunes track may supply a recording MBID only when the SAME storefront,
@@ -26,21 +41,15 @@ internal fun amsGenreRecordingEvidence(
             val songId = card.browseId ?: return@mapNotNull null
             if (amsSongStorefront(songId) != market || card.videoId != null ||
                 card.title.isBlank() || card.subtitle.isBlank()) return@mapNotNull null
-            val url = appleMusicWebVerifiedRouteUrl(card.appleStoreUrl, songId)
-                ?: return@mapNotNull null
-            val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return@mapNotNull null
-            val fields = uri.path.trim('/').split('/')
-            if (fields.firstOrNull() != market || fields.getOrNull(1) != "album")
-                return@mapNotNull null
+            val appleAlbumId = amsGenreIdentityAlbum(card, market) ?: return@mapNotNull null
             val appleTrackId = "itunes:$market:track:${songId.substringAfterLast(':')}"
-            val appleAlbumId = "itunes:$market:album:${fields.last()}"
             val proof = byTrack[appleTrackId]?.distinct()?.singleOrNull() ?: return@mapNotNull null
             if (proof.nativeAlbumId != appleAlbumId ||
                 AppleCatalogBrowseRoute.parse(appleAlbumId)?.kind != ItunesCatalogItemType.ALBUM ||
                 proof.title != card.title || proof.artist != card.subtitle) return@mapNotNull null
             NativeGenreRecordingEvidence(
                 BuiltInProviderKeys.APPLE_MUSIC_WEB, songId, proof.recordingMbid,
-                card.title, card.subtitle, "apple_music_web:$market:album:${fields.last()}",
+                card.title, card.subtitle, "apple_music_web:$market:album:${appleAlbumId.substringAfterLast(':')}",
             )
         }
 }
