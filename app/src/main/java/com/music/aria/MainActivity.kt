@@ -4753,6 +4753,14 @@ private fun AriaApp(
                             onAdditionalGenrePage = if (
                                 homeHasMoreVerified
                             ) ({ loadNextVerifiedHomePage() }) else null,
+                            modulePagingRoles = if (canonicalHomeEditorialSelection.provider == catalogAms)
+                                amsHomePaging?.homeModuleRoles.orEmpty() else emptySet(),
+                            onModuleRowEnd = { role ->
+                                if (pageRouteKey == "$TAB_KEY$TAB_HOME" &&
+                                    selectedTab == TAB_HOME && detail == null &&
+                                    canonicalHomeEditorialSelection.provider == catalogAms)
+                                    viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
+                            },
                             currentSong = player.song,
                             isPlaying = player.isPlaying,
                             // Keep live playhead state inside HomeScreen, not AriaApp.

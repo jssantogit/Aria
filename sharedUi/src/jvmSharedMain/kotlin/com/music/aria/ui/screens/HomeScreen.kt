@@ -84,6 +84,7 @@ import coil3.compose.AsyncImagePainter
 import com.music.aria.data.model.CARD_ART_PX
 import com.music.aria.data.model.HEADER_ART_PX
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ROW_ART_PX
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.Song
@@ -340,6 +341,8 @@ fun HomeScreen(
     /** Verified supplemental Home/genre shelves share native horizontal paging. */
     onAdditionalGenrePage: (() -> Unit)? = null,
     editorialArtwork: Map<String, EditorialShelfArtwork> = emptyMap(),
+    modulePagingRoles: Set<CatalogShelfRole> = emptySet(),
+    onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
@@ -477,6 +480,8 @@ fun HomeScreen(
                         firstIsHero = leadHero && !recentlyPlayedLoading && displayShelves.isNotEmpty(),
                         recentsViewType = recentsViewType,
                         onAdditionalGenrePage = onAdditionalGenrePage,
+                        modulePagingRoles = modulePagingRoles,
+                        onModuleRowEnd = onModuleRowEnd,
                         onRecentsViewTypeToggle = {
                             AppUi.host.setHomeRecentsViewType(
                                 if (recentsViewType == LibraryViewType.LIST) {
@@ -558,6 +563,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onRecentsViewTypeToggle: () -> Unit,
     onAdditionalGenrePage: (() -> Unit)? = null,
     editorialArtwork: Map<String, EditorialShelfArtwork> = emptyMap(),
+    modulePagingRoles: Set<CatalogShelfRole> = emptySet(),
+    onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
 ) {
     val renderKeys = homeShelfRenderKeys(shelves)
     shelves.forEachIndexed { index, shelf ->
@@ -587,16 +594,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     isPlaying = isPlaying,
                 )
             } else {
+                val moduleRole = shelf.catalogRole
                 Shelf(
                     shelf = shelf,
                     onItemClick = openItem,
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
-                    onRowEndReached = if (
-                        shelf.title == "Mais do gênero" ||
-                        shelf.title == "Mais do catálogo"
-                    ) onAdditionalGenrePage else null,
+                    onRowEndReached = when {
+                        moduleRole != null && moduleRole in modulePagingRoles && onModuleRowEnd != null ->
+                            ({ onModuleRowEnd(moduleRole) })
+                        shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
+                        else -> null
+                    },
                 )
             }
             }
