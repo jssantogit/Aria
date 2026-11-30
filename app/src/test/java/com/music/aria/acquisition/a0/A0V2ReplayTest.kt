@@ -20,18 +20,18 @@ class A0V2ReplayTest {
             val holder=A0ObservedCandidateHandoff(socket,"local",177,true,
                 searchPhrase=target.query,requestedAlbum=target.album,
                 expectedDurationSeconds=161,qualityProfile=quality,collectReleaseShadow=true)
-            val file=A0SoulseekSearchFile("$folder\\\\$name",161L*rate*125,"mp3",mapOf(0 to rate,1 to 161))
+            val file=A0SoulseekSearchFile("$folder\\$name",161L*rate*125,"mp3",mapOf(0 to rate,1 to 161))
             assertTrue(holder.offerParsed(A0SoulseekSearchResponse(peer,177,listOf(file),
                 emptyList(),true,128_000,0),peer))
             holder.releaseShadowChoices().single()
         } finally { socket.close() }
     }
     @Test fun sameObservedOfferReplayedAgainstBothPolicies() {
-        val correct=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
-        val remix=offer("b","ILLIT - Magnetic (Remix).mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val correct=offer("a","ILLIT - Magnetic.mp3","Shared\\ILLIT\\SUPER REAL ME")
+        val remix=offer("b","ILLIT - Magnetic (Remix).mp3","Shared\\ILLIT\\SUPER REAL ME")
         val report=A0V2Replay.evaluate(target,quality,listOf(correct,remix),
             listOf(Label.COMPATIBLE,Label.INCOMPATIBLE))
-        assertEquals(Outcome.AVOIDABLE_ABSTENTION,report.v1)
+        assertEquals(Outcome.COMPATIBLE_UNSELECTED,report.v1)
         assertEquals(Outcome.CORRECT,report.v2)
         assertEquals(1,report.compatible)
         assertFalse(report.invalid)
@@ -42,9 +42,9 @@ class A0V2ReplayTest {
         assertEquals(1.0,summary.precision!!,0.0)
     }
     @Test fun directoryContextAndMissingArtistAreNotConfused() {
-        val known=offer("a","Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
-        val unknown=offer("b","Magnetic.mp3","Shared\\\\Favorites")
-        val wrong=offer("c","Other - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val known=offer("a","Magnetic.mp3","Shared\\ILLIT\\SUPER REAL ME")
+        val unknown=offer("b","Magnetic.mp3","Shared\\Favorites")
+        val wrong=offer("c","Other - Magnetic.mp3","Shared\\ILLIT\\SUPER REAL ME")
         val intent=A0V2EvidenceExtractor.intent(target,quality)!!
         fun extract(c:A0ObservedCandidateHandoff.Choice)=A0V2EvidenceExtractor.extract(target,intent,c).identity
         assertEquals(Signal.SUPPORTED,extract(known).artist)
@@ -53,7 +53,7 @@ class A0V2ReplayTest {
         assertEquals(Signal.UNKNOWN,extract(unknown).releaseContext)
     }
     @Test fun unknownJudgmentsAndIncompleteInputsNeverInflatePrecision() {
-        val choice=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val choice=offer("a","ILLIT - Magnetic.mp3","Shared\\ILLIT\\SUPER REAL ME")
         val report=A0V2Replay.evaluate(target,quality,listOf(choice),listOf(Label.UNKNOWN))
         assertEquals(Outcome.UNJUDGED,report.v2)
         val incomplete=A0V2Replay.evaluate(target,quality,listOf(choice),listOf(Label.COMPATIBLE),true)

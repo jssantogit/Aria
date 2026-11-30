@@ -5,11 +5,13 @@ import com.music.aria.download.SoulseekBatchPlan
 /**
  * Read-only differential replay. Labels must be independent judgments, never
  * derived from V1/V2 scores or the existence of a peer offer. Unknown labels
- * do not count as correct. Raw source handles remain only in caller memory.
+ * do not count as correct. A compatible offer left unselected is a coverage
+ * opportunity, not proof that abstention was avoidable (availability and
+ * competing evidence may still justify it). Raw source handles remain only in caller memory.
  */
 internal object A0V2Replay {
     enum class Label { COMPATIBLE, INCOMPATIBLE, UNKNOWN }
-    enum class Outcome { CORRECT, WRONG, UNJUDGED, AVOIDABLE_ABSTENTION, NO_COMPATIBLE_KNOWN }
+    enum class Outcome { CORRECT, WRONG, UNJUDGED, COMPATIBLE_UNSELECTED, NO_COMPATIBLE_KNOWN }
     data class Result(
         val v1:Outcome,val v2:Outcome,val v1Selected:Boolean,val v2Selected:Boolean,
         val compatible:Int,val incompatible:Int,val unknown:Int,
@@ -17,7 +19,7 @@ internal object A0V2Replay {
         val invalid:Boolean=false,
     )
     data class Metrics(val cases:Int,val invalid:Int,val correct:Int,val wrong:Int,
-        val unjudged:Int,val avoidableAbstentions:Int,val noCompatibleKnown:Int) {
+        val unjudged:Int,val compatibleUnselected:Int,val noCompatibleKnown:Int) {
         val judgedSelections:Int get()=correct+wrong
         val precision:Double? get()=if(judgedSelections==0)null else correct.toDouble()/judgedSelections
     }
@@ -26,7 +28,7 @@ internal object A0V2Replay {
         val outcomes=valid.map { if(v2)it.v2 else it.v1 }
         return Metrics(results.size,results.size-valid.size,
             outcomes.count { it==Outcome.CORRECT },outcomes.count { it==Outcome.WRONG },
-            outcomes.count { it==Outcome.UNJUDGED },outcomes.count { it==Outcome.AVOIDABLE_ABSTENTION },
+            outcomes.count { it==Outcome.UNJUDGED },outcomes.count { it==Outcome.COMPATIBLE_UNSELECTED },
             outcomes.count { it==Outcome.NO_COMPATIBLE_KNOWN })
     }
     fun evaluate(target:SoulseekBatchPlan.Entry,
@@ -54,7 +56,7 @@ internal object A0V2Replay {
             Label.COMPATIBLE -> Outcome.CORRECT
             Label.INCOMPATIBLE -> Outcome.WRONG
             Label.UNKNOWN -> Outcome.UNJUDGED
-            null -> if(compatible>0)Outcome.AVOIDABLE_ABSTENTION else Outcome.NO_COMPATIBLE_KNOWN
+            null -> if(compatible>0)Outcome.COMPATIBLE_UNSELECTED else Outcome.NO_COMPATIBLE_KNOWN
         }
         return Result(outcome(index),outcome(v2.selectedIndex),index!=null,v2.selectedIndex!=null,
             compatible,labels.count { it==Label.INCOMPATIBLE },labels.count { it==Label.UNKNOWN },

@@ -54,7 +54,7 @@ internal object A0V2EvidenceExtractor {
 
         val albumTarget=A0CanonicalAlbumPolicy.Target(intent.requestedAlbum,
             expectedArtist=target.query.substringBefore(" - "))
-        val dir=choice.remotePath.replace('\\\\','/').substringBeforeLast('/',"")
+        val dir=choice.remotePath.replace('\\','/').substringBeforeLast('/',"")
         fun album(name:String)=A0CanonicalAlbumPolicy.assess(albumTarget,
             A0CanonicalAlbumPolicy.Claim(name,A0CanonicalAlbumPolicy.ClaimSource.DIRECTORY_HINT))
         val leaf=album(dir.substringAfterLast('/'))
