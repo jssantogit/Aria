@@ -27,6 +27,17 @@ class NativeItunesGenrePopularityPresentationTest {
         assertNull(nativeItunesGenrePopularityClick(card.copy(title = "Other"), listOf(ranked)))
     }
 
+    @Test fun snapshotRequiresCurrentGenreAuthorizationAndMembership() {
+        val snapshot = NativeGenrePopularitySnapshot("jazz", listOf(recording), listOf(ranked.popularity))
+        assertEquals(listOf(ranked), currentNativeItunesGenreRanking(
+            "jazz", snapshot, listOf(recording), true))
+        assertTrue(currentNativeItunesGenreRanking("pop", snapshot, listOf(recording), true).isEmpty())
+        assertTrue(currentNativeItunesGenreRanking("jazz", snapshot, listOf(recording), false).isEmpty())
+        assertTrue(currentNativeItunesGenreRanking("jazz", snapshot, emptyList(), true).isEmpty())
+        assertTrue(currentNativeItunesGenreRanking("jazz", snapshot,
+            listOf(recording.copy(nativeAlbumId = "itunes:br:album:10")), true).isEmpty())
+    }
+
     @Test fun incompleteOrCrossStorefrontCollectionNeverCreatesCard() {
         for (id in listOf(null, "itunes:us:album:8", "itunes:br:track:8", mbid)) {
             val invalid = ranked.copy(recording = recording.copy(nativeAlbumId = id))
