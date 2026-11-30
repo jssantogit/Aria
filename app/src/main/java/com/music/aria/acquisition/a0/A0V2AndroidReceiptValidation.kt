@@ -10,11 +10,36 @@ import java.io.File
  */
 internal object A0V2AndroidReceiptValidation {
     enum class Status { OBSERVED, INTEGRITY_FAILED, CANCELLED }
-    data class Result(val status:Status,
+    enum class Recheck { MATCH, NOT_COMPATIBLE, RECEIPT_MISMATCH, INTEGRITY_FAILED, CANCELLED }
+    class Result internal constructor(val status:Status,
         val before:A0V2ReceiptIntegrity.Status,
         val after:A0V2ReceiptIntegrity.Status?,
-        val verdict:A0V2PostTransferGate.Result?) {
+        val verdict:A0V2PostTransferGate.Result?,
+        private val observedReceipt:A0VerifiedByteStager.Receipt?=null,
+        private val privateDirectory:File?=null) {
         val authorizesPublication:Boolean get()=false
+        override fun toString()="ReceiptValidation(status=$status)"
+        /**
+         * A diagnostic fence, not a permit or a publisher. The owner must
+         * maintain exclusive staging access through the actual publication.
+         * Never substitute another receipt, even with equal bytes or tags.
+         */
+        fun recheckBeforePublication(receipt:A0VerifiedByteStager.Receipt,
+            cancelled:()->Boolean={false}):Recheck {
+            check(Looper.myLooper()!=Looper.getMainLooper())
+            if(cancelled() || Thread.currentThread().isInterrupted)return Recheck.CANCELLED
+            if(status!=Status.OBSERVED || before!=A0V2ReceiptIntegrity.Status.MATCH ||
+                after!=A0V2ReceiptIntegrity.Status.MATCH ||
+                verdict?.status!=A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)
+                return Recheck.NOT_COMPATIBLE
+            if(observedReceipt!==receipt)return Recheck.RECEIPT_MISMATCH
+            val root=privateDirectory ?:return Recheck.INTEGRITY_FAILED
+            return when(A0V2ReceiptIntegrity.verify(receipt,root,cancelled)) {
+                A0V2ReceiptIntegrity.Status.MATCH -> Recheck.MATCH
+                A0V2ReceiptIntegrity.Status.CANCELLED -> Recheck.CANCELLED
+                else -> Recheck.INTEGRITY_FAILED
+            }
+        }
     }
     fun inspect(intent:A0CanonicalAcquisitionIntent,extension:String,
         receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
@@ -34,6 +59,8 @@ internal object A0V2AndroidReceiptValidation {
             return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before,after)
         val verdict=A0V2PostTransferGate.assess(intent,extension,receipt.byteCount,
             receipt.file.length(),decoded,tags)
-        return Result(Status.OBSERVED,before,after,verdict)
+        return Result(Status.OBSERVED,before,after,verdict,
+            if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)receipt else null,
+            if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)privateDirectory else null)
     }
 }
