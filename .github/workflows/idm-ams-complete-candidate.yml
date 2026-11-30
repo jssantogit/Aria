@@ -1,0 +1,114 @@
+name: IDM AMS · complete candidate gate
+on:
+  push:
+    branches: [audit/idm-ams-complete-candidate-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-reconciliation-c3a5ef0a5404cdb76882828aaa27f6ebc175c3ac
+          run-id: 46312020959
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-exact-candidate-semantic-review
+          run-id: 46341351808
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-pagination
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-menu-admission-followup
+          run-id: 46342499272
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-menu
+      - name: Verify exact accumulated candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=32a1fd79b1800490056a0c1e37a99571767ed3b6
+          paging=541e359f5139cb7790fffed80d0add835d1ff2a6
+          menu=5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5
+          idm=2d0a875adf354940cbb7ca6271775c09bef49be9
+          ams=da8889af614ec28c9ffb0bd3e1b055657adb45b6
+          main=58d8d9143fa04302cb3356df510e77c76a2eae57
+          git bundle verify /tmp/idm-ams-base/idm-ams-candidate.bundle
+          git fetch /tmp/idm-ams-base/idm-ams-candidate.bundle refs/heads/idm-ams-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = ab72a6f8a105515134867d7d386f36a9e5b585b7
+          test "$(git show -s --format=%P "$base")" = "$idm $ams $main"
+          git bundle verify /tmp/idm-ams-pagination/followup.bundle
+          git fetch /tmp/idm-ams-pagination/followup.bundle refs/heads/idm-ams-audited-followup
+          test "$(git rev-parse FETCH_HEAD)" = "$paging"
+          test "$(git rev-parse "$paging^{tree}")" = ad5d00a6e633262e3742dd08536aa5a199d79863
+          test "$(git show -s --format=%P "$paging")" = "$base"
+          git bundle verify /tmp/idm-ams-menu/menu-followup.bundle
+          git fetch /tmp/idm-ams-menu/menu-followup.bundle refs/heads/idm-ams-menu-followup
+          test "$(git rev-parse FETCH_HEAD)" = "$menu"
+          test "$(git rev-parse "$menu^{tree}")" = 2f4961ad50139d138e62da1fe9297af16cee419b
+          test "$(git show -s --format=%P "$menu")" = "$paging"
+          git switch --detach "$menu"
+          git diff --check "$main" HEAD
+          mkdir -p /tmp/idm-ams-final
+          git diff --stat "$base" HEAD > /tmp/idm-ams-final/followup-stat.txt
+          git diff --name-status "$main" HEAD -- .github/workflows > /tmp/idm-ams-final/workflow-changes.txt
+          git show -s --format=fuller HEAD > /tmp/idm-ams-final/candidate.txt
+          git rev-parse 'HEAD^{tree}' > /tmp/idm-ams-final/tree.txt
+          git update-ref refs/heads/idm-ams-final-candidate HEAD
+          git bundle create /tmp/idm-ams-final/idm-ams-final-candidate.bundle refs/heads/idm-ams-final-candidate "^$idm" "^$ams" "^$main"
+          git bundle verify /tmp/idm-ams-final/idm-ams-final-candidate.bundle
+          printf 'EXACT_FINAL_CANDIDATE|%s|%s\n' "$menu" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Full Android and shared UI regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:compileDevDebugKotlin :app:compileDevDebugUnitTestKotlin :app:testDevDebugUnitTest :sharedUi:jvmTest --continue --stacktrace
+      - name: Verify complete test counts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          import shutil
+          dst=Path("/tmp/idm-ams-final")
+          dst.mkdir(exist_ok=True)
+          for label,folder,minimum in [("android","app/build/test-results/testDevDebugUnitTest",5299),("shared","sharedUi/build/test-results/jvmTest",178)]:
+              files=list(Path(folder).glob("TEST-*.xml"))
+              assert files,(label,"missing test XML")
+              counts=dict(tests=0,failures=0,errors=0,skipped=0)
+              for p in files:
+                  root=ET.parse(p).getroot()
+                  for k in counts: counts[k]+=int(root.get(k,"0"))
+                  for case in root.iter("testcase"):
+                      for failure in list(case.findall("failure"))+list(case.findall("error")):
+                          print("FINAL_FAILED_TEST|"+case.get("classname","")+"|"+case.get("name","")+"|"+failure.get("message","")[:500])
+              shutil.copytree(folder,dst/(label+"-test-results"),dirs_exist_ok=True)
+              print("FINAL_TEST_COUNTS|"+label+"|"+"|".join(f"{k}={v}" for k,v in counts.items()))
+              assert counts["tests"]>=minimum and counts["failures"]==counts["errors"]==0,(label,counts)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idm-ams-complete-candidate
+          path: /tmp/idm-ams-final/
+          if-no-files-found: error
+          retention-days: 7
