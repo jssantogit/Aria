@@ -5,6 +5,8 @@ on:
     branches: [integration/soulseek-publication-20261128]
     paths:
       - '.github/workflows/acquisition-canonical-contract.yml'
+      - 'scripts/acquisition_v2_summarize_live.py'
+      - 'scripts/test_acquisition_v2_summarize_live.py'
       - 'app/src/androidTest/java/com/music/aria/acquisition/live/SoulseekLiveSelectionTest.kt'
       - 'scripts/acquisition_live_selection.sh'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2SelectionPolicy.kt'
@@ -67,6 +69,7 @@ jobs:
       - name: Compile Android shadow instrumentation and validate report script
         run: |
           bash -n scripts/acquisition_live_selection.sh
+          python3 -m unittest discover -s scripts -p test_acquisition_v2_summarize_live.py
           ./gradlew --no-daemon :app:assembleDevDebugAndroidTest
       - name: Upload frozen replay test report
         if: always()

@@ -96,6 +96,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash scripts/acquisition_live_corpora.sh
+      - name: Summarize differential selection (not accuracy)
+        if: success()
+        run: python3 scripts/acquisition_v2_summarize_live.py acquisition-live-results
       - name: Upload aggregate-only report
         if: always()
         uses: actions/upload-artifact@v4
@@ -106,6 +109,7 @@ jobs:
             acquisition-live-results/*/acquisition-live-search.tsv
             acquisition-live-results/run-status.tsv
             acquisition-live-results/control-status.tsv
+            acquisition-live-results/v2-comparison.json
           if-no-files-found: ignore
           retention-days: 3
       - name: Upload separate candidate audit (no peer identifiers)

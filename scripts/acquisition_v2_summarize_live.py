@@ -1,0 +1,82 @@
+"""Aggregate already collected, sanitized V1/V2 live telemetry.
+Selection agreement is not independently judged correctness.
+No audio, paths, filenames, peer identifiers, or network access.
+"""
+import argparse
+import collections
+import csv
+import json
+from pathlib import Path
+
+RELATIONS = {"SAME_OFFER", "DIFFERENT_OFFER", "V1_ONLY", "V2_ONLY",
+             "BOTH_ABSTAIN", "NOT_EVALUATED"}
+CONTROL_IDS = {"straykids_gods_menu", "illit_magnetic", "exo_growl",
+               "illit_tick_tack", "whitney_i_will_always_love_you", "taeyeon_i"}
+PENDING_IDS = {"seventeen_very_nice", "lesserafim_antifragile", "gaga_bad_romance",
+               "mj_bad", "exo_love_shot", "adele_hello", "rihanna_umbrella",
+               "beyonce_halo", "prince_purple_rain"}
+
+def aggregate(root):
+    cases = {}
+    for report in sorted(root.glob("*/acquisition-live-report.tsv")):
+        with report.open(newline="", encoding="utf-8") as stream:
+            for row in csv.DictReader(stream, delimiter="\t"):
+                case = row["case"]
+                if case in cases or row["v2_relation"] not in RELATIONS:
+                    raise ValueError("Duplicate case or invalid comparison")
+                if not 0 <= int(row["observed"]) <= 512:
+                    raise ValueError("Invalid observation count")
+                cases[case] = row
+    if not cases:
+        raise ValueError("No case rows")
+    with (root / "run-status.tsv").open(newline="", encoding="utf-8") as stream:
+        runs = list(csv.DictReader(stream, delimiter="\t"))
+    if (not runs or len({r["corpus"] for r in runs}) != len(runs)
+            or any(r["status"] not in {"OBSERVED", "NO_PEER_OBSERVATIONS"} for r in runs)):
+        raise ValueError("Incomplete or failed source runs")
+    if {r["corpus"] for r in runs} != {p.parent.name for p in root.glob("*/acquisition-live-report.tsv")}:
+        raise ValueError("Missing source reports")
+    def group(rows):
+        relations = collections.Counter()
+        reasons = collections.Counter()
+        discovery = collections.Counter()
+        for row in rows:
+            relation = row["v2_relation"]
+            count = int(row["observed"])
+            discovery[row["search"]] += 1
+            if count == 0:
+                relations["NO_RETAINED_OFFERS"] += 1
+            elif row["truncated"] == "1":
+                relations["TRUNCATED"] += 1
+            else:
+                relations[relation] += 1
+                if relation in {"V1_ONLY", "BOTH_ABSTAIN"}:
+                    reasons[row["v2_reason"]] += 1
+        return {
+            "cases": len(rows),
+            "discovery": dict(sorted(discovery.items())),
+            "comparison": dict(sorted(relations.items())),
+            "v1_selected": sum(r["decision"] == "SELECTED" for r in rows),
+            "v2_provisional": sum(r["v2_status"] == "PROVISIONAL" for r in rows),
+            "v2_nonselection_reasons": dict(sorted(reasons.items())),
+            "planned_probes": sum(int(r["v2_planned_probes"]) for r in rows),
+        }
+    result = {"schema": 1, "correctness": "NOT_INDEPENDENTLY_JUDGED",
+              "all": group(list(cases.values()))}
+    if set(cases) == CONTROL_IDS | PENDING_IDS:
+        result["controls"] = group([cases[k] for k in sorted(CONTROL_IDS)])
+        result["pending"] = group([cases[k] for k in sorted(PENDING_IDS)])
+    return result
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    args = parser.parse_args()
+    report = aggregate(args.root)
+    output = args.root / "v2-comparison.json"
+    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n",
+                      encoding="utf-8")
+    print(json.dumps(report, sort_keys=True))
+
+if __name__ == "__main__":
+    main()
