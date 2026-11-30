@@ -32,6 +32,48 @@ internal object A0V2RecoveryRound {
     private fun folder(choice:A0ObservedCandidateHandoff.Choice)=
         choice.peerUsername to choice.remotePath.replace('\\','/').substringBeforeLast('/',"")
 
+    /**
+     * Catalog-backed entry point for future recovery integration. Legacy
+     * evaluate() remains the pure synthetic replay seam. The caller supplies
+     * an independently verified complete edition crosswalk; never accept a
+     * hand-picked sibling list here. No provider/peer I/O in this method.
+     */
+    suspend fun evaluateCatalog(target:SoulseekBatchPlan.Entry,
+        profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        observed:List<A0ObservedCandidateHandoff.Choice>,
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+        inventories:List<Inventory> = emptyList(),
+        sampleTruncated:Boolean=false):Report {
+        fun invalid():Report {
+            val stop=A0V2SelectionPolicy.Decision(A0V2SelectionPolicy.Status.ABSTAIN,
+                A0V2SelectionPolicy.Reason.INVALID_TARGET)
+            return Report(stop,stop,0,0,0,0)
+        }
+        val prepared=target.prepared ?:return invalid()
+        if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile))return invalid()
+        val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return invalid()
+        val result=evaluate(target,profile,observed,reference,inventories,sampleTruncated)
+        // Re-read the complete reference after scoring, including sibling
+        // metadata; a stable list of IDs alone cannot establish freshness.
+        val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return invalid()
+        fun same(a:SoulseekBatchPlan.Entry,b:SoulseekBatchPlan.Entry):Boolean {
+            val x=a.prepared ?:return false
+            val y=b.prepared ?:return false
+            return a.trackId==b.trackId && a.query==b.query && a.album==b.album &&
+                a.durationSeconds==b.durationSeconds &&
+                x.intent.ids?.recordingMbid==y.intent.ids?.recordingMbid &&
+                x.intent.ids?.releaseMbid==y.intent.ids?.releaseMbid &&
+                x.intent.ids?.releaseGroupMbid==y.intent.ids?.releaseGroupMbid &&
+                x.intent.title==y.intent.title && x.intent.artistCredits==y.intent.artistCredits &&
+                x.intent.requestedVersion==y.intent.requestedVersion &&
+                x.compatibilityRecordingIds==y.compatibilityRecordingIds
+        }
+        if(reference.size!=fresh.size || reference.zip(fresh).any { (a,b)->!same(a,b) })
+            return invalid()
+        return result
+    }
+
     fun evaluate(target:SoulseekBatchPlan.Entry,
         profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         observed:List<A0ObservedCandidateHandoff.Choice>,

@@ -14,6 +14,8 @@ import com.music.aria.acquisition.a0.A0ObservedCandidateHandoff
 import com.music.aria.acquisition.a0.A0SoulseekSearchFile
 import com.music.aria.acquisition.a0.A0SoulseekSearchResponse
 import com.music.aria.acquisition.a0.A0CanonicalAlbumPolicy
+import com.music.aria.acquisition.a0.A0V2RecoveryRound
+import com.music.aria.acquisition.a0.A0V2SelectionPolicy
 import java.net.Socket
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -315,12 +317,13 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 releaseDate=null,country=null,status="Official",fetchedAtEpochMs=1L))
             fun rec(n:Int)="11111111-1111-4111-8111-"+n.toString().padStart(12,'0')
             fun track(n:Int)="44444444-4444-4444-8444-"+n.toString().padStart(12,'0')
+            val titles=listOf("Morning","Song","Evening","Sunshine")
             val slots=(1..4).map { n ->
-                dao.upsertRecording(RecordingEntity("rec"+n,"Song "+n,"Artist",180_000))
+                dao.upsertRecording(RecordingEntity("rec"+n,titles[n-1],"Artist",180_000))
                 dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",rec(n),"rec"+n))
                 dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
                     trackMbid=track(n),releaseId="edition",recordingId="rec"+n,
-                    mediumNumber=1,trackNumber=n,title="Song "+n,durationMs=180_000,artistDisplay="Artist"))
+                    mediumNumber=1,trackNumber=n,title=titles[n-1],durationMs=180_000,artistDisplay="Artist"))
                 A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("source-"+n,rec(n),1,n)
             }
             fun edition(s:List<A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot>)=
@@ -336,10 +339,42 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertNull(reader.prepareRecoverySiblings(target,edition(slots.reversed())))
             assertNull(reader.prepareRecoverySiblings(
                 reader.prepareTrack(release,rec(2),track(2),group)!!,edition(slots)))
+            val profile=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+                preset=A0CanonicalAcquisitionIntent.QualityPreset.HIGH_QUALITY)
+            val request=SoulseekBatchPlan.fromPrepared(
+                reader.prepareRecordingFromTrack(release,rec(2),track(2),group,profile)!!)!!
+            fun offer(title:String):A0ObservedCandidateHandoff.Choice = Socket().use { socket ->
+                val collector=A0ObservedCandidateHandoff(socket,"local",177,true,
+                    searchPhrase=request.query,requestedAlbum=request.album,
+                    expectedDurationSeconds=180,qualityProfile=profile,collectReleaseShadow=true)
+                val file=A0SoulseekSearchFile("Shared\\Artist\\Favorites\\Artist - "+title+".mp3",
+                    7_200_000L,"mp3",mapOf(0 to 320,1 to 180))
+                assertTrue(collector.offerParsed(A0SoulseekSearchResponse(
+                    "peer",177,listOf(file),emptyList(),true,128_000,0),"peer"))
+                collector.releaseShadowChoices().single()
+            }
+            val source=offer("Song")
+            val inventory=listOf(source,offer("Morning"),offer("Evening"),offer("Sunshine"))
+            val inventories=listOf(A0V2RecoveryRound.Inventory(0,inventory))
+            val recovered=A0V2RecoveryRound.evaluateCatalog(request,profile,listOf(source),
+                reader,edition(slots),inventories)
+            assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,recovered.initial.status)
+            assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,recovered.final.status)
+            assertEquals(0,recovered.final.selectedIndex)
+            assertEquals(1,recovered.corroborated)
+            assertFalse(recovered.authorizesTransfer)
+            val incomplete=A0V2RecoveryRound.evaluateCatalog(request,profile,listOf(source),
+                reader,edition(slots.dropLast(1)),inventories)
+            assertEquals(A0V2SelectionPolicy.Reason.INVALID_TARGET,incomplete.final.reason)
+            assertNull(incomplete.final.selectedIndex)
             dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
                 trackMbid=track(2),releaseId="edition",recordingId="rec2",
-                mediumNumber=1,trackNumber=2,title="Song 2",durationMs=181_000,artistDisplay="Artist"))
+                mediumNumber=1,trackNumber=2,title="Song",durationMs=181_000,artistDisplay="Artist"))
             assertNull(reader.prepareRecoverySiblings(target,edition(slots)))
+            val stale=A0V2RecoveryRound.evaluateCatalog(request,profile,listOf(source),
+                reader,edition(slots),inventories)
+            assertEquals(A0V2SelectionPolicy.Reason.INVALID_TARGET,stale.final.reason)
+            assertNull(stale.final.selectedIndex)
             val fresh=reader.prepareRecordingFromTrack(release,rec(2),track(2),group)!!
             dao.deleteObsoleteCatalogMusicBrainzTracks("edition",listOf(track(1),track(2),track(3)))
             assertNull(reader.prepareRecoverySiblings(fresh,edition(slots)))
