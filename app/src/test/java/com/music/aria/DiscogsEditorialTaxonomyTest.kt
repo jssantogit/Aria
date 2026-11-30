@@ -186,6 +186,10 @@ class DiscogsEditorialTaxonomyTest {
             DiscogsEditorialCandidate(43, 503, "2024 release", "Artist", 2024, listOf("EP")),
         )
         val shelves = discogsEditorialShelves(candidates, home = false)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_DISCOVERY,
+            shelves.single { it.title == "Para descobrir" }.catalogRole)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS,
+            shelves.single { it.title == "Álbuns" }.catalogRole)
         assertTrue(shelves.any { it.title == "Para descobrir" })
         assertTrue(shelves.any { it.title == "Álbuns" })
         assertTrue(shelves.any { it.title == "Singles e EPs" })

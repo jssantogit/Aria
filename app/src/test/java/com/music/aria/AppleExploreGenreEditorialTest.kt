@@ -187,6 +187,10 @@ class AppleExploreGenreEditorialTest {
             todayIsoDate = "2026-11-22",
         )
         val names = shelves.map { it.title }
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES,
+            shelves.single { it.title == "Lançamentos" }.catalogRole)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS,
+            shelves.single { it.title == "Álbuns" }.catalogRole)
         assertTrue("Lançamentos" in names)
         assertTrue("Para descobrir" in names)
         assertTrue("Álbuns" in names)
