@@ -9,7 +9,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,6 +85,72 @@ jobs:
               print("VERIFIED_TEST_COUNTS|"+label+"|"+"|".join(f"{k}={v}" for k,v in counts.items()))
           PY
           cat /tmp/idm-ams-review/workflows.txt
+      - name: Prepare targeted pagination regression fix on exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate=32a1fd79b1800490056a0c1e37a99571767ed3b6
+          git switch --detach "$candidate"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/SearchScreen.kt")
+          data=p.read_text()
+          # The combined source has the IDM inline footer AND AMS floating
+          # footer for Discogs general search. Only the floating one owns it
+          # during the committed mixed search; preserve inline fallback.
+          old='if (discogsUnshown || discogsNext != null) {\n                                item(key = "discogs:general:more") {'
+          new='if (!pinnedMixedMore && (discogsUnshown || discogsNext != null)) {\n                                item(key = "discogs:general:more") {'
+          assert data.count(old)==1,(p,data.count(old))
+          data=data.replace(old,new)
+          # Keep the floating continuation visible during an actual load.
+          # Do not enable duplicate requests.
+          old="""    val pinnedMoreVisible = (pinnedMixedMore && catalogSearchMusicBrainzVisible &&
+                  (canonicalSearchHasMore || canonicalSearchLoadingMore)) ||
+                  (discogsMixedMore && (discogsUnshown || discogsNext != null))
+              val discogsContinuationLoading = discogsUnifiedContinuationLoading(
+                  discogsUnshown, discogsNext, discogsArtistLoadingMore, discogsReleaseLoadingMore,
+              )"""
+          new="""    val discogsContinuationLoading = discogsUnifiedContinuationLoading(
+                  discogsUnshown, discogsNext, discogsArtistLoadingMore, discogsReleaseLoadingMore,
+              )
+              val pinnedMoreVisible = (pinnedMixedMore && catalogSearchMusicBrainzVisible &&
+                  (canonicalSearchHasMore || canonicalSearchLoadingMore)) ||
+                  (discogsMixedMore && (discogsUnshown || discogsNext != null || discogsContinuationLoading))"""
+          assert data.count(old)==1,(p,"paging state",data.count(old))
+          data=data.replace(old,new)
+          p.write_text(data)
+          # Cosmetic findings from publication, limited to exact known lines.
+          p=Path(".github/workflows/apple-music-web-contracts.yml")
+          data=p.read_text()
+          assert data.endswith("\n\n")
+          p.write_text(data.rstrip("\n")+"\n")
+          p=Path("app/src/main/java/com/music/aria/MainActivity.kt")
+          lines=p.read_text().splitlines(keepends=True)
+          assert lines[7410]=="    \n",repr(lines[7410])
+          lines[7410]="\n"
+          p.write_text("".join(lines))
+          PY
+          git diff --check
+          git add -- sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/SearchScreen.kt app/src/main/java/com/music/aria/MainActivity.kt .github/workflows/apple-music-web-contracts.yml
+          git -c user.name="Aria CI" -c user.email="actions@users.noreply.github.com" commit -m "Unify Discogs mixed search continuation and clean formatting"
+          git diff --check 58d8d9143fa04302cb3356df510e77c76a2eae57 HEAD
+          git diff "$candidate" HEAD > /tmp/idm-ams-review/pagination-followup.patch
+          git rev-parse HEAD > /tmp/idm-ams-review/followup-sha.txt
+          git rev-parse 'HEAD^{tree}' > /tmp/idm-ams-review/followup-tree.txt
+          git update-ref refs/heads/idm-ams-audited-followup HEAD
+          git bundle create /tmp/idm-ams-review/followup.bundle refs/heads/idm-ams-audited-followup "^$candidate"
+          printf 'FOLLOWUP_CANDIDATE|%s|%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate shared pagination and Android compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :sharedUi:jvmTest :app:compileDevDebugKotlin --continue --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
         with:
