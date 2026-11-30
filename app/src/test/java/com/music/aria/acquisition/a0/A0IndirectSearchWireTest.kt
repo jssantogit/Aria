@@ -165,6 +165,38 @@ class A0IndirectSearchWireTest {
         ) }
     }
 
+    @Test fun delayedPriorAndUnknownRepliesCannotPoisonCurrentCorrelation() {
+        val recent=A0RecentSearchTickets(3)
+        recent.record(71)
+        val active=A0SearchTicketRegistry(72)
+        recent.record(72)
+        assertTrue(active.register(73))
+        recent.record(73)
+        // Each packet represents a separately accepted P connection. No
+        // network, credentials, peer reuse or acceptance of stale tickets.
+        val rejected=mutableListOf<String>()
+        val accepted=mutableListOf<Int>()
+        for(token in listOf(71,999,73,71,72)) {
+            try {
+                A0IndirectSearchWire.readIndirectReply(
+                    ByteArrayInputStream(searchReply("peer",token,"Ringingsound.wav")),
+                    72,"peer",acceptedSearchTokens=active.accepted,
+                    onValidatedParsedReply={ parsed ->
+                        accepted.add(parsed.token)
+                        active.creditValidated(parsed.token,parsed.files.size)
+                    })
+            } catch(error:A0SoulseekSearchResponseParser.RejectedReply) {
+                assertEquals(A0SoulseekSearchResponseParser.FailureKind.UNSOLICITED_TICKET,error.kind)
+                rejected.add(if(error.rejectedToken?.let(recent::wasSent)==true)
+                    "PRIOR_SESSION_TICKET" else "UNSOLICITED_TICKET")
+            }
+        }
+        assertEquals(listOf("PRIOR_SESSION_TICKET","UNSOLICITED_TICKET","PRIOR_SESSION_TICKET"),rejected)
+        assertEquals(listOf(73,72),accepted)
+        assertEquals(listOf(1,1,0),active.responseCounts())
+        assertEquals(listOf(1,1,0),active.publicFileCounts())
+    }
+
     private fun offer(
         username:String="peer", type:String="P", ip:ByteArray=byteArrayOf(4,4,8,8),
         port:Int=4815, token:Int=31415, obfuscation:Int=0,
