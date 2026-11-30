@@ -54,9 +54,13 @@ internal object A0V2RecoveryRound {
         if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile))return invalid()
         val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return invalid()
         val result=evaluate(target,profile,observed,reference,inventories,sampleTruncated)
-        // Re-read the complete reference after scoring, including sibling
-        // metadata; a stable list of IDs alone cannot establish freshness.
         val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return invalid()
+        if(!sameReference(reference,fresh))return invalid()
+        return result
+    }
+
+    private fun sameReference(reference:List<SoulseekBatchPlan.Entry>,
+        fresh:List<SoulseekBatchPlan.Entry>):Boolean {
         fun same(a:SoulseekBatchPlan.Entry,b:SoulseekBatchPlan.Entry):Boolean {
             val x=a.prepared ?:return false
             val y=b.prepared ?:return false
@@ -69,9 +73,104 @@ internal object A0V2RecoveryRound {
                 x.intent.requestedVersion==y.intent.requestedVersion &&
                 x.compatibilityRecordingIds==y.compatibilityRecordingIds
         }
-        if(reference.size!=fresh.size || reference.zip(fresh).any { (a,b)->!same(a,b) })
-            return invalid()
+        return reference.size==fresh.size && reference.zip(fresh).all { (a,b)->same(a,b) }
+    }
+
+    /** Explicit, experimental, read-only entry point. No automatic activation.
+     * A verified reference must exist before opening a peer connection.
+     * The caller owns the current request and the transport lifetime.
+     */
+    suspend fun recoverCatalog(target:SoulseekBatchPlan.Entry,
+        profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        observed:List<A0ObservedCandidateHandoff.Choice>,
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+        transport:A0FreshPeerFolderTransport,
+        requestCurrent:()->Boolean,
+        sampleTruncated:Boolean=false):Report {
+        val snapshot=observed.toList()
+        val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated)
+        if(!requestCurrent())return blocked(baseline)
+        val prepared=target.prepared ?:return blocked(baseline)
+        if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile))
+            return blocked(baseline)
+        val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return blocked(baseline)
+        val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val scope=coroutineContext
+            fun current()=scope[kotlinx.coroutines.Job]?.isActive!=false && requestCurrent()
+            recoverAudited(target,profile,snapshot,reference,::current,sampleTruncated) { index,source,slots ->
+                transport.inspectInventory(index,source,slots) { !current() }
+            }
+        }
+        if(!requestCurrent())return blocked(result)
+        val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return blocked(result)
+        if(!requestCurrent() || !sameReference(reference,fresh))return blocked(result)
         return result
+    }
+
+    private fun blocked(report:Report,inspected:Int=report.inspected,
+        contradictions:Int=report.contradictory):Report =
+        report.copy(final=A0V2SelectionPolicy.Decision(A0V2SelectionPolicy.Status.ABSTAIN,
+            A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE),inspected=inspected,
+            corroborated=0,contradictory=contradictions,evaluatedCandidates=emptyList())
+
+    /** Deterministic orchestration seam for offline tests. The callback is
+     * invoked once per planned contextual folder, never for technical steps.
+     * No partial recovery may become a positive selection.
+     */
+    internal fun recoverAudited(target:SoulseekBatchPlan.Entry,
+        profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        observed:List<A0ObservedCandidateHandoff.Choice>,
+        siblings:List<SoulseekBatchPlan.Entry>,
+        requestCurrent:()->Boolean,
+        sampleTruncated:Boolean=false,
+        probe:(Int,A0ObservedCandidateHandoff.Choice,List<SoulseekBatchPlan.Entry>)->A0V2FolderInventoryAudit.Result?,
+    ):Report {
+        val snapshot=observed.toList()
+        val slots=listOf(target)+siblings
+        val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated)
+        if(!requestCurrent())return blocked(baseline)
+        if(baseline.initial.status!=A0V2SelectionPolicy.Status.RECOVER_EVIDENCE)return baseline
+        val intent=A0V2EvidenceExtractor.intent(target,profile) ?:return blocked(baseline)
+        val contexts=slots.map { A0V2EvidenceExtractor.intent(it,profile) ?:return blocked(baseline) }
+        if(intent.strictExactRelease || intent.ids?.releaseMbid==null ||
+            intent.ids?.releaseGroupMbid==null || slots.size !in 4..64 ||
+            slots.map { it.trackId }.distinct().size!=slots.size ||
+            contexts.map { it.ids?.recordingMbid }.distinct().size!=slots.size ||
+            contexts.map { A0CandidateRank.tokens(it.title) }.distinct().size!=slots.size ||
+            contexts.any { it.strictExactRelease || it.ids?.recordingMbid==null ||
+                it.ids?.releaseMbid!=intent.ids?.releaseMbid ||
+                it.ids?.releaseGroupMbid!=intent.ids?.releaseGroupMbid ||
+                it.requestedAlbum!=intent.requestedAlbum || it.expectedDurationSeconds==null })
+            return blocked(baseline)
+        val steps=A0V2RecoveryPlanner.plan(baseline.initial,snapshot).steps
+            .filter { it.action==A0V2RecoveryPlanner.Action.INSPECT_CONTEXT }
+        val inventories=mutableListOf<Inventory>()
+        for(step in steps) {
+            if(!requestCurrent())return blocked(baseline,inventories.size)
+            val index=step.candidateIndices.first()
+            val source=snapshot[index]
+            val audit=probe(index,source,slots)
+            if(!requestCurrent())return blocked(baseline,inventories.size)
+            val inventory=audit?.inventory
+            if(audit?.status!=A0V2FolderInventoryAudit.Status.COMPLETE_RELEVANT_SAMPLE ||
+                inventory==null || inventory.anchorIndex!=index || inventory.truncated)
+                return blocked(baseline,inventories.size,
+                    if(audit?.status==A0V2FolderInventoryAudit.Status.CONTRADICTORY)1 else 0)
+            // All previously observed claims for the same folder must be
+            // present, even if the shortlist used only one as its anchor.
+            val path:(A0ObservedCandidateHandoff.Choice)->String={ it.remotePath.replace('\\','/') }
+            val retained=inventory.choices.associateBy(path)
+            val local=snapshot.filter { folder(it)==folder(source) }
+            if(local.any { original ->
+                val fresh=retained[path(original)]
+                fresh==null || fresh.peerUsername!=original.peerUsername ||
+                    !A0CandidateClaimClusters.sameClaim(original.claim,fresh.claim)
+            })return blocked(baseline,inventories.size)
+            inventories.add(inventory)
+        }
+        if(!requestCurrent())return blocked(baseline,inventories.size)
+        return evaluate(target,profile,snapshot,siblings,inventories,sampleTruncated)
     }
 
     fun evaluate(target:SoulseekBatchPlan.Entry,

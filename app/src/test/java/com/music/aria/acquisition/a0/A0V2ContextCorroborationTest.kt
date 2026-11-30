@@ -148,6 +148,42 @@ class A0V2ContextCorroborationTest {
         assertFalse(plan.authorizesNetwork)
     }
 
+    @Test fun auditedRecoveryExecutesOnlyPlannedFoldersAndFailsClosed() {
+        val source=offer("Artist - Song")
+        val retained=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
+            offer("Artist - Sunshine"))
+        val files=retained.map { A0SoulseekSearchFile(it.remotePath,it.claim.sizeBytes,
+            it.claim.format,mapOf(0 to 320,1 to 180)) }
+        var calls=0
+        var active=true
+        fun recover(observed:List<A0ObservedCandidateHandoff.Choice> = listOf(source),
+            probe:(Int,A0ObservedCandidateHandoff.Choice,List<SoulseekBatchPlan.Entry>)->A0V2FolderInventoryAudit.Result? =
+                { index,anchor,slots ->
+                    calls++
+                    A0V2FolderInventoryAudit.inspect(index,anchor,slots,files,retained)
+                })=A0V2RecoveryRound.recoverAudited(target,profile,observed,siblings,{active},probe=probe)
+        val result=recover()
+        assertEquals(1,calls)
+        assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,result.final.status)
+        assertFalse(result.authorizesTransfer)
+        active=false
+        assertNull(recover().final.selectedIndex)
+        assertEquals(1,calls)
+        active=true
+        assertNull(recover { _,_,_->null }.final.selectedIndex)
+        val conflict=recover { _,_,_-> A0V2FolderInventoryAudit.Result(
+            A0V2FolderInventoryAudit.Status.CONTRADICTORY) }
+        assertEquals(1,conflict.contradictory)
+        assertNull(conflict.final.selectedIndex)
+        val other=offer("Song - Artist")
+        assertNull(recover(listOf(source,other)).final.selectedIndex)
+        val cancelled=recover { index,anchor,slots ->
+            active=false
+            A0V2FolderInventoryAudit.inspect(index,anchor,slots,files,retained)
+        }
+        assertNull(cancelled.final.selectedIndex)
+    }
+
     @Test fun rawFolderAuditNeverHidesRelevantDeclarationsDuringScreening() {
         val source=offer("Artist - Song")
         val retained=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
