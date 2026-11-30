@@ -124,6 +124,22 @@ class AppleExploreGenreEditorialTest {
         assertEquals(2, result.probeReport?.probesMade)
     }
 
+    @Test fun observedNativeGenreOutsideStaticDictionaryCanBeQueriedExactly() = runBlocking {
+        assertFalse(AppleExploreGenrePolicy.supports("soul jazz"))
+        val observed = observedItunesGenres(listOf(edition(1, "Soul Jazz")), "br").single()
+        val requests = mutableListOf<String>()
+        val source = AppleExploreGenreDiscovery(nativeSource = AppleNativeGenreSearchSource { term, market ->
+            requests += "$term:$market"
+            AppleEditorialLoad.Success(listOf(edition(2, "Soul Jazz"), edition(3, "Jazz"),
+                edition(4, "Soul Jazz").copy(storefront = "us")), AppleEditorialReadState.COMPLETE)
+        })
+        val result = source.discoverNativeObserved(observed) as AppleEditorialLoad.Success
+        assertEquals(listOf("Soul Jazz:br"), requests)
+        assertEquals(listOf(2L), result.releases.map { it.appleCollectionId })
+        assertTrue(source.discoverNativeObserved(observed, "us") is AppleEditorialLoad.Failure)
+        assertEquals(1, requests.size)
+    }
+
     @Test fun unsupportedNativeGenreDoesNotContactAnySource() = runBlocking {
         var called = false
         val explorer = AppleExploreGenreDiscovery(

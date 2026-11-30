@@ -92,6 +92,37 @@ internal class AppleExploreGenreDiscovery(
     ): AppleEditorialLoad {
         val term = AppleExploreGenrePolicy.nativeSearchTerm(tag)
             ?: return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
+        return discoverNativeMatching(term, storefront, expandSparseCapacity, onProgress) {
+            AppleExploreGenrePolicy.matches(tag, it)
+        }
+    }
+
+    /** Caller supplies a category from the current admitted taxonomy snapshot.
+     * Every result must still independently match the native genre label. */
+    suspend fun discoverNativeObserved(
+        category: NativeGenreObservation,
+        storefront: String = "br",
+        expandSparseCapacity: Boolean = false,
+        onProgress: suspend (List<ItunesEditorialRelease>) -> Unit = {},
+    ): AppleEditorialLoad {
+        val label = nativeGenreLabelKey(category.title)
+        if (category.key.provider != com.music.aria.data.providers.BuiltInProviderKeys.ITUNES ||
+            category.key.storefront != storefront || label == null ||
+            category.key.nativeId != label || category.key.kind != NativeGenreKind.UNSPECIFIED ||
+            category.evidence != NativeGenreEvidence.VERIFIED_METADATA
+        ) return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
+        return discoverNativeMatching(category.title.trim(), storefront, expandSparseCapacity, onProgress) {
+            nativeGenreLabelKey(it) == label
+        }
+    }
+
+    private suspend fun discoverNativeMatching(
+        term: String,
+        storefront: String,
+        expandSparseCapacity: Boolean,
+        onProgress: suspend (List<ItunesEditorialRelease>) -> Unit,
+        matches: (String?) -> Boolean,
+    ): AppleEditorialLoad {
         if (!Regex("^[a-z]{2}$").matches(storefront)) {
             return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
         }
@@ -105,7 +136,7 @@ internal class AppleExploreGenreDiscovery(
                         row.appleScopedId ==
                             "itunes:$storefront:album:${row.appleCollectionId}" &&
                         row.title.isNotBlank() && row.artistName.isNotBlank() &&
-                        AppleExploreGenrePolicy.matches(tag, row.genre)
+                        matches(row.genre)
                 }.map { row ->
                     row.copy(
                         musicBrainzReleaseGroupId = null, musicBrainzReleaseId = null,
@@ -130,7 +161,7 @@ internal class AppleExploreGenreDiscovery(
                         AppleEditorialReadState.POSSIBLY_TRUNCATED) &&
                     matching.isNotEmpty() && matching.size < 30
                 ) return expandNativePool(
-                    tag, storefront, matching, found.state, onProgress,
+                    storefront, matching, found.state, onProgress, matches,
                 )
                 AppleEditorialLoad.Success(
                     matching,
@@ -147,11 +178,11 @@ internal class AppleExploreGenreDiscovery(
     }
 
     private suspend fun expandNativePool(
-        tag: String,
         storefront: String,
         initial: List<ItunesEditorialRelease>,
         initialState: AppleEditorialReadState,
         onProgress: suspend (List<ItunesEditorialRelease>) -> Unit,
+        matches: (String?) -> Boolean,
     ): AppleEditorialLoad.Success {
         val anchors = initial.mapNotNull { it.artistId }.distinct()
         val pool = initial.associateByTo(linkedMapOf()) { it.appleScopedId }
@@ -181,7 +212,7 @@ internal class AppleExploreGenreDiscovery(
                     it.appleCollectionId > 0L &&
                     it.appleScopedId == "itunes:$storefront:album:${it.appleCollectionId}" &&
                     it.title.isNotBlank() && it.artistName.isNotBlank() &&
-                    AppleExploreGenrePolicy.matches(tag, it.genre)
+                    matches(it.genre)
             }.map {
                 it.copy(
                     musicBrainzReleaseGroupId = null, musicBrainzReleaseId = null,
