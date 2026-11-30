@@ -24,6 +24,7 @@ internal object CatalogCoverDiagnostics {
         // subsequently loaded or drew it. Keep those counters separate.
         add("apple_cdn_evidence_is_not_coil_render_success=true")
         add("apple_cdn_window=since_app_process_start")
+        addAll(com.music.aria.data.catalog.metadata.AppleArtworkResolutionTelemetry.lines())
         add("apple_cdn_1024 attempts=${apple.attempts1024}" +
             " dimension_verified=${apple.verified1024}")
         add("apple_cdn_720 attempts=${apple.attempts720}" +

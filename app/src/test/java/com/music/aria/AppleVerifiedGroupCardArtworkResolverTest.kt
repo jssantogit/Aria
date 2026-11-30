@@ -260,6 +260,41 @@ class AppleVerifiedGroupCardArtworkResolverTest {
         assertEquals(usProof, resolver.resolve(group, "us"))
     }
 
+    @Test fun unavailableGroupDoesNotPoisonNextAttempt() = runBlocking {
+        var browses = 0
+        val resolver = AppleVerifiedGroupCardArtworkResolver(
+            groups = AppleGroupCardEditionSource {
+                if (++browses == 1) MusicBrainzCatalogGraphResult.Failure(
+                    MusicBrainzCatalogSearchFailure.UNAVAILABLE)
+                else MusicBrainzCatalogGraphResult.Success(page(edition()))
+            },
+            editions = AppleGroupCardArtworkSource { _, _ -> verified },
+        )
+        assertNull(resolver.resolve(group, "br"))
+        assertEquals(verified, resolver.resolve(group, "br"))
+        assertEquals(2, browses)
+    }
+
+    @Test fun unknownEditionFailureExpiresWithoutWaitingFifteenMinutes() = runBlocking {
+        var now = 1000L
+        var lookups = 0
+        val resolver = AppleVerifiedGroupCardArtworkResolver(
+            groups = AppleGroupCardEditionSource {
+                MusicBrainzCatalogGraphResult.Success(page(edition()))
+            },
+            editions = AppleGroupCardArtworkSource { _, _ ->
+                if (++lookups == 1) null else verified
+            },
+            clockMs = { now },
+        )
+        assertNull(resolver.resolve(group, "br"))
+        assertNull(resolver.resolve(group, "br"))
+        assertEquals(1, lookups)
+        now += 31_000L
+        assertEquals(verified, resolver.resolve(group, "br"))
+        assertEquals(2, lookups)
+    }
+
     @Test fun cancellationPropagatesInsteadOfNegativeCaching() = runBlocking {
         val resolver = AppleVerifiedGroupCardArtworkResolver(
             groups = AppleGroupCardEditionSource {

@@ -69,7 +69,9 @@ internal fun uniqueAppleGroupCardEdition(
 
 internal class AppleVerifiedGroupCardArtworkResolver(
     private val groups: AppleGroupCardEditionSource = AppleGroupCardEditionSource { group ->
-        MusicBrainzCatalogGraph().browseGroupReleases(group, limit = 100)
+        retryTransientArtistDiscography(fetch = {
+            MusicBrainzCatalogGraph().browseGroupReleases(group, limit = 100)
+        })
     },
     private val editions: AppleGroupCardArtworkSource = run {
         val resolver = AppleVerifiedEditionArtworkResolver()
@@ -98,7 +100,11 @@ internal class AppleVerifiedGroupCardArtworkResolver(
         ) return null
         val gate = artworkGate?.invoke()
         val ticket = gate?.open(ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.ITUNES)
-        if (artworkGate != null && ticket == null) return null
+        AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_REQUEST)
+        if (artworkGate != null && ticket == null) {
+            AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_POLICY_DENIED)
+            return null
+        }
         fun current(): Boolean = artworkGate == null ||
             (gate != null && ticket != null && artworkGate.invoke() === gate && gate.accept(ticket))
         val key = "${groupMbid.lowercase()}:${storefront}:${groupTitle?.trim()?.lowercase().orEmpty()}" + "|artwork:" + (ticket?.revision ?: 0L) + ":" + System.identityHashCode(gate)
@@ -117,9 +123,17 @@ internal class AppleVerifiedGroupCardArtworkResolver(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) { null }
-            val editionId = page?.let {
+            // No response is not evidence that an edition is absent.
+            // Do not poison a later visit's negative selection cache.
+            if (page == null) {
+                AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_SOURCE_UNAVAILABLE)
+                return@withLock null
+            }
+            val editionId = page.let {
                 uniqueAppleGroupCardEdition(groupMbid, it, groupTitle)
             }
+            if (editionId == null)
+                AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_NO_UNIQUE_EDITION)
             val candidate = if (editionId != null) try {
                 editions.resolve(editionId, storefront)
             } catch (cancelled: CancellationException) {
@@ -129,12 +143,20 @@ internal class AppleVerifiedGroupCardArtworkResolver(
                 candidate, groupMbid, editionId,
             )?.takeIf { exactAppleArtworkProductScope(it) == storefront }
             if (!current()) return@withLock null
+            if (proof != null)
+                AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_VERIFIED)
+            else if (editionId != null)
+                AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_EDITION_REJECTED)
             synchronized(cache) {
                 if (cache.size >= 96 && !cache.containsKey(key))
                     cache.remove(cache.keys.first())
                 cache[key] = Cached(
                     proof,
-                    clockMs() + if (proof != null) 6 * 60 * 60_000L else 15 * 60_000L,
+                    clockMs() + when {
+                        proof != null -> 6 * 60 * 60_000L
+                        editionId == null -> 15 * 60_000L
+                        else -> 30_000L // exact edition resolution may have failed transiently
+                    },
                 )
             }
             proof

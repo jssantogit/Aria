@@ -29,7 +29,9 @@ internal fun interface AppleArtworkLinkedAlbumSource {
  */
 internal class AppleVerifiedEditionArtworkResolver(
     private val edition: AppleArtworkEditionSource = AppleArtworkEditionSource { mbid ->
-        when (val result = MusicBrainzCatalogGraph().lookupRelease(mbid)) {
+        when (val result = retryTransientArtistDiscography(fetch = {
+            MusicBrainzCatalogGraph().lookupRelease(mbid)
+        })) {
             is MusicBrainzCatalogGraphResult.Success -> result.value
             is MusicBrainzCatalogGraphResult.Failure -> null
         }
@@ -62,7 +64,11 @@ internal class AppleVerifiedEditionArtworkResolver(
             return null
         val gate = artworkGate?.invoke()
         val ticket = gate?.open(ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.ITUNES)
-        if (artworkGate != null && ticket == null) return null
+        AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_REQUEST)
+        if (artworkGate != null && ticket == null) {
+            AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_POLICY_DENIED)
+            return null
+        }
         fun current(): Boolean = artworkGate == null ||
             (gate != null && ticket != null && artworkGate.invoke() === gate && gate.accept(ticket))
         val key = "$storefront|$id" + "|artwork:" + (ticket?.revision ?: 0L) + ":" + System.identityHashCode(gate)
@@ -88,7 +94,7 @@ internal class AppleVerifiedEditionArtworkResolver(
                     cache.remove(cache.keys.first())
                 cache[key] = Cached(
                     result,
-                    clockMs() + if (result == null) 15 * 60_000L else 6 * 60 * 60_000L,
+                    clockMs() + if (result == null) 30_000L else 6 * 60 * 60_000L,
                 )
             }
             result
@@ -98,11 +104,17 @@ internal class AppleVerifiedEditionArtworkResolver(
     private suspend fun resolveUncached(
         id: String, storefront: String,
     ): AppleVerifiedEditionArtwork? {
-        val mb = edition.read(id) ?: return null
+        val mb = edition.read(id) ?: run {
+            AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_SOURCE_UNAVAILABLE)
+            return null
+        }
         if (!mb.musicBrainzId.equals(id, ignoreCase = true) ||
             !mb.status.equals("Official", ignoreCase = true) ||
             mb.groupMbid.isNullOrBlank() || !mb.hasCompleteTracklist
-        ) return null
+        ) {
+            AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_IDENTITY_REJECTED)
+            return null
+        }
         // An explicit MB Release→Apple album URL gives us the exact Apple ID
         // without a broad UPC search. Check that product's complete identity
         // first; if it fails, the independent UPC + competing-editions route
@@ -110,10 +122,19 @@ internal class AppleVerifiedEditionArtworkResolver(
         val linkedProof = if (mb.linkedAppleAlbumIds.distinct().size == 1)
             resolveByExactReleaseLink(mb, id, storefront)
         else null
-        if (linkedProof != null) return linkedProof
-        val barcode = mb.barcode?.trim()?.takeIf(upcPattern::matches)
-            ?: return null
-        return resolveByBarcode(mb, id, storefront, barcode)
+        if (linkedProof != null) {
+            AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_LINK_VERIFIED)
+            return linkedProof
+        }
+        val barcode = mb.barcode?.trim()?.takeIf(upcPattern::matches) ?: run {
+            AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_NO_LINK_OR_BARCODE)
+            return null
+        }
+        val proof = resolveByBarcode(mb, id, storefront, barcode)
+        AppleArtworkResolutionTelemetry.record(if (proof == null)
+            AppleArtworkResolutionTelemetry.Stage.EDITION_BARCODE_REJECTED
+            else AppleArtworkResolutionTelemetry.Stage.EDITION_BARCODE_VERIFIED)
+        return proof
     }
 
     private suspend fun resolveByBarcode(
