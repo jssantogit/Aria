@@ -63,6 +63,29 @@ internal class ItunesGenreVerifiedRecordingMemo(
         _revision.value++
     }
 
+    /** Identity-only view for an independently admitted AMS song set.
+     * Does not export iTunes editorial membership or grant playback. */
+    @Synchronized
+    fun verifiedTracksFor(storefront: String, albumIds: Set<String>): List<NativeGenreRecordingEvidence> {
+        if (!storefront.matches(Regex("[a-z]{2}")) || albumIds.isEmpty()) return emptyList()
+        return entries.values.filter { entry ->
+            valid(entry) && entry.album.storefront == storefront &&
+                entry.album.appleScopedId in albumIds
+        }.flatMap { entry ->
+            val links = entry.links.associate { it.appleScopedId to it.musicBrainzRecordingId }
+            entry.album.tracks.mapNotNull { track ->
+                val mbid = links[track.scopedId] ?: return@mapNotNull null
+                if (track.type != ItunesCatalogItemType.TRACK ||
+                    track.storefront != storefront || track.collectionId != entry.album.appleCollectionId ||
+                    track.title.isBlank() || track.artistName.isNullOrBlank()) return@mapNotNull null
+                NativeGenreRecordingEvidence(
+                    com.music.aria.data.providers.BuiltInProviderKeys.ITUNES,
+                    track.scopedId, mbid, track.title, track.artistName.orEmpty(), entry.album.appleScopedId,
+                )
+            }
+        }.groupBy { it.nativeTrackId }.values.mapNotNull { it.distinct().singleOrNull() }
+    }
+
     /** Current genre releases establish membership independently. Album detail
      * supplies the exact track list and its already reconciled recording IDs.
      * Missing/changed edition identity is not a reason to do an extra lookup. */
