@@ -35,16 +35,20 @@ internal object A0V2RecoveryPlanner {
             // Never query for recovery of a locked/unavailable source.
             if(choice.peerAvailability.tier==A0PeerAvailability.Tier.UNAVAILABLE)continue
             val folder=choice.remotePath.replace('\\','/').substringBeforeLast('/',"")
-            val context=assessment.unknown.any { it in setOf(
-                A0V2SelectionPolicy.Reason.ARTIST,A0V2SelectionPolicy.Reason.RELEASE_CONTEXT,
-                A0V2SelectionPolicy.Reason.TITLE,A0V2SelectionPolicy.Reason.VERSION) }
+            // Corroboration can resolve ONLY release context, and requires
+            // every other gate to be independently satisfied. Do not spend
+            // the limited folder budget on identity/version/quality gaps.
+            val context=assessment.unknown==setOf(A0V2SelectionPolicy.Reason.RELEASE_CONTEXT)
+            val technicalOnly=assessment.unknown.all { it in setOf(
+                A0V2SelectionPolicy.Reason.QUALITY,A0V2SelectionPolicy.Reason.DURATION) }
             if(context && folder.isNotBlank()) {
                 val key=choice.peerUsername to folder
                 val indices=groups[key] ?:if(groups.size<3)
                     mutableListOf<Int>().also { groups[key]=it } else null
                 if(indices!=null && indices.size<3)indices.add(index)
-            } else if(!context && assessment.unknown.any { it in setOf(
-                    A0V2SelectionPolicy.Reason.QUALITY,A0V2SelectionPolicy.Reason.DURATION) }) {
+            } else if(technicalOnly) {
+                // A technical-only step is a future observation request,
+                // not an implemented network probe or a positive verdict.
                 val key=choice.peerUsername to choice.remotePath.replace('\\','/')
                 if(technical.size<3)technical.putIfAbsent(key,index)
             }

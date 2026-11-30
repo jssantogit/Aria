@@ -123,4 +123,28 @@ class A0V2ContextCorroborationTest {
         assertEquals(A0V2AttemptLifecycle.State.RECONCILE,flow.state)
         assertNull(flow.begin())
     }
+
+    @Test fun recoveryBudgetSkipsGapsThatFolderCorroborationCannotResolve() {
+        val observed=listOf(
+            offer("Artist - Song",peer="a"),offer("Artist - Song",peer="b"),
+            offer("Artist - Song",peer="c"),offer("Artist - Song",peer="d"))
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(target,profile))
+        val candidate=A0V2EvidenceExtractor.extract(target,intent,observed.last())
+        assertEquals(setOf(A0V2SelectionPolicy.Reason.RELEASE_CONTEXT),
+            A0V2SelectionPolicy.assess(intent,candidate).unknown)
+        val unknownArtist=A0V2SelectionPolicy.Candidate(candidate.claim,
+            candidate.identity.copy(artist=A0V2SelectionPolicy.Signal.UNKNOWN,
+                releaseContext=A0V2SelectionPolicy.Signal.SUPPORTED),candidate.availability)
+        val unknownTitle=A0V2SelectionPolicy.Candidate(candidate.claim,
+            candidate.identity.copy(title=A0V2SelectionPolicy.Signal.UNKNOWN,
+                releaseContext=A0V2SelectionPolicy.Signal.SUPPORTED),candidate.availability)
+        val both=A0V2SelectionPolicy.Candidate(candidate.claim,
+            candidate.identity.copy(artist=A0V2SelectionPolicy.Signal.UNKNOWN),candidate.availability)
+        val decision=A0V2SelectionPolicy.preview(intent,listOf(unknownArtist,unknownTitle,both,candidate))
+        val plan=A0V2RecoveryPlanner.plan(decision,observed)
+        assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,decision.status)
+        assertEquals(listOf(A0V2RecoveryPlanner.Step(listOf(3),
+            A0V2RecoveryPlanner.Action.INSPECT_CONTEXT)),plan.steps)
+        assertFalse(plan.authorizesNetwork)
+    }
 }
