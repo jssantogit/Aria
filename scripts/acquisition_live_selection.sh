@@ -86,54 +86,9 @@ assert search_ids == ids, "Missing or misordered discovery audit"
 assert len(ids) == len(set(ids)), "Duplicate report rows"
 assert (ids == requested if requested else len(ids) == 30), "Incomplete or misordered corpus"
 if sys.argv[2] == "true":
-    with open("acquisition-live-recovery.tsv", newline="") as f:
-        recovery_rows=list(csv.DictReader(f,delimiter="\t"))
-    assert ids==["seventeen_very_nice"] and len(recovery_rows)==1
-    recovery=recovery_rows[0]
-    assert recovery["case"]==ids[0], "Unexpected recovery case"
-    statuses={"PROVISIONAL","RECOVER_EVIDENCE","ABSTAIN","NOT_EVALUATED"}
-    assert recovery["initial_status"] in statuses and recovery["final_status"] in statuses
-    planned,inspected,corroborated,contradictory,ordinal=(
-        int(recovery[k]) for k in ("planned","inspected","corroborated","contradictory","selected_ordinal"))
-    assert 0<=inspected<=planned<=3 and 0<=corroborated<=3*inspected and 0<=contradictory<=9
-    assert 0<=ordinal<=int(reports[0]["observed"])
-    assert (ordinal>0)==(recovery["final_status"]=="PROVISIONAL")
-    assert recovery["initial_status"]!="NOT_EVALUATED" or (recovery["final_status"]=="NOT_EVALUATED" and planned==0)
-    assert recovery["final_status"]!="PROVISIONAL" or recovery["initial_status"]=="PROVISIONAL" or (
-        inspected>0 and corroborated>0 and contradictory==0), "Unexpected positive recovery"
-    with open("acquisition-live-recovery-candidates.tsv", newline="") as f:
-        canonical=list(csv.DictReader(f,delimiter="\t"))
-    assert len(canonical)==int(reports[0]["observed"]), "Canonical audit cardinality mismatch"
-    assert [int(x["ordinal"]) for x in canonical]==list(range(1,len(canonical)+1))
-    reasons={"INVALID_TARGET","INCOMPLETE_SAMPLE","TITLE","ARTIST","VERSION","RELEASE_CONTEXT",
-             "EXACT_EDITION_UNPROVEN","DURATION","INVALID_SIZE","ENCODING","QUALITY",
-             "AMBIGUOUS_CLAIMS","NO_READY_SOURCE","NO_ELIGIBLE_CANDIDATE"}
-    for item in canonical:
-        assert item["case"]==ids[0]
-        for stage in ("initial","final"):
-            identity,quality=(item[stage+"_identity"],item[stage+"_quality"])
-            assert identity in {"ELIGIBLE","NEEDS_EVIDENCE","REJECTED","NOT_EVALUATED"}
-            assert quality in {"ELIGIBLE","NEEDS_EVIDENCE","REJECTED","NOT_EVALUATED"}
-            assert (identity=="NOT_EVALUATED")== (quality=="NOT_EVALUATED")
-            for kind in ("conflicts","unknown"):
-                value=item[stage+"_"+kind]
-                assert value=="NONE" or (identity!="NOT_EVALUATED" and
-                    set(value.split(","))<=reasons), "Unexpected canonical reason"
-    cohort=int(recovery["cohort_ordinal"])
-    cohort_reason=recovery["cohort_reason"]
-    assert cohort_reason in {"NOT_EVALUATED","COMPATIBLE_DECLARATIONS","NOT_APPLICABLE",
-        "IDENTITY_UNPROVEN","POSITION_CONFLICT","TECHNICAL_CONFLICT","NO_READY_SOURCE"}
-    assert 0<=cohort<=len(canonical)
-    assert (cohort>0)==(cohort_reason=="COMPATIBLE_DECLARATIONS")
-    assert cohort_reason=="NOT_EVALUATED" or recovery["reason"]=="AMBIGUOUS_CLAIMS"
-    if cohort:
-        candidate=canonical[cohort-1]
-        assert candidate["final_identity"]==candidate["final_quality"]=="ELIGIBLE"
-        assert candidate["final_conflicts"]==candidate["final_unknown"]=="NONE"
-    if ordinal:
-        winner=canonical[ordinal-1]
-        assert winner["final_identity"]==winner["final_quality"]=="ELIGIBLE"
-        assert winner["final_conflicts"]==winner["final_unknown"]=="NONE"
+    sys.path.insert(0, "scripts")
+    from acquisition_v2_validate_recovery import validate_files
+    validate_files(ids, int(reports[0]["observed"]))
 # Reconcile per-candidate audit against the real coordinator's report.
 # An instrumentation success alone must not hide missing candidate evidence.
 groups = collections.defaultdict(list)
