@@ -94,6 +94,7 @@ class AppleMusicWebEditorialUiSessionTest {
         val page = roomPage(ref,listOf(album,album.copy(storefront="us")))
         val projected = projectAmsCuratorExtraRoom(curator,"metal",page)!!
         assertEquals("Álbuns essenciais",projected.title)
+        assertEquals(CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS, projected.catalogRole)
         assertEquals(listOf(album.scopedId),projected.items.map { it.browseId })
         assertNull(projectAmsCuratorExtraRoom(curator,"pop",page))
         assertNull(projectAmsCuratorExtraRoom(curator,"metal",page.copy(room=ref.copy(curatorId="999"))))
@@ -101,6 +102,10 @@ class AppleMusicWebEditorialUiSessionTest {
         val paging = AmsEditorialPaging(additional=projected.items,
             additionalByHeading=mapOf(projected.title to projected.items))
         assertEquals(listOf(projected),amsGenreWithPlaylistContinuation(emptyList(),paging))
+        val translated = projected.copy(title = "Essential albums", items = emptyList())
+        assertEquals(listOf(translated.copy(items = projected.items)), amsGenreWithPlaylistContinuation(listOf(translated), paging))
+        val otherEvidence = projected.copy(catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUMS)
+        assertEquals(listOf(otherEvidence, projected), amsGenreWithPlaylistContinuation(listOf(otherEvidence), paging))
         assertNull(amsEditorialContinuationShelf(listOf(projected),paging,true))
         val shared = AppleMusicWebCuratorRef("976439585","br","Apple Music Soul e Funk")
         assertNull(projectAmsCuratorExtraRoom(shared,"soul",page.copy(room=ref.copy(curatorId=shared.id))))

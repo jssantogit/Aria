@@ -132,10 +132,14 @@ internal fun amsGenreWithPlaylistContinuation(
                     com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(it.appleStoreUrl,it.browseId) != null)
         }
         if (valid.isEmpty()) continue
-        val index = result.indexOfFirst { it.title == heading }
-        result = if (index < 0) result + HomeShelf(heading,valid.distinctBy { it.browseId })
+        val role = amsGenreModuleRole(heading)
+        val index = result.indexOfFirst { shelf ->
+            if (role != null) shelf.matchesCatalogRole(role, heading)
+            else shelf.catalogRole == null && shelf.title == heading
+        }
+        result = if (index < 0) result + HomeShelf(heading,valid.distinctBy { it.browseId }, catalogRole = role)
             else result.mapIndexed { i,shelf ->
-                if (i == index) shelf.copy(items=(shelf.items + valid).distinctBy { it.browseId }) else shelf
+                if (i == index) shelf.copy(items=(shelf.items + valid).distinctBy { it.browseId }, catalogRole = role) else shelf
             }
     }
     return result
@@ -145,13 +149,13 @@ internal fun canonicalGenreShowsAmsStylePlaylist(state: UiState<List<HomeShelf>>
     tag != null && tag in amsEditorialStyleParents && (state as? UiState.Success)?.data.orEmpty().any { shelf ->
         shelf.items.any { card ->
             val kind = AppleMusicWebNativeRoute.parse(card.browseId)?.kind
-            kind == AppleMusicWebKind.PLAYLIST || (shelf.title == "Álbuns do estilo" && kind == AppleMusicWebKind.ALBUM)
+            kind == AppleMusicWebKind.PLAYLIST || (shelf.matchesCatalogRole(CatalogShelfRole.GENRE_STYLE_ALBUMS, "Álbuns do estilo") && kind == AppleMusicWebKind.ALBUM)
         }
     }
 
 internal fun canonicalGenreShowsAmsReleases(state: UiState<List<HomeShelf>>): Boolean =
     (state as? UiState.Success)?.data.orEmpty().any { shelf ->
-        shelf.title == "Lançamentos" && shelf.items.any {
+        shelf.matchesCatalogRole(CatalogShelfRole.GENRE_RELEASES, "Lançamentos") && shelf.items.any {
             AppleMusicWebNativeRoute.parse(it.browseId)?.kind == AppleMusicWebKind.ALBUM
         }
     }
