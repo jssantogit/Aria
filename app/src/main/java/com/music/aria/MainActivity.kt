@@ -1683,6 +1683,20 @@ private fun AriaApp(
             } == true,
         releases = activeGenrePagingTag?.let(appleGenreReleases::get),
     )
+    val amsGenrePopularity = com.music.aria.ui.rememberNativeAmsGenrePopularity(
+        viewModel = viewModel,
+        tag = activeGenrePagingTag,
+        enabled = selectedTab == TAB_EXPLORE && genrePopularityAuthorized &&
+            activeGenrePagingTag?.let { tag ->
+                com.music.aria.ui.shouldDispatchCanonicalGenreSource(
+                    tag, com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB,
+                    catalogEditorialOrder, viewModel.canonicalGenreResultTag,
+                    canonicalGenreResults, appleGenreReleases, discogsGenreReleases,
+                    catalogRuntime.amsEditorial.genres,
+                )
+            } == true,
+        shelves = activeGenrePagingTag?.let(catalogRuntime.amsEditorial.genres::get),
+    )
     val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
         tag = activeCanonicalGenre?.tag,
         genrePlaylists = activeGenrePlaylists,
@@ -1704,6 +1718,8 @@ private fun AriaApp(
         amsPagingByTag = catalogRuntime.amsEditorial.paging,
         nativePopularity = nativeGenrePopularity.snapshot,
         nativeRecordingEvidence = nativeGenrePopularity.evidence,
+        amsPopularity = amsGenrePopularity.snapshot,
+        amsRecordingEvidence = amsGenrePopularity.evidence,
     )
     val genreMbOwnsReleases = com.music.aria.ui
         .canonicalGenreShowsMusicBrainzReleases(canonicalGenreState)
@@ -2791,8 +2807,15 @@ private fun AriaApp(
         }
         if (item.browseId?.startsWith("apple_music_web:") == true) {
             if (com.music.aria.ui.amsSongStorefront(item.browseId) != null) {
-                if (selectedTab == TAB_HOME && viewModel.appleMusicWebEditorialUi.containsCard(null,item) &&
-                    (canonicalHomeState as? UiState.Success)?.data.orEmpty().any { item in it.items }) {
+                val admittedHome = selectedTab == TAB_HOME &&
+                    viewModel.appleMusicWebEditorialUi.containsCard(null, item) &&
+                    (canonicalHomeState as? UiState.Success)?.data.orEmpty().any { item in it.items }
+                val admittedGenre = selectedTab == TAB_EXPLORE && genreAmsOwnsReleases &&
+                    activeGenrePagingTag?.let { tag ->
+                        viewModel.appleMusicWebEditorialUi.containsCard(tag, item)
+                    } == true &&
+                    (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { item in it.items }
+                if (admittedHome || admittedGenre) {
                     val preview = com.music.aria.ui.screens.amsShelfPreviewSong(item)
                     if (preview != null &&
                         com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
