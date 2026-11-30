@@ -266,6 +266,16 @@ class SoulseekLiveSelectionTest {
                     A0V2LosslessCohortAudit.evaluate(auditIntent,cohortInputs) else null
                 val variants=if(auditIntent!=null && cohortInputs!=null)
                     A0V2LosslessCohortAudit.evaluateProfileVariants(auditIntent,cohortInputs) else null
+                val normalized=if(auditIntent!=null && cohortInputs!=null)
+                    A0V2LosslessCohortAudit.evaluateNormalizedVariants(auditIntent,cohortInputs) else null
+                val normalizedWinner=normalized?.selectedIndex?.let { offers.getOrNull(it) }
+                val normalizedRelation=when {
+                    normalized==null -> "NOT_EVALUATED"
+                    normalizedWinner==null -> "ABSTAINED"
+                    winner==null -> "NEW_PROVISIONAL"
+                    winner===normalizedWinner -> "SAME_V1_OFFER"
+                    else -> "DIFFERENT_V1_OFFER"
+                }
                 val variantWinner=variants?.selectedIndex?.let { offers.getOrNull(it) }
                 val variantRelation=when {
                     variants==null -> "NOT_EVALUATED"
@@ -309,7 +319,8 @@ class SoulseekLiveSelectionTest {
                     v2?.reason?.name?:"NONE",v2Relation,shadow?.planned?:0,
                     if(v2?.alternativeEncode==true)1 else 0,
                     lossless?.reason?.name?:"NOT_EVALUATED",losslessRelation,
-                    variants?.reason?.name?:"NOT_EVALUATED",variantRelation).joinToString("\t")
+                    variants?.reason?.name?:"NOT_EVALUATED",variantRelation,
+                    normalized?.reason?.name?:"NOT_EVALUATED",normalizedRelation).joinToString("\t")
                 instrument.sendStatus(0,Bundle().apply { putString("aria_live",row) })
                 val discoveryRow=searchAudit?.let { a ->
                     listOf(target.id,a.initialKind,a.fallbackOne,a.fallbackTwo,
@@ -346,6 +357,12 @@ class SoulseekLiveSelectionTest {
                         put("v2_selected",candidate===v2Winner)
                         put("lossless_selected",candidate===losslessWinner)
                         put("variant_selected",candidate===variantWinner)
+                        put("normalized_selected",candidate===normalizedWinner)
+                        val diagnostic=if(auditIntent!=null && cohortInputs!=null &&
+                            v2?.assessments?.getOrNull(index)?.eligible==true)
+                            A0V2LosslessCohortAudit.diagnoseLabel(auditIntent,cohortInputs[index])
+                            else A0V2LosslessCohortAudit.LabelDiagnostic.NOT_EVALUATED
+                        put("label_diagnostic",diagnostic.name)
                         val assessment=v2?.assessments?.getOrNull(index)
                         put("v2_identity",assessment?.identity?.name?:"NOT_EVALUATED")
                         put("v2_quality",assessment?.quality?.name?:"NOT_EVALUATED")

@@ -13,13 +13,15 @@ class SummaryTest(unittest.TestCase):
         self.path.mkdir()
         (self.root / "run-status.tsv").write_text(
             "corpus\texit_code\tstatus\nkpop1\t0\tOBSERVED\n")
-    def write(self, rows, lossless=False, variants=False):
+    def write(self, rows, lossless=False, variants=False, normalized=False):
         fields = ["case","search","decision","observed","truncated","v2_status",
                   "v2_reason","v2_relation","v2_planned_probes"]
         if lossless:
             fields += ["lossless_reason","lossless_relation"]
         if variants:
             fields += ["variant_reason","variant_relation"]
+        if normalized:
+            fields += ["normalized_reason","normalized_relation"]
         with (self.path/"acquisition-live-report.tsv").open("w",newline="") as f:
             writer=csv.writer(f,delimiter="\t")
             writer.writerow(fields)
@@ -62,6 +64,15 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(1,report["lossless_additional_provisional"])
         self.assertEqual(2,report["variant_additional_provisional"])
         self.assertEqual(3,report["variant_combined_provisional"])
+    def test_normalized_result_keeps_prior_experiments_separate(self):
+        self.write([
+            ["a","FOUND","SELECTED",4,0,"ABSTAIN","AMBIGUOUS_CLAIMS","V1_ONLY",0,
+             "TECHNICAL_CONFLICT","ABSTAINED","IDENTITY_UNPROVEN","ABSTAINED",
+             "COMPATIBLE_DECLARATIONS","DIFFERENT_V1_OFFER"]
+        ],lossless=True,variants=True,normalized=True)
+        report=aggregate(self.root)["all"]
+        self.assertEqual(0,report["variant_combined_provisional"])
+        self.assertEqual(1,report["normalized_combined_provisional"])
     def test_duplicate_or_failed_run_rejected(self):
         row=["a","FOUND","SELECTED",1,0,"PROVISIONAL","NONE","SAME_OFFER",0]
         self.write([row,row])

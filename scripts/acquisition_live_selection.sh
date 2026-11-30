@@ -35,8 +35,8 @@ set +e
 adb shell am instrument -w -r -e aria_live_corpus "$corpus" -e aria_live_names "$names" -e aria_live_cases "${cases:-all}" -e class com.music.aria.acquisition.live.SoulseekLiveSelectionTest com.dev.aria.test/androidx.test.runner.AndroidJUnitRunner >"$raw" 2>&1
 rc=$?
 set -e
-printf 'case\tsearch\tdecision\treason\tobserved\teligible\trank_rejected\tpreflight_rejected\talbum_rejected\tquality_rejected\ttruncated\telapsed_ms\trank_detail\tpreflight_detail\talbum_detail\tquality_detail\tartist_credit_gaps\tmissing_title\tmissing_artist\ttie_resolution\ttie_groups\tv2_status\tv2_reason\tv2_relation\tv2_planned_probes\tv2_alternative_encode\tlossless_reason\tlossless_relation\tvariant_reason\tvariant_relation\n' > acquisition-live-report.tsv
-awk -F= '/^INSTRUMENTATION_STATUS: aria_live=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==30) print $2}' "$raw" >> acquisition-live-report.tsv
+printf 'case\tsearch\tdecision\treason\tobserved\teligible\trank_rejected\tpreflight_rejected\talbum_rejected\tquality_rejected\ttruncated\telapsed_ms\trank_detail\tpreflight_detail\talbum_detail\tquality_detail\tartist_credit_gaps\tmissing_title\tmissing_artist\ttie_resolution\ttie_groups\tv2_status\tv2_reason\tv2_relation\tv2_planned_probes\tv2_alternative_encode\tlossless_reason\tlossless_relation\tvariant_reason\tvariant_relation\tnormalized_reason\tnormalized_relation\n' > acquisition-live-report.tsv
+awk -F= '/^INSTRUMENTATION_STATUS: aria_live=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==32) print $2}' "$raw" >> acquisition-live-report.tsv
 cat acquisition-live-report.tsv
 printf 'case\tinitial_kind\tfallback_1_kind\tfallback_2_kind\ttickets\tbudget_skipped\tinitial_replies\tfallback_1_replies\tfallback_2_replies\tinitial_files\tfallback_1_files\tfallback_2_files\treachability\tdirect_accepted\tindirect_offers\tindirect_connected\traw_responses\tshadow_title_filtered\tadmitted\tunsupported_format\ttruncated_slots\tconnect_failed\tinit_failed\treply_failed\treply_timeout\treply_eof\treply_rejected\tserver_policy_notice\n' > acquisition-live-search.tsv
 awk -F= '/^INSTRUMENTATION_STATUS: aria_search=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==28) print $2}' "$raw" >> acquisition-live-search.tsv
@@ -46,7 +46,7 @@ python3 - "$raw" "$names" <<'PY'
 import base64, json, sys
 from pathlib import Path
 source, names = sys.argv[1:]
-fields = {"case","candidate","selected","stage","reason","score","match","warnings","preflight","album","quality","album_shape","availability","format","duration","bitrate","sample_rate","bit_depth","tie_resolution","v2_selected","lossless_selected","variant_selected","v2_identity","v2_quality","v2_conflicts","v2_unknown"}
+fields = {"case","candidate","selected","stage","reason","score","match","warnings","preflight","album","quality","album_shape","availability","format","duration","bitrate","sample_rate","bit_depth","tie_resolution","v2_selected","lossless_selected","variant_selected","normalized_selected","label_diagnostic","v2_identity","v2_quality","v2_conflicts","v2_unknown"}
 with open("acquisition-live-candidates.jsonl","w",encoding="utf-8") as out:
     for line in Path(source).read_text(errors="replace").splitlines():
         prefix="INSTRUMENTATION_STATUS: aria_candidate="
@@ -94,7 +94,7 @@ for report in reports:
         "V2_ONLY" if v1_winner is None else "V1_ONLY" if v2_winner is None else
         "SAME_OFFER" if v1_winner == v2_winner else "DIFFERENT_OFFER")
     assert report["v2_relation"] == expected_relation, "Shadow comparison mismatch"
-    for prefix in ("lossless","variant"):
+    for prefix in ("lossless","variant","normalized"):
         lr = report[prefix + "_reason"]
         assert lr in {"NOT_EVALUATED","COMPATIBLE_DECLARATIONS","NOT_APPLICABLE",
                       "IDENTITY_UNPROVEN","POSITION_CONFLICT","TECHNICAL_CONFLICT","NO_READY_SOURCE"}, "Invalid audit reason"
@@ -105,6 +105,16 @@ for report in reports:
             "ABSTAINED" if not lw else "NEW_PROVISIONAL" if v1_winner is None else
             "SAME_V1_OFFER" if lw[0] == v1_winner else "DIFFERENT_V1_OFFER")
         assert report[prefix + "_relation"] == expected, "Audit comparison mismatch"
+    diagnostics = {"NOT_EVALUATED","BASELINE_COMPATIBLE","NORMALIZED_COMPATIBLE",
+                   "UNSAFE_LABEL","ARTIST_CONFLICT","TITLE_UNPROVEN","ARTIST_UNPROVEN","POSITION_OR_LABEL_UNPROVEN"}
+    for item in group:
+        d = item["label_diagnostic"]
+        assert d in diagnostics, "Invalid label diagnostic"
+        eligible = item["v2_identity"] == "ELIGIBLE" and item["v2_quality"] == "ELIGIBLE"
+        expected = report["normalized_reason"] != "NOT_EVALUATED" and eligible
+        assert (d != "NOT_EVALUATED") == expected, "Missing or out-of-scope label diagnostic"
+        if item["normalized_selected"]:
+            assert d in {"BASELINE_COMPATIBLE","NORMALIZED_COMPATIBLE"}, "Selected label unresolved"
     assert 0 <= int(report["v2_planned_probes"]) <= 3, "Invalid shadow probe budget"
     if report["reason"] not in {"INCOMPLETE_SAMPLE", "CONTRADICTORY_SOURCE", "INVALID_TARGET"}:
         stages = collections.Counter(x["stage"] for x in group)

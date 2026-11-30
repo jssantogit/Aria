@@ -99,4 +99,17 @@ class A0V2LosslessCohortAuditTest {
                 A0V2LosslessCohortAudit.evaluateNormalizedVariants(intent,listOf(first,other)).selectedIndex)
         }
     }
+
+    @Test fun labelDiagnosticsSeparateNormalizedSuccessFromUnresolvedEvidence() {
+        assertEquals(A0V2LosslessCohortAudit.LabelDiagnostic.BASELINE_COMPATIBLE,
+            A0V2LosslessCohortAudit.diagnoseLabel(intent,offer("02 - Song.flac")))
+        assertEquals(A0V2LosslessCohortAudit.LabelDiagnostic.NORMALIZED_COMPATIBLE,
+            A0V2LosslessCohortAudit.diagnoseLabel(intent,
+                offer("0102 Song.flac",folder="Shared/Artist/Album (2024)")))
+        assertEquals(A0V2LosslessCohortAudit.LabelDiagnostic.ARTIST_CONFLICT,
+            A0V2LosslessCohortAudit.diagnoseLabel(intent,offer("Other - Song.flac")))
+        assertEquals(A0V2LosslessCohortAudit.LabelDiagnostic.ARTIST_UNPROVEN,
+            A0V2LosslessCohortAudit.diagnoseLabel(intent,
+                offer("Song.flac",folder="Shared/Artist Favorites/Album")))
+    }
 }

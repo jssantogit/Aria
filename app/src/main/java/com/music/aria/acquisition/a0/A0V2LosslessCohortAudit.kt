@@ -18,6 +18,28 @@ internal object A0V2LosslessCohortAudit {
     }
     enum class Reason { COMPATIBLE_DECLARATIONS, NOT_APPLICABLE, IDENTITY_UNPROVEN,
         POSITION_CONFLICT, TECHNICAL_CONFLICT, NO_READY_SOURCE }
+    enum class LabelDiagnostic { NOT_EVALUATED, BASELINE_COMPATIBLE, NORMALIZED_COMPATIBLE,
+        UNSAFE_LABEL, ARTIST_CONFLICT, TITLE_UNPROVEN, ARTIST_UNPROVEN, POSITION_OR_LABEL_UNPROVEN }
+    // Privacy-safe diagnostics for each eligible offer, even when another
+    // offer caused the cohort to stop. No path, user, hash or raw label.
+    fun diagnoseLabel(intent:A0CanonicalAcquisitionIntent,offer:Offer):LabelDiagnostic {
+        if(label(intent,offer)!=null)return LabelDiagnostic.BASELINE_COMPATIBLE
+        if(label(intent,offer,true)!=null)return LabelDiagnostic.NORMALIZED_COMPATIBLE
+        val name=offer.candidate.claim.filename
+        val path=offer.remotePath.replace('\\','/')
+        if(name.isBlank() || name.length>512 || path.length>4096 ||
+            name.any(Char::isISOControl) || path.any(Char::isISOControl) ||
+            A0CandidateRank.safeDisplayName(name)!=name ||
+            A0CandidateRank.safeDisplayName(path)!=path ||
+            path.substringAfterLast('/')!=name)return LabelDiagnostic.UNSAFE_LABEL
+        val strict=A0V2OrderedIdentityAudit.evaluate(intent,name,path)
+        return when {
+            strict.artist==Signal.CONTRADICTED -> LabelDiagnostic.ARTIST_CONFLICT
+            strict.title!=Signal.SUPPORTED -> LabelDiagnostic.TITLE_UNPROVEN
+            strict.artist!=Signal.SUPPORTED -> LabelDiagnostic.ARTIST_UNPROVEN
+            else -> LabelDiagnostic.POSITION_OR_LABEL_UNPROVEN
+        }
+    }
     private val simple=Regex("^([0-9]{1,3})[ ._-]+")
     private fun tokens(s:String)=A0CandidateRank.tokens(s)
     private data class Label(val position:Int?)
