@@ -163,6 +163,43 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(3,calls)
     }
 
+    @Test fun targetedHomeContinuationConsumesOnlyTheRequestedRoom(): Unit = runBlocking {
+        val g = gate()
+        val release = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room, "release-cursor"),
+            homeKind = AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val trending = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room.copy(title = "Músicas em alta"), "song-cursor"),
+            homeKind = AppleMusicWebHomeShelf.TRENDING_SONGS, resourceKind = AppleMusicWebKind.SONG)
+        val role = CatalogShelfRole.HOME_TRENDING_SONGS
+        val song = AppleMusicWebItem("30", AppleMusicWebKind.SONG, "br", "Song",
+            storeUrl = "https://music.apple.com/br/song/title/30")
+        val songShelf = projectAppleMusicWebHomeRoom(trending.position.room,
+            AppleMusicWebRoomPage(trending.position.room, AppleMusicWebKind.SONG, listOf(song), 1, 0, 0, null),
+            "br", AppleMusicWebHomeShelf.TRENDING_SONGS)!!
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this, { g },
+            { ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(shelf), listOf(release, trending)))) },
+            { _, _, _ -> error("unexpected genre") },
+            readNext = { request ->
+                calls += request
+                if (calls.size == 1) ProviderCallResult.Failed(java.io.IOException("temporary"))
+                else ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(songShelf))))
+            })
+        session.loadHome(); yield()
+        assertEquals(setOf(role), session.state.value.paging[null]!!.homeModuleRoles)
+        session.loadHomeModuleNext(CatalogShelfRole.HOME_ALBUMS); yield()
+        assertTrue(calls.isEmpty())
+        session.loadHomeModuleNext(role); yield()
+        assertEquals(listOf(trending), calls)
+        assertEquals(listOf(release, trending), session.state.value.paging[null]!!.pending)
+        session.loadHomeModuleNext(role); yield()
+        assertEquals(listOf(trending, trending), calls)
+        assertEquals(listOf(release), session.state.value.paging[null]!!.pending)
+        assertEquals(emptySet<CatalogShelfRole>(), session.state.value.paging[null]!!.homeModuleRoles)
+        assertEquals(songShelf.items, session.state.value.paging[null]!!.additional)
+        session.loadHomeModuleNext(role); yield()
+        assertEquals(2, calls.size)
+    }
+
     @Test fun partialRefreshWithdrawsPreviouslyVisibleConflictingCards(): Unit = runBlocking {
         val g = gate()
         val curator = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")

@@ -25,6 +25,19 @@ internal sealed interface AmsEditorialRequest {
     data class RefreshGenre(val tag: String,val curator: AppleMusicWebCuratorRef) : AmsEditorialRequest
 }
 
+/** Only Home rooms already projected back into their own rail are targeted.
+ * Release album continuations still use the existing supplemental rail. */
+private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
+    when ((this as? AmsEditorialRequest.Room)?.homeKind) {
+        AppleMusicWebHomeShelf.TRENDING_SONGS -> CatalogShelfRole.HOME_TRENDING_SONGS
+        AppleMusicWebHomeShelf.BEST_NEW_SONGS -> CatalogShelfRole.HOME_BEST_NEW_SONGS
+        AppleMusicWebHomeShelf.UPDATED_PLAYLISTS -> CatalogShelfRole.HOME_UPDATED_PLAYLISTS
+        AppleMusicWebHomeShelf.CITY_CHARTS -> CatalogShelfRole.HOME_CITY_CHARTS
+        AppleMusicWebHomeShelf.ON_TOUR -> CatalogShelfRole.HOME_ON_TOUR
+        AppleMusicWebHomeShelf.COMING_SOON -> CatalogShelfRole.HOME_COMING_SOON
+        else -> null
+    }
+
 internal data class AmsEditorialPage(
     val shelves: List<HomeShelf>,
     val pending: List<AmsEditorialRequest> = emptyList(),
@@ -44,6 +57,8 @@ internal data class AmsEditorialPaging(
     val rejectedIds: Set<String> = emptySet(),
 ) {
     val hasMore: Boolean get() = pending.isNotEmpty() && pages < 40
+    val homeModuleRoles: Set<CatalogShelfRole> get() =
+        if (hasMore) pending.mapNotNull { it.homeContinuationRole() }.toSet() else emptySet()
 }
 
 /** Keep original rails and their scroll keys intact, as in the MB feed. */
@@ -233,12 +248,19 @@ internal class AppleMusicWebEditorialUiSession(
     /** One request per user scroll edge. Keep failed cursors retryable but
      * rotate them behind other independent requests; do not block the feed.
      * Refresh or revoked permission cancels the entire generation. */
-    fun loadNext(tag: String?) {
+    fun loadNext(tag: String?) = loadNext(tag, null)
+
+    fun loadHomeModuleNext(role: CatalogShelfRole) = loadNext(null, role)
+
+    private fun loadNext(tag: String?, role: CatalogShelfRole?) {
         purgeRevoked()
         val prior = reads[tag] ?: return
         val paging = _state.value.paging[tag] ?: return
         if (prior.job.isActive || paging.loading || !paging.hasMore) return
-        val request = paging.pending.first()
+        val index = if (role == null) 0 else paging.pending.indexOfFirst { it.homeContinuationRole() == role }
+        if (index < 0) return
+        val request = paging.pending[index]
+        val remaining = paging.pending.filterIndexed { i, _ -> i != index }
         val initial = if (tag == null) _state.value.home else _state.value.genres[tag]
         val shown = (initial as? UiState.Success)?.data ?: return
         publishPaging(tag,paging.copy(loading=true,failed=false))
@@ -255,7 +277,10 @@ internal class AppleMusicWebEditorialUiSession(
                 return@launch
             }
             val outcome = (result as? ProviderCallResult.Success)?.value
-            val page = (outcome as? AppleMusicWebOutcome.Complete)?.value
+            val page = (outcome as? AppleMusicWebOutcome.Complete)?.value?.takeIf { page ->
+                role == null || (page.shelves.all { it.catalogRole == role } &&
+                    page.pending.all { it.homeContinuationRole() == role })
+            }
             val observedRejections = when (outcome) {
                 is AppleMusicWebOutcome.Complete -> outcome.value.rejectedIds
                 is AppleMusicWebOutcome.Partial -> outcome.value.rejectedIds
@@ -266,7 +291,7 @@ internal class AppleMusicWebEditorialUiSession(
             // its verified identity exclusions still invalidate old cards.
             if (page == null) {
                 publishContinuation(tag,shown,paging.copy(
-                    pending=(paging.pending.drop(1) + request).distinct(),
+                    pending=(remaining + request).distinct(),
                     rejectedIds=rejectedIds,
                     loading=false,failed=true,
                 ))
@@ -293,7 +318,7 @@ internal class AppleMusicWebEditorialUiSession(
                     (byHeading[shelf.title].orEmpty() + accepted).distinctBy { it.browseId }
             }
             publishContinuation(tag,shown,paging.copy(
-                pending=(paging.pending.drop(1) + page.pending).distinct(),
+                pending=(remaining + page.pending).distinct(),
                 additional=paging.additional + additional,
                 additionalByHeading=byHeading,
                 rejectedIds=rejectedIds,
