@@ -204,8 +204,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             val group=ids.releaseGroupMbid ?:return Preflight.STALE_TARGET
             if(!track.scopeMatchesIntent || (tracks.size!=1 && track.scope!=Scope.EXACT_EDITION))
                 return Preflight.STALE_TARGET
-            val fresh=if(track.requiresUniqueRecordingSlot) prepareUniqueRecording(recording,intent.quality)
-                else prepare(release,recording,track.trackMbid,group,intent.quality,track.scope)
+            val fresh=(if(track.requiresUniqueRecordingSlot) prepareUniqueRecording(recording,intent.quality)
+                else prepare(release,recording,track.trackMbid,group,intent.quality,track.scope))
                 ?:return Preflight.STALE_TARGET
             if(!fresh.scopeMatchesIntent || fresh.scope!=track.scope || fresh.requiresUniqueRecordingSlot!=track.requiresUniqueRecordingSlot ||
                 fresh.trackMbid!=track.trackMbid || fresh.intent.ids?.releaseMbid!=release ||
