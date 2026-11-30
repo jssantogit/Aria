@@ -1,0 +1,116 @@
+name: IDM AMS · authorized publication to IDM PR
+on:
+  push:
+    branches: [integration/idm-ams-authorized-publication-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'jssantogit/Aria' && github.ref == 'refs/heads/integration/idm-ams-authorized-publication-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact successful promotion run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 90); do
+            result=$(gh api repos/jssantogit/Aria/actions/runs/46349746491)
+            test "$(jq -r .head_sha <<< "$result")" = 9ad38f110758de784f9552542f58fdfecbf02be5
+            test "$(jq -r .head_branch <<< "$result")" = integration/idm-ams-main-promotion-20261130
+            if [ "$(jq -r .status <<< "$result")" = completed ]; then
+              test "$(jq -r .conclusion <<< "$result")" = success
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Promotion run did not complete within the bounded check window." >&2
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-main-promotion-candidate
+          run-id: 46349746491
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-promotion
+      - name: Verify candidate bundle, parent chain and complete reports
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=/tmp/idm-ams-promotion
+          main=58d8d9143fa04302cb3356df510e77c76a2eae57
+          old=6efa91fb6dd2c2ad2a35897946aaf01e8812851a
+          art=07dcea0f684b1d551c652be7af69e290a8b6d04e
+          candidate=$(cat "$dir/candidate-sha.txt")
+          tree=$(cat "$dir/candidate-tree.txt")
+          [[ "$candidate" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
+          git bundle verify "$dir/idm-ams-main-candidate.bundle"
+          git fetch "$dir/idm-ams-main-candidate.bundle" refs/heads/idm-ams-main-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$candidate"
+          test "$(git rev-parse "$candidate^{tree}")" = "$tree"
+          test "$(git show -s --format=%P "$candidate")" = "$art"
+          test "$(git rev-parse "$art^{tree}")" = ac39986697e77256e8e413d94c8f16fd34edc271
+          test "$(git show -s --format=%P "$art")" = 5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5
+          test "$(git rev-parse '5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5^{tree}')" = 2f4961ad50139d138e62da1fe9297af16cee419b
+          git merge-base --is-ancestor "$old" "$candidate"
+          git merge-base --is-ancestor "$main" "$candidate"
+          git diff --check "$main" "$candidate"
+          git diff --name-status "$art" "$candidate"
+          test "$(git diff --name-only "$art" "$candidate" | wc -l)" = 2
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for label,minimum in [("android",5301),("shared",178)]:
+              reports=list(Path("/tmp/idm-ams-promotion",label+"-reports").glob("TEST-*.xml"))
+              assert reports
+              counts=dict(tests=0,failures=0,errors=0,skipped=0)
+              for p in reports:
+                  root=ET.parse(p).getroot()
+                  for k in counts: counts[k]+=int(root.get(k,"0"))
+              assert counts["tests"]>=minimum and counts["failures"]==counts["errors"]==0,(label,counts)
+              print("PUBLICATION_COUNTS|"+label+"|"+str(counts))
+          PY
+          printf 'sha=%s\ntree=%s\n' "$candidate" "$tree" >> "$GITHUB_OUTPUT"
+      - name: Fast-forward only the existing IDM PR branch with maintainer credential
+        env:
+          ARIA_CI_TOKEN: ${{ secrets.ARIA_CI_TOKEN }}
+          CANDIDATE: ${{ steps.verify.outputs.sha }}
+          CANDIDATE_TREE: ${{ steps.verify.outputs.tree }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ARIA_CI_TOKEN" || { echo "ARIA_CI_TOKEN is not available to this workflow" >&2; exit 1; }
+          # Do not check out or execute candidate code with this credential.
+          # No token in the remote URL, command arguments, or Git config.
+          umask 077
+          askpass=$(mktemp)
+          trap 'rm -f "$askpass"' EXIT
+          cat > "$askpass" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$ARIA_CI_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          target=refs/heads/integration/idm-providers-main-20261121
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 58d8d9143fa04302cb3356df510e77c76a2eae57
+          current=$(git ls-remote origin "$target" | cut -f1)
+          if [ "$current" != "$CANDIDATE" ]; then
+            test "$current" = 6efa91fb6dd2c2ad2a35897946aaf01e8812851a
+            git merge-base --is-ancestor "$current" "$CANDIDATE"
+            git push origin "$CANDIDATE:$target"
+          fi
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$CANDIDATE"
+          printf 'PUBLISHED_IDM_PR|%s|%s\n' "$CANDIDATE" "$CANDIDATE_TREE"
+          echo "Published exact validated candidate $CANDIDATE to PR #224. MAIN untouched." >> "$GITHUB_STEP_SUMMARY"
