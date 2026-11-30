@@ -151,6 +151,57 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         return target
     }
 
+    /**
+     * Recovery reference only, never a batch download. Require the caller's
+     * independently verified COMPLETE ordered crosswalk and compare every
+     * slot against the local graph. A cache listing alone cannot establish
+     * provider completeness. Reject a stale target or partial reference.
+     */
+    suspend fun prepareRecoverySiblings(target:PreparedTrack,edition:ReconciledEdition):
+        List<com.music.aria.download.SoulseekBatchPlan.Entry>? {
+        val intent=target.intent
+        val ids=intent.ids ?:return null
+        val release=ids.releaseMbid ?:return null
+        val group=ids.releaseGroupMbid ?:return null
+        if(!target.scopeMatchesIntent || target.scope!=Scope.RECORDING_IN_RELEASE_CONTEXT ||
+            intent.requestedVersion.isNotEmpty() || intent.expectedDurationSeconds==null ||
+            !edition.releaseMbid.equals(release,ignoreCase=true) ||
+            !edition.groupMbid.equals(group,ignoreCase=true) ||
+            edition.slots.size !in 4..64)return null
+        fun safeKey(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
+        if(!safeKey(edition.sourceReleaseKey) ||
+            edition.slots.any { !safeKey(it.sourceTrackKey) } ||
+            edition.slots.map { it.sourceTrackKey }.distinct().size!=edition.slots.size)return null
+        val cached=dao.acquisitionEditionSlots(release,group) ?:return null
+        if(cached.size!=edition.slots.size ||
+            cached.map { it.recordingMbid }.distinct().size!=cached.size ||
+            cached.zip(edition.slots).any { (mb,source) ->
+                !mb.recordingMbid.equals(source.recordingMbid,ignoreCase=true) ||
+                    mb.mediumNumber!=source.mediumNumber || mb.trackNumber!=source.trackNumber
+            })return null
+        val targetSlot=cached.singleOrNull { it.trackMbid==target.trackMbid &&
+            it.recordingMbid==ids.recordingMbid } ?:return null
+        val prepared=cached.map { slot ->
+            prepareRecordingFromTrack(release,slot.recordingMbid,slot.trackMbid,group,intent.quality)
+                ?.takeIf { it.intent.expectedDurationSeconds!=null } ?:return null
+        }
+        val fresh=prepared.single { it.trackMbid==targetSlot.trackMbid }
+        if(fresh.query!=target.query || fresh.intent.title!=intent.title ||
+            fresh.intent.artistCredits!=intent.artistCredits ||
+            fresh.intent.requestedAlbum!=intent.requestedAlbum ||
+            fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||
+            fresh.intent.requestedVersion!=intent.requestedVersion ||
+            fresh.compatibilityRecordingIds!=target.compatibilityRecordingIds ||
+            prepared.any { it.intent.requestedAlbum!=intent.requestedAlbum } ||
+            prepared.map { A0CandidateRank.tokens(it.intent.title) }.distinct().size!=prepared.size ||
+            dao.acquisitionEditionSlots(release,group)!=cached)return null
+        if(target.requiresUniqueRecordingSlot &&
+            dao.acquisitionRecordingSlots(targetSlot.recordingMbid).singleOrNull()?.trackMbid!=target.trackMbid)
+            return null
+        return java.util.Collections.unmodifiableList(prepared.filter { it.trackMbid!=target.trackMbid }
+            .map { com.music.aria.download.SoulseekBatchPlan.fromPrepared(it) ?:return null })
+    }
+
     private suspend fun prepare(
         releaseMbid:String,recordingMbid:String,trackMbid:String,
         expectedGroupMbid:String?,quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
