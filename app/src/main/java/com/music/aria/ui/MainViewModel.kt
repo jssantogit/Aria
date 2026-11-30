@@ -4159,9 +4159,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
             ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
         )) ?: return null
-        val ids = nativeGenrePopularityRows(requested, setOf(BuiltInProviderKeys.ITUNES))
+        fun currentEvidence() = itunesGenreVerifiedRecordings.evidenceFor(
+            tag, "br", (_appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty(),
+        ).toSet()
+        val current = currentEvidence()
+        val admitted = requested.filter { it in current && nativeItunesGenreAlbumRoute(it) != null }
+        val ids = nativeGenrePopularityRows(admitted, setOf(BuiltInProviderKeys.ITUNES))
             .map { it.musicBrainzId }
-        if (ids.isEmpty()) return null
+        if (ids.isEmpty() || !lease.isCurrent()) return null
         val result = try {
             withContext(Dispatchers.IO) { listenBrainzPopularityClient.recordingPopularity(ids) }
         } catch (cancelled: CancellationException) {
@@ -4172,7 +4177,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!lease.isCurrent()) return null
         val observations = (result as? ListenBrainzPopularityFetchResult.Success)
             ?.observations ?: return null
-        return NativeGenrePopularitySnapshot(tag, requested, observations)
+        val remaining = currentEvidence()
+        if (!lease.isCurrent() || admitted.none { it in remaining }) return null
+        return NativeGenrePopularitySnapshot(tag, admitted, observations)
     }
 
     internal val itunesGenreDiscoverySession by lazy {
