@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import java.text.Normalizer
 import java.util.Locale
@@ -91,7 +92,7 @@ internal fun canonicalExploreGenreRelationsShelf(genre: CanonicalExploreGenre): 
             videoId = null,
             browseId = canonicalGenreBrowseId(related),
         )
-    })
+    }, catalogRole = CatalogShelfRole.GENRE_RELATIONS)
 }
 
 private fun normalizedGenreQuery(value: String): String =

@@ -276,12 +276,12 @@ internal fun canonicalGenreEditorialShelves(
         picked.forEach { assigned += it.musicBrainzId.lowercase(Locale.ROOT) }
         return picked
     }
-    fun shelf(title: String, rows: List<CanonicalCatalogSearchRow>): HomeShelf? =
+    fun shelf(title: String, rows: List<CanonicalCatalogSearchRow>, role: CatalogShelfRole): HomeShelf? =
         rows.takeIf { it.isNotEmpty() }?.let { available ->
             HomeShelf(title, available.map { row ->
                 ShelfItem(row.title, row.subtitle.orEmpty(), row.artworkUri, null,
                     canonicalNativeBrowseId(row))
-            })
+            }, catalogRole = role)
         }
 
     val freshSince = runCatching {
@@ -310,12 +310,12 @@ internal fun canonicalGenreEditorialShelves(
     // The detail heading already names the genre: don't append ' · Rock'
     // to each shelf. Missing evidence omits that shelf, not a fake release.
     return listOfNotNull(
-        shelf("Para descobrir", discoveries),
-        shelf("Lançamentos", launches),
+        shelf("Para descobrir", discoveries, CatalogShelfRole.GENRE_DISCOVERY),
+        shelf("Lançamentos", launches, CatalogShelfRole.GENRE_RELEASES),
         playlistShelf,
-        shelf("Álbuns", albumShelf),
-        shelf("Singles e EPs", singleShelf),
-        shelf("Mais para explorar", more),
+        shelf("Álbuns", albumShelf, CatalogShelfRole.GENRE_ALBUMS),
+        shelf("Singles e EPs", singleShelf, CatalogShelfRole.GENRE_SINGLES_EPS),
+        shelf("Mais para explorar", more, CatalogShelfRole.GENRE_MORE),
     )
 }
 

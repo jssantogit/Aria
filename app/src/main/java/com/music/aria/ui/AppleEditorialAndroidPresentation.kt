@@ -351,18 +351,18 @@ internal fun appleFirstGenreShelves(
     val singleRail = singlesSeed + takeUnique(singles, 11)
     val otherRail = otherSeed + takeUnique(unclassified, 11)
     val more = takeUnique(releases, 16)
-    fun shelf(title: String, items: List<ItunesEditorialRelease>): HomeShelf? =
+    fun shelf(title: String, items: List<ItunesEditorialRelease>, role: CatalogShelfRole): HomeShelf? =
         items.takeIf { it.isNotEmpty() }?.let {
-            HomeShelf(title, it.map(ItunesEditorialRelease::asAttributableShelfItem))
+            HomeShelf(title, it.map(ItunesEditorialRelease::asAttributableShelfItem), catalogRole = role)
         }
     return listOfNotNull(
-        shelf("Para descobrir", discovery),
-        shelf(releaseHeading, launches),
+        shelf("Para descobrir", discovery, CatalogShelfRole.GENRE_DISCOVERY),
+        shelf(releaseHeading, launches, CatalogShelfRole.GENRE_RELEASES),
         publicPlaylists?.takeIf { it.items.isNotEmpty() },
-        shelf("Álbuns", albumRail),
-        shelf("Singles e EPs", singleRail),
-        shelf("Outros lançamentos", otherRail),
-        shelf("Mais para explorar", more),
+        shelf("Álbuns", albumRail, CatalogShelfRole.GENRE_ALBUMS),
+        shelf("Singles e EPs", singleRail, CatalogShelfRole.GENRE_SINGLES_EPS),
+        shelf("Outros lançamentos", otherRail, CatalogShelfRole.GENRE_OTHER_RELEASES),
+        shelf("Mais para explorar", more, CatalogShelfRole.GENRE_MORE),
     )
 }
 

@@ -343,6 +343,7 @@ fun HomeScreen(
     editorialArtwork: Map<String, EditorialShelfArtwork> = emptyMap(),
     modulePagingRoles: Set<CatalogShelfRole> = emptySet(),
     onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
+    shelfIdentityScope: String? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
@@ -482,6 +483,7 @@ fun HomeScreen(
                         onAdditionalGenrePage = onAdditionalGenrePage,
                         modulePagingRoles = modulePagingRoles,
                         onModuleRowEnd = onModuleRowEnd,
+                        shelfIdentityScope = shelfIdentityScope,
                         onRecentsViewTypeToggle = {
                             AppUi.host.setHomeRecentsViewType(
                                 if (recentsViewType == LibraryViewType.LIST) {
@@ -543,12 +545,13 @@ internal fun homeReadyEditorialShelves(shelves: List<HomeShelf>): List<HomeShelf
  * content updates. Ambiguous roles stay on positional keys until the producer
  * emits a distinct identity; never alias two LazyColumn items.
  */
-internal fun homeShelfRenderKeys(shelves: List<HomeShelf>): List<String> {
+internal fun homeShelfRenderKeys(shelves: List<HomeShelf>, scope: String? = null): List<String> {
     val counts = shelves.mapNotNull { it.catalogRole }.groupingBy { it }.eachCount()
     return shelves.mapIndexed { index, shelf ->
         val role = shelf.catalogRole
-        if (role != null && counts[role] == 1) "catalog-module:" + role.moduleId
+        val key = if (role != null && counts[role] == 1) "catalog-module:" + role.moduleId
         else "legacy-shelf:" + index + ":" + shelf.title
+        if (scope == null) key else "scope:" + scope.length + ":" + scope + ":" + key
     }
 }
 
@@ -565,8 +568,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     editorialArtwork: Map<String, EditorialShelfArtwork> = emptyMap(),
     modulePagingRoles: Set<CatalogShelfRole> = emptySet(),
     onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
+    shelfIdentityScope: String? = null,
 ) {
-    val renderKeys = homeShelfRenderKeys(shelves)
+    val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     shelves.forEachIndexed { index, shelf ->
         item(key = renderKeys[index]) {
             CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {

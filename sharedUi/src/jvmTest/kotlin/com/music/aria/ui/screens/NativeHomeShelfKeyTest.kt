@@ -20,6 +20,14 @@ class NativeHomeShelfKeyTest {
         assertEquals("catalog-module:home/releases", after[2])
     }
 
+    @Test fun differentGenresNeverShareHorizontalShelfIdentity() {
+        val genreShelf = albums.copy(catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val rock = homeShelfRenderKeys(listOf(genreShelf), "rock").single()
+        val jazz = homeShelfRenderKeys(listOf(genreShelf), "jazz").single()
+        assertNotEquals(rock, jazz)
+        assertEquals(rock, homeShelfRenderKeys(listOf(local, genreShelf.copy(title = "Albums")), "rock").last())
+    }
+
     @Test fun duplicateRolesAndLegacyTitlesNeverCollide() {
         val shelves = listOf(releases, releases.copy(title = "Other"), local, local, albums)
         val keys = homeShelfRenderKeys(shelves)

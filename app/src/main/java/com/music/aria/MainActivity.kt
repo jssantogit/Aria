@@ -4824,6 +4824,7 @@ private fun AriaApp(
                             pullState = explorePull,
                             contentPadding = listPadding,
                             title = visibleGenre.title,
+                            shelfIdentityScope = visibleGenre.tag,
                             // The global floating Back sits above this in-list
                             // heading. Do not apply Home's upward title lift.
                             reserveFloatingBackSpace = true,

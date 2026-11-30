@@ -160,7 +160,13 @@ internal fun discogsEditorialShelves(
                 thumbnailUrl = null, videoId = null, browseId = release.browseId,
             )
         }.toList()
-        return items.takeIf { it.isNotEmpty() }?.let { HomeShelf(title, it, catalogRole = role.takeIf { home }) }
+        return items.takeIf { it.isNotEmpty() }?.let { HomeShelf(title, it, catalogRole = if (home) role else when (role) {
+            CatalogShelfRole.HOME_DISCOVERY -> CatalogShelfRole.GENRE_DISCOVERY
+            CatalogShelfRole.HOME_ALBUMS -> CatalogShelfRole.GENRE_ALBUMS
+            CatalogShelfRole.HOME_SINGLES_EPS -> CatalogShelfRole.GENRE_SINGLES_EPS
+            CatalogShelfRole.HOME_MORE -> CatalogShelfRole.GENRE_MORE
+            else -> null
+        }) }
     }
     fun kind(release: DiscogsEditorialCandidate): Int {
         val tags = release.formats.map { it.lowercase(Locale.ROOT) }
