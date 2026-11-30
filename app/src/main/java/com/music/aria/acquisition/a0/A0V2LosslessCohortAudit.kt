@@ -145,8 +145,21 @@ internal object A0V2LosslessCohortAudit {
     fun evaluateNormalizedVariants(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>):Result =
         evaluateInternal(intent,offers,true,true)
 
+    /**
+     * Separate counterfactual: quarantine at most ONE eligible offer whose
+     * artist is unknown to the strict label audit. Never promote that offer.
+     * Require three other distinct peer keys, an exact numbered title for
+     * the quarantined offer, and a consistent explicit position among the
+     * retained offers. Peer keys are ephemeral declarations, not proof of
+     * independence, and must not be exported.
+     */
+    fun evaluateQuarantinedVariants(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
+        peerKeys:List<String>):Result =
+        evaluateInternal(intent,offers,true,true,peerKeys)
+
     private fun evaluateInternal(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
-        profileVariants:Boolean,expandedLabels:Boolean=false):Result {
+        profileVariants:Boolean,expandedLabels:Boolean=false,
+        quarantinePeers:List<String>?=null):Result {
         fun stop(reason:Reason)=Result(null,reason)
         if(intent.strictExactRelease || intent.requestedVersion.isNotEmpty() ||
             intent.requestedAlbum.isNullOrBlank() || offers.size !in 2..512)
@@ -178,11 +191,38 @@ internal object A0V2LosslessCohortAudit {
                     c.sizeBytes !in 44L..A0ObservedTransferLimits.MAX_AUDIO_BYTES ||
                     (profileVariants && c.format=="wav" && !plausibleWav(c))
             })return stop(Reason.TECHNICAL_CONFLICT)
-        val positions=eligible.map {
-            label(intent,offers[it],expandedLabels) ?:return stop(Reason.IDENTITY_UNPROVEN)
-        }.mapNotNull { it.position }.distinct()
+        val labels=eligible.associateWith { label(intent,offers[it],expandedLabels) }
+        val unresolved=eligible.filter { labels[it]==null }
+        val retained=eligible.filter { labels[it]!=null }
+        val positions=retained.mapNotNull { labels[it]?.position }.distinct()
+        if(unresolved.isNotEmpty()) {
+            if(quarantinePeers==null || quarantinePeers.size!=offers.size ||
+                quarantinePeers.any { it.isBlank() || it.length>128 || it.any(Char::isISOControl) } ||
+                unresolved.size!=1 || retained.size<3 ||
+                retained.map { quarantinePeers[it] }.distinct().size<3)
+                return stop(Reason.IDENTITY_UNPROVEN)
+            val index=unresolved.single()
+            val offer=offers[index]
+            if(diagnoseLabel(intent,offer)!=LabelDiagnostic.ARTIST_UNPROVEN)
+                return stop(Reason.IDENTITY_UNPROVEN)
+            // The excluded offer must be exactly a numbered canonical title.
+            // Neither conflicting position nor a different version can be
+            // discarded as "unknown artist". Require an explicit retained
+            // position and preserve all supported candidates.
+            val stem=offer.candidate.claim.filename.substringBeforeLast('.')
+            val marker=simple.find(stem) ?:return stop(Reason.IDENTITY_UNPROVEN)
+            val n=marker.groupValues[1]
+            val protected=(tokens(intent.title)+tokens(intent.artistCredits.joinToString(" "))+
+                tokens(intent.requestedAlbum.orEmpty())).toSet()
+            val position=n.toIntOrNull()?.takeIf { it in 1..999 && n !in protected &&
+                it.toString() !in protected } ?:return stop(Reason.IDENTITY_UNPROVEN)
+            if(tokens(stem.substring(marker.value.length))!=tokens(intent.title))
+                return stop(Reason.IDENTITY_UNPROVEN)
+            if(positions.size!=1 || positions.single()!=position)
+                return stop(Reason.POSITION_CONFLICT)
+        }
         if(positions.size>1)return stop(Reason.POSITION_CONFLICT)
-        val ready=eligible.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }
+        val ready=retained.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }
         val best=ready.sortedWith(compareBy<Int> {
             candidates[it].availability.queueLength ?: Int.MAX_VALUE
         }.thenBy { A0V2AlternativeEncodePolicy.estimatedMillis(candidates[it]) }

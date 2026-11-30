@@ -112,4 +112,30 @@ class A0V2LosslessCohortAuditTest {
             A0V2LosslessCohortAudit.diagnoseLabel(intent,
                 offer("Song.flac",folder="Shared/Artist Favorites/Album")))
     }
+
+    @Test fun quarantineOneUnknownArtistWithoutSelectingIt() {
+        val offers=listOf(offer("02 - Song.flac"),offer("0102 Song.flac",depth=24),
+            offer("Artist_Album_02_Song.wav",31_752_044,format="wav",speed=256_000),
+            offer("02 - Song.flac",folder="Shared/Unknown/Album (2024)",speed=1_000_000))
+        val keys=listOf("peer-a","peer-b","peer-c","peer-d")
+        assertNull(A0V2LosslessCohortAudit.evaluateNormalizedVariants(intent,offers).selectedIndex)
+        val result=A0V2LosslessCohortAudit.evaluateQuarantinedVariants(intent,offers,keys)
+        assertEquals(A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,result.reason)
+        assertEquals(2,result.selectedIndex)
+        assertFalse(result.authorizesTransfer)
+        assertNull(A0V2LosslessCohortAudit.evaluateQuarantinedVariants(intent,offers,
+            listOf("same","same","same","peer-d")).selectedIndex)
+    }
+    @Test fun quarantineCannotDiscardConflictOrTechnicalOutlier() {
+        val first=listOf(offer("02 - Song.flac"),offer("0102 Song.flac",depth=24),
+            offer("Artist_Album_02_Song.wav",31_752_044,format="wav"))
+        val keys=listOf("a","b","c","d")
+        for(other in listOf(offer("03 - Song.flac",folder="Shared/Unknown/Album"),
+            offer("Other - Song.flac"),offer("02 - Song (Remix).flac"),
+            offer("02 - Song.flac",folder="Shared/Unknown/Album",sampleRate=192_000),
+            offer("Song.flac",folder="Shared/Unknown/Album"))) {
+            assertNull(other.candidate.claim.filename,A0V2LosslessCohortAudit
+                .evaluateQuarantinedVariants(intent,first+other,keys).selectedIndex)
+        }
+    }
 }
