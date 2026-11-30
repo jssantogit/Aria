@@ -1,0 +1,66 @@
+package com.music.aria.acquisition.a0
+
+import com.music.aria.download.SoulseekBatchPlan
+import com.music.aria.acquisition.a0.A0V2Replay.Label
+import com.music.aria.acquisition.a0.A0V2Replay.Outcome
+import com.music.aria.acquisition.a0.A0V2SelectionPolicy.Signal
+import java.net.Socket
+import org.junit.Assert.*
+import org.junit.Test
+
+class A0V2ReplayTest {
+    private val quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+        preset=A0CanonicalAcquisitionIntent.QualityPreset.CUSTOM,
+        allowedCodecs=setOf(A0CanonicalAcquisitionIntent.Codec.MP3),
+        minBitrateKbps=192,strict=true)
+    private val target=SoulseekBatchPlan.Entry("fixture","ILLIT - Magnetic","SUPER REAL ME",161)
+    private fun offer(peer:String,name:String,folder:String,rate:Int=192):A0ObservedCandidateHandoff.Choice {
+        val socket=Socket()
+        return try {
+            val holder=A0ObservedCandidateHandoff(socket,"local",177,true,
+                searchPhrase=target.query,requestedAlbum=target.album,
+                expectedDurationSeconds=161,qualityProfile=quality,collectReleaseShadow=true)
+            val file=A0SoulseekSearchFile("$folder\\\\$name",161L*rate*125,"mp3",mapOf(0 to rate,1 to 161))
+            assertTrue(holder.offerParsed(A0SoulseekSearchResponse(peer,177,listOf(file),
+                emptyList(),true,128_000,0),peer))
+            holder.releaseShadowChoices().single()
+        } finally { socket.close() }
+    }
+    @Test fun sameObservedOfferReplayedAgainstBothPolicies() {
+        val correct=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val remix=offer("b","ILLIT - Magnetic (Remix).mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val report=A0V2Replay.evaluate(target,quality,listOf(correct,remix),
+            listOf(Label.COMPATIBLE,Label.INCOMPATIBLE))
+        assertEquals(Outcome.AVOIDABLE_ABSTENTION,report.v1)
+        assertEquals(Outcome.CORRECT,report.v2)
+        assertEquals(1,report.compatible)
+        assertFalse(report.invalid)
+        assertFalse(report.toString().contains("Magnetic"))
+        val summary=A0V2Replay.summarize(listOf(report),v2=true)
+        assertEquals(1,summary.correct)
+        assertEquals(0,summary.wrong)
+        assertEquals(1.0,summary.precision!!,0.0)
+    }
+    @Test fun directoryContextAndMissingArtistAreNotConfused() {
+        val known=offer("a","Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val unknown=offer("b","Magnetic.mp3","Shared\\\\Favorites")
+        val wrong=offer("c","Other - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val intent=A0V2EvidenceExtractor.intent(target,quality)!!
+        fun extract(c:A0ObservedCandidateHandoff.Choice)=A0V2EvidenceExtractor.extract(target,intent,c).identity
+        assertEquals(Signal.SUPPORTED,extract(known).artist)
+        assertEquals(Signal.UNKNOWN,extract(unknown).artist)
+        assertEquals(Signal.CONTRADICTED,extract(wrong).artist)
+        assertEquals(Signal.UNKNOWN,extract(unknown).releaseContext)
+    }
+    @Test fun unknownJudgmentsAndIncompleteInputsNeverInflatePrecision() {
+        val choice=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val report=A0V2Replay.evaluate(target,quality,listOf(choice),listOf(Label.UNKNOWN))
+        assertEquals(Outcome.UNJUDGED,report.v2)
+        val incomplete=A0V2Replay.evaluate(target,quality,listOf(choice),listOf(Label.COMPATIBLE),true)
+        assertTrue(incomplete.invalid)
+        val metrics=A0V2Replay.summarize(listOf(report,incomplete),v2=true)
+        assertEquals(1,metrics.invalid)
+        assertEquals(1,metrics.unjudged)
+        assertNull(metrics.precision)
+    }
+}
