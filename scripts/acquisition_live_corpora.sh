@@ -36,6 +36,12 @@ case "${ARIA_LIVE_CORPUS:-kpop1}" in
     run_corpus mixed2 gaga_bad_romance,mj_bad,exo_love_shot
     run_corpus mixed3 adele_hello,rihanna_umbrella,beyonce_halo,prince_purple_rain
     ;;
+  lossless_controls)
+    # Reproduce the six positive controls; no repeated pending searches.
+    run_corpus kpop1 straykids_gods_menu,illit_magnetic
+    run_corpus mixed2 exo_growl,illit_tick_tack
+    run_corpus mixed3 whitney_i_will_always_love_you,taeyeon_i
+    ;;
   controls123)
     # Bracket the unresolved cases with previously selected positive controls.
     # These six controls are frozen corpus members, not new coverage slots.

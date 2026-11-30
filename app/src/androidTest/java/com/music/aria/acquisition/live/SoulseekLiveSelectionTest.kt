@@ -5,6 +5,9 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.music.aria.acquisition.a0.A0V2RecoveryRound
+import com.music.aria.acquisition.a0.A0V2EvidenceExtractor
+import com.music.aria.acquisition.a0.A0V2LosslessCohortAudit
+import com.music.aria.acquisition.a0.A0V2SelectionPolicy
 import com.music.aria.acquisition.a0.A0CandidateRank
 import com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicy
 import com.music.aria.acquisition.a0.A0AutoDiscoveryCoordinator
@@ -250,6 +253,24 @@ class SoulseekLiveSelectionTest {
                     else null
                 val v2=shadow?.final
                 val v2Winner=v2?.selectedIndex?.let { offers.getOrNull(it) }
+                // Independent counterfactual on the same complete observations.
+                // Never alter V1/V2 selection or perform a second search.
+                val lossless=if(v2?.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
+                    shadow.evaluatedCandidates.size==offers.size && !truncated) {
+                    A0V2EvidenceExtractor.intent(entry,profile)?.let { intent ->
+                        A0V2LosslessCohortAudit.evaluate(intent,offers.mapIndexed { i,choice ->
+                            A0V2LosslessCohortAudit.Offer(shadow.evaluatedCandidates[i],choice.remotePath)
+                        })
+                    }
+                } else null
+                val losslessWinner=lossless?.selectedIndex?.let { offers.getOrNull(it) }
+                val losslessRelation=when {
+                    lossless==null -> "NOT_EVALUATED"
+                    losslessWinner==null -> "ABSTAINED"
+                    winner==null -> "NEW_PROVISIONAL"
+                    winner===losslessWinner -> "SAME_V1_OFFER"
+                    else -> "DIFFERENT_V1_OFFER"
+                }
                 val v2Relation=when {
                     shadow==null -> "NOT_EVALUATED"
                     winner==null && v2Winner==null -> "BOTH_ABSTAIN"
@@ -275,7 +296,8 @@ class SoulseekLiveSelectionTest {
                     selected?.tieResolution?.name?:"NONE",
                     selected?.tieGroups?:0,v2?.status?.name?:"NOT_EVALUATED",
                     v2?.reason?.name?:"NONE",v2Relation,shadow?.planned?:0,
-                    if(v2?.alternativeEncode==true)1 else 0).joinToString("\t")
+                    if(v2?.alternativeEncode==true)1 else 0,
+                    lossless?.reason?.name?:"NOT_EVALUATED",losslessRelation).joinToString("\t")
                 instrument.sendStatus(0,Bundle().apply { putString("aria_live",row) })
                 val discoveryRow=searchAudit?.let { a ->
                     listOf(target.id,a.initialKind,a.fallbackOne,a.fallbackTwo,
@@ -310,6 +332,7 @@ class SoulseekLiveSelectionTest {
                         }
                         put("selected",candidate===winner)
                         put("v2_selected",candidate===v2Winner)
+                        put("lossless_selected",candidate===losslessWinner)
                         val assessment=v2?.assessments?.getOrNull(index)
                         put("v2_identity",assessment?.identity?.name?:"NOT_EVALUATED")
                         put("v2_quality",assessment?.quality?.name?:"NOT_EVALUATED")

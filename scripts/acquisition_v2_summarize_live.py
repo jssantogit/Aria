@@ -52,7 +52,12 @@ def aggregate(root):
                 relations[relation] += 1
                 if relation in {"V1_ONLY", "BOTH_ABSTAIN"}:
                     reasons[row["v2_reason"]] += 1
+        lossless = collections.Counter(r.get("lossless_relation", "NOT_RECORDED") for r in rows)
+        lossless_reasons = collections.Counter(r.get("lossless_reason", "NOT_RECORDED") for r in rows)
         return {
+            "lossless_comparison": dict(sorted(lossless.items())),
+            "lossless_reasons": dict(sorted(lossless_reasons.items())),
+            "lossless_additional_provisional": sum(r.get("lossless_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),
             "cases": len(rows),
             "discovery": dict(sorted(discovery.items())),
             "comparison": dict(sorted(relations.items())),
@@ -63,6 +68,8 @@ def aggregate(root):
         }
     result = {"schema": 1, "correctness": "NOT_INDEPENDENTLY_JUDGED",
               "all": group(list(cases.values()))}
+    if set(cases) == CONTROL_IDS:
+        result["controls"] = group([cases[k] for k in sorted(CONTROL_IDS)])
     if set(cases) == CONTROL_IDS | PENDING_IDS:
         result["controls"] = group([cases[k] for k in sorted(CONTROL_IDS)])
         result["pending"] = group([cases[k] for k in sorted(PENDING_IDS)])

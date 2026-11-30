@@ -13,9 +13,11 @@ class SummaryTest(unittest.TestCase):
         self.path.mkdir()
         (self.root / "run-status.tsv").write_text(
             "corpus\texit_code\tstatus\nkpop1\t0\tOBSERVED\n")
-    def write(self, rows):
+    def write(self, rows, lossless=False):
         fields = ["case","search","decision","observed","truncated","v2_status",
                   "v2_reason","v2_relation","v2_planned_probes"]
+        if lossless:
+            fields += ["lossless_reason","lossless_relation"]
         with (self.path/"acquisition-live-report.tsv").open("w",newline="") as f:
             writer=csv.writer(f,delimiter="\t")
             writer.writerow(fields)
@@ -33,6 +35,17 @@ class SummaryTest(unittest.TestCase):
                          report["all"]["comparison"])
         self.assertEqual(1,report["all"]["v2_provisional"])
         self.assertEqual(1,report["all"]["planned_probes"])
+    def test_lossless_comparison_is_separate_from_baseline(self):
+        self.write([
+            ["a","FOUND","SELECTED",4,0,"ABSTAIN","AMBIGUOUS_CLAIMS","V1_ONLY",0,
+             "COMPATIBLE_DECLARATIONS","SAME_V1_OFFER"],
+            ["b","FOUND","SELECTED",4,0,"ABSTAIN","AMBIGUOUS_CLAIMS","V1_ONLY",0,
+             "TECHNICAL_CONFLICT","ABSTAINED"],
+        ],lossless=True)
+        report=aggregate(self.root)["all"]
+        self.assertEqual(0,report["v2_provisional"])
+        self.assertEqual(1,report["lossless_additional_provisional"])
+        self.assertEqual({"SAME_V1_OFFER":1,"ABSTAINED":1},report["lossless_comparison"])
     def test_duplicate_or_failed_run_rejected(self):
         row=["a","FOUND","SELECTED",1,0,"PROVISIONAL","NONE","SAME_OFFER",0]
         self.write([row,row])

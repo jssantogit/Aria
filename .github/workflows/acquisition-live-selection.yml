@@ -6,7 +6,7 @@ on:
       corpus:
         description: 'Frozen corpus'
         type: choice
-        options: [kpop1, mixed2, mixed3, batch123, pending123, controls123]
+        options: [kpop1, mixed2, mixed3, batch123, pending123, controls123, lossless_controls]
         default: kpop1
       cases:
         description: 'Comma-separated frozen corpus IDs; empty means all 30'
@@ -55,7 +55,7 @@ jobs:
     # Ordinary pushes stay offline. A deliberately marked commit permits one
     # focused read-only calibration on this trusted branch, without enabling
     # recurring network jobs or changing the dedicated account credentials.
-    if: github.repository == 'jssantogit/Aria' && (github.event_name == 'workflow_dispatch' || vars.SOULSEEK_LIVE_AUTO == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/integration/soulseek-publication-20261128' && contains(github.event.head_commit.message, '[acquisition-live-controls]')))
+    if: github.repository == 'jssantogit/Aria' && (github.event_name == 'workflow_dispatch' || vars.SOULSEEK_LIVE_AUTO == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/integration/soulseek-publication-20261128' && (contains(github.event.head_commit.message, '[acquisition-live-controls]') || contains(github.event.head_commit.message, '[acquisition-live-lossless]'))))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -83,7 +83,7 @@ jobs:
           # Push compares the 9 unresolved cases with 6 known positive controls.
           # All network sessions remain exclusive to the dedicated account.
           ARIA_LIVE_CASES: ${{ github.event_name == 'push' && '' || inputs.cases }}
-          ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && 'controls123' || inputs.corpus }}
+          ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && (contains(github.event.head_commit.message, '[acquisition-live-lossless]') && 'lossless_controls' || 'controls123') || inputs.corpus }}
           # Requested calibration audit: sanitized basenames only; explicit false disables.
           ARIA_LIVE_NAMES: ${{ vars.SOULSEEK_LIVE_EXPORT_FILENAMES != 'false' && 'true' || 'false' }}
           SLSK_USER: ${{ secrets.SOULSEEK_CI_USERNAME || secrets.SOULSEEK_USERNAME || secrets.SOULSEEK_USER }}
