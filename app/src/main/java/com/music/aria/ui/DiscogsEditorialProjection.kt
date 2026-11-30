@@ -3,6 +3,7 @@ package com.music.aria.ui
 import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate
 import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.screens.discogsArtistDisplayName
 import java.util.Locale
@@ -147,7 +148,7 @@ internal fun discogsEditorialShelves(
     // shelf, just as on the native Apple/MB UI. Only duplicate Masters inside
     // the *same* shelf are redundant. A global consumed-ID set silently
     // removes the Album shelf when its records appear in "Lançamentos" first.
-    fun make(title: String, releases: List<DiscogsEditorialCandidate>, limit: Int): HomeShelf? {
+    fun make(title: String, releases: List<DiscogsEditorialCandidate>, limit: Int, role: CatalogShelfRole): HomeShelf? {
         val items = releases.asSequence().distinctBy { it.masterId }
             .take(limit).map { release ->
             ShelfItem(
@@ -159,7 +160,7 @@ internal fun discogsEditorialShelves(
                 thumbnailUrl = null, videoId = null, browseId = release.browseId,
             )
         }.toList()
-        return items.takeIf { it.isNotEmpty() }?.let { HomeShelf(title, it) }
+        return items.takeIf { it.isNotEmpty() }?.let { HomeShelf(title, it, catalogRole = role.takeIf { home }) }
     }
     fun kind(release: DiscogsEditorialCandidate): Int {
         val tags = release.formats.map { it.lowercase(Locale.ROOT) }
@@ -203,10 +204,10 @@ internal fun discogsEditorialShelves(
     val more = unique.filterNot { it.masterId in shown }
     return listOfNotNull(
         // Year-only Discogs evidence does not prove a recent release date.
-        make("Para descobrir", discovery, 2),
-        make("Álbuns", albums, 12),
-        make("Singles e EPs", singles, 12),
-        make("Mais para explorar", more, 12),
+        make("Para descobrir", discovery, 2, CatalogShelfRole.HOME_DISCOVERY),
+        make("Álbuns", albums, 12, CatalogShelfRole.HOME_ALBUMS),
+        make("Singles e EPs", singles, 12, CatalogShelfRole.HOME_SINGLES_EPS),
+        make("Mais para explorar", more, 12, CatalogShelfRole.HOME_MORE),
         artistShelf,
     )
 }
