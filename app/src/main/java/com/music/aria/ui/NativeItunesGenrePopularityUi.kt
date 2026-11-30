@@ -40,6 +40,24 @@ internal fun rememberNativeItunesGenrePopularity(
             ),
         )
     }
+    val identityLease = remember(tag, enabled, policy) {
+        if (lease?.isCurrent() != true) null else ProviderReadLease.acquire(
+            ProviderRuntime.gateOrNull(), listOf(
+                ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+            ),
+        )
+    }
+    val readyForProbe = (releases as? UiState.Success)?.data?.isNotEmpty() == true
+    LaunchedEffect(tag, lease, identityLease, readyForProbe) {
+        if (tag == null || !readyForProbe || lease?.isCurrent() != true ||
+            identityLease?.isCurrent() != true) return@LaunchedEffect
+        while (lease.isCurrent() && identityLease.isCurrent()) {
+            viewModel.probeNativeItunesGenreIdentities(tag)
+            // The ViewModel budget persists across navigation; an empty or
+            // ambiguous batch must not trigger immediate repeat requests.
+            delay(5L * 60 * 1000)
+        }
+    }
     var tick by remember(tag, enabled) { mutableStateOf(0L) }
     LaunchedEffect(tag, enabled) {
         if (enabled && tag != null) while (true) {
@@ -53,7 +71,7 @@ internal fun rememberNativeItunesGenrePopularity(
         else memo.evidenceFor(tag, "br", (releases as? UiState.Success)?.data.orEmpty())
             .filter { nativeItunesGenreAlbumRoute(it) != null }
     }
-    var snapshot by remember(tag, lease, evidence) {
+    var snapshot by remember(tag, lease) {
         mutableStateOf<NativeGenrePopularitySnapshot?>(null)
     }
     LaunchedEffect(tag, lease, evidence) {
