@@ -13,11 +13,13 @@ class SummaryTest(unittest.TestCase):
         self.path.mkdir()
         (self.root / "run-status.tsv").write_text(
             "corpus\texit_code\tstatus\nkpop1\t0\tOBSERVED\n")
-    def write(self, rows, lossless=False):
+    def write(self, rows, lossless=False, variants=False):
         fields = ["case","search","decision","observed","truncated","v2_status",
                   "v2_reason","v2_relation","v2_planned_probes"]
         if lossless:
             fields += ["lossless_reason","lossless_relation"]
+        if variants:
+            fields += ["variant_reason","variant_relation"]
         with (self.path/"acquisition-live-report.tsv").open("w",newline="") as f:
             writer=csv.writer(f,delimiter="\t")
             writer.writerow(fields)
@@ -46,6 +48,20 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(0,report["v2_provisional"])
         self.assertEqual(1,report["lossless_additional_provisional"])
         self.assertEqual({"SAME_V1_OFFER":1,"ABSTAINED":1},report["lossless_comparison"])
+    def test_variant_counts_never_double_count_a_narrow_success(self):
+        self.write([
+            ["a","FOUND","SELECTED",4,0,"ABSTAIN","AMBIGUOUS_CLAIMS","V1_ONLY",0,
+             "COMPATIBLE_DECLARATIONS","SAME_V1_OFFER","COMPATIBLE_DECLARATIONS","SAME_V1_OFFER"],
+            ["b","FOUND","SELECTED",4,0,"ABSTAIN","AMBIGUOUS_CLAIMS","V1_ONLY",0,
+             "TECHNICAL_CONFLICT","ABSTAINED","COMPATIBLE_DECLARATIONS","DIFFERENT_V1_OFFER"],
+            ["c","FOUND","SELECTED",1,0,"PROVISIONAL","NONE","SAME_OFFER",0,
+             "NOT_EVALUATED","NOT_EVALUATED","NOT_EVALUATED","NOT_EVALUATED"],
+        ],lossless=True,variants=True)
+        report=aggregate(self.root)["all"]
+        self.assertEqual(1,report["v2_provisional"])
+        self.assertEqual(1,report["lossless_additional_provisional"])
+        self.assertEqual(2,report["variant_additional_provisional"])
+        self.assertEqual(3,report["variant_combined_provisional"])
     def test_duplicate_or_failed_run_rejected(self):
         row=["a","FOUND","SELECTED",1,0,"PROVISIONAL","NONE","SAME_OFFER",0]
         self.write([row,row])

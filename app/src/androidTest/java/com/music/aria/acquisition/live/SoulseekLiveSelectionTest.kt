@@ -255,14 +255,25 @@ class SoulseekLiveSelectionTest {
                 val v2Winner=v2?.selectedIndex?.let { offers.getOrNull(it) }
                 // Independent counterfactual on the same complete observations.
                 // Never alter V1/V2 selection or perform a second search.
-                val lossless=if(shadow!=null && v2?.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
+                val cohortInputs=if(shadow!=null && v2?.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
                     shadow.evaluatedCandidates.size==offers.size && !truncated) {
-                    A0V2EvidenceExtractor.intent(entry,profile)?.let { intent ->
-                        A0V2LosslessCohortAudit.evaluate(intent,offers.mapIndexed { i,choice ->
-                            A0V2LosslessCohortAudit.Offer(shadow.evaluatedCandidates[i],choice.remotePath)
-                        })
+                    offers.mapIndexed { i,choice ->
+                        A0V2LosslessCohortAudit.Offer(shadow.evaluatedCandidates[i],choice.remotePath)
                     }
                 } else null
+                val auditIntent=if(cohortInputs!=null)A0V2EvidenceExtractor.intent(entry,profile) else null
+                val lossless=if(auditIntent!=null && cohortInputs!=null)
+                    A0V2LosslessCohortAudit.evaluate(auditIntent,cohortInputs) else null
+                val variants=if(auditIntent!=null && cohortInputs!=null)
+                    A0V2LosslessCohortAudit.evaluateProfileVariants(auditIntent,cohortInputs) else null
+                val variantWinner=variants?.selectedIndex?.let { offers.getOrNull(it) }
+                val variantRelation=when {
+                    variants==null -> "NOT_EVALUATED"
+                    variantWinner==null -> "ABSTAINED"
+                    winner==null -> "NEW_PROVISIONAL"
+                    winner===variantWinner -> "SAME_V1_OFFER"
+                    else -> "DIFFERENT_V1_OFFER"
+                }
                 val losslessWinner=lossless?.selectedIndex?.let { offers.getOrNull(it) }
                 val losslessRelation=when {
                     lossless==null -> "NOT_EVALUATED"
@@ -297,7 +308,8 @@ class SoulseekLiveSelectionTest {
                     selected?.tieGroups?:0,v2?.status?.name?:"NOT_EVALUATED",
                     v2?.reason?.name?:"NONE",v2Relation,shadow?.planned?:0,
                     if(v2?.alternativeEncode==true)1 else 0,
-                    lossless?.reason?.name?:"NOT_EVALUATED",losslessRelation).joinToString("\t")
+                    lossless?.reason?.name?:"NOT_EVALUATED",losslessRelation,
+                    variants?.reason?.name?:"NOT_EVALUATED",variantRelation).joinToString("\t")
                 instrument.sendStatus(0,Bundle().apply { putString("aria_live",row) })
                 val discoveryRow=searchAudit?.let { a ->
                     listOf(target.id,a.initialKind,a.fallbackOne,a.fallbackTwo,
@@ -333,6 +345,7 @@ class SoulseekLiveSelectionTest {
                         put("selected",candidate===winner)
                         put("v2_selected",candidate===v2Winner)
                         put("lossless_selected",candidate===losslessWinner)
+                        put("variant_selected",candidate===variantWinner)
                         val assessment=v2?.assessments?.getOrNull(index)
                         put("v2_identity",assessment?.identity?.name?:"NOT_EVALUATED")
                         put("v2_quality",assessment?.quality?.name?:"NOT_EVALUATED")

@@ -54,7 +54,13 @@ def aggregate(root):
                     reasons[row["v2_reason"]] += 1
         lossless = collections.Counter(r.get("lossless_relation", "NOT_RECORDED") for r in rows)
         lossless_reasons = collections.Counter(r.get("lossless_reason", "NOT_RECORDED") for r in rows)
+        variants = collections.Counter(r.get("variant_relation", "NOT_RECORDED") for r in rows)
+        variant_reasons = collections.Counter(r.get("variant_reason", "NOT_RECORDED") for r in rows)
         return {
+            "variant_comparison": dict(sorted(variants.items())),
+            "variant_reasons": dict(sorted(variant_reasons.items())),
+            "variant_additional_provisional": sum(r.get("variant_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),
+            "variant_combined_provisional": sum(r["v2_status"] == "PROVISIONAL" or r.get("variant_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),
             "lossless_comparison": dict(sorted(lossless.items())),
             "lossless_reasons": dict(sorted(lossless_reasons.items())),
             "lossless_additional_provisional": sum(r.get("lossless_reason") == "COMPATIBLE_DECLARATIONS" for r in rows),
