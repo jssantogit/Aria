@@ -33,7 +33,37 @@ internal object A0V2LosslessCohortAudit {
         val upper=perSecond*(duration+1)*8L+1_048_576L
         return c.sizeBytes in lower..upper
     }
-    private fun label(intent:A0CanonicalAcquisitionIntent,offer:Offer):Label? {
+    // Only exact neutral album decorations and explicit disc-one prefixes.
+    // Never infer an artist from the album title or a distant ancestor.
+    private val discOne=Regex("^01(?:[xX])?(0[1-9]|[1-9][0-9])[ ._-]+")
+    private fun expandedLabel(intent:A0CanonicalAcquisitionIntent,stem:String,path:String,
+        title:List<String>,artist:List<String>,album:List<String>,protected:Set<String>):Label? {
+        val folders=path.split('/').dropLast(1)
+        val leaf=tokens(folders.lastOrNull().orEmpty())
+        val parent=tokens(folders.getOrNull(folders.size-2).orEmpty())
+        fun neutral(word:String)=word !in protected &&
+            (word=="ep" || word.matches(Regex("(?:19|20)[0-9]{2}")))
+        val cleaned=leaf.dropWhile(::neutral).dropLastWhile(::neutral)
+        val folderCredit=(cleaned==album && parent==artist) || cleaned==artist+album
+        val raw=tokens(stem)
+        if(raw==title)return if(folderCredit)Label(null) else null
+        val disc=discOne.find(stem)
+        val number=disc?:simple.find(stem)
+        val n=number?.groupValues?.get(1)
+        if(n!=null && (n in protected || n.toIntOrNull()?.toString() in protected ||
+                (disc!=null && tokens(disc.value).any { it in protected })))return null
+        val remaining=if(number!=null)stem.substring(number.value.length) else stem
+        val position=if(n!=null)n.toIntOrNull()?.takeIf { it in 1..999 } ?:return null else null
+        val words=tokens(remaining)
+        if(words==title && folderCredit)return Label(position)
+        // Explicit exact credit, ordered title, and optional track prefix.
+        val parts=remaining.split(Regex("\\s+[-–—]\\s+"),limit=2)
+        if(parts.size==2 && tokens(parts[0])==artist && tokens(parts[1])==title)
+            return Label(position)
+        return null
+    }
+    private fun label(intent:A0CanonicalAcquisitionIntent,offer:Offer,
+        expandedLabels:Boolean=false):Label? {
         val name=offer.candidate.claim.filename
         val path=offer.remotePath.replace('\\','/')
         if(name.isBlank() || name.length>512 || path.length>4096 ||
@@ -62,6 +92,9 @@ internal object A0V2LosslessCohortAudit {
                 it.toString() !in protected } ?:return null
             return Label(pos)
         }
+        if(expandedLabels) {
+            expandedLabel(intent,stem,path,title,artist,album,protected)?.let { return it }
+        }
         if(audit.title!=Signal.SUPPORTED || audit.artist!=Signal.SUPPORTED)return null
         // Only simple single-disc prefixes for this experiment. Avoid
         // silently treating 0105 or 01x05 as unnumbered declarations.
@@ -87,8 +120,11 @@ internal object A0V2LosslessCohortAudit {
     fun evaluateProfileVariants(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>):Result =
         evaluateInternal(intent,offers,true)
 
+    fun evaluateNormalizedVariants(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>):Result =
+        evaluateInternal(intent,offers,true,true)
+
     private fun evaluateInternal(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
-        profileVariants:Boolean):Result {
+        profileVariants:Boolean,expandedLabels:Boolean=false):Result {
         fun stop(reason:Reason)=Result(null,reason)
         if(intent.strictExactRelease || intent.requestedVersion.isNotEmpty() ||
             intent.requestedAlbum.isNullOrBlank() || offers.size !in 2..512)
@@ -121,7 +157,7 @@ internal object A0V2LosslessCohortAudit {
                     (profileVariants && c.format=="wav" && !plausibleWav(c))
             })return stop(Reason.TECHNICAL_CONFLICT)
         val positions=eligible.map {
-            label(intent,offers[it]) ?:return stop(Reason.IDENTITY_UNPROVEN)
+            label(intent,offers[it],expandedLabels) ?:return stop(Reason.IDENTITY_UNPROVEN)
         }.mapNotNull { it.position }.distinct()
         if(positions.size>1)return stop(Reason.POSITION_CONFLICT)
         val ready=eligible.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }

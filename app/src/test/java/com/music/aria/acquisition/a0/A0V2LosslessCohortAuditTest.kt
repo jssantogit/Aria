@@ -76,4 +76,27 @@ class A0V2LosslessCohortAuditTest {
         val result=A0V2LosslessCohortAudit.evaluateProfileVariants(custom,offers)
         assertEquals(2,result.selectedIndex)
     }
+
+    @Test fun normalizedVariantsRecognizeNeutralAlbumDecorationsAndDiscOne() {
+        val offers=listOf(offer("02 - Song.flac",folder="Shared/Artist/2024 Album [EP]"),
+            offer("0102 Song.flac",depth=24,folder="Shared/Artist/Album (2024)"),
+            offer("Artist_Album_02_Song.wav",31_752_044,format="wav",speed=256_000))
+        assertNull(A0V2LosslessCohortAudit.evaluateProfileVariants(intent,offers).selectedIndex)
+        val result=A0V2LosslessCohortAudit.evaluateNormalizedVariants(intent,offers)
+        assertEquals(A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,result.reason)
+        assertEquals(2,result.selectedIndex)
+        assertFalse(result.authorizesTransfer)
+    }
+    @Test fun normalizedVariantsDoNotEraseEditionOrPositionConflicts() {
+        val first=offer("02 - Song.flac")
+        for(other in listOf(offer("0103 Song.flac",depth=24),
+            offer("0202 Song.flac",depth=24),
+            offer("02 Song.flac",depth=24,folder="Shared/Artist/Album (Deluxe)"),
+            offer("02 Song.flac",depth=24,folder="Shared/Artist Favorites/Album (2024)"),
+            offer("02 Song.flac",depth=24,folder="Shared/Artist/Other/Album (2024)"),
+            offer("Other - Song.flac",depth=24,folder="Shared/Artist/Album (2024)"))) {
+            assertNull(other.candidate.claim.filename,
+                A0V2LosslessCohortAudit.evaluateNormalizedVariants(intent,listOf(first,other)).selectedIndex)
+        }
+    }
 }
