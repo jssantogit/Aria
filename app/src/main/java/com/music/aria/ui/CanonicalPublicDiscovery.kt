@@ -183,14 +183,17 @@ internal val canonicalExploreGenres = listOf(
     CanonicalExploreGenre("punk", "Punk"),
 )
 
-internal fun canonicalExploreGenreForBrowseId(browseId: String?): CanonicalExploreGenre? =
-    canonicalAllExploreGenres.firstOrNull { browseId == canonicalGenreBrowseId(it) }
+internal fun canonicalExploreGenreForBrowseId(
+    browseId: String?, discovered: List<CanonicalExploreGenre> = emptyList(),
+): CanonicalExploreGenre? =
+    (canonicalAllExploreGenres + discovered).firstOrNull { browseId == canonicalGenreBrowseId(it) }
 
 internal fun canonicalExploreGenreShelf(
     heading: String,
     verifiedCovers: Map<String, String> = emptyMap(),
+    discovered: List<CanonicalExploreGenre> = emptyList(),
 ): HomeShelf =
-    HomeShelf(heading, canonicalExploreGenres.map { genre ->
+    HomeShelf(heading, (canonicalExploreGenres + discovered).distinctBy { it.tag }.map { genre ->
         ShelfItem(
             title = genre.title,
             subtitle = "",

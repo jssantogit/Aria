@@ -97,3 +97,20 @@ internal fun observedAmsGenres(
         it.title, NativeGenreEvidence.NATIVE_TAXONOMY,
     )
 }.let { dynamicNativeGenres(it, setOf(BuiltInProviderKeys.APPLE_MUSIC_WEB)) }
+
+/** Provider-scoped destinations are not interchangeable genre predicates. */
+internal const val ITUNES_NATIVE_GENRE_PREFIX = "itunes-native:"
+
+internal fun itunesNativeGenreLabel(tag: String): String? =
+    tag.takeIf { it.startsWith(ITUNES_NATIVE_GENRE_PREFIX) }
+        ?.removePrefix(ITUNES_NATIVE_GENRE_PREFIX)
+        ?.takeIf { nativeGenreLabelKey(it) == it }
+
+internal fun itunesNativeGenreTag(row: NativeGenreObservation): String =
+    ITUNES_NATIVE_GENRE_PREFIX + row.key.nativeId
+
+internal fun itunesObservedGenreForTag(
+    tag: String, rows: List<ItunesEditorialRelease>, storefront: String = "br",
+): NativeGenreObservation? = itunesNativeGenreLabel(tag)?.let { label ->
+    observedItunesGenres(rows, storefront).singleOrNull { it.key.nativeId == label }
+}

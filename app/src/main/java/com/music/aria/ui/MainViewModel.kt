@@ -3896,6 +3896,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy.supports(tag)) {
             return
         }
+        val observedCategory = if (com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) != null) {
+            val products = (_appleHomeReleases.value as? UiState.Success)?.data.orEmpty() +
+                _appleGenreReleases.value.values.flatMap { (it as? UiState.Success)?.data.orEmpty() }
+            com.music.aria.data.catalog.metadata.itunesObservedGenreForTag(tag, products)
+                ?: run {
+                    _appleGenreReleases.update { it + (tag to UiState.Error("Gênero não disponível na fonte.")) }
+                    return
+                }
+        } else null
         val lease = ProviderReadLease.acquire(
             ProviderRuntime.gateOrNull(),
             listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES),
@@ -3930,6 +3939,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 com.music.aria.data.catalog.metadata
                     .AppleExploreGenreDiscovery().discoverNative(
                         tag, "br", expandSparseCapacity = true,
+                        observedCategory = observedCategory,
                         onProgress = { releases ->
                             if (releases.isNotEmpty() && lease.isCurrent() &&
                                 lease.isCurrent() && appleGenreEpoch.isCurrent(generation) &&

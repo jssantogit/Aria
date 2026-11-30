@@ -105,6 +105,7 @@ private fun normalizedGenreQuery(value: String): String =
 internal fun canonicalExploreGenreSearchHits(
     query: String,
     limit: Int = 6,
+    discovered: List<CanonicalExploreGenre> = emptyList(),
 ): List<ShelfItem> {
     val term = normalizedGenreQuery(query)
     if (term.length < 2) return emptyList()
@@ -117,7 +118,7 @@ internal fun canonicalExploreGenreSearchHits(
                     normalized.startsWith(term,index)
             }
     }
-    return canonicalAllExploreGenres.asSequence()
+    return (canonicalAllExploreGenres + discovered).distinctBy { it.tag }.asSequence()
         .filter { genre -> matches(genre.title) || matches(genre.tag) }
         .sortedWith(compareBy<CanonicalExploreGenre> { genre ->
             val title = normalizedGenreQuery(genre.title)

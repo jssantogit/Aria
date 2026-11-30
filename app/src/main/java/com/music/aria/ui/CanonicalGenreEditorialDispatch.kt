@@ -24,6 +24,8 @@ internal fun shouldDispatchCanonicalGenreSource(
     amsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
 ): Boolean {
     if (target !in ordered) return false
+    if (com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) != null)
+        return target == BuiltInProviderKeys.ITUNES
     val preceding = ordered.takeWhile { it != target }
     return preceding.all { source ->
         when (source) {

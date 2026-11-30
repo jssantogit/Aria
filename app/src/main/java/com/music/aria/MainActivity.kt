@@ -651,6 +651,12 @@ private fun CanonicalHomeEditorialEffects(
         val mb = com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ
         val apple = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
         val discogs = com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS
+        if (com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) != null) {
+            viewModel.clearCanonicalGenreSupplement()
+            if (apple in catalogEditorialOrder && appleGenreReleases[tag] == null)
+                viewModel.loadAppleGenreEditorial(tag, emptyList())
+            return@LaunchedEffect
+        }
         if (catalogEditorialOrder.firstOrNull() == apple &&
             mb !in catalogEditorialOrder
         ) viewModel.clearCanonicalGenreSupplement()
@@ -1159,6 +1165,9 @@ private fun AriaApp(
     val canonicalGenrePopular = catalogRuntime.genrePopular
     val genrePopularityAuthorized = com.music.aria.ui.rememberGenrePopularityAccess()
     val appleGenreReleases = catalogRuntime.appleGenres
+    val discoveredGenres = com.music.aria.ui.rememberObservedItunesExploreGenres(
+        catalogEditorialOrder, appleHomeReleases, appleGenreReleases,
+    )
     val canonicalExplorePublicPopularity by viewModel.canonicalExplorePublicPopularity.collectAsStateWithLifecycle()
     // World charts own their provider permissions and their own Home route.
     val chartRuntime = com.music.aria.ui.rememberCanonicalAppleChartRuntime(viewModel)
@@ -1615,7 +1624,9 @@ private fun AriaApp(
         // refresh target. In Apple -> Discogs mode a K-pop-substyle Retry
         // must reach Discogs, not turn into an inert Apple-only action.
         val refreshSource = catalogEditorialOrder.firstOrNull { source ->
-            when (source) {
+            if (com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) != null)
+                source == catalogApple
+            else when (source) {
                 catalogApple -> com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy.supports(tag)
                 com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->
                     com.music.aria.ui.appleMusicWebGenreSupported(tag)
@@ -2744,7 +2755,7 @@ private fun AriaApp(
                 return@click
             }
         }
-        com.music.aria.ui.canonicalExploreGenreForBrowseId(item.browseId)?.let { genre ->
+        com.music.aria.ui.canonicalExploreGenreForBrowseId(item.browseId, discoveredGenres)?.let { genre ->
             genreNavigation.open(genre, fromSearch = false)
             return@click
         }
@@ -4792,7 +4803,7 @@ private fun AriaApp(
                                 contentPadding = listPadding,
                                 canonicalGenres = com.music.aria.ui
                                     .canonicalExploreGenreShelf(
-                                        canonicalGenresHeading, appleExploreGenreCovers,
+                                        canonicalGenresHeading, appleExploreGenreCovers, discoveredGenres,
                                     ).items,
                                 onCanonicalGenreClick = { item ->
                                     onCanonicalShelfClick(
@@ -5014,10 +5025,10 @@ private fun AriaApp(
                             searchCommitted = viewModel.searchCommitted.collectAsStateWithLifecycle().value,
                             appleResultTabs = true,
                             categorySearchResults =
-                                com.music.aria.ui.canonicalExploreGenreSearchHits(query),
+                                com.music.aria.ui.canonicalExploreGenreSearchHits(query, discovered = discoveredGenres),
                             onCategoryOpen = { item ->
                                 com.music.aria.ui.canonicalExploreGenreForBrowseId(
-                                    item.browseId,
+                                    item.browseId, discoveredGenres,
                                 )?.let { genreNavigation.open(it, fromSearch = true) }
                             },
                             sourceSwitcher = {

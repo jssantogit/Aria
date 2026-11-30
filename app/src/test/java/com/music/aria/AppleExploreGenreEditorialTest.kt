@@ -140,6 +140,24 @@ class AppleExploreGenreEditorialTest {
         assertEquals(1, requests.size)
     }
 
+    @Test fun observedCategoriesReachExploreAndSearchWithoutCrossProviderFallback() {
+        val order = listOf(com.music.aria.data.providers.BuiltInProviderKeys.ITUNES)
+        val home = com.music.aria.data.model.UiState.Success(listOf(edition(1,"Soul Jazz"),edition(2,"Jazz")))
+        val discovered = com.music.aria.ui.observedItunesExploreGenres(order,home,emptyMap())
+        val genre = discovered.single()
+        assertEquals("Soul Jazz",genre.title)
+        val browseId = com.music.aria.ui.canonicalGenreBrowseId(genre)
+        assertTrue(com.music.aria.ui.canonicalExploreGenreShelf("Gêneros",discovered=discovered)
+            .items.any { it.browseId == browseId })
+        assertEquals(genre,com.music.aria.ui.canonicalExploreGenreForBrowseId(browseId,discovered))
+        assertNull(com.music.aria.ui.canonicalExploreGenreForBrowseId(browseId))
+        assertTrue(com.music.aria.ui.canonicalExploreGenreSearchHits("Soul Jazz",discovered=discovered)
+            .any { it.browseId == browseId })
+        assertTrue(com.music.aria.ui.observedItunesExploreGenres(emptyList(),home,emptyMap()).isEmpty())
+        assertTrue(AppleExploreGenrePolicy.matches(genre.tag,"Soul Jazz"))
+        assertFalse(AppleExploreGenrePolicy.matches(genre.tag,"Jazz"))
+    }
+
     @Test fun unsupportedNativeGenreDoesNotContactAnySource() = runBlocking {
         var called = false
         val explorer = AppleExploreGenreDiscovery(

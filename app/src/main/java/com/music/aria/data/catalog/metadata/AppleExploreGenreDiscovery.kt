@@ -41,7 +41,7 @@ internal object AppleExploreGenrePolicy {
             .replace(Regex("""\p{M}+"""), "")
             .lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ")
 
-    fun supports(tag: String): Boolean = tag in known
+    fun supports(tag: String): Boolean = tag in known || itunesNativeGenreLabel(tag) != null
 
     /** Search term is only a discovery hint; the Apple genre claim is verified below. */
     fun nativeSearchTerm(tag: String): String? = if (!supports(tag)) null else when (tag) {
@@ -52,6 +52,7 @@ internal object AppleExploreGenrePolicy {
     }
 
     fun matches(tag: String, applePrimaryGenre: String?): Boolean {
+        itunesNativeGenreLabel(tag)?.let { return nativeGenreLabelKey(applePrimaryGenre) == it }
         val allowed = known[tag] ?: return false
         if (applePrimaryGenre.isNullOrBlank()) return false
         return normalized(applePrimaryGenre) in allowed
@@ -88,8 +89,14 @@ internal class AppleExploreGenreDiscovery(
         tag: String,
         storefront: String = "br",
         expandSparseCapacity: Boolean = false,
+        observedCategory: NativeGenreObservation? = null,
         onProgress: suspend (List<ItunesEditorialRelease>) -> Unit = {},
     ): AppleEditorialLoad {
+        if (itunesNativeGenreLabel(tag) != null) {
+            val category = observedCategory?.takeIf { itunesNativeGenreTag(it) == tag }
+                ?: return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
+            return discoverNativeObserved(category, storefront, expandSparseCapacity, onProgress)
+        }
         val term = AppleExploreGenrePolicy.nativeSearchTerm(tag)
             ?: return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
         return discoverNativeMatching(term, storefront, expandSparseCapacity, onProgress) {
