@@ -38,6 +38,34 @@ class NativeItunesGenrePopularityPresentationTest {
             listOf(recording.copy(nativeAlbumId = "itunes:br:album:10")), true).isEmpty())
     }
 
+    @Test fun compositorShowsNativePopularityWithoutMusicBrainzEditorialPermission() {
+        val tag = "itunes-native:soul jazz"
+        val album = com.music.aria.data.catalog.metadata.ItunesEditorialRelease(
+            appleScopedId = "itunes:br:album:8", appleCollectionId = 8,
+            storefront = "br", title = "Album", artistName = "Artist", artistId = 7,
+            releaseDate = "2026-01-01", genre = "Soul Jazz",
+            format = com.music.aria.data.catalog.metadata.ItunesEditorialReleaseFormat.ALBUM,
+            artworkUrl = null, trackCount = 1, tracks = emptyList(),
+            musicBrainzReleaseGroupId = null, musicBrainzArtistId = null,
+            musicBrainzRecordingIds = emptyMap(),
+        )
+        val snapshot = NativeGenrePopularitySnapshot(tag, listOf(recording), listOf(ranked.popularity))
+        fun shelves(authorized: Boolean, evidence: List<NativeGenreRecordingEvidence>) =
+            (projectCanonicalGenreState(
+                tag = tag, genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = mapOf(tag to com.music.aria.data.model.UiState.Success(listOf(album))),
+                musicBrainzRows = com.music.aria.data.model.UiState.Loading,
+                ordered = listOf(BuiltInProviderKeys.ITUNES), releasesHeading = "Lançamentos",
+                genrePopularityAuthorized = authorized,
+                todayIsoDate = "2026-11-30",
+                nativePopularity = snapshot, nativeRecordingEvidence = evidence,
+            ) as com.music.aria.data.model.UiState.Success).data
+                .filter { it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS }
+        assertEquals(recording.nativeTrackId, shelves(true, listOf(recording)).single().items.single().browseId)
+        assertTrue(shelves(false, listOf(recording)).isEmpty())
+        assertTrue(shelves(true, emptyList()).isEmpty())
+    }
+
     @Test fun incompleteOrCrossStorefrontCollectionNeverCreatesCard() {
         for (id in listOf(null, "itunes:us:album:8", "itunes:br:track:8", mbid)) {
             val invalid = ranked.copy(recording = recording.copy(nativeAlbumId = id))
