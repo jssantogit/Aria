@@ -12,6 +12,10 @@ on:
         description: 'Comma-separated frozen corpus IDs; empty means all 30'
         type: string
         default: ''
+      recover_context:
+        description: 'Opt-in contextual recovery (kpop1, seventeen_very_nice only)'
+        type: boolean
+        default: false
   push:
     branches: [integration/soulseek-publication-20261128]
     paths:
@@ -91,6 +95,7 @@ jobs:
           ARIA_LIVE_CASES: ${{ github.event_name == 'push' && '' || inputs.cases }}
           ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && (contains(github.event.head_commit.message, '[acquisition-live-lossless]') && 'lossless_controls' || 'controls123') || inputs.corpus }}
           # Requested calibration audit: sanitized basenames only; explicit false disables.
+          ARIA_LIVE_RECOVERY: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_context && 'true' || 'false' }}
           ARIA_LIVE_NAMES: ${{ vars.SOULSEEK_LIVE_EXPORT_FILENAMES != 'false' && 'true' || 'false' }}
           SLSK_USER: ${{ secrets.SOULSEEK_CI_USERNAME || secrets.SOULSEEK_USERNAME || secrets.SOULSEEK_USER }}
           SLSK_PASS: ${{ secrets.SOULSEEK_CI_PASSWORD || secrets.SOULSEEK_PASSWORD || secrets.SOULSEEK_PASS }}
@@ -117,6 +122,7 @@ jobs:
           path: |
             acquisition-live-results/*/acquisition-live-report.tsv
             acquisition-live-results/*/acquisition-live-search.tsv
+            acquisition-live-results/*/acquisition-live-recovery.tsv
             acquisition-live-results/run-status.tsv
             acquisition-live-results/control-status.tsv
             acquisition-live-results/v2-comparison.json

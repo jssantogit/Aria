@@ -10,6 +10,12 @@ fi
 cases="${ARIA_LIVE_CASES:-}"
 corpus="${ARIA_LIVE_CORPUS:-kpop1}"
 names="${ARIA_LIVE_NAMES:-false}"
+recovery="${ARIA_LIVE_RECOVERY:-false}"
+[[ "$recovery" == true || "$recovery" == false ]] || exit 1
+if [[ "$recovery" == true && ( "$corpus" != kpop1 || "$cases" != seventeen_very_nice ) ]]; then
+  echo "Contextual recovery requires the single reviewed reference case."
+  exit 1
+fi
 [[ "$corpus" == kpop1 || "$corpus" == mixed2 || "$corpus" == mixed3 ]] || exit 1
 [[ "$names" == true || "$names" == false ]] || exit 1
 if [[ -n "$cases" && ! "$cases" =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]]; then
@@ -32,7 +38,7 @@ unset SLSK_USER SLSK_PASS
 # Do not expose raw instrumentation output or logcat. Only typed counters
 # from the focused test are retained and published.
 set +e
-adb shell am instrument -w -r -e aria_live_corpus "$corpus" -e aria_live_names "$names" -e aria_live_cases "${cases:-all}" -e class com.music.aria.acquisition.live.SoulseekLiveSelectionTest com.dev.aria.test/androidx.test.runner.AndroidJUnitRunner >"$raw" 2>&1
+adb shell am instrument -w -r -e aria_live_corpus "$corpus" -e aria_live_names "$names" -e aria_live_recovery "$recovery" -e aria_live_cases "${cases:-all}" -e class com.music.aria.acquisition.live.SoulseekLiveSelectionTest com.dev.aria.test/androidx.test.runner.AndroidJUnitRunner >"$raw" 2>&1
 rc=$?
 set -e
 printf 'case\tsearch\tdecision\treason\tobserved\teligible\trank_rejected\tpreflight_rejected\talbum_rejected\tquality_rejected\ttruncated\telapsed_ms\trank_detail\tpreflight_detail\talbum_detail\tquality_detail\tartist_credit_gaps\tmissing_title\tmissing_artist\ttie_resolution\ttie_groups\tv2_status\tv2_reason\tv2_relation\tv2_planned_probes\tv2_alternative_encode\tlossless_reason\tlossless_relation\tvariant_reason\tvariant_relation\tnormalized_reason\tnormalized_relation\tquarantine_reason\tquarantine_relation\tstandard_rate_reason\tstandard_rate_relation\n' > acquisition-live-report.tsv
@@ -41,6 +47,11 @@ cat acquisition-live-report.tsv
 printf 'case\tinitial_kind\tfallback_1_kind\tfallback_2_kind\ttickets\tbudget_skipped\tinitial_replies\tfallback_1_replies\tfallback_2_replies\tinitial_files\tfallback_1_files\tfallback_2_files\treachability\tdirect_accepted\tindirect_offers\tindirect_connected\traw_responses\tshadow_title_filtered\tadmitted\tunsupported_format\ttruncated_slots\tconnect_failed\tinit_failed\treply_failed\treply_timeout\treply_eof\treply_rejected\tserver_policy_notice\n' > acquisition-live-search.tsv
 awk -F= '/^INSTRUMENTATION_STATUS: aria_search=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==28) print $2}' "$raw" >> acquisition-live-search.tsv
 cat acquisition-live-search.tsv
+if [[ "$recovery" == true ]]; then
+  printf 'case\tinitial_status\tfinal_status\treason\tplanned\tinspected\tcorroborated\tcontradictory\tselected_ordinal\n' > acquisition-live-recovery.tsv
+  awk -F= '/^INSTRUMENTATION_STATUS: aria_recovery=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t]+$/ && split($2,a,"\t")==9) print $2}' "$raw" >> acquisition-live-recovery.tsv
+  cat acquisition-live-recovery.tsv
+fi
 # Only the structured candidate payload is exported; never raw logcat.
 python3 - "$raw" "$names" <<'PY'
 import base64, json, sys
@@ -59,7 +70,7 @@ with open("acquisition-live-candidates.jsonl","w",encoding="utf-8") as out:
         out.write(json.dumps(obj,ensure_ascii=False)+"\n")
 PY
 # Check identity set, not merely row count. Duplicate/missing rows fail closed.
-if [[ "$rc" != 0 ]] || ! grep -q 'OK (1 test)' "$raw" || ! python3 - "$cases" <<'PY'
+if [[ "$rc" != 0 ]] || ! grep -q 'OK (1 test)' "$raw" || ! python3 - "$cases" "$recovery" <<'PY'
 import csv, sys, json, collections
 with open("acquisition-live-report.tsv", newline="") as f:
     reports = list(csv.DictReader(f, delimiter="\t"))
@@ -72,6 +83,22 @@ with open("acquisition-live-search.tsv", newline="") as f:
 assert search_ids == ids, "Missing or misordered discovery audit"
 assert len(ids) == len(set(ids)), "Duplicate report rows"
 assert (ids == requested if requested else len(ids) == 30), "Incomplete or misordered corpus"
+if sys.argv[2] == "true":
+    with open("acquisition-live-recovery.tsv", newline="") as f:
+        recovery_rows=list(csv.DictReader(f,delimiter="\t"))
+    assert ids==["seventeen_very_nice"] and len(recovery_rows)==1
+    recovery=recovery_rows[0]
+    assert recovery["case"]==ids[0], "Unexpected recovery case"
+    statuses={"PROVISIONAL","RECOVER_EVIDENCE","ABSTAIN","NOT_EVALUATED"}
+    assert recovery["initial_status"] in statuses and recovery["final_status"] in statuses
+    planned,inspected,corroborated,contradictory,ordinal=(
+        int(recovery[k]) for k in ("planned","inspected","corroborated","contradictory","selected_ordinal"))
+    assert 0<=inspected<=planned<=3 and 0<=corroborated<=3*inspected and 0<=contradictory<=9
+    assert 0<=ordinal<=int(reports[0]["observed"])
+    assert (ordinal>0)==(recovery["final_status"]=="PROVISIONAL")
+    assert recovery["initial_status"]!="NOT_EVALUATED" or (recovery["final_status"]=="NOT_EVALUATED" and planned==0)
+    assert recovery["final_status"]!="PROVISIONAL" or recovery["initial_status"]=="PROVISIONAL" or (
+        inspected>0 and corroborated>0 and contradictory==0), "Unexpected positive recovery"
 # Reconcile per-candidate audit against the real coordinator's report.
 # An instrumentation success alone must not hide missing candidate evidence.
 groups = collections.defaultdict(list)
