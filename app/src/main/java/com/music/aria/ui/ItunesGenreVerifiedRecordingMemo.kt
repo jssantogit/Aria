@@ -89,6 +89,30 @@ internal class ItunesGenreVerifiedRecordingMemo(
                 (detail.upc != null && rows.any { it.upc != null && it.upc != detail.upc }) ||
                 rows.any { it.trackCount != null && it.trackCount != detail.trackCount } ||
                 !AppleExploreGenrePolicy.matches(tag, detail.genre)) return@mapNotNull null
+            // A landing can omit tracks, but any observations it does
+            // supply must agree with the reconciled edition. Never let a
+            // cached tracklist override a newer contradictory native claim.
+            val detailTracks = detail.tracks.associateBy { it.scopedId }
+            val verifiedIds = memo.links.associate {
+                it.appleScopedId to it.musicBrainzRecordingId
+            }
+            if (rows.any { row ->
+                    row.tracks.any { observed ->
+                        val verified = detailTracks[observed.scopedId]
+                        verified == null || observed.type != verified.type ||
+                            observed.collectionId != verified.collectionId ||
+                            observed.storefront != verified.storefront ||
+                            observed.title != verified.title ||
+                            observed.artistId != verified.artistId ||
+                            observed.artistName != verified.artistName ||
+                            (observed.discNumber != null && verified.discNumber != null &&
+                                observed.discNumber != verified.discNumber) ||
+                            (observed.trackNumber != null && verified.trackNumber != null &&
+                                observed.trackNumber != verified.trackNumber)
+                    } || row.musicBrainzRecordingIds.any { (id, mbid) ->
+                        verifiedIds[id] != mbid
+                    }
+                }) return@mapNotNull null
             detail.copy(musicBrainzRecordingIds = emptyMap()) to memo.links
         }
         return itunesGenreRecordingEvidence(tag, storefront, joined.map { it.first },
