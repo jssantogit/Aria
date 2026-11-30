@@ -112,4 +112,65 @@ class A0V2FrozenReplayCorpusTest {
         assertEquals(24,v1.cases)
         assertEquals(24,v2.cases)
     }
+
+    /**
+     * Counterfactual stricter identity gate. Keep the original corpus and
+     * current V2 output unchanged. The audit may downgrade a supported
+     * signal, but cannot erase a legacy contradiction or grant new evidence.
+     * Labels are fixed independently of both policies.
+     */
+    @Test fun orderedIdentityAuditCounterfactual() {
+        var currentCorrect=0
+        var auditedCorrect=0
+        var auditedWrong=0
+        var auditedUnjudged=0
+        var auditedAbstained=0
+        var changed=0
+        var downgraded=0
+        val signal=A0V2SelectionPolicy.Signal.SUPPORTED
+        val conflict=A0V2SelectionPolicy.Signal.CONTRADICTED
+        val unknown=A0V2SelectionPolicy.Signal.UNKNOWN
+        fun intersect(a:A0V2SelectionPolicy.Signal,b:A0V2SelectionPolicy.Signal)=when {
+            a==conflict || b==conflict -> conflict
+            a==signal && b==signal -> signal
+            else -> unknown
+        }
+        for(c in cases) {
+            val intent=A0V2EvidenceExtractor.intent(c.target,quality)!!
+            val observed=c.offers.mapIndexed { i,f -> offer(c.target,f,i) }
+            val extracted=observed.map { A0V2EvidenceExtractor.extract(c.target,intent,it) }
+            val current=A0V2SelectionPolicy.preview(intent,extracted)
+            val audited=observed.mapIndexed { i,choice ->
+                val candidate=extracted[i]
+                val strict=A0V2OrderedIdentityAudit.evaluate(intent,choice.claim.filename,choice.remotePath)
+                val identity=candidate.identity.copy(
+                    title=intersect(candidate.identity.title,strict.title),
+                    artist=intersect(candidate.identity.artist,strict.artist))
+                if(identity!=candidate.identity)downgraded++
+                A0V2SelectionPolicy.Candidate(candidate.claim,identity,candidate.availability,
+                    candidate.explicitEncodeContext && identity.title==signal && identity.artist==signal)
+            }
+            val decision=A0V2SelectionPolicy.preview(intent,audited)
+            if(current.selectedIndex?.let { c.offers[it].label }==Label.COMPATIBLE)currentCorrect++
+            if(current.selectedIndex!=decision.selectedIndex)changed++
+            when(decision.selectedIndex?.let { c.offers[it].label }) {
+                Label.COMPATIBLE -> auditedCorrect++
+                Label.INCOMPATIBLE -> auditedWrong++
+                Label.UNKNOWN -> auditedUnjudged++
+                null -> auditedAbstained++
+            }
+            if(c.expectCorrect)
+                assertEquals(c.id,Label.COMPATIBLE,decision.selectedIndex?.let { c.offers[it].label })
+            assertFalse(decision.authorizesTransfer)
+            println("V2_ORDERED_AUDIT_V1 id="+c.id+" current="+current.status+
+                " audited="+decision.status+" changed="+(current.selectedIndex!=decision.selectedIndex)+
+                " reason="+decision.reason)
+        }
+        assertEquals(0,auditedWrong)
+        assertEquals(cases.size,auditedCorrect+auditedWrong+auditedUnjudged+auditedAbstained)
+        println("V2_ORDERED_AUDIT_V1 summary currentCorrect="+currentCorrect+
+            " auditedCorrect="+auditedCorrect+" wrong="+auditedWrong+
+            " unjudged="+auditedUnjudged+" abstained="+auditedAbstained+
+            " changed="+changed+" candidateDowngrades="+downgraded)
+    }
 }
