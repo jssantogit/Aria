@@ -39,8 +39,11 @@ jobs:
           git fetch /tmp/idm-ams-base/idm-ams-final-candidate.bundle refs/heads/idm-ams-final-candidate
           test "$(git rev-parse FETCH_HEAD)" = "$base"
           test "$(git rev-parse "$base^{tree}")" = 2f4961ad50139d138e62da1fe9297af16cee419b
-          git bundle verify /tmp/idm-ams-artwork/artwork-followup.bundle
-          git fetch /tmp/idm-ams-artwork/artwork-followup.bundle refs/heads/idm-ams-artwork-followup
+          # Multiple upload roots preserve their common ancestor inside the ZIP.
+          mapfile -t artwork_bundles < <(find /tmp/idm-ams-artwork -type f -name artwork-followup.bundle)
+          test "${#artwork_bundles[@]}" = 1
+          git bundle verify "${artwork_bundles[0]}"
+          git fetch "${artwork_bundles[0]}" refs/heads/idm-ams-artwork-followup
           test "$(git rev-parse FETCH_HEAD)" = "$art"
           test "$(git rev-parse "$art^{tree}")" = ac39986697e77256e8e413d94c8f16fd34edc271
           test "$(git show -s --format=%P "$art")" = "$base"
