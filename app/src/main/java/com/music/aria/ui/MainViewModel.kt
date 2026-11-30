@@ -4126,8 +4126,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var canonicalGenreResultTag: String? = null
         private set
 
+    internal val musicBrainzGenreDirectory by lazy {
+        MusicBrainzGenreDirectory(viewModelScope,{ ProviderRuntime.gateOrNull() },musicBrainzEditorialSearch)
+    }
+
+    private fun musicBrainzGenreQuery(tag: String): String? =
+        if (com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId(tag) != null)
+            musicBrainzGenreDirectory.category(tag)?.title
+        else canonicalAllExploreGenres.firstOrNull { it.tag == tag }?.tag
+
     fun loadCanonicalGenre(tag: String) {
-        val selected = canonicalAllExploreGenres.firstOrNull { it.tag == tag } ?: return
+        val query = musicBrainzGenreQuery(tag) ?: return
+        val selected = canonicalAllExploreGenres.firstOrNull { it.tag == tag }
+            ?: CanonicalExploreGenre(tag,query)
         // A refresh, provider switch or genre navigation revokes the previous
         // continuation. Never append pages from an older tag/request epoch.
         canonicalGenrePagingEpoch.invalidateAndNext()
@@ -4161,7 +4172,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         canonicalGenreJob = viewModelScope.launch(Dispatchers.IO) {
             val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
             val todayIso = today.toString()
-            val historical = try { musicBrainzEditorialSearch.searchReleaseGroupsForTag(selected.tag, 60) }
+            val historical = try { musicBrainzEditorialSearch.searchReleaseGroupsForTag(query, 60) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { null }
             if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
@@ -4170,7 +4181,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // accidentally hidden by MusicBrainz relevance ordering.
             val recent = try {
                 musicBrainzEditorialSearch.searchRecentReleaseGroupsForTag(
-                    selected.tag, today.minusDays(180).toString(), todayIso, limit = 40,
+                    query, today.minusDays(180).toString(), todayIso, limit = 40,
                 )
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { null }
@@ -4217,7 +4228,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     canonicalEditorialReleaseType(it) == "Album"
                 }) {
                 val additional = try {
-                    musicBrainzEditorialSearch.searchAlbumReleaseGroupsForTag(selected.tag, 24)
+                    musicBrainzEditorialSearch.searchAlbumReleaseGroupsForTag(query, 24)
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (_: Exception) { null }
                 if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
@@ -4237,7 +4248,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Artist-to-genre membership is sourced from this exact MusicBrainz
             // tag query, never inferred from an album title or artist spelling.
             val artists = try {
-                musicBrainzEditorialSearch.searchArtistsForTag(selected.tag, 18)
+                musicBrainzEditorialSearch.searchArtistsForTag(query, 18)
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { null }
             if (gate.accept(ticket) && canonicalGenreEpoch.isCurrent(generation)) {
@@ -4261,7 +4272,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             if (chartTicket != null) {
                 val tagged = try {
-                    musicBrainzEditorialSearch.searchRecordingsForTag(selected.tag, 40)
+                    musicBrainzEditorialSearch.searchRecordingsForTag(query, 40)
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (_: Exception) { null }
                 if (!gate.accept(ticket) || !gate.accept(chartTicket) ||
@@ -4309,8 +4320,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * to an independent rail, without altering Apple/Discogs priority or IDs.
      */
     fun loadMoreCanonicalGenre(tag: String) {
+        val query = musicBrainzGenreQuery(tag) ?: return
         if (canonicalGenreResultTag != tag ||
-            canonicalAllExploreGenres.none { it.tag == tag } ||
             _canonicalGenreResults.value !is UiState.Success
         ) return
         val current = _canonicalGenrePaging.value
@@ -4327,7 +4338,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         canonicalGenrePagingJob = viewModelScope.launch(Dispatchers.IO) {
             val result = try {
                 musicBrainzEditorialSearch.searchReleaseGroupsForTag(
-                    tag, limit = 60, offset = offset,
+                    query, limit = 60, offset = offset,
                 )
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { null }

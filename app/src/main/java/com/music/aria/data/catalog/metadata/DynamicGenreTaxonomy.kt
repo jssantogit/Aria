@@ -135,6 +135,7 @@ internal fun nativeGenreRouteProvider(tag: String): ProviderKey? = when {
     itunesNativeGenreLabel(tag) != null -> BuiltInProviderKeys.ITUNES
     amsNativeGenreId(tag) != null -> BuiltInProviderKeys.APPLE_MUSIC_WEB
     discogsNativeGenreKey(tag) != null -> BuiltInProviderKeys.DISCOGS
+    musicBrainzNativeGenreId(tag) != null -> BuiltInProviderKeys.MUSICBRAINZ
     else -> null
 }
 
@@ -189,3 +190,20 @@ internal fun observedDiscogsGenreQuery(tag: String, observations: List<NativeGen
         row.title, isStyle = kind == NativeGenreKind.STYLE,
     ).takeIf { it.isValid() }
 }
+
+internal const val MB_NATIVE_GENRE_PREFIX = "mb-native:"
+
+internal fun musicBrainzNativeGenreId(tag: String): String? =
+    tag.takeIf { it.startsWith(MB_NATIVE_GENRE_PREFIX) }
+        ?.removePrefix(MB_NATIVE_GENRE_PREFIX)
+        ?.takeIf { it.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) }
+
+internal fun musicBrainzNativeGenreTag(row: NativeGenreObservation): String =
+    MB_NATIVE_GENRE_PREFIX + row.key.nativeId
+
+/** Only names that the existing quoted MusicBrainz tag query can safely use. */
+internal fun musicBrainzNativeQueryLabel(title: String): String? =
+    nativeGenreLabelKey(title)?.takeIf {
+        it.matches(Regex("^[\\p{L}\\p{N}][\\p{L}\\p{N} &/+'’().-]{1,79}$")) &&
+            !it.contains("&&") && !it.endsWith("-") && !it.endsWith("&")
+    }

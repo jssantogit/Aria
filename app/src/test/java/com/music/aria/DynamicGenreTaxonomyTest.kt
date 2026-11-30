@@ -55,6 +55,18 @@ class DynamicGenreTaxonomyTest {
             com.music.aria.ui.DiscogsGenrePageSnapshot()).isEmpty())
     }
 
+    @Test fun musicBrainzDirectoryUsesNativeIdsAndRawCursor() {
+        val id="12345678-1234-1234-1234-123456789abc"
+        val raw="""{"genre-count":3,"genre-offset":0,"genres":[{"id":"$id","name":"Soul Jazz"},{"id":"invalid","name":"favorite"}]}"""
+        val page=requireNotNull(parseMusicBrainzGenreDirectory(raw,0,2))
+        assertEquals(2,page.nextOffset)
+        assertEquals(id,page.items.single().key.nativeId)
+        assertEquals(BuiltInProviderKeys.MUSICBRAINZ,nativeGenreRouteProvider(musicBrainzNativeGenreTag(page.items.single())))
+        assertNull(parseMusicBrainzGenreDirectory(raw,1,2))
+        assertEquals("soul jazz",musicBrainzNativeQueryLabel("Soul Jazz"))
+        assertNull(musicBrainzNativeQueryLabel("jazz\" OR *"))
+    }
+
     @Test fun onlyExplicitSameScopeAcyclicRelationshipsSurvive() {
         val root = NativeGenreKey(BuiltInProviderKeys.DISCOGS,null,"Jazz",NativeGenreKind.GENRE)
         val style = root.copy(nativeId="Soul Jazz",kind=NativeGenreKind.STYLE)

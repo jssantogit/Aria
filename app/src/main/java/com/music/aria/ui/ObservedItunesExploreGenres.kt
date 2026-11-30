@@ -57,16 +57,19 @@ internal fun rememberDynamicExploreGenres(
     session: AppleMusicWebEditorialUiSession,
     visible: Boolean,
     discogs: DiscogsNativeCatalogSession,
+    mb: MusicBrainzGenreDirectory,
 ): List<CanonicalExploreGenre> {
+    val mbGenres = mb.genres.collectAsStateWithLifecycle().value
     val discogsHome = discogs.homePaging.collectAsStateWithLifecycle().value
     val discogsGenre = discogs.genrePaging.collectAsStateWithLifecycle().value
     LaunchedEffect(ordered,visible) {
+        if (visible && BuiltInProviderKeys.MUSICBRAINZ in ordered) mb.load() else mb.purgeRevoked()
         if (visible && BuiltInProviderKeys.APPLE_MUSIC_WEB in ordered) session.loadTaxonomy()
         else session.purgeRevoked()
     }
-    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre) {
+    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre,mbGenres) {
         observedItunesExploreGenres(ordered,home,genres) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
-            observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre)
+            observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre) + observedMusicBrainzExploreGenres(ordered,mbGenres)
     }
 }
 
