@@ -1,0 +1,221 @@
+name: IDM AMS · artwork-only recovery and admission
+on:
+  push:
+    branches: [fix/idm-ams-artwork-only-smoke-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: idm-ams-complete-candidate
+          run-id: 46343535877
+          github-token: ${{ github.token }}
+          path: /tmp/idm-ams-base
+      - name: Restore immutable candidate and patch artwork recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=5b38d1fa3ec145f5057f3f44c6a0794189e7f8a5
+          git bundle verify /tmp/idm-ams-base/idm-ams-final-candidate.bundle
+          git fetch /tmp/idm-ams-base/idm-ams-final-candidate.bundle refs/heads/idm-ams-final-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = 2f4961ad50139d138e62da1fe9297af16cee419b
+          git switch --detach "$base"
+          mkdir -p /tmp/idm-ams-artwork
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("app/src/main/java/com/music/aria")
+          md=root/"data/catalog/metadata"
+          p=md/"AppleArtworkResolutionTelemetry.kt"
+          assert not p.exists()
+          p.write_text("""package com.music.aria.data.catalog.metadata
+
+          /** Process-local anonymous resolution evidence, separate from CDN/Coil. */
+          internal object AppleArtworkResolutionTelemetry {
+              enum class Stage {
+                  GROUP_REQUEST, GROUP_POLICY_DENIED, GROUP_SOURCE_UNAVAILABLE,
+                  GROUP_NO_UNIQUE_EDITION, GROUP_EDITION_REJECTED, GROUP_VERIFIED,
+                  EDITION_REQUEST, EDITION_POLICY_DENIED, EDITION_SOURCE_UNAVAILABLE,
+                  EDITION_IDENTITY_REJECTED, EDITION_NO_LINK_OR_BARCODE,
+                  EDITION_LINK_VERIFIED, EDITION_BARCODE_REJECTED, EDITION_BARCODE_VERIFIED,
+              }
+              private val counts = java.util.concurrent.atomic.AtomicLongArray(Stage.entries.size)
+              fun record(stage: Stage) { counts.incrementAndGet(stage.ordinal) }
+              fun lines(): List<String> = Stage.entries.map {
+                  "apple_artwork_resolution_" + it.name.lowercase(java.util.Locale.ROOT) +
+                      "=" + counts.get(it.ordinal)
+              }
+          }
+          """)
+          p=md/"AppleVerifiedGroupCardArtworkResolver.kt"
+          data=p.read_text()
+          def replace(old,new):
+              global data
+              assert data.count(old)==1,(p,old,data.count(old))
+              data=data.replace(old,new)
+          replace("        MusicBrainzCatalogGraph().browseGroupReleases(group, limit = 100)",
+                  """        retryTransientArtistDiscography(fetch = {
+                      MusicBrainzCatalogGraph().browseGroupReleases(group, limit = 100)
+                  })""")
+          replace("        if (artworkGate != null && ticket == null) return null",
+                  """        AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_REQUEST)
+                  if (artworkGate != null && ticket == null) {
+                      AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_POLICY_DENIED)
+                      return null
+                  }""")
+          replace("            val editionId = page?.let {",
+                  """            // No response is not evidence that an edition is absent.
+                      // Do not poison a later visit's negative selection cache.
+                      if (page == null) {
+                          AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_SOURCE_UNAVAILABLE)
+                          return@withLock null
+                      }
+                      val editionId = page.let {""")
+          replace("            val candidate = if (editionId != null) try {",
+                  """            if (editionId == null)
+                          AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_NO_UNIQUE_EDITION)
+                      val candidate = if (editionId != null) try {""")
+          replace("            synchronized(cache) {\n                if (cache.size >= 96",
+                  """            if (proof != null)
+                          AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_VERIFIED)
+                      else if (editionId != null)
+                          AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.GROUP_EDITION_REJECTED)
+                      synchronized(cache) {
+                          if (cache.size >= 96""")
+          replace("clockMs() + if (proof != null) 6 * 60 * 60_000L else 15 * 60_000L,",
+                  """clockMs() + when {
+                                  proof != null -> 6 * 60 * 60_000L
+                                  editionId == null -> 15 * 60_000L
+                                  else -> 30_000L // exact edition resolution may have failed transiently
+                              },""")
+          p.write_text(data)
+          p=md/"AppleVerifiedEditionArtworkResolver.kt"
+          data=p.read_text()
+          replace("when (val result = MusicBrainzCatalogGraph().lookupRelease(mbid)) {",
+                  """when (val result = retryTransientArtistDiscography(fetch = {
+                      MusicBrainzCatalogGraph().lookupRelease(mbid)
+                  })) {""")
+          replace("        if (artworkGate != null && ticket == null) return null",
+                  """        AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_REQUEST)
+                  if (artworkGate != null && ticket == null) {
+                      AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_POLICY_DENIED)
+                      return null
+                  }""")
+          # The nullable edition-source interface cannot distinguish a network
+          # failure from no proof. Keep a short bounded negative cache, not 15 min.
+          replace("clockMs() + if (result == null) 15 * 60_000L else 6 * 60 * 60_000L,",
+                  "clockMs() + if (result == null) 30_000L else 6 * 60 * 60_000L,")
+          replace("        val mb = edition.read(id) ?: return null",
+                  """        val mb = edition.read(id) ?: run {
+                      AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_SOURCE_UNAVAILABLE)
+                      return null
+                  }""")
+          replace("        ) return null\n        // An explicit MB Release",
+                  """        ) {
+                      AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_IDENTITY_REJECTED)
+                      return null
+                  }
+                  // An explicit MB Release""")
+          replace("        if (linkedProof != null) return linkedProof",
+                  """        if (linkedProof != null) {
+                      AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_LINK_VERIFIED)
+                      return linkedProof
+                  }""")
+          replace("""        val barcode = mb.barcode?.trim()?.takeIf(upcPattern::matches)
+                      ?: return null
+                  return resolveByBarcode(mb, id, storefront, barcode)""",
+                  """        val barcode = mb.barcode?.trim()?.takeIf(upcPattern::matches) ?: run {
+                      AppleArtworkResolutionTelemetry.record(AppleArtworkResolutionTelemetry.Stage.EDITION_NO_LINK_OR_BARCODE)
+                      return null
+                  }
+                  val proof = resolveByBarcode(mb, id, storefront, barcode)
+                  AppleArtworkResolutionTelemetry.record(if (proof == null)
+                      AppleArtworkResolutionTelemetry.Stage.EDITION_BARCODE_REJECTED
+                      else AppleArtworkResolutionTelemetry.Stage.EDITION_BARCODE_VERIFIED)
+                  return proof""")
+          p.write_text(data)
+          p=root/"diagnostics/CatalogCoverDiagnostics.kt"
+          data=p.read_text()
+          replace('        add("apple_cdn_window=since_app_process_start")',
+                  '''        add("apple_cdn_window=since_app_process_start")
+                  addAll(com.music.aria.data.catalog.metadata.AppleArtworkResolutionTelemetry.lines())''')
+          p.write_text(data)
+          t=Path("app/src/test/java/com/music/aria/AppleVerifiedGroupCardArtworkResolverTest.kt")
+          data=t.read_text()
+          marker="    @Test fun cancellationPropagatesInsteadOfNegativeCaching()"
+          assert data.count(marker)==1
+          data=data.replace(marker,"""    @Test fun unavailableGroupDoesNotPoisonNextAttempt() = runBlocking {
+                  var browses = 0
+                  val resolver = AppleVerifiedGroupCardArtworkResolver(
+                      groups = AppleGroupCardEditionSource {
+                          if (++browses == 1) MusicBrainzCatalogGraphResult.Failure(
+                              MusicBrainzCatalogSearchFailure.UNAVAILABLE)
+                          else MusicBrainzCatalogGraphResult.Success(page(edition()))
+                      },
+                      editions = AppleGroupCardArtworkSource { _, _ -> verified },
+                  )
+                  assertNull(resolver.resolve(group, "br"))
+                  assertEquals(verified, resolver.resolve(group, "br"))
+                  assertEquals(2, browses)
+              }
+
+              @Test fun unknownEditionFailureExpiresWithoutWaitingFifteenMinutes() = runBlocking {
+                  var now = 1000L
+                  var lookups = 0
+                  val resolver = AppleVerifiedGroupCardArtworkResolver(
+                      groups = AppleGroupCardEditionSource {
+                          MusicBrainzCatalogGraphResult.Success(page(edition()))
+                      },
+                      editions = AppleGroupCardArtworkSource { _, _ ->
+                          if (++lookups == 1) null else verified
+                      },
+                      clockMs = { now },
+                  )
+                  assertNull(resolver.resolve(group, "br"))
+                  assertNull(resolver.resolve(group, "br"))
+                  assertEquals(1, lookups)
+                  now += 31_000L
+                  assertEquals(verified, resolver.resolve(group, "br"))
+                  assertEquals(2, lookups)
+              }
+
+          """+marker)
+          t.write_text(data)
+          PY
+          git add -- app/src
+          git diff --cached --check
+          git -c user.name="Aria CI" -c user.email="actions@users.noreply.github.com" commit -m "Distinguish transient artwork identity failures and expose anonymous resolution stages"
+          git update-ref refs/heads/idm-ams-artwork-followup HEAD
+          git bundle create /tmp/idm-ams-artwork/artwork-followup.bundle refs/heads/idm-ams-artwork-followup "^$base"
+          git diff "$base" HEAD > /tmp/idm-ams-artwork/artwork-followup.patch
+          printf 'ARTWORK_CANDIDATE|%s|%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify independent artwork capability and strict identity regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:testDevDebugUnitTest --tests '*ItunesArtworkOnlyCapabilityTest' --tests '*AppleVerifiedGroupCardArtworkResolverTest' --tests '*AppleVerifiedEditionArtworkResolverTest' --tests '*AppleExactEditionArtworkBridgeTest' --tests '*CatalogCoverDiagnosticsTest' --tests '*CanonicalPublicArtworkPriorityTest' --tests '*DiscogsVerifiedAppleArtworkTest' --continue --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idm-ams-artwork-only-followup
+          path: |
+            /tmp/idm-ams-artwork/
+            app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 7
