@@ -79,6 +79,7 @@ internal data class MusicBrainzCatalogReleaseDetail(
     val editionLabelCatalogComplete: Boolean = true,
     /** Explicit direct Release URL linkage; Group/artist links are not evidence. */
     val linkedAppleAlbumIds: List<Long> = emptyList(),
+    val linkedDiscogsReleaseIds: List<Long> = emptyList(),
 )
 
 /** Transient source proof; defaults deliberately deny destructive reconciliation. */
@@ -437,6 +438,7 @@ internal class MusicBrainzCatalogGraph(
                 status = data.string("status"),
                 barcode = data.string("barcode"),
                 linkedAppleAlbumIds = musicBrainzAppleReleaseAlbumIds(data["relations"]),
+                linkedDiscogsReleaseIds = musicBrainzDiscogsReleaseIds(data["relations"]),
                 artistCreditNames = data.artistCreditNames(),
                 editionLabels = data.array("label-info").take(12).mapNotNull { entry ->
                     val info = entry as? JsonObject ?: return@mapNotNull null
