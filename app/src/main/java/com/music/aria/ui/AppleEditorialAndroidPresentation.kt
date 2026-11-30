@@ -9,6 +9,7 @@ import com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy
 import java.time.LocalDate
 import com.music.aria.data.catalog.metadata.ItunesEditorialReleaseFormat
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.screens.AppleEditorialSearchRow
 
@@ -243,12 +244,12 @@ internal fun appleFirstHomeShelves(
         if (items.isEmpty()) null else shelf.copy(items = items)
     }
     return buildList {
-        if (launches.isNotEmpty()) add(HomeShelf(releasesHeading, cards(launches)))
-        if (discovery.isNotEmpty()) add(HomeShelf(discoveryHeading, cards(discovery)))
-        if (albums.isNotEmpty()) add(HomeShelf("Álbuns", cards(albums)))
-        if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", cards(singles)))
+        if (launches.isNotEmpty()) add(HomeShelf(releasesHeading, cards(launches), catalogRole = CatalogShelfRole.HOME_RELEASES))
+        if (discovery.isNotEmpty()) add(HomeShelf(discoveryHeading, cards(discovery), catalogRole = CatalogShelfRole.HOME_DISCOVERY))
+        if (albums.isNotEmpty()) add(HomeShelf("Álbuns", cards(albums), catalogRole = CatalogShelfRole.HOME_ALBUMS))
+        if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", cards(singles), catalogRole = CatalogShelfRole.HOME_SINGLES_EPS))
         if (other.isNotEmpty()) add(HomeShelf("Outros lançamentos", cards(other)))
-        if (more.isNotEmpty()) add(HomeShelf("Mais para explorar", cards(more)))
+        if (more.isNotEmpty()) add(HomeShelf("Mais para explorar", cards(more), catalogRole = CatalogShelfRole.HOME_MORE))
         addAll(local)
     }
 }
