@@ -87,9 +87,10 @@ internal object A0V2RecoveryRound {
         edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
         transport:A0FreshPeerFolderTransport,
         requestCurrent:()->Boolean,
-        sampleTruncated:Boolean=false):Report {
+        sampleTruncated:Boolean=false,
+        verifiedAlias:A0V2VerifiedTitleAlias?=null):Report {
         return recoverCatalogAudited(target,profile,observed,reader,edition,
-            requestCurrent,sampleTruncated) { index,source,slots,current ->
+            requestCurrent,sampleTruncated,verifiedAlias) { index,source,slots,current ->
             transport.inspectInventory(index,source,slots) { !current() }
         }
     }
@@ -105,11 +106,15 @@ internal object A0V2RecoveryRound {
         edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
         requestCurrent:()->Boolean,
         sampleTruncated:Boolean=false,
+        verifiedAlias:A0V2VerifiedTitleAlias?=null,
         probe:(Int,A0ObservedCandidateHandoff.Choice,List<SoulseekBatchPlan.Entry>,()->Boolean)->A0V2FolderInventoryAudit.Result?,
     ):Report {
         val snapshot=observed.toList()
-        val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated)
-        if(!requestCurrent())return blocked(baseline)
+        val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated,
+            verifiedAlias=verifiedAlias)
+        if(!requestCurrent() || (verifiedAlias!=null &&
+            (!verifiedAlias.matchesEdition(edition) || verifiedAlias.queryFor(target)==null)))
+            return blocked(baseline)
         val prepared=target.prepared ?:return blocked(baseline)
         if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile))
             return blocked(baseline)
@@ -117,7 +122,7 @@ internal object A0V2RecoveryRound {
         val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val scope=coroutineContext
             fun current()=scope[kotlinx.coroutines.Job]?.isActive!=false && requestCurrent()
-            recoverAudited(target,profile,snapshot,reference,::current,sampleTruncated) { index,source,slots ->
+            recoverAudited(target,profile,snapshot,reference,::current,sampleTruncated,verifiedAlias) { index,source,slots ->
                 probe(index,source,slots,::current)
             }
         }
@@ -143,11 +148,12 @@ internal object A0V2RecoveryRound {
         siblings:List<SoulseekBatchPlan.Entry>,
         requestCurrent:()->Boolean,
         sampleTruncated:Boolean=false,
+        verifiedAlias:A0V2VerifiedTitleAlias?=null,
         probe:(Int,A0ObservedCandidateHandoff.Choice,List<SoulseekBatchPlan.Entry>)->A0V2FolderInventoryAudit.Result?,
     ):Report {
         val snapshot=observed.toList()
         val slots=listOf(target)+siblings
-        val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated)
+        val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated,verifiedAlias=verifiedAlias)
         if(!requestCurrent())return blocked(baseline)
         if(baseline.initial.status!=A0V2SelectionPolicy.Status.RECOVER_EVIDENCE)return baseline
         val intent=A0V2EvidenceExtractor.intent(target,profile) ?:return blocked(baseline)
@@ -189,7 +195,7 @@ internal object A0V2RecoveryRound {
             inventories.add(inventory)
         }
         if(!requestCurrent())return blocked(baseline,inventories.size)
-        return evaluate(target,profile,snapshot,siblings,inventories,sampleTruncated)
+        return evaluate(target,profile,snapshot,siblings,inventories,sampleTruncated,verifiedAlias)
     }
 
     fun evaluate(target:SoulseekBatchPlan.Entry,
@@ -197,7 +203,8 @@ internal object A0V2RecoveryRound {
         observed:List<A0ObservedCandidateHandoff.Choice>,
         siblings:List<SoulseekBatchPlan.Entry> = emptyList(),
         inventories:List<Inventory> = emptyList(),
-        sampleTruncated:Boolean=false):Report {
+        sampleTruncated:Boolean=false,
+        verifiedAlias:A0V2VerifiedTitleAlias?=null):Report {
         val intent=A0V2EvidenceExtractor.intent(target,profile)
         val seen=HashMap<Pair<String,String>,A0CandidateClaimClusters.Claim>()
         val contradictory=observed.size<=512 && observed.any {
@@ -211,7 +218,7 @@ internal object A0V2RecoveryRound {
             val stop=A0V2SelectionPolicy.Decision(A0V2SelectionPolicy.Status.ABSTAIN,reason)
             return Report(stop,stop,0,0,0,if(contradictory)1 else 0)
         }
-        val original=observed.map { A0V2EvidenceExtractor.extract(target,intent,it) }
+        val original=observed.map { A0V2EvidenceExtractor.extract(target,intent,it,verifiedAlias) }
         val initial=A0V2SelectionPolicy.preview(intent,original)
         val steps=A0V2RecoveryPlanner.plan(initial,observed).steps
         if(steps.isEmpty() || inventories.isEmpty() || inventories.size>3)
@@ -234,7 +241,7 @@ internal object A0V2RecoveryRound {
             inspected++
             for(index in step.candidateIndices) {
                 val result=A0V2ContextCorroboration.evaluate(target,observed[index],siblings,
-                    inventory.choices,profile)
+                    inventory.choices,profile,verifiedAlias=verifiedAlias)
                 when(result.status) {
                     A0V2ContextCorroboration.Status.CORROBORATED -> {
                         val c=original[index]

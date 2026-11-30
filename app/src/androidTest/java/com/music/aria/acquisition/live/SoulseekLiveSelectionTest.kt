@@ -264,7 +264,10 @@ class SoulseekLiveSelectionTest {
                                 A0V2RecoveryRound.recoverCatalog(reference.target,profile,offers,
                                     reference.reader,reference.edition,folder,
                                     { SoulseekActiveSession.isCurrent(generation) &&
-                                        !Thread.currentThread().isInterrupted })
+                                        !Thread.currentThread().isInterrupted },
+                                    verifiedAlias=checkNotNull(
+                                        com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
+                                            reference.target,reference.edition,"1130828898","VERY NICE")))
                             }
                         }
                     }

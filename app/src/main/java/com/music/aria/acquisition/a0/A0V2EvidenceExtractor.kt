@@ -9,6 +9,59 @@ import com.music.aria.acquisition.a0.A0V2SelectionPolicy.Signal
  * Existing Unicode/alias logic is reused, but numerical rank and quality
  * are not identity signals. No network, file I/O or transfer capability.
  */
+/**
+ * Caller-supplied catalog evidence, never inferred from a peer. The current
+ * transport prefilter only preserves aliases with the same title token set;
+ * do not admit arbitrary translations or weaken the canonical request.
+ */
+internal class A0V2VerifiedTitleAlias private constructor(
+    private val trackId:String,private val recording:String,
+    private val release:String,private val group:String,
+    private val canonicalTitle:String,private val alternateQuery:String,
+    private val sourceReleaseKey:String,private val sourceTrackKey:String,
+) {
+    fun queryFor(target:SoulseekBatchPlan.Entry):String? {
+        val intent=target.prepared?.intent ?:return null
+        return alternateQuery.takeIf { target.canonicalMetadataMatches() &&
+            target.trackId==trackId && intent.ids?.recordingMbid==recording &&
+            intent.ids?.releaseMbid==release && intent.ids?.releaseGroupMbid==group &&
+            intent.title==canonicalTitle && !intent.strictExactRelease &&
+            intent.requestedVersion.isEmpty() }
+    }
+    fun matchesEdition(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition):Boolean =
+        edition.releaseMbid==release && edition.groupMbid==group &&
+            edition.sourceReleaseKey==sourceReleaseKey &&
+            edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey }?.recordingMbid==recording
+
+    companion object {
+        /** The caller must already have independently verified the crosswalk
+         * and alternate title for this exact provider track. Not audio proof. */
+        fun fromReconciled(target:SoulseekBatchPlan.Entry,
+            edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+            sourceTrackKey:String,alternateTitle:String):A0V2VerifiedTitleAlias? {
+            val intent=target.prepared?.intent ?:return null
+            val ids=intent.ids ?:return null
+            val recording=ids.recordingMbid ?:return null
+            val release=ids.releaseMbid ?:return null
+            val group=ids.releaseGroupMbid ?:return null
+            if(!target.canonicalMetadataMatches() || intent.strictExactRelease ||
+                intent.requestedVersion.isNotEmpty() || edition.releaseMbid!=release ||
+                edition.groupMbid!=group || edition.slots.size !in 4..64 ||
+                edition.slots.count { it.recordingMbid==recording }!=1 ||
+                edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey }?.recordingMbid!=recording)
+                return null
+            val canonical=A0CandidateRank.tokens(intent.title)
+            val alternate=A0CandidateRank.tokens(alternateTitle)
+            if(canonical.isEmpty() || alternate==canonical || alternate.toSet()!=canonical.toSet())
+                return null
+            val query=com.music.aria.download.SoulseekDownloadRouting.automaticQuery(
+                intent.artistCredits.joinToString(" "),alternateTitle,true) ?:return null
+            return A0V2VerifiedTitleAlias(target.trackId,recording,release,group,
+                intent.title,query,edition.sourceReleaseKey,sourceTrackKey)
+        }
+    }
+}
+
 internal object A0V2EvidenceExtractor {
     // An explicitly named language version is not the unqualified recording.
     // Scope to a trailing version descriptor, not arbitrary language words
@@ -52,14 +105,28 @@ internal object A0V2EvidenceExtractor {
     }
 
     fun extract(target:SoulseekBatchPlan.Entry,intent:A0CanonicalAcquisitionIntent,
-        choice:A0ObservedCandidateHandoff.Choice):A0V2SelectionPolicy.Candidate {
+        choice:A0ObservedCandidateHandoff.Choice,
+        verifiedAlias:A0V2VerifiedTitleAlias?=null):A0V2SelectionPolicy.Candidate {
         val claim=choice.claim
-        val ranked=A0CandidateRank.rank(target.query,claim.filename,claim.bitrateKbps,
+        fun rank(query:String)=A0CandidateRank.rank(query,claim.filename,claim.bitrateKbps,
             remotePath=choice.remotePath,format=claim.format,
             declaredDurationSeconds=claim.durationSeconds,
             expectedDurationSeconds=intent.expectedDurationSeconds,
             declaredSampleRateHz=claim.sampleRateHz,declaredBitDepth=claim.bitDepth,
             sizeBytes=claim.sizeBytes,expectedAlbum=intent.requestedAlbum)
+        val canonicalRank=rank(target.query)
+        val aliasRank=verifiedAlias?.queryFor(target)?.let(::rank)
+        // Only rescue a title presentation mismatch. Never discard a
+        // canonical artist or version contradiction or accept a noisy alias.
+        val aliasUsed=aliasRank!=null &&
+            (canonicalRank.titleTermsIncomplete ||
+                A0CandidateRank.Warning.IDENTITY_AMBIGUOUS in canonicalRank.warnings) &&
+            A0CandidateRank.Warning.ARTIST_CONFLICT !in canonicalRank.warnings &&
+            A0CandidateRank.Warning.VERSION_MISMATCH !in canonicalRank.warnings &&
+            !aliasRank.titleTermsIncomplete && !aliasRank.artistCreditIncomplete &&
+            aliasRank.warnings.none { it in setOf(A0CandidateRank.Warning.IDENTITY_AMBIGUOUS,
+                A0CandidateRank.Warning.ARTIST_CONFLICT,A0CandidateRank.Warning.VERSION_MISMATCH) }
+        val ranked=if(aliasUsed)checkNotNull(aliasRank) else canonicalRank
         val ambiguous=A0CandidateRank.Warning.IDENTITY_AMBIGUOUS in ranked.warnings
         val unsafe=claim.filename.any { it.isISOControl() } ||
             choice.remotePath.any { it.isISOControl() } ||
@@ -99,7 +166,7 @@ internal object A0V2EvidenceExtractor {
         }
         // No inferred alias, stripped track number, generic folder or
         // corroboration-only label can authorize the encode experiment.
-        val explicit=intent.requestedAlbum!=null && !unsafe &&
+        val explicit=intent.requestedAlbum!=null && !unsafe && !aliasUsed &&
             title==Signal.SUPPORTED && artist==Signal.SUPPORTED &&
             version!=Signal.CONTRADICTED && release==Signal.SUPPORTED &&
             A0CandidateRank.tokens(claim.filename.substringBeforeLast('.'))==

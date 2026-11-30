@@ -30,7 +30,7 @@ internal object A0V2ContextCorroboration {
         siblings:List<SoulseekBatchPlan.Entry>,
         inventory:List<A0ObservedCandidateHandoff.Choice>,
         profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
-        truncated:Boolean=false):Result {
+        truncated:Boolean=false,verifiedAlias:A0V2VerifiedTitleAlias?=null):Result {
         val intent=A0V2EvidenceExtractor.intent(target,profile)
             ?:return Result(Status.INVALID)
         val ids=intent.ids ?:return Result(Status.INVALID)
@@ -39,7 +39,7 @@ internal object A0V2ContextCorroboration {
         if(intent.strictExactRelease || siblings.size !in 3..63 ||
             inventory.size !in 1..128 || truncated || folder(source).isBlank())
             return Result(Status.INVALID)
-        val initial=A0V2EvidenceExtractor.extract(target,intent,source)
+        val initial=A0V2EvidenceExtractor.extract(target,intent,source,verifiedAlias)
         val assessed=A0V2SelectionPolicy.assess(intent,initial)
         if(assessed.conflicts.isNotEmpty())return Result(Status.CONTRADICTORY)
         if(assessed.unknown!=setOf(Reason.RELEASE_CONTEXT) ||

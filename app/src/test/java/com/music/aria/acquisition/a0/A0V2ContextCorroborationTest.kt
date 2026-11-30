@@ -39,6 +39,36 @@ class A0V2ContextCorroborationTest {
             holder.releaseShadowChoices().single()
         } finally { socket.close() }
     }
+    @Test fun verifiedSameTokenAliasRescuesOnlyBoundRecording() {
+        val canonical=slot(1,"NICE VERY NICE")
+        val edition=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
+            "collection",release,group,(listOf(canonical)+siblings).mapIndexed { i,entry ->
+                A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("source-"+i,
+                    checkNotNull(entry.prepared?.intent?.ids?.recordingMbid),1,i+1)
+            })
+        val alias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(
+            canonical,edition,"source-0","VERY NICE"))
+        val source=offer("Artist - VERY NICE")
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(canonical,profile))
+        assertNotEquals(A0V2SelectionPolicy.Signal.SUPPORTED,
+            A0V2EvidenceExtractor.extract(canonical,intent,source).identity.title)
+        val scored=A0V2EvidenceExtractor.extract(canonical,intent,source,alias)
+        assertEquals(A0V2SelectionPolicy.Signal.SUPPORTED,scored.identity.title)
+        assertFalse(scored.explicitEncodeContext)
+        assertNull(alias.queryFor(slot(5,"NICE VERY NICE")))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-1","VERY NICE"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-0","Nice"))
+        val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),offer("Artist - Sunshine"))
+        val report=A0V2RecoveryRound.evaluate(canonical,profile,listOf(source),siblings,
+            listOf(A0V2RecoveryRound.Inventory(0,inventory)),verifiedAlias=alias)
+        assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,report.final.status)
+        assertFalse(report.authorizesTransfer)
+        val live=offer("Artist - VERY NICE (Live)")
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            A0V2EvidenceExtractor.extract(canonical,intent,live,alias).identity.version)
+    }
+
     @Test fun explicitLanguageVersionCannotCorroborateUnqualifiedRecording() {
         val original=slot(1,"Love Shot")
         val chinese=slot(5,"Love Shot (Chinese Version)")
