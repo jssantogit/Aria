@@ -4,6 +4,7 @@ import android.content.Context
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
@@ -515,7 +516,9 @@ internal fun projectAppleMusicWebHomeRoom(
         AppleMusicWebHomeShelf.ON_TOUR -> "Agora em turnê"
         AppleMusicWebHomeShelf.COMING_SOON -> "Em breve"
     }
-    return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it) }
+    return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it, catalogRole = CatalogShelfRole.HOME_RELEASES.takeIf {
+        shelf == AppleMusicWebHomeShelf.RECENT_RELEASES
+    }) }
 }
 
 /** ViewModel-owned runtime boundary with the current provider gate and Room.
