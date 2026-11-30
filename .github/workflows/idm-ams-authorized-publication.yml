@@ -23,8 +23,8 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 90); do
-            result=$(gh api repos/jssantogit/Aria/actions/runs/46349746491)
-            test "$(jq -r .head_sha <<< "$result")" = 9ad38f110758de784f9552542f58fdfecbf02be5
+            result=$(gh api repos/jssantogit/Aria/actions/runs/46351364726)
+            test "$(jq -r .head_sha <<< "$result")" = 17c3180a47f824e41f782549f99b53ea0908744e
             test "$(jq -r .head_branch <<< "$result")" = integration/idm-ams-main-promotion-20261130
             if [ "$(jq -r .status <<< "$result")" = completed ]; then
               test "$(jq -r .conclusion <<< "$result")" = success
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: idm-ams-main-promotion-candidate
-          run-id: 46349746491
+          run-id: 46351364726
           github-token: ${{ github.token }}
           path: /tmp/idm-ams-promotion
       - name: Verify candidate bundle, parent chain and complete reports
@@ -64,7 +64,12 @@ jobs:
           git merge-base --is-ancestor "$main" "$candidate"
           git diff --check "$main" "$candidate"
           git diff --name-status "$art" "$candidate"
-          test "$(git diff --name-only "$art" "$candidate" | wc -l)" = 2
+          diff -u <(printf '%s\n' \
+            app/src/main/java/com/music/aria/data/providers/ProviderCapabilityRegistry.kt \
+            app/src/test/java/com/music/aria/AmsPhysicalSmokePolicyTest.kt \
+            app/src/test/java/com/music/aria/AppleMusicWebFoundationTest.kt \
+            app/src/test/java/com/music/aria/AppleMusicWebNativeProviderTest.kt | sort) \
+            <(git diff --name-only "$art" "$candidate" | sort)
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
