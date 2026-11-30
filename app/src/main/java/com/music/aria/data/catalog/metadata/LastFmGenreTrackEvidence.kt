@@ -12,6 +12,13 @@ internal data class LastFmGenreTrackHint(
     val rank: Int,
 )
 
+internal sealed interface LastFmGenreTrackRead {
+    data class Success(val hints: List<LastFmGenreTrackHint>) : LastFmGenreTrackRead
+    data object Denied : LastFmGenreTrackRead
+    data object RateLimited : LastFmGenreTrackRead
+    data object Unavailable : LastFmGenreTrackRead
+}
+
 private fun hintText(raw: String) = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
     .replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
 
