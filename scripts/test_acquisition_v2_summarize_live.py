@@ -1,4 +1,5 @@
 import csv
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,9 +71,37 @@ class SummaryTest(unittest.TestCase):
              "TECHNICAL_CONFLICT","ABSTAINED","IDENTITY_UNPROVEN","ABSTAINED",
              "COMPATIBLE_DECLARATIONS","DIFFERENT_V1_OFFER"]
         ],lossless=True,variants=True,normalized=True)
-        report=aggregate(self.root)["all"]
+        self.candidate_audit("a",["BASELINE_COMPATIBLE","NORMALIZED_COMPATIBLE",
+                                  "NOT_EVALUATED","NOT_EVALUATED"])
+        result=aggregate(self.root)
+        report=result["all"]
+        self.assertEqual({"BASELINE_COMPATIBLE":1,"NORMALIZED_COMPATIBLE":1,"NOT_EVALUATED":2},
+                         result["label_diagnostics_by_case"]["a"]["label_counts"])
+        self.assertEqual(2,result["label_diagnostics_by_case"]["a"]["evaluated"])
         self.assertEqual(0,report["variant_combined_provisional"])
         self.assertEqual(1,report["normalized_combined_provisional"])
+    def candidate_audit(self, case, diagnostics):
+        with (self.path/"acquisition-live-candidates.jsonl").open("w",encoding="utf-8") as f:
+            for i,d in enumerate(diagnostics,1):
+                f.write(json.dumps({"case":case,"candidate":i,"label_diagnostic":d,
+                    "v2_identity":"ELIGIBLE" if d!="NOT_EVALUATED" else "NEEDS_EVIDENCE",
+                    "v2_quality":"ELIGIBLE","filename":"not exported"})+"\n")
+    def test_missing_or_invalid_diagnostics_fail_closed(self):
+        self.write([
+            ["a","FOUND","SELECTED",2,0,"ABSTAIN","AMBIGUOUS_CLAIMS","V1_ONLY",0,
+             "TECHNICAL_CONFLICT","ABSTAINED","IDENTITY_UNPROVEN","ABSTAINED",
+             "IDENTITY_UNPROVEN","ABSTAINED"]
+        ],lossless=True,variants=True,normalized=True)
+        self.candidate_audit("a",["TITLE_UNPROVEN"])
+        with self.assertRaises(ValueError):
+            aggregate(self.root)
+        self.candidate_audit("a",["TITLE_UNPROVEN","UNRECOGNIZED"])
+        with self.assertRaises(ValueError):
+            aggregate(self.root)
+        self.candidate_audit("a",["TITLE_UNPROVEN","ARTIST_UNPROVEN"])
+        result=aggregate(self.root)
+        self.assertNotIn("not exported",json.dumps(result))
+        self.assertEqual(2,result["label_diagnostics_by_case"]["a"]["evaluated"])
     def test_duplicate_or_failed_run_rejected(self):
         row=["a","FOUND","SELECTED",1,0,"PROVISIONAL","NONE","SAME_OFFER",0]
         self.write([row,row])

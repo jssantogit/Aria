@@ -16,6 +16,51 @@ PENDING_IDS = {"seventeen_very_nice", "lesserafim_antifragile", "gaga_bad_romanc
                "mj_bad", "exo_love_shot", "adele_hello", "rihanna_umbrella",
                "beyonce_halo", "prince_purple_rain"}
 
+LABEL_DIAGNOSTICS = {"NOT_EVALUATED", "BASELINE_COMPATIBLE", "NORMALIZED_COMPATIBLE",
+                     "UNSAFE_LABEL", "ARTIST_CONFLICT", "TITLE_UNPROVEN",
+                     "ARTIST_UNPROVEN", "POSITION_OR_LABEL_UNPROVEN"}
+
+def label_diagnostics(root, cases):
+    # Older runs lacked diagnostic fields; distinguish that from zero failures.
+    if not any("normalized_reason" in row for row in cases.values()):
+        return None
+    if not all("normalized_reason" in row for row in cases.values()):
+        raise ValueError("Mixed diagnostic schemas")
+    counts = {case: collections.Counter() for case in cases}
+    seen = {case: set() for case in cases}
+    for report in sorted(root.glob("*/acquisition-live-report.tsv")):
+        with report.open(newline="", encoding="utf-8") as stream:
+            local = {row["case"] for row in csv.DictReader(stream, delimiter="\t")}
+        audit = report.parent / "acquisition-live-candidates.jsonl"
+        with audit.open(encoding="utf-8") as stream:
+            for line in stream:
+                item = json.loads(line)
+                case = item["case"]
+                ordinal = item["candidate"]
+                diagnostic = item["label_diagnostic"]
+                if case not in local or type(ordinal) is not int or ordinal < 1 or ordinal in seen[case]:
+                    raise ValueError("Unexpected or duplicate candidate")
+                if diagnostic not in LABEL_DIAGNOSTICS:
+                    raise ValueError("Unknown label diagnostic")
+                eligible = item["v2_identity"] == "ELIGIBLE" and item["v2_quality"] == "ELIGIBLE"
+                expected = cases[case]["normalized_reason"] != "NOT_EVALUATED" and eligible
+                if (diagnostic != "NOT_EVALUATED") != expected:
+                    raise ValueError("Diagnostic scope mismatch")
+                seen[case].add(ordinal)
+                counts[case][diagnostic] += 1
+    result = {}
+    for case, row in cases.items():
+        observed = int(row["observed"])
+        if seen[case] != set(range(1, observed + 1)):
+            raise ValueError("Incomplete candidate audit")
+        result[case] = {
+            "observed": observed,
+            "evaluated": observed - counts[case]["NOT_EVALUATED"],
+            "normalized_reason": row["normalized_reason"],
+            "label_counts": dict(sorted(counts[case].items())),
+        }
+    return result
+
 def aggregate(root):
     cases = {}
     for report in sorted(root.glob("*/acquisition-live-report.tsv")):
@@ -84,6 +129,9 @@ def aggregate(root):
     if set(cases) == CONTROL_IDS | PENDING_IDS:
         result["controls"] = group([cases[k] for k in sorted(CONTROL_IDS)])
         result["pending"] = group([cases[k] for k in sorted(PENDING_IDS)])
+    diagnostics = label_diagnostics(root, cases)
+    if diagnostics is not None:
+        result["label_diagnostics_by_case"] = diagnostics
     return result
 
 def main():
