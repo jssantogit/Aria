@@ -1,0 +1,67 @@
+name: IDM AMS · normal production Android identity and readiness
+on:
+  push:
+    branches: [audit/idm-ams-production-identity-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f55bd45f5394273110c504254cb74118a4d9792
+          persist-credentials: false
+      - name: Verify exact reviewed source
+        run: |
+          test "$(git rev-parse HEAD)" = 7f55bd45f5394273110c504254cb74118a4d9792
+          test "$(git rev-parse 'HEAD^{tree}')" = 9bd02389c35df5de10f7f30e86eddb668fdc3323
+          python3 scripts/verify-aria-android-identity.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Create disposable signing key (never distribute)
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/aria-identity-test.p12" -storetype PKCS12 -storepass disposable-test -keypass disposable-test -alias identity-test -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=Aria CI identity test (not for distribution)'
+          keytool -exportcert -keystore "$RUNNER_TEMP/aria-identity-test.p12" -storepass disposable-test -alias identity-test -file "$RUNNER_TEMP/aria-identity-test.der"
+          printf 'ARIA_EXPECTED_CERT_SHA256=%s\n' "$(sha256sum "$RUNNER_TEMP/aria-identity-test.der" | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+          printf 'storeFile=%s\nstorePassword=disposable-test\nkeyAlias=identity-test\nkeyPassword=disposable-test\n' "$RUNNER_TEMP/aria-identity-test.p12" > keystore.properties
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+      - name: Verify APK inspection tool
+        run: python3 -m unittest discover -s tests -p test_aria_production_apk.py -v
+      - name: Build actual normal production APK and verify R8
+        run: |
+          chmod +x gradlew
+          ./gradlew --build-cache :app:assembleProdRelease --stacktrace
+          test -s app/build/outputs/mapping/prodRelease/mapping.txt
+      - name: Verify ordinary package, signature, native ABI and AMS build configuration
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-aria-production-apks.py app/build/outputs/apk/prod/release production-evidence/identity.json
+          python3 - <<'PY'
+          from pathlib import Path
+          configs=[p for p in Path("app/build/generated").rglob("BuildConfig.java")
+                   if "APPLICATION_ID = \"com.music.aria\"" in p.read_text()]
+          assert configs,"No production BuildConfig"
+          for p in configs:
+              text=p.read_text()
+              assert "AMS_PHYSICAL_SMOKE = false" in text
+              assert "DEBUG = false" in text
+              print("PROD_AMS_CONFIG|"+str(p))
+          Path("production-evidence/source-sha.txt").write_text("7f55bd45f5394273110c504254cb74118a4d9792\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: idm-ams-production-identity-evidence
+          path: production-evidence/
+          if-no-files-found: error
+          retention-days: 7
