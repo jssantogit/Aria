@@ -10,8 +10,7 @@ internal const val DISCOGS_GENRE_RECORDING_ROUTE_PREFIX = "discogs:genre-recordi
 
 internal fun discogsGenreRecordingCard(proof: DiscogsGenreRecordingProof): ShelfItem? {
     if (proof.releaseId !in 1..999_999_999_999L ||
-        proof.position.toIntOrNull() !in 1..24 ||
-        proof.position.toIntOrNull()?.toString() != proof.position ||
+        !discogsGenrePositionValid(proof.position) ||
         proof.title.isBlank() || proof.artist.isBlank()) return null
     return ShelfItem(
         title = proof.title, subtitle = proof.artist, thumbnailUrl = null, videoId = null,
