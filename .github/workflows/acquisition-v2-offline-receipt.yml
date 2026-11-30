@@ -29,6 +29,19 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Validate receipt result gate offline
+        run: |
+          bash -n scripts/acquisition_v2_offline_receipt.sh
+          report=$(mktemp)
+          trap 'rm -f "$report"' EXIT
+          printf 'OK (4 tests)\r\nINSTRUMENTATION_CODE: -1\r\n' > "$report"
+          bash scripts/acquisition_v2_offline_receipt.sh --validate-result "$report"
+          printf 'OK (3 tests)\nINSTRUMENTATION_CODE: -1\n' > "$report"
+          if bash scripts/acquisition_v2_offline_receipt.sh --validate-result "$report"; then exit 1; fi
+          printf 'OK (4 tests)\nINSTRUMENTATION_CODE: -1\nFAILURES!!!\n' > "$report"
+          if bash scripts/acquisition_v2_offline_receipt.sh --validate-result "$report"; then exit 1; fi
+          printf 'OK (4 tests)\n' > "$report"
+          if bash scripts/acquisition_v2_offline_receipt.sh --validate-result "$report"; then exit 1; fi
       - name: Generate synthetic audio and build test APKs
         run: |
           if ! command -v ffmpeg >/dev/null; then
