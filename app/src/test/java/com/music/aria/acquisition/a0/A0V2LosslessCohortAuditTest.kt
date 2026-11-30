@@ -138,4 +138,41 @@ class A0V2LosslessCohortAuditTest {
                 .evaluateQuarantinedVariants(intent,first+other,keys).selectedIndex)
         }
     }
+
+    @Test fun standardRateCohortKeepsHighRateLabelInIdentityChecks() {
+        val offers=listOf(offer("02 - Song.flac"),offer("0102 Song.flac",depth=24),
+            offer("Artist_Album_02_Song.flac",size=22_000_000,speed=256_000),
+            offer("02 Song.flac",depth=24,sampleRate=192_000,speed=1_000_000),
+            offer("02 - Song.flac",folder="Shared/Unknown/Album (2024)"))
+        val keys=listOf("a","b","c","d","e")
+        assertNull(A0V2LosslessCohortAudit.evaluateQuarantinedVariants(intent,offers,keys).selectedIndex)
+        val result=A0V2LosslessCohortAudit.evaluateStandardRateCohort(intent,offers,keys)
+        assertEquals(A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,result.reason)
+        assertEquals(2,result.selectedIndex)
+        assertFalse(result.authorizesTransfer)
+        assertNull(A0V2LosslessCohortAudit.evaluateStandardRateCohort(intent,offers,
+            listOf("same","same","same","d","e")).selectedIndex)
+    }
+    @Test fun standardRateCohortDoesNotDiscardCompetingRateOrIdentityClaims() {
+        val first=listOf(offer("02 - Song.flac"),offer("0102 Song.flac",depth=24),
+            offer("Artist_Album_02_Song.flac",size=22_000_000))
+        for(other in listOf(offer("03 - Song.flac",depth=24,sampleRate=192_000),
+            offer("Other - Song.flac",depth=24,sampleRate=192_000),
+            offer("02 - Song.flac",folder="Shared/Unknown/Album",depth=24,sampleRate=192_000),
+            offer("Song.flac",depth=24,sampleRate=192_000),
+            offer("02 - Song.flac",depth=24,sampleRate=48_000),
+            offer("02 - Song.flac",depth=24,sampleRate=192_000,duration=181))) {
+            assertNull(other.candidate.claim.filename,A0V2LosslessCohortAudit
+                .evaluateStandardRateCohort(intent,first+other,listOf("a","b","c","d")).selectedIndex)
+        }
+        val high=offer("02 Song.flac",depth=24,sampleRate=192_000)
+        assertNull(A0V2LosslessCohortAudit.evaluateStandardRateCohort(intent,
+            first+listOf(high,high),listOf("a","b","c","d","e")).selectedIndex)
+        val custom=A0CanonicalAcquisitionIntent.manual("Song",listOf("Artist"),"Album",
+            expectedDurationSeconds=180,quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+                preset=A0CanonicalAcquisitionIntent.QualityPreset.CUSTOM,
+                allowedCodecs=setOf(A0CanonicalAcquisitionIntent.Codec.FLAC),strict=true))
+        assertNull(A0V2LosslessCohortAudit.evaluateStandardRateCohort(custom,
+            first+high,listOf("a","b","c","d")).selectedIndex)
+    }
 }

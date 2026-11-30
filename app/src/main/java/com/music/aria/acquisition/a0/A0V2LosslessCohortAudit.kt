@@ -157,9 +157,20 @@ internal object A0V2LosslessCohortAudit {
         peerKeys:List<String>):Result =
         evaluateInternal(intent,offers,true,true,peerKeys)
 
+    /**
+     * A separate ordinary LOSSLESS experiment, not a declaration that
+     * different sample rates or masters are acoustically equivalent.
+     * A single explicitly labelled high-rate offer may remain unselected
+     * when a supported standard-rate cohort meets the requested profile.
+     * No such preference for HI_RES or CUSTOM; no cross-rate retries.
+     */
+    fun evaluateStandardRateCohort(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
+        peerKeys:List<String>):Result =
+        evaluateInternal(intent,offers,true,true,peerKeys,true)
+
     private fun evaluateInternal(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
         profileVariants:Boolean,expandedLabels:Boolean=false,
-        quarantinePeers:List<String>?=null):Result {
+        quarantinePeers:List<String>?=null,standardRateCohort:Boolean=false):Result {
         fun stop(reason:Reason)=Result(null,reason)
         if(intent.strictExactRelease || intent.requestedVersion.isNotEmpty() ||
             intent.requestedAlbum.isNullOrBlank() || offers.size !in 2..512)
@@ -179,12 +190,30 @@ internal object A0V2LosslessCohortAudit {
                 A0CanonicalAcquisitionIntent.QualityPreset.HI_RES))
             return stop(Reason.NOT_APPLICABLE)
         val formats=if(profileVariants)setOf("flac","wav") else setOf("flac")
+        val rates=eligible.map { candidates[it].claim.sampleRateHz }.distinct()
+        val mixedRates=standardRateCohort && rates.size>1
+        val standardRates=setOf(44_100,48_000)
+        val highRates=setOf(88_200,96_000,176_400,192_000)
+        val standardRate=if(mixedRates) {
+            if(intent.quality.preset!=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS ||
+                rates.size!=2 || rates.count { it in standardRates }!=1 ||
+                rates.count { it in highRates }!=1 || quarantinePeers==null ||
+                quarantinePeers.size!=offers.size ||
+                quarantinePeers.any { it.isBlank() || it.length>128 || it.any(Char::isISOControl) })
+                return stop(Reason.TECHNICAL_CONFLICT)
+            rates.single { it in standardRates }
+        } else null
+        val highRateIndices=if(mixedRates)eligible.filter {
+            candidates[it].claim.sampleRateHz!=standardRate
+        } else emptyList()
+        if(mixedRates && highRateIndices.size!=1)return stop(Reason.TECHNICAL_CONFLICT)
         if(first.format !in formats || first.durationSeconds!=intent.expectedDurationSeconds ||
             first.sampleRateHz==null || first.bitDepth==null ||
             eligible.any {
                 val c=candidates[it].claim
                 c.format !in formats || c.durationSeconds!=first.durationSeconds ||
-                    c.sampleRateHz!=first.sampleRateHz || c.bitDepth==null ||
+                    ((!mixedRates && c.sampleRateHz!=first.sampleRateHz) ||
+                        (mixedRates && (c.sampleRateHz==null || c.format!="flac"))) || c.bitDepth==null ||
                     (!profileVariants && c.bitDepth!=first.bitDepth) ||
                     (profileVariants && (c.bitDepth !in setOf(16,24) ||
                         !c.filename.endsWith("."+c.format,ignoreCase=true))) ||
@@ -222,7 +251,21 @@ internal object A0V2LosslessCohortAudit {
                 return stop(Reason.POSITION_CONFLICT)
         }
         if(positions.size>1)return stop(Reason.POSITION_CONFLICT)
-        val ready=retained.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }
+        val selectable=if(mixedRates) {
+            val high=highRateIndices.single()
+            // Keep the high-rate offer in the identity/position checks.
+            // Never discard an unknown or conflicting high-rate label.
+            if(high !in retained || labels[high]?.position==null ||
+                candidates[high].claim.bitDepth!=24 || positions.size!=1)
+                return stop(Reason.IDENTITY_UNPROVEN)
+            val standard=retained.filter { candidates[it].claim.sampleRateHz==standardRate }
+            val keys=requireNotNull(quarantinePeers)
+            if(standard.map { keys[it] }.distinct().size<3 ||
+                standard.none { labels[it]?.position==positions.single() })
+                return stop(Reason.TECHNICAL_CONFLICT)
+            standard
+        } else retained
+        val ready=selectable.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }
         val best=ready.sortedWith(compareBy<Int> {
             candidates[it].availability.queueLength ?: Int.MAX_VALUE
         }.thenBy { A0V2AlternativeEncodePolicy.estimatedMillis(candidates[it]) }
