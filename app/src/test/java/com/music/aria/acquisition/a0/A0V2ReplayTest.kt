@@ -77,4 +77,25 @@ class A0V2ReplayTest {
         assertEquals(1,metrics.unjudged)
         assertNull(metrics.precision)
     }
+
+    @Test fun recoveryBudgetCountsDistinctFoldersRatherThanRepeatedOffers() {
+        val same=(1..5).map {
+            offer("peer","0"+it+" - Magnetic.mp3","Shared\\Favorites")
+        }
+        val b=offer("second","Magnetic.mp3","Shared\\Favorites")
+        val c=offer("third","Magnetic.mp3","Shared\\Favorites")
+        val d=offer("fourth","Magnetic.mp3","Shared\\Favorites")
+        val offers=same+listOf(b,c,d)
+        val intent=A0V2EvidenceExtractor.intent(target,quality)!!
+        val decision=A0V2SelectionPolicy.preview(intent,
+            offers.map { A0V2EvidenceExtractor.extract(target,intent,it) })
+        assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,decision.status)
+        val plan=A0V2RecoveryPlanner.plan(decision,offers)
+        assertEquals(3,plan.steps.size)
+        assertEquals(listOf(0,1,2),plan.steps[0].candidateIndices)
+        assertEquals(listOf(5),plan.steps[1].candidateIndices)
+        assertEquals(listOf(6),plan.steps[2].candidateIndices)
+        assertFalse(plan.authorizesNetwork)
+        assertTrue(plan.steps.sumOf { it.candidateIndices.size }<=9)
+    }
 }

@@ -128,6 +128,18 @@ internal object A0V2SelectionPolicy {
         if(quality==Disposition.NEEDS_EVIDENCE)unknown.add(Reason.QUALITY)
         return Assessment(identity,quality,conflicts.toSet(),unknown.toSet(),q.reason)
     }
+    internal fun recoveryPriority(assessments:List<Assessment>,
+        availability:List<A0PeerAvailability.Assessment>):List<Int> {
+        if(assessments.size!=availability.size || assessments.size>512)return emptyList()
+        return assessments.indices.filter {
+            assessments[it].conflicts.isEmpty() &&
+                Reason.EXACT_EDITION_UNPROVEN !in assessments[it].unknown &&
+                availability[it].tier!=A0PeerAvailability.Tier.UNAVAILABLE &&
+                assessments[it].unknown.isNotEmpty()
+        }.sortedWith(compareBy<Int> { assessments[it].unknown.size }
+            .thenByDescending { A0PeerAvailability.priority(availability[it]) }
+            .thenBy { it })
+    }
     fun preview(intent:A0CanonicalAcquisitionIntent,candidates:List<Candidate>,
         sampleTruncated:Boolean=false):Decision {
         if(intent.artistCredits.isEmpty() || intent.expectedDurationSeconds==null)
@@ -139,14 +151,7 @@ internal object A0V2SelectionPolicy {
         if(eligible.isEmpty()) {
             // Recover only plausible candidates with missing evidence and no
             // contradiction. Bound requests before any additional I/O.
-            val recover=assessed.indices.filter {
-                assessed[it].conflicts.isEmpty() &&
-                    Reason.EXACT_EDITION_UNPROVEN !in assessed[it].unknown &&
-                    candidates[it].availability.tier!=A0PeerAvailability.Tier.UNAVAILABLE &&
-                    assessed[it].unknown.isNotEmpty()
-            }.sortedWith(compareBy<Int> { assessed[it].unknown.size }
-                .thenByDescending { A0PeerAvailability.priority(candidates[it].availability) }
-                .thenBy { it }).take(3)
+            val recover=recoveryPriority(assessed,candidates.map { it.availability }).take(3)
             return Decision(if(recover.isEmpty())Status.ABSTAIN else Status.RECOVER_EVIDENCE,
                 Reason.NO_ELIGIBLE_CANDIDATE,recoverIndices=recover,assessments=assessed)
         }

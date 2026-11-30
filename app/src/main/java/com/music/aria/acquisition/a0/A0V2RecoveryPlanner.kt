@@ -18,9 +18,16 @@ internal object A0V2RecoveryPlanner {
             decision.recoverIndices.size>3 ||
             decision.recoverIndices.distinct().size!=decision.recoverIndices.size ||
             decision.recoverIndices.any { it !in observed.indices })return Plan(emptyList())
+        // The decision's three indices are a shortlist, not three
+        // independent network probes. Group the entire ranked snapshot
+        // before applying the probe budget, retaining at most three
+        // candidates per probe (nine per round). No additional I/O.
+        val prioritized=A0V2SelectionPolicy.recoveryPriority(
+            decision.assessments,observed.map { it.peerAvailability })
+        if(prioritized.take(3)!=decision.recoverIndices)return Plan(emptyList())
         val groups=linkedMapOf<Pair<String,String>,MutableList<Int>>()
-        val technical=mutableListOf<Int>()
-        for(index in decision.recoverIndices) {
+        val technical=linkedMapOf<Pair<String,String>,Int>()
+        for(index in prioritized) {
             val assessment=decision.assessments[index]
             if(assessment.conflicts.isNotEmpty() || assessment.unknown.isEmpty() ||
                 A0V2SelectionPolicy.Reason.EXACT_EDITION_UNPROVEN in assessment.unknown)continue
@@ -31,14 +38,19 @@ internal object A0V2RecoveryPlanner {
             val context=assessment.unknown.any { it in setOf(
                 A0V2SelectionPolicy.Reason.ARTIST,A0V2SelectionPolicy.Reason.RELEASE_CONTEXT,
                 A0V2SelectionPolicy.Reason.TITLE,A0V2SelectionPolicy.Reason.VERSION) }
-            if(context && folder.isNotBlank())
-                groups.getOrPut(choice.peerUsername to folder) { mutableListOf() }.add(index)
-            else if(!context && assessment.unknown.any { it in setOf(
-                    A0V2SelectionPolicy.Reason.QUALITY,A0V2SelectionPolicy.Reason.DURATION) })
-                technical.add(index)
+            if(context && folder.isNotBlank()) {
+                val key=choice.peerUsername to folder
+                val indices=groups[key] ?:if(groups.size<3)
+                    mutableListOf<Int>().also { groups[key]=it } else null
+                if(indices!=null && indices.size<3)indices.add(index)
+            } else if(!context && assessment.unknown.any { it in setOf(
+                    A0V2SelectionPolicy.Reason.QUALITY,A0V2SelectionPolicy.Reason.DURATION) }) {
+                val key=choice.peerUsername to choice.remotePath.replace('\\','/')
+                if(technical.size<3)technical.putIfAbsent(key,index)
+            }
         }
         val steps=groups.values.map { Step(it.toList(),Action.INSPECT_CONTEXT) }+
-            technical.map { Step(listOf(it),Action.SEEK_TECHNICAL_CLAIMS) }
+            technical.values.map { Step(listOf(it),Action.SEEK_TECHNICAL_CLAIMS) }
         return Plan(steps.take(3))
     }
 }
