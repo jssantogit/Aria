@@ -26,6 +26,8 @@ internal fun rememberNativeAmsGenrePopularity(
 ): NativeItunesGenrePopularityUi {
     val memo = viewModel.itunesGenreVerifiedRecordings
     val revision by memo.revision.collectAsStateWithLifecycle()
+    val ownMemo = viewModel.amsGenreIdentityMemo
+    val ownRevision by ownMemo.revision.collectAsStateWithLifecycle()
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val lease = remember(tag, enabled, policy) {
         if (!enabled || tag == null) null else ProviderReadLease.acquire(
@@ -35,15 +37,27 @@ internal fun rememberNativeAmsGenrePopularity(
             ),
         )
     }
+    val readyForProbe = (shelves as? UiState.Success)?.data.orEmpty().any {
+        it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_SONGS &&
+            it.items.isNotEmpty()
+    }
+    LaunchedEffect(tag, lease, readyForProbe, policy) {
+        if (tag == null || !readyForProbe || lease?.isCurrent() != true) return@LaunchedEffect
+        while (lease.isCurrent()) {
+            viewModel.probeAmsGenreIdentities(tag)
+            delay(5L * 60 * 1000)
+        }
+    }
     var tick by remember(tag, enabled) { mutableStateOf(0L) }
     LaunchedEffect(tag, lease) {
         if (tag != null && lease?.isCurrent() == true) while (lease.isCurrent()) {
             delay(15_000)
             memo.purgeRevoked()
+            ownMemo.purgeRevoked()
             tick++
         }
     }
-    val evidence = remember(tag, shelves, lease, revision, tick, policy) {
+    val evidence = remember(tag, shelves, lease, revision, ownRevision, tick, policy) {
         if (tag == null || lease?.isCurrent() != true) emptyList()
         else viewModel.currentAmsGenreRecordingEvidence(tag)
     }
