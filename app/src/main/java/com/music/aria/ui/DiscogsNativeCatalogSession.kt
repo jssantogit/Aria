@@ -239,6 +239,39 @@ internal class DiscogsNativeCatalogSession(
         )
     }
 
+    private val genreRecordingCandidateReader by lazy {
+        com.music.aria.data.catalog.metadata.DiscogsRecordingEditionCandidateReader()
+    }
+
+    /** No extra Discogs request: use only the current hydrated Master/Release.
+     * The generation and source snapshot must survive identity discovery. */
+    internal suspend fun resolveGenreRecordingProof(
+        tag: String,
+        candidate: com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate,
+    ): List<DiscogsGenreRecordingProof> {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.DISCOGS,
+            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return emptyList()
+        val generation = genreEditorialGeneration.value
+        fun current() = lease.isCurrent() && genreEditorialGeneration.value == generation &&
+            _genrePaging.value.tag == tag && candidate in _genrePaging.value.releases &&
+            _genreEditorial.value[tag] is UiState.Success
+        if (!current()) return emptyList()
+        val release = editorialClient.cachedMasterReleaseEvidence(candidate.releaseId)
+            ?: return emptyList()
+        if (release.masterId != candidate.masterId || release.title != candidate.title ||
+            release.artistNames.joinToString(", ") != candidate.artist) return emptyList()
+        val editions = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            genreRecordingCandidateReader.read(release)
+        } ?: return emptyList()
+        if (!current() || editorialClient.cachedMasterReleaseEvidence(candidate.releaseId) != release)
+            return emptyList()
+        return discogsGenreRecordingProof(release, editions)
+    }
+
     private val editorialArtworkMemo = DiscogsEditorialArtworkMemo()
 
     private val editorialArtworkResolver by lazy {
