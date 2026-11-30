@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.music.aria.acquisition.a0.A0AndroidAudioTechnicalProbe
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0V2AndroidReceiptValidation
+import com.music.aria.acquisition.a0.A0V2ReceiptIntegrity
 import com.music.aria.acquisition.a0.A0V2AndroidReceivedTagProbe
 import com.music.aria.acquisition.a0.A0V2PostTransferGate
 import com.music.aria.acquisition.a0.A0V2ReceivedIdentityGate
@@ -48,6 +50,12 @@ class A0V2LocalReceiptInstrumentedTest {
             val result=A0V2PostTransferGate.assess(intent,"mp3",receipt.byteCount,
                 receipt.file.length(),decoded,tags)
             assertFalse(result.authorizesPublication)
+            val bound=A0V2AndroidReceiptValidation.inspect(intent,"mp3",receipt,root)
+            assertEquals(A0V2AndroidReceiptValidation.Status.OBSERVED,bound.status)
+            assertEquals(A0V2ReceiptIntegrity.Status.MATCH,bound.before)
+            assertEquals(A0V2ReceiptIntegrity.Status.MATCH,bound.after)
+            assertEquals(result.status,bound.verdict?.status)
+            assertFalse(bound.authorizesPublication)
             check(receipt,tags,result)
         } finally {
             assertTrue("Private fixture cleanup failed",root.deleteRecursively())
@@ -85,6 +93,25 @@ class A0V2LocalReceiptInstrumentedTest {
             assertEquals("Fixture Song",tags?.title)
             assertEquals(A0V2PostTransferGate.Status.REJECT,result.status)
             assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,result.identity.status)
+        }
+    }
+
+    @Test fun sameSizeModifiedReceiptCannotReachProvisionalVerdict() {
+        inspect("correct") { receipt,_,_ ->
+            val timestamp=Files.getLastModifiedTime(receipt.file.toPath())
+            java.io.RandomAccessFile(receipt.file,"rw").use {
+                it.seek(receipt.byteCount-1)
+                val previous=it.readUnsignedByte()
+                it.seek(receipt.byteCount-1)
+                it.writeByte(previous xor 1)
+            }
+            Files.setLastModifiedTime(receipt.file.toPath(),timestamp)
+            assertEquals(receipt.byteCount,receipt.file.length())
+            val changed=A0V2AndroidReceiptValidation.inspect(intent,"mp3",receipt,receipt.file.parentFile!!)
+            assertEquals(A0V2AndroidReceiptValidation.Status.INTEGRITY_FAILED,changed.status)
+            assertEquals(A0V2ReceiptIntegrity.Status.CHANGED,changed.before)
+            assertNull(changed.verdict)
+            assertFalse(changed.authorizesPublication)
         }
     }
 }
