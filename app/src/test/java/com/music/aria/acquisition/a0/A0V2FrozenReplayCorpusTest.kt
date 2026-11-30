@@ -1,0 +1,115 @@
+package com.music.aria.acquisition.a0
+
+import com.music.aria.download.SoulseekBatchPlan
+import com.music.aria.acquisition.a0.A0V2Replay.Label
+import com.music.aria.acquisition.a0.A0V2Replay.Outcome
+import java.net.Socket
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Frozen synthetic cases modeled on the sanitized failure shapes of
+ * controls123, run 46315889200. NOT reconstituted real offers: the archive
+ * deliberately omits peer paths and byte counts. Labels describe the
+ * declared fixture identity, not authenticated audio from a remote source.
+ * Do not tune these labels from the output of either algorithm.
+ */
+class A0V2FrozenReplayCorpusTest {
+    private val quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+        preset=A0CanonicalAcquisitionIntent.QualityPreset.CUSTOM,
+        allowedCodecs=setOf(A0CanonicalAcquisitionIntent.Codec.MP3),
+        minBitrateKbps=192,strict=true)
+    private val magnetic=SoulseekBatchPlan.Entry("magnetic","ILLIT - Magnetic","SUPER REAL ME",161)
+    private val nice=SoulseekBatchPlan.Entry("nice","SEVENTEEN - VERY NICE","Love & Letter Repackage Album",192)
+    private val loveShot=SoulseekBatchPlan.Entry("love-shot","EXO - Love Shot","LOVE SHOT - The 5th Album Repackage",200)
+
+    private data class Fixture(val label:Label,val name:String,val directory:String,
+        val bitrate:Int=320,val seconds:Int?=null)
+    private data class Case(val id:String,val target:SoulseekBatchPlan.Entry,
+        val offers:List<Fixture>,val expectCorrect:Boolean=false)
+    private fun right(name:String,dir:String,rate:Int=320)=Fixture(Label.COMPATIBLE,name,dir,rate)
+    private fun wrong(name:String,dir:String,rate:Int=320,seconds:Int?=null)=
+        Fixture(Label.INCOMPATIBLE,name,dir,rate,seconds)
+    private fun unknown(name:String,dir:String)=Fixture(Label.UNKNOWN,name,dir)
+
+    // Slash-separated synthetic directory strings, converted to Soulseek
+    // separators at the fixture boundary, not inferred from real peer paths.
+    private val m="Shared/ILLIT/SUPER REAL ME"
+    private val n="Shared/SEVENTEEN/Love & Letter Repackage Album"
+    private val l="Shared/EXO/LOVE SHOT - The 5th Album Repackage"
+    private val cases=listOf(
+        Case("P01",magnetic,listOf(right("ILLIT - Magnetic.mp3",m)),true),
+        Case("P02",magnetic,listOf(right("Magnetic.mp3",m)),true),
+        Case("P03",magnetic,listOf(right("ILLIT - Magnetic.mp3",m,192)),true),
+        Case("P04",magnetic,listOf(right("01 - Magnetic.mp3",m)),true),
+        Case("P05",nice,listOf(right("SEVENTEEN - VERY NICE.mp3",n)),true),
+        Case("P06",loveShot,listOf(right("EXO - Love Shot.mp3",l)),true),
+        Case("N01",magnetic,listOf(wrong("Other - Magnetic.mp3",m))),
+        Case("N02",magnetic,listOf(wrong("ILLIT - Other.mp3",m))),
+        Case("N03",magnetic,listOf(wrong("ILLIT - Magnetic (Instrumental).mp3",m))),
+        Case("N04",magnetic,listOf(wrong("ILLIT - Magnetic (Remix).mp3",m))),
+        Case("N05",magnetic,listOf(wrong("ILLIT - Magnetic (Live).mp3",m))),
+        Case("N06",magnetic,listOf(wrong("ILLIT - Magnetic.mp3",m,128))),
+        Case("N07",magnetic,listOf(wrong("ILLIT - Magnetic.mp3",m,seconds=200))),
+        Case("N08",loveShot,listOf(wrong("EXO - Love Shot (Chinese version).mp3",l))),
+        Case("N09",loveShot,listOf(wrong("EXO - Shot Love.mp3",l))),
+        Case("N10",nice,listOf(wrong("Other - VERY NICE.mp3",n))),
+        Case("A01",magnetic,listOf(right("ILLIT - Magnetic.mp3",m),
+            wrong("ILLIT - Magnetic (Remix).mp3",m)),true),
+        Case("A02",magnetic,listOf(right("ILLIT - Magnetic.mp3",m),
+            right("01 - ILLIT - Magnetic.mp3",m)),true),
+        Case("A03",magnetic,listOf(right("ILLIT - Magnetic.mp3",m),
+            right("ILLIT - Magnetic.mp3",m,192))),
+        Case("A04",magnetic,listOf(right("ILLIT - Magnetic.mp3",m),
+            unknown("01 - ILLIT - Magnetic.mp3",m),
+            unknown("02 - ILLIT - Magnetic.mp3",m))),
+        Case("U01",nice,listOf(unknown("02 - Very NICE.mp3","Shared/SEVENTEEN/Love & Letter"))),
+        Case("U02",nice,listOf(unknown("02 - NICE VERY NICE.mp3",n))),
+        Case("U03",loveShot,listOf(unknown("01x01_Love_Shot.mp3","Shared/EXO/Favorites"))),
+        Case("U04",loveShot,listOf(unknown("Love Shot.mp3","Shared/Favorites")))
+    )
+
+    private fun offer(target:SoulseekBatchPlan.Entry,f:Fixture,index:Int):A0ObservedCandidateHandoff.Choice {
+        val socket=Socket()
+        return try {
+            val holder=A0ObservedCandidateHandoff(socket,"local",177,true,
+                searchPhrase=target.query,requestedAlbum=target.album,
+                expectedDurationSeconds=target.durationSeconds,qualityProfile=quality,
+                collectReleaseShadow=true)
+            val duration=f.seconds ?: checkNotNull(target.durationSeconds)
+            val file=A0SoulseekSearchFile(
+                f.directory.replace('/','\\')+"\\"+f.name,
+                duration.toLong()*f.bitrate*125,"mp3",mapOf(0 to f.bitrate,1 to duration))
+            val peer="fixture-"+index
+            assertTrue(holder.offerParsed(A0SoulseekSearchResponse(
+                peer,177,listOf(file),emptyList(),true,128_000,0),peer))
+            holder.releaseShadowChoices().single()
+        } finally { socket.close() }
+    }
+
+    @Test fun frozenComparativeCorpus() {
+        assertEquals(24,cases.size)
+        assertEquals(cases.size,cases.map { it.id }.distinct().size)
+        val reports=cases.map { c ->
+            val report=A0V2Replay.evaluate(c.target,quality,
+                c.offers.mapIndexed { i,f -> offer(c.target,f,i) },
+                c.offers.map { it.label })
+            assertFalse(c.id,report.invalid)
+            // Safety gate for this constructed corpus; not a general claim of
+            // zero false positives on actual Soulseek audio.
+            assertNotEquals(c.id,Outcome.WRONG,report.v2)
+            if(c.expectCorrect)assertEquals(c.id,Outcome.CORRECT,report.v2)
+            println("V2_CORPUS_V1 id="+c.id+" v1="+report.v1+" v2="+report.v2+
+                " recovery="+report.v2RecoveryProbes+" reason="+report.v2Reason)
+            report
+        }
+        val v1=A0V2Replay.summarize(reports,false)
+        val v2=A0V2Replay.summarize(reports,true)
+        println("V2_CORPUS_V1 summary v1="+v1+" v2="+v2)
+        assertEquals(0,v2.invalid)
+        assertEquals(0,v2.wrong)
+        assertTrue(v2.correct>=cases.count { it.expectCorrect })
+        assertEquals(24,v1.cases)
+        assertEquals(24,v2.cases)
+    }
+}

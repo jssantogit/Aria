@@ -12,6 +12,7 @@ on:
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2EvidenceExtractor.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2Replay.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2ReplayTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2FrozenReplayCorpusTest.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2SelectionPolicyTest.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/CanonicalCatalogDao.kt'
       - 'app/src/main/java/com/music/aria/download/A3AcquisitionLedger.kt'
@@ -46,4 +47,12 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest' --tests 'com.music.aria.acquisition.a0.A0V2SelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2ReplayTest' --tests 'com.music.aria.acquisition.a0.A0V2ClaimEquivalenceTest' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test'
+          ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest' --tests 'com.music.aria.acquisition.a0.A0V2SelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2ReplayTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest' --tests 'com.music.aria.acquisition.a0.A0V2ClaimEquivalenceTest' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test'
+      - name: Upload frozen replay test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-v2-frozen-replay-${{ github.run_id }}
+          path: app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest.xml
+          if-no-files-found: ignore
+          retention-days: 7
