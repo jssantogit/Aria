@@ -32,6 +32,34 @@ internal class A0FreshPeerFolderTransport(
         source:A0ObservedCandidateHandoff.Choice,
         slots:List<SoulseekBatchPlan.Entry>,
         cancelled:()->Boolean,
+    ):A0AutoDiscoveryCoordinator.SearchResult = inspectInternal(source,slots,cancelled)
+
+    /**
+     * V2 read-only seam. Audit the exact P37 declarations before releasing
+     * any inventory to contextual scoring. Legacy callers remain unchanged.
+     * A missing result is not an empty or complete inventory.
+     */
+    fun inspectInventory(
+        anchorIndex:Int,
+        source:A0ObservedCandidateHandoff.Choice,
+        slots:List<SoulseekBatchPlan.Entry>,
+        cancelled:()->Boolean,
+    ):A0V2FolderInventoryAudit.Result? {
+        if(anchorIndex<0 || slots.size !in 4..64 ||
+            slots.any { !it.canonicalMetadataMatches() } ||
+            slots.map { it.trackId }.distinct().size!=slots.size)return null
+        var audit:A0V2FolderInventoryAudit.Result?=null
+        val outcome=inspectInternal(source,slots,cancelled) { raw,choices,truncated ->
+            audit=A0V2FolderInventoryAudit.inspect(anchorIndex,source,slots,raw,choices,truncated)
+        }
+        return if(outcome==A0AutoDiscoveryCoordinator.SearchResult.Stop) null else audit
+    }
+
+    private fun inspectInternal(
+        source:A0ObservedCandidateHandoff.Choice,
+        slots:List<SoulseekBatchPlan.Entry>,
+        cancelled:()->Boolean,
+        audit:((List<A0SoulseekSearchFile>,List<A0ObservedCandidateHandoff.Choice>,Boolean)->Unit)?=null,
     ):A0AutoDiscoveryCoordinator.SearchResult {
         check(Looper.myLooper()!=Looper.getMainLooper())
         fun stopped()=closed.get() || cancelled() ||
@@ -132,6 +160,7 @@ internal class A0FreshPeerFolderTransport(
                         handoff.markReadersStopped()
                         val snapshot=handoff.releaseShadowSnapshot()
                         retained=snapshot.choices.size
+                        audit?.invoke(files,snapshot.choices,snapshot.truncatedSlots.isNotEmpty())
                         resultLabel=if(snapshot.truncatedSlots.isNotEmpty())
                             "TRUNCATED" else if(retained>0)"RETAINED" else "EMPTY"
                         if(snapshot.choices.isEmpty() &&

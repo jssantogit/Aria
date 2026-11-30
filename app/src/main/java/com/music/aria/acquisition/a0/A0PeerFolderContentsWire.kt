@@ -105,7 +105,12 @@ internal object A0PeerFolderContentsWire {
                 val attributesCount=values.u32()
                 if(attributesCount !in 0..MAX_ATTRIBUTES)bad()
                 val attrs=LinkedHashMap<Int,Int>(attributesCount)
-                repeat(attributesCount) { attrs[values.u32()]=values.u32() }
+                repeat(attributesCount) {
+                    val key=values.u32()
+                    val value=values.u32()
+                    val previous=attrs.putIfAbsent(key,value)
+                    if(previous!=null && previous!=value)bad()
+                }
                 // A response may include child folders. They remain out of
                 // scope, even when their paths appear to share release names.
                 if(foundFolder==folder) {

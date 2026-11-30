@@ -19,6 +19,7 @@ class A0PeerFolderContentsWireTest {
     }
     private fun response(token:Int,requested:String,folder:String=requested,
         files:List<String> = listOf("01 - Super in Love.flac","02 - More.flac"),
+        attributes:List<Pair<Int,Int>> = listOf(1 to 179,4 to 44100),
     ):ByteArray {
         val body=ByteArrayOutputStream()
         le32(body,token);string(body,requested);le32(body,1)
@@ -28,9 +29,8 @@ class A0PeerFolderContentsWireTest {
             string(body,file)
             le64(body,42_000_000L)
             string(body,"flac")
-            le32(body,2)
-            le32(body,1);le32(body,179)
-            le32(body,4);le32(body,44100)
+            le32(body,attributes.size)
+            for((key,value) in attributes) { le32(body,key);le32(body,value) }
         }
         val zipped=ByteArrayOutputStream()
         DeflaterOutputStream(zipped).use { it.write(body.toByteArray()) }
@@ -85,6 +85,18 @@ class A0PeerFolderContentsWireTest {
         try {
             A0PeerFolderContentsWire.parse(mangled,712,folder)
             fail("corrupt zlib data accepted")
+        }catch(_:IOException){}
+    }
+
+    @Test fun repeatedAttributeCannotHideContradictoryDeclarations() {
+        val folder="Music\\ILLIT\\BREAK EVEN"
+        val identical=A0PeerFolderContentsWire.parse(response(712,folder,
+            attributes=listOf(1 to 179,1 to 179,4 to 44100)),712,folder)
+        assertEquals(179,identical.first().attributes[1])
+        try {
+            A0PeerFolderContentsWire.parse(response(712,folder,
+                attributes=listOf(1 to 179,1 to 210)),712,folder)
+            fail("contradictory duplicate attribute accepted")
         }catch(_:IOException){}
     }
 
