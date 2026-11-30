@@ -138,7 +138,9 @@ internal object A0V2SelectionPolicy {
             // contradiction. Bound requests before any additional I/O.
             val recover=assessed.indices.filter {
                 assessed[it].conflicts.isEmpty() &&
-                    assessed[it].unknown.any { reason -> reason!=Reason.EXACT_EDITION_UNPROVEN }
+                    Reason.EXACT_EDITION_UNPROVEN !in assessed[it].unknown &&
+                    candidates[it].availability.tier!=A0PeerAvailability.Tier.UNAVAILABLE &&
+                    assessed[it].unknown.isNotEmpty()
             }.sortedWith(compareBy<Int> { assessed[it].unknown.size }
                 .thenByDescending { A0PeerAvailability.priority(candidates[it].availability) }
                 .thenBy { it }).take(3)
@@ -148,8 +150,7 @@ internal object A0V2SelectionPolicy {
         // Conservative initial equivalence: identical declarations, not a
         // shared numerical score. Different encodes need future independently
         // corroborated semantic evidence before transport can break the tie.
-        val first=candidates[eligible.first()].claim
-        if(eligible.any { !A0CandidateClaimClusters.sameClaim(first,candidates[it].claim) })
+        if(!A0V2ClaimEquivalence.allCompatible(intent,eligible.map { candidates[it].claim }))
             return Decision(Status.ABSTAIN,Reason.AMBIGUOUS_CLAIMS,assessments=assessed)
         val ready=eligible.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }
         val best=ready.sortedWith(Comparator { a,b ->

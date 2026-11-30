@@ -17,6 +17,7 @@ internal object A0V2Replay {
         val compatible:Int,val incompatible:Int,val unknown:Int,
         val v2Recovery:Int,val v2Reason:A0V2SelectionPolicy.Reason?,
         val invalid:Boolean=false,
+        val v2RecoveryProbes:Int=0,
     )
     data class Metrics(val cases:Int,val invalid:Int,val correct:Int,val wrong:Int,
         val unjudged:Int,val compatibleUnselected:Int,val noCompatibleKnown:Int) {
@@ -60,6 +61,7 @@ internal object A0V2Replay {
         }
         return Result(outcome(index),outcome(v2.selectedIndex),index!=null,v2.selectedIndex!=null,
             compatible,labels.count { it==Label.INCOMPATIBLE },labels.count { it==Label.UNKNOWN },
-            v2.recoverIndices.size,v2.reason)
+            v2.recoverIndices.size,v2.reason,
+            v2RecoveryProbes=A0V2RecoveryPlanner.plan(v2,observed).steps.size)
     }
 }

@@ -52,6 +52,20 @@ class A0V2ReplayTest {
         assertEquals(Signal.CONTRADICTED,extract(wrong).artist)
         assertEquals(Signal.UNKNOWN,extract(unknown).releaseContext)
     }
+    @Test fun recoveryGroupsSamePeerFolderAndDoesNotAuthorizeNetwork() {
+        val a=offer("peer","Magnetic.mp3","Shared\\Favorites")
+        val b=offer("peer","01 - Magnetic.mp3","Shared\\Favorites")
+        val intent=A0V2EvidenceExtractor.intent(target,quality)!!
+        val observations=listOf(a,b)
+        val decision=A0V2SelectionPolicy.preview(intent,
+            observations.map { A0V2EvidenceExtractor.extract(target,intent,it) })
+        assertEquals(A0V2SelectionPolicy.Status.RECOVER_EVIDENCE,decision.status)
+        val plan=A0V2RecoveryPlanner.plan(decision,observations)
+        assertEquals(1,plan.steps.size)
+        assertEquals(setOf(0,1),plan.steps.single().candidateIndices.toSet())
+        assertEquals(A0V2RecoveryPlanner.Action.INSPECT_CONTEXT,plan.steps.single().action)
+        assertFalse(plan.authorizesNetwork)
+    }
     @Test fun unknownJudgmentsAndIncompleteInputsNeverInflatePrecision() {
         val choice=offer("a","ILLIT - Magnetic.mp3","Shared\\ILLIT\\SUPER REAL ME")
         val report=A0V2Replay.evaluate(target,quality,listOf(choice),listOf(Label.UNKNOWN))
