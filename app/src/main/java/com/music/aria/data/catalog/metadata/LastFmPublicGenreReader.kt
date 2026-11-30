@@ -132,12 +132,25 @@ internal class AuthorizedLastFmPublicGenreReader(
         val fetchedAt: Long,
         val ttl: Long,
     )
-    private var cached: Cached? = null
+    @Volatile private var cached: Cached? = null
 
     private fun credentialDigest(address: String, key: String): String =
         java.security.MessageDigest.getInstance("SHA-256")
             .digest((address + "\u0000" + key).toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+    /** Nonblocking shared snapshot for editorial probes. Revalidate on every
+     * access, including between requests in a batch. */
+    fun currentHints(): List<LastFmCommunityGenreEvidence> {
+        val prior = cached ?: return emptyList()
+        val address = endpoint()
+        val key = apiKey()
+        if (gate() !== prior.gate || !prior.gate.accept(prior.ticket) ||
+            !isOfficialLastFmPublicConfiguration(address, key) ||
+            prior.credentialDigest != credentialDigest(address, key) ||
+            nowMillis() - prior.fetchedAt !in 0L until prior.ttl) return emptyList()
+        return (prior.read as? LastFmPublicGenreRead.Success)?.evidence.orEmpty()
+    }
+
     suspend fun readTopTags(): LastFmPublicGenreRead {
         mutex.lock()
         try {

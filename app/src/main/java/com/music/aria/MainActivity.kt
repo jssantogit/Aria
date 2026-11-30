@@ -1175,7 +1175,7 @@ private fun AriaApp(
         catalogEditorialOrder, appleHomeReleases, appleGenreReleases, catalogRuntime.amsEditorial,
         viewModel.appleMusicWebEditorialUi, selectedTab == TAB_EXPLORE || selectedTab == TAB_SEARCH,
         viewModel.discogsNativeCatalog, viewModel.musicBrainzGenreDirectory,
-        viewModel.itunesGenreDiscoverySession,
+        viewModel.itunesGenreDiscoverySession, viewModel.lastFmCommunityReader,
     )
     val canonicalExplorePublicPopularity by viewModel.canonicalExplorePublicPopularity.collectAsStateWithLifecycle()
     // World charts own their provider permissions and their own Home route.

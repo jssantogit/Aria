@@ -31,6 +31,7 @@ internal suspend fun probeDiscogsGenreTaxonomy(
     initial: DiscogsTaxonomyProbeBatch = DiscogsTaxonomyProbeBatch(),
     communityHints: List<LastFmCommunityGenreEvidence> = emptyList(),
     requestBudget: Int = 2,
+    communityHintsNow: () -> List<LastFmCommunityGenreEvidence> = { communityHints },
 ): DiscogsTaxonomyProbeBatch {
     require(requestBudget in 1..2)
     val provider = BuiltInProviderKeys.DISCOGS
@@ -47,7 +48,7 @@ internal suspend fun probeDiscogsGenreTaxonomy(
     )
     repeat(requestBudget) {
         val observed = observations()
-        val hints = lastFmCommunityHintsForNativeGenres(observed, communityHints)
+        val hints = lastFmCommunityHintsForNativeGenres(observed, communityHintsNow())
         // Prefer unexplored labels, then resume existing cursors.
         val candidate = observed.filter { it.key !in attempted &&
             (it.key !in sampled || it.key in cursors) }

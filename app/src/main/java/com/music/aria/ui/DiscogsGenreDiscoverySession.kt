@@ -62,7 +62,8 @@ internal class DiscogsGenreDiscoverySession(
     fun currentEvidence(): List<DiscogsEditorialCandidate> =
         if (isCurrent()) _evidence.value else emptyList()
 
-    fun load(seeds: List<NativeGenreObservation>) {
+    fun load(seeds: List<NativeGenreObservation>,
+             communityHintsNow: () -> List<LastFmCommunityGenreEvidence> = { emptyList() }) {
         purgeRevoked()
         val current = gate() ?: return
         val access = ProviderReadLease.acquire(current, listOf(
@@ -87,7 +88,7 @@ internal class DiscogsGenreDiscoverySession(
         val initial = frontier
         val task = scope.launch(start = CoroutineStart.LAZY) {
             val result = withContext(Dispatchers.IO) {
-                probeDiscogsGenreTaxonomy(source, seeds, initial)
+                probeDiscogsGenreTaxonomy(source, seeds, initial, communityHintsNow = communityHintsNow)
             }
             if (lease !== access || !isCurrent()) return@launch
             frontier = result

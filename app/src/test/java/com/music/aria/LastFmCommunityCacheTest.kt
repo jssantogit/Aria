@@ -23,13 +23,17 @@ class LastFmCommunityCacheTest {
                 LastFmPublicTagResponse(200, """{"toptags":{"tag":[{"name":"Jazz","count":100}]}}""")
             }), gate = { gate }, endpoint = { "" }, apiKey = { key }, nowMillis = { now },
         )
+        assertTrue(adapter.currentHints().isEmpty())
         assertTrue(adapter.readTopTags() is LastFmPublicGenreRead.Success)
+        assertEquals(listOf(LastFmCommunityGenreEvidence("jazz", 100)), adapter.currentHints())
         adapter.readTopTags()
         assertEquals(1, calls)
         key = "another-fixture-key"
+        assertTrue(adapter.currentHints().isEmpty())
         adapter.readTopTags()
         assertEquals(2, calls)
         now += 6L * 60 * 60 * 1000
+        assertTrue(adapter.currentHints().isEmpty())
         adapter.readTopTags()
         assertEquals(3, calls)
     }

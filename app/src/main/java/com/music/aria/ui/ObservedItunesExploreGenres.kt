@@ -59,6 +59,7 @@ internal fun rememberDynamicExploreGenres(
     discogs: DiscogsNativeCatalogSession,
     mb: MusicBrainzGenreDirectory,
     itunes: ItunesGenreDiscoverySession,
+    community: AuthorizedLastFmPublicGenreReader,
 ): List<CanonicalExploreGenre> {
     val probed = itunes.evidence.collectAsStateWithLifecycle().value
     val policy = com.music.aria.data.providers.ProviderRuntime.state
@@ -67,9 +68,14 @@ internal fun rememberDynamicExploreGenres(
         com.music.aria.data.providers.ProviderCapability.COMMUNITY_DISCOVERY,
         BuiltInProviderKeys.LASTFM,
     ) != null
+    LaunchedEffect(ordered, visible, communityAuthorized) {
+        if (visible && communityAuthorized && ordered.any {
+                it == BuiltInProviderKeys.ITUNES || it == BuiltInProviderKeys.DISCOGS
+            }) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { community.readTopTags() }
+    }
     val seeds = remember(home, genres) { itunesGenreSeedProducts(home, genres) }
     LaunchedEffect(ordered, visible, seeds, communityAuthorized) {
-        if (visible && BuiltInProviderKeys.ITUNES in ordered) itunes.load(seeds)
+        if (visible && BuiltInProviderKeys.ITUNES in ordered) itunes.load(seeds, community::currentHints)
         else itunes.purgeRevoked()
     }
     val admittedProbed = if (BuiltInProviderKeys.ITUNES in ordered) itunes.currentEvidence() else emptyList()
@@ -84,7 +90,7 @@ internal fun rememberDynamicExploreGenres(
     }
     LaunchedEffect(ordered, visible, discogsSeeds) {
         if (visible && BuiltInProviderKeys.DISCOGS in ordered)
-            discogs.taxonomyDiscovery.load(discogsSeeds)
+            discogs.taxonomyDiscovery.load(discogsSeeds, community::currentHints)
         else discogs.taxonomyDiscovery.purgeRevoked()
     }
     LaunchedEffect(ordered,visible) {

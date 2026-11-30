@@ -4145,6 +4145,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var canonicalGenreResultTag: String? = null
         private set
 
+    internal val lastFmCommunityReader by lazy {
+        com.music.aria.data.catalog.metadata.AuthorizedLastFmPublicGenreReader()
+    }
+
     internal val itunesGenreDiscoverySession by lazy {
         ItunesGenreDiscoverySession(viewModelScope)
     }

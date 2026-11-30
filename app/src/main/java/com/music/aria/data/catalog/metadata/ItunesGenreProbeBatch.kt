@@ -25,6 +25,7 @@ internal suspend fun probeItunesGenreTaxonomy(
     storefront: String = "br",
     requestBudget: Int = 3,
     communityHints: List<LastFmCommunityGenreEvidence> = emptyList(),
+    communityHintsNow: () -> List<LastFmCommunityGenreEvidence> = { communityHints },
 ): ItunesGenreProbeBatch {
     if (!storefront.matches(Regex("[a-z]{2}")) || requestBudget !in 1..3)
         return ItunesGenreProbeBatch(emptyList(), emptyList(), emptySet(), emptySet())
@@ -33,7 +34,7 @@ internal suspend fun probeItunesGenreTaxonomy(
     val failed = linkedSetOf<String>()
     repeat(requestBudget) {
         val observed = observedItunesGenres(rows, storefront)
-        val hints = lastFmCommunityHintsForNativeGenres(observed, communityHints)
+        val hints = lastFmCommunityHintsForNativeGenres(observed, communityHintsNow())
         // Unobserved community tags are not queries or route identities here.
         // Stable native ordering breaks ties and remains the complete fallback.
         val candidate = observed.filter {
