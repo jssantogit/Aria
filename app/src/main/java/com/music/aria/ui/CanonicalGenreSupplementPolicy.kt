@@ -22,3 +22,30 @@ internal fun shouldSupplementAppleGenre(
         BuiltInProviderKeys.MUSICBRAINZ in ordered &&
         AppleExploreGenrePolicy.supports(tag) &&
         !editorialPrimaryMiss(appleState)
+
+/** Any earlier editorial source can own releases while MusicBrainz supplies
+ * independent genre membership. This is not a cross-provider native route
+ * equivalence. A settled chain reaching MB uses the full MB load instead.
+ */
+internal fun shouldSupplementCanonicalGenre(
+    tag: String,
+    ordered: List<ProviderKey>,
+    mbResultTag: String?,
+    appleState: UiState<List<ItunesEditorialRelease>>?,
+    discogsState: UiState<List<com.music.aria.data.model.HomeShelf>>?,
+    amsState: UiState<List<com.music.aria.data.model.HomeShelf>>?,
+): Boolean {
+    if (canonicalAllExploreGenres.none { it.tag == tag } || mbResultTag == tag) return false
+    val mb = BuiltInProviderKeys.MUSICBRAINZ
+    if (mb !in ordered) return false
+    return ordered.takeWhile { it != mb }.any { source ->
+        when (source) {
+            BuiltInProviderKeys.ITUNES -> AppleExploreGenrePolicy.supports(tag) &&
+                !editorialPrimaryMiss(appleState)
+            BuiltInProviderKeys.DISCOGS -> !editorialPrimaryMiss(discogsState)
+            BuiltInProviderKeys.APPLE_MUSIC_WEB -> appleMusicWebGenreSupported(tag) &&
+                !editorialPrimaryMiss(amsState)
+            else -> false
+        }
+    }
+}

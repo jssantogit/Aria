@@ -663,9 +663,7 @@ private fun CanonicalHomeEditorialEffects(
             }
             return@LaunchedEffect
         }
-        if (catalogEditorialOrder.firstOrNull() == apple &&
-            mb !in catalogEditorialOrder
-        ) viewModel.clearCanonicalGenreSupplement()
+        if (mb !in catalogEditorialOrder) viewModel.clearCanonicalGenreSupplement()
 
         // Preserve the user's three-way order for every genre. Only a
         // settled miss makes the next provider eligible; unrelated MB tags
@@ -698,10 +696,14 @@ private fun CanonicalHomeEditorialEffects(
             }
         }
 
-        // MB artist membership is independently useful beside a valid Apple
-        // genre. This supplemental scan is not a premature release fallback.
-        if (com.music.aria.ui.shouldSupplementAppleGenre(
-                tag, catalogEditorialOrder, appleGenreReleases[tag],
+        // Independent MB membership and ListenBrainz observations can
+        // supplement any earlier editorial provider, without starting a
+        // duplicate scan when the chain has already reached full MB fallback.
+        if (com.music.aria.ui.shouldSupplementCanonicalGenre(
+                tag, catalogEditorialOrder, viewModel.canonicalGenreResultTag,
+                viewModel.appleGenreReleases.value[tag],
+                viewModel.discogsNativeCatalog.genreEditorial.value[tag],
+                viewModel.appleMusicWebEditorialUi.state.value.genres[tag],
             )
         ) viewModel.loadCanonicalGenreSupplement(tag)
     }
