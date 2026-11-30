@@ -10,6 +10,24 @@ internal data class NativeGenreRankedRecording(
     val popularity: ListenBrainzPopularityEvidence.Known,
 )
 
+/** One measured request, scoped to its exact route. Publication always uses
+ * freshly admitted evidence rather than trusting the captured batch alone. */
+internal data class NativeGenrePopularitySnapshot(
+    val tag: String,
+    val requested: List<NativeGenreRecordingEvidence>,
+    val observations: List<ListenBrainzPopularityEvidence>,
+)
+
+internal fun currentNativeItunesGenreRanking(
+    tag: String,
+    snapshot: NativeGenrePopularitySnapshot?,
+    current: List<NativeGenreRecordingEvidence>,
+    authorized: Boolean,
+): List<NativeGenreRankedRecording> =
+    if (!authorized || snapshot?.tag != tag) emptyList()
+    else rankNativeGenreRecordings(snapshot.requested, current,
+        com.music.aria.data.providers.BuiltInProviderKeys.ITUNES, snapshot.observations)
+
 /**
  * Rank only the exact batch previously admitted from the selected editorial
  * provider. Recheck current membership against that batch before publication.
