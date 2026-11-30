@@ -4691,6 +4691,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 snapshots.collect {
                     discogsNativeCatalog.purgeRevoked()
                     appleMusicWebEditorialUi.purgeRevoked()
+                    musicBrainzGenreDirectory.purgeRevoked()
                     amsCountryCharts.purgeRevoked()
                     amsDailyCharts.purgeRevoked()
                     amsDailyCharts.load()
