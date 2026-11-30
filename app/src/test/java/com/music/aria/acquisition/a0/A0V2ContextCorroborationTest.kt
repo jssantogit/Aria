@@ -256,6 +256,50 @@ class A0V2ContextCorroborationTest {
         assertNull(cancelled.final.selectedIndex)
     }
 
+    @Test fun laterIncompleteFolderCannotLeaveEarlierProvisionalSelection() {
+        val sources=listOf(offer("Artist - Song",peer="a"),offer("Artist - Song",peer="b"))
+        var calls=0
+        val result=A0V2RecoveryRound.recoverAudited(target,profile,sources,siblings,{true}) { index,source,slots ->
+            calls++
+            if(calls==2) null
+            else {
+                val inventory=listOf(source,offer("Artist - Morning",peer=source.peerUsername),
+                    offer("Artist - Evening",peer=source.peerUsername),
+                    offer("Artist - Sunshine",peer=source.peerUsername))
+                val raw=inventory.map { A0SoulseekSearchFile(it.remotePath,it.claim.sizeBytes,
+                    it.claim.format,mapOf(0 to 320,1 to 180)) }
+                A0V2FolderInventoryAudit.inspect(index,source,slots,raw,inventory)
+            }
+        }
+        assertEquals(2,calls)
+        assertEquals(2,result.planned)
+        assertEquals(1,result.inspected)
+        assertEquals(0,result.corroborated)
+        assertEquals(A0V2SelectionPolicy.Status.ABSTAIN,result.final.status)
+        assertEquals(A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE,result.final.reason)
+        assertNull(result.final.selectedIndex)
+        assertTrue(result.evaluatedCandidates.isEmpty())
+        assertFalse(result.authorizesTransfer)
+    }
+
+    @Test fun completedSelectionAndWrongAnchorNeverOpenUnnecessaryRecovery() {
+        val ready=offer("Artist - Song",directory="Shared/Artist/Album")
+        val already=A0V2RecoveryRound.recoverAudited(target,profile,listOf(ready),siblings,{true}) { _,_,_ ->
+            error("No contextual probe for a complete provisional decision")
+        }
+        assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,already.final.status)
+        assertEquals(0,already.inspected)
+        val source=offer("Artist - Song")
+        val invalid=A0V2RecoveryRound.recoverAudited(target,profile,listOf(source),siblings,{true}) { _,_,_ ->
+            A0V2FolderInventoryAudit.Result(A0V2FolderInventoryAudit.Status.COMPLETE_RELEVANT_SAMPLE,
+                A0V2RecoveryRound.Inventory(1,listOf(source)))
+        }
+        assertEquals(A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE,invalid.final.reason)
+        assertNull(invalid.final.selectedIndex)
+        assertEquals(0,invalid.corroborated)
+        assertFalse(invalid.authorizesTransfer)
+    }
+
     @Test fun rawFolderAuditNeverHidesRelevantDeclarationsDuringScreening() {
         val source=offer("Artist - Song")
         val retained=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
