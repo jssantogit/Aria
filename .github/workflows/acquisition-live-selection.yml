@@ -125,6 +125,7 @@ jobs:
             acquisition-live-results/*/acquisition-live-report.tsv
             acquisition-live-results/*/acquisition-live-search.tsv
             acquisition-live-results/*/acquisition-live-recovery.tsv
+            acquisition-live-results/*/acquisition-live-recovery-candidates.tsv
             acquisition-live-results/run-status.tsv
             acquisition-live-results/control-status.tsv
             acquisition-live-results/v2-comparison.json

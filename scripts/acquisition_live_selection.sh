@@ -51,6 +51,8 @@ if [[ "$recovery" == true ]]; then
   printf 'case\tinitial_status\tfinal_status\treason\tplanned\tinspected\tcorroborated\tcontradictory\tselected_ordinal\n' > acquisition-live-recovery.tsv
   awk -F= '/^INSTRUMENTATION_STATUS: aria_recovery=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t]+$/ && split($2,a,"\t")==9) print $2}' "$raw" >> acquisition-live-recovery.tsv
   cat acquisition-live-recovery.tsv
+  printf 'case\tordinal\tinitial_identity\tinitial_quality\tinitial_conflicts\tinitial_unknown\tfinal_identity\tfinal_quality\tfinal_conflicts\tfinal_unknown\n' > acquisition-live-recovery-candidates.tsv
+  awk -F= '/^INSTRUMENTATION_STATUS: aria_recovery_candidate=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,]+$/ && split($2,a,"\t")==10) print $2}' "$raw" >> acquisition-live-recovery-candidates.tsv
 fi
 # Only the structured candidate payload is exported; never raw logcat.
 python3 - "$raw" "$names" <<'PY'
@@ -99,6 +101,28 @@ if sys.argv[2] == "true":
     assert recovery["initial_status"]!="NOT_EVALUATED" or (recovery["final_status"]=="NOT_EVALUATED" and planned==0)
     assert recovery["final_status"]!="PROVISIONAL" or recovery["initial_status"]=="PROVISIONAL" or (
         inspected>0 and corroborated>0 and contradictory==0), "Unexpected positive recovery"
+    with open("acquisition-live-recovery-candidates.tsv", newline="") as f:
+        canonical=list(csv.DictReader(f,delimiter="\t"))
+    assert len(canonical)==int(reports[0]["observed"]), "Canonical audit cardinality mismatch"
+    assert [int(x["ordinal"]) for x in canonical]==list(range(1,len(canonical)+1))
+    reasons={"INVALID_TARGET","INCOMPLETE_SAMPLE","TITLE","ARTIST","VERSION","RELEASE_CONTEXT",
+             "EXACT_EDITION_UNPROVEN","DURATION","INVALID_SIZE","ENCODING","QUALITY",
+             "AMBIGUOUS_CLAIMS","NO_READY_SOURCE","NO_ELIGIBLE_CANDIDATE"}
+    for item in canonical:
+        assert item["case"]==ids[0]
+        for stage in ("initial","final"):
+            identity,quality=(item[stage+"_identity"],item[stage+"_quality"])
+            assert identity in {"ELIGIBLE","NEEDS_EVIDENCE","REJECTED","NOT_EVALUATED"}
+            assert quality in {"ELIGIBLE","NEEDS_EVIDENCE","REJECTED","NOT_EVALUATED"}
+            assert (identity=="NOT_EVALUATED")== (quality=="NOT_EVALUATED")
+            for kind in ("conflicts","unknown"):
+                value=item[stage+"_"+kind]
+                assert value=="NONE" or (identity!="NOT_EVALUATED" and
+                    set(value.split(","))<=reasons), "Unexpected canonical reason"
+    if ordinal:
+        winner=canonical[ordinal-1]
+        assert winner["final_identity"]==winner["final_quality"]=="ELIGIBLE"
+        assert winner["final_conflicts"]==winner["final_unknown"]=="NONE"
 # Reconcile per-candidate audit against the real coordinator's report.
 # An instrumentation success alone must not hide missing candidate evidence.
 groups = collections.defaultdict(list)

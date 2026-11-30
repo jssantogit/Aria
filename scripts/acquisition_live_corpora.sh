@@ -10,11 +10,11 @@ failed=0
 observed=0
 run_corpus() {
   local corpus="$1" cases="$2" rc=0 f
-  rm -f acquisition-live-report.tsv acquisition-live-search.tsv acquisition-live-candidates.jsonl acquisition-live-recovery.tsv
+  rm -f acquisition-live-report.tsv acquisition-live-search.tsv acquisition-live-candidates.jsonl acquisition-live-recovery.tsv acquisition-live-recovery-candidates.tsv
   mkdir -p "$root/$corpus"
   echo "=== Frozen corpus: $corpus ==="
   ARIA_LIVE_CORPUS="$corpus" ARIA_LIVE_CASES="$cases" bash scripts/acquisition_live_selection.sh || rc=$?
-  for f in acquisition-live-report.tsv acquisition-live-search.tsv acquisition-live-candidates.jsonl acquisition-live-recovery.tsv; do
+  for f in acquisition-live-report.tsv acquisition-live-search.tsv acquisition-live-candidates.jsonl acquisition-live-recovery.tsv acquisition-live-recovery-candidates.tsv; do
     if [[ -f "$f" ]]; then mv "$f" "$root/$corpus/$f"; fi
   done
   local status=FAILED

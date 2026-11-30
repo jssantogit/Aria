@@ -278,6 +278,27 @@ class SoulseekLiveSelectionTest {
                         report?.contradictory?:0,report?.final?.selectedIndex?.plus(1)?:0)
                         .joinToString("\t")
                     instrument.sendStatus(0,Bundle().apply { putString("aria_recovery",row) })
+                    // The legacy candidate audit scores the manual query, not
+                    // the reconciled target. Retain ordinal-only canonical
+                    // assessments separately; no labels, paths or peer IDs.
+                    val initial=report?.initial?.assessments.orEmpty()
+                    val final=report?.final?.assessments.orEmpty()
+                    check(initial.isEmpty() || initial.size==offers.size)
+                    check(final.isEmpty() || final.size==offers.size)
+                    fun reasons(values:Set<A0V2SelectionPolicy.Reason>)=
+                        values.map { it.name }.sorted().joinToString(",").ifEmpty { "NONE" }
+                    fun assessment(value:A0V2SelectionPolicy.Assessment?):List<String> =
+                        if(value==null)listOf("NOT_EVALUATED","NOT_EVALUATED","NONE","NONE")
+                        else listOf(value.identity.name,value.quality.name,
+                            reasons(value.conflicts),reasons(value.unknown))
+                    offers.indices.forEach { i ->
+                        val item=(listOf(target.id,(i+1).toString())+
+                            assessment(initial.getOrNull(i))+assessment(final.getOrNull(i)))
+                            .joinToString("\t")
+                        instrument.sendStatus(0,Bundle().apply {
+                            putString("aria_recovery_candidate",item)
+                        })
+                    }
                 }
                 val v2=shadow?.final
                 val v2Winner=v2?.selectedIndex?.let { offers.getOrNull(it) }
