@@ -10,6 +10,35 @@ import com.music.aria.acquisition.a0.A0V2SelectionPolicy.Signal
  * are not identity signals. No network, file I/O or transfer capability.
  */
 internal object A0V2EvidenceExtractor {
+    // An explicitly named language version is not the unqualified recording.
+    // Scope to a trailing version descriptor, not arbitrary language words
+    // in a song name or an ancestor folder. No default language is inferred.
+    private val languageLabels=setOf("chinese","mandarin","cantonese","korean",
+        "japanese","english","spanish","portuguese","french")
+    private fun languageVersion(value:String):String? {
+        val tokens=A0CandidateRank.tokens(value)
+        val last=tokens.takeLast(2)
+        return last.firstOrNull()?.takeIf {
+            last.size==2 && it in languageLabels && last[1] in setOf("version","ver")
+        }
+    }
+
+    private fun languageConflict(intent:A0CanonicalAcquisitionIntent,
+        choice:A0ObservedCandidateHandoff.Choice):Boolean {
+        val expected=languageVersion(intent.title)
+        val file=choice.claim.filename.substringBeforeLast('.')
+        val directory=choice.remotePath.replace('\\','/').substringBeforeLast('/',"")
+            .substringAfterLast('/')
+        val directoryWords=A0CandidateRank.tokens(directory)
+        val albumWords=A0CandidateRank.tokens(intent.requestedAlbum.orEmpty())
+        val artistWords=A0CandidateRank.tokens(intent.artistCredits.joinToString(" "))
+        val exactAlbum=albumWords.isNotEmpty() &&
+            (directoryWords==albumWords || directoryWords==artistWords+albumWords)
+        val declared=listOfNotNull(languageVersion(file),
+            if(exactAlbum)null else languageVersion(directory)).toSet()
+        return declared.any { it!=expected }
+    }
+
     fun intent(target:SoulseekBatchPlan.Entry,
         profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):A0CanonicalAcquisitionIntent? {
         if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile))return null
@@ -49,7 +78,8 @@ internal object A0V2EvidenceExtractor {
         // Explicit versions need positive evidence, not merely lack of an
         // opposing marker. Until the typed version extractor is calibrated,
         // keep those requests inconclusive rather than inventing a match.
-        val version=if(A0CandidateRank.Warning.VERSION_MISMATCH in ranked.warnings)
+        val version=if(A0CandidateRank.Warning.VERSION_MISMATCH in ranked.warnings ||
+            languageConflict(intent,choice))
             Signal.CONTRADICTED else Signal.UNKNOWN
 
         val albumTarget=A0CanonicalAlbumPolicy.Target(intent.requestedAlbum,

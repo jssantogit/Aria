@@ -39,6 +39,31 @@ class A0V2ContextCorroborationTest {
             holder.releaseShadowChoices().single()
         } finally { socket.close() }
     }
+    @Test fun explicitLanguageVersionCannotCorroborateUnqualifiedRecording() {
+        val original=slot(1,"Love Shot")
+        val chinese=slot(5,"Love Shot (Chinese Version)")
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(original,profile))
+        val alternate=offer("Artist - Love Shot (Chinese Version)")
+        val ordinary=offer("Artist - Love Shot")
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            A0V2EvidenceExtractor.extract(original,intent,alternate).identity.version)
+        assertEquals(A0V2SelectionPolicy.Signal.UNKNOWN,
+            A0V2EvidenceExtractor.extract(original,intent,ordinary).identity.version)
+        assertNull(A0V2RecoveryRound.evaluate(original,profile,listOf(alternate)).final.selectedIndex)
+        val qualified=checkNotNull(A0V2EvidenceExtractor.intent(chinese,profile))
+        assertEquals(A0V2SelectionPolicy.Signal.UNKNOWN,
+            A0V2EvidenceExtractor.extract(chinese,qualified,alternate).identity.version)
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            A0V2EvidenceExtractor.extract(chinese,qualified,
+                offer("Artist - Love Shot (Korean Ver.)")).identity.version)
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            A0V2EvidenceExtractor.extract(original,intent,
+                offer("Artist - Love Shot",directory="Shared/Artist/Album (Chinese Version)")).identity.version)
+        assertEquals(A0V2SelectionPolicy.Signal.UNKNOWN,
+            A0V2EvidenceExtractor.extract(original,intent,
+                offer("Artist - Love Shot",directory="Shared/Chinese Version/Artist/Favorites")).identity.version)
+    }
+
     @Test fun independentSiblingsCorroborateMissingReleaseContextOnly() {
         val source=offer("Artist - Song")
         val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),
