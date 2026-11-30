@@ -232,6 +232,8 @@ internal fun projectCanonicalGenreState(
     appleVisibleCount: Int = 24,
     amsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
     amsPagingByTag: Map<String?,AmsEditorialPaging> = emptyMap(),
+    nativePopularity: NativeGenrePopularitySnapshot? = null,
+    nativeRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
 ): UiState<List<HomeShelf>> {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
         ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
@@ -302,9 +304,16 @@ internal fun projectCanonicalGenreState(
     val knownArtists = genreArtists?.takeIf {
         it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in ordered
     }?.let(::canonicalGenreArtistsShelf)
-    val popular = genrePopular?.takeIf {
+    val nativePopular = if (chosen.provider == BuiltInProviderKeys.ITUNES &&
+        chosen.state is UiState.Success && releases.isNotEmpty())
+        nativeItunesGenrePopularityShelf(currentNativeItunesGenreRanking(
+            tag, nativePopularity, nativeRecordingEvidence, genrePopularityAuthorized,
+        )) else null
+    val popular = nativePopular ?: genrePopular?.takeIf {
         genrePopularityAuthorized && it.tag == tag &&
-            BuiltInProviderKeys.MUSICBRAINZ in ordered
+            BuiltInProviderKeys.MUSICBRAINZ in ordered &&
+            (com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag) == null ||
+                chosen.provider == BuiltInProviderKeys.MUSICBRAINZ)
     }?.let(::canonicalGenrePopularShelf)
     // Append the continuation AFTER every pre-existing shelf. HomeScreen's
     // native LazyColumn keys include each shelf's index; inserting a new rail
