@@ -39,8 +39,12 @@ internal fun <T> currentLastFmGenreDiscovery(
     val validHints = snapshot.hints.groupBy { it.rank }.values
         .mapNotNull { it.singleOrNull() }
         .filter { hint -> snapshot.hints.count { it.recordingMbid == hint.recordingMbid } == 1 }
-    val live = current.toSet()
-    return snapshot.requested.distinct().filter { it in live }
+    // Conflicting credits in either complete batch must not become valid
+    // just because the contradictory row disappeared from the intersection.
+    fun unambiguous(rows: List<T>): List<T> = rows.groupBy { identity(it).recordingMbid }
+        .values.filter { proofs -> proofs.map(identity).distinct().size == 1 }.flatten()
+    val live = unambiguous(current).toSet()
+    return unambiguous(snapshot.requested).distinct().filter { it in live }
         .groupBy { identity(it).recordingMbid }.values
         .mapNotNull { proofs ->
             val key = proofs.map(identity).distinct().singleOrNull() ?: return@mapNotNull null
