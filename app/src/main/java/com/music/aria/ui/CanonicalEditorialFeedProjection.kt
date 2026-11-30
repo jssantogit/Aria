@@ -236,6 +236,8 @@ internal fun projectCanonicalGenreState(
     nativeRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
     amsPopularity: NativeGenrePopularitySnapshot? = null,
     amsRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    discogsPopularity: DiscogsGenrePopularitySnapshot? = null,
+    discogsRecordingEvidence: List<DiscogsGenreRecordingProof> = emptyList(),
 ): UiState<List<HomeShelf>> {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
         ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
@@ -317,7 +319,12 @@ internal fun projectCanonicalGenreState(
             amsPopularity.requested, amsRecordingEvidence, BuiltInProviderKeys.APPLE_MUSIC_WEB,
             amsPopularity.observations,
         )) else null
-    val popular = nativePopular ?: amsPopular ?: genrePopular?.takeIf {
+    val discogsPopular = if (chosen.provider == BuiltInProviderKeys.DISCOGS &&
+        chosen.state is UiState.Success && releases.isNotEmpty())
+        discogsGenrePopularityShelf(currentDiscogsGenreRanking(
+            tag, discogsPopularity, discogsRecordingEvidence, genrePopularityAuthorized,
+        )) else null
+    val popular = nativePopular ?: amsPopular ?: discogsPopular ?: genrePopular?.takeIf {
         genrePopularityAuthorized && it.tag == tag &&
             BuiltInProviderKeys.MUSICBRAINZ in ordered &&
             (com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag) == null ||
