@@ -48,8 +48,8 @@ printf 'case\tinitial_kind\tfallback_1_kind\tfallback_2_kind\ttickets\tbudget_sk
 awk -F= '/^INSTRUMENTATION_STATUS: aria_search=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,:-]+$/ && split($2,a,"\t")==28) print $2}' "$raw" >> acquisition-live-search.tsv
 cat acquisition-live-search.tsv
 if [[ "$recovery" == true ]]; then
-  printf 'case\tinitial_status\tfinal_status\treason\tplanned\tinspected\tcorroborated\tcontradictory\tselected_ordinal\n' > acquisition-live-recovery.tsv
-  awk -F= '/^INSTRUMENTATION_STATUS: aria_recovery=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t]+$/ && split($2,a,"\t")==9) print $2}' "$raw" >> acquisition-live-recovery.tsv
+  printf 'case\tinitial_status\tfinal_status\treason\tplanned\tinspected\tcorroborated\tcontradictory\tselected_ordinal\tcohort_reason\tcohort_ordinal\n' > acquisition-live-recovery.tsv
+  awk -F= '/^INSTRUMENTATION_STATUS: aria_recovery=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t]+$/ && split($2,a,"\t")==11) print $2}' "$raw" >> acquisition-live-recovery.tsv
   cat acquisition-live-recovery.tsv
   printf 'case\tordinal\tinitial_identity\tinitial_quality\tinitial_conflicts\tinitial_unknown\tfinal_identity\tfinal_quality\tfinal_conflicts\tfinal_unknown\n' > acquisition-live-recovery-candidates.tsv
   awk -F= '/^INSTRUMENTATION_STATUS: aria_recovery_candidate=/{sub(/\r$/, "", $2); if ($2 ~ /^[A-Za-z0-9_\t,]+$/ && split($2,a,"\t")==10) print $2}' "$raw" >> acquisition-live-recovery-candidates.tsv
@@ -119,6 +119,17 @@ if sys.argv[2] == "true":
                 value=item[stage+"_"+kind]
                 assert value=="NONE" or (identity!="NOT_EVALUATED" and
                     set(value.split(","))<=reasons), "Unexpected canonical reason"
+    cohort=int(recovery["cohort_ordinal"])
+    cohort_reason=recovery["cohort_reason"]
+    assert cohort_reason in {"NOT_EVALUATED","COMPATIBLE_DECLARATIONS","NOT_APPLICABLE",
+        "IDENTITY_UNPROVEN","POSITION_CONFLICT","TECHNICAL_CONFLICT","NO_READY_SOURCE"}
+    assert 0<=cohort<=len(canonical)
+    assert (cohort>0)==(cohort_reason=="COMPATIBLE_DECLARATIONS")
+    assert cohort_reason=="NOT_EVALUATED" or recovery["reason"]=="AMBIGUOUS_CLAIMS"
+    if cohort:
+        candidate=canonical[cohort-1]
+        assert candidate["final_identity"]==candidate["final_quality"]=="ELIGIBLE"
+        assert candidate["final_conflicts"]==candidate["final_unknown"]=="NONE"
     if ordinal:
         winner=canonical[ordinal-1]
         assert winner["final_identity"]==winner["final_quality"]=="ELIGIBLE"

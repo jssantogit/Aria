@@ -168,9 +168,29 @@ internal object A0V2LosslessCohortAudit {
         peerKeys:List<String>):Result =
         evaluateInternal(intent,offers,true,true,peerKeys,true)
 
+    /** Same cohort gates, plus a trusted alternate title and exact canonical
+     * single-disc position. The alternate intent is used ONLY for labels;
+     * eligibility, duration, quality and the original decision remain bound
+     * to the canonical intent. Never quarantine an unresolved canonical label.
+     */
+    fun evaluateCanonicalContext(target:com.music.aria.download.SoulseekBatchPlan.Entry,
+        alias:A0V2VerifiedTitleAlias,offers:List<Offer>,peerKeys:List<String>):Result {
+        val intent=target.prepared?.intent ?:return Result(null,Reason.NOT_APPLICABLE)
+        val position=alias.singleDiscPositionFor(target)
+            ?:return Result(null,Reason.NOT_APPLICABLE)
+        val query=alias.queryFor(target) ?:return Result(null,Reason.NOT_APPLICABLE)
+        val title=query.substringAfter(" - ","")
+        if(title.isBlank())return Result(null,Reason.NOT_APPLICABLE)
+        val labelIntent=A0CanonicalAcquisitionIntent.manual(title,intent.artistCredits,
+            intent.requestedAlbum,expectedDurationSeconds=intent.expectedDurationSeconds,
+            quality=intent.quality)
+        return evaluateInternal(intent,offers,true,true,peerKeys,true,labelIntent,position)
+    }
+
     private fun evaluateInternal(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
         profileVariants:Boolean,expandedLabels:Boolean=false,
-        quarantinePeers:List<String>?=null,standardRateCohort:Boolean=false):Result {
+        quarantinePeers:List<String>?=null,standardRateCohort:Boolean=false,
+        alternateLabelIntent:A0CanonicalAcquisitionIntent?=null,canonicalPosition:Int?=null):Result {
         fun stop(reason:Reason)=Result(null,reason)
         if(intent.strictExactRelease || intent.requestedVersion.isNotEmpty() ||
             intent.requestedAlbum.isNullOrBlank() || offers.size !in 2..512)
@@ -220,11 +240,17 @@ internal object A0V2LosslessCohortAudit {
                     c.sizeBytes !in 44L..A0ObservedTransferLimits.MAX_AUDIO_BYTES ||
                     (profileVariants && c.format=="wav" && !plausibleWav(c))
             })return stop(Reason.TECHNICAL_CONFLICT)
-        val labels=eligible.associateWith { label(intent,offers[it],expandedLabels) }
+        val labels=eligible.associateWith { index ->
+            label(intent,offers[index],expandedLabels) ?:
+                alternateLabelIntent?.let { label(it,offers[index],expandedLabels) }
+        }
         val unresolved=eligible.filter { labels[it]==null }
         val retained=eligible.filter { labels[it]!=null }
         val positions=retained.mapNotNull { labels[it]?.position }.distinct()
+        if(canonicalPosition!=null && positions.any { it!=canonicalPosition })
+            return stop(Reason.POSITION_CONFLICT)
         if(unresolved.isNotEmpty()) {
+            if(canonicalPosition!=null)return stop(Reason.IDENTITY_UNPROVEN)
             if(quarantinePeers==null || quarantinePeers.size!=offers.size ||
                 quarantinePeers.any { it.isBlank() || it.length>128 || it.any(Char::isISOControl) } ||
                 unresolved.size!=1 || retained.size<3 ||

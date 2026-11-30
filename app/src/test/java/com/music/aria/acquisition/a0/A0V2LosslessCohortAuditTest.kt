@@ -15,6 +15,45 @@ class A0V2LosslessCohortAuditTest {
             duration,sampleRate,depth),A0V2SelectionPolicy.IdentityEvidence(
             Signal.SUPPORTED,Signal.SUPPORTED,Signal.UNKNOWN,Signal.SUPPORTED),
             A0PeerAvailability.assess(true,false,0,speed)),folder+"/"+name)
+    @Test fun canonicalAliasCohortRequiresExactPositionAndEveryEligibleLabel() {
+        val recording="11111111-1111-4111-8111-111111111111"
+        val release="22222222-2222-4222-8222-222222222222"
+        val group="33333333-3333-4333-8333-333333333333"
+        val track="44444444-4444-4444-8444-444444444444"
+        val canonical=A0CanonicalAcquisitionIntent.confirmedCatalog(
+            title="Nice Very Nice",artistCredits=listOf("Artist"),requestedAlbum="Album",
+            expectedDurationSeconds=180,quality=intent.quality,
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(recording,release,group),
+            strictExactRelease=false)
+        val target=checkNotNull(com.music.aria.download.SoulseekBatchPlan.fromPrepared(
+            A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(track,"Artist - Nice Very Nice",
+                canonical,scope=A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT)))
+        val edition=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
+            "source",release,group,(1..4).map {
+                A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("track-$it",
+                    if(it==2)recording else "55555555-5555-4555-8555-55555555555$it",1,it)
+            })
+        val alias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(target,edition,"track-2","Very Nice"))
+        val peers=listOf("a","b","c","d")
+        val standard=listOf(offer("02 - Very Nice.flac"),
+            offer("02 - Nice Very Nice.flac",size=21_000_000),
+            offer("Artist_Album_02_Very Nice.flac",size=22_000_000))
+        val high=offer("02 Very Nice.flac",depth=24,sampleRate=96_000)
+        val result=A0V2LosslessCohortAudit.evaluateCanonicalContext(target,alias,standard+high,peers)
+        assertEquals(A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,result.reason)
+        assertTrue(result.selectedIndex in 0..2)
+        assertFalse(result.authorizesTransfer)
+        val wrong=standard.mapIndexed { index,_ -> offer("03 - Very Nice.flac",size=20_000_000L+index) }
+        assertEquals(A0V2LosslessCohortAudit.Reason.POSITION_CONFLICT,
+            A0V2LosslessCohortAudit.evaluateCanonicalContext(target,alias,
+                wrong+offer("03 Very Nice.flac",depth=24,sampleRate=96_000),peers).reason)
+        assertNull(A0V2LosslessCohortAudit.evaluateCanonicalContext(target,alias,
+            standard+offer("02 - Very Nice.flac",folder="Shared/Unknown/Album",depth=24,sampleRate=96_000),peers).selectedIndex)
+        assertNull(A0V2LosslessCohortAudit.evaluateCanonicalContext(target,alias,
+            standard+high,listOf("same","same","same","d")).selectedIndex)
+    }
+
     @Test fun equivalentLabelsNotEquivalentBytes() {
         val offers=listOf(offer("2. Song.flac"),offer("02 - Song.flac",21_000_000,speed=256_000),
             offer("Artist_Album_02_Song.flac",22_000_000),offer("Song.flac",20_500_000))

@@ -34,6 +34,9 @@ internal class A0V2VerifiedTitleAlias private constructor(
             intent.artistCredits==credits && !intent.strictExactRelease &&
             intent.requestedVersion.isEmpty() }
     }
+    fun singleDiscPositionFor(target:SoulseekBatchPlan.Entry):Int? =
+        trackNumber.takeIf { mediumNumber==1 && queryFor(target)!=null }
+
     fun matchesEdition(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition):Boolean {
         val slot=edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey } ?:return false
         return edition.releaseMbid==release && edition.groupMbid==group &&

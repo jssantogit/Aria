@@ -256,18 +256,28 @@ class SoulseekLiveSelectionTest {
                 // Explicit counterfactual only. V1, original V2 and the
                 // existing report schema remain untouched. No transfer port.
                 if(recoverContext) {
+                    var canonicalCohort:A0V2LosslessCohortAudit.Result?=null
                     val report=kotlinx.coroutines.runBlocking {
                         A0LiveRecoveryReference.open(context,profile).use { reference ->
                             if(selected==null || selected.examined!=offers.size || truncated) null
                             else com.music.aria.acquisition.a0.A0FreshPeerFolderTransport(
                                 context,generation,profile).use { folder ->
-                                A0V2RecoveryRound.recoverCatalog(reference.target,profile,offers,
+                                val alias=checkNotNull(
+                                    com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
+                                        reference.target,reference.edition,"1130828898","VERY NICE"))
+                                val recovered=A0V2RecoveryRound.recoverCatalog(reference.target,profile,offers,
                                     reference.reader,reference.edition,folder,
                                     { SoulseekActiveSession.isCurrent(generation) &&
-                                        !Thread.currentThread().isInterrupted },
-                                    verifiedAlias=checkNotNull(
-                                        com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
-                                            reference.target,reference.edition,"1130828898","VERY NICE")))
+                                        !Thread.currentThread().isInterrupted },verifiedAlias=alias)
+                                if(recovered.final.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
+                                    recovered.evaluatedCandidates.size==offers.size &&
+                                    SoulseekActiveSession.isCurrent(generation)) {
+                                    canonicalCohort=A0V2LosslessCohortAudit.evaluateCanonicalContext(
+                                        reference.target,alias,offers.mapIndexed { i,offer ->
+                                            A0V2LosslessCohortAudit.Offer(recovered.evaluatedCandidates[i],offer.remotePath)
+                                        },offers.map { it.peerUsername })
+                                }
+                                recovered
                             }
                         }
                     }
@@ -275,7 +285,9 @@ class SoulseekLiveSelectionTest {
                         report?.final?.status?.name?:"NOT_EVALUATED",
                         report?.final?.reason?.name?:"NONE",
                         report?.planned?:0,report?.inspected?:0,report?.corroborated?:0,
-                        report?.contradictory?:0,report?.final?.selectedIndex?.plus(1)?:0)
+                        report?.contradictory?:0,report?.final?.selectedIndex?.plus(1)?:0,
+                        canonicalCohort?.reason?.name?:"NOT_EVALUATED",
+                        canonicalCohort?.selectedIndex?.plus(1)?:0)
                         .joinToString("\t")
                     instrument.sendStatus(0,Bundle().apply { putString("aria_recovery",row) })
                     // The legacy candidate audit scores the manual query, not
