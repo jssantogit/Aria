@@ -32,3 +32,31 @@ internal fun itunesGenreIdentityProbeCandidates(
         album
     }.take(limit)
 }
+
+
+/** Shared across routes for this ViewModel, so reopening a genre or a
+ * failed request cannot continuously restart expensive identity discovery. */
+internal class ItunesGenreIdentityProbeBudget(
+    private val nowMillis: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+) {
+    private data class Attempt(val tag: String, val albumId: String, val at: Long)
+    private val attempts = mutableListOf<Attempt>()
+
+    @Synchronized
+    fun reserve(
+        tag: String,
+        storefront: String,
+        releases: List<ItunesEditorialRelease>,
+        verifiedAlbumIds: Set<String>,
+    ): ItunesEditorialRelease? {
+        val now = nowMillis()
+        attempts.removeAll { now - it.at !in 0L until 6L * 60 * 60 * 1000 }
+        if (attempts.size >= 12 || attempts.count { it.tag == tag } >= 2) return null
+        val candidate = itunesGenreIdentityProbeCandidates(
+            tag, storefront, releases, verifiedAlbumIds,
+            attempts.map { it.albumId }.toSet(), limit = 1,
+        ).singleOrNull() ?: return null
+        attempts += Attempt(tag, candidate.appleScopedId, now)
+        return candidate
+    }
+}
