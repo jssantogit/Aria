@@ -230,6 +230,15 @@ internal class DiscogsNativeCatalogSession(
         )
     }
 
+    internal val taxonomyDiscovery by lazy {
+        DiscogsGenreDiscoverySession(
+            scope = scope,
+            source = DiscogsTaxonomyProbeSource { query, cursor, known ->
+                editorialClient.discoverGranular(query, cursor, known, maxCandidates = 4)
+            },
+        )
+    }
+
     private val editorialArtworkMemo = DiscogsEditorialArtworkMemo()
 
     private val editorialArtworkResolver by lazy {
@@ -705,8 +714,8 @@ internal class DiscogsNativeCatalogSession(
         }
         val nativeQuery = if (native) {
             val observations = com.music.aria.data.catalog.metadata.dynamicNativeGenres(
-                _homePaging.value.landingGenres + com.music.aria.data.catalog.metadata.observedDiscogsGenres(
-                    _homePaging.value.releases + _genrePaging.value.releases),
+                discogsTaxonomySeeds(_homePaging.value, _genrePaging.value,
+                    taxonomyDiscovery.currentEvidence()),
                 setOf(BuiltInProviderKeys.DISCOGS),
             )
             com.music.aria.data.catalog.metadata.observedDiscogsGenreQuery(tag, observations)
@@ -825,6 +834,7 @@ internal class DiscogsNativeCatalogSession(
 
     /** Removing consent closes even previously painted provider-owned results. */
     fun purgeRevoked() {
+        taxonomyDiscovery.purgeRevoked()
         if (ProviderRuntime.gateOrNull()?.open(
                 ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.ITUNES,
             ) == null || editorialLease() == null

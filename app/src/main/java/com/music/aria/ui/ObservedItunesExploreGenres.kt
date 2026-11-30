@@ -76,18 +76,30 @@ internal fun rememberDynamicExploreGenres(
     val mbGenres = mb.genres.collectAsStateWithLifecycle().value
     val discogsHome = discogs.homePaging.collectAsStateWithLifecycle().value
     val discogsGenre = discogs.genrePaging.collectAsStateWithLifecycle().value
+    val discogsProbed = discogs.taxonomyDiscovery.evidence.collectAsStateWithLifecycle().value
+    val discogsAdmitted = if (BuiltInProviderKeys.DISCOGS in ordered)
+        discogs.taxonomyDiscovery.currentEvidence() else emptyList()
+    val discogsSeeds = remember(discogsHome, discogsGenre) {
+        discogsTaxonomySeeds(discogsHome, discogsGenre)
+    }
+    LaunchedEffect(ordered, visible, discogsSeeds) {
+        if (visible && BuiltInProviderKeys.DISCOGS in ordered)
+            discogs.taxonomyDiscovery.load(discogsSeeds)
+        else discogs.taxonomyDiscovery.purgeRevoked()
+    }
     LaunchedEffect(ordered,visible) {
         if (visible && BuiltInProviderKeys.MUSICBRAINZ in ordered) mb.load() else mb.purgeRevoked()
         if (visible && BuiltInProviderKeys.APPLE_MUSIC_WEB in ordered) session.loadTaxonomy()
         else session.purgeRevoked()
     }
-    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre,mbGenres,probed,admittedProbed) {
+    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre,mbGenres,
+        probed,admittedProbed,discogsProbed,discogsAdmitted) {
         val discovered = observedItunesExploreGenres(ordered,home,genres,admittedProbed) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
-            observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre) + observedMusicBrainzExploreGenres(ordered,mbGenres)
+            observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre,discogsAdmitted) + observedMusicBrainzExploreGenres(ordered,mbGenres)
         val products = seeds + admittedProbed
         val observations = observedItunesGenres(products, "br") +
             observedAmsGenres(ams.nativeGenres, "br") +
-            discogsHome.landingGenres + observedDiscogsGenres(discogsHome.releases + discogsGenre.releases) +
+            discogsTaxonomySeeds(discogsHome,discogsGenre,discogsAdmitted) +
             mbGenres
         projectNativeGenreRelations(discovered, interpretNativeGenres(observations, ordered))
     }
@@ -95,9 +107,10 @@ internal fun rememberDynamicExploreGenres(
 
 internal fun observedDiscogsExploreGenres(
     ordered: List<ProviderKey>, home: DiscogsHomePageSnapshot, genre: DiscogsGenrePageSnapshot,
+    probed: List<com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate> = emptyList(),
 ): List<CanonicalExploreGenre> {
     if (BuiltInProviderKeys.DISCOGS !in ordered) return emptyList()
-    return dynamicNativeGenres(home.landingGenres + observedDiscogsGenres(home.releases + genre.releases),
+    return dynamicNativeGenres(discogsTaxonomySeeds(home,genre,probed),
         setOf(BuiltInProviderKeys.DISCOGS)).filterNot { row ->
         canonicalAllExploreGenres.any { known ->
             discogsEditorialQueriesForTag(known.tag).any { query ->
