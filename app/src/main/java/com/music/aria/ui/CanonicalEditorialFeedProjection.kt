@@ -266,7 +266,7 @@ internal fun projectCanonicalGenreState(
         is UiState.Error -> source
     }
     val eligibleProviders = ordered.filter {
-        com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) == null || it == BuiltInProviderKeys.ITUNES
+        com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag)?.let { owner -> owner == it } ?: true
     }.filterNot {
         (it == BuiltInProviderKeys.ITUNES && !appleSupported) ||
             (it == BuiltInProviderKeys.APPLE_MUSIC_WEB && !appleMusicWebGenreSupported(tag))

@@ -114,3 +114,16 @@ internal fun itunesObservedGenreForTag(
 ): NativeGenreObservation? = itunesNativeGenreLabel(tag)?.let { label ->
     observedItunesGenres(rows, storefront).singleOrNull { it.key.nativeId == label }
 }
+
+internal const val AMS_NATIVE_GENRE_PREFIX = "ams-native:"
+
+internal fun amsNativeGenreId(tag: String): String? =
+    tag.takeIf { it.startsWith(AMS_NATIVE_GENRE_PREFIX) }
+        ?.removePrefix(AMS_NATIVE_GENRE_PREFIX)
+        ?.takeIf { it.matches(Regex("[0-9]{1,12}")) }
+
+internal fun nativeGenreRouteProvider(tag: String): ProviderKey? = when {
+    itunesNativeGenreLabel(tag) != null -> BuiltInProviderKeys.ITUNES
+    amsNativeGenreId(tag) != null -> BuiltInProviderKeys.APPLE_MUSIC_WEB
+    else -> null
+}

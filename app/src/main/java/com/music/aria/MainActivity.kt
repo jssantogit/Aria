@@ -651,10 +651,14 @@ private fun CanonicalHomeEditorialEffects(
         val mb = com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ
         val apple = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
         val discogs = com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS
-        if (com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) != null) {
+        val nativeOwner = com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag)
+        if (nativeOwner != null) {
             viewModel.clearCanonicalGenreSupplement()
-            if (apple in catalogEditorialOrder && appleGenreReleases[tag] == null)
-                viewModel.loadAppleGenreEditorial(tag, emptyList())
+            if (nativeOwner in catalogEditorialOrder) when (nativeOwner) {
+                apple -> if (appleGenreReleases[tag] == null) viewModel.loadAppleGenreEditorial(tag, emptyList())
+                com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->
+                    if (amsEditorial.genres[tag] == null) viewModel.loadAmsGenreEditorial(tag)
+            }
             return@LaunchedEffect
         }
         if (catalogEditorialOrder.firstOrNull() == apple &&
@@ -1165,8 +1169,9 @@ private fun AriaApp(
     val canonicalGenrePopular = catalogRuntime.genrePopular
     val genrePopularityAuthorized = com.music.aria.ui.rememberGenrePopularityAccess()
     val appleGenreReleases = catalogRuntime.appleGenres
-    val discoveredGenres = com.music.aria.ui.rememberObservedItunesExploreGenres(
-        catalogEditorialOrder, appleHomeReleases, appleGenreReleases,
+    val discoveredGenres = com.music.aria.ui.rememberDynamicExploreGenres(
+        catalogEditorialOrder, appleHomeReleases, appleGenreReleases, catalogRuntime.amsEditorial,
+        viewModel.appleMusicWebEditorialUi, selectedTab == TAB_EXPLORE || selectedTab == TAB_SEARCH,
     )
     val canonicalExplorePublicPopularity by viewModel.canonicalExplorePublicPopularity.collectAsStateWithLifecycle()
     // World charts own their provider permissions and their own Home route.
@@ -1189,7 +1194,8 @@ private fun AriaApp(
         onShowExplore = { selectedTab = TAB_EXPLORE },
         onReturnSearch = { selectedTab = TAB_SEARCH },
         loadMusicBrainz = { tag ->
-            if (catalogEditorialOrder.firstOrNull() ==
+            if (com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag) == null &&
+                catalogEditorialOrder.firstOrNull() ==
                 com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ
             ) viewModel.loadCanonicalGenre(tag)
         },
@@ -1624,8 +1630,8 @@ private fun AriaApp(
         // refresh target. In Apple -> Discogs mode a K-pop-substyle Retry
         // must reach Discogs, not turn into an inert Apple-only action.
         val refreshSource = catalogEditorialOrder.firstOrNull { source ->
-            if (com.music.aria.data.catalog.metadata.itunesNativeGenreLabel(tag) != null)
-                source == catalogApple
+            val nativeOwner = com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag)
+            if (nativeOwner != null) source == nativeOwner
             else when (source) {
                 catalogApple -> com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy.supports(tag)
                 com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->

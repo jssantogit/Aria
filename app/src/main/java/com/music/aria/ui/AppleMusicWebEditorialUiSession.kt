@@ -165,6 +165,7 @@ internal data class AppleMusicWebEditorialUiState(
     val home: UiState<List<HomeShelf>> = UiState.Loading,
     val genres: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
     val paging: Map<String?,AmsEditorialPaging> = emptyMap(),
+    val nativeGenres: List<AppleMusicWebGenre> = emptyList(),
 )
 
 /** ViewModel-owned state for existing Home/Explore. The BR storefront matches
@@ -178,12 +179,15 @@ internal class AppleMusicWebEditorialUiSession(
     private val now: () -> Long = System::currentTimeMillis,
     private val readNext: suspend (AmsEditorialRequest) -> ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> =
         { ProviderCallResult.Denied },
+    private val readTaxonomy: suspend (String) -> ProviderCallResult<List<AppleMusicWebGenre>> =
+        { ProviderCallResult.Denied },
 ) {
     private data class Read(
         val owner: ProviderPolicyGate, val lease: ProviderReadLease,
         val started: Long, val job: Job,
     )
     private val reads = mutableMapOf<String?, Read>()
+    private var taxonomyRead: Read? = null
     private val _state = MutableStateFlow(AppleMusicWebEditorialUiState())
     val state = _state.asStateFlow()
 
@@ -197,13 +201,53 @@ internal class AppleMusicWebEditorialUiSession(
             item in _state.value.paging[tag]?.additional.orEmpty()
     }
 
+    fun loadTaxonomy(force: Boolean = false) {
+        purgeRevoked()
+        val owner = gate() ?: return
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val lease = ProviderReadLease.acquire(owner,listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to key,
+            ProviderCapability.CATALOG_SEARCH to key,
+        )) ?: return
+        val started = now()
+        val prior = taxonomyRead
+        if (!force && prior != null && (prior.job.isActive || started - prior.started in 0L until 15L*60L*1000L)) return
+        prior?.job?.cancel()
+        val job = scope.launch(start=CoroutineStart.LAZY) {
+            val result = try { readTaxonomy("br") }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+            if (taxonomyRead?.lease !== lease) return@launch
+            if (gate() !== owner || !lease.isCurrent() ||
+                result == ProviderCallResult.Denied || result == ProviderCallResult.Stale) {
+                taxonomyRead = null
+                _state.value = _state.value.copy(nativeGenres=emptyList())
+                return@launch
+            }
+            if (result is ProviderCallResult.Success)
+                _state.value = _state.value.copy(nativeGenres=result.value)
+        }
+        taxonomyRead = Read(owner,lease,started,job)
+        val unregister = lease.cancelJobOnRevoke(job)
+        job.invokeOnCompletion { unregister() }
+        job.start()
+    }
+
     fun loadHome(force: Boolean = false) = load(null, force)
     fun loadGenre(tag: String, force: Boolean = false) {
+        val id = com.music.aria.data.catalog.metadata.amsNativeGenreId(tag)
+        if (id != null) {
+            purgeRevoked()
+            if (taxonomyRead?.lease?.isCurrent() != true ||
+                com.music.aria.data.catalog.metadata.observedAmsGenres(_state.value.nativeGenres,"br")
+                    .none { it.key.nativeId == id }) return
+        }
         if (appleMusicWebGenreSupported(tag)) load(tag, force)
     }
 
     fun clear() {
-        val old = reads.values.toList()
+        val old = reads.values.toList() + listOfNotNull(taxonomyRead)
+        taxonomyRead = null
         reads.clear()
         _state.value = AppleMusicWebEditorialUiState()
         old.forEach { it.job.cancel() }
@@ -211,6 +255,11 @@ internal class AppleMusicWebEditorialUiSession(
 
     fun purgeRevoked() {
         val current = gate()
+        taxonomyRead?.takeIf { it.owner !== current || !it.lease.isCurrent() }?.let {
+            taxonomyRead = null
+            it.job.cancel()
+            _state.value = _state.value.copy(nativeGenres=emptyList())
+        }
         val revoked = reads.filterValues { it.owner !== current || !it.lease.isCurrent() }.keys.toList()
         for (key in revoked) {
             reads.remove(key)?.job?.cancel()
@@ -342,8 +391,8 @@ internal class AppleMusicWebEditorialUiSession(
         val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
         val requirements = buildList {
             add(ProviderCapability.EDITORIAL_DISCOGRAPHY to key)
-            if (tag != null && tag in amsEditorialStyleParents &&
-                owner.open(ProviderCapability.CATALOG_SEARCH,key) != null)
+            if (tag != null && (com.music.aria.data.catalog.metadata.amsNativeGenreId(tag) != null ||
+                tag in amsEditorialStyleParents && owner.open(ProviderCapability.CATALOG_SEARCH,key) != null))
                 add(ProviderCapability.CATALOG_SEARCH to key)
         }
         val lease = ProviderReadLease.acquire(owner, requirements) ?: return

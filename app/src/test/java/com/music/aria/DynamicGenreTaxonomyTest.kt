@@ -19,6 +19,22 @@ class DynamicGenreTaxonomyTest {
         assertTrue(dynamicNativeGenres(genres,emptySet()).isEmpty())
     }
 
+    @Test fun amsNativeDirectoryExtendsExploreWithoutInventingCrosswalks() {
+        val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val genres = com.music.aria.ui.observedAmsExploreGenres(listOf(provider),
+            listOf(AppleMusicWebGenre("1","br","Jazz"),AppleMusicWebGenre("2","br","Soul Jazz")))
+        assertEquals(listOf("ams-native:2"),genres.map { it.tag })
+        assertEquals(provider,nativeGenreRouteProvider(genres.single().tag))
+        assertTrue(com.music.aria.ui.observedAmsExploreGenres(emptyList(),
+            listOf(AppleMusicWebGenre("2","br","Soul Jazz"))).isEmpty())
+        val item = com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebItem(
+            "10",com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM,"br","Album",
+            artistName="Artist",genreNames=listOf("Soul Jazz"))
+        val shelf = requireNotNull(com.music.aria.ui.projectNativeAmsGenreShelf("Soul Jazz","br",item.kind,
+            listOf(item,item.copy(id="11",genreNames=listOf("Jazz")),item.copy(id="12",storefront="us"))))
+        assertEquals(listOf(item.scopedId),shelf.items.map { it.browseId })
+    }
+
     @Test fun onlyExplicitSameScopeAcyclicRelationshipsSurvive() {
         val root = NativeGenreKey(BuiltInProviderKeys.DISCOGS,null,"Jazz",NativeGenreKind.GENRE)
         val style = root.copy(nativeId="Soul Jazz",kind=NativeGenreKind.STYLE)

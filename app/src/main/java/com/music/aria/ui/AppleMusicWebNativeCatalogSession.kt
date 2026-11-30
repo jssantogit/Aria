@@ -69,7 +69,8 @@ internal fun amsSongStorefront(key: String?): String? =
     key?.let { Regex("^apple_music_web:([a-z]{2}):song:([1-9][0-9]{0,11})$").matchEntire(it) }
         ?.groupValues?.get(1)
 
-internal fun appleMusicWebGenreSupported(tag: String): Boolean = amsSupportsEditorialTag(tag)
+internal fun appleMusicWebGenreSupported(tag: String): Boolean = amsSupportsEditorialTag(tag) ||
+    com.music.aria.data.catalog.metadata.amsNativeGenreId(tag) != null
 
 /** Only a verified song URL containing the exact song query proves the
  * album link. Do not guess from names, genre labels or track artwork. */
@@ -533,6 +534,38 @@ internal fun projectAppleMusicWebHomeRoom(
     return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it, catalogRole = role) }
 }
 
+/** A provider-native label is exact evidence; no substring or parent fallback. */
+internal fun projectNativeAmsGenreShelf(
+    label: String, market: String, kind: AppleMusicWebKind, rows: List<AppleMusicWebItem>,
+): HomeShelf? {
+    val key = com.music.aria.data.catalog.metadata.nativeGenreLabelKey(label) ?: return null
+    val matched = rows.filter { it.kind == kind && it.storefront == market && it.title.isNotBlank() }
+        .groupBy { it.scopedId }.values.mapNotNull { group ->
+            val first = group.first()
+            if (group.any { it != first } || first.genreNames.none {
+                    com.music.aria.data.catalog.metadata.nativeGenreLabelKey(it) == key
+                }) null else first
+        }
+    val cards = matched.mapNotNull { item ->
+        val id = if (kind == AppleMusicWebKind.SONG) {
+            if (amsSongStorefront(item.scopedId) != market ||
+                appleMusicWebVerifiedStoreUrl(item) == null || item.artistName.isNullOrBlank()) return@mapNotNull null
+            item.scopedId
+        } else AppleMusicWebNativeRoute.parse(item.scopedId)?.browseId ?: return@mapNotNull null
+        ShelfItem(item.title,item.artistName.orEmpty(),appleMusicWebArtworkUrl(item.artworkUrl),null,id,
+            appleStoreUrl=appleMusicWebVerifiedStoreUrl(item),
+            hasAudioPreview=kind == AppleMusicWebKind.SONG && appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
+    }
+    val (title, role) = when (kind) {
+        AppleMusicWebKind.ALBUM -> "Álbuns" to CatalogShelfRole.GENRE_ALBUMS
+        AppleMusicWebKind.SONG -> "Músicas do estilo" to CatalogShelfRole.GENRE_STYLE_SONGS
+        AppleMusicWebKind.ARTIST -> "Artistas do estilo" to CatalogShelfRole.GENRE_STYLE_ARTISTS
+        else -> return null
+    }
+    return editorialDiversePrefix(cards,24) { editorialCreditKey(it.subtitle) }
+        .takeIf { it.isNotEmpty() }?.let { HomeShelf(title,it,catalogRole=role) }
+}
+
 /** ViewModel-owned runtime boundary with the current provider gate and Room.
  * No reader creation before admission. Display callers still recheck consent.
  */
@@ -590,6 +623,60 @@ internal class AppleMusicWebNativeCatalogSession(
             ProviderCallResult.Denied -> ProviderCallResult.Denied
             ProviderCallResult.Stale -> ProviderCallResult.Stale
         }
+    }
+
+    suspend fun nativeGenreDirectory(storefront: String):
+        ProviderCallResult<List<AppleMusicWebGenre>> = admitted(editorial) { gateway ->
+        when (val result = gateway.genres(storefront)) {
+            is ProviderCallResult.Success -> {
+                val rows = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value
+                    ?: return@admitted ProviderCallResult.Failed(AppleMusicWebProtocolException("Incomplete genre directory"))
+                ProviderCallResult.Success(rows)
+            }
+            is ProviderCallResult.Failed -> result
+            ProviderCallResult.Denied -> ProviderCallResult.Denied
+            ProviderCallResult.Stale -> ProviderCallResult.Stale
+        }
+    }
+
+    /** Native genre IDs authorize directory lookup, not arbitrary search text.
+     * Exact source labels establish membership; no ranking or freshness claim. */
+    private suspend fun nativeGenreLanding(id: String, storefront: String):
+        ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> = admitted(editorial) { gateway ->
+        val directory = when (val result = gateway.genres(storefront)) {
+            is ProviderCallResult.Success -> (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+            is ProviderCallResult.Failed -> return@admitted result
+            ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+            ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+        }
+        val category = com.music.aria.data.catalog.metadata.observedAmsGenres(directory,storefront)
+            .singleOrNull { it.key.nativeId == id }
+            ?: return@admitted ProviderCallResult.Success(AppleMusicWebOutcome.Unavailable("Genre not in native directory"))
+        val shelves = mutableListOf<HomeShelf>()
+        var incomplete = false
+        for (kind in listOf(AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG, AppleMusicWebKind.ARTIST)) {
+            when (val result = gateway.search(kind,category.title,storefront,limit=25)) {
+                ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                is ProviderCallResult.Failed -> {
+                    if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429))
+                        return@admitted result
+                    incomplete = true
+                }
+                is ProviderCallResult.Success -> {
+                    val page = (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value
+                    if (page == null) incomplete = true
+                    else {
+                        if (page.hasMore || page.unresolvedReferences > 0) incomplete = true
+                        projectNativeAmsGenreShelf(category.title,storefront,kind,page.items)?.let { shelves += it }
+                    }
+                }
+            }
+        }
+        val page = AmsEditorialPage(shelves)
+        ProviderCallResult.Success(if (incomplete)
+            AppleMusicWebOutcome.Partial(page,AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)
+            else AppleMusicWebOutcome.Complete(page))
     }
 
     /** Read the official directory once, under charts rather than editorial permission. */
@@ -712,6 +799,9 @@ internal class AppleMusicWebNativeCatalogSession(
      * keyword, broad parent label or foreign storefront into a style match. */
     suspend fun genre(tag: String, storefront: String, refresh: Boolean = false):
         ProviderCallResult<AppleMusicWebOutcome<AmsEditorialPage>> {
+        com.music.aria.data.catalog.metadata.amsNativeGenreId(tag)?.let { id ->
+            return nativeGenreLanding(id, storefront)
+        }
         if (tag !in amsEditorialStyleParents) return curatedGenre(tag,storefront,refresh)
         val gate = currentGate() ?: return ProviderCallResult.Denied
         val editorialTicket = gate.open(editorial,provider) ?: return ProviderCallResult.Denied
