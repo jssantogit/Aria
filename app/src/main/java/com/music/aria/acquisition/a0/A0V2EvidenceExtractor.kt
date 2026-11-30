@@ -67,7 +67,19 @@ internal object A0V2EvidenceExtractor {
             A0CanonicalAlbumPolicy.Status.UNCONSTRAINED -> Signal.SUPPORTED
             else -> Signal.UNKNOWN
         }
+        // No inferred alias, stripped track number, generic folder or
+        // corroboration-only label can authorize the encode experiment.
+        val explicit=intent.requestedAlbum!=null && !unsafe &&
+            title==Signal.SUPPORTED && artist==Signal.SUPPORTED &&
+            version!=Signal.CONTRADICTED && release==Signal.SUPPORTED &&
+            A0CandidateRank.tokens(claim.filename.substringBeforeLast('.'))==
+                A0CandidateRank.tokens(intent.artistCredits.joinToString(" ")+" "+intent.title) &&
+            A0CandidateRank.tokens(dir.substringAfterLast('/'))==
+                A0CandidateRank.tokens(intent.requestedAlbum) &&
+            A0CandidateRank.tokens(dir.substringBeforeLast('/',"").substringAfterLast('/'))==
+                A0CandidateRank.tokens(intent.artistCredits.joinToString(" "))
         return A0V2SelectionPolicy.Candidate(claim,
-            A0V2SelectionPolicy.IdentityEvidence(title,artist,version,release),choice.peerAvailability)
+            A0V2SelectionPolicy.IdentityEvidence(title,artist,version,release),choice.peerAvailability,
+            explicitEncodeContext=explicit)
     }
 }

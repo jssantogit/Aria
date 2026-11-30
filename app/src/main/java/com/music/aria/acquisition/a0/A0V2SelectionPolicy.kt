@@ -26,6 +26,8 @@ internal object A0V2SelectionPolicy {
         val claim:A0CandidateClaimClusters.Claim,
         val identity:IdentityEvidence,
         val availability:A0PeerAvailability.Assessment,
+        // Set only by the observed-evidence adapter for exact explicit labels.
+        val explicitEncodeContext:Boolean=false,
     ) {
         override fun toString()="V2Candidate(redacted)"
     }
@@ -43,6 +45,7 @@ internal object A0V2SelectionPolicy {
         val selectedIndex:Int?=null,
         val recoverIndices:List<Int> = emptyList(),
         val assessments:List<Assessment> = emptyList(),
+        val alternativeEncode:Boolean=false,
     ) {
         val authorizesTransfer:Boolean get()=false
     }
@@ -150,14 +153,22 @@ internal object A0V2SelectionPolicy {
         // Conservative initial equivalence: identical declarations, not a
         // shared numerical score. Different encodes need future independently
         // corroborated semantic evidence before transport can break the tie.
-        if(!A0V2ClaimEquivalence.allCompatible(intent,eligible.map { candidates[it].claim }))
+        val equivalent=A0V2ClaimEquivalence.allCompatible(intent,eligible.map { candidates[it].claim })
+        val alternative=!equivalent && A0V2AlternativeEncodePolicy.compatible(intent,eligible.map { candidates[it] })
+        if(!equivalent && !alternative)
             return Decision(Status.ABSTAIN,Reason.AMBIGUOUS_CLAIMS,assessments=assessed)
         val ready=eligible.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }
-        val best=ready.sortedWith(Comparator { a,b ->
+        val best=if(alternative)ready.sortedWith(compareByDescending<Int> {
+            candidates[it].claim.bitrateKbps ?: 0
+        }.thenBy { candidates[it].availability.queueLength ?: Int.MAX_VALUE }
+            .thenBy { A0V2AlternativeEncodePolicy.estimatedMillis(candidates[it]) }
+            .thenBy { it }).firstOrNull()
+        else ready.sortedWith(Comparator { a,b ->
             val comparison=A0PeerAvailability.compareSource(candidates[b].availability,candidates[a].availability)
             if(comparison!=0)comparison else a.compareTo(b)
         }).firstOrNull()
         return if(best==null)Decision(Status.ABSTAIN,Reason.NO_READY_SOURCE,assessments=assessed)
-            else Decision(Status.PROVISIONAL,null,selectedIndex=best,assessments=assessed)
+            else Decision(Status.PROVISIONAL,null,selectedIndex=best,assessments=assessed,
+                alternativeEncode=alternative)
     }
 }
