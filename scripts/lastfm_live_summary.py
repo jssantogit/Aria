@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Summarize Last.fm live observations without treating partial evidence as coverage."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+EXPECTED_SCENARIOS = set(range(1, 13))
+METRIC_KEYS = (
+    "raw_rows",
+    "rows_with_mbid",
+    "accepted_hints",
+    "editorial_verified",
+    "mbid_intersection",
+    "selected",
+)
+
+
+def _number(row: dict[str, Any], key: str) -> int:
+    value = row.get(key, 0)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -> str:
+    scenarios = [row.get("scenario") for row in rows]
+    complete = (
+        malformed == 0
+        and len(rows) == len(EXPECTED_SCENARIOS)
+        and set(scenarios) == EXPECTED_SCENARIOS
+    )
+    if configured:
+        return "not_configured"
+    if not complete:
+        return "incomplete"
+
+    successful = sum(row.get("status") == "success" for row in rows)
+    selected = sum(_number(row, "selected") for row in rows)
+    editorial_requested = sum(row.get("editorial_status") != "not_requested" for row in rows)
+    editorial_success = sum(row.get("editorial_status") == "success" for row in rows)
+
+    if successful == 0:
+        return "no_successful_responses"
+    if selected:
+        if successful == len(EXPECTED_SCENARIOS) and editorial_success == editorial_requested:
+            return "observed_with_verified_intersection"
+        return "partial_verified_intersection"
+    if successful < len(EXPECTED_SCENARIOS):
+        return "partial_responses"
+    if editorial_requested > editorial_success:
+        return "editorial_unavailable" if editorial_success == 0 else "editorial_incomplete"
+    return "observed_without_verified_intersection"
+
+
+def render_summary(root: Path) -> tuple[str, str]:
+    rows: list[dict[str, Any]] = []
+    malformed = 0
+    for path in sorted(root.glob("scenario_*.json")):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(row, dict):
+                malformed += 1
+                continue
+            rows.append(row)
+        except (OSError, json.JSONDecodeError):
+            malformed += 1
+
+    status = classify(rows, (root / "configuration.json").exists(), malformed)
+    successful = sum(row.get("status") == "success" for row in rows)
+    editorial_requested = sum(row.get("editorial_status") != "not_requested" for row in rows)
+    editorial_success = sum(row.get("editorial_status") == "success" for row in rows)
+    intersecting_cases = sum(_number(row, "selected") > 0 for row in rows)
+
+    summary = [
+        "## Last.fm public genre observation",
+        "",
+        f"Observation status: **{status}**",
+        f"Cases: {len(rows)}/12",
+        f"Successful responses: {successful}/12",
+        f"Editorial responses: {editorial_success}/{editorial_requested} requested",
+        f"Cases with verified selection: {intersecting_cases}/12",
+        f"Malformed metric files: {malformed}",
+        "This is an observational report, not an automatic acceptance of coverage.",
+        "",
+    ]
+    for key in METRIC_KEYS:
+        summary.append(f"- {key}: {sum(_number(row, key) for row in rows)}")
+    summary.extend([
+        "",
+        "| Case | Last.fm | Editorial | Hints | Verified | Selected |",
+        "| --- | --- | --- | ---: | ---: | ---: |",
+    ])
+    for row in sorted(rows, key=lambda item: item.get("scenario", 0)):
+        summary.append(
+            f"| {row.get('scenario', '?')} | {row.get('status', 'unknown')} | "
+            f"{row.get('editorial_status', 'unknown')} | {_number(row, 'accepted_hints')} | "
+            f"{_number(row, 'editorial_verified')} | {_number(row, 'selected')} |"
+        )
+    return "\\n".join(summary) + "\\n", status
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: lastfm_live_summary.py METRICS_DIR GITHUB_STEP_SUMMARY")
+    summary, status = render_summary(Path(sys.argv[1]))
+    print(summary, end="")
+    with Path(sys.argv[2]).open("a", encoding="utf-8") as output:
+        output.write("\\n" + summary)
+    if status != "observed_with_verified_intersection":
+        print(f"::warning::Last.fm coverage not homologated: {status}")
+    return 1 if status == "incomplete" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
