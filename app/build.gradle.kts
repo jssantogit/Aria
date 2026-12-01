@@ -258,6 +258,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     val labOutputClasses = setOf(
         "com.music.aria.data.listening.LabMatrixEvaluatorTest",
         "com.music.aria.data.listening.LabRoomPairedEvaluatorTest",
+        "com.music.aria.data.listening.MusicTasteProfileLabTest",
     )
     val labMetricPattern = Regex(
         """ARIA_LAB_METRIC_V2,(?:stars-vs-production|lexical-vs-rotation|stars-vs-relationships|stars-vs-production-drift|stars-vs-multi-interest),[0-9]+,[0-9]+,10,(?:CALIBRATION|VALIDATION|HOLDOUT),[0-9]+,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9eE+.,-]+"""
