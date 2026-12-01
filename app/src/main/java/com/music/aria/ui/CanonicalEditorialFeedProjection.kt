@@ -238,6 +238,12 @@ internal fun projectCanonicalGenreState(
     amsRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
     discogsPopularity: DiscogsGenrePopularitySnapshot? = null,
     discogsRecordingEvidence: List<DiscogsGenreRecordingProof> = emptyList(),
+    communityLabel: String? = null,
+    itunesCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    amsCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    discogsCommunity: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>? = null,
+    mbCommunityRows: List<CanonicalCatalogSearchRow> = emptyList(),
+    communityAuthorized: Set<ProviderKey> = emptySet(),
 ): UiState<List<HomeShelf>> {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
         ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
@@ -341,7 +347,15 @@ internal fun projectCanonicalGenreState(
         listOfNotNull(continuation, discogsContinuation, appleContinuation)
     val amsContinuation = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsEditorialContinuationShelf(all,amsPagingByTag[tag],true) else null
-    val displayed = all + listOfNotNull(amsContinuation)
+    val base = all + listOfNotNull(amsContinuation)
+    val community = if (chosen.state is UiState.Success && chosen.provider in communityAuthorized)
+        projectGenreCommunityShelf(
+            tag, communityLabel, chosen.provider, releases, base,
+            itunesCommunity, nativeRecordingEvidence, amsCommunity, amsRecordingEvidence,
+            discogsCommunity, discogsRecordingEvidence,
+            mbCommunityRows.takeIf { musicBrainzResultTag == tag }.orEmpty(),
+        ) else null
+    val displayed = base + listOfNotNull(community)
     return when {
         displayed.isNotEmpty() -> UiState.Success(displayed)
         chosen.state is UiState.Loading -> UiState.Loading
