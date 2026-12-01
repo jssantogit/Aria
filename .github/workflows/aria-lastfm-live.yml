@@ -64,21 +64,33 @@ jobs:
           completed = {row.get('scenario') for row in rows} == set(range(1, 13)) and len(rows) == 12
           successful = sum(row.get('status') == 'success' for row in rows)
           selected = sum(row.get('selected') or 0 for row in rows)
+          editorial_requested = sum(row.get('editorial_status') != 'not_requested' for row in rows)
+          editorial_success = sum(row.get('editorial_status') == 'success' for row in rows)
+          intersecting_cases = sum((row.get('selected') or 0) > 0 for row in rows)
           if config.exists():
               status = 'not_configured'
           elif not completed:
               status = 'incomplete'
           elif not successful:
               status = 'no_successful_responses'
+          elif not selected and editorial_requested and not editorial_success:
+              status = 'editorial_unavailable'
           elif not selected:
               status = 'observed_without_verified_intersection'
           else:
               status = 'observed_with_verified_intersection'
           summary = ['## Last.fm public genre observation', '', f'Observation status: **{status}**',
                      f'Cases: {len(rows)}/12', f'Successful responses: {successful}/12',
+                     f'Editorial responses: {editorial_success}/{editorial_requested} requested',
+                     f'Cases with verified selection: {intersecting_cases}/12',
                      'This is an observational report, not an automatic acceptance of coverage.', '']
           for key in ('raw_rows', 'rows_with_mbid', 'accepted_hints', 'editorial_verified', 'mbid_intersection', 'selected'):
               summary.append(f'- {key}: {sum(row.get(key) or 0 for row in rows)}')
+          summary.extend(['', '| Case | Last.fm | Editorial | Hints | Verified | Selected |',
+                          '| --- | --- | --- | ---: | ---: | ---: |'])
+          for row in sorted(rows, key=lambda row: row['scenario']):
+              summary.append(f"| {row['scenario']} | {row['status']} | {row['editorial_status']} | "
+                             f"{row['accepted_hints']} | {row['editorial_verified']} | {row['selected']} |")
           print('\n'.join(summary))
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
               out.write('\n'.join(summary) + '\n')
