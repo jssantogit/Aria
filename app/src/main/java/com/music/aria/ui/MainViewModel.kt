@@ -4322,6 +4322,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return NativeGenrePopularitySnapshot(tag, admitted, observations)
     }
 
+    internal fun openLastFmItunesGenreTrack(
+        tag: String,
+        label: String,
+        item: ShelfItem,
+        snapshot: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
+    ): Boolean {
+        val provider = BuiltInProviderKeys.ITUNES
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            lastFmGenreDiscoveryCapabilities(provider)) ?: return false
+        val fresh = itunesGenreVerifiedRecordings.evidenceFor(
+            tag, "br", (_appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty(),
+        )
+        val selected = selectAppleGenreDiscovery(tag, label, provider, snapshot, fresh, lease.isCurrent())
+        val proof = itunesGenreDiscoverySelection(item, selected) ?: return false
+        val album = nativeItunesGenreAlbumRoute(proof) ?: return false
+        return lease.isCurrent() && openAppleHomeAlbum(album, "Álbum", proof.artist, null)
+    }
+
     internal fun openNativeItunesGenreTrack(
         tag: String,
         item: ShelfItem,
