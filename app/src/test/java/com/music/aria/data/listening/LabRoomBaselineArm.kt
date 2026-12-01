@@ -9,6 +9,8 @@ import com.music.aria.data.catalog.CanonicalLibraryProviderConfigurationReader
 import com.music.aria.data.catalog.CanonicalLocalLibrary
 import com.music.aria.data.catalog.CanonicalRecordingArtistGroupingRepository
 import com.music.aria.data.catalog.MediaAssetEntity
+import com.music.aria.data.catalog.MediaAssetTagsEntity
+import org.json.JSONArray
 import com.music.aria.data.catalog.RecordingArtistCreditEntity
 import com.music.aria.data.catalog.RecordingEntity
 import com.music.aria.data.catalog.ReleaseEntity
@@ -16,16 +18,17 @@ import com.music.aria.data.catalog.ReleaseTrackEntity
 import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
 import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 
-internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS }
+internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES }
 
 /**
  * One independent, disposable production baseline arm. Only observable catalog
- * identities/credits and historical actions enter Room; no synthetic oracle or style labels.
+ * identities/credits, optional observable synthetic metadata and historical actions enter Room; no latent oracle.
  */
 internal class LabRoomBaselineArm private constructor(
     private val catalog: CanonicalCatalogDatabase,
     private val listening: ListeningEventDatabase,
     private val policyMode: LabRoomPolicy,
+    private val catalogProvider: String,
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
     private var sequence = 0
@@ -40,7 +43,7 @@ internal class LabRoomBaselineArm private constructor(
     private val dao = catalog.catalogDao()
     private val availability = CanonicalLibraryAvailabilityRepository(
         RoomCanonicalLibraryAvailabilityStore(dao),
-        CanonicalLibraryProviderConfigurationReader { setOf(CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER) },
+        CanonicalLibraryProviderConfigurationReader { setOf(catalogProvider) },
     )
     private val pipeline = LibraryRecommendationPipeline(
         LibraryRecommendationCandidateSource(availability),
@@ -121,6 +124,7 @@ internal class LabRoomBaselineArm private constructor(
         val output = when (policyMode) {
             LabRoomPolicy.PRODUCTION_BASELINE -> pipeline.rank().map { it.base.base.recordingId }
             LabRoomPolicy.NATIVE_STARS, LabRoomPolicy.NATIVE_STARS_WITH_RELATIONSHIPS -> rankNativeStars()
+            LabRoomPolicy.NATIVE_STARS_WITH_TASTE_PROFILES -> rankWithTasteProfiles(request.cutoff)
         }
         verifyEntityState()
         check(output.size == eligible.size && output.toSet() == eligible)
@@ -147,6 +151,21 @@ internal class LabRoomBaselineArm private constructor(
             val signal = signals.getValue(id)
             val extra = prior.score(row.attachPreferences(signal, related), neighbors.evidence(row))
             ratingPolicy.explicitPreference(signal.currentRating) + extra.adjustment
+        }
+        return ids.sortedWith(compareByDescending<String> { scores.getValue(it) }.thenBy { it })
+    }
+
+    private suspend fun rankWithTasteProfiles(cutoff: Long): List<String> {
+        val ids = eligible.sorted()
+        val snapshot = RoomMusicTasteSnapshotReader(listening, MusicSemanticEvidenceReader(availability))
+            .read(ids, cutoff)
+        val builder = MusicTasteProfileBuilder()
+        val scorer = MusicTasteProfileScorer()
+        val policy = PersonalRankerPolicy()
+        val scores = ids.associateWith { id ->
+            val direct = snapshot.directRatings[id]?.stars
+            val affinity = builder.match(snapshot.semanticEvidence.getValue(id), snapshot.profiles.profiles)
+            policy.explicitPreference(direct) + scorer.score(affinity, direct).adjustment
         }
         return ids.sortedWith(compareByDescending<String> { scores.getValue(it) }.thenBy { it })
     }
@@ -193,17 +212,21 @@ internal class LabRoomBaselineArm private constructor(
             credits: Map<String, String>,
             releases: Map<String, String> = emptyMap(),
             policyMode: LabRoomPolicy = LabRoomPolicy.PRODUCTION_BASELINE,
+            metadata: Map<String, MusicSemanticEvidence> = emptyMap(),
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
             require(releases.all { it.key in credits && it.value.isNotBlank() })
+            require(metadata.all { (id, value) -> id in credits && value.recordingId == id })
+            val provider = if (metadata.isEmpty()) CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER
+                else "opensubsonic:lab"
             val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java)
                 .allowMainThreadQueries().build()
             try {
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
-                val arm = LabRoomBaselineArm(catalog, listening, policyMode)
+                val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider)
                 try {
-                    arm.seed(credits, releases)
+                    arm.seed(credits, releases, metadata)
                     return arm
                 } catch (failure: Throwable) {
                     listening.close()
@@ -216,17 +239,38 @@ internal class LabRoomBaselineArm private constructor(
         }
     }
 
-    private suspend fun seed(credits: Map<String, String>, releases: Map<String, String>) {
+    private suspend fun seed(credits: Map<String, String>, releases: Map<String, String>,
+        metadata: Map<String, MusicSemanticEvidence>) {
         for (artist in credits.values.distinct().sorted()) dao.upsertArtist(ArtistEntity(artist, artist))
         for ((id, artist) in credits.toSortedMap()) {
             dao.upsertRecording(RecordingEntity(id, id, artist, 180_000L))
             dao.upsertMediaAsset(MediaAssetEntity(
                 id = "asset:$id", recordingId = id,
-                provider = CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER,
-                sourceKey = "content://media/external/audio/$id",
-                uri = "content://media/external/audio/$id",
+                provider = catalogProvider,
+                sourceKey = if (metadata.isEmpty()) "content://media/external/audio/$id" else id,
+                uri = if (metadata.isEmpty()) "content://media/external/audio/$id" else "opensubsonic://lab/$id",
                 path = null, dateAddedSeconds = null, dateModifiedSeconds = null, artworkUri = null,
             ))
+            val semantic = metadata[id]
+            if (semantic != null) {
+                fun tags(field: MusicSemanticField): String? {
+                    val labels = semantic.labels[field] ?: return null
+                    require(labels.coverage != MusicSemanticCoverage.PARTIAL) {
+                        "Lab fixture cannot encode partial evidence as complete asset tags"
+                    }
+                    return if (labels.coverage == MusicSemanticCoverage.UNKNOWN) null
+                    else JSONArray(labels.values.sorted()).toString()
+                }
+                require(semantic.tempo.coverage != MusicSemanticCoverage.PARTIAL)
+                dao.upsertMediaAssetTags(MediaAssetTagsEntity(
+                    mediaAssetId = "asset:$id",
+                    genresJson = tags(MusicSemanticField.GENRE),
+                    moodsJson = tags(MusicSemanticField.MOOD),
+                    stylesJson = tags(MusicSemanticField.STYLE),
+                    bpmsJson = if (semantic.tempo.coverage == MusicSemanticCoverage.COMPLETE)
+                        JSONArray(semantic.tempo.reportedBpms.sorted()).toString() else null,
+                ))
+            }
         }
         dao.upsertRecordingArtistCredits(credits.toSortedMap().map { (id, artist) ->
             RecordingArtistCreditEntity(id, 0, artist)
