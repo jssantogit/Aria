@@ -189,6 +189,38 @@ class RecommendationLabBaselineTest {
         assertEquals(112, consumed)
     }
 
+    @Test
+    fun closedLoopRefeedsObservedResponsesThroughRealProductionPipeline() = runTest {
+        val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 19, LabProfile.DRIFT)
+        for (track in scenario.catalog) addRecording(track.recordingId)
+        var consumed = 0
+        val report = LabClosedLoop(scenario).run(
+            start = SyntheticListeningScenario.DRIFT_AT,
+            steps = 8,
+        ) { request ->
+            assertTrue(request.observed.all { it.endedAt < request.cutoff })
+            for (observation in request.observed.drop(consumed)) replay(observation)
+            consumed = request.observed.size
+            clock.advance(request.cutoff - clock.now)
+            val rank = rankedIds(10)
+            assertEquals(rank, rankedIds(10))
+            assertTrue(rank.all { it in request.eligible })
+            rank
+        }
+        assertEquals(8, report.exposures)
+        assertEquals(0, report.abstentions)
+        assertEquals(56 + 7, consumed)
+        val finalResponse = requireNotNull(report.decisions.last().response)
+        replay(finalResponse)
+        assertEquals(56 + 8, consumed + 1)
+        assertTrue(report.coverage in 0.0..1.0)
+        assertTrue(report.decisions.all { it.relevance.precision in 0.0..1.0 })
+        assertTrue(pipeline.rank().all { it.base.base.features.explicitRating == null })
+        println("RecommendationLab closed-loop profile=${scenario.profile} seed=${scenario.seed} " +
+            "steps=${report.decisions.size} coverage=${report.coverage} completions=${report.completions} " +
+            "skips=${report.skips} interruptions=${report.interruptions} abstentions=${report.abstentions}")
+    }
+
     private suspend fun replay(observation: LabObservation) {
         clock.advance(observation.startedAt - clock.now)
         events.recordPlaybackStarted(
