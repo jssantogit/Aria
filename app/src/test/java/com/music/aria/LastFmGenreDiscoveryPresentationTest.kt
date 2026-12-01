@@ -33,6 +33,8 @@ class LastFmGenreDiscoveryPresentationTest {
         assertTrue(section.subtitle.isBlank())
         val native = HomeShelf("Style", section.items, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
         assertNull(genreCommunityShelf(rows, listOf(native), emptySet()))
+        assertNull(genreCommunityShelf(rows, listOf(native.copy(items = native.items.reversed())), emptySet()))
+        assertNull(genreCommunityShelf(rows.take(3), listOf(native), emptySet()))
         assertNull(genreCommunityShelf(emptyList(), emptyList(), emptySet()))
     }
 
