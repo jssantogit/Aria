@@ -352,6 +352,7 @@ fun HomeScreen(
     shelfIdentityScope: String? = null,
     /** Preserve semantic shelf identity for catalog navigation, independent of its visible label. */
     onShelfItemClick: ((ShelfItem, HomeShelf) -> Unit)? = null,
+    onShelfItemLongPress: ((ShelfItem, HomeShelf) -> Unit)? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
@@ -480,11 +481,14 @@ fun HomeScreen(
                             else if (onShelfItemClick != null) onShelfItemClick(item, shelf)
                             else onItemClick(item, shelf.title)
                         },
-                        onItemLongPress = onItemLongPress?.let { hold ->
-                            { item: ShelfItem ->
-                                if (item.browseId != CONTINUE_LISTENING_BROWSE_ID) hold(item)
+                        onItemLongPress = if (onItemLongPress != null || onShelfItemLongPress != null) {
+                            { item: ShelfItem, shelf: HomeShelf ->
+                                if (item.browseId != CONTINUE_LISTENING_BROWSE_ID) {
+                                    if (onShelfItemLongPress != null) onShelfItemLongPress(item, shelf)
+                                    else onItemLongPress?.invoke(item)
+                                }
                             }
-                        },
+                        } else null,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         firstIsHero = leadHero && !recentlyPlayedLoading && displayShelves.isNotEmpty(),
@@ -567,7 +571,7 @@ internal fun homeShelfRenderKeys(shelves: List<HomeShelf>, scope: String? = null
 private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves: List<HomeShelf>,
     onItemClick: (ShelfItem, HomeShelf) -> Unit,
-    onItemLongPress: ((ShelfItem) -> Unit)?,
+    onItemLongPress: ((ShelfItem, HomeShelf) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
     firstIsHero: Boolean = true,
@@ -586,7 +590,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf) }
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
                 CONTINUE_LISTENING_BROWSE_ID
-            ) null else onItemLongPress
+            ) null else onItemLongPress?.let { hold -> { item: ShelfItem -> hold(item, shelf) } }
             val presentation = homeShelfPresentation(shelf.title, index, firstIsHero)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
