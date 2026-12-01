@@ -425,6 +425,7 @@ internal fun ProviderShelfHeldMenu(
     val latestAllowed by androidx.compose.runtime.rememberUpdatedState(allowed)
     val latestOpenFor by androidx.compose.runtime.rememberUpdatedState(openFor)
     fun open(card: com.music.aria.data.model.ShelfItem) {
+        if (held.communityOrigin && held.target != card) return
         if (!latestAllowed(card)) return
         val action = latestOpenFor(card) ?: return
         held.dismiss()
