@@ -468,6 +468,25 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertFalse(accepted.received(acceptedAttempt))
             assertNull(accepted.beginChecked())
 
+            // A local canonical asset claimed after planning is a duplicate
+            // fence even when the stored URI may no longer resolve.
+            val duplicatePlan=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories)
+            val duplicateAsset=MediaAssetEntity(id="shadow-duplicate",recordingId="rec2",
+                provider="local-mediastore",sourceKey="shadow-duplicate",
+                uri="content://media/external/audio/media/shadow-duplicate",path=null,
+                dateAddedSeconds=null,dateModifiedSeconds=null,artworkUri=null)
+            dao.upsertMediaAsset(duplicateAsset)
+            assertNull(duplicatePlan.beginChecked())
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,duplicatePlan.state)
+            assertNull(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories).beginChecked())
+            dao.deleteMediaAsset("local-mediastore","shadow-duplicate")
+            assertNull(duplicatePlan.beginChecked())
+            val restored=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories)
+            assertNotNull(restored.beginChecked())
+
             // A successful synthetic validation must not survive a revoked
             // request at the final boundary. This is not a real publication.
             val ready=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(

@@ -291,17 +291,21 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             val intent=A0V2EvidenceExtractor.intent(target,profile) ?:return empty()
             val snapshot=observed.toList()
             val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return empty()
+            if(reader.preflight(listOf(prepared))!=A0MusicBrainzAcquisitionCatalogReader.Preflight.READY)
+                return empty()
             if(!valid())return empty()
             val round=A0V2RecoveryRound.evaluate(target,profile,snapshot,reference,inventories)
             val plan=A0V2SourcePlan.order(round.evaluatedCandidates,snapshot.map { it.peerUsername },
                 A0PeerReliabilityEvidence(),emptySet(),round.final)
             val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,reference,edition)
             val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return empty()
-            if(!valid() || !A0V2RecoveryRound.sameReference(reference,fresh))return empty()
+            if(reader.preflight(listOf(prepared))!=A0MusicBrainzAcquisitionCatalogReader.Preflight.READY ||
+                !valid() || !A0V2RecoveryRound.sameReference(reference,fresh))return empty()
             return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates,position,
                 requestCurrent,catalogCurrent={
                     val current=reader.prepareRecoverySiblings(prepared,edition)
-                    current!=null && A0V2RecoveryRound.sameReference(reference,current)
+                    current!=null && A0V2RecoveryRound.sameReference(reference,current) &&
+                        reader.preflight(listOf(prepared))==A0MusicBrainzAcquisitionCatalogReader.Preflight.READY
                 })
         }
 
