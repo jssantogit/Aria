@@ -28,6 +28,14 @@ class LastFmMusicBrainzGenreDiscoveryProofsTest {
         assertTrue(selectMusicBrainzGenreDiscovery("mb-native:genre", "Jazz", snapshot, listOf(row), false).isEmpty())
     }
 
+    @Test fun delayedInitialPublicationCannotReplaceTheCurrentOrNewerSession() {
+        assertTrue(musicBrainzInitialDiscoveryCanReplace(4L, null))
+        assertTrue(musicBrainzInitialDiscoveryCanReplace(4L, 3L))
+        assertFalse(musicBrainzInitialDiscoveryCanReplace(4L, 4L))
+        assertFalse(musicBrainzInitialDiscoveryCanReplace(4L, 5L))
+        assertFalse(musicBrainzInitialDiscoveryCanReplace(-1L, null))
+    }
+
     @Test fun editorialProofHasItsOwnExpiryAndRejectsClockRollback() {
         val at = 1000L
         val lifetime = 6L * 60 * 60 * 1000
