@@ -18,7 +18,7 @@ import com.music.aria.data.catalog.ReleaseTrackEntity
 import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
 import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 
-internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES, PRODUCTION_WITH_TASTE_PROFILES, PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, PRODUCTION_WITH_STREAMING_TASTE_PROFILES, PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES, PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES, PRODUCTION_WITH_COLLABORATIVE_FACTORS, PRODUCTION_WITH_TEMPORAL_FACTORS, PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS }
+internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES, PRODUCTION_WITH_TASTE_PROFILES, PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, PRODUCTION_WITH_STREAMING_TASTE_PROFILES, PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES, PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES, PRODUCTION_WITH_COLLABORATIVE_FACTORS, PRODUCTION_WITH_TEMPORAL_FACTORS, PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS, PRODUCTION_WITH_COLD_ITEM_PRIOR }
 
 /**
  * One independent, disposable production baseline arm. Only observable catalog
@@ -76,12 +76,15 @@ internal class LabRoomBaselineArm private constructor(
                 )
             LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS,
             LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
-            LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS -> LabCollaborativeReranker(
+            LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS,
+            LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR -> LabCollaborativeReranker(
                 requireNotNull(factorModel), policyMode != LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS,
                 history = { LabCollaborativeHistory("evaluation", observed.toList(), ratingActions.toList()) },
                 now = { now },
                 temporalPolicy = LabTemporalFactorPolicy(supportWeighted =
                     policyMode == LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS),
+                openColdScope = if (policyMode == LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR)
+                    ({ MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true) }) else null,
             )
             else -> null
         },
@@ -160,7 +163,8 @@ internal class LabRoomBaselineArm private constructor(
             LabRoomPolicy.PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES,
             LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS,
             LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
-            LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS ->
+            LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS,
+            LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR ->
                 pipeline.rank().map { it.base.base.recordingId }
             LabRoomPolicy.NATIVE_STARS, LabRoomPolicy.NATIVE_STARS_WITH_RELATIONSHIPS -> rankNativeStars()
             LabRoomPolicy.NATIVE_STARS_WITH_TASTE_PROFILES -> rankWithTasteProfiles(request.cutoff)
@@ -262,7 +266,8 @@ internal class LabRoomBaselineArm private constructor(
             require(secondaryMetadata.isEmpty() || metadata.isNotEmpty())
             val needsFactors = policyMode == LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS ||
                 policyMode == LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS ||
-                policyMode == LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS
+                policyMode == LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS ||
+                policyMode == LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR
             require(needsFactors == (factorModel != null))
             require(factorModel == null || factorModel.itemFactors.keys.all { it in credits })
             val provider = if (metadata.isEmpty()) CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER
