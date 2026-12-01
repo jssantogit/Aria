@@ -310,4 +310,57 @@ class LabRoomPairedEvaluatorTest {
             .forEach(::println)
     }
 
+
+    @Test
+    fun nativeStreamingMatchesBoundedIndependentArmOnIdenticalCatalog() = runTest {
+        val key = LabComparisonKey(LabSplit.CALIBRATION, 103, LabProfile.DRIFT, LabRatingMode.ACTIVE)
+        val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+        val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+        val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.CLEAN)
+        val context = RuntimeEnvironment.getApplication()
+        val reference = LabRoomBaselineArm.open(context, credits,
+            policyMode = LabRoomPolicy.PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, metadata = metadata)
+        try {
+            val challenger = LabRoomBaselineArm.open(context, credits,
+                policyMode = LabRoomPolicy.PRODUCTION_WITH_STREAMING_TASTE_PROFILES, metadata = metadata)
+            try {
+                val paired = LabPairedEvaluator().compare(key, SyntheticListeningScenario.DRIFT_AT, 8,
+                    reference = { reference::rank }, challenger = { challenger::rank })
+                assertEquals(paired.reference, paired.challenger)
+            } finally { challenger.close() }
+        } finally { reference.close() }
+    }
+
+    @Test
+    fun corroborationGuardAblationUnderDegradedMetadata() = runTest {
+        val plan = LabMatrixPlan(
+            LabSplit.CALIBRATION, listOf(104),
+            profiles = listOf(LabProfile.DRIFT, LabProfile.MULTI_CLUSTER),
+        )
+        val evaluator = LabPairedEvaluator()
+        for (condition in listOf(LabMetadataCondition.SPARSE, LabMetadataCondition.NOISY)) {
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, condition)
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_STREAMING_TASTE_PROFILES, metadata = metadata)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES, metadata = metadata)
+                    try {
+                        evaluator.compare(key, SyntheticListeningScenario.DRIFT_AT, 8,
+                            reference = { reference::rank }, challenger = { challenger::rank })
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(6, report.rows.size)
+            assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+            val experiment = if (condition == LabMetadataCondition.SPARSE)
+                "taste-guard-sparse" else "taste-guard-noisy"
+            report.metricLines(experiment, SyntheticListeningScenario.DRIFT_AT, 8).forEach(::println)
+        }
+    }
+
 }
