@@ -125,7 +125,7 @@ class LastFmGenreDiscoveryPresentationTest {
         val formattingEdition = first.copy(
             card = first.card.copy(
                 browseId = "itunes:br:track:formatted",
-                title = " song ",
+                title = " SONG 1 ",
                 subtitle = " ARTIST ",
             ),
         )
