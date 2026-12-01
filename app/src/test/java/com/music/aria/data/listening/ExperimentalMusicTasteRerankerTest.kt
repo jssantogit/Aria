@@ -93,6 +93,35 @@ class ExperimentalMusicTasteRerankerTest {
                 excludeOwnContribution = true).rerank(base)
             // The unrated neighbor is not a contributor; exclusion preserves its score.
             assertEquals(byId.getValue("similar"), independent.single { it.recordingId == "similar" })
+            val plan = RoomMusicTasteSeedPlanReader(db).read(ids, cutoff)
+            val reads = mutableListOf<List<String>>()
+            var valid = true
+            var revokeAfter = Int.MAX_VALUE
+            fun scope() = object : MusicSemanticReadScope {
+                override fun isCurrent() = valid
+                override suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> {
+                    assertTrue(recordingIds.size <= 2)
+                    reads += recordingIds
+                    if (reads.size >= revokeAfter) valid = false
+                    return recordingIds.associateWith { semantics.getValue(it) }
+                }
+            }
+            val streaming = StreamingMusicTasteReranker({ plan }, { scope() }, chunkSize = 2)
+            assertEquals(independent, streaming.rerank(base))
+            assertEquals(ids.toSet(), reads.flatten().toSet())
+            assertEquals(ids.size, reads.flatten().size)
+            reads.clear()
+            revokeAfter = 2
+            assertEquals(base, streaming.rerank(base))
+            assertEquals(2, reads.size)
+            valid = true
+            revokeAfter = Int.MAX_VALUE
+            reads.clear()
+            val stalePlan = plan.copy(directRatings = plan.directRatings + ("neutral" to
+                MusicTasteDirectRating("neutral", null, at)))
+            assertEquals(base, StreamingMusicTasteReranker({ stalePlan }, { scope() }).rerank(base))
+            assertTrue(reads.isEmpty())
+            assertEquals(base, StreamingMusicTasteReranker({ error("No authorized scope") }, { null }).rerank(base))
         } finally { db.close() }
     }
 
