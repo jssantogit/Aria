@@ -15,18 +15,22 @@ internal data class DiscogsRankedRecording(
     val metric: ListenBrainzPopularityEvidence.Known,
 )
 
-private fun admittedDiscogsRecordingProofs(proofs: List<DiscogsGenreRecordingProof>) =
-    proofs.groupBy { it.releaseId to it.position }.values
+private fun admittedDiscogsRecordingProofs(proofs: List<DiscogsGenreRecordingProof>): List<DiscogsGenreRecordingProof> {
+    val ambiguous = ambiguousGenreRouteRecordingIds(proofs,
+        { it.releaseId to it.position }, { it.recordingMbid })
+    val conflicting = proofs.groupBy { it.recordingMbid }.filterValues { claims ->
+        claims.map { it.title to it.artist }.distinct().size > 1
+    }.keys
+    return proofs.groupBy { it.releaseId to it.position }.values
         .mapNotNull { it.distinct().singleOrNull() }
         .filter {
             it.releaseId in 1..999_999_999_999L &&
                 discogsGenrePositionValid(it.position) &&
                 it.recordingMbid.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) &&
+                it.recordingMbid !in ambiguous && it.recordingMbid !in conflicting &&
                 it.title.isNotBlank() && it.artist.isNotBlank()
         }
-        .groupBy { it.recordingMbid }.values.filter {
-            it.map { row -> row.title to row.artist }.distinct().size == 1
-        }.flatten()
+}
 
 internal fun discogsGenrePopularityIds(proofs: List<DiscogsGenreRecordingProof>): List<String> =
     admittedDiscogsRecordingProofs(proofs).map { it.recordingMbid }.distinct().take(100)
