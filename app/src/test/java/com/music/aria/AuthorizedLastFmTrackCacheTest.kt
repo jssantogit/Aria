@@ -30,18 +30,25 @@ class AuthorizedLastFmTrackCacheTest {
         var now = 0L
         val reader = AuthorizedLastFmPublicGenreReader(LastFmPublicGenreReader(transport),
             gate = { gate }, endpoint = { "" }, apiKey = { key }, nowMillis = { now })
-        assertTrue(reader.readTopTracks("Jazz") is LastFmGenreTrackRead.Success)
-        assertTrue(reader.readTopTracks(" jazz ") is LastFmGenreTrackRead.Success)
+        val original = reader.readTopTracks("Jazz") as LastFmGenreTrackRead.Success
+        assertSame(original, reader.readTopTracks(" jazz "))
+        assertTrue(reader.isCurrentTrackRead("jazz", original))
         assertEquals(1, transport.calls)
         key = "changed-key"
-        assertTrue(reader.readTopTracks("jazz") is LastFmGenreTrackRead.Success)
+        assertFalse(reader.isCurrentTrackRead("jazz", original))
+        val refreshed = reader.readTopTracks("jazz") as LastFmGenreTrackRead.Success
+        assertFalse(reader.isCurrentTrackRead("jazz", original))
+        assertTrue(reader.isCurrentTrackRead("jazz", refreshed))
         assertEquals(2, transport.calls)
         gate.replace(policy(false))
+        assertFalse(reader.isCurrentTrackRead("jazz", refreshed))
         assertEquals(LastFmGenreTrackRead.Denied, reader.readTopTracks("jazz"))
         gate.replace(policy(true))
         assertTrue(reader.readTopTracks("jazz") is LastFmGenreTrackRead.Success)
         assertEquals(3, transport.calls)
+        val active = reader.readTopTracks("jazz") as LastFmGenreTrackRead.Success
         now += 6L * 60 * 60 * 1000
+        assertFalse(reader.isCurrentTrackRead("jazz", active))
         assertTrue(reader.readTopTracks("jazz") is LastFmGenreTrackRead.Success)
         assertEquals(4, transport.calls)
     }
