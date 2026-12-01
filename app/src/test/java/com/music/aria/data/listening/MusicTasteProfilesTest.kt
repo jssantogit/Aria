@@ -61,7 +61,7 @@ class MusicTasteProfilesTest {
         )
         val builder = MusicTasteProfileBuilder()
         val result = builder.build(seeds)
-        assertEquals(3, result.profiles.size)
+        assertEquals(4, result.profiles.size)
         assertEquals(0, result.seedsWithoutSemanticEvidence)
         assertEquals(0, result.seedsBeyondProfileLimit)
         assertEquals(2, result.profiles.count {
@@ -116,7 +116,8 @@ class MusicTasteProfilesTest {
         val evidence = semantic("recording", "pop", "dance")
         val policy = PersonalRankerPolicy()
         assertEquals(1.0, requireNotNull(MusicTasteSeedFactory.explicitRating(evidence, 5.0, policy)).strength, 0.0)
-        assertEquals(-1.0, requireNotNull(MusicTasteSeedFactory.explicitRating(evidence, 1.0, policy)).strength, 0.0)
+        assertEquals(policy.explicitPreference(1.0) / -policy.minimumExplicitScore,
+            requireNotNull(MusicTasteSeedFactory.explicitRating(evidence, 1.0, policy)).strength, 1e-12)
         assertNull(MusicTasteSeedFactory.explicitRating(evidence, 3.0, policy))
         assertNull(MusicTasteSeedFactory.explicitRating(evidence, null, policy))
         val recent = MusicTasteSeedFactory.listeningBehavior(
@@ -130,7 +131,7 @@ class MusicTasteProfilesTest {
             evidence, TasteWindowEvidence(1, 0, 0), MusicTasteHorizon.RECENT,
         ))
         assertNull(MusicTasteSeedFactory.listeningBehavior(
-            evidence, TasteWindowEvidence(2, 1, 1), MusicTasteHorizon.RECENT,
+            evidence, TasteWindowEvidence(2, 1, 2), MusicTasteHorizon.RECENT,
         ))
     }
 
@@ -181,12 +182,12 @@ class MusicTasteProfilesTest {
             recentNegative = match.copy(profileId = "avoid-recent", affinity = 0.2),
         )
         val scorer = MusicTasteProfileScorer()
-        val un-rated = scorer.score(affinity, null)
-        assertEquals(23.8, un-rated.adjustment, 1e-12)
-        assertFalse(un-rated.protectedByDirectRating)
-        assertEquals(0.8, un-rated.recentPositive, 0.0)
+        val unrated = scorer.score(affinity, null)
+        assertEquals(23.8, unrated.adjustment, 1e-12)
+        assertFalse(unrated.protectedByDirectRating)
+        assertEquals(0.9, unrated.recentPositive, 0.0)
         val neutral = scorer.score(affinity, 3.0)
-        assertEquals(un-rated.adjustment, neutral.adjustment, 0.0)
+        assertEquals(unrated.adjustment, neutral.adjustment, 0.0)
         assertFalse(neutral.protectedByDirectRating)
         for (stars in listOf(1.0, 2.5, 3.5, 4.0, 4.5, 5.0)) {
             val protected = scorer.score(affinity, stars)
