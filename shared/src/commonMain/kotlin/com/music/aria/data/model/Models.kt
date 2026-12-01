@@ -517,6 +517,7 @@ enum class CatalogShelfRole(val moduleId: String) {
     GENRE_POPULAR_SONGS("genre/popular-songs"),
     GENRE_PUBLIC_PLAYLISTS("genre/public-playlists"),
     GENRE_CONTINUATION("genre/continuation"),
+    GENRE_COMMUNITY_SONGS("genre/community-songs"),
 }
 
 data class HomeShelf(
