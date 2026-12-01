@@ -88,6 +88,10 @@ internal data class MusicTasteProfile(
     val confidence: Double,
     val explicitSeedCount: Int,
     val behaviorSeedCount: Int,
+    /** Single, fully reported BPM observations only; never inferred from playback duration. */
+    val reportedTempoCenterBpm: Double? = null,
+    val tempoSupportCount: Int = 0,
+    val tempoConfidence: Double = 0.0,
 )
 
 internal data class MusicTasteProfileBuildResult(
@@ -101,6 +105,8 @@ internal data class MusicTasteProfileMatch(
     val profileId: String,
     val similarity: Double,
     val profileConfidence: Double,
+    /** Independent auxiliary channel; null for absent or conflicting reported BPM. */
+    val tempoSimilarity: Double? = null,
     /** Similarity damped by evidence maturity; not a final rank score. */
     val affinity: Double,
 )
@@ -250,6 +256,7 @@ internal class MusicTasteProfileBuilder(
                             profileId = profile.id,
                             similarity = similarity,
                             profileConfidence = profile.confidence,
+                            tempoSimilarity = reportedTempoSimilarity(evidence, profile),
                             affinity = (similarity * profile.confidence).coerceIn(0.0, 1.0),
                         )
                     }
@@ -283,6 +290,9 @@ internal class MusicTasteProfileBuilder(
         private var confidenceSum = 0.0
         private var explicit = 0
         private var behavior = 0
+        private var tempoWeightedSum = 0.0
+        private var tempoWeight = 0.0
+        private var tempoSupport = 0
 
         fun add(seed: MusicTasteSeed, vector: Map<String, Double>) {
             val weight = abs(seed.strength) * seed.confidence
@@ -294,6 +304,13 @@ internal class MusicTasteProfileBuilder(
             when (seed.source) {
                 MusicTasteSignalSource.EXPLICIT_RATING -> explicit++
                 MusicTasteSignalSource.LISTENING_BEHAVIOR -> behavior++
+            }
+            val reportedBpm = seed.evidence.tempo.reportedBpms.singleOrNull()
+                ?.takeIf { seed.evidence.tempo.coverage == MusicSemanticCoverage.COMPLETE }
+            if (reportedBpm != null && reportedBpm.isFinite() && reportedBpm > 0.0 && reportedBpm <= 999.0) {
+                tempoWeightedSum += reportedBpm * weight
+                tempoWeight += weight
+                tempoSupport++
             }
         }
 
@@ -312,8 +329,25 @@ internal class MusicTasteProfileBuilder(
                 confidence = confidence.coerceIn(0.0, 1.0),
                 explicitSeedCount = explicit,
                 behaviorSeedCount = behavior,
+                reportedTempoCenterBpm = if (tempoWeight > 0.0) tempoWeightedSum / tempoWeight else null,
+                tempoSupportCount = tempoSupport,
+                tempoConfidence = if (tempoWeight > 0.0)
+                    ((tempoSupport.toDouble() / support) * (1.0 - exp(-tempoWeight))).coerceIn(0.0, 1.0)
+                else 0.0,
             )
         }
+    }
+
+    private fun reportedTempoSimilarity(
+        evidence: MusicSemanticEvidence,
+        profile: MusicTasteProfile,
+    ): Double? {
+        val candidate = evidence.tempo.reportedBpms.singleOrNull()
+            ?.takeIf { evidence.tempo.coverage == MusicSemanticCoverage.COMPLETE }
+            ?: return null
+        val center = profile.reportedTempoCenterBpm ?: return null
+        if (profile.tempoConfidence <= 0.0 || !candidate.isFinite() || candidate <= 0.0) return null
+        return (minOf(candidate, center) / maxOf(candidate, center)).coerceIn(0.0, 1.0)
     }
 
     private fun semanticVector(evidence: MusicSemanticEvidence): Map<String, Double> {
