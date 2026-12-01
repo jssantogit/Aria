@@ -209,6 +209,38 @@ class A0V2LocalReceiptInstrumentedTest {
         }
     }
 
+    @Test fun frozenCatalogReferenceBindsAliasWithoutNetwork() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val profile=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+            preset=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS,strict=true)
+        kotlinx.coroutines.runBlocking {
+            com.music.aria.acquisition.live.A0LiveRecoveryReference.open(context,profile).use { reference ->
+                val slot=checkNotNull(reference.target.prepared)
+                assertEquals("NICE VERY NICE",slot.intent.title)
+                assertEquals(15,reference.edition.slots.size)
+                assertTrue(reference.edition.slots.all { !it.sourceTitle.isNullOrBlank() })
+                assertEquals(14,reference.reader.prepareRecoverySiblings(slot,reference.edition)?.size)
+                val alias=checkNotNull(com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
+                    reference.target,reference.edition,"1130828898"))
+                assertEquals("VERY NICE",alias.titleFor(reference.target))
+                assertEquals(2,alias.singleDiscPositionFor(reference.target))
+                assertNull(com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
+                    reference.target,reference.edition,"1130828897"))
+                val requirement=checkNotNull(A0V2ReceivedIdentityGate.PositionRequirement.fromAlias(
+                    reference.target,reference.edition,alias))
+                fun assess(track:String?)=A0V2ReceivedIdentityGate.assess(slot.intent,
+                    A0V2ReceivedIdentityGate.Tags("VERY NICE","SEVENTEEN",
+                        slot.intent.requestedAlbum,track),requirement)
+                assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
+                    assess("2/15").status)
+                assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,assess(null).status)
+                assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,assess("1/15").status)
+                assertFalse(assess("2/15").provesRecordingIdentity)
+                assertFalse(assess("2/15").authorizesPublication)
+            }
+        }
+    }
+
     @Test fun sameSizeModifiedReceiptCannotReachProvisionalVerdict() {
         inspect("correct") { receipt,_,_ ->
             val previous=A0V2AndroidReceiptValidation.inspect(intent,"mp3",receipt,receipt.file.parentFile!!)
