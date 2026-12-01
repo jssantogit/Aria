@@ -60,7 +60,8 @@ internal object A0V2RecoveryRound {
     }
 
     /**
-     * Alias-free canonical cohort experiment. Only an independently supplied
+     * Canonical cohort experiment, with an optional independently bound alias.
+     * Only an independently supplied
      * full crosswalk validated against the local graph may bind a position.
      * Re-evaluate the original observed choices; no caller-supplied scores,
      * folder probes, transport or production decision.
@@ -71,7 +72,8 @@ internal object A0V2RecoveryRound {
         reader:A0MusicBrainzAcquisitionCatalogReader,
         edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
         requestCurrent:()->Boolean,
-        sampleTruncated:Boolean=false):A0V2LosslessCohortAudit.Result {
+        sampleTruncated:Boolean=false,
+        verifiedAlias:A0V2VerifiedTitleAlias?=null):A0V2LosslessCohortAudit.Result {
         fun stop()=A0V2LosslessCohortAudit.Result(null,A0V2LosslessCohortAudit.Reason.NOT_APPLICABLE)
         val prepared=target.prepared ?:return stop()
         val position=prepared.trackNumber?.takeIf { it>0 } ?:return stop()
@@ -82,16 +84,21 @@ internal object A0V2RecoveryRound {
             edition.slots.any { it.mediumNumber!=1 } ||
             edition.slots.getOrNull(position-1)?.recordingMbid!=prepared.intent.ids?.recordingMbid)
             return stop()
+        if(verifiedAlias!=null && (!verifiedAlias.matchesEdition(edition) ||
+            verifiedAlias.singleDiscPositionFor(target)!=position))return stop()
         val snapshot=observed.toList()
         val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return stop()
         if(!requestCurrent())return stop()
-        val report=evaluate(target,profile,snapshot,siblings=reference)
+        val report=evaluate(target,profile,snapshot,siblings=reference,verifiedAlias=verifiedAlias)
         if(report.final.reason!=A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS ||
             report.evaluatedCandidates.size!=snapshot.size || !requestCurrent())return stop()
-        val result=A0V2LosslessCohortAudit.evaluateCanonicalPosition(prepared.intent,
-            snapshot.mapIndexed { i,choice ->
-                A0V2LosslessCohortAudit.Offer(report.evaluatedCandidates[i],choice.remotePath)
-            },snapshot.map { it.peerUsername },position)
+        val inputs=snapshot.mapIndexed { i,choice ->
+            A0V2LosslessCohortAudit.Offer(report.evaluatedCandidates[i],choice.remotePath)
+        }
+        val peers=snapshot.map { it.peerUsername }
+        val result=if(verifiedAlias==null)
+            A0V2LosslessCohortAudit.evaluateCanonicalPosition(prepared.intent,inputs,peers,position)
+        else A0V2LosslessCohortAudit.evaluateCanonicalContext(target,verifiedAlias,inputs,peers)
         val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return stop()
         if(!requestCurrent() || !sameReference(reference,fresh))return stop()
         return result

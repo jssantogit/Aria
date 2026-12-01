@@ -272,10 +272,13 @@ class SoulseekLiveSelectionTest {
                                 if(recovered.final.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
                                     recovered.evaluatedCandidates.size==offers.size &&
                                     SoulseekActiveSession.isCurrent(generation)) {
-                                    canonicalCohort=A0V2LosslessCohortAudit.evaluateCanonicalContext(
-                                        reference.target,alias,offers.mapIndexed { i,offer ->
-                                            A0V2LosslessCohortAudit.Offer(recovered.evaluatedCandidates[i],offer.remotePath)
-                                        },offers.map { it.peerUsername })
+                                    // Revalidate the full catalog again for this separate
+                                    // experiment. It deliberately does not reuse recovered
+                                    // scores or any folder-derived support.
+                                    canonicalCohort=A0V2RecoveryRound.evaluateCanonicalCohortCatalog(
+                                        reference.target,profile,offers,reference.reader,reference.edition,
+                                        { SoulseekActiveSession.isCurrent(generation) &&
+                                            !Thread.currentThread().isInterrupted },verifiedAlias=alias)
                                 }
                                 recovered
                             }

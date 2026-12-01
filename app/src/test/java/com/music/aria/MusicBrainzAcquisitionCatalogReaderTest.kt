@@ -379,6 +379,12 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 cohort.reason)
             assertNotNull(cohort.selectedIndex)
             assertFalse(cohort.authorizesTransfer)
+            // Cancellation can occur after scoring but before the fresh
+            // reference is accepted. The result must then be discarded.
+            var currentChecks=0
+            assertNull(A0V2RecoveryRound.evaluateCanonicalCohortCatalog(losslessRequest,
+                lossless,losslessOffers,reader,edition(slots),{ ++currentChecks<4 }).selectedIndex)
+            assertEquals(4,currentChecks)
             assertNull(A0V2RecoveryRound.evaluateCanonicalCohortCatalog(losslessRequest,
                 lossless,losslessOffers,reader,edition(slots.dropLast(1)),{true}).selectedIndex)
             assertNull(A0V2RecoveryRound.evaluateCanonicalCohortCatalog(losslessRequest,
