@@ -60,13 +60,13 @@ internal fun diverseGenreDiscoveryCards(
     return varied + ranked.filterNot { it in selected }.take(limit - varied.size)
 }
 
-/** Popularity wins exact recording duplicates; already displayed native
- * style cards are not repeated. Filter before applying the visible cap,
+/** Already displayed popularity and native style recordings are not repeated.
+ * Known recording identity also covers alternate native routes. Filter before applying the visible cap,
  * otherwise a novel lower-ranked candidate could be lost behind duplicates. */
 internal fun genreCommunityShelf(
     candidates: List<GenreDiscoveryCard>,
     existing: List<HomeShelf>,
-    popularRecordingMbids: Set<String>,
+    visibleRecordingMbids: Set<String>,
     fromAlbumMembership: Boolean = false,
 ): HomeShelf? {
     val existingRoutes = existing.filter {
@@ -74,7 +74,7 @@ internal fun genreCommunityShelf(
             it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
     }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
     val eligible = uniqueGenreDiscoveryCards(candidates).filter {
-        it.recordingMbid !in popularRecordingMbids && it.card.browseId !in existingRoutes
+        it.recordingMbid !in visibleRecordingMbids && it.card.browseId !in existingRoutes
     }
     val cards = diverseGenreDiscoveryCards(eligible, 12).map { it.card }
     if (cards.isEmpty()) return null
@@ -98,8 +98,28 @@ internal fun musicBrainzGenreDiscoverySelection(
     item: ShelfItem, rows: List<CanonicalCatalogSearchRow>,
 ): CanonicalCatalogSearchRow? = rows.filter { musicBrainzGenreDiscoveryCard(it) == item }.singleOrNull()
 
-/** Project only from the chosen provider; deduplicate against the recordings
- * actually visible in the popularity rail, not every measured candidate. */
+/** Resolve identities only for the song routes actually visible in this feed.
+ * Never infer recording identity from title or credit text. */
+internal fun visibleGenreRecordingMbids(
+    existing: List<HomeShelf>,
+    native: List<NativeGenreRecordingEvidence>,
+    discogs: List<DiscogsGenreRecordingProof>,
+): Set<String> {
+    val routes = existing.filter {
+        it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS ||
+            it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
+    }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    val nativeIds = native.filter { it.nativeTrackId in routes }.groupBy { it.nativeTrackId }
+        .values.mapNotNull { proofs -> proofs.map { it.recordingMbid }.distinct().singleOrNull() }
+    val discogsIds = discogs.mapNotNull { proof ->
+        discogsGenreRecordingCard(proof)?.browseId?.takeIf { it in routes }
+            ?.let { it to proof.recordingMbid }
+    }.groupBy({ it.first }, { it.second }).values.mapNotNull { it.distinct().singleOrNull() }
+    return (nativeIds + discogsIds + routes.filter { it.startsWith("catalog:RECORDING:") }
+        .map { it.removePrefix("catalog:RECORDING:") }).toSet()
+}
+
+/** Project only from the chosen provider, using already displayed recording identities. */
 internal fun projectGenreCommunityShelf(
     route: String,
     label: String?,
@@ -114,14 +134,7 @@ internal fun projectGenreCommunityShelf(
     discogsEvidence: List<DiscogsGenreRecordingProof>,
     mb: List<CanonicalCatalogSearchRow>,
 ): HomeShelf? {
-    val popularIds = existing.filter { it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS }
-        .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
-    val known = (itunesEvidence + amsEvidence).filter { it.nativeTrackId in popularIds }
-        .map { it.recordingMbid } +
-        discogsEvidence.filter { discogsGenreRecordingCard(it)?.browseId in popularIds }
-            .map { it.recordingMbid } +
-        popularIds.filter { it.startsWith("catalog:RECORDING:") }
-            .map { it.removePrefix("catalog:RECORDING:") }
+    val known = visibleGenreRecordingMbids(existing, itunesEvidence + amsEvidence, discogsEvidence)
     val candidates = when (provider) {
         BuiltInProviderKeys.ITUNES -> selectAppleGenreDiscovery(route, label ?: return null,
             provider, itunes, itunesEvidence, true).mapNotNull { proof ->
@@ -138,7 +151,7 @@ internal fun projectGenreCommunityShelf(
         }
         else -> return null
     }
-    return genreCommunityShelf(candidates, existing, known.toSet(),
+    return genreCommunityShelf(candidates, existing, known,
         provider == BuiltInProviderKeys.ITUNES || provider == BuiltInProviderKeys.DISCOGS)
 }
 
