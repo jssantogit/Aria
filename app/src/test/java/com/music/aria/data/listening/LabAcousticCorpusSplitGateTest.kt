@@ -38,7 +38,7 @@ class LabAcousticCorpusSplitGateTest {
         val descriptor = LabAcousticDescriptorV1(listOf(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
             0.02, 0.2, 1.0)
         fun evidence(row: LabAcousticCorpusAssignment) = LabAcousticRecordingEvidence(
-            row.entry.recordingId, row.entry.sourceRevisionSha256, descriptor, 2, 2)
+            row.entry.recordingId, row.entry.sourceRevisionSha256, descriptor, 2, 2, row.entry.clipSha256)
         val good = mapOf(a.entry.recordingId to evidence(a))
         assertNull(LabAcousticCorpusSplitGate.fitCalibration(model, plan, good)) // fewer than 12
         rejected { LabAcousticCorpusSplitGate.fitCalibration(model, plan, good + (b.entry.recordingId to evidence(b))) }
@@ -47,6 +47,7 @@ class LabAcousticCorpusSplitGateTest {
         rejected { LabAcousticCorpusSplitGate.fitCalibration(model, plan, mapOf(a.entry.recordingId to evidence(a).copy(sourceRevisionSha256 = hash(500)))) }
         rejected { LabAcousticCorpusSplitGate.fitCalibration(model, plan, mapOf(a.entry.recordingId to evidence(a).copy(usableClips = 1))) }
         rejected { LabAcousticCorpusSplitGate.fitCalibration(model, plan, mapOf(a.entry.recordingId to evidence(a).copy(submittedClips = 3))) }
+        rejected { LabAcousticCorpusSplitGate.fitCalibration(model, plan, mapOf(a.entry.recordingId to evidence(a).copy(clipSha256 = b.entry.clipSha256))) }
         rejected { LabAcousticCorpusSplitGate.describe(a, emptyList()) }
     }
 
