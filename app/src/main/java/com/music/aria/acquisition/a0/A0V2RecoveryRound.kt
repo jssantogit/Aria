@@ -260,11 +260,17 @@ internal object A0V2RecoveryRound {
         val original=observed.map { A0V2EvidenceExtractor.extract(target,intent,it,verifiedAlias) }
         val initial=A0V2SelectionPolicy.preview(intent,original)
         val steps=A0V2RecoveryPlanner.plan(initial,observed).steps
-        if(steps.isEmpty() || inventories.isEmpty() || inventories.size>3)
-            return Report(initial,initial,steps.size,0,0,0,original.toList())
-        if(inventories.any { it.anchorIndex !in observed.indices || it.choices.size>128 } ||
-            inventories.map { folder(observed[it.anchorIndex]) }.distinct().size!=inventories.size)
-            return Report(initial,initial,steps.size,0,0,0,original.toList())
+        val baseline=Report(initial,initial,steps.size,0,0,0,original.toList())
+        if(inventories.isEmpty())return baseline
+        val contextual=steps.filter { it.action==A0V2RecoveryPlanner.Action.INSPECT_CONTEXT }
+        // Offline replays and live recovery must enforce the same budget.
+        // An omitted folder is not an unsuccessful-but-complete observation.
+        if(inventories.size!=contextual.size || inventories.size>3 ||
+            inventories.any { it.anchorIndex !in observed.indices || it.choices.size>128 ||
+                it.truncated } ||
+            inventories.map { folder(observed[it.anchorIndex]) }.distinct().size!=inventories.size ||
+            contextual.any { step -> inventories.none { it.anchorIndex==step.candidateIndices.first() } })
+            return blocked(baseline)
         val updated=original.toMutableList()
         var inspected=0
         var corroborated=0
@@ -272,11 +278,19 @@ internal object A0V2RecoveryRound {
         for(step in steps) {
             if(step.action!=A0V2RecoveryPlanner.Action.INSPECT_CONTEXT)continue
             val anchor=step.candidateIndices.first()
-            val inventory=inventories.singleOrNull {
-                it.anchorIndex in step.candidateIndices &&
-                    folder(observed[it.anchorIndex])==folder(observed[anchor])
-            } ?:continue
-            if(inventory.truncated)continue
+            val inventory=inventories.singleOrNull { it.anchorIndex==anchor }
+                ?:return blocked(baseline,inspected)
+            val sourceFolder=folder(observed[anchor])
+            if(inventory.choices.any { folder(it)!=sourceFolder })
+                return blocked(baseline,inspected)
+            val claims=inventory.choices.groupBy { it.remotePath.replace('\\','/') }
+            if(claims.values.any { samePath -> samePath.any {
+                    !A0CandidateClaimClusters.sameClaim(samePath.first().claim,it.claim) } })
+                return blocked(baseline,inspected,1)
+            if(observed.filter { folder(it)==sourceFolder }.any { original ->
+                val retained=claims[original.remotePath.replace('\\','/')]?.firstOrNull()
+                retained==null || !A0CandidateClaimClusters.sameClaim(original.claim,retained.claim)
+            })return blocked(baseline,inspected)
             inspected++
             for(index in step.candidateIndices) {
                 val result=A0V2ContextCorroboration.evaluate(target,observed[index],siblings,
@@ -295,10 +309,8 @@ internal object A0V2RecoveryRound {
         }
         // A conflicting inventory must not permit selection from a partial
         // or internally inconsistent snapshot. No second recovery round.
-        val final=if(conflicts>0)
-            A0V2SelectionPolicy.Decision(A0V2SelectionPolicy.Status.ABSTAIN,
-                A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE)
-            else A0V2SelectionPolicy.preview(intent,updated)
-        return Report(initial,final,steps.size,inspected,corroborated,conflicts,updated.toList())
+        if(conflicts>0)return blocked(baseline,inspected,conflicts)
+        val final=A0V2SelectionPolicy.preview(intent,updated)
+        return Report(initial,final,steps.size,inspected,corroborated,0,updated.toList())
     }
 }

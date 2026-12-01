@@ -304,6 +304,35 @@ class A0V2ContextCorroborationTest {
         assertNull(cancelled.final.selectedIndex)
     }
 
+    @Test fun replayCannotUsePartialOrUnplannedFolderToSelect() {
+        val a=offer("Artist - Song",peer="a")
+        val b=offer("Artist - Song",peer="b")
+        fun complete(source:A0ObservedCandidateHandoff.Choice)=listOf(source,
+            offer("Artist - Morning",peer=source.peerUsername),
+            offer("Artist - Evening",peer=source.peerUsername),
+            offer("Artist - Sunshine",peer=source.peerUsername))
+        val one=A0V2RecoveryRound.Inventory(0,complete(a))
+        val two=A0V2RecoveryRound.Inventory(1,complete(b))
+        val partial=A0V2RecoveryRound.evaluate(target,profile,listOf(a,b),siblings,listOf(one))
+        assertEquals(A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE,partial.final.reason)
+        assertNull(partial.final.selectedIndex)
+        assertEquals(0,partial.corroborated)
+        assertTrue(partial.evaluatedCandidates.isEmpty())
+        val full=A0V2RecoveryRound.evaluate(target,profile,listOf(a,b),siblings,listOf(one,two))
+        assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,full.final.status)
+        assertEquals(2,full.corroborated)
+        val wrongPeer=A0V2RecoveryRound.Inventory(1,complete(a))
+        assertNull(A0V2RecoveryRound.evaluate(target,profile,listOf(a,b),siblings,
+            listOf(one,wrongPeer)).final.selectedIndex)
+        val conflicting=A0V2RecoveryRound.Inventory(1,complete(b)+
+            offer("Artist - Song",peer="b",seconds=190))
+        val blocked=A0V2RecoveryRound.evaluate(target,profile,listOf(a,b),siblings,listOf(one,conflicting))
+        assertNull(blocked.final.selectedIndex)
+        assertEquals(1,blocked.contradictory)
+        assertEquals(0,blocked.corroborated)
+        assertTrue(blocked.evaluatedCandidates.isEmpty())
+    }
+
     @Test fun laterIncompleteFolderCannotLeaveEarlierProvisionalSelection() {
         val sources=listOf(offer("Artist - Song",peer="a"),offer("Artist - Song",peer="b"))
         var calls=0
