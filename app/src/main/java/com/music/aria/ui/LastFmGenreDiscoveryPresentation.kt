@@ -36,10 +36,15 @@ internal fun musicBrainzGenreDiscoveryCard(row: CanonicalCatalogSearchRow): Shel
 /** A repeated native route with conflicting identity is not a useful
  * candidate. Preserve the source's rank and reject contradictions before
  * removing duplicate recordings. */
-internal fun uniqueGenreDiscoveryCards(candidates: List<GenreDiscoveryCard>): List<GenreDiscoveryCard> =
-    candidates.filter { !it.card.browseId.isNullOrBlank() }
+internal fun uniqueGenreDiscoveryCards(candidates: List<GenreDiscoveryCard>): List<GenreDiscoveryCard> {
+    val uniqueRoutes = candidates.filter { !it.card.browseId.isNullOrBlank() }
         .groupBy { it.card.browseId }.values.mapNotNull { it.distinct().singleOrNull() }
-        .distinctBy { it.recordingMbid }
+    return uniqueRoutes.groupBy { it.recordingMbid }.values.mapNotNull { proofs ->
+        proofs.takeIf {
+            it.map { proof -> proof.card.title to proof.card.subtitle }.distinct().size == 1
+        }?.firstOrNull()
+    }
+}
 
 /** Prefer different displayed credits in a first pass. Credit text is used
  * ONLY for presentation diversity, never to assert artist identity.
@@ -114,20 +119,25 @@ internal fun visibleGenreRecordingMbids(
         it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS ||
             it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
     }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
-    val nativeIds = native.filter { it.nativeTrackId in routes }
+    val nativeIdentities = native.filter { it.nativeTrackId in routes }
         .groupBy { it.nativeTrackId }.values.mapNotNull { proofs ->
-            proofs.map { listOf(it.recordingMbid, it.title, it.artist) }
-                .distinct().singleOrNull()?.first()
+            proofs.map { it.recordingMbid to (it.title to it.artist) }
+                .distinct().singleOrNull()
         }
-    val discogsIds = discogs.mapNotNull { proof ->
+    val discogsIdentities = discogs.mapNotNull { proof ->
         val card = discogsGenreRecordingCard(proof)?.takeIf { it.browseId in routes }
             ?: return@mapNotNull null
-        Triple(card.browseId.orEmpty(), proof.recordingMbid, listOf(card.title, card.subtitle))
+        Triple(card.browseId.orEmpty(), proof.recordingMbid, proof.title to proof.artist)
     }.groupBy { it.first }.values.mapNotNull { proofs ->
-        proofs.map { it.second to it.third }.distinct().singleOrNull()?.first
+        proofs.map { it.second to it.third }.distinct().singleOrNull()
     }
-    return (nativeIds + discogsIds + routes.filter { it.startsWith("catalog:RECORDING:") }
-        .map { it.removePrefix("catalog:RECORDING:") }).toSet()
+    val verified = (nativeIdentities + discogsIdentities)
+        .groupBy { it.first }.mapNotNull { (mbid, proofs) ->
+            mbid.takeIf { proofs.map { it.second }.distinct().size == 1 }
+        }
+    val canonical = routes.filter { it.startsWith("catalog:RECORDING:") }
+        .map { it.removePrefix("catalog:RECORDING:") }
+    return (verified + canonical).toSet()
 }
 
 /** Project only from the chosen provider, using already displayed recording identities. */
