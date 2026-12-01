@@ -32,7 +32,10 @@ internal data class LabAcousticRecordingEvidence(
     val usableClips: Int,
     val submittedClips: Int,
     val clipSha256: Set<String>,
-)
+    val dynamics: LabAcousticDescriptorV2? = null,
+) {
+    init { require(dynamics == null || dynamics.static == descriptor) }
+}
 
 internal object LabAcousticCorpusReader {
     private const val RATE = LabAcousticDescriptorExtractor.SAMPLE_RATE
@@ -72,7 +75,7 @@ internal object LabAcousticCorpusReader {
      * At least two distinct usable clips are required; no descriptor for insufficient evidence.
      */
     fun describe(recordingId: String, sourceRevisionSha256: String,
-        clips: List<LabPcmWavClip>): LabAcousticRecordingEvidence? {
+        clips: List<LabPcmWavClip>, includeDynamics: Boolean = false): LabAcousticRecordingEvidence? {
         require(clips.size in 2..5)
         require(clips.all { it.manifest.recordingId == recordingId &&
             it.manifest.sourceRevisionSha256 == sourceRevisionSha256 })
@@ -80,13 +83,18 @@ internal object LabAcousticCorpusReader {
         val sorted = clips.sortedBy { it.manifest.startSample }
         var previousEnd = 0L
         val descriptors = mutableListOf<LabAcousticDescriptorV1>()
+        val dynamicDescriptors = mutableListOf<LabAcousticDescriptorV2>()
         for (clip in sorted) {
             val samples = decode(clip)
             require(clip.manifest.startSample >= previousEnd)
             require(clip.manifest.startSample <= Long.MAX_VALUE - samples.size)
             previousEnd = clip.manifest.startSample + samples.size
-            val descriptor = LabAcousticDescriptorExtractor.extract(samples, RATE)
-            if (descriptor != null && descriptor.activeFrameFraction >= 0.5) descriptors.add(descriptor)
+            val dynamic = if (includeDynamics) LabAcousticDescriptorExtractor.extractV2(samples, RATE) else null
+            val descriptor = if (includeDynamics) dynamic?.static else LabAcousticDescriptorExtractor.extract(samples, RATE)
+            if (descriptor != null && descriptor.activeFrameFraction >= 0.5) {
+                descriptors.add(descriptor)
+                if (dynamic != null) dynamicDescriptors.add(dynamic)
+            }
         }
         if (descriptors.size < 2) return null
         val descriptor = LabAcousticDescriptorV1(
@@ -95,8 +103,20 @@ internal object LabAcousticCorpusReader {
             sqrt(descriptors.map { it.rmsActive * it.rmsActive }.average()),
             descriptors.map { it.activeFrameFraction }.average(),
         )
+        val dynamics = if (includeDynamics) {
+            check(dynamicDescriptors.size == descriptors.size)
+            val pairs = dynamicDescriptors.sumOf { it.adjacentActivePairs }
+            LabAcousticDescriptorV2(
+                descriptor,
+                List(8) { i -> dynamicDescriptors.map { it.bandTemporalDeviation[i] }.average() },
+                if (pairs == 0) 0.0 else dynamicDescriptors.sumOf { it.meanSpectralChange * it.adjacentActivePairs } / pairs,
+                dynamicDescriptors.map { it.envelopeVariation }.average(),
+                dynamicDescriptors.map { it.activityTransitionFraction }.average(),
+                pairs,
+            )
+        } else null
         return LabAcousticRecordingEvidence(recordingId, sourceRevisionSha256,
-            descriptor, descriptors.size, clips.size, clips.map { it.manifest.clipSha256 }.toSet())
+            descriptor, descriptors.size, clips.size, clips.map { it.manifest.clipSha256 }.toSet(), dynamics)
     }
 
     internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
