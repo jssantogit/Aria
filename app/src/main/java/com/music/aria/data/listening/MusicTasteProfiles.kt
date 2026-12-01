@@ -366,16 +366,15 @@ internal class MusicTasteProfileBuilder(
     }
 
     private fun semanticEvidenceConfidence(evidence: MusicSemanticEvidence): Double {
-        val knownCoverage = MusicSemanticField.values().mapNotNull { field ->
-            val labels = evidence.labels[field] ?: return@mapNotNull null
-            if (labels.values.isEmpty()) return@mapNotNull null
-            when (labels.coverage) {
-                MusicSemanticCoverage.UNKNOWN -> null
+        // Unknown dimensions reduce confidence but never act as negative features.
+        val coverage = MusicSemanticField.values().map { field ->
+            when (evidence.labels[field]?.coverage ?: MusicSemanticCoverage.UNKNOWN) {
+                MusicSemanticCoverage.UNKNOWN -> 0.0
                 MusicSemanticCoverage.PARTIAL -> 0.5
                 MusicSemanticCoverage.COMPLETE -> 1.0
             }
         }
-        return knownCoverage.average().takeIf { it.isFinite() } ?: 0.0
+        return coverage.average().coerceIn(0.0, 1.0)
     }
 
     private fun semanticVector(evidence: MusicSemanticEvidence): Map<String, Double> {
