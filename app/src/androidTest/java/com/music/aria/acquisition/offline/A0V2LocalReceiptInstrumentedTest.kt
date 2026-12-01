@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.music.aria.acquisition.a0.A0AndroidAudioTechnicalProbe
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.acquisition.a0.A0V2AndroidReceiptValidation
 import com.music.aria.acquisition.a0.A0V2ReceiptIntegrity
 import com.music.aria.acquisition.a0.A0V2AndroidReceivedTagProbe
