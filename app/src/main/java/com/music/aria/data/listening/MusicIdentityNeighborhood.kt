@@ -11,6 +11,8 @@ internal data class MusicNeighborhoodEvidence(
     val recordingId: String,
     val positiveSeeds: List<MusicNeighborSeed>,
     val negativeSeeds: List<MusicNeighborSeed>,
+    /** False means a high-degree neighborhood exceeded the safety budget. */
+    val complete: Boolean = true,
 )
 
 /**
@@ -22,11 +24,13 @@ internal data class MusicNeighborhoodEvidence(
 internal class MusicIdentityNeighborhood(
     identities: Map<String, MusicIdentityEvidence>,
     ratings: Map<String, ExplicitRecordingRatingSignal>,
+    private val maximumMatchedSeeds: Int = 500,
 ) {
     private val seeds: Map<String, Pair<MusicIdentityEvidence, Double>>
     private val postings: Map<MusicIdentityKey, List<String>>
 
     init {
+        require(maximumMatchedSeeds in 1..5_000)
         require(identities.all { (id, row) -> id == row.recordingId })
         require(ratings.all { (id, row) -> id == row.recordingId })
         seeds = identities.mapNotNull { (id, identity) ->
@@ -43,8 +47,17 @@ internal class MusicIdentityNeighborhood(
     }
 
     fun evidence(candidate: MusicIdentityEvidence): MusicNeighborhoodEvidence {
-        val matchedIds = candidate.keys().flatMap { postings[it].orEmpty() }.toSortedSet()
-        matchedIds.remove(candidate.recordingId)
+        val matchedIds = sortedSetOf<String>()
+        for (key in candidate.keys()) {
+            for (id in postings[key].orEmpty()) {
+                if (id == candidate.recordingId) continue
+                matchedIds.add(id)
+                if (matchedIds.size > maximumMatchedSeeds) {
+                    // Do not turn the first N lexicographic IDs into biased evidence.
+                    return MusicNeighborhoodEvidence(candidate.recordingId, emptyList(), emptyList(), complete = false)
+                }
+            }
+        }
         val matches = matchedIds.map { id ->
             val (identity, stars) = seeds.getValue(id)
             MusicNeighborSeed(id, stars, candidate.overlap(identity))
