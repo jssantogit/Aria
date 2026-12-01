@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/dynamic-catalog-20261130
+      - 'validation/dynamic-catalog-lastfm-*'
     paths:
       - '.github/workflows/aria-lastfm-live.yml'
       - 'app/src/test/java/com/music/aria/LastFmGenreLiveObservationTest.kt'
@@ -21,7 +22,7 @@ concurrency:
 jobs:
   observations:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,6 +34,15 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
+      - name: Verify focused discovery contracts
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest \
+            --tests '*LastFmGenre*Test' \
+            --tests '*LastFmNativeGenreDiscoveryProofsTest' \
+            --tests '*LastFmMusicBrainzGenreDiscoveryProofsTest' \
+            --tests '*GenreIdentityDemandTest' \
+            --tests '*AuthorizedLastFmTrackCacheTest'
       - name: Observe public tag coverage and canonical membership
         env:
           ARIA_LASTFM_LIVE: '1'
