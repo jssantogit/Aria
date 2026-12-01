@@ -50,9 +50,11 @@ internal fun uniqueGenreDiscoveryCards(candidates: List<GenreDiscoveryCard>): Li
     val conflictingMbids = routed.groupBy { it.recordingMbid }.filterValues { proofs ->
         proofs.map { normalizedGenreDiscoveryIdentity(it.card) }.distinct().size > 1
     }.keys
+    val ambiguousRoutes = ambiguousGenreRouteRecordingIds(routed,
+        { it.card.browseId }, { it.recordingMbid })
     val uniqueRoutes = routed.groupBy { it.card.browseId }.values
         .mapNotNull { it.distinct().singleOrNull() }
-    return uniqueRoutes.filterNot { it.recordingMbid in conflictingMbids }
+    return uniqueRoutes.filterNot { it.recordingMbid in conflictingMbids || it.recordingMbid in ambiguousRoutes }
         .distinctBy { it.recordingMbid }
 }
 
