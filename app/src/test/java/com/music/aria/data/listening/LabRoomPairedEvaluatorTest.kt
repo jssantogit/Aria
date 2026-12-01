@@ -557,4 +557,83 @@ class LabRoomPairedEvaluatorTest {
             targeted.metricLines(label.replace("cold-prior", "cold-target"), start, 8).forEach(::println)
         }
     }
+
+    @Test
+    fun acousticColdProjectionIsComparedWithFrozenFactorsAndMeanVectorControl() = runTest {
+        val catalog = LabSharedCatalogKey(12345L)
+        val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
+        val specs = (0 until 50).map { index ->
+            LabCollaborativeListenerSpec(LabSplit.CALIBRATION, 200 + index,
+                LabProfile.values()[index % LabProfile.values().size],
+                LabRatingMode.values()[index % LabRatingMode.values().size])
+        }
+        val original = buildLabCollaborativeTrainingCorpus(catalog, specs, trainingCutoff)
+        val withheld = original.recordingIds.sortedBy { id ->
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(("aria-acoustic-cold-v1|" + id).toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }.take(12).toSet()
+        val corpus = original.copy(listeners = original.listeners.map { history ->
+            history.copy(observations = history.observations.filterNot { it.recordingId in withheld },
+                ratings = history.ratings.filterNot { it.recordingId in withheld })
+        })
+        val model = LabLatentFactorTrainer().train(corpus)
+        assertTrue(withheld.none { it in model.itemFactors })
+        val fixture = SyntheticListeningScenario.generateSharedCatalog(
+            LabSplit.CALIBRATION, 320, LabProfile.FOCUSED, catalog)
+        // Explicitly stylized fixture: synthesize tones from the catalog style.
+        // The projection learner receives PCM descriptors and trained item vectors only.
+        val descriptors = fixture.catalog.associate { track ->
+            val rate = LabAcousticDescriptorExtractor.SAMPLE_RATE
+            val hz = listOf(180.0, 650.0, 1400.0, 2800.0)[track.style] +
+                (track.recordingId.hashCode().toLong() and 31L)
+            val pcm = FloatArray(rate) { (0.4 * kotlin.math.sin(2 * kotlin.math.PI * hz * it / rate)).toFloat() }
+            track.recordingId to requireNotNull(LabAcousticDescriptorExtractor.extract(pcm, rate))
+        }
+        val training = descriptors.filterKeys { it in model.itemFactors }
+        val projection = requireNotNull(LabAcousticFactorProjection.fit(model, training))
+        assertTrue(projection.trainingIds.intersect(withheld).isEmpty())
+        val projected = projection.project(model, original.recordingIds, descriptors)
+        assertTrue(projected.keys.intersect(withheld).isNotEmpty())
+        assertTrue(projected.keys.none { it in model.itemFactors })
+        // Matched support: mean control scores exactly the same projected IDs.
+        val mean = List(model.policy.dimensions) { dim ->
+            projection.trainingIds.sorted().map { model.itemFactors.getValue(it)[dim] }.average()
+        }
+        val meanProjected = projected.keys.associateWith { mean }
+        val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(320))
+        val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
+        val evaluator = LabPairedEvaluator()
+        val frozen = model.itemFactors.mapValues { it.value.toList() }
+        for ((control, label) in listOf(
+            emptyMap<String, List<Double>>() to "temporal-vs-acoustic-cold",
+            meanProjected to "mean-vs-acoustic-cold",
+        )) {
+            val targetRows = mutableListOf<LabPairedComparison>()
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
+                    factorModel = model, projectedFactors = control)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
+                        factorModel = model, projectedFactors = projected)
+                    try {
+                        val (overall, target) = evaluator.compareSharedCatalogWithTarget(key, catalog, start, 8,
+                            targetSubset = withheld, reference = { reference::rank }, challenger = { challenger::rank })
+                        targetRows.add(target)
+                        overall
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(15, report.rows.size)
+            assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+            assertEquals(frozen, model.itemFactors)
+            report.metricLines(label, start, 8).forEach(::println)
+            LabMatrixReport(plan, targetRows).metricLines(label + "-target", start, 8).forEach(::println)
+        }
+    }
 }
