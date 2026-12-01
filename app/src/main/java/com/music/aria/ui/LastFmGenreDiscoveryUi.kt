@@ -54,7 +54,17 @@ internal fun <T> rememberLastFmGenreDiscovery(
                 else 15L * 60 * 1000)
         }
     }
-    return snapshot.takeIf { lease?.isCurrent() == true && evidence.isNotEmpty() }
+    // Periodic check also covers credential rotation/TTL when no other UI state changes.
+    var freshnessTick by remember(route, label, provider, lease) { mutableStateOf(0L) }
+    LaunchedEffect(route, label, provider, lease) {
+        if (lease?.isCurrent() == true) while (lease.isCurrent()) {
+            delay(15_000)
+            freshnessTick++
+        }
+    }
+    return remember(snapshot, lease, evidence, freshnessTick) {
+        snapshot?.takeIf { lease?.isCurrent() == true && evidence.isNotEmpty() && it.isCurrent() }
+    }
 }
 
 /** Observe both permission changes and MB discovery publication. */
@@ -77,7 +87,14 @@ internal fun rememberMusicBrainzCommunityRows(
 ): List<com.music.aria.ui.screens.CanonicalCatalogSearchRow> {
     val session by viewModel.musicBrainzGenreDiscovery.collectAsStateWithLifecycle()
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
-    return remember(session, policy, tag) {
+    var freshnessTick by remember(tag, session) { mutableStateOf(0L) }
+    LaunchedEffect(tag, session) {
+        if (tag != null && session != null) while (true) {
+            delay(15_000)
+            freshnessTick++
+        }
+    }
+    return remember(session, policy, tag, freshnessTick) {
         tag?.let(viewModel::currentMusicBrainzGenreDiscovery).orEmpty()
     }
 }
