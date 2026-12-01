@@ -92,7 +92,8 @@ class AmsStyleArtworkLiveTest {
         val native = session()
         val shard = System.getenv("AMS_STYLE_SHARD")?.toIntOrNull() ?: 0
         require(shard in 0..3)
-        val tags = amsEditorialStyleParents.keys.toList().filterIndexed { i,_ -> i % 4 == shard }
+        val tags = listOf("alternative rock", "drone", "ambient techno")
+        require(tags.all { it in amsEditorialStyleParents })
         val gaps = mutableListOf<String>()
         val invalidRoutes = mutableListOf<String>()
         for (tag in tags) {
@@ -135,7 +136,7 @@ class AmsStyleArtworkLiveTest {
             }
             println("AMS_STYLE_ART|scope=integrated|shard=$shard|tag=$tag|status=$status|uniqueAlbums=$albums|songs=$songs|artists=$artists|releases=$releases|sections=${shelves.size}|playlists=$playlists|metadata=$exact|playlistAlbums=$curated|invalidRoutes=$invalid|pending=${page?.pending?.size ?: 0}")
             if (invalid != 0) invalidRoutes += tag
-            if (albums < 6) gaps += tag
+            if (albums < 12 || songs < 12 || artists < 8 || releases < 4 || shelves.size < 5) gaps += tag
         }
         assertTrue("Invalid native routes: " + invalidRoutes.joinToString(), invalidRoutes.isEmpty())
         assertTrue("Insufficient actual style pages: " + gaps.joinToString(),gaps.isEmpty())

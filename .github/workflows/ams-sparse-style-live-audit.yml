@@ -1,0 +1,58 @@
+name: AMS · sparse style coverage
+on:
+  push:
+    branches: [audit/dynamic-catalog-ams-sparse-20261201]
+permissions:
+  contents: read
+jobs:
+  sparse-styles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AMS_STYLE_ART_LIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify sparse-style evidence and native catalog contracts
+        run: |
+          chmod +x gradlew
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AmsTrackStyleProjectionTest' --tests '*AppleMusicWebNativeCatalogSessionTest'
+      - name: Observe the three fixed coverage gaps
+        run: ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.AmsStyleArtworkLiveTest.everyStylePageHasVerifiedContent'
+      - name: Report observed coverage even on failure
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          expected={"alternative rock","drone","ambient techno"}
+          files=list(Path("app/build/test-results/testDevDebugUnitTest").glob("*AmsStyleArtworkLiveTest.xml"))
+          assert len(files)==1, "No live style report"
+          root=ET.parse(files[0]).getroot()
+          assert int(root.attrib["tests"])==1 and int(root.attrib["skipped"])==0
+          found=set()
+          for node in root.iter("system-out"):
+              for line in (node.text or "").splitlines():
+                  if not line.startswith("AMS_STYLE_ART|scope=integrated|"): continue
+                  data=dict(x.split("=",1) for x in line.split("|")[1:])
+                  assert data["tag"] in expected and data["tag"] not in found
+                  found.add(data["tag"])
+                  print(line)
+          for fail in root.iter("failure"):
+              print("Live assertion:",fail.attrib.get("message","")[:500])
+          assert found==expected, f"Missing scenarios: {expected-found}"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ams-sparse-style-results
+          path: app/build/test-results/testDevDebugUnitTest/*AmsStyleArtworkLiveTest.xml
+          if-no-files-found: warn
+          retention-days: 7
