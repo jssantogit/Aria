@@ -267,6 +267,29 @@ class A0V2LocalReceiptInstrumentedTest {
             assertNull(rejected.after)
             assertNull(rejected.verdict)
             assertFalse(rejected.authorizesPublication)
+            // Use a real hash pass to calibrate the next callback boundary.
+            // Cancellation is a one-shot pulse; it must not disappear during
+            // Android technical/tag reading or a subsequent integrity pass.
+            var hashPolls=0
+            assertEquals(A0V2ReceiptIntegrity.Status.MATCH,
+                A0V2ReceiptIntegrity.verify(receipt,root){hashPolls++;false})
+            for(offset in 1..2) {
+                var polls=0
+                val cancelledInspection=A0V2AndroidReceiptValidation.inspect(
+                    intent,"mp3",receipt,root){++polls==hashPolls+offset}
+                assertEquals(A0V2AndroidReceiptValidation.Status.CANCELLED,
+                    cancelledInspection.status)
+                assertEquals(A0V2ReceiptIntegrity.Status.MATCH,cancelledInspection.before)
+                assertNull(cancelledInspection.after)
+                assertNull(cancelledInspection.verdict)
+                assertFalse(cancelledInspection.authorizesPublication)
+            }
+            val cancellationRecheck=A0V2AndroidReceiptValidation.inspect(intent,"mp3",receipt,root)
+            var polls=0
+            assertEquals(A0V2AndroidReceiptValidation.Recheck.CANCELLED,
+                cancellationRecheck.recheckBeforePublication(receipt){++polls==hashPolls+2})
+            assertEquals(A0V2AndroidReceiptValidation.Recheck.CANCELLED,
+                cancellationRecheck.recheckBeforePublication(receipt))
             val timestamp=Files.getLastModifiedTime(receipt.file.toPath())
             java.io.RandomAccessFile(receipt.file,"rw").use {
                 it.seek(receipt.byteCount-1)

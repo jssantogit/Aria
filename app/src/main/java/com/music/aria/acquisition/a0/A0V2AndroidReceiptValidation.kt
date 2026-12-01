@@ -42,9 +42,11 @@ internal object A0V2AndroidReceiptValidation {
                 return Recheck.NOT_COMPATIBLE
             if(observedReceipt!==receipt)return Recheck.RECEIPT_MISMATCH
             val root=privateDirectory ?:return Recheck.INTEGRITY_FAILED
-            val outcome=when(A0V2ReceiptIntegrity.verify(receipt,root,cancelled)) {
-                A0V2ReceiptIntegrity.Status.MATCH -> Recheck.MATCH
-                A0V2ReceiptIntegrity.Status.CANCELLED -> Recheck.CANCELLED
+            val integrity=A0V2ReceiptIntegrity.verify(receipt,root,cancelled)
+            val outcome=when {
+                integrity==A0V2ReceiptIntegrity.Status.CANCELLED ||
+                    cancelled() || Thread.currentThread().isInterrupted -> Recheck.CANCELLED
+                integrity==A0V2ReceiptIntegrity.Status.MATCH -> Recheck.MATCH
                 else -> Recheck.INTEGRITY_FAILED
             }
             if(outcome!=Recheck.MATCH)invalidated=outcome
@@ -99,16 +101,27 @@ internal object A0V2AndroidReceiptValidation {
             after:A0V2ReceiptIntegrity.Status?=null)=Result(
             if(s==A0V2ReceiptIntegrity.Status.CANCELLED)Status.CANCELLED
             else Status.INTEGRITY_FAILED,before,after,null)
-        val before=A0V2ReceiptIntegrity.verify(receipt,privateDirectory,cancelled)
+        // Cancellation is sticky across the entire inspection, even if
+        // a native reader catches an error or the caller's signal clears.
+        var cancelledDuringInspection=false
+        fun stopped():Boolean {
+            if(!cancelledDuringInspection)
+                cancelledDuringInspection=cancelled() || Thread.currentThread().isInterrupted
+            return cancelledDuringInspection
+        }
+        val before=A0V2ReceiptIntegrity.verify(receipt,privateDirectory,::stopped)
         if(before!=A0V2ReceiptIntegrity.Status.MATCH)return stop(before,before)
-        val decoded=A0AndroidAudioTechnicalProbe.inspect(receipt.file,extension,isCancelled=cancelled)
-        val tags=A0V2AndroidReceivedTagProbe.read(receipt,cancelled)
-        val after=A0V2ReceiptIntegrity.verify(receipt,privateDirectory,cancelled)
+        if(stopped())return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before)
+        val decoded=A0AndroidAudioTechnicalProbe.inspect(receipt.file,extension,isCancelled=::stopped)
+        if(stopped())return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before)
+        val tags=A0V2AndroidReceivedTagProbe.read(receipt,::stopped)
+        if(stopped())return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before)
+        val after=A0V2ReceiptIntegrity.verify(receipt,privateDirectory,::stopped)
         if(after!=A0V2ReceiptIntegrity.Status.MATCH)return stop(after,before,after)
-        if(cancelled() || Thread.currentThread().isInterrupted)
-            return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before,after)
+        if(stopped())return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before,after)
         val verdict=A0V2PostTransferGate.assess(intent,extension,receipt.byteCount,
             receipt.file.length(),decoded,tags,position,selectedClaim)
+        if(stopped())return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before,after)
         return Result(Status.OBSERVED,before,after,verdict,
             if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)receipt else null,
             if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)privateDirectory else null)
