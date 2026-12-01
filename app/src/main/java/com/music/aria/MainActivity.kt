@@ -5019,9 +5019,30 @@ private fun AriaApp(
                                             visibleGenre.tag, activeGenrePagingTag,
                                             (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
                                         )) {
-                                        if (item.browseId?.startsWith("apple_music_web:") == true)
-                                            amsShelfHeld.hold(item, amsHoldScope, fromCommunity = true)
-                                        else providerShelfHeld.hold(item, fromCommunity = true, genreRoute = visibleGenre.tag)
+                                        val tag = visibleGenre.tag
+                                        val label = discoveryGenreLabel
+                                        val proof = when {
+                                            genreAmsOwnsReleases && label != null &&
+                                                item.browseId?.startsWith("apple_music_web:") == true ->
+                                                viewModel.currentAmsCommunityProof(tag, label, item, amsGenrePopularity.community)
+                                            genreAppleOwnsReleases && label != null &&
+                                                item.browseId?.startsWith("itunes:") == true ->
+                                                viewModel.currentLastFmItunesGenreTrack(tag, label, item, nativeGenrePopularity.community)
+                                            genreDiscogsOwnsReleases && label != null &&
+                                                item.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true ->
+                                                viewModel.discogsNativeCatalog.currentCommunityGenreRecordingSelection(
+                                                    tag, label, item, discogsGenrePopularity.community,
+                                                )
+                                            genreMbOwnsReleases ->
+                                                com.music.aria.ui.musicBrainzGenreDiscoverySelection(
+                                                    item, viewModel.currentMusicBrainzGenreDiscovery(tag),
+                                                )
+                                            else -> null
+                                        }
+                                        if (proof == null) LongPressOrigin.consume()?.releaseLift()
+                                        else if (item.browseId?.startsWith("apple_music_web:") == true)
+                                            amsShelfHeld.hold(item, amsHoldScope, fromCommunity = true, communityProof = proof)
+                                        else providerShelfHeld.hold(item, fromCommunity = true, genreRoute = tag, proof = proof)
                                     }
                                 } else onShelfLongPress(item)
                             },
@@ -7643,7 +7664,7 @@ private fun AriaApp(
                         (canonicalGenreState as? UiState.Success)?.data.orEmpty(), card,
                     )) return@community null
                 val label = discoveryGenreLabel
-                when {
+                val liveProof = when {
                     genreAppleOwnsReleases && label != null ->
                         viewModel.currentLastFmItunesGenreTrack(tag, label, card, nativeGenrePopularity.community)
                             ?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(it, "Abrir álbum") }
@@ -7659,6 +7680,9 @@ private fun AriaApp(
                         it, "Ver detalhes", "https://musicbrainz.org/recording/${it.musicBrainzId}",
                     ) }
                     else -> null
+                }
+                liveProof?.takeIf {
+                    com.music.aria.ui.communityHeldProofMatches(providerShelfHeld.communityProof, it.proof)
                 }
             }
             com.music.aria.ui.screens.ProviderShelfHeldMenu(
@@ -7746,8 +7770,11 @@ private fun AriaApp(
                                 (genreAmsOwnsReleases && discoveryGenreLabel?.let { label ->
                                     com.music.aria.ui.isVisibleGenreCommunityCard(
                                         (canonicalGenreState as? UiState.Success)?.data.orEmpty(), card,
-                                    ) && viewModel.isCurrentAmsCommunityCard(
-                                        scope.genre, label, card, amsGenrePopularity.community,
+                                    ) && com.music.aria.ui.communityHeldProofMatches(
+                                        target.communityProof,
+                                        viewModel.currentAmsCommunityProof(
+                                            scope.genre, label, card, amsGenrePopularity.community,
+                                        ),
                                     )
                                 } == true))
                     } else false
