@@ -59,6 +59,17 @@ class A0V2LosslessCohortAuditTest {
         assertEquals(A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,result.reason)
         assertTrue(result.selectedIndex in 0..2)
         assertFalse(result.authorizesTransfer)
+        val sameRate=listOf(offer("02 - Very Nice.flac"),
+            offer("Nice Very Nice.flac",size=21_000_000,speed=1_000_000))
+        val numbered=A0V2LosslessCohortAudit.evaluateCanonicalContext(
+            target,alias,sameRate,listOf("a","b"))
+        assertEquals(A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,numbered.reason)
+        assertEquals(0,numbered.selectedIndex)
+        assertEquals(A0V2LosslessCohortAudit.Reason.IDENTITY_UNPROVEN,
+            A0V2LosslessCohortAudit.evaluateCanonicalContext(
+                target,alias,sameRate,listOf("a","a")).reason)
+        assertNull(A0V2LosslessCohortAudit.evaluateCanonicalContext(
+            target,alias,sameRate,listOf("a","")).selectedIndex)
         val wrong=standard.mapIndexed { index,_ -> offer("03 - Very Nice.flac",size=20_000_000L+index) }
         assertEquals(A0V2LosslessCohortAudit.Reason.POSITION_CONFLICT,
             A0V2LosslessCohortAudit.evaluateCanonicalContext(target,alias,

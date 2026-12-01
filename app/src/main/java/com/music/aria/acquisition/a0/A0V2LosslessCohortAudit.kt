@@ -259,8 +259,15 @@ internal object A0V2LosslessCohortAudit {
         val positions=retained.mapNotNull { labels[it]?.position }.distinct()
         if(canonicalPosition!=null && positions.any { it!=canonicalPosition })
             return stop(Reason.POSITION_CONFLICT)
-        if(canonicalPosition!=null && positions.isEmpty())
-            return stop(Reason.IDENTITY_UNPROVEN)
+        if(canonicalPosition!=null) {
+            if(positions.isEmpty())return stop(Reason.IDENTITY_UNPROVEN)
+            // Multiple paths from one account do not independently
+            // corroborate the conflicting encode declarations.
+            if(quarantinePeers==null || quarantinePeers.size!=offers.size ||
+                quarantinePeers.any { it.isBlank() || it.length>128 || it.any(Char::isISOControl) } ||
+                retained.map { quarantinePeers[it] }.distinct().size<2)
+                return stop(Reason.IDENTITY_UNPROVEN)
+        }
         if(unresolved.isNotEmpty()) {
             if(canonicalPosition!=null)return stop(Reason.IDENTITY_UNPROVEN)
             if(quarantinePeers==null || quarantinePeers.size!=offers.size ||
@@ -303,7 +310,10 @@ internal object A0V2LosslessCohortAudit {
                 return stop(Reason.TECHNICAL_CONFLICT)
             standard
         } else retained
-        val ready=selectable.filter { candidates[it].availability.tier==A0PeerAvailability.Tier.READY }
+        val ready=selectable.filter {
+            candidates[it].availability.tier==A0PeerAvailability.Tier.READY &&
+                (canonicalPosition==null || labels[it]?.position==canonicalPosition)
+        }
         val best=ready.sortedWith(compareBy<Int> {
             candidates[it].availability.queueLength ?: Int.MAX_VALUE
         }.thenBy { A0V2AlternativeEncodePolicy.estimatedMillis(candidates[it]) }
