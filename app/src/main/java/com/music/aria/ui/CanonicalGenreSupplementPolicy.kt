@@ -39,9 +39,9 @@ internal fun shouldSupplementCanonicalGenre(
     return ordered.takeWhile { it != mb }.any { source ->
         when (source) {
             BuiltInProviderKeys.ITUNES -> !appleGenreEditorialMiss(tag, appleState)
-            BuiltInProviderKeys.DISCOGS -> !editorialPrimaryMiss(genreEditorialShelfState(discogsState))
+            BuiltInProviderKeys.DISCOGS -> !editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
             BuiltInProviderKeys.APPLE_MUSIC_WEB -> appleMusicWebGenreSupported(tag) &&
-                !editorialPrimaryMiss(genreEditorialShelfState(amsState))
+                !editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
             else -> false
         }
     }
