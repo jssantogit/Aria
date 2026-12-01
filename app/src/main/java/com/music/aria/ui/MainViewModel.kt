@@ -4400,20 +4400,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return NativeGenrePopularitySnapshot(tag, admitted, observations)
     }
 
+    internal fun currentAmsCommunityProof(
+        tag: String,
+        label: String,
+        item: ShelfItem,
+        snapshot: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
+    ): NativeGenreRecordingEvidence? {
+        val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            lastFmGenreDiscoveryCapabilities(provider)) ?: return null
+        val selected = selectAppleGenreDiscovery(tag, label, provider, snapshot,
+            currentAmsGenreRecordingEvidence(tag), lease.isCurrent())
+        val card = amsGenreDiscoveryCards(currentAmsGenreIdentityShelves(tag), selected)
+            .filter { it.card == item }.singleOrNull() ?: return null
+        val proof = selected.filter {
+            it.nativeTrackId == item.browseId && it.recordingMbid == card.recordingMbid &&
+                it.title == item.title && it.artist == item.subtitle
+        }.singleOrNull() ?: return null
+        return proof.takeIf { lease.isCurrent() && snapshot?.isCurrent?.invoke() == true }
+    }
+
     internal fun isCurrentAmsCommunityCard(
         tag: String,
         label: String,
         item: ShelfItem,
         snapshot: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
-    ): Boolean {
-        val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
-        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
-            lastFmGenreDiscoveryCapabilities(provider)) ?: return false
-        val selected = selectAppleGenreDiscovery(tag, label, provider, snapshot,
-            currentAmsGenreRecordingEvidence(tag), lease.isCurrent())
-        return amsGenreDiscoveryCards(currentAmsGenreIdentityShelves(tag), selected)
-            .any { it.card == item } && lease.isCurrent()
-    }
+    ): Boolean = currentAmsCommunityProof(tag, label, item, snapshot) != null
 
     internal fun currentLastFmItunesGenreTrack(
         tag: String,
