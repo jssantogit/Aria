@@ -262,6 +262,7 @@ internal class MusicTasteProfileBuilder(
         val vector = semanticVector(evidence)
         val candidateConfidence = semanticEvidenceConfidence(evidence)
         if (vector.isEmpty() || candidateConfidence <= 0.0) return MusicTasteAffinity(null, null, null, null)
+        val vectorNorm = sqrt(vector.values.sumOf { it * it })
         fun best(horizon: MusicTasteHorizon, polarity: MusicTastePolarity): MusicTasteProfileMatch? =
             profiles.asSequence()
                 .filter { it.horizon == horizon && it.polarity == polarity }
@@ -272,7 +273,7 @@ internal class MusicTasteProfileBuilder(
                     if (own == null) {
                         val dot = vector.entries.sumOf { (token, value) -> value * (profile.centroid[token] ?: 0.0) }
                         if (dot <= 0.0 || profile.centroidNormSquared <= 0.0) return@mapNotNull null
-                        similarity = (dot / sqrt(profile.centroidNormSquared)).coerceIn(0.0, 1.0)
+                        similarity = (dot / (vectorNorm * sqrt(profile.centroidNormSquared))).coerceIn(0.0, 1.0)
                         confidence = profile.confidence
                     } else {
                         val remaining = profile.effectiveSupport - own.weight
@@ -290,7 +291,7 @@ internal class MusicTasteProfileBuilder(
                         val ownNorm = own.vector.values.sumOf { it * it }
                         val normSquared = profile.centroidNormSquared - 2.0 * scale * cross + scale * scale * ownNorm
                         if (dot <= 1e-12 || normSquared <= 1e-24) return@mapNotNull null
-                        similarity = (dot / sqrt(normSquared)).coerceIn(0.0, 1.0)
+                        similarity = (dot / (vectorNorm * sqrt(normSquared))).coerceIn(0.0, 1.0)
                         val meanConfidence = ((profile.contributorConfidenceSum - own.confidence) /
                             (profile.supportCount - 1)).coerceIn(0.0, 1.0)
                         confidence = (meanConfidence * (1.0 - exp(-remaining))).coerceIn(0.0, 1.0)
