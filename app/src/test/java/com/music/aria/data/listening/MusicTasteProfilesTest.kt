@@ -15,19 +15,19 @@ class MusicTasteProfilesTest {
     ): MusicSemanticEvidence {
         fun values(value: String?): Set<String> = if (value == null) emptySet() else setOf(value)
         return MusicSemanticEvidence(
-        recordingId = id,
-        labels = mapOf(
-            MusicSemanticField.GENRE to MusicSemanticLabels(
-                values(genre), if (genre == null) MusicSemanticCoverage.UNKNOWN else coverage,
+            recordingId = id,
+            labels = mapOf(
+                MusicSemanticField.GENRE to MusicSemanticLabels(
+                    values(genre), if (genre == null) MusicSemanticCoverage.UNKNOWN else coverage,
+                ),
+                MusicSemanticField.STYLE to MusicSemanticLabels(
+                    values(style), if (style == null) MusicSemanticCoverage.UNKNOWN else coverage,
+                ),
+                MusicSemanticField.MOOD to MusicSemanticLabels(
+                    values(mood), if (mood == null) MusicSemanticCoverage.UNKNOWN else coverage,
+                ),
             ),
-            MusicSemanticField.STYLE to MusicSemanticLabels(
-                values(style), if (style == null) MusicSemanticCoverage.UNKNOWN else coverage,
-            ),
-            MusicSemanticField.MOOD to MusicSemanticLabels(
-                values(mood), if (mood == null) MusicSemanticCoverage.UNKNOWN else coverage,
-            ),
-        ),
-        tempo = MusicSemanticTempo(bpms, bpmCoverage),
+            tempo = MusicSemanticTempo(bpms, bpmCoverage),
         )
     }
 
@@ -229,6 +229,18 @@ class MusicTasteProfilesTest {
         assertNull(builder.match(ambiguous, result.profiles).longTermPositive?.tempoSimilarity)
         val missing = semantic("missing", "house", "deep-house")
         assertNull(builder.match(missing, result.profiles).longTermPositive?.tempoSimilarity)
+        val spread = builder.build(listOf(
+            seed("slow", "house", "deep-house").copy(evidence = semantic(
+                "slow", "house", "deep-house", bpms = setOf(80.0),
+                bpmCoverage = MusicSemanticCoverage.COMPLETE,
+            )),
+            seed("fast", "house", "deep-house").copy(evidence = semantic(
+                "fast", "house", "deep-house", bpms = setOf(160.0),
+                bpmCoverage = MusicSemanticCoverage.COMPLETE,
+            )),
+        ))
+        assertNull(spread.profiles.single().reportedTempoCenterBpm)
+        assertEquals(0.0, spread.profiles.single().tempoConfidence, 0.0)
     }
 
     @Test
