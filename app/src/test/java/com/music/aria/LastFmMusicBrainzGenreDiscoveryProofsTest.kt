@@ -37,4 +37,14 @@ class LastFmMusicBrainzGenreDiscoveryProofsTest {
         assertFalse(musicBrainzGenreProofFresh(at, at - 1))
         assertFalse(musicBrainzGenreProofFresh(-1, at))
     }
+
+    @Test fun refreshThrottleOnlyAppliesWhileThePreviousAuthorizationLeaseIsCurrent() {
+        val at = 1000L
+        val window = 15L * 60 * 1000
+        assertTrue(musicBrainzGenreRefreshThrottled(4, 4, at + window - 1, at, true))
+        assertFalse(musicBrainzGenreRefreshThrottled(4, 4, at + window, at, true))
+        assertFalse(musicBrainzGenreRefreshThrottled(4, 4, at + 1, at, false))
+        assertFalse(musicBrainzGenreRefreshThrottled(5, 4, at + 1, at, true))
+        assertFalse(musicBrainzGenreRefreshThrottled(4, 4, at - 1, at, true))
+    }
 }
