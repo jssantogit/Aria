@@ -346,6 +346,36 @@ class A0V2ContextCorroborationTest {
             assess("Love Shot","1").status)
     }
 
+    @Test fun invalidOrSparseReferenceNeverSuppliesReceiptTotals() {
+        val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
+        val variant=slot(2,"宣告 (Love Shot)",seconds=200,medium=1,position=2)
+        val third=slot(3,"Evening",medium=1,position=3)
+        val fourth=slot(4,"Sunshine",medium=1,position=4)
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(original,profile))
+        fun position(reference:List<SoulseekBatchPlan.Entry>)=checkNotNull(
+            A0V2ReceivedIdentityGate.PositionRequirement.fromReference(original,reference))
+        val complete=position(listOf(variant,third,fourth))
+        assertEquals(4,complete.trackTotal)
+        assertEquals(1,complete.discTotal)
+        val invalid=listOf(
+            listOf(variant,third,slot(4,"Sunshine",edition="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                medium=1,position=4)),
+            listOf(variant,third,slot(3,"Sunshine",medium=1,position=4)),
+            listOf(variant,third,slot(4,"Sunshine",medium=1,position=5)),
+            listOf(variant,third,slot(4,"Sunshine",medium=1,position=3)),
+            listOf(variant,third,slot(4,"Sunshine",medium=1)))
+        for(reference in invalid) {
+            val requirement=position(reference)
+            assertNull(requirement.trackTotal)
+            assertNull(requirement.discTotal)
+            val wrongPosition=A0V2ReceivedIdentityGate.assess(intent,
+                A0V2ReceivedIdentityGate.Tags("Love Shot","Artist","Album","2/15"),requirement)
+            assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,wrongPosition.status)
+            assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_POSITION_CONFLICT in wrongPosition.reasons)
+            assertFalse(wrongPosition.authorizesPublication)
+        }
+    }
+
     @Test fun translatedTitleCollisionIsScopedToIndependentSiblingIdentity() {
         val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
         val others=listOf(slot(3,"Evening"),slot(4,"Sunshine"))

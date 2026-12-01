@@ -51,10 +51,23 @@ internal object A0V2ReceivedIdentityGate {
                 // Totals are only comparable for a fully positioned, contiguous
                 // reference. The catalog-backed caller must already establish
                 // completeness; a sparse synthetic reference proves no total.
-                val entries=(listOf(target)+siblings).mapNotNull { it.prepared }
+                val reference=listOf(target)+siblings
+                val entries=reference.mapNotNull { it.prepared }
                 val byDisc=entries.groupBy { it.mediumNumber }
                 val discs=byDisc.keys.filterNotNull().sorted()
-                val positioned=entries.size==siblings.size+1 && null !in byDisc &&
+                val ids=slot.intent.ids
+                val coherent=ids?.releaseMbid!=null && ids.releaseGroupMbid!=null &&
+                    reference.all { it.canonicalMetadataMatches() } &&
+                    reference.map { it.trackId }.distinct().size==reference.size &&
+                    entries.map { it.intent.ids?.recordingMbid }.distinct().size==entries.size &&
+                    entries.all {
+                        it.intent.ids?.recordingMbid!=null &&
+                            it.intent.ids?.releaseMbid==ids.releaseMbid &&
+                            it.intent.ids?.releaseGroupMbid==ids.releaseGroupMbid &&
+                            it.intent.requestedAlbum==slot.intent.requestedAlbum &&
+                            !it.intent.strictExactRelease
+                    }
+                val positioned=coherent && entries.size==reference.size && null !in byDisc &&
                     discs==(1..discs.size).toList() &&
                     byDisc.values.all { tracks ->
                         tracks.mapNotNull { it.trackNumber }.sorted()==(1..tracks.size).toList()
