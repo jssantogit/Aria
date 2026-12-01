@@ -112,4 +112,19 @@ class AppleHomeVerifiedPoolCapacityTest {
         assertEquals(pool.map { it.appleScopedId },
             result.releases.map { it.appleScopedId })
     }
+
+    @Test fun continuationCannotResurrectProductsRejectedByLandingDateOrIdentity() {
+        val valid = album(1, "pop")
+        val another = album(2, "pop")
+        val pool = listOf(valid, another, album(3, "pop").copy(releaseDate = "2026-02-30"),
+            album(4, "pop").copy(releaseDate = "2026-11-24"),
+            album(5, "pop"), album(5, "pop").copy(title = "Contradictory"),
+            album(6, "pop").copy(artistId = null))
+        val initial = appleFirstHomeShelves(listOf(valid), emptyList(), "Lançamentos",
+            "Descobrir", today.toString())
+        assertEquals(listOf(another), appleHomeUnshownVerified(pool, initial, today.toString()))
+        assertEquals(listOf(another.appleScopedId), appleHomeContinuationShelf(true, initial,
+            pool, 24, today.toString())?.items?.map { it.browseId })
+        assertTrue(appleHomeUnshownVerified(pool, initial, "invalid date").isEmpty())
+    }
 }
