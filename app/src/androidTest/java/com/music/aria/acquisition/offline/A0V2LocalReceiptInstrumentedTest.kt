@@ -186,23 +186,37 @@ class A0V2LocalReceiptInstrumentedTest {
 
             // Actual local receipt inspection and recheck through the
             // bounded worker; COMPLETED is not a compatibility verdict.
-            val (workerFlow,workerAttempt)=localAttempt(receipt)
-            A0V2BoundedLocalWorker().use { worker ->
+            // Use a distinct private fixture directory outside the outer
+            // fixture's cleanup scope. A failed timeout assertion must never
+            // delete a file still being read by a draining native worker.
+            val workerRoot=Files.createTempDirectory(checkNotNull(root.parentFile).toPath(),
+                "v2-worker-offline-").toRealPath().toFile()
+            val worker=A0V2BoundedLocalWorker()
+            try {
+                val workerReceipt=receipt.file.inputStream().use {
+                    A0VerifiedByteStager.stageObserved(it,workerRoot,receipt.byteCount)
+                }
+                val (workerFlow,workerAttempt)=localAttempt(workerReceipt)
                 val inspected=checkNotNull(worker.submitReceiptInspection(
-                    workerFlow,workerAttempt,receipt,root))
+                    workerFlow,workerAttempt,workerReceipt,workerRoot))
                 assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,inspected.await(30_000))
                 assertTrue(inspected.isDrained)
                 assertTrue(worker.isIdle)
                 assertEquals(A0V2AttemptLifecycle.State.VALIDATED,workerFlow.state)
-                val wrong=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,receipt.copy()))
+                val wrong=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,workerReceipt.copy()))
                 assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,wrong.await(30_000))
                 assertEquals(A0V2AttemptLifecycle.State.VALIDATED,workerFlow.state)
-                val rechecked=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,receipt))
+                val rechecked=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,workerReceipt))
                 assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,rechecked.await(30_000))
                 assertEquals(A0V2AttemptLifecycle.State.PUBLISHING,workerFlow.state)
                 assertFalse(workerFlow.authorizesPublication)
                 workerFlow.stop()
                 assertEquals(A0V2AttemptLifecycle.State.RECONCILE,workerFlow.state)
+            } finally {
+                worker.close()
+                // Preserve only this disposable emulator fixture if native
+                // code has not returned. Process teardown is the final fence.
+                if(worker.isIdle)assertTrue(workerRoot.deleteRecursively())
             }
 
             val (modified,modifiedAttempt)=localAttempt(receipt)
