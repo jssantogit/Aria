@@ -49,15 +49,20 @@ internal fun diverseGenreDiscoveryCards(
     limit: Int,
 ): List<GenreDiscoveryCard> {
     require(limit in 1..12)
+    val leader = ranked.firstOrNull() ?: return emptyList()
     val seen = mutableSetOf<String>()
-    val varied = ranked.filter {
-        val credit = java.text.Normalizer.normalize(it.card.subtitle.trim(),
-            java.text.Normalizer.Form.NFKC).replace(Regex("\\s+"), " ")
-            .lowercase(java.util.Locale.ROOT)
-        credit.isNotBlank() && seen.add(credit)
-    }.take(limit)
+    fun credit(candidate: GenreDiscoveryCard) = java.text.Normalizer.normalize(
+        candidate.card.subtitle.trim(), java.text.Normalizer.Form.NFKC,
+    ).replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+    credit(leader).takeIf { it.isNotBlank() }?.let(seen::add)
+    val varied = mutableListOf(leader)
+    for (candidate in ranked.drop(1)) {
+        if (varied.size >= limit) break
+        val key = credit(candidate)
+        if (key.isNotBlank() && seen.add(key)) varied += candidate
+    }
     val selected = varied.toSet()
-    return varied + ranked.filterNot { it in selected }.take(limit - varied.size)
+    return varied + ranked.drop(1).filterNot { it in selected }.take(limit - varied.size)
 }
 
 /** Already displayed popularity and native style recordings are not repeated.
