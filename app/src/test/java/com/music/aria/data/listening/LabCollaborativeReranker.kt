@@ -7,6 +7,7 @@ internal class LabCollaborativeReranker(
     private val history: () -> LabCollaborativeHistory,
     private val now: () -> Long,
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
+    private val temporalPolicy: LabTemporalFactorPolicy = LabTemporalFactorPolicy(),
 ) : ExperimentalPersonalReranker {
     override suspend fun rerank(base: List<RankedRecordingCandidate>): List<RankedRecordingCandidate> {
         if (base.isEmpty()) return base
@@ -18,7 +19,7 @@ internal class LabCollaborativeReranker(
             MusicTasteDirectRating(it.recordingId, it.value, it.at) }
         if (!base.matchesTasteRatings(direct)) return base
         val predictions = if (temporal)
-            LabTemporalFactorPredictor(model).predict(model.catalogKey, cutoff, snapshot, eligible).combined
+            LabTemporalFactorPredictor(model, temporalPolicy).predict(model.catalogKey, cutoff, snapshot, eligible).combined
         else model.predict(model.catalogKey, cutoff, snapshot, eligible)
         if (predictions.isEmpty()) return base
         return base.map { candidate ->
