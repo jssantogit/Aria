@@ -22,7 +22,11 @@ internal class ExperimentalMusicTasteReranker(
     private val builder: MusicTasteProfileBuilder = MusicTasteProfileBuilder(),
     private val scorer: MusicTasteProfileScorer = MusicTasteProfileScorer(),
     private val scorePolicy: PersonalRankerPolicy = PersonalRankerPolicy(),
+    private val excludeOwnContribution: Boolean = false,
+    private val maxCandidates: Int = 2_000,
 ) : ExperimentalPersonalReranker {
+    init { require(maxCandidates in 1..2_000) }
+
     override suspend fun rerank(base: List<RankedRecordingCandidate>): List<RankedRecordingCandidate> {
         if (base.isEmpty()) return base
         val ids = base.map { it.recordingId }
@@ -30,6 +34,9 @@ internal class ExperimentalMusicTasteReranker(
         require(base.all { it.recordingId == it.features.recordingId && it.score.isFinite() &&
             it.components.total == it.score && it.tasteProfileScore == null &&
             it.components.tasteProfileAdjustment == 0.0 })
+        // Optional enrichment must not break playback/library ranking on large libraries.
+        // Preserve the complete baseline, never silently truncate eligible candidates.
+        if (ids.size > maxCandidates) return base
         val snapshot = readSnapshot(ids)
         require(snapshot.semanticEvidence.keys == ids.toSet())
         require(snapshot.directRatings.keys.all { it in snapshot.semanticEvidence })
@@ -42,7 +49,7 @@ internal class ExperimentalMusicTasteReranker(
         val result = base.map { candidate ->
             currentCoroutineContext().ensureActive()
             val affinity = builder.match(snapshot.semanticEvidence.getValue(candidate.recordingId),
-                snapshot.profiles.profiles)
+                snapshot.profiles.profiles, excludeOwnContribution = excludeOwnContribution)
             val prior = scorer.score(affinity, candidate.features.explicitRating)
             require(prior.adjustment.isFinite())
             if (prior.adjustment == 0.0) candidate else {
