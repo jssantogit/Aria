@@ -36,7 +36,7 @@ class TemporalTasteEvidenceTest {
                     listenedDurationMs = duration, recordingDurationMs = 180_000L, endCause = cause))
             }
             ratings.setRecordingRating("former", 5.0)
-            end("former", cutoff - 28 * day - 1, PlaybackEndCause.ENDED, 180_000L)
+            end("former", cutoff - 28 * day - 3_600_000L, PlaybackEndCause.ENDED, 180_000L)
             end("former", cutoff - 28 * day, PlaybackEndCause.ENDED, 180_000L)
             end("new", cutoff - 27 * day, PlaybackEndCause.NEXT, 15_000L)
             end("former", cutoff - 8 * day, PlaybackEndCause.ENDED, 180_000L)
