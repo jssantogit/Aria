@@ -38,6 +38,7 @@ internal object MusicTasteSeedFactory {
         evidence: MusicSemanticEvidence,
         rating: Double?,
         policy: PersonalRankerPolicy = PersonalRankerPolicy(),
+        horizon: MusicTasteHorizon = MusicTasteHorizon.LONG_TERM,
     ): MusicTasteSeed? {
         if (rating == null || !rating.isFinite()) return null
         val raw = policy.explicitPreference(rating)
@@ -49,7 +50,7 @@ internal object MusicTasteSeedFactory {
             evidence = evidence,
             strength = (raw / bound).coerceIn(-1.0, 1.0),
             confidence = 1.0,
-            horizon = MusicTasteHorizon.LONG_TERM,
+            horizon = horizon,
             source = MusicTasteSignalSource.EXPLICIT_RATING,
         )
     }
