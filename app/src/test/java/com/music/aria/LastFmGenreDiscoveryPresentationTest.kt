@@ -1,5 +1,11 @@
 package com.music.aria.ui
 
+import com.music.aria.data.catalog.metadata.LastFmGenreTrackHint
+import com.music.aria.data.catalog.metadata.ListenBrainzPopularityEvidence
+import com.music.aria.data.model.UiState
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.screens.CanonicalCatalogSearchRow
+import com.music.aria.ui.screens.CanonicalSearchKind
 import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.ShelfItem
@@ -329,5 +335,91 @@ class LastFmGenreDiscoveryPresentationTest {
         val batch = listOf(first, second, firstAlternate, secondAlternate, unrelated)
         assertEquals(listOf(unrelated), uniqueGenreDiscoveryCards(batch))
         assertEquals(listOf(unrelated), uniqueGenreDiscoveryCards(batch.reversed()))
+    }
+
+    @Test fun amsFullComposerKeepsListenBrainzRankingIndependentOfCommunityBoost() {
+        val tag = "death metal"
+        val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val rows = (1..6).map { n ->
+            candidate(n, "apple_music_web:br:song:$n").let { row ->
+                row.copy(card = row.card.copy(
+                    appleStoreUrl = "https://music.apple.com/br/album/album/8?i=$n",
+                    hasAudioPreview = true,
+                ))
+            }
+        }
+        val cards = rows.map { it.card }
+        val source = HomeShelf("Músicas do estilo", cards, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
+        val proofs = rows.map { NativeGenreRecordingEvidence(provider, it.card.browseId!!,
+            it.recordingMbid, it.card.title, it.card.subtitle, "apple_music_web:br:album:8") }
+        val snapshot = LastFmGenreDiscoverySnapshot(tag, "Death Metal", provider, proofs,
+            rows.reversed().mapIndexed { index, row ->
+                LastFmGenreTrackHint(row.recordingMbid, row.card.title, row.card.subtitle, index + 1)
+            })
+        val measured = NativeGenrePopularitySnapshot(tag, proofs, listOf(
+            ListenBrainzPopularityEvidence.Known(rows.first().recordingMbid, 20, 10),
+            ListenBrainzPopularityEvidence.Known(rows.last().recordingMbid, 100, 50),
+        ))
+        fun project(community: Boolean, popularity: Boolean, label: String = "Death Metal") =
+            (projectCanonicalGenreState(
+                tag = tag, genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = UiState.Loading,
+                ordered = listOf(provider), releasesHeading = "Lançamentos",
+                amsByTag = mapOf(tag to UiState.Success(listOf(source))),
+                amsPopularity = measured, amsRecordingEvidence = proofs,
+                genrePopularityAuthorized = popularity, communityLabel = label,
+                amsCommunity = snapshot, communityAuthorized = if (community) setOf(provider) else emptySet(),
+            ) as UiState.Success).data
+        fun style(shelves: List<HomeShelf>) = shelves.single {
+            it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
+        }.items
+        fun popular(shelves: List<HomeShelf>) = shelves.filter {
+            it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS
+        }.flatMap { it.items }
+        val baseline = project(false, true)
+        val enriched = project(true, true)
+        assertEquals(cards, style(baseline))
+        assertEquals(listOf(cards[4], cards[3], cards[2], cards[1], cards[0], cards[5]), style(enriched))
+        assertEquals(listOf(cards.last(), cards.first()), popular(baseline))
+        assertEquals(popular(baseline), popular(enriched))
+        assertEquals(cards.toSet(), style(enriched).toSet())
+        assertTrue(enriched.none { isGenreCommunityRole(it.catalogRole) })
+        assertEquals(baseline, project(true, true, "Other"))
+        assertTrue(popular(project(true, false)).isEmpty())
+        assertEquals(listOf(cards[5], cards[4], cards[3], cards[2], cards[0], cards[1]),
+            style(project(true, false)))
+    }
+
+    @Test fun musicBrainzFallbackCommunityCannotLeakThroughPrimaryDiscogsOrOldTag() {
+        val tag = "k-pop"
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val release = CanonicalCatalogSearchRow("33333333-3333-4333-8333-333333333333",
+            CanonicalSearchKind.RELEASE_GROUP, "Album", "Artist", releaseDate = "2026-11-01",
+            releaseKind = "Album")
+        val track = CanonicalCatalogSearchRow("22222222-2222-4222-8222-222222222222",
+            CanonicalSearchKind.RECORDING, "Song", "Artist")
+        val discogsRelease = HomeShelf("Álbuns", listOf(ShelfItem("Album", "Artist", null, null,
+            "discogs:release:123")), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        fun project(primary: UiState<List<HomeShelf>>, resultTag: String = tag, authorized: Boolean = true) =
+            projectCanonicalGenreState(
+                tag = tag, genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = UiState.Success(listOf(release)),
+                ordered = listOf(discogs, mb), releasesHeading = "Lançamentos",
+                musicBrainzResultTag = resultTag, todayIsoDate = "2026-11-30",
+                discogsByTag = mapOf(tag to primary), communityLabel = "K-pop",
+                mbCommunityRows = listOf(track), communityAuthorized = if (authorized) setOf(mb) else emptySet(),
+            )
+        fun discovery(state: UiState<List<HomeShelf>>) =
+            (state as? UiState.Success)?.data.orEmpty().filter { isGenreCommunityRole(it.catalogRole) }
+        val miss = UiState.Success(emptyList<HomeShelf>())
+        val fallback = discovery(project(miss)).single()
+        assertEquals(listOf(musicBrainzGenreDiscoveryCard(track)), fallback.items)
+        assertEquals("Músicas para descobrir", fallback.title)
+        assertTrue(fallback.subtitle.isBlank())
+        assertTrue(discovery(project(UiState.Success(listOf(discogsRelease)))).isEmpty())
+        assertTrue(discovery(project(UiState.Loading)).isEmpty())
+        assertTrue(discovery(project(miss, "rock")).isEmpty())
+        assertTrue(discovery(project(miss, authorized = false)).isEmpty())
     }
 }
