@@ -37,7 +37,7 @@ internal object LabManualReplay {
         require(ratings.zipWithNext().all { (a, b) -> a.at <= b.at })
         require(ratings.map { it.recordingId to it.at }.distinct().size == ratings.size)
         val eventEnds = history.map { it.recordingId to it.endedAt }.toSet()
-        require(ratings.all { it.recordingId to it.at in eventEnds })
+        require(ratings.all { (it.recordingId to it.at) in eventEnds })
         val window = history.withIndex().filter { it.value.startedAt >= start }
         val targets = window.filter { it.value.manual && it.value.outcome == LabOutcome.COMPLETED }
         require(targets.size <= 112)
