@@ -67,6 +67,23 @@ internal class LabPairedEvaluator {
         return compareScenario(key, scenario, start, steps, reference, challenger)
     }
 
+    /** Two summaries of the same exposures, not a second counterfactual simulation. */
+    suspend fun compareSharedCatalogWithTarget(
+        key: LabComparisonKey, catalogKey: LabSharedCatalogKey, start: Long, steps: Int,
+        targetSubset: Set<String>,
+        reference: () -> (suspend (LabDecisionRequest) -> List<String>),
+        challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
+    ): Pair<LabPairedComparison, LabPairedComparison> {
+        val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalogKey)
+        val loop = LabClosedLoop(scenario)
+        val base = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings,
+            targetSubset = targetSubset, policy = reference())
+        val next = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings,
+            targetSubset = targetSubset, policy = challenger())
+        return LabPairedComparison(key, summarize(base), summarize(next)) to
+            LabPairedComparison(key, summarize(base, true), summarize(next, true))
+    }
+
     private suspend fun compareScenario(
         key: LabComparisonKey,
         scenario: SyntheticListeningScenario,
@@ -81,11 +98,12 @@ internal class LabPairedEvaluator {
         return LabPairedComparison(key, summarize(base), summarize(next))
     }
 
-    private fun summarize(report: LabSimulationReport): LabPolicySummary {
-        val recall = report.decisions.mapNotNull { it.relevance.recall }
-        val ndcg = report.decisions.mapNotNull { it.relevance.ndcg }
+    private fun summarize(report: LabSimulationReport, targeted: Boolean = false): LabPolicySummary {
+        val relevance = report.decisions.map { if (targeted) requireNotNull(it.targetRelevance) else it.relevance }
+        val recall = relevance.mapNotNull { it.recall }
+        val ndcg = relevance.mapNotNull { it.ndcg }
         return LabPolicySummary(
-            meanPrecision = report.decisions.map { it.relevance.precision }.average(),
+            meanPrecision = relevance.map { it.precision }.average(),
             meanRecall = recall.takeIf { it.isNotEmpty() }?.average(),
             meanNdcg = ndcg.takeIf { it.isNotEmpty() }?.average(),
             definedRecallCount = recall.size,
