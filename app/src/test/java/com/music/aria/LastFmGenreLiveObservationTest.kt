@@ -117,6 +117,7 @@ class LastFmGenreLiveObservationTest {
             val report = buildJsonObject {
                 put("schema", 1)
                 put("scenario", index + 1)
+                put("tag", tag)
                 put("status", status)
                 put("http_status", if (reads == 1) transport.status?.let(::JsonPrimitive) ?: JsonNull else JsonNull)
                 put("raw_rows", if (reads == 1 && transport.status == 200) transport.rawRows?.let(::JsonPrimitive) ?: JsonNull else JsonPrimitive(0))
