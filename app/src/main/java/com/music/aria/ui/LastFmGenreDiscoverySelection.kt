@@ -18,6 +18,7 @@ internal data class LastFmGenreDiscoverySnapshot<T>(
     val provider: ProviderKey,
     val requested: List<T>,
     val hints: List<LastFmGenreTrackHint>,
+    val isCurrent: () -> Boolean = { true },
 )
 
 /**
@@ -35,7 +36,7 @@ internal fun <T> currentLastFmGenreDiscovery(
     identity: (T) -> GenreDiscoveryIdentity,
 ): List<T> {
     if (!authorized || snapshot == null || snapshot.route != route ||
-        snapshot.label != label || snapshot.provider != provider) return emptyList()
+        snapshot.label != label || snapshot.provider != provider || !snapshot.isCurrent()) return emptyList()
     val validHints = snapshot.hints.groupBy { it.rank }.values
         .mapNotNull { it.singleOrNull() }
         .filter { hint -> snapshot.hints.count { it.recordingMbid == hint.recordingMbid } == 1 }
