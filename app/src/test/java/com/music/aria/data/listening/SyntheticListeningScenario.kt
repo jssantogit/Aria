@@ -123,7 +123,7 @@ internal class SyntheticListeningScenario private constructor(
             it.recordingId == id && at - it.endedAt <= 2 * DAY && it.outcome != LabOutcome.INTERRUPTED
         }
         val value = when {
-            durable >= 0.90 && previous == 5.0 && recent >= 3 -> 4.5
+            durable >= 0.90 && previous != null && previous >= 4.5 && recent >= 3 -> 4.5
             durable >= 0.90 -> 5.0
             durable >= 0.78 -> 4.5
             durable >= 0.65 -> 4.0
