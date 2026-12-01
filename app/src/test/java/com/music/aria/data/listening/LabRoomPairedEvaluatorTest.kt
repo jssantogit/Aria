@@ -492,4 +492,62 @@ class LabRoomPairedEvaluatorTest {
             report.metricLines(label, start, 8).forEach(::println)
         }
     }
+
+    @Test
+    fun coldItemPriorIsComparedWithFrozenTemporalFactorsUnderMetadataCorruption() = runTest {
+        val catalog = LabSharedCatalogKey(12345L)
+        val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
+        val specs = (0 until 50).map { index ->
+            LabCollaborativeListenerSpec(LabSplit.CALIBRATION, 200 + index,
+                LabProfile.values()[index % LabProfile.values().size],
+                LabRatingMode.values()[index % LabRatingMode.values().size])
+        }
+        val original = buildLabCollaborativeTrainingCorpus(catalog, specs, trainingCutoff)
+        val withheld = original.recordingIds.sortedBy { id ->
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(("aria-cold-item-v1|" + id).toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }.take(12).toSet()
+        val corpus = original.copy(listeners = original.listeners.map { history ->
+            history.copy(observations = history.observations.filterNot { it.recordingId in withheld },
+                ratings = history.ratings.filterNot { it.recordingId in withheld })
+        })
+        val trained = LabLatentFactorTrainer().train(corpus)
+        assertTrue(withheld.none { it in trained.itemFactors })
+        assertTrue(trained.itemFactors.isNotEmpty())
+        val frozen = trained.itemFactors.mapValues { it.value.toList() }
+        val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(310))
+        val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
+        val evaluator = LabPairedEvaluator()
+        for ((condition, label) in listOf(
+            LabMetadataCondition.CLEAN to "temporal-vs-cold-prior-clean",
+            LabMetadataCondition.NOISY to "temporal-vs-cold-prior-noisy",
+            LabMetadataCondition.ABSENT to "temporal-vs-cold-prior-absent",
+        )) {
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, 31337L, condition)
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
+                    factorModel = trained, metadata = metadata)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR,
+                        factorModel = trained, metadata = metadata)
+                    try {
+                        evaluator.compareSharedCatalog(key, catalog, start, 8,
+                            reference = { reference::rank }, challenger = { challenger::rank })
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(15, report.rows.size)
+            assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+            if (condition == LabMetadataCondition.ABSENT)
+                assertTrue(report.rows.all { it.reference == it.challenger })
+            assertEquals(frozen, trained.itemFactors)
+            report.metricLines(label, start, 8).forEach(::println)
+        }
+    }
 }
