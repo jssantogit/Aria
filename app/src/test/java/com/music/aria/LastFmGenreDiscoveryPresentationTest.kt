@@ -212,4 +212,28 @@ class LastFmGenreDiscoveryPresentationTest {
         assertFalse(isVisibleGenreCommunityCard(listOf(releases, community), album))
         assertTrue(isVisibleGenreCommunityCard(listOf(releases, community), song))
     }
+
+    @Test fun communityDoesNotRepeatSongsFromPlaylistOrAlbumSongRails() {
+        val provider = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
+        val playlistSong = candidate(1)
+        val albumSong = candidate(2)
+        val alternate = candidate(2, "itunes:br:track:202")
+        val fresh = candidate(3)
+        val existing = listOf(
+            HomeShelf("Playlist songs", listOf(playlistSong.card),
+                catalogRole = CatalogShelfRole.GENRE_PLAYLIST_SONGS),
+            HomeShelf("Album songs", listOf(albumSong.card),
+                catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS),
+            HomeShelf("Albums", listOf(fresh.card),
+                catalogRole = CatalogShelfRole.GENRE_ALBUMS),
+        )
+        val proof = NativeGenreRecordingEvidence(provider, albumSong.card.browseId!!,
+            albumSong.recordingMbid, albumSong.card.title, albumSong.card.subtitle,
+            "itunes:br:album:456")
+        val known = visibleGenreRecordingMbids(existing, listOf(proof), emptyList())
+        assertEquals(setOf(albumSong.recordingMbid), known)
+        val section = genreCommunityShelf(listOf(playlistSong, alternate, fresh), existing, known)!!
+        assertEquals(listOf(fresh.card), section.items)
+        assertNull(genreCommunityShelf(listOf(fresh), existing + section, emptySet()))
+    }
 }
