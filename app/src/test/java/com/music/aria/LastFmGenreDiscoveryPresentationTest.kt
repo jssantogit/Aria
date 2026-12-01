@@ -28,7 +28,9 @@ class LastFmGenreDiscoveryPresentationTest {
         val rows = (1..15).map { candidate(it) }
         val section = genreCommunityShelf(rows, emptyList(), emptySet(), true)!!
         assertEquals(rows.take(12).map { it.card }, section.items)
-        assertEquals("Descobertas dos álbuns", section.title)
+        assertEquals("Para descobrir", section.title)
+        assertEquals(section.title, genreCommunityShelf(rows, emptyList(), emptySet(), false)?.title)
+        assertTrue(section.subtitle.isBlank())
         val native = HomeShelf("Style", section.items, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
         assertNull(genreCommunityShelf(rows, listOf(native), emptySet()))
         assertNull(genreCommunityShelf(emptyList(), emptyList(), emptySet()))
