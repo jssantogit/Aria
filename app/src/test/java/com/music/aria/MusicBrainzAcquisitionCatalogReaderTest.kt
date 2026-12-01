@@ -235,10 +235,17 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             dao.upsertRecording(RecordingEntity("homonym","Song","Artist",180_000))
             dao.upsertMediaAsset(asset("1","local-mediastore","homonym"))
             dao.upsertMediaAsset(asset("2","remote-provider","recording"))
+            assertEquals(track,reader.prepareKnownAssetRecording(
+                "recording","2","remote-provider")?.trackMbid)
+            assertNull(reader.prepareKnownAssetRecording("homonym","2","remote-provider"))
+            assertNull(reader.prepareKnownAssetRecording("recording","2","different-provider"))
+            assertNull(reader.prepareKnownAssetRecording("recording","missing","remote-provider"))
+            assertNull(reader.prepareKnownAssetRecording("homonym","1","local-mediastore"))
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
                 reader.preflight(listOf(prepared)))
             dao.upsertMediaAsset(asset("3","local-mediastore","recording"))
             assertNull(reader.prepareKnownRecording("recording",track))
+            assertNull(reader.prepareKnownAssetRecording("recording","2","remote-provider"))
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM,
                 reader.preflight(listOf(prepared)))
             dao.deleteMediaAsset("local-mediastore","3")

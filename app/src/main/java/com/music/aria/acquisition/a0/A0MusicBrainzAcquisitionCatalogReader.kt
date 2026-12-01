@@ -147,6 +147,30 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         return prepared
     }
 
+    /**
+     * A logical remote playback tuple alone is not proof that an asset still
+     * belongs to that Recording. Re-read the exact persisted MediaAsset and
+     * reject a changed provider/recording association before and after the
+     * read-only preparation. A provider's asset identity is not edition
+     * proof: callers with release context must supply an independently
+     * reconciled edition instead of substituting a recording-only request.
+     */
+    suspend fun prepareKnownAssetRecording(
+        catalogRecordingId:String,mediaAssetId:String,providerKey:String,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedTrack? {
+        if(listOf(catalogRecordingId,mediaAssetId,providerKey).any {
+                it.isBlank() || it.length>180 || it.any(Char::isISOControl)
+            })return null
+        val asset=dao.mediaAssetById(mediaAssetId) ?:return null
+        if(asset.recordingId!=catalogRecordingId || asset.provider!=providerKey ||
+            providerKey=="local-mediastore")return null
+        val prepared=prepareKnownRecording(catalogRecordingId,quality=quality) ?:return null
+        if(dao.mediaAssetById(mediaAssetId)!=asset)return null
+        return prepared
+    }
+
     /** The provider adapter must supply ONLY an independently verified edition
      * crosswalk, in canonical track order. Never build this from a search hit,
      * a cover, UPC alone, or a Discogs master. This validates the MB side of
