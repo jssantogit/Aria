@@ -29,13 +29,17 @@ internal fun labCatalogMetadata(
     tracks: List<LabTrack>,
     seed: Long,
     condition: LabMetadataCondition,
+    copyOrdinal: Int = 0,
 ): Map<String, MusicSemanticEvidence> {
     require(tracks.map { it.recordingId }.distinct().size == tracks.size)
+    require(copyOrdinal in 0..1)
     fun draw(id: String, field: MusicSemanticField): Int {
         // Domain-separated hash avoids correlated adjacent Java Random seeds.
         // Keep the existing simulator's streams frozen for historical comparisons.
+        // Preserve the historical fixture for copy zero; independent stream for second copy.
+        val domain = if (copyOrdinal == 0) "aria-lab-metadata-v1" else "aria-lab-metadata-copy2-v1"
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("aria-lab-metadata-v1|$seed|${field.name}|$id".toByteArray(Charsets.UTF_8))
+            .digest("$domain|$seed|${field.name}|$id".toByteArray(Charsets.UTF_8))
         val draw = java.nio.ByteBuffer.wrap(bytes).int.toLong() and 0xffffffffL
         return (draw % 100L).toInt()
     }
