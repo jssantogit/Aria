@@ -204,8 +204,12 @@ internal data class AmsShelfHeldTarget(
     val card: com.music.aria.data.model.ShelfItem? = null,
     val track: NativeMetadataTrack? = null,
     val fromCommunity: Boolean = false,
+    val communityProof: Any? = null,
 ) {
-    init { require((card != null) != (track != null)) }
+    init {
+        require((card != null) != (track != null))
+        require(!fromCommunity || (card != null && communityProof != null))
+    }
 }
 internal class AmsShelfHeldState {
     var target by mutableStateOf<AmsShelfHeldTarget?>(null)
@@ -213,14 +217,20 @@ internal class AmsShelfHeldState {
     var origin by mutableStateOf<HeldItem?>(null)
         private set
     val visible get() = target != null && origin != null
-    fun hold(card: com.music.aria.data.model.ShelfItem, scope: AmsShelfHoldScope, fromCommunity: Boolean = false) {
+    fun hold(
+        card: com.music.aria.data.model.ShelfItem, scope: AmsShelfHoldScope,
+        fromCommunity: Boolean = false, communityProof: Any? = null,
+    ) {
         val song = scope.detail == null && com.music.aria.ui.amsSongStorefront(card.browseId) != null &&
             appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId) != null
         if ((!song && com.music.aria.ui.AppleMusicWebNativeRoute.parse(card.browseId) == null) ||
-            card.videoId != null || card.title.isBlank()) return
+            card.videoId != null || card.title.isBlank() || (fromCommunity && communityProof == null)) {
+            LongPressOrigin.consume()?.releaseLift()
+            return
+        }
         origin = LongPressOrigin.consume()
         if (origin == null) return
-        target = AmsShelfHeldTarget(scope,card=card,fromCommunity=fromCommunity)
+        target = AmsShelfHeldTarget(scope,card=card,fromCommunity=fromCommunity,communityProof=communityProof)
     }
     fun holdTrack(track: NativeMetadataTrack, scope: AmsShelfHoldScope) {
         if (scope.detail == null || com.music.aria.ui.amsSongStorefront(track.key) == null) return
@@ -364,16 +374,19 @@ internal class ProviderShelfHeldState {
         private set
     var communityGenreRoute by mutableStateOf<String?>(null)
         private set
+    var communityProof by mutableStateOf<Any?>(null)
+        private set
 
     fun hold(
         card: com.music.aria.data.model.ShelfItem,
         fromCommunity: Boolean = false,
         genreRoute: String? = null,
+        proof: Any? = null,
     ) {
         val captured = LongPressOrigin.consume()
         val positionRoute = card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true
         if (captured == null || card.videoId != null ||
-            (fromCommunity && genreRoute.isNullOrBlank()) ||
+            (fromCommunity && (genreRoute.isNullOrBlank() || proof == null)) ||
             (!fromCommunity && !positionRoute && (canonicalCatalogEntityMenuSpec(card.browseId, card.appleStoreUrl) == null ||
                 com.music.aria.ui.providerHeldOverflowRoute(card.browseId, true, true) == null))
         ) {
@@ -383,6 +396,7 @@ internal class ProviderShelfHeldState {
         origin = captured
         communityOrigin = fromCommunity
         communityGenreRoute = genreRoute.takeIf { fromCommunity }
+        communityProof = proof.takeIf { fromCommunity }
         target = card
     }
 
@@ -437,7 +451,7 @@ internal fun ProviderShelfHeldMenu(
         if (held.communityOrigin) {
             val proof = latestCommunityFor(card)
             if (proof != null) {
-                val current = { latestAllowed(card) && latestCommunityFor(card) == proof }
+                val current = { held.target == card && latestAllowed(card) && latestCommunityFor(card) == proof }
                 BrowseActionsSheet(
                     target = BrowseTarget(
                         browseId = card.browseId.orEmpty(), title = card.title, subtitle = card.subtitle,
