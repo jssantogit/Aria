@@ -270,9 +270,7 @@ internal fun projectCanonicalGenreState(
         val source = if (musicBrainzResultTag == tag) musicBrainzRows else UiState.Loading
     ) {
         is UiState.Success -> UiState.Success(
-            canonicalExploreGenreForBrowseId("catalog:GENRE:$tag")?.let { genre ->
-                canonicalGenreEditorialShelves(genre, source.data, todayIsoDate)
-            } ?: musicBrainzGenreEditorialShelves(source.data, releasesHeading),
+            projectedMusicBrainzGenreShelves(tag, source.data, releasesHeading, todayIsoDate),
         )
         UiState.Loading -> UiState.Loading
         is UiState.Error -> source
@@ -286,8 +284,8 @@ internal fun projectCanonicalGenreState(
     val chosen = selectCatalogEditorial(eligibleProviders, mapOf(
         BuiltInProviderKeys.MUSICBRAINZ to mbState,
         BuiltInProviderKeys.ITUNES to appleState,
-        BuiltInProviderKeys.DISCOGS to (discogsByTag[tag] ?: UiState.Loading),
-        BuiltInProviderKeys.APPLE_MUSIC_WEB to (amsByTag[tag] ?: UiState.Loading),
+        BuiltInProviderKeys.DISCOGS to genreEditorialShelfState(discogsByTag[tag]),
+        BuiltInProviderKeys.APPLE_MUSIC_WEB to genreEditorialShelfState(amsByTag[tag]),
     ))
     val initialReleases = (chosen.state as? UiState.Success)?.data.orEmpty()
     val releases = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
