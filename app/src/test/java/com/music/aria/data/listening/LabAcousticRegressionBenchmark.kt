@@ -11,6 +11,10 @@ internal data class LabAcousticRegressionSummary(
     val meanCosine: Double?,
     val meanControlCosine: Double?,
     val definedCosinePairs: Int = 0,
+    val permutationCount: Int = 0,
+    val meanPermutedMse: Double? = null,
+    val bestPermutedMse: Double? = null,
+    val permutationsAtLeastAsGood: Int = 0,
 )
 
 internal object LabAcousticRegressionBenchmark {
@@ -68,13 +72,29 @@ internal object LabAcousticRegressionBenchmark {
             if (a == null || b == null) null else a to b
         }
         fun averageDefined(values: List<Double>): Double? = values.takeIf { it.isNotEmpty() }?.average()
+        val alignedMse = predicted.map { (id, vector) -> mse(vector, truth.getValue(id)) }.average()
+        // Shuffle only the fitted calibration descriptors, never the held-out labels.
+        // The support/domain is identical by construction. This is a descriptive
+        // negative-control distribution, not an independent-sample p-value.
+        val ids = projector.trainingIds.sorted()
+        val trainingRows = ids.map { calibrationEvidence.getValue(it).descriptor }
+        val validationDescriptors = validationEvidence.mapValues { it.value.descriptor }
+        val errors = (0 until 31).map { trial ->
+            val shuffled = trainingRows.toMutableList()
+            java.util.Collections.shuffle(shuffled, java.util.Random(721090L + trial))
+            val control = requireNotNull(LabAcousticFactorProjection.fit(masked, ids.zip(shuffled).toMap()))
+            val estimates = control.project(masked, trainingIds + validation.keys, validationDescriptors)
+            check(estimates.keys == predicted.keys)
+            estimates.map { (id, vector) -> mse(vector, truth.getValue(id)) }.average()
+        }
         return LabAcousticRegressionSummary(
             validation.size, predicted.size,
-            predicted.map { (id, vector) -> mse(vector, truth.getValue(id)) }.average(),
+            alignedMse,
             predicted.keys.map { mse(mean, truth.getValue(it)) }.average(),
             averageDefined(pairedCosines.map { it.first }),
             averageDefined(pairedCosines.map { it.second }),
             pairedCosines.size,
+            errors.size, errors.average(), errors.minOrNull(), errors.count { it <= alignedMse + 1e-12 },
         )
     }
 }
