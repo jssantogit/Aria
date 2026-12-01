@@ -2580,7 +2580,10 @@ private fun AriaApp(
             providerShelfHeld.hold(item)
         } else if (id?.startsWith("apple_music_web:") == true) {
             // Same lifted-card menu as native catalog search; no legacy media actions.
-            amsShelfHeld.hold(item, amsHoldScope)
+            amsShelfHeld.hold(item, amsHoldScope, fromCommunity = selectedTab == TAB_EXPLORE &&
+                com.music.aria.ui.isVisibleGenreCommunityCard(
+                    (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
+                ))
         } else if (id?.startsWith("discogs:") == true || id?.startsWith("itunes:") == true) {
             // Source-only metadata never enters the legacy collection actions.
             providerShelfHeld.hold(item)
@@ -7708,7 +7711,15 @@ private fun AriaApp(
                                 viewModel.amsDailyCharts.tile(card.browseId)?.card == card)
                     } else if (card != null && pageRouteKey == "$TAB_KEY$TAB_EXPLORE" && scope.tab == TAB_EXPLORE && scope.genre != null) {
                         (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { card in it.items } &&
-                            viewModel.appleMusicWebEditorialUi.containsCard(scope.genre, card)
+                            viewModel.appleMusicWebEditorialUi.containsCard(scope.genre, card) &&
+                            (!target.fromCommunity ||
+                                (genreAmsOwnsReleases && discoveryGenreLabel?.let { label ->
+                                    com.music.aria.ui.isVisibleGenreCommunityCard(
+                                        (canonicalGenreState as? UiState.Success)?.data.orEmpty(), card,
+                                    ) && viewModel.isCurrentAmsCommunityCard(
+                                        scope.genre, label, card, amsGenrePopularity.community,
+                                    )
+                                } == true))
                     } else false
                 },
                 onOpen = { target ->
