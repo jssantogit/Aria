@@ -66,6 +66,35 @@ class LabAcousticFactorProjectionTest {
         assertEquals(estimated, predictor.predict(key, at, history, eligible, projected))
     }
 
+    @Test
+    fun dynamicAblationKeepsSupportAndRejectsWrongFeatureVersion() {
+        // Deliberately controlled target: temporal variation carries the label,
+        // while static spectra vary independently of the label.
+        fun row(index: Int, highVariation: Boolean): LabAcousticDescriptorV2 {
+            val static = descriptor(if (index % 2 == 0) 360.0 else 390.0)
+            val variation = if (highVariation) 0.45 else 0.01
+            return LabAcousticDescriptorV2(static, List(8) { variation },
+                variation, variation, 0.0, 60)
+        }
+        val train = (0 until 12).associate { "known-$it" to row(it, it < 6) }
+        val v1 = requireNotNull(LabAcousticFactorProjection.fit(model, train.mapValues { it.value.static }))
+        val v2 = requireNotNull(LabAcousticFactorProjection.fitV2(model, train))
+        val cold = mapOf("variable" to row(0, true), "steady" to row(0, false),
+            "outside" to row(0, true).copy(static = descriptor(6900.0)))
+        val eligible = model.itemFactors.keys + cold.keys
+        val static = v1.project(model, eligible, cold.mapValues { it.value.static })
+        val dynamic = v2.projectV2(model, eligible, cold)
+        assertEquals(setOf("variable", "steady"), static.keys)
+        assertEquals(static.keys, dynamic.keys)
+        assertEquals(v1.trainingIds, v2.trainingIds)
+        assertEquals(static.getValue("variable"), static.getValue("steady"))
+        assertTrue(dynamic.getValue("variable")[0] > 0.8)
+        assertTrue(dynamic.getValue("steady")[0] < -0.8)
+        rejected { v1.projectV2(model, eligible, cold) }
+        rejected { v2.project(model, eligible, cold.mapValues { it.value.static }) }
+        rejected { v2.projectV2(model.copy(catalogKey = LabSharedCatalogKey(556L)), eligible, cold) }
+    }
+
     private fun rejected(action: () -> Unit) {
         try { action(); fail("Invalid projection accepted") } catch (_: IllegalArgumentException) { }
     }
