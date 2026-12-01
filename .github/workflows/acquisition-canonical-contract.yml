@@ -70,6 +70,7 @@ on:
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0AndroidAutoAcquisitionEngine.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0RequestValidityFence.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0AndroidAutoAcquisitionPort.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ManualRetainedCandidateTransfer.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoAcquisitionExecutor.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoBatchExecutor.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/A0AutoAcquisitionExecutorTest.kt'

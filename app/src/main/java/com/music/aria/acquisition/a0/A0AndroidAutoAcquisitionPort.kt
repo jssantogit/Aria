@@ -68,8 +68,10 @@ internal class A0AndroidAutoAcquisitionPort(
             Thread.currentThread().isInterrupted
 
     override fun canonicalPreflight():A0AutoAcquisitionExecutor.CanonicalPreflight =
-        try { canonicalPreflightCheck() }
-        catch(_:Exception) { A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE }
+        try {
+            requireWorker()
+            canonicalPreflightCheck()
+        }catch(_:Exception) { A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE }
 
     private fun requireCanonicalCurrent() {
         val result=canonicalPreflight()

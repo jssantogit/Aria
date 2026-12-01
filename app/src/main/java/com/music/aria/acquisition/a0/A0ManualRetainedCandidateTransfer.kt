@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Looper
 import com.music.aria.BuildConfig
 import com.music.aria.data.model.Song
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.aria.download.A3AcquisitionLedger
 import com.music.aria.download.A3AndroidAcquisitionLedger
 import com.music.aria.download.SoulseekBatchPlan
@@ -30,7 +33,7 @@ internal object A0ManualRetainedCandidateTransfer {
         FETCH_STARTED, FETCH_FAILED, RECEIPT_STAGED, PROBE_UNAVAILABLE,
         PROBE_COMPLETE, TECHNICAL_GATE_REJECTED, DESTINATION_INVALID,
         PUBLICATION_DURABLE, PUBLICATION_ROLLED_BACK,
-        PUBLICATION_UNCERTAIN, UNEXPECTED_ERROR,
+        PUBLICATION_UNCERTAIN, CANONICAL_REJECTED, UNEXPECTED_ERROR,
     }
 
     fun run(
@@ -71,12 +74,48 @@ internal object A0ManualRetainedCandidateTransfer {
         }
         val app=context.applicationContext
         val generation=SoulseekActiveSession.generation()
-        fun revoked()=isCancelled() ||
-            !SoulseekActiveSession.isCurrent(generation) ||
-            Thread.currentThread().isInterrupted
+        val requestValidity=A0RequestValidityFence {
+            !isCancelled() && SoulseekActiveSession.isCurrent(generation) &&
+                !Thread.currentThread().isInterrupted
+        }
+        fun revoked()=!requestValidity.isCurrent()
         if(revoked()) {
             report(Stage.SESSION_REVOKED)
             return Status.TRANSFER_FAILED
+        }
+        val prepared=entry.prepared
+        val catalogReader=if(prepared!=null) {
+            try {
+                A0MusicBrainzAcquisitionCatalogReader(
+                    CanonicalCatalogDatabase.get(app).catalogDao())
+            }catch(_:Exception) { null }
+        } else null
+        fun canonicalPreflight():A0AutoAcquisitionExecutor.CanonicalPreflight {
+            if(prepared==null)return A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+            val reader=catalogReader
+                ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
+            val current=try {
+                runBlocking {
+                    withTimeoutOrNull(5_000L) { reader.preflight(listOf(prepared)) }
+                }
+            }catch(_:Exception) { null }
+            return when(current) {
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.READY ->
+                    A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET ->
+                    A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM ->
+                    A0AutoAcquisitionExecutor.CanonicalPreflight.LOCAL_ASSET_CLAIM
+                null -> A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
+            }
+        }
+        if(revoked()) {
+            report(Stage.SESSION_REVOKED)
+            return Status.TRANSFER_FAILED
+        }
+        if(canonicalPreflight()!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
+            report(Stage.CANONICAL_REJECTED)
+            return Status.PRECHECK_REJECTED
         }
         val ledger=A3AndroidAcquisitionLedger.get(app)
         val id=try {
@@ -88,6 +127,7 @@ internal object A0ManualRetainedCandidateTransfer {
                     A3AcquisitionLedger.AutomaticSlot(
                         newId,entry.trackId,entry.query,entry.album)),
                     commitGuard={ commit ->
+                        if(revoked())throw IOException("Review session revoked")
                         SoulseekActiveSession.commitIfCurrent(generation) {
                             if(revoked())throw IOException("Review session revoked")
                             commit()
@@ -105,7 +145,8 @@ internal object A0ManualRetainedCandidateTransfer {
         val port=A0AndroidAutoAcquisitionPort(
             app,generation,transport,id,reservedAutomatic=true,
             sourceSong=sourceSong,diagnosticScope=traceScope,
-            onTechnicalProbeFailure=onProbeFailure)
+            onTechnicalProbeFailure=onProbeFailure,
+            canonicalPreflightCheck={canonicalPreflight()})
         var receipt:A0VerifiedByteStager.Receipt?=null
         var result=Status.TRANSFER_FAILED
         var publicationAttempted=false
@@ -146,18 +187,24 @@ internal object A0ManualRetainedCandidateTransfer {
                     return Status.TECHNICAL_REJECTION
                 }
             publicationAttempted=true
-            result=when(port.publish(checkNotNull(receipt),safeName,::revoked)) {
+            val publication=port.publish(checkNotNull(receipt),safeName,::revoked)
+            result=when(publication) {
                 A0AutoAcquisitionExecutor.PublishResult.DURABLE->Status.PUBLISHED
                 A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK->Status.TRANSFER_FAILED
                 A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN->Status.VERIFY_LIBRARY
                 A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED->Status.TRANSFER_FAILED
             }
-            report(when(result) {
+            if(publication==A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED)
+                report(Stage.CANONICAL_REJECTED)
+            else report(when(result) {
                 Status.PUBLISHED -> Stage.PUBLICATION_DURABLE
                 Status.TRANSFER_FAILED -> Stage.PUBLICATION_ROLLED_BACK
                 else -> Stage.PUBLICATION_UNCERTAIN
             })
             return result
+        }catch(_:A0AutoAcquisitionExecutor.CanonicalPreflightRejected) {
+            report(Stage.CANONICAL_REJECTED)
+            return Status.PRECHECK_REJECTED
         }catch(error:Exception) {
             val phase=A0ManualExceptionStage.phase(
                 receipt!=null,publicationAttempted)
