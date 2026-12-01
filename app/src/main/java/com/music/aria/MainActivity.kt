@@ -2569,7 +2569,13 @@ private fun AriaApp(
     val onBrowseLongPress: (ShelfItem) -> Unit = { item ->
         val id = item.browseId
         val type = id?.let { viewModel.browseTypeOf(it) }
-        if (id?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
+        if (selectedTab == TAB_EXPLORE &&
+            id?.startsWith("apple_music_web:") != true &&
+            com.music.aria.ui.isVisibleGenreCommunityCard(
+                (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
+            )) {
+            providerShelfHeld.hold(item, fromCommunity = true)
+        } else if (id?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
             // The held menu rechecks the exact ranked recording proof.
             providerShelfHeld.hold(item)
         } else if (id?.startsWith("apple_music_web:") == true) {
@@ -7597,11 +7603,38 @@ private fun AriaApp(
                     }) return@recording null
                 viewModel.discogsNativeCatalog.currentGenreRecordingSelection(tag, card, discogsGenrePopularity.snapshot)
             }
+            val communityHeldFor: (ShelfItem) -> com.music.aria.ui.screens.GenreCommunityHeldProof? = community@{ card ->
+                val tag = activeGenrePagingTag ?: return@community null
+                if (pageRouteKey != "$TAB_KEY$TAB_EXPLORE" ||
+                    !com.music.aria.ui.isVisibleGenreCommunityCard(
+                        (canonicalGenreState as? UiState.Success)?.data.orEmpty(), card,
+                    )) return@community null
+                val label = discoveryGenreLabel
+                when {
+                    genreAppleOwnsReleases && label != null ->
+                        viewModel.currentLastFmItunesGenreTrack(tag, label, card, nativeGenrePopularity.community)
+                            ?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(it, "Abrir álbum") }
+                    genreDiscogsOwnsReleases && label != null ->
+                        viewModel.discogsNativeCatalog.currentCommunityGenreRecordingSelection(
+                            tag, label, card, discogsGenrePopularity.community,
+                        )?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
+                            it, "Abrir álbum", com.music.aria.ui.discogsNativeAttributionUrl("discogs:release:${it.releaseId}"),
+                        ) }
+                    genreMbOwnsReleases -> com.music.aria.ui.musicBrainzGenreDiscoverySelection(
+                        card, viewModel.currentMusicBrainzGenreDiscovery(tag),
+                    )?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
+                        it, "Ver detalhes", "https://musicbrainz.org/recording/${it.musicBrainzId}",
+                    ) }
+                    else -> null
+                }
+            }
             com.music.aria.ui.screens.ProviderShelfHeldMenu(
                 held = providerShelfHeld,
+                communityFor = communityHeldFor,
                 discogsRecordingFor = discogsHeldRecordingFor,
                 allowed = { card ->
-                    if (card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true)
+                    if (providerShelfHeld.communityOrigin) communityHeldFor(card) != null
+                    else if (card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true)
                         discogsHeldRecordingFor(card) != null
                     else com.music.aria.ui.providerShelfHeldCardAllowed(
                         card, when (pageRouteKey) {
@@ -7617,7 +7650,10 @@ private fun AriaApp(
                             val explore = pageRouteKey == "$TAB_KEY$TAB_EXPLORE"
                             val shelves = if (explore) canonicalGenreState else canonicalHomeState
                             (shelves as? UiState.Success)?.data.orEmpty()
-                                .firstOrNull { card in it.items }?.let { shelf ->
+                                .firstOrNull { card in it.items &&
+                                    (!providerShelfHeld.communityOrigin ||
+                                        it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_COMMUNITY_SONGS)
+                                }?.let { shelf ->
                                     { onCanonicalShelfClick(card, shelf.title,
                                         canonicalEditorialPlaybackSource(explore = explore)) }
                                 }
