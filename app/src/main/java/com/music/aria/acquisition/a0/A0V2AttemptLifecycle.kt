@@ -5,7 +5,8 @@ import java.io.File
 
 /**
  * Shadow-only sequential attempt lifecycle. No sockets, write ownership,
- * publisher or credentials. Local observations use private synthetic receipts. Only an explicit failure BEFORE acceptance
+ * publisher or credentials. Local observations use private synthetic receipts.
+ * Only an explicit failure BEFORE acceptance
  * may advance the precomputed exact-claim source order. A lost response
  * is not evidence of pre-acceptance failure.
  */
@@ -28,7 +29,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     @Volatile var state:State=if(order.isEmpty())State.EXHAUSTED else State.READY
         private set
     val authorizesTransfer:Boolean get()=false
-    val attemptsStarted:Int @Synchronized get()=next
+    val attemptsStarted:Int get()=synchronized(this) { next }
     val authorizesPublication:Boolean get()=false
 
     @Synchronized fun begin():Attempt? {
@@ -51,6 +52,9 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         state=State.RECEIVED
         return true
     }
+    private fun cancellationRequested(cancelled:()->Boolean):Boolean =
+        Thread.currentThread().isInterrupted || try { cancelled() } catch(_:Exception) { true }
+
     // Simulation-only seam for deterministic tests. No file is authenticated.
     // Do not accept a precomputed verdict from another track or receipt.
     @Synchronized fun validate(attempt:Attempt,receiptBytes:Long,actualBytes:Long,
@@ -87,7 +91,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             requested to claim
         }
         fun stopped()=synchronized(this) { current!==attempt || state!=State.INSPECTING } ||
-            cancelled() || Thread.currentThread().isInterrupted
+            cancellationRequested(cancelled)
         val result=try {
             A0V2AndroidReceiptValidation.inspectAttempt(requested,claim,position,
                 receipt,privateDirectory,::stopped)
@@ -127,7 +131,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             observation
         }
         fun stopped()=synchronized(this) { current!==attempt || state!=State.RECHECKING } ||
-            cancelled() || Thread.currentThread().isInterrupted
+            cancellationRequested(cancelled)
         val result=try {
             observation.result.recheckBeforePublication(receipt,::stopped)
         } catch(_:Exception) {

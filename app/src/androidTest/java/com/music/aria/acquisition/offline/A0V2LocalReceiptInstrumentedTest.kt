@@ -3,6 +3,10 @@ package com.music.aria.acquisition.offline
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.music.aria.acquisition.a0.A0AndroidAudioTechnicalProbe
+import com.music.aria.acquisition.a0.A0CandidateClaimClusters
+import com.music.aria.acquisition.a0.A0PeerAvailability
+import com.music.aria.acquisition.a0.A0V2AttemptLifecycle
+import com.music.aria.acquisition.a0.A0V2SelectionPolicy
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.acquisition.a0.A0V2AndroidReceiptValidation
@@ -74,6 +78,73 @@ class A0V2LocalReceiptInstrumentedTest {
             assertTrue("Private fixture cleanup failed",root.deleteRecursively())
         }
     }
+    private fun localAttempt(receipt:A0VerifiedByteStager.Receipt,
+        sampleRate:Int=44_100,byteCount:Long=receipt.byteCount):
+        Pair<A0V2AttemptLifecycle,A0V2AttemptLifecycle.Attempt> {
+        val offer=A0V2SelectionPolicy.Candidate(
+            A0CandidateClaimClusters.Claim("Fixture Artist - Fixture Song.mp3","mp3",
+                byteCount,320,20,sampleRate,null),
+            A0V2SelectionPolicy.IdentityEvidence(A0V2SelectionPolicy.Signal.SUPPORTED,
+                A0V2SelectionPolicy.Signal.SUPPORTED,A0V2SelectionPolicy.Signal.UNKNOWN,
+                A0V2SelectionPolicy.Signal.SUPPORTED),
+            A0PeerAvailability.assess(true,false,0,128_000))
+        val flow=A0V2AttemptLifecycle.preview(intent,listOf(offer,offer),listOf("fixture-a","fixture-b"))
+        val attempt=checkNotNull(flow.begin())
+        assertTrue(flow.accepted(attempt))
+        assertTrue(flow.received(attempt))
+        assertFalse(flow.authorizesTransfer)
+        assertFalse(flow.authorizesPublication)
+        return flow to attempt
+    }
+
+    @Test fun shadowLifecycleBindsReceiptAndCannotResurrectCancelledAttempt() {
+        inspect("correct") { receipt,_,_ ->
+            val root=checkNotNull(receipt.file.parentFile)
+            val (flow,attempt)=localAttempt(receipt)
+            assertTrue(flow.validateLocalReceipt(attempt,receipt,root))
+            assertEquals(A0V2AttemptLifecycle.State.VALIDATED,flow.state)
+            assertFalse(flow.beginPublication(attempt))
+            assertFalse(flow.previewLocalPublicationBoundary(attempt,receipt.copy()))
+            assertEquals(A0V2AttemptLifecycle.State.VALIDATED,flow.state)
+            assertTrue(flow.previewLocalPublicationBoundary(attempt,receipt))
+            assertEquals(A0V2AttemptLifecycle.State.PUBLISHING,flow.state)
+            assertFalse(flow.authorizesPublication)
+            flow.stop()
+            assertEquals(A0V2AttemptLifecycle.State.RECONCILE,flow.state)
+            assertNull(flow.begin())
+
+            val (wrongRate,wrongRateAttempt)=localAttempt(receipt,sampleRate=48_000)
+            assertTrue(wrongRate.validateLocalReceipt(wrongRateAttempt,receipt,root))
+            assertEquals(A0V2AttemptLifecycle.State.REJECTED,wrongRate.state)
+            assertFalse(wrongRate.previewLocalPublicationBoundary(wrongRateAttempt,receipt))
+            assertNull(wrongRate.begin())
+
+            val (cancelled,cancelledAttempt)=localAttempt(receipt)
+            assertFalse(cancelled.validateLocalReceipt(cancelledAttempt,receipt,root) {
+                cancelled.stop()
+                false
+            })
+            assertEquals(A0V2AttemptLifecycle.State.STOPPED,cancelled.state)
+            assertNull(cancelled.begin())
+
+            val (recheck,recheckAttempt)=localAttempt(receipt)
+            assertTrue(recheck.validateLocalReceipt(recheckAttempt,receipt,root))
+            assertFalse(recheck.previewLocalPublicationBoundary(recheckAttempt,receipt) {
+                recheck.stop()
+                false
+            })
+            assertEquals(A0V2AttemptLifecycle.State.STOPPED,recheck.state)
+            assertNull(recheck.begin())
+
+            val (badCallback,badCallbackAttempt)=localAttempt(receipt)
+            assertTrue(badCallback.validateLocalReceipt(badCallbackAttempt,receipt,root) {
+                throw IllegalStateException("synthetic callback failure")
+            })
+            assertEquals(A0V2AttemptLifecycle.State.STOPPED,badCallback.state)
+            assertNull(badCallback.begin())
+        }
+    }
+
     @Test fun compatibleEmbeddedMetadataAndAudioProperties() {
         inspect("correct") { receipt,tags,result ->
             assertEquals("Fixture Song",tags?.title)
