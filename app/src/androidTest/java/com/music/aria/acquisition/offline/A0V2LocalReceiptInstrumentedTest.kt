@@ -255,6 +255,16 @@ class A0V2LocalReceiptInstrumentedTest {
             assertEquals(A0V2AndroidReceiptValidation.Recheck.MATCH,previous.recheckBeforePublication(receipt))
             assertEquals(A0V2AndroidReceiptValidation.Recheck.RECEIPT_MISMATCH,
                 previous.recheckBeforePublication(receipt.copy()))
+            // Reject alternate lexical paths before either native reader,
+            // even when the path happens to resolve to the same bytes.
+            val root=checkNotNull(receipt.file.parentFile)
+            val nonCanonical=receipt.copy(file=java.io.File(java.io.File(root,"."),receipt.file.name))
+            val rejected=A0V2AndroidReceiptValidation.inspect(intent,"mp3",nonCanonical,root)
+            assertEquals(A0V2AndroidReceiptValidation.Status.INTEGRITY_FAILED,rejected.status)
+            assertEquals(A0V2ReceiptIntegrity.Status.INVALID_SOURCE,rejected.before)
+            assertNull(rejected.after)
+            assertNull(rejected.verdict)
+            assertFalse(rejected.authorizesPublication)
             val timestamp=Files.getLastModifiedTime(receipt.file.toPath())
             java.io.RandomAccessFile(receipt.file,"rw").use {
                 it.seek(receipt.byteCount-1)
