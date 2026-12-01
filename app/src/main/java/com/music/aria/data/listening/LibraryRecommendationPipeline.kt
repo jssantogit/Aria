@@ -39,6 +39,7 @@ internal class LibraryRecommendationPipeline(
     private val artistAwareDiversityReranker: ArtistAwareDiversityReranker,
     private val controlledExplorationReranker: ControlledExplorationReranker = ControlledExplorationReranker(),
     private val traceReporter: RecommendationTraceReporter = RecommendationTraceReporter.NO_OP,
+    private val experimentalPersonalReranker: ExperimentalPersonalReranker? = null,
 ) {
     suspend fun rank(limit: Int? = null): List<ExplorationRankedCandidate> {
         require(limit == null || limit > 0) { "Recommendation limit must be positive" }
@@ -53,7 +54,16 @@ internal class LibraryRecommendationPipeline(
                 stage = RecommendationTraceStage.PERSONAL_RANK,
                 attributes = mapOf("inputCount" to candidates.size.toString()),
             ) {
-                personalRanker.rank(candidates)
+                val base = personalRanker.rank(candidates)
+                val experimental = experimentalPersonalReranker
+                if (experimental == null) base else {
+                    val adjusted = experimental.rerank(base)
+                    require(adjusted.size == base.size &&
+                        adjusted.map { it.recordingId }.toSet() == base.map { it.recordingId }.toSet()) {
+                        "Experimental ranker must preserve canonical candidate eligibility"
+                    }
+                    adjusted
+                }
             }
             trace.stageResult(RecommendationTraceStage.PERSONAL_RANK, baseRanking.size)
 
