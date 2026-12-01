@@ -1,10 +1,11 @@
 package com.music.aria.acquisition.a0
 
 import com.music.aria.download.SoulseekBatchPlan
+import java.io.File
 
 /**
- * Shadow-only sequential attempt lifecycle. No sockets, receipt ownership,
- * publisher or credentials. Only an explicit failure BEFORE acceptance
+ * Shadow-only sequential attempt lifecycle. No sockets, write ownership,
+ * publisher or credentials. Local observations use private synthetic receipts. Only an explicit failure BEFORE acceptance
  * may advance the precomputed exact-claim source order. A lost response
  * is not evidence of pre-acceptance failure.
  */
@@ -13,7 +14,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     candidates:List<A0V2SelectionPolicy.Candidate>,
     private val position:A0V2ReceivedIdentityGate.PositionRequirement?=null) {
     private val claims=candidates.map { it.claim }
-    enum class State { READY, CONNECTING, ACCEPTED, RECEIVED, VALIDATED, PUBLISHING,
+    enum class State { READY, CONNECTING, ACCEPTED, RECEIVED, INSPECTING, VALIDATED, RECHECKING, PUBLISHING,
         EXHAUSTED, STOPPED, REJECTED, INCONCLUSIVE, PUBLISHED, RECONCILE }
     class Attempt internal constructor(val candidateIndex:Int) {
         override fun toString()="V2Attempt(redacted)"
@@ -21,10 +22,14 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     private val order=indices.toList()
     private var next=0
     private var current:Attempt?=null
-    var state:State=if(order.isEmpty())State.EXHAUSTED else State.READY
+    private class LocalObservation(val receipt:A0VerifiedByteStager.Receipt,
+        val result:A0V2AndroidReceiptValidation.Result)
+    private var localObservation:LocalObservation?=null
+    @Volatile var state:State=if(order.isEmpty())State.EXHAUSTED else State.READY
         private set
     val authorizesTransfer:Boolean get()=false
-    val attemptsStarted:Int get()=next
+    val attemptsStarted:Int @Synchronized get()=next
+    val authorizesPublication:Boolean get()=false
 
     @Synchronized fun begin():Attempt? {
         if(state!=State.READY || next>=order.size)return null
@@ -46,6 +51,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         state=State.RECEIVED
         return true
     }
+    // Simulation-only seam for deterministic tests. No file is authenticated.
     // Do not accept a precomputed verdict from another track or receipt.
     @Synchronized fun validate(attempt:Attempt,receiptBytes:Long,actualBytes:Long,
         decoded:A0AutoPostTransferTechnicalGate.Decoded?,
@@ -66,10 +72,78 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         }
         return true
     }
+    /**
+     * Local-only shadow validation, with the exact attempt's immutable claim
+     * and request. Native inspection happens outside the state monitor so
+     * cancellation can win; a late result must never resurrect an attempt.
+     */
+    fun validateLocalReceipt(attempt:Attempt,receipt:A0VerifiedByteStager.Receipt,
+        privateDirectory:File,cancelled:()->Boolean={false}):Boolean {
+        val (requested,claim)=synchronized(this) {
+            if(current!==attempt || state!=State.RECEIVED)return false
+            val requested=intent ?:return false
+            val claim=claims.getOrNull(attempt.candidateIndex) ?:return false
+            state=State.INSPECTING
+            requested to claim
+        }
+        fun stopped()=synchronized(this) { current!==attempt || state!=State.INSPECTING } ||
+            cancelled() || Thread.currentThread().isInterrupted
+        val result=try {
+            A0V2AndroidReceiptValidation.inspectAttempt(requested,claim,position,
+                receipt,privateDirectory,::stopped)
+        } catch(_:Exception) {
+            null
+        }
+        val revoked=stopped()
+        return synchronized(this) {
+            if(current!==attempt || state!=State.INSPECTING)return@synchronized false
+            state=when {
+                revoked || result?.status==A0V2AndroidReceiptValidation.Status.CANCELLED -> State.STOPPED
+                result?.status==A0V2AndroidReceiptValidation.Status.INTEGRITY_FAILED -> State.REJECTED
+                result?.verdict?.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE -> State.VALIDATED
+                result?.verdict?.status==A0V2PostTransferGate.Status.REJECT -> State.REJECTED
+                else -> State.INCONCLUSIVE
+            }
+            if(state==State.VALIDATED && result!=null)localObservation=LocalObservation(receipt,result)
+            true
+        }
+    }
+
+    // Simulation-only path. Real local observations require a fresh hash pass.
     @Synchronized fun beginPublication(attempt:Attempt):Boolean {
-        if(current!==attempt || state!=State.VALIDATED)return false
+        if(current!==attempt || state!=State.VALIDATED || localObservation!=null)return false
         state=State.PUBLISHING
         return true
+    }
+
+    /** Models the publication boundary; does not publish or return a permit. */
+    fun previewLocalPublicationBoundary(attempt:Attempt,receipt:A0VerifiedByteStager.Receipt,
+        cancelled:()->Boolean={false}):Boolean {
+        val observation=synchronized(this) {
+            if(current!==attempt || state!=State.VALIDATED)return false
+            val observation=localObservation ?:return false
+            if(observation.receipt!==receipt)return false
+            state=State.RECHECKING
+            observation
+        }
+        fun stopped()=synchronized(this) { current!==attempt || state!=State.RECHECKING } ||
+            cancelled() || Thread.currentThread().isInterrupted
+        val result=try {
+            observation.result.recheckBeforePublication(receipt,::stopped)
+        } catch(_:Exception) {
+            A0V2AndroidReceiptValidation.Recheck.INTEGRITY_FAILED
+        }
+        val revoked=stopped()
+        return synchronized(this) {
+            if(current!==attempt || state!=State.RECHECKING)return@synchronized false
+            localObservation=null
+            state=when {
+                revoked || result==A0V2AndroidReceiptValidation.Recheck.CANCELLED -> State.STOPPED
+                result==A0V2AndroidReceiptValidation.Recheck.MATCH -> State.PUBLISHING
+                else -> State.REJECTED
+            }
+            state==State.PUBLISHING
+        }
     }
     @Synchronized fun publicationOutcome(attempt:Attempt,
         result:A0AutoAcquisitionExecutor.PublishResult):Boolean {
@@ -85,8 +159,10 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     @Synchronized fun stop() {
         // Only an entered publication boundary can be uncertain.
         if(state==State.PUBLISHING)state=State.RECONCILE
-        else if(state in setOf(State.READY,State.CONNECTING,State.ACCEPTED,State.RECEIVED,State.VALIDATED))
+        else if(state in setOf(State.READY,State.CONNECTING,State.ACCEPTED,State.RECEIVED,
+                State.INSPECTING,State.VALIDATED,State.RECHECKING))
             state=State.STOPPED
+        localObservation=null
         current=null
     }
     companion object {

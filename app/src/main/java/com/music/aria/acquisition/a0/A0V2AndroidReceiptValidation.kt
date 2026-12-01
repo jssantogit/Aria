@@ -91,6 +91,14 @@ internal object A0V2AndroidReceiptValidation {
             position,cancelled,selectedClaim)
     }
 
+    /** Lifecycle-only local observation, retaining the exact selected claim. */
+    internal fun inspectAttempt(intent:A0CanonicalAcquisitionIntent,
+        selectedClaim:A0CandidateClaimClusters.Claim,
+        position:A0V2ReceivedIdentityGate.PositionRequirement?,
+        receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
+        cancelled:()->Boolean):Result =
+        inspectBound(intent,selectedClaim.format,receipt,privateDirectory,position,cancelled,selectedClaim)
+
     private fun inspectBound(intent:A0CanonicalAcquisitionIntent,extension:String,
         receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
         position:A0V2ReceivedIdentityGate.PositionRequirement?,
