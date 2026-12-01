@@ -16,6 +16,7 @@ internal data class MusicTasteSnapshot(
     val cutoff: Long,
     val directRatings: Map<String, MusicTasteDirectRating>,
     val profiles: MusicTasteProfileBuildResult,
+    val semanticEvidence: Map<String, MusicSemanticEvidence>,
 )
 
 internal class MusicTasteEvidenceAssembler(
@@ -60,7 +61,7 @@ internal class MusicTasteEvidenceAssembler(
                     MusicTasteHorizon.RECENT)?.let(seeds::add)
             }
         }
-        return MusicTasteSnapshot(cutoff, ratings.toMap(), builder.build(seeds))
+        return MusicTasteSnapshot(cutoff, ratings.toMap(), builder.build(seeds), semantics.toMap())
     }
 }
 
