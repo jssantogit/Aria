@@ -122,6 +122,58 @@ class LabAggregatePreferenceTest {
         assertEquals(before, ratings.ratedRecordings())
     }
 
+    @Test
+    fun explicitEntityStarsAndInferredPreferencesRemainIndependentDuringReplay() = runTest {
+        fixture()
+        val entities = listening.canonicalEntityRatingDao()
+        // The real schema uses ALBUM for a specific release, distinct from RELEASE_GROUP.
+        entities.upsert(CanonicalEntityRatingEntity("ARTIST", "artist:one", 5.0, now))
+        entities.upsert(CanonicalEntityRatingEntity("ALBUM", "rel:one", 4.5, now))
+        ratings.setRecordingRating("rec:a", 1.5)
+        ratings.setRecordingRating("rec:b", 2.0)
+        val inferred = release("rel:one")
+        assertEquals(1.75, requireNotNull(inferred.inferredRating), 0.0)
+        assertEquals(0.5, inferred.coverage, 0.0)
+        assertEquals(4.5, requireNotNull(entities.current("ALBUM", "rel:one")).ratingValue, 0.0)
+        assertEquals(5.0, requireNotNull(entities.current("ARTIST", "artist:one")).ratingValue, 0.0)
+        assertNull(entities.current("ARTIST", "artist:other"))
+        assertNull(ratings.currentRating("rec:c"))
+
+        now += 86_400_000L
+        entities.upsert(CanonicalEntityRatingEntity("ALBUM", "rel:one", 3.5, now))
+        assertEquals(now, requireNotNull(entities.current("ALBUM", "rel:one")).ratedAtEpochMs)
+        assertEquals(inferred, release("rel:one"))
+        assertEquals(1.5, requireNotNull(ratings.currentRating("rec:a")).value, 0.0)
+        now += 86_400_000L
+        assertEquals(1, entities.clear("ALBUM", "rel:one"))
+        assertNull(entities.current("ALBUM", "rel:one"))
+        assertEquals(inferred, release("rel:one"))
+        assertEquals(5.0, requireNotNull(entities.current("ARTIST", "artist:one")).ratingValue, 0.0)
+        assertEquals(2, ratings.ratedRecordings().size)
+    }
+
+    @Test
+    fun typedEntityRatingsDoNotAliasReleaseGroupsOrProviderMarkets() = runTest {
+        val entities = listening.canonicalEntityRatingDao()
+        val id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val rows = listOf(
+            CanonicalEntityRatingEntity("ARTIST", id, 5.0, now),
+            CanonicalEntityRatingEntity("ALBUM", id, 4.5, now),
+            CanonicalEntityRatingEntity("RELEASE_GROUP", id, 3.5, now),
+            CanonicalEntityRatingEntity("ALBUM", "itunes:br:album:123", 4.0, now),
+            CanonicalEntityRatingEntity("ALBUM", "itunes:us:album:123", 2.0, now),
+            CanonicalEntityRatingEntity("ALBUM", "discogs:release:123", 1.5, now),
+        )
+        for (row in rows) entities.upsert(row)
+        for (row in rows) assertEquals(row, entities.current(row.entityType, row.entityId))
+        assertNull(ratings.currentRating(id))
+        assertNull(entities.current("ALBUM", "123"))
+        assertEquals(1, entities.clear("ALBUM", id))
+        assertNull(entities.current("ALBUM", id))
+        assertEquals(rows.first(), entities.current("ARTIST", id))
+        assertEquals(rows[2], entities.current("RELEASE_GROUP", id))
+    }
+
     private suspend fun release(id: String) =
         requireNotNull(preview.preview(CanonicalPreferenceTargetType.RELEASE, id))
 
