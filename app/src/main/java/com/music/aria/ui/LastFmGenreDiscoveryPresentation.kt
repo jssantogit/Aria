@@ -119,25 +119,14 @@ internal fun visibleGenreRecordingMbids(
         it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS ||
             it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
     }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
-    val nativeIdentities = native.filter { it.nativeTrackId in routes }
-        .groupBy { it.nativeTrackId }.values.mapNotNull { proofs ->
-            proofs.map { it.recordingMbid to (it.title to it.artist) }
-                .distinct().singleOrNull()
-        }
-    val discogsIdentities = discogs.mapNotNull { proof ->
-        val card = discogsGenreRecordingCard(proof)?.takeIf { it.browseId in routes }
-            ?: return@mapNotNull null
-        Triple(card.browseId.orEmpty(), proof.recordingMbid, proof.title to proof.artist)
-    }.groupBy { it.first }.values.mapNotNull { proofs ->
-        proofs.map { it.second to it.third }.distinct().singleOrNull()
-    }
-    val verified = (nativeIdentities + discogsIdentities)
-        .groupBy { it.first }.mapNotNull { (mbid, proofs) ->
-            mbid.takeIf { proofs.map { it.second }.distinct().size == 1 }
-        }
+    val nativeIds = native.filter { it.nativeTrackId in routes }.map { it.recordingMbid }
+    val discogsIds = discogs.filter { discogsGenreRecordingCard(it)?.browseId in routes }
+        .map { it.recordingMbid }
     val canonical = routes.filter { it.startsWith("catalog:RECORDING:") }
         .map { it.removePrefix("catalog:RECORDING:") }
-    return (verified + canonical).toSet()
+    // A canonical MBID already displayed is a duplicate even if its display
+    // credits disagree. Do not let contradictory presentation create a second copy.
+    return (nativeIds + discogsIds + canonical).toSet()
 }
 
 /** Project only from the chosen provider, using already displayed recording identities. */
