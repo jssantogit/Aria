@@ -56,6 +56,35 @@ internal class SyntheticListeningScenario private constructor(
         }.mapTo(linkedSetOf()) { it.recordingId }
     }
 
+    /** Counterfactual response to an exposed track; common random numbers across policies. */
+    fun react(recordingId: String, at: Long, prior: List<LabObservation>): LabObservation {
+        require(at in START..(END - 180_000L))
+        require(prior.all { it.endedAt < at })
+        val track = catalog.single { it.recordingId == recordingId }
+        // Familiarity fatigue is an independent simulator assumption, not a ranker feature.
+        val recent = prior.count {
+            it.recordingId == recordingId && at - it.endedAt <= 2 * DAY &&
+                it.outcome != LabOutcome.INTERRUPTED
+        }
+        val u = (utility(profile, track, affinities.getValue(recordingId), at) -
+            0.12 * recent.coerceAtMost(4)).coerceIn(0.0, 1.0)
+        // Same seed, time and track get the same draw across compared policies.
+        val draw = Random(seed xor at xor recordingId.hashCode().toLong() xor 0x4C41424CL).nextDouble()
+        val outcome = when {
+            draw < 0.08 -> LabOutcome.INTERRUPTED
+            draw < 0.08 + 0.80 * u -> LabOutcome.COMPLETED
+            draw < 0.08 + 0.80 * u + 0.65 * (1 - u) -> LabOutcome.EARLY_SKIP
+            else -> LabOutcome.LATE_SKIP
+        }
+        val elapsed = when (outcome) {
+            LabOutcome.COMPLETED -> 180_000L
+            LabOutcome.EARLY_SKIP -> 15_000L
+            LabOutcome.LATE_SKIP -> 100_000L
+            LabOutcome.INTERRUPTED -> 35_000L
+        }
+        return LabObservation(recordingId, at, at + elapsed, false, outcome)
+    }
+
     companion object {
         const val DAY = 86_400_000L
         const val START = 1_700_000_000_000L
