@@ -45,7 +45,7 @@ internal fun <T> currentLastFmGenreDiscovery(
     fun unambiguous(rows: List<T>): List<T> = rows.groupBy { identity(it).recordingMbid }
         .values.filter { proofs -> proofs.map(identity).distinct().size == 1 }.flatten()
     val live = unambiguous(current).toSet()
-    return unambiguous(snapshot.requested).distinct().filter { it in live }
+    val selected = unambiguous(snapshot.requested).distinct().filter { it in live }
         .groupBy { identity(it).recordingMbid }.values
         .mapNotNull { proofs ->
             val key = proofs.map(identity).distinct().singleOrNull() ?: return@mapNotNull null
@@ -55,4 +55,5 @@ internal fun <T> currentLastFmGenreDiscovery(
                 ?: return@mapNotNull null
             rank to proofs.first()
         }.sortedBy { it.first }.take(24).map { it.second }
+    return selected.takeIf { snapshot.isCurrent() }.orEmpty()
 }
