@@ -6,7 +6,7 @@ from pathlib import Path
 from lastfm_live_summary import classify, render_summary
 
 
-def cases(lastfm_status="success", editorial_status="success", selected=0, hints=2):
+def cases(lastfm_status="success", editorial_status="success", selected=0, hints=2, intersection=None):
     rows = []
     for number in range(1, 13):
         status = lastfm_status
@@ -21,7 +21,7 @@ def cases(lastfm_status="success", editorial_status="success", selected=0, hints
         elif case_editorial == "success":
             editorial_raw = 3
             editorial_verified = 3
-            intersection = selected
+            intersection = selected if intersection is None else intersection
         else:
             editorial_raw = editorial_verified = intersection = 0
         rows.append({
@@ -66,6 +66,15 @@ class LastFmLiveSummaryTest(unittest.TestCase):
             "observed_without_verified_intersection",
             classify(cases(selected=0), configured=False),
         )
+
+    def test_mbid_overlap_without_exact_credit_match_is_not_called_no_intersection(self):
+        self.assertEqual(
+            "mbid_overlap_unverified",
+            classify(cases(selected=0, intersection=1), configured=False),
+        )
+        rows = cases(selected=0, intersection=1)
+        make_timeout(rows[-1])
+        self.assertEqual("partial_mbid_overlap", classify(rows, configured=False))
 
     def test_no_lastfm_responses_is_distinct_from_no_intersection(self):
         self.assertEqual(
@@ -140,7 +149,7 @@ class LastFmLiveSummaryTest(unittest.TestCase):
             summary, status = render_summary(root)
             self.assertEqual("observed_with_verified_intersection", status)
             self.assertIn("Cases: 12/12", summary)
-            self.assertIn("| 12 | success | success | 2 | 3 | 1 |", summary)
+            self.assertIn("| 12 | success | success | 2 | 3 | 1 | 1 |", summary)
             self.assertNotIn("recordingMbid", summary)
             self.assertNotIn("api_key", summary)
 
