@@ -247,4 +247,20 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(listOf(first, unrelated),
             uniqueGenreDiscoveryCards(listOf(first, alternate, unrelated)))
     }
+
+    @Test fun heldCommunityActionCannotFollowTheSameCardIntoAnotherGenre() {
+        val song = candidate(1).card
+        val section = HomeShelf("Discovery", listOf(song),
+            catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS)
+        val shelves = listOf(section)
+        assertTrue(genreCommunityCardActionAllowed("jazz", "jazz", shelves, song))
+        assertFalse(genreCommunityCardActionAllowed("jazz", "rock", shelves, song))
+        assertFalse(genreCommunityCardActionAllowed(null, null, shelves, song))
+        assertFalse(genreCommunityCardActionAllowed("jazz", "jazz", emptyList(), song))
+        assertFalse(genreCommunityCardActionAllowed("jazz", "jazz", shelves + section, song))
+        assertFalse(genreCommunityCardActionAllowed("jazz", "jazz",
+            listOf(section.copy(items = listOf(song, song.copy(title = "Conflicting title")))), song))
+        assertFalse(genreCommunityCardActionAllowed("jazz", "jazz",
+            listOf(section.copy(items = listOf(song.copy(title = "Changed title")))), song))
+    }
 }
