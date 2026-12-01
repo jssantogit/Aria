@@ -75,7 +75,22 @@ internal fun diverseGenreDiscoveryCards(
     return varied + ranked.drop(1).filterNot { it in selected }.take(limit - varied.size)
 }
 
-/** Already displayed popularity and native style recordings are not repeated.
+/** Only explicit song modules participate in recording deduplication.
+ * Album, artist and playlist containers do not imply track membership. */
+private fun genreVisibleSongRole(role: CatalogShelfRole?): Boolean = when (role) {
+    CatalogShelfRole.GENRE_POPULAR_SONGS,
+    CatalogShelfRole.GENRE_STYLE_SONGS,
+    CatalogShelfRole.GENRE_PLAYLIST_SONGS,
+    CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS,
+    CatalogShelfRole.GENRE_COMMUNITY_SONGS -> true
+    else -> false
+}
+
+private fun genreVisibleSongRoutes(shelves: List<HomeShelf>): Set<String> =
+    shelves.filter { genreVisibleSongRole(it.catalogRole) }
+        .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+
+/** Already displayed recordings are not repeated in a new community rail.
  * Known recording identity also covers alternate native routes. Filter before applying the visible cap,
  * otherwise a novel lower-ranked candidate could be lost behind duplicates. */
 internal fun genreCommunityShelf(
@@ -84,10 +99,7 @@ internal fun genreCommunityShelf(
     visibleRecordingMbids: Set<String>,
     fromAlbumMembership: Boolean = false,
 ): HomeShelf? {
-    val existingRoutes = existing.filter {
-        it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS ||
-            it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
-    }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    val existingRoutes = genreVisibleSongRoutes(existing)
     val eligible = uniqueGenreDiscoveryCards(candidates).filter {
         it.recordingMbid !in visibleRecordingMbids && it.card.browseId !in existingRoutes
     }
@@ -120,10 +132,7 @@ internal fun visibleGenreRecordingMbids(
     native: List<NativeGenreRecordingEvidence>,
     discogs: List<DiscogsGenreRecordingProof>,
 ): Set<String> {
-    val routes = existing.filter {
-        it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS ||
-            it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
-    }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    val routes = genreVisibleSongRoutes(existing)
     val nativeIds = native.filter { it.nativeTrackId in routes }.map { it.recordingMbid }
     val discogsIds = discogs.mapNotNull { proof ->
         val route = discogsGenreRecordingCard(proof)?.browseId ?: return@mapNotNull null
