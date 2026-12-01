@@ -18,6 +18,11 @@ import com.music.aria.acquisition.a0.A0V2AndroidReceivedTagProbe
 import com.music.aria.acquisition.a0.A0V2PostTransferGate
 import com.music.aria.acquisition.a0.A0V2ReceivedIdentityGate
 import com.music.aria.acquisition.a0.A0VerifiedByteStager
+import com.music.aria.acquisition.a0.A0AutoAcquisitionExecutor
+import com.music.aria.download.A2LocalAudioPublisher
+import com.music.aria.download.A3AcquisitionLedger
+import com.music.aria.download.A3AcquisitionPublicationCoordinator
+import com.music.aria.download.A3PublicationCommitFailure
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -287,6 +292,125 @@ class A0V2LocalReceiptInstrumentedTest {
             assertEquals(A0V2AttemptLifecycle.State.REJECTED,modified.state)
             assertFalse(modified.beginPublication(modifiedAttempt))
             assertNull(modified.begin())
+        }
+    }
+
+    /**
+     * Actual synthetic receipt, real A3 journal serialization, simulated
+     * destination only. No MediaStore insertion, network, or production
+     * publisher. This checks outcome mapping and restart fences, not audio
+     * identity or an atomic transaction with a physical storage provider.
+     */
+    @Test fun localRehearsalMapsJournalOutcomesAndPreservesDuplicateFence() {
+        class MemoryStore:A3AcquisitionLedger.Store {
+            var raw:String?=null
+            override fun read():String?=raw
+            override fun commit(raw:String):Boolean { this.raw=raw;return true }
+        }
+        inspect("correct") { fixture,_,_ ->
+            val cache=checkNotNull(fixture.file.parentFile?.parentFile).canonicalFile
+            val outcomes=A0AutoAcquisitionExecutor.PublishResult.values()
+            for(expected in outcomes) {
+                val owner=checkNotNull(A0V2PrivateReceiptOwner.create(cache))
+                try {
+                    assertTrue(fixture.file.inputStream().use { owner.stage(it,fixture.byteCount) })
+                    val (flow,attempt)=localAttempt(fixture,bind=false)
+                    val session=checkNotNull(A0V2OwnedLocalSession.open(owner,flow,attempt))
+                    try {
+                        val store=MemoryStore()
+                        val journal=A3AcquisitionLedger(store)
+                        val id="11111111-1111-4111-8111-111111111111"
+                        val uri="content://media/external/audio/media/999999"
+                        val slot=A3AcquisitionLedger.AutomaticSlot(
+                            id,"synthetic-fixture-recording","Fixture Artist - Fixture Song","Fixture Album")
+                        journal.reserveAutomaticBatch(listOf(slot))
+                        for(phase in listOf(A3AcquisitionLedger.Phase.SEARCHING,
+                            A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+                            A3AcquisitionLedger.Phase.SELECTED,
+                            A3AcquisitionLedger.Phase.TRANSFERRING,
+                            A3AcquisitionLedger.Phase.STAGED))journal.advance(id,phase)
+                        assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,
+                            checkNotNull(session.inspect()).await(30_000))
+                        assertEquals(A0V2AttemptLifecycle.State.VALIDATED,session.state)
+                        assertFalse(flow.publicationOutcome(attempt,expected))
+                        assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,
+                            checkNotNull(session.previewBoundary()).await(30_000))
+                        assertEquals(A0V2AttemptLifecycle.State.PUBLISHING,session.state)
+                        assertFalse(session.authorizesPublication)
+                        assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+                        var simulatedVisible=false
+                        var writes=0
+                        var deletions=0
+                        val coordinator=A3AcquisitionPublicationCoordinator(journal) { candidate ->
+                            assertEquals(uri,candidate)
+                            deletions++
+                            if(expected==A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN)false
+                            else { simulatedVisible=false;true }
+                        }
+                        val actual=try {
+                            coordinator.publish(id,commitGuard={ commit ->
+                                if(expected!=A0AutoAcquisitionExecutor.PublishResult.DURABLE)
+                                    throw java.io.IOException("synthetic revoked journal commit")
+                                commit()
+                            }) {
+                                writes++
+                                simulatedVisible=true
+                                A2LocalAudioPublisher.Published(uri,fixture.byteCount,
+                                    fixture.sha256Hex,"audio/mpeg")
+                            }
+                            A0AutoAcquisitionExecutor.PublishResult.DURABLE
+                        } catch(_:A3PublicationCommitFailure.RolledBack) {
+                            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
+                        } catch(_:A3PublicationCommitFailure.ReconciliationRequired) {
+                            A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN
+                        }
+                        assertEquals(expected,actual)
+                        assertEquals(1,writes)
+                        assertTrue(flow.publicationOutcome(attempt,actual))
+                        assertFalse(flow.publicationOutcome(attempt,actual))
+                        assertNull(flow.begin())
+                        val reopened=A3AcquisitionLedger(store)
+                        when(expected) {
+                            A0AutoAcquisitionExecutor.PublishResult.DURABLE -> {
+                                assertEquals(A0V2AttemptLifecycle.State.PUBLISHED,flow.state)
+                                assertTrue(simulatedVisible)
+                                assertEquals(0,deletions)
+                                assertEquals(0,reopened.interruptActiveOnColdStart())
+                                assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,reopened.get(id)?.phase)
+                                assertTrue(reopened.matchesPublishedBytes(id,uri,
+                                    fixture.byteCount,fixture.sha256Hex))
+                                assertFalse(reopened.matchesPublishedBytes(id,uri,
+                                    fixture.byteCount,"0".repeat(64)))
+                            }
+                            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK -> {
+                                assertEquals(A0V2AttemptLifecycle.State.STOPPED,flow.state)
+                                assertFalse(simulatedVisible)
+                                assertEquals(1,deletions)
+                                assertEquals(1,reopened.interruptActiveOnColdStart())
+                                assertEquals(A3AcquisitionLedger.Phase.INTERRUPTED,reopened.get(id)?.phase)
+                                assertNull(reopened.get(id)?.contentUri)
+                            }
+                            A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN -> {
+                                assertEquals(A0V2AttemptLifecycle.State.RECONCILE,flow.state)
+                                assertTrue(simulatedVisible)
+                                assertEquals(1,deletions)
+                                assertEquals(0,reopened.interruptActiveOnColdStart())
+                                assertEquals(A3AcquisitionLedger.Phase.RECONCILE,reopened.get(id)?.phase)
+                                assertEquals(uri,reopened.get(id)?.contentUri)
+                                assertFalse(reopened.matchesPublishedBytes(id,uri,
+                                    fixture.byteCount,fixture.sha256Hex))
+                            }
+                        }
+                        try {
+                            reopened.reserveAutomaticBatch(listOf(slot.copy(
+                                id="22222222-2222-4222-8222-222222222222")))
+                            fail("Journal restart must retain the automatic identity fence")
+                        } catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+                        assertFalse(store.raw.orEmpty().contains(fixture.sha256Hex))
+                        assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,session.discard())
+                    } finally { session.discard() }
+                } finally { owner.discard() }
+            }
         }
     }
 

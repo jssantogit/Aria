@@ -3,7 +3,7 @@ set -euo pipefail
 
 validate_result() {
   local report="$1"
-  grep -Eq '^OK \(7 tests\)[[:space:]]*$' "$report" || return 1
+  grep -Eq '^OK \(8 tests\)[[:space:]]*$' "$report" || return 1
   grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$report" || return 1
   if grep -Eq '^(FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -[12])' "$report"; then
     return 1
