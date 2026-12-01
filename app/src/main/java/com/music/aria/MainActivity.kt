@@ -2841,6 +2841,42 @@ private fun AriaApp(
             genreNavigation.open(genre, fromSearch = false)
             return@click
         }
+        if (com.music.aria.ui.isGenreCommunityHeading(shelfTitle)) {
+            val tag = activeGenrePagingTag ?: return@click
+            if (selectedTab != TAB_EXPLORE ||
+                !com.music.aria.ui.isVisibleGenreCommunityCard(
+                    (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
+                )) return@click
+            val label = discoveryGenreLabel
+            when {
+                genreAppleOwnsReleases && label != null &&
+                    item.browseId?.startsWith("itunes:") == true -> {
+                    if (viewModel.openLastFmItunesGenreTrack(tag, label, item, nativeGenrePopularity.community))
+                        appleShelfReturnTab = selectedTab
+                    return@click
+                }
+                genreDiscogsOwnsReleases && label != null &&
+                    item.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true -> {
+                    viewModel.discogsNativeCatalog.openCommunityGenreRecording(
+                        tag, label, item, discogsGenrePopularity.community,
+                    )
+                    return@click
+                }
+                genreMbOwnsReleases && item.browseId?.startsWith("catalog:RECORDING:") == true -> {
+                    com.music.aria.ui.musicBrainzGenreDiscoverySelection(
+                        item, viewModel.currentMusicBrainzGenreDiscovery(tag),
+                    )?.let { communityMetadataRecording = it }
+                    return@click
+                }
+                genreAmsOwnsReleases && label != null &&
+                    item.browseId?.startsWith("apple_music_web:") == true -> {
+                    if (!viewModel.isCurrentAmsCommunityCard(tag, label, item, amsGenrePopularity.community))
+                        return@click
+                    // Existing AMS path checks native membership and preview permission again.
+                }
+                else -> return@click
+            }
+        }
         if (item.browseId?.startsWith("apple_music_web:") == true) {
             if (com.music.aria.ui.amsSongStorefront(item.browseId) != null) {
                 val admittedHome = selectedTab == TAB_HOME &&
