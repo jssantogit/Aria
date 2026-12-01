@@ -150,6 +150,7 @@ internal object A0ManualRetainedCandidateTransfer {
                 A0AutoAcquisitionExecutor.PublishResult.DURABLE->Status.PUBLISHED
                 A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK->Status.TRANSFER_FAILED
                 A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN->Status.VERIFY_LIBRARY
+                A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED->Status.TRANSFER_FAILED
             }
             report(when(result) {
                 Status.PUBLISHED -> Stage.PUBLICATION_DURABLE

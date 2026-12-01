@@ -349,9 +349,13 @@ class A0V2LocalReceiptInstrumentedTest {
                         }
                         val actual=try {
                             coordinator.publish(id,commitGuard={ commit ->
-                                if(expected!=A0AutoAcquisitionExecutor.PublishResult.DURABLE)
-                                    throw java.io.IOException("synthetic revoked journal commit")
-                                commit()
+                                when(expected) {
+                                    A0AutoAcquisitionExecutor.PublishResult.DURABLE -> commit()
+                                    A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED ->
+                                        throw A0AutoAcquisitionExecutor.CanonicalPreflightRejected(
+                                            A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET)
+                                    else -> throw java.io.IOException("synthetic revoked journal commit")
+                                }
                             }) {
                                 writes++
                                 simulatedVisible=true
@@ -359,8 +363,10 @@ class A0V2LocalReceiptInstrumentedTest {
                                     fixture.sha256Hex,"audio/mpeg")
                             }
                             A0AutoAcquisitionExecutor.PublishResult.DURABLE
-                        } catch(_:A3PublicationCommitFailure.RolledBack) {
-                            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
+                        } catch(error:A3PublicationCommitFailure.RolledBack) {
+                            if(error.cause is A0AutoAcquisitionExecutor.CanonicalPreflightRejected)
+                                A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED
+                            else A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
                         } catch(_:A3PublicationCommitFailure.ReconciliationRequired) {
                             A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN
                         }
@@ -382,7 +388,8 @@ class A0V2LocalReceiptInstrumentedTest {
                                 assertFalse(reopened.matchesPublishedBytes(id,uri,
                                     fixture.byteCount,"0".repeat(64)))
                             }
-                            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK -> {
+                            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK,
+                            A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED -> {
                                 assertEquals(A0V2AttemptLifecycle.State.STOPPED,flow.state)
                                 assertFalse(simulatedVisible)
                                 assertEquals(1,deletions)

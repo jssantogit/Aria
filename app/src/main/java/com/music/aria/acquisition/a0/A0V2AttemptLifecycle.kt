@@ -239,7 +239,8 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         if(current!==attempt || state!=State.PUBLISHING)return false
         state=when(result) {
             A0AutoAcquisitionExecutor.PublishResult.DURABLE -> State.PUBLISHED
-            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK -> State.STOPPED
+            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK,
+            A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED -> State.STOPPED
             A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN -> State.RECONCILE
         }
         current=null
