@@ -106,6 +106,56 @@ class A0V2LocalReceiptInstrumentedTest {
         }
     }
 
+    @Test fun canonicalCollisionChecksEmbeddedTrackAndDisc() {
+        val release="11111111-1111-4111-8111-111111111111"
+        val group="22222222-2222-4222-8222-222222222222"
+        fun slot(n:Int,title:String,medium:Int,position:Int):com.music.aria.download.SoulseekBatchPlan.Entry {
+            val suffix=n.toString().padStart(12,'0')
+            val canonical=A0CanonicalAcquisitionIntent.confirmedCatalog(title,
+                A0CanonicalAcquisitionIntent.CanonicalIds(
+                    "33333333-3333-4333-8333-"+suffix,release,group),
+                listOf("Fixture Artist"),"Fixture Album",expectedDurationSeconds=20,
+                quality=intent.quality)
+            return checkNotNull(com.music.aria.download.SoulseekBatchPlan.fromPrepared(
+                com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+                    "44444444-4444-4444-8444-"+suffix,"Fixture Artist - "+title,canonical,
+                    scope=com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT,
+                    mediumNumber=medium,trackNumber=position)))
+        }
+        val target=slot(1,"Fixture Song",1,1)
+        val reference=listOf(slot(2,"Fixture Song (Chinese Version)",2,1),
+            slot(3,"Other Song",1,2),slot(4,"Third Song",1,3))
+        assertTrue(com.music.aria.acquisition.a0.A0V2EvidenceExtractor.requiresExplicitPosition(target,reference))
+        assertTrue(com.music.aria.acquisition.a0.A0V2EvidenceExtractor.requiresExplicitDisc(target,reference))
+        val expected=mapOf(
+            "position-correct" to A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE,
+            "position-wrong" to A0V2PostTransferGate.Status.REJECT,
+            "disc-wrong" to A0V2PostTransferGate.Status.REJECT,
+            "correct" to A0V2PostTransferGate.Status.INCONCLUSIVE)
+        for((name,status) in expected) {
+            inspect(name) { receipt,_,_ ->
+                val bound=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonical(target,
+                    intent.quality,reference,"mp3",receipt,receipt.file.parentFile!!))
+                assertEquals(name,A0V2AndroidReceiptValidation.Status.OBSERVED,bound.status)
+                assertEquals(name,status,bound.verdict?.status)
+                val reasons=checkNotNull(bound.verdict).identity.reasons
+                when(name) {
+                    "position-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_POSITION_CONFLICT in reasons)
+                    "disc-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_POSITION_CONFLICT in reasons)
+                    "correct" -> {
+                        assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_POSITION_MISSING in reasons)
+                        assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_POSITION_MISSING in reasons)
+                    }
+                }
+                val gate=if(status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)
+                    A0V2AndroidReceiptValidation.Recheck.MATCH
+                else A0V2AndroidReceiptValidation.Recheck.NOT_COMPATIBLE
+                assertEquals(name,gate,bound.recheckBeforePublication(receipt))
+                assertFalse(bound.authorizesPublication)
+            }
+        }
+    }
+
     @Test fun sameSizeModifiedReceiptCannotReachProvisionalVerdict() {
         inspect("correct") { receipt,_,_ ->
             val previous=A0V2AndroidReceiptValidation.inspect(intent,"mp3",receipt,receipt.file.parentFile!!)

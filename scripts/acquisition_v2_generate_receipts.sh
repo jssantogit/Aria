@@ -14,6 +14,10 @@ make_fixture() {
 make_fixture correct 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album'
 make_fixture wrong-artist 320k -metadata 'title=Fixture Song' -metadata 'artist=Other Artist' -metadata 'album=Fixture Album'
 make_fixture remix 320k -metadata 'title=Fixture Song (Remix)' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album'
+# Equal title/artist/album/duration but different embedded slots.
+make_fixture position-correct 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/15' -metadata 'disc=1/2'
+make_fixture position-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=14/15' -metadata 'disc=1/2'
+make_fixture disc-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/15' -metadata 'disc=2/2'
 make_fixture untagged 320k
 make_fixture low-quality 128k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album'
 for file in "$out"/*.mp3; do
