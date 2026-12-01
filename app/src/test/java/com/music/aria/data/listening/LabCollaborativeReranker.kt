@@ -9,8 +9,10 @@ internal class LabCollaborativeReranker(
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val temporalPolicy: LabTemporalFactorPolicy = LabTemporalFactorPolicy(),
     private val openColdScope: (() -> MusicSemanticReadScope?)? = null,
+    private val projectedFactors: Map<String, List<Double>> = emptyMap(),
 ) : ExperimentalPersonalReranker {
     override suspend fun rerank(base: List<RankedRecordingCandidate>): List<RankedRecordingCandidate> {
+        require(projectedFactors.isEmpty() || (temporal && openColdScope == null))
         if (base.isEmpty()) return base
         val eligible = base.validateTasteBase().toSet()
         require(base.all { it.components.collaborativeFactorAdjustment == 0.0 })
@@ -20,7 +22,8 @@ internal class LabCollaborativeReranker(
             MusicTasteDirectRating(it.recordingId, it.value, it.at) }
         if (!base.matchesTasteRatings(direct)) return base
         val predictions = if (temporal)
-            LabTemporalFactorPredictor(model, temporalPolicy).predict(model.catalogKey, cutoff, snapshot, eligible).combined
+            LabTemporalFactorPredictor(model, temporalPolicy).predict(model.catalogKey, cutoff, snapshot, eligible,
+                projectedFactors.filterKeys { it in eligible }).combined
         else model.predict(model.catalogKey, cutoff, snapshot, eligible)
         if (predictions.isEmpty()) return base
         val extended = if (openColdScope != null && eligible.size <= 2_000 && eligible.any { it !in model.itemFactors }) {
