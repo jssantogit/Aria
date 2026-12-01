@@ -66,6 +66,36 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun productionMatrixSmokeCoversAllProfilesAndRatingModes() = runTest {
+        val plan = LabMatrixPlan(LabSplit.VALIDATION, listOf(43))
+        val evaluator = LabPairedEvaluator()
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+            val arm = LabRoomBaselineArm.open(
+                RuntimeEnvironment.getApplication(),
+                scenario.catalog.associate { it.recordingId to it.artistId },
+            )
+            try {
+                evaluator.compare(
+                    key, SyntheticListeningScenario.DRIFT_AT, 2,
+                    reference = LabControlPolicies::explicitStars,
+                    challenger = { arm::rank },
+                )
+            } finally { arm.close() }
+        }
+        assertEquals(15, report.rows.size)
+        assertEquals(15, report.strata.size)
+        assertTrue(report.rows.all { it.reference.exposures == 2 && it.challenger.exposures == 2 })
+        assertTrue(report.rows.filter { it.key.ratingMode == LabRatingMode.NONE }.all {
+            it.reference.ratingActions == 0 && it.challenger.ratingActions == 0
+        })
+        // Diagnostic experiment: report outcomes without tuning on this run or asserting a winner.
+        println("RecommendationLab matrix reference=explicit-stars challenger=production-baseline " +
+            "start=${SyntheticListeningScenario.DRIFT_AT} steps=2 k=10")
+        println(report.csv())
+    }
+
+    @Test
     fun isolatedArmRejectsRewrittenHistoryAndFutureRatingBeforeIngestion() = runTest {
         val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 33, LabProfile.FOCUSED)
         val credits = scenario.catalog.associate { it.recordingId to it.artistId }
