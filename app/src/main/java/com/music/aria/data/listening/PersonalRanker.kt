@@ -56,6 +56,8 @@ internal data class RecommendationScoreComponents(
     val recentListeningCooldown: Double,
     val recentRatingChange: Double,
     val total: Double,
+    /** Actual bounded delta of the opt-in taste reranker; zero in baseline. */
+    val tasteProfileAdjustment: Double = 0.0,
 )
 
 internal data class RankedRecordingCandidate(
@@ -64,7 +66,7 @@ internal data class RankedRecordingCandidate(
     val components: RecommendationScoreComponents,
     val reasons: Set<RecommendationReason>,
     val features: RecordingRecommendationFeatures,
-    /** Optional experimental semantic evidence; base features and score components stay intact. */
+    /** Optional experimental semantic evidence; original first-party components remain inspectable. */
     val tasteProfileScore: MusicTasteProfileScore? = null,
 )
 
@@ -504,5 +506,6 @@ internal class PersonalRanker(
         recentListeningCooldown,
         recentRatingChange,
         total,
+        tasteProfileAdjustment,
     ).all { value -> value.isFinite() }
 }
