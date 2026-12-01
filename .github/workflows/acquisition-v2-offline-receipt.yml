@@ -12,6 +12,7 @@ on:
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ReceiptIntegrity.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AndroidReceiptValidation.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AttemptLifecycle.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2BoundedLocalWorker.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2EvidenceExtractor.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0MusicBrainzAcquisitionCatalogReader.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0PeerFolderContentsWire.kt'

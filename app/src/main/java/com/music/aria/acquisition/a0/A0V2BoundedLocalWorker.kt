@@ -1,5 +1,6 @@
 package com.music.aria.acquisition.a0
 
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -13,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class A0V2BoundedLocalWorker : AutoCloseable {
     enum class Outcome { COMPLETED, CANCELLED, FAILED, DRAINING }
 
-    class Ticket internal constructor() {
+    class Ticket internal constructor(private val stopAttempt:()->Unit={}) {
         private val cancelled=AtomicBoolean(false)
         private val done=CountDownLatch(1)
         @Volatile private var terminal:Outcome?=null
@@ -22,7 +23,11 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
         fun cancellationRequested():Boolean=cancelled.get() || Thread.currentThread().isInterrupted
 
         @Synchronized fun requestCancellation() {
-            if(terminal==null)cancelled.set(true)
+            if(terminal==null && cancelled.compareAndSet(false,true)) {
+                // Only the internal lifecycle hook is used here. It changes
+                // state synchronously and never performs native/file I/O.
+                stopAttempt()
+            }
         }
 
         /** Bounded caller wait only. A draining ticket still owns its work. */
@@ -55,9 +60,25 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
     private var closed=false
 
     /** A second submission is refused, including while a timed-out job drains. */
-    @Synchronized fun submit(work:(()->Boolean)->Unit):Ticket? {
+    fun submit(work:(()->Boolean)->Unit):Ticket? = submitInternal({},work)
+
+    /** COMPLETED means the worker returned, NOT that the verdict is positive. */
+    fun submitReceiptInspection(flow:A0V2AttemptLifecycle,attempt:A0V2AttemptLifecycle.Attempt,
+        receipt:A0VerifiedByteStager.Receipt,privateDirectory:File):Ticket? =
+        submitInternal({ flow.stopIfCurrent(attempt) }) { cancelled ->
+            flow.validateLocalReceipt(attempt,receipt,privateDirectory,cancelled)
+        }
+
+    /** Local simulated boundary only. No production publication authority. */
+    fun submitBoundaryPreview(flow:A0V2AttemptLifecycle,attempt:A0V2AttemptLifecycle.Attempt,
+        receipt:A0VerifiedByteStager.Receipt):Ticket? =
+        submitInternal({ flow.stopIfCurrent(attempt) }) { cancelled ->
+            flow.previewLocalPublicationBoundary(attempt,receipt,cancelled)
+        }
+
+    @Synchronized private fun submitInternal(stopAttempt:()->Unit,work:(()->Boolean)->Unit):Ticket? {
         if(closed || active!=null)return null
-        val ticket=Ticket()
+        val ticket=Ticket(stopAttempt)
         val thread=Thread({
             var failed=true
             try {

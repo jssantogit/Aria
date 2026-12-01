@@ -174,6 +174,13 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         current=null
         return true
     }
+    // A timed-out worker may only stop its own attempt, never a later one.
+    @Synchronized internal fun stopIfCurrent(attempt:Attempt):Boolean {
+        if(current!==attempt)return false
+        stop()
+        return true
+    }
+
     @Synchronized fun stop() {
         // Only an entered publication boundary can be uncertain.
         if(state==State.PUBLISHING)state=State.RECONCILE
