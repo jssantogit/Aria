@@ -17,7 +17,7 @@ import java.nio.file.attribute.BasicFileAttributes
 internal class A0V2PrivateReceiptOwner private constructor(
     private val root:Path,private val rootKey:Any
 ) {
-    enum class State { EMPTY, STAGING, SEALED, LEASED, DISCARDED, FAILED }
+    enum class State { EMPTY, STAGING, SEALED, LEASED, RETIRED, DISCARDED, FAILED }
     enum class Cleanup { BUSY, DISCARDED, FAILED }
     private var state=State.EMPTY
     private var receipt:A0VerifiedByteStager.Receipt?=null
@@ -93,6 +93,7 @@ internal class A0V2PrivateReceiptOwner private constructor(
         }
     }
 
+    /** Exactly one lease lifetime per receipt. A new attempt requires a new owner. */
     @Synchronized fun acquire():Lease? {
         if(state!=State.SEALED)return null
         val sealed=receipt ?:return null
@@ -103,7 +104,7 @@ internal class A0V2PrivateReceiptOwner private constructor(
     @Synchronized private fun release(lease:Lease) {
         if(active!==lease || state!=State.LEASED)return
         active=null
-        state=if(sameRoot() && sameReceipt())State.SEALED else State.FAILED
+        state=if(sameRoot() && sameReceipt())State.RETIRED else State.FAILED
     }
 
     /**

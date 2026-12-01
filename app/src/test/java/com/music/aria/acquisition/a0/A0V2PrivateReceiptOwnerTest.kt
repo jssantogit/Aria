@@ -21,10 +21,10 @@ class A0V2PrivateReceiptOwnerTest {
         assertEquals(A0V2ReceiptIntegrity.Status.MATCH,
             A0V2ReceiptIntegrity.verify(lease.receipt,lease.directory))
         lease.close()
-        val next=checkNotNull(owner.acquire())
         lease.close()
-        assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
-        next.close()
+        assertEquals(A0V2PrivateReceiptOwner.State.RETIRED,owner.status)
+        assertNull(owner.acquire())
+        assertNull(lease.pin())
         assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
         assertFalse(lease.directory.exists())
         assertNull(owner.acquire())
@@ -43,7 +43,8 @@ class A0V2PrivateReceiptOwnerTest {
         assertTrue(lease.receipt.file.exists())
         pin.close()
         pin.close()
-        assertEquals(A0V2PrivateReceiptOwner.State.SEALED,owner.status)
+        assertEquals(A0V2PrivateReceiptOwner.State.RETIRED,owner.status)
+        assertNull(owner.acquire())
         assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
     }
 
