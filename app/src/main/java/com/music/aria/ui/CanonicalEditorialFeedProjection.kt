@@ -355,7 +355,17 @@ internal fun projectCanonicalGenreState(
             discogsCommunity, discogsRecordingEvidence,
             mbCommunityRows.takeIf { musicBrainzResultTag == tag }.orEmpty(),
         ) else null
-    val displayed = base + listOfNotNull(community)
+    // For native song rails, community evidence usually names songs already
+    // visible. Apply it as a bounded ordering signal, not a duplicate rail.
+    val enrichedBase = if (community == null && communityLabel != null &&
+        chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+        chosen.provider in communityAuthorized && chosen.state is UiState.Success) {
+        val selected = selectAppleGenreDiscovery(tag, communityLabel,
+            BuiltInProviderKeys.APPLE_MUSIC_WEB, amsCommunity, amsRecordingEvidence, true)
+        orderGenreStyleSongsWithCommunity(base, amsGenreDiscoveryCards(releases, selected),
+            popular?.items.orEmpty().mapNotNull { it.browseId }.toSet())
+    } else base
+    val displayed = enrichedBase + listOfNotNull(community)
     return when {
         displayed.isNotEmpty() -> UiState.Success(displayed)
         chosen.state is UiState.Loading -> UiState.Loading
