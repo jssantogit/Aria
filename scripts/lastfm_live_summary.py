@@ -67,6 +67,8 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
             or row["requests"] > 1
         ):
             return False
+        if row["status"] == "success" and row["requests"] != 1:
+            return False
         if row["accepted_hints"] == 0 and row["editorial_status"] != "not_requested":
             return False
         if row["accepted_hints"] > 0 and row["editorial_status"] == "not_requested":
@@ -87,10 +89,10 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
         and valid_rows
         and len(rows) == len(EXPECTED_SCENARIOS)
         and set(scenarios) == EXPECTED_SCENARIOS
-        and {row["tag"] for row in rows} == set(EXPECTED_TAGS)
+        and all(row["tag"] == EXPECTED_TAGS[row["scenario"] - 1] for row in rows)
     )
     if configured:
-        return "not_configured"
+        return "not_configured" if not rows and malformed == 0 else "incomplete"
     if not complete:
         return "incomplete"
 
@@ -165,9 +167,13 @@ def render_summary(root: Path) -> tuple[str, str]:
     ):
         scenario = row.get("scenario")
         scenario_label = scenario if isinstance(scenario, int) and not isinstance(scenario, bool) else "?"
-        tag_label = row.get("tag").strip() if isinstance(row.get("tag"), str) else "invalid"
-        lastfm_label = row.get("status") if isinstance(row.get("status"), str) else "invalid"
-        editorial_label = row.get("editorial_status") if isinstance(row.get("editorial_status"), str) else "invalid"
+        tag_label = row.get("tag") if row.get("tag") in EXPECTED_TAGS else "invalid"
+        lastfm_label = row.get("status") if row.get("status") in (
+            "success", "denied", "rate_limited", "unavailable", "timeout"
+        ) else "invalid"
+        editorial_label = row.get("editorial_status") if row.get("editorial_status") in (
+            "not_requested", "success", "unavailable_or_timeout"
+        ) else "invalid"
         summary.append(
             f"| {scenario_label} | {tag_label} | {lastfm_label} | {editorial_label} | {_number(row, 'accepted_hints')} | "
             f"{_number(row, 'editorial_verified')} | {_number(row, 'mbid_intersection')} | "
