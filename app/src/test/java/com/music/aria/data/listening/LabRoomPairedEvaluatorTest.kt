@@ -158,6 +158,29 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun longitudinalDriftCalibrationMeasuresAdaptationAcrossThreeIndependentSeeds() = runTest {
+        val plan = LabMatrixPlan(
+            LabSplit.CALIBRATION, listOf(70, 71, 72), profiles = listOf(LabProfile.DRIFT),
+        )
+        val evaluator = LabPairedEvaluator()
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+            val arm = LabRoomBaselineArm.open(
+                RuntimeEnvironment.getApplication(),
+                scenario.catalog.associate { it.recordingId to it.artistId },
+            )
+            try {
+                evaluator.compare(key, SyntheticListeningScenario.DRIFT_AT, 16,
+                    reference = LabControlPolicies::explicitStars, challenger = { arm::rank })
+            } finally { arm.close() }
+        }
+        assertEquals(9, report.rows.size)
+        assertTrue(report.rows.all { it.reference.exposures == 16 && it.challenger.exposures == 16 })
+        report.metricLines("stars-vs-production-drift", SyntheticListeningScenario.DRIFT_AT, 16)
+            .forEach(::println)
+    }
+
+    @Test
     fun isolatedArmRejectsRewrittenHistoryAndFutureRatingBeforeIngestion() = runTest {
         val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 33, LabProfile.FOCUSED)
         val credits = scenario.catalog.associate { it.recordingId to it.artistId }
