@@ -68,6 +68,38 @@ internal fun itunesGenreRecordingEvidence(
     }
 }
 
+/** A single native route cannot identify two recordings. Quarantine every
+ * MBID claimed by that route, even if one also has a clean alternate edition.
+ * Other recordings remain eligible; identical duplicate proofs are harmless. */
+internal fun <T, R> ambiguousGenreRouteRecordingIds(
+    proofs: List<T>,
+    route: (T) -> R,
+    recordingId: (T) -> String,
+): Set<String> = proofs.groupBy(route).values.flatMap { claims ->
+    claims.map(recordingId).distinct().takeIf { it.size > 1 }.orEmpty()
+}.toSet()
+
+/** Shared identity boundary for community discovery and public popularity.
+ * Inspect complete admitted-provider batches before discarding malformed rows,
+ * so a clean alternate edition cannot mask a contradictory native claim. */
+internal fun admittedNativeGenreRecordingEvidence(
+    evidence: List<NativeGenreRecordingEvidence>,
+    admitted: Set<ProviderKey>,
+): List<NativeGenreRecordingEvidence> {
+    val scoped = evidence.filter { it.provider in admitted && it.nativeTrackId.isNotBlank() }
+    val ambiguous = ambiguousGenreRouteRecordingIds(scoped,
+        { it.provider to it.nativeTrackId }, { it.recordingMbid })
+    val conflicting = scoped.groupBy { it.recordingMbid }.filterValues { claims ->
+        val first = claims.first()
+        claims.any { !it.title.equals(first.title, true) || !it.artist.equals(first.artist, true) }
+    }.keys
+    return scoped.groupBy { it.provider to it.nativeTrackId }.values
+        .mapNotNull { it.distinct().singleOrNull() }
+        .filter { nativePopularityMbid.matches(it.recordingMbid) &&
+            it.recordingMbid !in ambiguous && it.recordingMbid !in conflicting &&
+            it.title.isNotBlank() && it.artist.isNotBlank() }
+}
+
 /** The metrics client already authorizes ListenBrainz independently. The
  * source's editorial and identity proofs remain the caller's responsibility.
  * A bounded batch does not claim to cover the entire genre.
@@ -78,15 +110,8 @@ internal fun nativeGenrePopularityRows(
     limit: Int = 100,
 ): List<CanonicalCatalogSearchRow> {
     require(limit in 1..100)
-    return evidence.filter { it.provider in admitted && nativePopularityMbid.matches(it.recordingMbid) &&
-        it.nativeTrackId.isNotBlank() && it.title.isNotBlank() && it.artist.isNotBlank() }
-        .groupBy { it.provider to it.nativeTrackId }.values.mapNotNull { it.distinct().singleOrNull() }
-        .groupBy { it.recordingMbid }.values.mapNotNull { claims ->
-            val first = claims.first()
-            // Avoid misleading labels when independently linked observations disagree.
-            if (claims.any { !it.title.equals(first.title, true) || !it.artist.equals(first.artist, true) })
-                null
-            else CanonicalCatalogSearchRow(first.recordingMbid, CanonicalSearchKind.RECORDING,
-                first.title, first.artist)
+    return admittedNativeGenreRecordingEvidence(evidence, admitted)
+        .distinctBy { it.recordingMbid }.map {
+            CanonicalCatalogSearchRow(it.recordingMbid, CanonicalSearchKind.RECORDING, it.title, it.artist)
         }.take(limit)
 }
