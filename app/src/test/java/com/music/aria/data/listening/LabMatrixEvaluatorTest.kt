@@ -26,7 +26,7 @@ class LabMatrixEvaluatorTest {
         })
         val csv = report.csv().trimEnd().lines()
         assertEquals(46, csv.size)
-        assertTrue(csv.all { it.split(',').size == 25 })
+        assertTrue(csv.all { it.split(',').size == 28 })
         assertEquals(45, csv.drop(1).map { it.split(',').take(4) }.distinct().size)
     }
 
@@ -47,6 +47,43 @@ class LabMatrixEvaluatorTest {
                 LabMatrixReport(plan, bad)
                 fail("Invalid experiment matrix accepted")
             } catch (_: IllegalArgumentException) { }
+        }
+    }
+
+    @Test
+    fun entityFeedbackIsReproducibleAndDisabledWhenNotOptedIn() = runTest {
+        val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 51, LabProfile.DRIFT)
+        val start = SyntheticListeningScenario.DRIFT_AT
+        suspend fun run(enabled: Boolean, mode: LabRatingMode): Pair<LabSimulationReport, List<LabDecisionRequest>> {
+            val requests = mutableListOf<LabDecisionRequest>()
+            val report = LabClosedLoop(scenario).run(start, 8, ratingMode = mode, includeEntityRatings = enabled) { request ->
+                requests += request
+                val byId = scenario.catalog.associateBy { it.recordingId }
+                assertTrue(request.entityRatingActions.all { action ->
+                    action.at < request.cutoff && request.observed.any {
+                        it.recordingId == action.recordingId && it.endedAt == action.at
+                    } && byId[action.recordingId]?.let {
+                        if (action.kind == LabEntityKind.ARTIST) it.artistId == action.entityId
+                        else it.releaseId == action.entityId
+                    } == true
+                })
+                request.eligible.sorted()
+            }
+            return report to requests
+        }
+        val enabled = run(true, LabRatingMode.ACTIVE)
+        assertEquals(enabled, run(true, LabRatingMode.ACTIVE))
+        val disabled = run(false, LabRatingMode.ACTIVE)
+        assertTrue(disabled.second.all { it.entityRatingActions.isEmpty() })
+        assertTrue(run(true, LabRatingMode.NONE).second.all { it.entityRatingActions.isEmpty() })
+        assertEquals(disabled.first.decisions.map { it.response }, enabled.first.decisions.map { it.response })
+        assertEquals(disabled.first.decisions.map { it.ratingAction }, enabled.first.decisions.map { it.ratingAction })
+        assertTrue(enabled.second.first().entityRatingActions.any { it.kind == LabEntityKind.ARTIST })
+        assertTrue(enabled.second.first().entityRatingActions.any { it.kind == LabEntityKind.ALBUM })
+        val warmup = enabled.second.first().entityRatingActions
+        enabled.second.forEachIndexed { index, request ->
+            assertEquals(warmup + enabled.first.decisions.take(index).flatMap { it.entityRatingActions },
+                request.entityRatingActions)
         }
     }
 
