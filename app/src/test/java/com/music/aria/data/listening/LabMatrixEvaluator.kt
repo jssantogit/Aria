@@ -97,7 +97,7 @@ internal class LabMatrixReport(plan: LabMatrixPlan, comparisons: List<LabPairedC
 
     /** Narrow synthetic-only stdout protocol; rows contain no user or catalog identities. */
     fun metricLines(experiment: String, start: Long, steps: Int): List<String> {
-        require(experiment in setOf("stars-vs-production", "lexical-vs-rotation", "stars-vs-relationships", "stars-vs-production-drift", "stars-vs-multi-interest"))
+        require(experiment in setOf("stars-vs-production", "lexical-vs-rotation", "stars-vs-relationships", "stars-vs-production-drift", "stars-vs-multi-interest", "stars-vs-taste-drift"))
         require(start in SyntheticListeningScenario.START..SyntheticListeningScenario.END)
         require(steps in 1..112)
         return csv().trimEnd().lines().drop(1).map { row ->
