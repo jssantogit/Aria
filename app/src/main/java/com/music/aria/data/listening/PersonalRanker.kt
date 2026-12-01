@@ -58,6 +58,8 @@ internal data class RecommendationScoreComponents(
     val total: Double,
     /** Actual bounded delta of the opt-in taste reranker; zero in baseline. */
     val tasteProfileAdjustment: Double = 0.0,
+    /** Experimental collaborative prior; zero unless a caller explicitly supplies it. */
+    val collaborativeFactorAdjustment: Double = 0.0,
 )
 
 internal data class RankedRecordingCandidate(
