@@ -60,6 +60,25 @@ class LabAcousticCorpusReaderTest {
         rejected { LabAcousticCorpusReader.describe("recording:a", source, listOf(a, b.copy(manifest = b.manifest.copy(startSample = Long.MAX_VALUE)))) }
     }
 
+    @Test
+    fun dynamicAggregationPreservesStaticEvidenceWithoutCrossClipSpectralChange() {
+        val a = clip(440.0, 0)
+        val b = clip(2200.0, rate.toLong())
+        val clips = listOf(a, b)
+        val legacy = requireNotNull(LabAcousticCorpusReader.describe("recording:a", source, clips))
+        val extended = requireNotNull(LabAcousticCorpusReader.describe("recording:a", source, clips, true))
+        assertEquals(legacy, extended.copy(dynamics = null))
+        val dynamic = requireNotNull(extended.dynamics)
+        assertEquals(legacy.descriptor, dynamic.static)
+        val individual = clips.map {
+            requireNotNull(LabAcousticDescriptorExtractor.extractV2(LabAcousticCorpusReader.decode(it), rate))
+        }
+        assertEquals(individual.sumOf { it.adjacentActivePairs }, dynamic.adjacentActivePairs)
+        assertTrue(dynamic.meanSpectralChange < 0.01)
+        assertEquals(extended, LabAcousticCorpusReader.describe("recording:a", source, clips.reversed(), true))
+        assertNull(LabAcousticCorpusReader.describe("recording:a", source, listOf(a, clip(0.0, rate.toLong())), true))
+    }
+
     private fun rejected(action: () -> Unit) {
         try { action(); fail("Invalid corpus input accepted") } catch (_: IllegalArgumentException) { }
     }
