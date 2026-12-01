@@ -151,4 +151,55 @@ class ExperimentalMusicTasteRerankerTest {
             }
         }
     }
+
+    @Test
+    fun streamingLargeLibraryReadsBoundedBatchesWithoutDroppingCandidates() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val cutoff = SyntheticListeningScenario.END
+            val at = cutoff - 86_400_000L
+            val ratings = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { at })
+            ratings.setRecordingRating("seed", 5.0)
+            val ranker = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()), ratings,
+                nowEpochMs = { cutoff })
+            val prototypes = ranker.rank(listOf("seed", "cold").map(::RecommendationCandidate)).associateBy { it.recordingId }
+            val cold = prototypes.getValue("cold")
+            // The expensive native personal rank is deliberately not benchmarked here.
+            // Identical cold first-party evidence is expanded only for matching throughput.
+            val base = listOf(prototypes.getValue("seed")) + List(49_999) { index ->
+                val id = "candidate-" + index.toString().padStart(5, '0')
+                cold.copy(recordingId = id, features = cold.features.copy(recordingId = id))
+            }
+            val ids = base.map { it.recordingId }
+            val plan = RoomMusicTasteSeedPlanReader(db).read(ids, cutoff)
+            assertEquals(MusicTasteSeedPlanStatus.COMPLETE, plan.status)
+            assertEquals(setOf("seed"), plan.inputs.keys)
+            var count = 0
+            var largestBatch = 0
+            val scope = object : MusicSemanticReadScope {
+                override fun isCurrent() = true
+                override suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> {
+                    largestBatch = maxOf(largestBatch, recordingIds.size)
+                    count += recordingIds.size
+                    return recordingIds.associateWith { id ->
+                        MusicSemanticEvidence(id,
+                            mapOf(MusicSemanticField.GENRE to MusicSemanticLabels(setOf("ambient"), MusicSemanticCoverage.COMPLETE)),
+                            MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+                    }
+                }
+            }
+            val started = System.nanoTime()
+            val ranked = StreamingMusicTasteReranker({ plan }, { scope }, chunkSize = 400).rerank(base)
+            val elapsed = System.nanoTime() - started
+            assertEquals(50_000, ranked.size)
+            assertEquals(ids.toSet(), ranked.map { it.recordingId }.toSet())
+            assertEquals(50_000, count)
+            assertTrue(largestBatch <= 400)
+            assertEquals(prototypes.getValue("seed"), ranked.first())
+            assertTrue(ranked.last().components.tasteProfileAdjustment > 0)
+            println("RecommendationLab streamed candidates=50000 maxBatch=$largestBatch hostElapsedNs=$elapsed")
+        } finally { db.close() }
+    }
+
 }
