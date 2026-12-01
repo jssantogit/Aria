@@ -13,6 +13,10 @@ on:
       - 'app/src/main/java/com/music/aria/ui/LastFm*'
       - 'app/src/main/java/com/music/aria/ui/screens/AmsSearchHeldMenu.kt'
       - 'app/src/main/java/com/music/aria/ui/CanonicalEditorialFeedProjection.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalGenreEditorialDispatch.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalGenreSupplementPolicy.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalGenreEditorialDispatchTest.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalGenreSupplementPolicyTest.kt'
       - 'app/src/main/java/com/music/aria/ui/DiscogsNativeCatalogSession.kt'
       - 'app/src/main/java/com/music/aria/ui/*GenrePopularity*.kt'
       - 'app/src/main/java/com/music/aria/ui/NativeGenreRecordingEvidence.kt'
@@ -58,6 +62,8 @@ jobs:
             --tests '*LastFm*Test' \
             --tests '*GenreIdentityDemandTest' \
             --tests '*CanonicalEditorialFeedProjectionTest' \
+            --tests '*CanonicalGenreEditorialDispatchTest' \
+            --tests '*CanonicalGenreSupplementPolicyTest' \
             --tests '*NativeGenrePopularityRankingTest' \
             --tests '*NativeGenreRecordingEvidenceTest' \
             --tests '*DiscogsGenrePopularityRankingTest' \
