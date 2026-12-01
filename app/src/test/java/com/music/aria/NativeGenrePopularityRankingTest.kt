@@ -48,4 +48,25 @@ class NativeGenrePopularityRankingTest {
         assertEquals(listOf(second, alternative), ranked.map { it.recording })
         assertEquals(1, rankNativeGenreRecordings(batch, batch, provider, measured, 1).size)
     }
+
+    @Test fun conflictedNativeRoutesCannotBeRescuedByAlternateEditionsOrStrongMetrics() {
+        val alternate = first.copy(nativeTrackId = "itunes:br:track:4")
+        val conflict = first.copy(recordingMbid = b, title = second.title)
+        val third = first.copy(nativeTrackId = "itunes:br:track:5", recordingMbid = c, title = "C")
+        val clean = listOf(first, alternate, second, third)
+        val disputed = clean + conflict
+        val metrics = measured + ListenBrainzPopularityEvidence.Known(c, 20, 10)
+        assertEquals(listOf(c), nativeGenrePopularityRows(disputed, setOf(provider)).map { it.musicBrainzId })
+        assertEquals(listOf(third), rankNativeGenreRecordings(disputed, clean, provider, metrics).map { it.recording })
+        assertEquals(listOf(third), rankNativeGenreRecordings(clean, disputed, provider, metrics).map { it.recording })
+    }
+
+    @Test fun discardedRouteCannotConcealContradictoryCreditsOfAnAlternateEdition() {
+        val alternate = first.copy(nativeTrackId = "itunes:br:track:4")
+        val conflict = first.copy(artist = "Other artist")
+        val clean = rows + alternate
+        val disputed = clean + conflict
+        assertEquals(listOf(second), rankNativeGenreRecordings(clean, disputed, provider, measured).map { it.recording })
+        assertEquals(listOf(second), rankNativeGenreRecordings(disputed, clean, provider, measured).map { it.recording })
+    }
 }
