@@ -512,6 +512,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val musicBrainzCommunityRefreshMutex = kotlinx.coroutines.sync.Mutex()
     private var musicBrainzCommunityRefreshGeneration = -1L
     private var musicBrainzCommunityAttemptMs = -1L
+    private var musicBrainzCommunityAttemptLease: ProviderReadLease? = null
 
     /** Screen-scoped refresh of optional evidence; never reset the release
      * feed or rerun a valid editorial recording batch just for a cache miss. */
@@ -537,11 +538,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
                 lastFmGenreDiscoveryCapabilities(provider)) ?: return false
             val now = android.os.SystemClock.elapsedRealtime()
-            if (musicBrainzCommunityRefreshGeneration == generation &&
-                now - musicBrainzCommunityAttemptMs in 0L until 15L * 60 * 1000)
-                return false
+            if (musicBrainzGenreRefreshThrottled(
+                    generation, musicBrainzCommunityRefreshGeneration, now,
+                    musicBrainzCommunityAttemptMs, musicBrainzCommunityAttemptLease?.isCurrent() == true,
+                )) return false
             musicBrainzCommunityRefreshGeneration = generation
             musicBrainzCommunityAttemptMs = now
+            musicBrainzCommunityAttemptLease = lease
             val rows = previousCurrent?.snapshot?.requested ?: withContext(Dispatchers.IO) {
                 val tagged = try {
                     musicBrainzEditorialSearch.searchRecordingsForTag(label, 40)
