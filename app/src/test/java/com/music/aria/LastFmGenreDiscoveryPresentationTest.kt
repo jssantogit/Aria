@@ -32,8 +32,9 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(section.title, genreCommunityShelf(rows, emptyList(), emptySet(), false)?.title)
         assertTrue(section.subtitle.isBlank())
         val native = HomeShelf("Style", section.items, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
-        assertNull(genreCommunityShelf(rows, listOf(native), emptySet()))
-        assertNull(genreCommunityShelf(rows, listOf(native.copy(items = native.items.reversed())), emptySet()))
+        assertNull(genreCommunityShelf(rows.take(12), listOf(native), emptySet()))
+        assertEquals(rows.drop(12).map { it.card }, genreCommunityShelf(rows, listOf(native), emptySet())?.items)
+        assertNull(genreCommunityShelf(rows.take(12), listOf(native.copy(items = native.items.reversed())), emptySet()))
         assertNull(genreCommunityShelf(rows.take(3), listOf(native), emptySet()))
         assertNull(genreCommunityShelf(emptyList(), emptyList(), emptySet()))
     }
@@ -94,5 +95,28 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(style.catalogRole, result.last().catalogRole)
         assertEquals(base, orderGenreStyleSongsWithCommunity(base, listOf(rows.last()), emptySet()))
         assertEquals(base, orderGenreStyleSongsWithCommunity(base, emptyList(), emptySet()))
+    }
+
+    @Test fun diversityPrefersDifferentCreditsButBackfillsWithoutInventingIdentity() {
+        val first = candidate(1).let { it.copy(card = it.card.copy(subtitle = "Artist A")) }
+        val duplicateCredit = candidate(2).let { it.copy(card = it.card.copy(subtitle = "  ARTIST   A ")) }
+        val second = candidate(3).let { it.copy(card = it.card.copy(subtitle = "Artist B")) }
+        val third = candidate(4).let { it.copy(card = it.card.copy(subtitle = "Artist C")) }
+        val rows = listOf(first, duplicateCredit, second, third)
+        assertEquals(listOf(first, second, third), diverseGenreDiscoveryCards(rows, 3))
+        assertEquals(listOf(first, second, third, duplicateCredit), diverseGenreDiscoveryCards(rows, 4))
+        assertEquals(listOf(first, duplicateCredit), diverseGenreDiscoveryCards(rows.take(2), 4))
+    }
+
+    @Test fun conflictingNativeRouteIsNotSilentlyResolvedAndDisplayedStyleIsExcluded() {
+        val first = candidate(1)
+        val conflicting = candidate(2, first.card.browseId!!)
+        val existing = candidate(3)
+        val fresh = candidate(4)
+        val style = HomeShelf("Músicas", listOf(existing.card), catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
+        assertEquals(listOf(fresh.card), genreCommunityShelf(
+            listOf(first, conflicting, existing, fresh), listOf(style), emptySet(),
+        )?.items)
+        assertEquals(listOf(first), uniqueGenreDiscoveryCards(listOf(first, first)))
     }
 }
