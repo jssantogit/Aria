@@ -1,0 +1,100 @@
+package com.music.aria.data.listening
+
+/** Paired results use the same synthetic profile, seed, timing and evaluation policy. */
+internal data class LabComparisonKey(
+    val split: LabSplit,
+    val ordinal: Int,
+    val profile: LabProfile,
+    val ratingMode: LabRatingMode,
+)
+
+internal data class LabPolicySummary(
+    val meanPrecision: Double,
+    val meanRecall: Double?,
+    val meanNdcg: Double?,
+    val definedRecallCount: Int,
+    val definedNdcgCount: Int,
+    val coverage: Double,
+    val completionRate: Double?,
+    val skipRate: Double?,
+    val exposures: Int,
+    val abstentions: Int,
+    val interruptions: Int,
+    val ratingActions: Int,
+)
+
+internal data class LabPairedComparison(
+    val key: LabComparisonKey,
+    val reference: LabPolicySummary,
+    val challenger: LabPolicySummary,
+) {
+    val precisionDelta: Double get() = challenger.meanPrecision - reference.meanPrecision
+    val ndcgDelta: Double? get() {
+        val base = reference.meanNdcg ?: return null
+        val next = challenger.meanNdcg ?: return null
+        return next - base
+    }
+}
+
+/**
+ * Each factory creates an independent policy for a single run. State must not be shared
+ * across arms or scenarios; both arms get the same warmup and simulator parameters.
+ */
+internal class LabPairedEvaluator {
+    suspend fun compare(
+        key: LabComparisonKey,
+        start: Long,
+        steps: Int,
+        reference: () -> (suspend (LabDecisionRequest) -> List<String>),
+        challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
+    ): LabPairedComparison {
+        val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+        val loop = LabClosedLoop(scenario)
+        val base = loop.run(start, steps, ratingMode = key.ratingMode, policy = reference())
+        val next = loop.run(start, steps, ratingMode = key.ratingMode, policy = challenger())
+        return LabPairedComparison(key, summarize(base), summarize(next))
+    }
+
+    private fun summarize(report: LabSimulationReport): LabPolicySummary {
+        val recall = report.decisions.mapNotNull { it.relevance.recall }
+        val ndcg = report.decisions.mapNotNull { it.relevance.ndcg }
+        return LabPolicySummary(
+            meanPrecision = report.decisions.map { it.relevance.precision }.average(),
+            meanRecall = recall.takeIf { it.isNotEmpty() }?.average(),
+            meanNdcg = ndcg.takeIf { it.isNotEmpty() }?.average(),
+            definedRecallCount = recall.size,
+            definedNdcgCount = ndcg.size,
+            coverage = report.coverage,
+            completionRate = report.completionRate,
+            skipRate = report.skipRate,
+            exposures = report.exposures,
+            abstentions = report.abstentions,
+            interruptions = report.interruptions,
+            ratingActions = report.decisions.count { it.ratingAction != null },
+        )
+    }
+}
+
+/** Deliberately simple controls; neither is the actual Aria engine. */
+internal object LabControlPolicies {
+    fun lexical(): suspend (LabDecisionRequest) -> List<String> = { request ->
+        request.eligible.sorted()
+    }
+
+    fun rotation(): suspend (LabDecisionRequest) -> List<String> {
+        var index = 0
+        return { request ->
+            val sorted = request.eligible.sorted()
+            val pivot = index++ % sorted.size
+            sorted.drop(pivot) + sorted.take(pivot)
+        }
+    }
+
+    fun explicitStars(): suspend (LabDecisionRequest) -> List<String> = { request ->
+        val ratings = request.ratingActions.associate { it.recordingId to it.value }
+        // Clear means unknown again, not a current zero-star value.
+        request.eligible.sortedWith(
+            compareByDescending<String> { ratings[it] ?: 3.0 }.thenBy { it },
+        )
+    }
+}
