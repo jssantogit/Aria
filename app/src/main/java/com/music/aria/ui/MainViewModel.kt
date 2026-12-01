@@ -4441,7 +4441,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         val selected = selectAppleGenreDiscovery(tag, label, provider, snapshot, fresh, lease.isCurrent())
         val proof = itunesGenreDiscoverySelection(item, selected) ?: return null
-        return proof.takeIf { lease.isCurrent() }
+        return proof.takeIf { lease.isCurrent() && snapshot?.isCurrent?.invoke() == true }
     }
 
     internal fun openLastFmItunesGenreTrack(
