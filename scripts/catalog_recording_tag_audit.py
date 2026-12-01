@@ -155,7 +155,7 @@ def main():
               "head_sha": os.getenv("GITHUB_SHA"), "requests": len(client.requests),
               "followup_of": 46768010310 if args.followup else None,
               "scenarios": reports}
-    Path("recording-tag-audit.json").write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    Path("recording-tag-audit.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0 if all(r["status"] == "observed" for r in reports) else 1
 
 if __name__ == "__main__":
