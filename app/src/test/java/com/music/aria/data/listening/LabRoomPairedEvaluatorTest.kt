@@ -363,4 +363,36 @@ class LabRoomPairedEvaluatorTest {
         }
     }
 
+
+    @Test
+    fun conservativeCopyAgreementAblationUsesIdenticalNoisyCatalogCopies() = runTest {
+        val plan = LabMatrixPlan(
+            LabSplit.CALIBRATION, listOf(105),
+            profiles = listOf(LabProfile.DRIFT, LabProfile.MULTI_CLUSTER),
+        )
+        val evaluator = LabPairedEvaluator()
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+            val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+            val primary = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.NOISY)
+            val secondary = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.NOISY, copyOrdinal = 1)
+            val context = RuntimeEnvironment.getApplication()
+            val reference = LabRoomBaselineArm.open(context, credits,
+                policyMode = LabRoomPolicy.PRODUCTION_WITH_STREAMING_TASTE_PROFILES,
+                metadata = primary, secondaryMetadata = secondary)
+            try {
+                val challenger = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES,
+                    metadata = primary, secondaryMetadata = secondary)
+                try {
+                    evaluator.compare(key, SyntheticListeningScenario.DRIFT_AT, 8,
+                        reference = { reference::rank }, challenger = { challenger::rank })
+                } finally { challenger.close() }
+            } finally { reference.close() }
+        }
+        assertEquals(6, report.rows.size)
+        assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+        report.metricLines("taste-union-vs-consensus", SyntheticListeningScenario.DRIFT_AT, 8).forEach(::println)
+    }
+
 }
