@@ -44,13 +44,16 @@ private fun normalizedGenreDiscoveryIdentity(card: ShelfItem): Pair<String, Stri
     normalizedGenreDiscoveryCredit(card.title) to normalizedGenreDiscoveryCredit(card.subtitle)
 
 internal fun uniqueGenreDiscoveryCards(candidates: List<GenreDiscoveryCard>): List<GenreDiscoveryCard> {
-    val uniqueRoutes = candidates.filter { !it.card.browseId.isNullOrBlank() }
-        .groupBy { it.card.browseId }.values.mapNotNull { it.distinct().singleOrNull() }
-    return uniqueRoutes.groupBy { it.recordingMbid }.values.mapNotNull { proofs ->
-        proofs.takeIf {
-            it.map { proof -> normalizedGenreDiscoveryIdentity(proof.card) }.distinct().size == 1
-        }?.firstOrNull()
-    }
+    val routed = candidates.filter { !it.card.browseId.isNullOrBlank() }
+    // Inspect the whole batch before dropping ambiguous routes: a conflicting
+    // credit on a rejected route must not be hidden by a clean alternate route.
+    val conflictingMbids = routed.groupBy { it.recordingMbid }.filterValues { proofs ->
+        proofs.map { normalizedGenreDiscoveryIdentity(it.card) }.distinct().size > 1
+    }.keys
+    val uniqueRoutes = routed.groupBy { it.card.browseId }.values
+        .mapNotNull { it.distinct().singleOrNull() }
+    return uniqueRoutes.filterNot { it.recordingMbid in conflictingMbids }
+        .distinctBy { it.recordingMbid }
 }
 
 /** Prefer different displayed credits in a first pass. Credit text is used
