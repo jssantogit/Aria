@@ -252,7 +252,7 @@ internal class MusicTasteProfileBuilder(
             return MusicTasteProfile(
                 id = "",
                 horizon = horizon,
-                polarity = polarity
+                polarity = polarity,
                 centroid = centroid(),
                 supportCount = support,
                 effectiveSupport = effectiveSupport,
