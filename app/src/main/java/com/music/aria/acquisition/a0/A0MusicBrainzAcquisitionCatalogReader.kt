@@ -250,6 +250,26 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     }
 
     /**
+     * Retain the proof with the preview instead of returning a naked list that
+     * a future queue integration could mistake for a complete current album.
+     * Neither this object nor a successful revalidation grants P/F authority.
+     */
+    class PreparedEditionBatch internal constructor(
+        internal val edition:ReconciledEdition,
+        internal val sourceReleaseKey:String,
+        sourceTrackKeys:List<String>,
+        internal val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        entries:List<com.music.aria.download.SoulseekBatchPlan.Entry>,
+    ) {
+        internal val sourceTrackKeys:List<String> =
+            java.util.Collections.unmodifiableList(sourceTrackKeys.toList())
+        val entries:List<com.music.aria.download.SoulseekBatchPlan.Entry> =
+            java.util.Collections.unmodifiableList(entries.toList())
+        val authorizesTransfer:Boolean get()=false
+        override fun toString()="PreparedEditionBatch(redacted)"
+    }
+
+    /**
      * Read-only preparation of an exact edition from a caller-supplied,
      * independently verified complete crosswalk. Request order must match
      * that proof, and every local slot, group, recording and position must
@@ -260,7 +280,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         edition:ReconciledEdition,sourceReleaseKey:String,sourceTrackKeys:List<String>,
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
             A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
-    ):List<com.music.aria.download.SoulseekBatchPlan.Entry>? {
+    ):PreparedEditionBatch? {
         fun safeKey(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
         if(!safeKey(sourceReleaseKey) || sourceReleaseKey!=edition.sourceReleaseKey ||
             edition.slots.size !in 2..64 ||
@@ -286,7 +306,23 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         if(!com.music.aria.download.SoulseekBatchPlan.scopesMatchBatch(entries) ||
             preflight(prepared)!=Preflight.READY ||
             dao.acquisitionEditionSlots(release,group)!=cached)return null
-        return java.util.Collections.unmodifiableList(entries)
+        return PreparedEditionBatch(edition,sourceReleaseKey,sourceTrackKeys,quality,entries)
+    }
+
+    /** Explicit fresh read at a subsequent checkpoint; does not refresh or
+     * authenticate the provider's original proof. Its owner must still revoke
+     * the snapshot when the provider/source edition changes.
+     */
+    suspend fun revalidateReconciledEditionBatch(batch:PreparedEditionBatch):Boolean {
+        val fresh=prepareReconciledEditionBatch(batch.edition,batch.sourceReleaseKey,
+            batch.sourceTrackKeys,batch.quality) ?:return false
+        return fresh.entries.size==batch.entries.size &&
+            batch.entries.zip(fresh.entries).all { (before,after) ->
+                val old=before.prepared
+                val current=after.prepared
+                old!=null && current!=null && before.canonicalMetadataMatches() &&
+                    old.matchesFresh(current)
+            }
     }
 
     /**

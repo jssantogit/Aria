@@ -372,8 +372,11 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                     "source-album",release,group,s)
             val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
             val keys=slots.map { it.sourceTrackKey }
-            val batch=reader.prepareReconciledEditionBatch(edition(slots),"source-album",keys)!!
-            assertEquals((1..4).map(::track),batch.map { it.trackId })
+            val preparedBatch=reader.prepareReconciledEditionBatch(edition(slots),"source-album",keys)!!
+            assertFalse(preparedBatch.authorizesTransfer)
+            assertTrue(reader.revalidateReconciledEditionBatch(preparedBatch))
+            val batch=preparedBatch.entries
+            assertEquals((1..4).map { track(it) },batch.map { it.trackId })
             assertTrue(batch.all { it.prepared?.scope==
                 A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION })
             assertTrue(batch.all { it.prepared?.authorizesTransfer==false })
@@ -389,6 +392,11 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertNull(reader.prepareReconciledEditionBatch(edition(slots),"source-album",keys.dropLast(1)))
             assertNull(reader.prepareReconciledEditionBatch(
                 edition(slots.dropLast(1)),"source-album",keys.dropLast(1)))
+            val beforeMove=dao.catalogMusicBrainzTrack(track(4))!!
+            dao.upsertCatalogMusicBrainzTrack(beforeMove.copy(trackNumber=5))
+            assertFalse(reader.revalidateReconciledEditionBatch(preparedBatch))
+            dao.upsertCatalogMusicBrainzTrack(beforeMove)
+            assertTrue(reader.revalidateReconciledEditionBatch(preparedBatch))
             val target=reader.prepareRecordingFromTrack(release,rec(2),track(2),group)!!
             val siblings=reader.prepareRecoverySiblings(target,edition(slots))!!
             assertEquals(listOf(track(1),track(3),track(4)),siblings.map { it.trackId })
