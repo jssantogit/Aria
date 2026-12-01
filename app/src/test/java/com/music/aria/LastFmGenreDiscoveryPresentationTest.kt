@@ -236,4 +236,15 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(listOf(fresh.card), section.items)
         assertNull(genreCommunityShelf(listOf(fresh), existing + section, emptySet()))
     }
+
+    @Test fun rejectedNativeRouteCannotHideContradictoryRecordingCredits() {
+        val first = candidate(1)
+        val alternate = candidate(1, "itunes:br:track:101")
+        val conflict = first.copy(card = first.card.copy(subtitle = "Different artist"))
+        val unrelated = candidate(2)
+        assertEquals(listOf(unrelated),
+            uniqueGenreDiscoveryCards(listOf(first, conflict, alternate, unrelated)))
+        assertEquals(listOf(first, unrelated),
+            uniqueGenreDiscoveryCards(listOf(first, alternate, unrelated)))
+    }
 }
