@@ -73,3 +73,47 @@ internal fun discogsGenreDiscoverySelection(
 internal fun musicBrainzGenreDiscoverySelection(
     item: ShelfItem, rows: List<CanonicalCatalogSearchRow>,
 ): CanonicalCatalogSearchRow? = rows.filter { musicBrainzGenreDiscoveryCard(it) == item }.singleOrNull()
+
+/** Project only from the chosen provider; deduplicate against the recordings
+ * actually visible in the popularity rail, not every measured candidate. */
+internal fun projectGenreCommunityShelf(
+    route: String,
+    label: String?,
+    provider: com.music.aria.data.providers.ProviderKey?,
+    releases: List<HomeShelf>,
+    existing: List<HomeShelf>,
+    itunes: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
+    itunesEvidence: List<NativeGenreRecordingEvidence>,
+    ams: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
+    amsEvidence: List<NativeGenreRecordingEvidence>,
+    discogs: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>?,
+    discogsEvidence: List<DiscogsGenreRecordingProof>,
+    mb: List<CanonicalCatalogSearchRow>,
+): HomeShelf? {
+    val popularIds = existing.filter { it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS }
+        .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    val known = (itunesEvidence + amsEvidence).filter { it.nativeTrackId in popularIds }
+        .map { it.recordingMbid } +
+        discogsEvidence.filter { discogsGenreRecordingCard(it)?.browseId in popularIds }
+            .map { it.recordingMbid } +
+        popularIds.filter { it.startsWith("catalog:RECORDING:") }
+            .map { it.removePrefix("catalog:RECORDING:") }
+    val candidates = when (provider) {
+        BuiltInProviderKeys.ITUNES -> selectAppleGenreDiscovery(route, label ?: return null,
+            provider, itunes, itunesEvidence, true).mapNotNull { proof ->
+            itunesGenreDiscoveryCard(proof)?.let { GenreDiscoveryCard(proof.recordingMbid, it) }
+        }
+        BuiltInProviderKeys.APPLE_MUSIC_WEB -> amsGenreDiscoveryCards(releases,
+            selectAppleGenreDiscovery(route, label ?: return null, provider, ams, amsEvidence, true))
+        BuiltInProviderKeys.DISCOGS -> selectDiscogsGenreDiscovery(route, label ?: return null,
+            discogs, discogsEvidence, true).mapNotNull { proof ->
+            discogsGenreRecordingCard(proof)?.let { GenreDiscoveryCard(proof.recordingMbid, it) }
+        }
+        BuiltInProviderKeys.MUSICBRAINZ -> admittedMusicBrainzGenreDiscoveryProofs(mb).mapNotNull { row ->
+            musicBrainzGenreDiscoveryCard(row)?.let { GenreDiscoveryCard(row.musicBrainzId, it) }
+        }
+        else -> return null
+    }
+    return genreCommunityShelf(candidates, existing, known.toSet(),
+        provider == BuiltInProviderKeys.ITUNES || provider == BuiltInProviderKeys.DISCOGS)
+}
