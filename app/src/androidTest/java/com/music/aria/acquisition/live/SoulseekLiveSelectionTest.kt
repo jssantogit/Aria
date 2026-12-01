@@ -265,6 +265,13 @@ class SoulseekLiveSelectionTest {
                                 val alias=checkNotNull(
                                     com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
                                         reference.target,reference.edition,"1130828898"))
+                                // The P37 shadow collector uses the canonical token set,
+                                // which already includes this verified redundant-token alias.
+                                assertEquals(
+                                    com.music.aria.acquisition.a0.A0ReleaseDiscoveryShadowAdapter.titleOptions(
+                                        reference.target.query),
+                                    com.music.aria.acquisition.a0.A0ReleaseDiscoveryShadowAdapter.titleOptions(
+                                        checkNotNull(alias.queryFor(reference.target))))
                                 val recovered=A0V2RecoveryRound.recoverCatalog(reference.target,profile,offers,
                                     reference.reader,reference.edition,folder,
                                     { SoulseekActiveSession.isCurrent(generation) &&
