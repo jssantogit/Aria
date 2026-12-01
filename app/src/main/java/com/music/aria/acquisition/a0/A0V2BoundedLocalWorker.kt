@@ -60,7 +60,7 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
     private var closed=false
 
     /** A second submission is refused, including while a timed-out job drains. */
-    fun submit(work:(()->Boolean)->Unit):Ticket? = submitInternal({},work)
+    fun submit(work:(()->Boolean)->Unit):Ticket? = submitInternal({},work=work)
 
     /** COMPLETED means the worker returned, NOT that the verdict is positive. */
     fun submitReceiptInspection(flow:A0V2AttemptLifecycle,attempt:A0V2AttemptLifecycle.Attempt,
@@ -94,15 +94,15 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
         stopAttempt:()->Unit={},work:(()->Boolean)->Unit):Ticket? {
         val pin=lease.pin() ?:return null
         return try {
-            submitInternal(stopAttempt,work,pin).also { if(it==null)pin.close() }
+            submitInternal(stopAttempt,pin=pin,work=work).also { if(it==null)pin.close() }
         } catch(error:Exception) {
             pin.close()
             throw error
         }
     }
 
-    @Synchronized private fun submitInternal(stopAttempt:()->Unit,work:(()->Boolean)->Unit,
-        pin:AutoCloseable?=null):Ticket? {
+    @Synchronized private fun submitInternal(stopAttempt:()->Unit,pin:AutoCloseable?=null,
+        work:(()->Boolean)->Unit):Ticket? {
         if(closed || active!=null)return null
         val ticket=Ticket(stopAttempt)
         val thread=Thread({
