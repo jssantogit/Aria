@@ -120,15 +120,38 @@ internal object A0AndroidAutoAcquisitionEngine {
             Thread.currentThread().isInterrupted
         if(stopped())return gate(EngineGate.SESSION_STOP)
         val canonicalTracks=entries.mapNotNull { it.prepared }
+        // Reuse the same Room reader for initial batch admission and the
+        // per-track checks injected into the actual P/F/publication port.
+        val catalogReader=if(canonicalTracks.isNotEmpty())try {
+            A0MusicBrainzAcquisitionCatalogReader(
+                CanonicalCatalogDatabase.get(app).catalogDao())
+        }catch(_:Exception) { null } else null
+        fun canonicalPreflight(entry:SoulseekBatchPlan.Entry):
+            A0AutoAcquisitionExecutor.CanonicalPreflight {
+            val prepared=entry.prepared ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+            val reader=catalogReader
+                ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
+            val current=try {
+                runBlocking {
+                    withTimeoutOrNull(5_000L) { reader.preflight(listOf(prepared)) }
+                }
+            }catch(_:Exception) { null }
+            return when(current) {
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.READY ->
+                    A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET ->
+                    A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET
+                A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM ->
+                    A0AutoAcquisitionExecutor.CanonicalPreflight.LOCAL_ASSET_CLAIM
+                null -> A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
+            }
+        }
         if(canonicalTracks.isNotEmpty()) {
-            // This engine runs on a foreground service worker, not the UI.
             // No catalog/network fallback on a failed or timed-out Room read.
             val preflight=try {
                 runBlocking {
                     withTimeoutOrNull(5_000L) {
-                        A0MusicBrainzAcquisitionCatalogReader(
-                            CanonicalCatalogDatabase.get(app).catalogDao()
-                        ).preflight(canonicalTracks)
+                        catalogReader?.preflight(canonicalTracks)
                     }
                 }
             }catch(_:Exception) { null }
@@ -231,6 +254,7 @@ internal object A0AndroidAutoAcquisitionEngine {
                                 artist=entry.query.substringBefore(" - ","Artista"),
                                 thumbnailUrl=null,albumName=entry.album,
                             ),
+                        canonicalPreflightCheck={canonicalPreflight(entry)}
                     )
                 }
                 A0AutoDiscoveryCoordinator(discovery,executor).run(

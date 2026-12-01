@@ -1,6 +1,7 @@
 package com.music.aria.acquisition.a0
 
 import com.music.aria.download.SoulseekBatchPlan
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -16,11 +17,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class A0AutoAcquisitionExecutor(private val port:Port) {
     enum class DiagnosticStage {
-        FETCH_STARTED, FETCH_RETRYABLE, FETCH_EXCEPTION, RECEIPT_RECEIVED,
-        PROBE_UNAVAILABLE, POST_TRANSFER_GATE, DESTINATION_INVALID,
-        PUBLISH_RESULT, CLEANUP_EXCEPTION,
+        CANONICAL_PREFLIGHT, FETCH_STARTED, FETCH_RETRYABLE, FETCH_EXCEPTION,
+        RECEIPT_RECEIVED, PROBE_UNAVAILABLE, POST_TRANSFER_GATE,
+        DESTINATION_INVALID, PUBLISH_RESULT, CLEANUP_EXCEPTION,
     }
+    enum class CanonicalPreflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM, UNAVAILABLE }
+    class CanonicalPreflightRejected(val result:CanonicalPreflight):
+        IOException("Canonical acquisition preflight rejected: ${result.name}")
     interface Port {
+        /** Fresh Room check; implementations without a canonical catalog may keep READY. */
+        fun canonicalPreflight():CanonicalPreflight=CanonicalPreflight.READY
         /** Safe enum-only events, no identities, paths or source metadata. */
         fun diagnostic(stage:DiagnosticStage,reason:Enum<*>?=null) {}
         /** One redacted terminal result per run; no source handles or user metadata. */
@@ -53,7 +59,7 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
     }
 
     /** Unknown commit state must NEVER trigger a second automatic transfer. */
-    enum class PublishResult { DURABLE, ROLLED_BACK, UNCERTAIN }
+    enum class PublishResult { DURABLE, ROLLED_BACK, UNCERTAIN, CANONICAL_REJECTED }
 
     sealed interface FetchResult {
         data object RetryableConnectionFailure:FetchResult
@@ -65,7 +71,8 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
         NO_EXPLICIT_CONSENT, NO_STRONG_CANDIDATE, EXHAUSTED_PEERS,
         TRANSPORT_FAILURE, TECHNICAL_REJECTION,
         INVALID_DESTINATION, PUBLICATION_FAILURE, PUBLICATION_UNCERTAIN,
-        CLEANUP_FAILURE,
+        CLEANUP_FAILURE, CANONICAL_TARGET_STALE, LOCAL_ASSET_CLAIM,
+        CANONICAL_LIBRARY_UNAVAILABLE, CANONICAL_REVALIDATION_FAILED,
         REVOKED_OR_CANCELLED, SINGLE_FLIGHT
     }
     class Result(
@@ -88,6 +95,18 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
         Result(Status.MANUAL_REVIEW,reason,attempts)
     private fun cancelled(attempts:Int=0)=
         Result(Status.CANCELLED,Reason.REVOKED_OR_CANCELLED,attempts)
+    private fun preflightReason(result:CanonicalPreflight):Reason? = when(result) {
+        CanonicalPreflight.READY -> null
+        CanonicalPreflight.STALE_TARGET -> Reason.CANONICAL_TARGET_STALE
+        CanonicalPreflight.LOCAL_ASSET_CLAIM -> Reason.LOCAL_ASSET_CLAIM
+        CanonicalPreflight.UNAVAILABLE -> Reason.CANONICAL_LIBRARY_UNAVAILABLE
+    }
+    private fun canonicalFailure():Reason? {
+        val result=try { port.canonicalPreflight() }
+        catch(_:Exception) { CanonicalPreflight.UNAVAILABLE }
+        diagnostic(DiagnosticStage.CANONICAL_PREFLIGHT,result)
+        return preflightReason(result)
+    }
 
     /** Diagnostics must not alter the result even if the reporter fails. */
     private fun recordOutcome(result:Result):Result {
@@ -97,9 +116,9 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
     }
 
     /**
-     * Must run on an I/O worker, never on the Android UI thread. This is NOT
-     * currently reachable via Downloads/DownloadService. All peer/file IDs
-     * remain in memory and no diagnostics emit them.
+     * Must run on an I/O worker, never on the Android UI thread. The guarded
+     * devDebug foreground queue is the only current Android caller. All
+     * peer/file IDs remain in memory and diagnostics emit none of them.
      */
     fun run(
         target:SoulseekBatchPlan.Entry,
@@ -139,12 +158,22 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                     sequence.cancel()
                     return report(cancelled(sequence.attemptsStarted))
                 }
+                val stale=canonicalFailure()
+                if(stale!=null) {
+                    sequence.cancel()
+                    return report(manual(stale,sequence.attemptsStarted))
+                }
                 val attempt=sequence.begin()
                     ?: return report(manual(Reason.EXHAUSTED_PEERS,sequence.attemptsStarted))
                 val candidate=order[attempt.alternativeIndex]
                 diagnostic(DiagnosticStage.FETCH_STARTED)
                 val download=try {
                     port.fetch(candidate,::revoked)
+                }catch(error:CanonicalPreflightRejected) {
+                    diagnostic(DiagnosticStage.CANONICAL_PREFLIGHT,error.result)
+                    sequence.cancel()
+                    return report(manual(checkNotNull(preflightReason(error.result)),
+                        sequence.attemptsStarted))
                 }catch(error:Exception) {
                     diagnostic(DiagnosticStage.FETCH_EXCEPTION,
                         A0AcquisitionDiagnostics.fault(error))
@@ -167,9 +196,13 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                         val receipt=download.receipt
                         diagnostic(DiagnosticStage.RECEIPT_RECEIVED)
                         try {
+                            val staleAfterReceipt=canonicalFailure()
                             if(revoked()) {
                                 sequence.cancel()
                                 result=cancelled(sequence.attemptsStarted)
+                            } else if(staleAfterReceipt!=null) {
+                                sequence.cancel()
+                                result=manual(staleAfterReceipt,sequence.attemptsStarted)
                             } else {
                                 val ext=candidate.claim.format.lowercase(
                                     java.util.Locale.ROOT)
@@ -207,29 +240,40 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                                         result=manual(Reason.INVALID_DESTINATION,
                                             sequence.attemptsStarted)
                                     } else {
-                                        val published=try {
-                                            // The Port MUST check account generation
-                                            // synchronously within A3's AVAILABLE commit.
-                                            port.publish(receipt,name,::revoked)
-                                        }catch(_:Exception) {
-                                            // Any unclassified exception may have occurred
-                                            // AFTER the provider made the file visible.
-                                            PublishResult.UNCERTAIN
-                                        }
-                                        diagnostic(DiagnosticStage.PUBLISH_RESULT,published)
-                                        sequence.complete(attempt,
-                                            published==PublishResult.DURABLE)
-                                        result=when(published) {
-                                            PublishResult.DURABLE -> Result(
-                                                Status.PUBLISHED,null,
-                                                sequence.attemptsStarted,candidate)
-                                            PublishResult.UNCERTAIN -> Result(
-                                                Status.RECONCILE,Reason.PUBLICATION_UNCERTAIN,
-                                                sequence.attemptsStarted)
-                                            PublishResult.ROLLED_BACK ->
-                                                if(revoked())cancelled(sequence.attemptsStarted)
-                                                else manual(Reason.PUBLICATION_FAILURE,
+                                        val staleBeforePublish=canonicalFailure()
+                                        if(staleBeforePublish!=null) {
+                                            sequence.cancel()
+                                            result=manual(staleBeforePublish,sequence.attemptsStarted)
+                                        } else {
+                                            val published=try {
+                                                // The Android port checks again before A2 and
+                                                // after A2, immediately before A3 AVAILABLE.
+                                                port.publish(receipt,name,::revoked)
+                                            }catch(_:Exception) {
+                                                // Any unclassified exception may have occurred
+                                                // AFTER the provider made the file visible.
+                                                PublishResult.UNCERTAIN
+                                            }
+                                            diagnostic(DiagnosticStage.PUBLISH_RESULT,published)
+                                            sequence.complete(attempt,
+                                                published==PublishResult.DURABLE)
+                                            result=when(published) {
+                                                PublishResult.DURABLE -> Result(
+                                                    Status.PUBLISHED,null,
+                                                    sequence.attemptsStarted,candidate)
+                                                PublishResult.UNCERTAIN -> Result(
+                                                    Status.RECONCILE,Reason.PUBLICATION_UNCERTAIN,
                                                     sequence.attemptsStarted)
+                                                PublishResult.CANONICAL_REJECTED -> {
+                                                    sequence.cancel()
+                                                    manual(Reason.CANONICAL_REVALIDATION_FAILED,
+                                                        sequence.attemptsStarted)
+                                                }
+                                                PublishResult.ROLLED_BACK ->
+                                                    if(revoked())cancelled(sequence.attemptsStarted)
+                                                    else manual(Reason.PUBLICATION_FAILURE,
+                                                        sequence.attemptsStarted)
+                                            }
                                         }
                                     }
                                 }

@@ -258,6 +258,31 @@ class A0AutoBatchExecutorTest {
         assertEquals(listOf("1","2"),attempts)
     }
 
+    @Test fun canonicalCatalogRejectionRemainsManualReviewAndNeverFetches() {
+        var fetches=0
+        val port=object:A0AutoAcquisitionExecutor.Port {
+            override fun canonicalPreflight()=
+                A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET
+            override fun fetch(candidate:A0ObservedCandidateHandoff.Choice,
+                isCancelled:()->Boolean):A0AutoAcquisitionExecutor.FetchResult {
+                fetches++
+                error("stale canonical target must not start P/F")
+            }
+            override fun inspect(receipt:A0VerifiedByteStager.Receipt,
+                expectedExtension:String,isCancelled:()->Boolean)=null
+            override fun publish(receipt:A0VerifiedByteStager.Receipt,
+                safeName:String,isCancelled:()->Boolean)=
+                A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
+            override fun cleanup(receipt:A0VerifiedByteStager.Receipt) {}
+        }
+        val report=A0AutoBatchExecutor { port }.run(
+            entries.take(1),listOf(candidates()),emptySet(),profile,
+            userRequested=true,optedIn=true,isCancelled={false},stillAuthorized={true})
+        assertEquals(listOf(A0AutoBatchExecutor.TrackStatus.MANUAL_REVIEW),report.results)
+        assertEquals(0,report.attempts)
+        assertEquals(0,fetches)
+    }
+
     @Test fun truncatedSlotIsNotAutomaticallyDownloaded() {
         val done=mutableListOf<String>()
         val report=A0AutoBatchExecutor(factory(done)).run(

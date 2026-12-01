@@ -41,9 +41,13 @@ class A0AutoAcquisitionExecutorTest {
         var inspections=0
         var failCount=0
         var afterFetch:(()->Unit)?=null
+        var afterInspect:(()->Unit)?=null
         var decoded:A0AutoPostTransferTechnicalGate.Decoded?=null
+        var canonicalState=A0AutoAcquisitionExecutor.CanonicalPreflight.READY
         var publicationSucceeds=true
         var publicationUncertain=false
+        var publicationCanonicalRejected=false
+        override fun canonicalPreflight()=canonicalState
         val diagnosticStages=mutableListOf<Pair<
             A0AutoAcquisitionExecutor.DiagnosticStage,Enum<*>?>>()
         val outcomes=mutableListOf<Triple<
@@ -80,6 +84,7 @@ class A0AutoAcquisitionExecutorTest {
             isCancelled:()->Boolean,
         ):A0AutoPostTransferTechnicalGate.Decoded? {
             inspections++
+            afterInspect?.invoke()
             return decoded
         }
         override fun publish(
@@ -89,6 +94,7 @@ class A0AutoAcquisitionExecutorTest {
         ):A0AutoAcquisitionExecutor.PublishResult {
             publishes++
             return when {
+                publicationCanonicalRejected -> A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED
                 publicationUncertain -> A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN
                 publicationSucceeds -> A0AutoAcquisitionExecutor.PublishResult.DURABLE
                 else -> A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
@@ -284,6 +290,86 @@ class A0AutoAcquisitionExecutorTest {
         assertEquals(1,port.fetches)
         assertEquals(1,port.cleanups)
         assertEquals(1,port.publishes)
+    }
+
+    @Test fun staleOrUnavailableCatalogBeforeTransferFailsClosedWithoutPeerBytes() {
+        for(state in listOf(
+            A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET,
+            A0AutoAcquisitionExecutor.CanonicalPreflight.LOCAL_ASSET_CLAIM,
+            A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE,
+        )) {
+            val port=FakePort().apply {
+                canonicalState=state
+                decoded=this@A0AutoAcquisitionExecutorTest.decoded
+            }
+            val result=A0AutoAcquisitionExecutor(port).run(
+                target,choices("p1"),quality,userRequested=true,optedIn=true,
+                stillAuthorized={true})
+            assertEquals(A0AutoAcquisitionExecutor.Status.MANUAL_REVIEW,result.status)
+            assertEquals(when(state) {
+                A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET ->
+                    A0AutoAcquisitionExecutor.Reason.CANONICAL_TARGET_STALE
+                A0AutoAcquisitionExecutor.CanonicalPreflight.LOCAL_ASSET_CLAIM ->
+                    A0AutoAcquisitionExecutor.Reason.LOCAL_ASSET_CLAIM
+                else -> A0AutoAcquisitionExecutor.Reason.CANONICAL_LIBRARY_UNAVAILABLE
+            },result.reason)
+            assertEquals(0,result.attempts)
+            assertEquals(0,port.fetches)
+            assertEquals(0,port.inspections)
+            assertEquals(0,port.publishes)
+            assertEquals(0,port.cleanups)
+            assertEquals(1,port.finishes)
+        }
+    }
+
+    @Test fun catalogChangedAfterReceiptDiscardsBytesBeforeNativeInspection() {
+        val port=FakePort().apply {
+            decoded=this@A0AutoAcquisitionExecutorTest.decoded
+            afterFetch={canonicalState=A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET}
+        }
+        val result=A0AutoAcquisitionExecutor(port).run(
+            target,choices("p1")+choices("p2"),quality,
+            userRequested=true,optedIn=true,stillAuthorized={true})
+        assertEquals(A0AutoAcquisitionExecutor.Status.MANUAL_REVIEW,result.status)
+        assertEquals(A0AutoAcquisitionExecutor.Reason.CANONICAL_TARGET_STALE,result.reason)
+        assertEquals(1,result.attempts)
+        assertEquals(1,port.fetches)
+        assertEquals(0,port.inspections)
+        assertEquals(0,port.publishes)
+        assertEquals(1,port.cleanups)
+        assertEquals(1,port.finishes)
+    }
+
+    @Test fun catalogChangedDuringInspectionBlocksPublicationAndCleansReceipt() {
+        val port=FakePort().apply {
+            decoded=this@A0AutoAcquisitionExecutorTest.decoded
+            afterInspect={canonicalState=A0AutoAcquisitionExecutor.CanonicalPreflight.LOCAL_ASSET_CLAIM}
+        }
+        val result=A0AutoAcquisitionExecutor(port).run(
+            target,choices("p1")+choices("p2"),quality,
+            userRequested=true,optedIn=true,stillAuthorized={true})
+        assertEquals(A0AutoAcquisitionExecutor.Status.MANUAL_REVIEW,result.status)
+        assertEquals(A0AutoAcquisitionExecutor.Reason.LOCAL_ASSET_CLAIM,result.reason)
+        assertEquals(1,port.fetches)
+        assertEquals(1,port.inspections)
+        assertEquals(0,port.publishes)
+        assertEquals(1,port.cleanups)
+    }
+
+    @Test fun androidPortCanonicalRejectAfterA2MapsToManualNotSuccess() {
+        val port=FakePort().apply {
+            decoded=this@A0AutoAcquisitionExecutorTest.decoded
+            publicationCanonicalRejected=true
+        }
+        val result=A0AutoAcquisitionExecutor(port).run(
+            target,choices("p1")+choices("p2"),quality,
+            userRequested=true,optedIn=true,stillAuthorized={true})
+        assertEquals(A0AutoAcquisitionExecutor.Status.MANUAL_REVIEW,result.status)
+        assertEquals(A0AutoAcquisitionExecutor.Reason.CANONICAL_REVALIDATION_FAILED,result.reason)
+        assertEquals(1,port.fetches)
+        assertEquals(1,port.inspections)
+        assertEquals(1,port.publishes)
+        assertEquals(1,port.cleanups)
     }
 
     @Test fun cancelledBeforeStartNeverTouchesPeerAndInvalidPublicationNeverRetries() {

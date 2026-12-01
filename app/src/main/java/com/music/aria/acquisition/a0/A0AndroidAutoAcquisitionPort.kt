@@ -15,9 +15,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Real Android receipt validation + transactional publication half of #184.
- * This is NOT registered with Downloads/DownloadService. The injected
- * AuthenticatedTransport must create a fresh bounded Soulseek P/F connection
- * per candidate, never reuse a reader-owned search socket, and close on cancel.
+ * Used only by the explicitly opted-in devDebug foreground engine; production
+ * flavors have no P/F route. The injected AuthenticatedTransport must create
+ * a fresh bounded Soulseek P/F connection per candidate and close on cancel.
  *
  * Unlike a fake publication port, this uses actual Android MediaExtractor,
  * private scratch storage, A2 publication and the durable A3 journal.
@@ -34,6 +34,9 @@ internal class A0AndroidAutoAcquisitionPort(
         (A0AndroidAudioTechnicalProbe.Failure)->Unit={},
     /** UI observation only; A3 state advances before this callback. */
     private val onTransferStarting:()->Unit={},
+    private val canonicalPreflightCheck:()->A0AutoAcquisitionExecutor.CanonicalPreflight={
+        A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+    },
 ):A0AutoAcquisitionExecutor.Port {
     interface AuthenticatedTransport {
         fun receive(
@@ -63,6 +66,16 @@ internal class A0AndroidAutoAcquisitionPort(
         closed.get() || cancel() ||
             !SoulseekActiveSession.isCurrent(expectedGeneration) ||
             Thread.currentThread().isInterrupted
+
+    override fun canonicalPreflight():A0AutoAcquisitionExecutor.CanonicalPreflight =
+        try { canonicalPreflightCheck() }
+        catch(_:Exception) { A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE }
+
+    private fun requireCanonicalCurrent() {
+        val result=canonicalPreflight()
+        if(result!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY)
+            throw A0AutoAcquisitionExecutor.CanonicalPreflightRejected(result)
+    }
 
     private fun privateReceipt(receipt:A0VerifiedByteStager.Receipt):Boolean =
         runCatching {
@@ -103,10 +116,14 @@ internal class A0AndroidAutoAcquisitionPort(
     ):A0AutoAcquisitionExecutor.FetchResult {
         requireWorker()
         if(revoked(isCancelled))throw IOException("Soulseek auto session revoked")
+        requireCanonicalCurrent()
         A0AcquisitionDiagnostics.emit(diagnosticScope,
             A0AcquisitionDiagnostics.Phase.A3_FETCH)
         job.beginTransfer()
         try { onTransferStarting() }catch(_:Exception) {}
+        // Recheck after the durable TRANSFERRING transition, immediately before
+        // opening the peer stream. A stale request cannot spend peer bandwidth.
+        requireCanonicalCurrent()
         val result=transport.receive(candidate,scratchRoot) { revoked(isCancelled) }
         if(result is A0AutoAcquisitionExecutor.FetchResult.Received) {
             val receipt=result.receipt
@@ -163,12 +180,17 @@ internal class A0AndroidAutoAcquisitionPort(
         A0AcquisitionDiagnostics.emit(diagnosticScope,
             A0AcquisitionDiagnostics.Phase.A3_PUBLISH)
         return try {
+            requireCanonicalCurrent()
             val published=A3AndroidAcquisitionLedger.publishStaged(
                 context=app,jobId=jobId,
                 privateFile=receipt.file,safeName=safeName,
                 byteCount=receipt.byteCount,observedDigest=receipt.sha256Hex,
                 isCancelled={revoked(isCancelled)},
                 commitGuard={ commit ->
+                    // A2 may take time copying into MediaStore. Re-read the
+                    // canonical slot after the copy and before A3 claims AVAILABLE.
+                    // Keep Room I/O outside the session-generation monitor.
+                    requireCanonicalCurrent()
                     SoulseekActiveSession.commitIfCurrent(expectedGeneration,commit)
                 }
             )
@@ -187,12 +209,24 @@ internal class A0AndroidAutoAcquisitionPort(
                 A0AcquisitionDiagnostics.Phase.A3_RESULT,
                 A0AutoAcquisitionExecutor.PublishResult.DURABLE)
             A0AutoAcquisitionExecutor.PublishResult.DURABLE
-        }catch(_:A3PublicationCommitFailure.RolledBack) {
+        }catch(error:A3PublicationCommitFailure.RolledBack) {
+            job.markRolledBack()
+            if(error.cause is A0AutoAcquisitionExecutor.CanonicalPreflightRejected) {
+                A0AcquisitionDiagnostics.emit(diagnosticScope,
+                    A0AcquisitionDiagnostics.Phase.A3_RESULT,
+                    A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED)
+                A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED
+            } else {
+                A0AcquisitionDiagnostics.emit(diagnosticScope,
+                    A0AcquisitionDiagnostics.Phase.A3_RESULT,
+                    A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK)
+                A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
+            }
+        }catch(_:A0AutoAcquisitionExecutor.CanonicalPreflightRejected) {
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.A3_RESULT,
-                A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK)
-            job.markRolledBack()
-            A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
+                A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED)
+            A0AutoAcquisitionExecutor.PublishResult.CANONICAL_REJECTED
         }catch(_:A3PublicationCommitFailure.ReconciliationRequired) {
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.A3_RESULT,
