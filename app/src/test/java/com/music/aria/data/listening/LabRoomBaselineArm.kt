@@ -16,6 +16,8 @@ import com.music.aria.data.catalog.ReleaseTrackEntity
 import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
 import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 
+internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS }
+
 /**
  * One independent, disposable production baseline arm. Only observable catalog
  * identities/credits and historical actions enter Room; no synthetic oracle or style labels.
@@ -23,6 +25,7 @@ import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 internal class LabRoomBaselineArm private constructor(
     private val catalog: CanonicalCatalogDatabase,
     private val listening: ListeningEventDatabase,
+    private val policyMode: LabRoomPolicy,
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
     private var sequence = 0
@@ -115,11 +118,37 @@ internal class LabRoomBaselineArm private constructor(
             }
         }
         verifyEntityState()
-        val output = pipeline.rank().map { it.base.base.recordingId }
+        val output = when (policyMode) {
+            LabRoomPolicy.PRODUCTION_BASELINE -> pipeline.rank().map { it.base.base.recordingId }
+            LabRoomPolicy.NATIVE_STARS, LabRoomPolicy.NATIVE_STARS_WITH_RELATIONSHIPS -> rankNativeStars()
+        }
         verifyEntityState()
         check(output.size == eligible.size && output.toSet() == eligible)
         check(before == before.keys.associateWith { ratings.ratingHistory(it) })
         return output
+    }
+
+    /** Isolated ablation: same direct star policy, with or without relationship evidence. */
+    private suspend fun rankNativeStars(): List<String> {
+        val ids = eligible.sorted()
+        val evidence = RoomRecommendationEvidenceReader(listening).read(ids, recentEventLimit = 1)
+        val signals = evidence.mapValues { it.value.rating }
+        val ratingPolicy = PersonalRankerPolicy()
+        if (policyMode == LabRoomPolicy.NATIVE_STARS) return ids.sortedWith(
+            compareByDescending<String> { ratingPolicy.explicitPreference(signals[it]?.currentRating) }.thenBy { it },
+        )
+        val identity = RoomMusicIdentityEvidenceReader(catalog).read(ids)
+        check(identity.keys == eligible)
+        val related = RoomMusicEntityPreferenceReader(listening).read(identity.values.flatMap { it.keys() }.toSet())
+        val neighbors = MusicIdentityNeighborhood(identity, signals)
+        val prior = MusicRelationshipPrior(ratingPolicy)
+        val scores = ids.associateWith { id ->
+            val row = identity.getValue(id)
+            val signal = signals.getValue(id)
+            val extra = prior.score(row.attachPreferences(signal, related), neighbors.evidence(row))
+            ratingPolicy.explicitPreference(signal.currentRating) + extra.adjustment
+        }
+        return ids.sortedWith(compareByDescending<String> { scores.getValue(it) }.thenBy { it })
     }
 
     private suspend fun ingest(observation: LabObservation) {
@@ -163,6 +192,7 @@ internal class LabRoomBaselineArm private constructor(
             context: Context,
             credits: Map<String, String>,
             releases: Map<String, String> = emptyMap(),
+            policyMode: LabRoomPolicy = LabRoomPolicy.PRODUCTION_BASELINE,
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
             require(releases.all { it.key in credits && it.value.isNotBlank() })
@@ -171,7 +201,7 @@ internal class LabRoomBaselineArm private constructor(
             try {
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
-                val arm = LabRoomBaselineArm(catalog, listening)
+                val arm = LabRoomBaselineArm(catalog, listening, policyMode)
                 try {
                     arm.seed(credits, releases)
                     return arm
