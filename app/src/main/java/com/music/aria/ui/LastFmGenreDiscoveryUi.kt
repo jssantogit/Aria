@@ -50,8 +50,11 @@ internal fun <T> rememberLastFmGenreDiscovery(
             }
             coroutineContext.ensureActive()
             snapshot = result?.takeIf { lease.isCurrent() }
-            delay(if (snapshot?.hints?.isNotEmpty() == true) 6L * 60 * 60 * 1000
-                else 15L * 60 * 1000)
+            // Recheck the actual cached response rather than sleeping for six
+            // hours after a credential change. Valid cache hits spend no quota.
+            if (result != null && result.hints.isNotEmpty()) {
+                while (lease.isCurrent() && result.isCurrent()) delay(15_000)
+            } else delay(15L * 60 * 1000)
         }
     }
     // Periodic check also covers credential rotation/TTL when no other UI state changes.
