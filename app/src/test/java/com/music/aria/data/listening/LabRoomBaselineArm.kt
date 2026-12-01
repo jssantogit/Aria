@@ -18,7 +18,7 @@ import com.music.aria.data.catalog.ReleaseTrackEntity
 import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
 import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 
-internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES }
+internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES, PRODUCTION_WITH_TASTE_PROFILES }
 
 /**
  * One independent, disposable production baseline arm. Only observable catalog
@@ -52,6 +52,10 @@ internal class LabRoomBaselineArm private constructor(
         ArtistAwareDiversityReranker(
             CanonicalRecordingArtistGroupingRepository(RoomCanonicalRecordingArtistGroupingStore(dao)),
         ),
+        experimentalPersonalReranker = if (policyMode == LabRoomPolicy.PRODUCTION_WITH_TASTE_PROFILES)
+            ExperimentalMusicTasteReranker(readSnapshot = { ids ->
+                RoomMusicTasteSnapshotReader(listening, MusicSemanticEvidenceReader(availability)).read(ids, now)
+            }) else null,
     )
     private val observed = mutableListOf<LabObservation>()
     private val ratingActions = mutableListOf<LabRatingAction>()
@@ -122,7 +126,8 @@ internal class LabRoomBaselineArm private constructor(
         }
         verifyEntityState()
         val output = when (policyMode) {
-            LabRoomPolicy.PRODUCTION_BASELINE -> pipeline.rank().map { it.base.base.recordingId }
+            LabRoomPolicy.PRODUCTION_BASELINE, LabRoomPolicy.PRODUCTION_WITH_TASTE_PROFILES ->
+                pipeline.rank().map { it.base.base.recordingId }
             LabRoomPolicy.NATIVE_STARS, LabRoomPolicy.NATIVE_STARS_WITH_RELATIONSHIPS -> rankNativeStars()
             LabRoomPolicy.NATIVE_STARS_WITH_TASTE_PROFILES -> rankWithTasteProfiles(request.cutoff)
         }
