@@ -22,12 +22,7 @@ internal suspend fun <T> readLastFmGenreDiscovery(
             BuiltInProviderKeys.ITUNES, BuiltInProviderKeys.APPLE_MUSIC_WEB,
             BuiltInProviderKeys.DISCOGS, BuiltInProviderKeys.MUSICBRAINZ,
         )) return null
-    val capabilities = listOf(
-        ProviderCapability.EDITORIAL_DISCOGRAPHY to provider,
-        ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
-        ProviderCapability.COMMUNITY_DISCOVERY to BuiltInProviderKeys.LASTFM,
-    ) + if (provider == BuiltInProviderKeys.DISCOGS)
-        listOf(ProviderCapability.CATALOG_SEARCH to provider) else emptyList()
+    val capabilities = lastFmGenreDiscoveryCapabilities(provider)
     val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), capabilities) ?: return null
     val requested = currentProofs().distinct()
     if (requested.isEmpty() || !lease.isCurrent()) return null
@@ -37,4 +32,13 @@ internal suspend fun <T> readLastFmGenreDiscovery(
     if (requested.none { it in live } || !lease.isCurrent()) return null
     // Retain the entire original batch to allow the selector to detect conflicts.
     return LastFmGenreDiscoverySnapshot(route, label, provider, requested, result.hints)
+}
+
+internal fun lastFmGenreDiscoveryCapabilities(provider: ProviderKey): List<Pair<ProviderCapability, ProviderKey>> {
+    return listOf(
+        ProviderCapability.EDITORIAL_DISCOGRAPHY to provider,
+        ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+        ProviderCapability.COMMUNITY_DISCOVERY to BuiltInProviderKeys.LASTFM,
+    ) + if (provider == BuiltInProviderKeys.DISCOGS)
+        listOf(ProviderCapability.CATALOG_SEARCH to provider) else emptyList()
 }
