@@ -105,10 +105,10 @@ internal data class MusicTasteProfileMatch(
     val profileId: String,
     val similarity: Double,
     val profileConfidence: Double,
-    /** Independent auxiliary channel; null for absent or conflicting reported BPM. */
-    val tempoSimilarity: Double? = null,
     /** Similarity damped by evidence maturity; not a final rank score. */
     val affinity: Double,
+    /** Independent auxiliary channel; null for absent or conflicting reported BPM. */
+    val tempoSimilarity: Double? = null,
 )
 
 internal data class MusicTasteAffinity(
