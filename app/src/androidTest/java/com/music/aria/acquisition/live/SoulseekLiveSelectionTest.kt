@@ -27,7 +27,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** Frozen single-track calibration through the real coordinator and executor, stopping before P/F. */
+/** Frozen single-track calibration through the real coordinator and executor, stopping before P/F.
+ * Focused VERY NICE retry after the Android instrumentation and local receipt gates passed.
+ * Contextual evidence is read-only and must never authorize transfer or publication.
+ */
 @RunWith(AndroidJUnit4::class)
 class SoulseekLiveSelectionTest {
     private data class Target(val id:String,val query:String,val album:String,val seconds:Int)
