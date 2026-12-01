@@ -10,21 +10,24 @@ class MusicTasteProfilesTest {
         style: String? = null,
         mood: String? = null,
         coverage: MusicSemanticCoverage = MusicSemanticCoverage.COMPLETE,
-    ) = MusicSemanticEvidence(
+    ): MusicSemanticEvidence {
+        fun values(value: String?): Set<String> = if (value == null) emptySet() else setOf(value)
+        return MusicSemanticEvidence(
         recordingId = id,
         labels = mapOf(
             MusicSemanticField.GENRE to MusicSemanticLabels(
-                genre?.let(::setOf).orEmpty(), if (genre == null) MusicSemanticCoverage.UNKNOWN else coverage,
+                values(genre), if (genre == null) MusicSemanticCoverage.UNKNOWN else coverage,
             ),
             MusicSemanticField.STYLE to MusicSemanticLabels(
-                style?.let(::setOf).orEmpty(), if (style == null) MusicSemanticCoverage.UNKNOWN else coverage,
+                values(style), if (style == null) MusicSemanticCoverage.UNKNOWN else coverage,
             ),
             MusicSemanticField.MOOD to MusicSemanticLabels(
-                mood?.let(::setOf).orEmpty(), if (mood == null) MusicSemanticCoverage.UNKNOWN else coverage,
+                values(mood), if (mood == null) MusicSemanticCoverage.UNKNOWN else coverage,
             ),
         ),
         tempo = MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN),
-    )
+        )
+    }
 
     private fun seed(
         id: String,
