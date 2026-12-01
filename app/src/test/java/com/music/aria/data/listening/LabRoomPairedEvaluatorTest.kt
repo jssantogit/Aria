@@ -128,6 +128,36 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun relationshipPriorCalibrationIsPairedAgainstTheSameNativeStarsPolicy() = runTest {
+        // Predeclared calibration seed; never tune using holdout or claim a winner here.
+        val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(63), includeEntityRatings = true)
+        val evaluator = LabPairedEvaluator()
+        val context = RuntimeEnvironment.getApplication()
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+            val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+            val releases = scenario.catalog.associate { it.recordingId to it.releaseId }
+            val base = LabRoomBaselineArm.open(context, credits, releases, LabRoomPolicy.NATIVE_STARS)
+            try {
+                val graph = LabRoomBaselineArm.open(context, credits, releases, LabRoomPolicy.NATIVE_STARS_WITH_RELATIONSHIPS)
+                try {
+                    evaluator.compare(
+                        key, SyntheticListeningScenario.DRIFT_AT, 4,
+                        reference = { base::rank },
+                        challenger = { graph::rank },
+                    )
+                } finally { graph.close() }
+            } finally { base.close() }
+        }
+        assertEquals(15, report.rows.size)
+        assertTrue(report.rows.all { it.reference.exposures == 4 && it.challenger.exposures == 4 })
+        assertTrue(report.rows.filter { it.key.ratingMode == LabRatingMode.NONE }.all {
+            it.reference == it.challenger
+        })
+        report.metricLines("stars-vs-relationships", SyntheticListeningScenario.DRIFT_AT, 4).forEach(::println)
+    }
+
+    @Test
     fun isolatedArmRejectsRewrittenHistoryAndFutureRatingBeforeIngestion() = runTest {
         val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 33, LabProfile.FOCUSED)
         val credits = scenario.catalog.associate { it.recordingId to it.artistId }
