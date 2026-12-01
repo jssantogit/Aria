@@ -197,12 +197,12 @@ private fun parseAvailableBpms(raw: String?): List<Double>? =
  */
 private class ConservativeTagAgreement {
     private var common: Set<String>? = null
-    private var all: Set<String> = emptySet()
     private var incomplete = false
     private var sawEmpty = false
+    private var disagreed = false
 
     fun observe(values: List<String>?) {
-        if (values == null) {
+        if (values == null || values.size > 128 || values.any { it.isBlank() || it.length > 128 }) {
             incomplete = true
             return
         }
@@ -211,13 +211,14 @@ private class ConservativeTagAgreement {
             return
         }
         val normalized = values.mapTo(linkedSetOf()) { it.trim().lowercase(java.util.Locale.ROOT) }
-        all = all + normalized
-        common = common?.intersect(normalized) ?: normalized
+        val previous = common
+        if (previous != null && previous != normalized) disagreed = true
+        common = previous?.intersect(normalized) ?: normalized
     }
 
     fun labels(): List<String> = common.orEmpty().sorted()
-    fun uncertain(): Boolean = incomplete || (common == null && !sawEmpty) ||
-        (common != null && (sawEmpty || common != all))
+    fun uncertain(): Boolean = incomplete || disagreed || (common == null && !sawEmpty) ||
+        (common != null && sawEmpty)
 }
 
 internal class CanonicalLibraryAvailabilityRepository(
