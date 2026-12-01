@@ -6,18 +6,52 @@ from pathlib import Path
 from lastfm_live_summary import classify, render_summary
 
 
-def cases(lastfm_status="success", editorial_status="success", selected=0):
-    return [
-        {
+def cases(lastfm_status="success", editorial_status="success", selected=0, hints=2):
+    rows = []
+    for number in range(1, 13):
+        status = lastfm_status
+        case_editorial = editorial_status
+        case_hints = hints
+        if status != "success":
+            case_hints = 0
+            case_editorial = "not_requested"
+        if case_editorial == "not_requested":
+            case_hints = 0
+            editorial_raw = editorial_verified = intersection = 0
+        elif case_editorial == "success":
+            editorial_raw = 3
+            editorial_verified = 3
+            intersection = selected
+        else:
+            editorial_raw = editorial_verified = intersection = 0
+        rows.append({
             "scenario": number,
-            "status": lastfm_status,
-            "editorial_status": editorial_status,
-            "accepted_hints": 2,
-            "editorial_verified": 3,
-            "selected": selected,
-        }
-        for number in range(1, 13)
-    ]
+            "status": status,
+            "editorial_status": case_editorial,
+            "raw_rows": 2 if status == "success" else 0,
+            "rows_with_mbid": case_hints,
+            "accepted_hints": case_hints,
+            "editorial_raw": editorial_raw,
+            "editorial_verified": editorial_verified,
+            "mbid_intersection": intersection,
+            "selected": selected if status == "success" and case_editorial == "success" else 0,
+            "requests": 1 if status != "denied" else 0,
+        })
+    return rows
+
+
+def make_timeout(row):
+    row.update({
+        "status": "timeout",
+        "editorial_status": "not_requested",
+        "raw_rows": 0,
+        "rows_with_mbid": 0,
+        "accepted_hints": 0,
+        "editorial_raw": 0,
+        "editorial_verified": 0,
+        "mbid_intersection": 0,
+        "selected": 0,
+    })
 
 
 class LastFmLiveSummaryTest(unittest.TestCase):
@@ -41,23 +75,37 @@ class LastFmLiveSummaryTest(unittest.TestCase):
 
     def test_partial_lastfm_responses_cannot_be_called_no_intersection(self):
         rows = cases(selected=0)
-        rows[-1]["status"] = "timeout"
+        make_timeout(rows[-1])
         self.assertEqual("partial_responses", classify(rows, configured=False))
 
     def test_partial_verified_intersection_is_not_full_homologation(self):
         rows = cases(selected=1)
-        rows[-1]["status"] = "timeout"
+        make_timeout(rows[-1])
         self.assertEqual("partial_verified_intersection", classify(rows, configured=False))
 
     def test_editorial_unavailable_is_distinct_from_empty_intersection(self):
         rows = cases(editorial_status="not_requested")
-        rows[0]["editorial_status"] = "unavailable"
+        rows[0].update({
+            "rows_with_mbid": 2,
+            "accepted_hints": 2,
+            "editorial_status": "unavailable_or_timeout",
+        })
         self.assertEqual("editorial_unavailable", classify(rows, configured=False))
 
     def test_partial_editorial_failures_are_not_misreported_as_no_intersection(self):
         rows = cases(editorial_status="not_requested")
-        rows[0]["editorial_status"] = "success"
-        rows[1]["editorial_status"] = "unavailable"
+        rows[0].update({
+            "rows_with_mbid": 2,
+            "accepted_hints": 2,
+            "editorial_status": "success",
+            "editorial_raw": 3,
+            "editorial_verified": 3,
+        })
+        rows[1].update({
+            "rows_with_mbid": 2,
+            "accepted_hints": 2,
+            "editorial_status": "unavailable_or_timeout",
+        })
         self.assertEqual("editorial_incomplete", classify(rows, configured=False))
 
     def test_missing_configuration_takes_precedence_over_empty_corpus(self):
@@ -68,11 +116,19 @@ class LastFmLiveSummaryTest(unittest.TestCase):
         self.assertEqual("incomplete", classify(cases(), configured=False, malformed=1))
 
     def test_no_editorial_query_is_needed_when_lastfm_has_no_hints(self):
-        rows = cases(editorial_status="not_requested")
+        rows = cases(editorial_status="not_requested", hints=0)
         self.assertEqual(
             "observed_without_verified_intersection",
             classify(rows, configured=False),
         )
+
+    def test_inconsistent_metric_relationships_are_incomplete(self):
+        rows = cases(selected=1)
+        rows[0]["selected"] = 2
+        self.assertEqual("incomplete", classify(rows, configured=False))
+        rows = cases()
+        rows[0]["editorial_raw"] = 0
+        self.assertEqual("incomplete", classify(rows, configured=False))
 
     def test_rendered_report_is_aggregate_only_and_contains_each_case(self):
         with tempfile.TemporaryDirectory() as temporary:
