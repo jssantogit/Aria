@@ -92,7 +92,7 @@ class LabRoomPairedEvaluatorTest {
         // Diagnostic experiment: report outcomes without tuning on this run or asserting a winner.
         println("RecommendationLab matrix reference=explicit-stars challenger=production-baseline " +
             "start=${SyntheticListeningScenario.DRIFT_AT} steps=2 k=10")
-        println(report.csv())
+        report.metricLines("stars-vs-production", SyntheticListeningScenario.DRIFT_AT, 2).forEach(::println)
     }
 
     @Test
