@@ -4987,9 +4987,12 @@ private fun AriaApp(
                                 )
                             },
                             onShelfItemClick = { item, shelf ->
-                                onCanonicalShelfClick(
-                                    item, shelf.title, canonicalEditorialPlaybackSource(explore = true), shelf.catalogRole,
-                                )
+                                if (!com.music.aria.ui.isGenreCommunityRole(shelf.catalogRole) ||
+                                    (selectedTab == TAB_EXPLORE && activeGenrePagingTag == visibleGenre.tag)) {
+                                    onCanonicalShelfClick(
+                                        item, shelf.title, canonicalEditorialPlaybackSource(explore = true), shelf.catalogRole,
+                                    )
+                                }
                             },
                             onRetry = { refreshCanonicalGenreEditorial(visibleGenre.tag, true) },
                             loadingMore = genrePagingIsLoading &&
