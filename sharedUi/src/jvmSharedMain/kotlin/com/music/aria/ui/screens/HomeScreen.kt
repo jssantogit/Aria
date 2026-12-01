@@ -200,9 +200,15 @@ private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Bool
 /** Construct only exact, typed official source links. Never use free-form
  * browse IDs as URLs or route a release to a different Master. */
 internal fun discogsAttributionUrlFor(browseId: String?): String? {
-    val match = Regex("discogs:(artist|release):([1-9][0-9]{0,11})")
-        .matchEntire(browseId.orEmpty()) ?: return null
-    return "https://www.discogs.com/${match.groupValues[1]}/${match.groupValues[2]}"
+    val route = browseId.orEmpty()
+    val entity = Regex("discogs:(artist|release):([1-9][0-9]{0,11})").matchEntire(route)
+    if (entity != null) return "https://www.discogs.com/${entity.groupValues[1]}/${entity.groupValues[2]}"
+    // Genre recording routes identify a position on an exact Discogs Release.
+    // Discogs has no independent recording page for this internal route.
+    val track = Regex(
+        "discogs:genre-recording:([1-9][0-9]{0,11}):(?:(?:[1-9]|1[0-9]|2[0-4])|[1-8]-(?:[1-9]|1[0-9]|2[0-4])|[A-P](?:[1-9]|1[0-9]|2[0-4]))",
+    ).matchEntire(route) ?: return null
+    return "https://www.discogs.com/release/${track.groupValues[1]}"
 }
 
 @Composable
