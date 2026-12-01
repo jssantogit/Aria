@@ -1,0 +1,303 @@
+package com.music.aria.data.listening
+
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sqrt
+
+/** Independent horizons and polarities prevent a single averaged taste vector. */
+internal enum class MusicTasteHorizon { LONG_TERM, RECENT }
+internal enum class MusicTastePolarity { POSITIVE, NEGATIVE }
+internal enum class MusicTasteSignalSource { EXPLICIT_RATING, LISTENING_BEHAVIOR }
+
+/**
+ * One canonical recording's observed preference signal and catalog semantics.
+ * Strength is signed, normalized evidence; it is neither a star value nor a probability.
+ */
+internal data class MusicTasteSeed(
+    val recordingId: String,
+    val evidence: MusicSemanticEvidence,
+    val strength: Double,
+    val confidence: Double,
+    val horizon: MusicTasteHorizon,
+    val source: MusicTasteSignalSource,
+) {
+    init {
+        require(recordingId.isNotBlank() && evidence.recordingId == recordingId)
+        require(strength.isFinite() && strength in -1.0..1.0 && strength != 0.0)
+        require(confidence.isFinite() && confidence in 0.0..1.0 && confidence > 0.0)
+    }
+
+    val polarity: MusicTastePolarity
+        get() = if (strength > 0.0) MusicTastePolarity.POSITIVE else MusicTastePolarity.NEGATIVE
+}
+
+/** Explicit ratings and terminal listening outcomes remain different evidence sources. */
+internal object MusicTasteSeedFactory {
+    fun explicitRating(
+        evidence: MusicSemanticEvidence,
+        rating: Double?,
+        policy: PersonalRankerPolicy = PersonalRankerPolicy(),
+    ): MusicTasteSeed? {
+        if (rating == null || !rating.isFinite()) return null
+        val raw = policy.explicitPreference(rating)
+        if (raw == 0.0) return null
+        val bound = if (raw > 0.0) policy.favoriteExplicitScore else -policy.minimumExplicitScore
+        if (!bound.isFinite() || bound <= 0.0) return null
+        return MusicTasteSeed(
+            recordingId = evidence.recordingId,
+            evidence = evidence,
+            strength = (raw / bound).coerceIn(-1.0, 1.0),
+            confidence = 1.0,
+            horizon = MusicTasteHorizon.LONG_TERM,
+            source = MusicTasteSignalSource.EXPLICIT_RATING,
+        )
+    }
+
+    fun listeningBehavior(
+        evidence: MusicSemanticEvidence,
+        window: TasteWindowEvidence,
+        horizon: MusicTasteHorizon,
+    ): MusicTasteSeed? {
+        if (window.observations < 2.0) return null
+        val balance = window.balance ?: return null
+        val strength = (balance * 2.0).coerceIn(-1.0, 1.0)
+        if (abs(strength) < 0.05) return null
+        val confidence = (window.observations / (window.observations + 4.0)).coerceIn(0.0, 1.0)
+        if (confidence <= 0.0) return null
+        return MusicTasteSeed(
+            recordingId = evidence.recordingId,
+            evidence = evidence,
+            strength = strength,
+            confidence = confidence,
+            horizon = horizon,
+            source = MusicTasteSignalSource.LISTENING_BEHAVIOR,
+        )
+    }
+}
+
+internal data class MusicTasteProfile(
+    /** Ephemeral deterministic ID; never persisted as user identity. */
+    val id: String,
+    val horizon: MusicTasteHorizon,
+    val polarity: MusicTastePolarity,
+    val centroid: Map<String, Double>,
+    val supportCount: Int,
+    val effectiveSupport: Double,
+    val confidence: Double,
+    val explicitSeedCount: Int,
+    val behaviorSeedCount: Int,
+)
+
+internal data class MusicTasteProfileBuildResult(
+    val profiles: List<MusicTasteProfile>,
+    val duplicateSeedsCollapsed: Int,
+    val seedsWithoutSemanticEvidence: Int,
+    val seedsBeyondProfileLimit: Int,
+)
+
+internal data class MusicTasteProfileMatch(
+    val profileId: String,
+    val similarity: Double,
+    val profileConfidence: Double,
+    /** Similarity damped by evidence maturity; not a final rank score. */
+    val affinity: Double,
+)
+
+internal data class MusicTasteAffinity(
+    val longTermPositive: MusicTasteProfileMatch?,
+    val longTermNegative: MusicTasteProfileMatch?,
+    val recentPositive: MusicTasteProfileMatch?,
+    val recentNegative: MusicTasteProfileMatch?,
+)
+
+/**
+ * Deterministic sparse multi-interest clustering (Embers-inspired architecture, not an
+ * Embers reproduction). Genre/style/mood remain separate weighted channels. No acoustic
+ * claims, taxonomy inference, provider requests, persistence, or production rank changes.
+ *
+ * Each recording contributes at most once per horizon. Explicit track stars take precedence
+ * over behavioral evidence for that same recording/window; recent and long-term observations
+ * remain separate. Unknown labels abstain rather than becoming negative dimensions.
+ */
+internal class MusicTasteProfileBuilder(
+    private val maximumProfilesPerGroup: Int = 4,
+    private val minimumClusterSimilarity: Double = 0.48,
+) {
+    init {
+        require(maximumProfilesPerGroup in 1..12)
+        require(minimumClusterSimilarity.isFinite() && minimumClusterSimilarity in 0.0..1.0)
+    }
+
+    fun build(seeds: List<MusicTasteSeed>): MusicTasteProfileBuildResult {
+        require(seeds.all { it.recordingId == it.evidence.recordingId })
+        val selected = collapseDuplicateRecordingWindows(seeds)
+        var noSemantics = 0
+        var overflow = 0
+        val profiles = mutableListOf<MusicTasteProfile>()
+
+        for (horizon in MusicTasteHorizon.values()) {
+            for (polarity in MusicTastePolarity.values()) {
+                val group = selected.filter { it.horizon == horizon && it.polarity == polarity }
+                    .sortedWith(
+                        compareByDescending<MusicTasteSeed> { abs(it.strength) * it.confidence }
+                            .thenBy { it.recordingId },
+                    )
+                val clusters = mutableListOf<MutableTasteCluster>()
+                for (seed in group) {
+                    val vector = semanticVector(seed.evidence)
+                    if (vector.isEmpty()) {
+                        noSemantics++
+                        continue
+                    }
+                    val nearest = clusters.mapIndexedNotNull { index, cluster ->
+                        cosine(vector, cluster.centroid())?.let { index to it }
+                    }.maxWithOrNull(compareBy<Pair<Int, Double>> { it.second }.thenBy { -it.first })
+                    if (nearest != null && nearest.second >= minimumClusterSimilarity) {
+                        clusters[nearest.first].add(seed, vector)
+                    } else if (clusters.size < maximumProfilesPerGroup) {
+                        clusters += MutableTasteCluster().also { it.add(seed, vector) }
+                    } else {
+                        // Never force unrelated interests into an arbitrary existing profile.
+                        overflow++
+                    }
+                }
+                val ordered = clusters.map { it.snapshot() }.sortedWith(
+                    compareByDescending<MusicTasteProfile> { it.supportCount }
+                        .thenByDescending { it.effectiveSupport }
+                        .thenBy { it.centroid.keys.sorted().joinToString("|") },
+                )
+                ordered.forEachIndexed { index, profile ->
+                    profiles += profile.copy(
+                        id = "${horizon.name.lowercase(Locale.ROOT)}-${polarity.name.lowercase(Locale.ROOT)}-$index",
+                    )
+                }
+            }
+        }
+        return MusicTasteProfileBuildResult(
+            profiles = profiles,
+            duplicateSeedsCollapsed = seeds.size - selected.size,
+            seedsWithoutSemanticEvidence = noSemantics,
+            seedsBeyondProfileLimit = overflow,
+        )
+    }
+
+    fun match(
+        evidence: MusicSemanticEvidence,
+        profiles: List<MusicTasteProfile>,
+    ): MusicTasteAffinity {
+        val vector = semanticVector(evidence)
+        if (vector.isEmpty()) return MusicTasteAffinity(null, null, null, null)
+        fun best(horizon: MusicTasteHorizon, polarity: MusicTastePolarity): MusicTasteProfileMatch? =
+            profiles.asSequence()
+                .filter { it.horizon == horizon && it.polarity == polarity }
+                .mapNotNull { profile ->
+                    cosine(vector, profile.centroid)?.takeIf { it > 0.0 }?.let { similarity ->
+                        MusicTasteProfileMatch(
+                            profileId = profile.id,
+                            similarity = similarity,
+                            profileConfidence = profile.confidence,
+                            affinity = (similarity * profile.confidence).coerceIn(0.0, 1.0),
+                        )
+                    }
+                }
+                .maxWithOrNull(compareBy<MusicTasteProfileMatch> { it.affinity }.thenBy { it.profileId })
+        return MusicTasteAffinity(
+            longTermPositive = best(MusicTasteHorizon.LONG_TERM, MusicTastePolarity.POSITIVE),
+            longTermNegative = best(MusicTasteHorizon.LONG_TERM, MusicTastePolarity.NEGATIVE),
+            recentPositive = best(MusicTasteHorizon.RECENT, MusicTastePolarity.POSITIVE),
+            recentNegative = best(MusicTasteHorizon.RECENT, MusicTastePolarity.NEGATIVE),
+        )
+    }
+
+    private fun collapseDuplicateRecordingWindows(seeds: List<MusicTasteSeed>): List<MusicTasteSeed> {
+        val groups = seeds.groupBy { it.horizon to it.recordingId }
+        return groups.toSortedMap(compareBy<Pair<MusicTasteHorizon, String>> { it.first.ordinal }.thenBy { it.second })
+            .values.map { group ->
+                val explicit = group.filter { it.source == MusicTasteSignalSource.EXPLICIT_RATING }
+                val preferred = if (explicit.isNotEmpty()) explicit else group
+                require(preferred.distinct().size == 1) {
+                    "Conflicting taste signals for one recording and horizon"
+                }
+                preferred.first()
+            }
+    }
+
+    private class MutableTasteCluster {
+        private val sums = sortedMapOf<String, Double>()
+        private var support = 0
+        private var effectiveSupport = 0.0
+        private var confidenceSum = 0.0
+        private var explicit = 0
+        private var behavior = 0
+
+        fun add(seed: MusicTasteSeed, vector: Map<String, Double>) {
+            val weight = abs(seed.strength) * seed.confidence
+            require(weight.isFinite() && weight > 0.0)
+            vector.forEach { (token, value) -> sums[token] = (sums[token] ?: 0.0) + value * weight }
+            support++
+            effectiveSupport += weight
+            confidenceSum += seed.confidence
+            when (seed.source) {
+                MusicTasteSignalSource.EXPLICIT_RATING -> explicit++
+                MusicTasteSignalSource.LISTENING_BEHAVIOR -> behavior++
+            }
+        }
+
+        fun centroid(): Map<String, Double> =
+            if (effectiveSupport <= 0.0) emptyMap() else sums.mapValues { it.value / effectiveSupport }
+
+        fun snapshot(): MusicTasteProfile {
+            val confidence = (confidenceSum / support) * (1.0 - exp(-effectiveSupport))
+            return MusicTasteProfile(
+                id = "",
+                horizon = MusicTasteHorizon.LONG_TERM, // replaced by the builder's group
+                polarity = MusicTastePolarity.POSITIVE, // replaced by the builder's group
+                centroid = centroid(),
+                supportCount = support,
+                effectiveSupport = effectiveSupport,
+                confidence = confidence.coerceIn(0.0, 1.0),
+                explicitSeedCount = explicit,
+                behaviorSeedCount = behavior,
+            )
+        }
+    }
+
+    private fun semanticVector(evidence: MusicSemanticEvidence): Map<String, Double> {
+        val weights = mapOf(
+            MusicSemanticField.GENRE to 1.0,
+            MusicSemanticField.STYLE to 1.2,
+            MusicSemanticField.MOOD to 0.7,
+        )
+        val raw = sortedMapOf<String, Double>()
+        for ((field, channelWeight) in weights) {
+            val labels = evidence.labels[field] ?: continue
+            val coverageWeight = when (labels.coverage) {
+                MusicSemanticCoverage.UNKNOWN -> 0.0
+                MusicSemanticCoverage.PARTIAL -> 0.5
+                MusicSemanticCoverage.COMPLETE -> 1.0
+            }
+            val values = labels.values.map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() && it.length <= 128 }.distinct().sorted()
+            if (values.isEmpty() || coverageWeight == 0.0) continue
+            val perLabel = channelWeight * coverageWeight / sqrt(values.size.toDouble())
+            values.forEach { value ->
+                val token = "${field.name.lowercase(Locale.ROOT)}:$value"
+                raw[token] = perLabel
+            }
+        }
+        val norm = sqrt(raw.values.sumOf { it * it })
+        if (norm <= 0.0 || !norm.isFinite()) return emptyMap()
+        return raw.mapValues { it.value / norm }
+    }
+
+    private fun cosine(a: Map<String, Double>, b: Map<String, Double>): Double? {
+        if (a.isEmpty() || b.isEmpty()) return null
+        val dot = a.entries.sumOf { (token, value) -> value * (b[token] ?: 0.0) }
+        if (dot <= 0.0) return null
+        val normA = sqrt(a.values.sumOf { it * it })
+        val normB = sqrt(b.values.sumOf { it * it })
+        if (!normA.isFinite() || !normB.isFinite() || normA <= 0.0 || normB <= 0.0) return null
+        return (dot / (normA * normB)).coerceIn(0.0, 1.0)
+    }
+}
