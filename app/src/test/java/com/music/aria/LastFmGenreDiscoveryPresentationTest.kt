@@ -137,6 +137,12 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(listOf(unseen.card), genreCommunityShelf(listOf(alternate, unseen), existing, known)?.items)
         assertTrue(visibleGenreRecordingMbids(existing,
             listOf(evidence, evidence.copy(recordingMbid = unseen.recordingMbid)), emptyList()).isEmpty())
+        assertTrue(visibleGenreRecordingMbids(existing,
+            listOf(evidence, evidence.copy(artist = "Contradictory credit")), emptyList()).isEmpty())
+        val discogsProof = DiscogsGenreRecordingProof(123, "1", visible.recordingMbid,
+            visible.card.title, visible.card.subtitle)
+        assertTrue(visibleGenreRecordingMbids(existing, emptyList(),
+            listOf(discogsProof, discogsProof.copy(title = "Contradictory title"))).isEmpty())
     }
 
     @Test fun highestRankedTrackRemainsTheLeaderEvenWhenItsDisplayedCreditIsMissing() {
