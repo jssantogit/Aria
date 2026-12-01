@@ -31,7 +31,9 @@ internal suspend fun <T> readLastFmGenreDiscovery(
     val live = currentProofs().toSet()
     if (requested.none { it in live } || !lease.isCurrent()) return null
     // Retain the entire original batch to allow the selector to detect conflicts.
-    return LastFmGenreDiscoverySnapshot(route, label, provider, requested, result.hints)
+    return LastFmGenreDiscoverySnapshot(route, label, provider, requested, result.hints) {
+        lease.isCurrent() && reader.isCurrentTrackRead(label, result)
+    }
 }
 
 internal fun lastFmGenreDiscoveryCapabilities(provider: ProviderKey): List<Pair<ProviderCapability, ProviderKey>> {
