@@ -2576,21 +2576,12 @@ private fun AriaApp(
     val onBrowseLongPress: (ShelfItem) -> Unit = { item ->
         val id = item.browseId
         val type = id?.let { viewModel.browseTypeOf(it) }
-        if (selectedTab == TAB_EXPLORE &&
-            id?.startsWith("apple_music_web:") != true &&
-            com.music.aria.ui.isVisibleGenreCommunityCard(
-                (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
-            )) {
-            providerShelfHeld.hold(item, fromCommunity = true)
-        } else if (id?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
+        if (id?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
             // The held menu rechecks the exact ranked recording proof.
             providerShelfHeld.hold(item)
         } else if (id?.startsWith("apple_music_web:") == true) {
             // Same lifted-card menu as native catalog search; no legacy media actions.
-            amsShelfHeld.hold(item, amsHoldScope, fromCommunity = selectedTab == TAB_EXPLORE &&
-                com.music.aria.ui.isVisibleGenreCommunityCard(
-                    (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
-                ))
+            amsShelfHeld.hold(item, amsHoldScope)
         } else if (id?.startsWith("discogs:") == true || id?.startsWith("itunes:") == true) {
             // Source-only metadata never enters the legacy collection actions.
             providerShelfHeld.hold(item)
@@ -5013,6 +5004,20 @@ private fun AriaApp(
                             // heading. Do not apply Home's upward title lift.
                             reserveFloatingBackSpace = true,
                             onItemLongPress = onShelfLongPress,
+                            onShelfItemLongPress = { item, shelf ->
+                                if (com.music.aria.ui.isGenreCommunityRole(shelf.catalogRole)) {
+                                    // A stale community card cannot fall through to a regular media menu.
+                                    if (selectedTab == TAB_EXPLORE &&
+                                        activeGenrePagingTag == visibleGenre.tag &&
+                                        com.music.aria.ui.isVisibleGenreCommunityCard(
+                                            (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
+                                        )) {
+                                        if (item.browseId?.startsWith("apple_music_web:") == true)
+                                            amsShelfHeld.hold(item, amsHoldScope, fromCommunity = true)
+                                        else providerShelfHeld.hold(item, fromCommunity = true)
+                                    }
+                                } else onShelfLongPress(item)
+                            },
                             editorialAttribution = if (
                                 (canonicalGenreState as? UiState.Success)?.data?.any { shelf ->
                                     shelf.items.any { item ->
