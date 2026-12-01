@@ -559,6 +559,53 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun nativeAndTemporalRankObservedManualChoicesWithoutCounterfactualFeedback() = runTest {
+        val catalog = LabSharedCatalogKey(12345L)
+        val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
+        val specs = (0 until 50).map { index ->
+            LabCollaborativeListenerSpec(LabSplit.CALIBRATION, 200 + index,
+                LabProfile.values()[index % LabProfile.values().size],
+                LabRatingMode.values()[index % LabRatingMode.values().size])
+        }
+        val model = LabLatentFactorTrainer().train(buildLabCollaborativeTrainingCorpus(catalog, specs, trainingCutoff))
+        val frozen = LabFactorArtifactCodec.encode(model)
+        val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
+        val end = SyntheticListeningScenario.END
+        for (key in LabMatrixPlan(LabSplit.CALIBRATION, listOf(350)).keys()) {
+            val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+            val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+            val observed = scenario.observedBefore(end)
+            val actions = mutableListOf<LabRatingAction>()
+            observed.forEachIndexed { index, event ->
+                scenario.ratingAfter(event, observed.take(index), actions, key.ratingMode)?.let(actions::add)
+            }
+            val context = RuntimeEnvironment.getApplication()
+            val reference = LabRoomBaselineArm.open(context, credits)
+            try {
+                val challenger = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS, factorModel = model)
+                try {
+                    val pair = LabManualReplay.compare(observed, actions, credits.keys, start, end,
+                        reference = reference::rank, challenger = challenger::rank)
+                    val a = pair.reference
+                    val b = pair.challenger
+                    assertEquals(a.observedChoices, b.observedChoices)
+                    assertEquals(a.observedChoices, a.rankedChoices)
+                    assertEquals(b.observedChoices, b.rankedChoices)
+                    assertEquals(a.unselectedAutomatic, b.unselectedAutomatic)
+                    assertEquals(a.unselectedIncomplete, b.unselectedIncomplete)
+                    assertEquals(28, a.observedChoices + a.unselectedAutomatic + a.unselectedIncomplete)
+                    println(listOf("ARIA_MANUAL_REPLAY_V1", key.ordinal, key.profile, key.ratingMode,
+                        a.observedChoices, a.rankedChoices, b.rankedChoices, a.hitRateAtK, b.hitRateAtK,
+                        a.reciprocalRankAtK, b.reciprocalRankAtK, a.discountedHitAtK, b.discountedHitAtK,
+                        a.unselectedAutomatic, a.unselectedIncomplete).joinToString(",") { it?.toString() ?: "" })
+                } finally { challenger.close() }
+            } finally { reference.close() }
+        }
+        assertArrayEquals(frozen, LabFactorArtifactCodec.encode(model))
+    }
+
+    @Test
     fun temporalExposureRotationIsComparedAcrossCalibrationProfiles() = runTest {
         val catalog = LabSharedCatalogKey(12345L)
         val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
