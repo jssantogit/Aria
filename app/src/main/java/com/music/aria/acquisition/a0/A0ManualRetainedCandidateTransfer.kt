@@ -115,7 +115,12 @@ internal object A0ManualRetainedCandidateTransfer {
             report(Stage.SESSION_REVOKED)
             return Status.TRANSFER_FAILED
         }
-        if(canonicalPreflight()!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
+        val initialCanonical=canonicalPreflight()
+        if(revoked()) {
+            report(Stage.SESSION_REVOKED)
+            return Status.TRANSFER_FAILED
+        }
+        if(initialCanonical!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
             report(Stage.CANONICAL_REJECTED)
             return Status.PRECHECK_REJECTED
         }
@@ -170,7 +175,12 @@ internal object A0ManualRetainedCandidateTransfer {
                 report(Stage.SESSION_REVOKED)
                 return Status.TRANSFER_FAILED
             }
-            if(canonicalPreflight()!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
+            val postReceiptCanonical=canonicalPreflight()
+            if(revoked()) {
+                report(Stage.SESSION_REVOKED)
+                return Status.TRANSFER_FAILED
+            }
+            if(postReceiptCanonical!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
                 report(Stage.CANONICAL_REJECTED)
                 return Status.PRECHECK_REJECTED
             }

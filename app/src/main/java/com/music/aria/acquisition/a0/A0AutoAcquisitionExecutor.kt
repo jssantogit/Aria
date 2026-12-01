@@ -161,6 +161,10 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                     return report(cancelled(sequence.attemptsStarted))
                 }
                 val stale=canonicalFailure()
+                if(revoked()) {
+                    sequence.cancel()
+                    return report(cancelled(sequence.attemptsStarted))
+                }
                 if(stale!=null) {
                     sequence.cancel()
                     return report(manual(stale,sequence.attemptsStarted))
@@ -200,7 +204,8 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                         try {
                             val requestRevoked=revoked()
                             val staleAfterReceipt=if(requestRevoked)null else canonicalFailure()
-                            if(requestRevoked) {
+                            val revokedDuringPreflight=revoked()
+                            if(requestRevoked || revokedDuringPreflight) {
                                 sequence.cancel()
                                 result=cancelled(sequence.attemptsStarted)
                             } else if(staleAfterReceipt!=null) {
@@ -244,7 +249,10 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                                             sequence.attemptsStarted)
                                     } else {
                                         val staleBeforePublish=canonicalFailure()
-                                        if(staleBeforePublish!=null) {
+                                        if(revoked()) {
+                                            sequence.cancel()
+                                            result=cancelled(sequence.attemptsStarted)
+                                        } else if(staleBeforePublish!=null) {
                                             sequence.cancel()
                                             result=manual(staleBeforePublish,sequence.attemptsStarted)
                                         } else {
