@@ -67,6 +67,8 @@ class A0V2LocalReceiptInstrumentedTest {
             assertEquals(expected,bound.recheckBeforePublication(receipt))
             assertEquals(A0V2AndroidReceiptValidation.Recheck.CANCELLED,
                 bound.recheckBeforePublication(receipt){true})
+            assertEquals(A0V2AndroidReceiptValidation.Recheck.CANCELLED,
+                bound.recheckBeforePublication(receipt))
             check(receipt,tags,result)
         } finally {
             assertTrue("Private fixture cleanup failed",root.deleteRecursively())
@@ -281,6 +283,22 @@ class A0V2LocalReceiptInstrumentedTest {
             assertEquals(A0V2ReceiptIntegrity.Status.CHANGED,changed.before)
             assertNull(changed.verdict)
             assertFalse(changed.authorizesPublication)
+            // Restoring bytes does not rehabilitate the previous observation.
+            java.io.RandomAccessFile(receipt.file,"rw").use {
+                it.seek(receipt.byteCount-1)
+                val current=it.readUnsignedByte()
+                it.seek(receipt.byteCount-1)
+                it.writeByte(current xor 1)
+            }
+            Files.setLastModifiedTime(receipt.file.toPath(),timestamp)
+            assertEquals(A0V2ReceiptIntegrity.Status.MATCH,
+                A0V2ReceiptIntegrity.verify(receipt,root))
+            assertEquals(A0V2AndroidReceiptValidation.Recheck.INTEGRITY_FAILED,
+                previous.recheckBeforePublication(receipt))
+            val fresh=A0V2AndroidReceiptValidation.inspect(intent,"mp3",receipt,root)
+            assertEquals(A0V2AndroidReceiptValidation.Recheck.MATCH,
+                fresh.recheckBeforePublication(receipt))
+            assertFalse(fresh.authorizesPublication)
         }
     }
 }

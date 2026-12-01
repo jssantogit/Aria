@@ -18,27 +18,37 @@ internal object A0V2AndroidReceiptValidation {
         private val observedReceipt:A0VerifiedByteStager.Receipt?=null,
         private val privateDirectory:File?=null) {
         val authorizesPublication:Boolean get()=false
+        // A failed integrity check or cancelled observation permanently
+        // invalidates this diagnostic result. A fresh observation is required.
+        // This latch does not replace exclusive ownership of the staged file.
+        private var invalidated:Recheck?=null
         override fun toString()="ReceiptValidation(status=$status)"
         /**
          * A diagnostic fence, not a permit or a publisher. The owner must
          * maintain exclusive staging access through the actual publication.
          * Never substitute another receipt, even with equal bytes or tags.
          */
-        fun recheckBeforePublication(receipt:A0VerifiedByteStager.Receipt,
+        @Synchronized fun recheckBeforePublication(receipt:A0VerifiedByteStager.Receipt,
             cancelled:()->Boolean={false}):Recheck {
             check(Looper.myLooper()!=Looper.getMainLooper())
-            if(cancelled() || Thread.currentThread().isInterrupted)return Recheck.CANCELLED
+            invalidated?.let { return it }
+            if(cancelled() || Thread.currentThread().isInterrupted) {
+                invalidated=Recheck.CANCELLED
+                return Recheck.CANCELLED
+            }
             if(status!=Status.OBSERVED || before!=A0V2ReceiptIntegrity.Status.MATCH ||
                 after!=A0V2ReceiptIntegrity.Status.MATCH ||
                 verdict?.status!=A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)
                 return Recheck.NOT_COMPATIBLE
             if(observedReceipt!==receipt)return Recheck.RECEIPT_MISMATCH
             val root=privateDirectory ?:return Recheck.INTEGRITY_FAILED
-            return when(A0V2ReceiptIntegrity.verify(receipt,root,cancelled)) {
+            val outcome=when(A0V2ReceiptIntegrity.verify(receipt,root,cancelled)) {
                 A0V2ReceiptIntegrity.Status.MATCH -> Recheck.MATCH
                 A0V2ReceiptIntegrity.Status.CANCELLED -> Recheck.CANCELLED
                 else -> Recheck.INTEGRITY_FAILED
             }
+            if(outcome!=Recheck.MATCH)invalidated=outcome
+            return outcome
         }
     }
     fun inspect(intent:A0CanonicalAcquisitionIntent,extension:String,
