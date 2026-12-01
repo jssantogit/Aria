@@ -1,0 +1,90 @@
+package com.music.aria.acquisition.a0
+
+import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class A0V2PrivateReceiptOwnerTest {
+    @get:Rule val temp=TemporaryFolder()
+    private val bytes=ByteArray(128*1024) { (it%251).toByte() }
+    private fun owner()=checkNotNull(A0V2PrivateReceiptOwner.create(temp.root.canonicalFile))
+
+    @Test fun freshOwnerStagesOnceAndExcludesCleanupUntilLeaseReleased() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        assertFalse(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        assertNull(owner.acquire())
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+        assertEquals(A0V2ReceiptIntegrity.Status.MATCH,
+            A0V2ReceiptIntegrity.verify(lease.receipt,lease.directory))
+        lease.close()
+        val next=checkNotNull(owner.acquire())
+        lease.close()
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+        next.close()
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
+        assertFalse(lease.directory.exists())
+        assertNull(owner.acquire())
+    }
+
+    @Test fun ownersDoNotShareDirectoriesOrReceipts() {
+        val first=owner()
+        val second=owner()
+        assertTrue(first.stage(bytes.inputStream(),bytes.size.toLong()))
+        assertTrue(second.stage(bytes.inputStream(),bytes.size.toLong()))
+        val a=checkNotNull(first.acquire())
+        val b=checkNotNull(second.acquire())
+        assertNotEquals(a.directory,b.directory)
+        a.close()
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,first.discard())
+        assertTrue(b.receipt.file.exists())
+        b.close()
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,second.discard())
+    }
+
+    @Test fun unknownChildrenAreNeverRecursivelyRemoved() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        val unknown=java.io.File(lease.directory,"unrelated").apply { writeText("preserve") }
+        lease.close()
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.FAILED,owner.discard())
+        assertTrue(unknown.exists())
+        assertTrue(lease.receipt.file.exists())
+        assertNull(owner.acquire())
+    }
+
+    @Test fun substitutedDirectoryIsNotAdoptedOrDeleted() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        val root=lease.directory.toPath()
+        lease.close()
+        val original=root.resolveSibling("original-owned")
+        Files.move(root,original)
+        Files.createDirectory(root)
+        val unrelated=Files.write(root.resolve("unrelated"),byteArrayOf(1))
+        assertNull(owner.acquire())
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.FAILED,owner.discard())
+        assertTrue(Files.exists(unrelated))
+        assertTrue(Files.exists(original.resolve(lease.receipt.file.name)))
+    }
+
+    @Test fun failedStagingCannotYieldLease() {
+        val owner=owner()
+        assertFalse(owner.stage(bytes.copyOf(50).inputStream(),bytes.size.toLong()))
+        assertNull(owner.acquire())
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
+    }
+
+    @Test fun symlinkedCacheIsRejectedBeforeCreatingChild() {
+        val actual=temp.newFolder("actual")
+        val link=Files.createSymbolicLink(temp.root.toPath().resolve("redirect"),actual.toPath())
+        assertNull(A0V2PrivateReceiptOwner.create(link.toFile()))
+        assertTrue(actual.listFiles().orEmpty().isEmpty())
+        Files.delete(link)
+    }
+}
