@@ -21,3 +21,41 @@ internal fun labSemanticEvidence(track: LabTrack): MusicSemanticEvidence {
         tempo = MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN),
     )
 }
+
+internal enum class LabMetadataCondition { CLEAN, SPARSE, NOISY, ABSENT }
+
+/** Fixture-only corruption; independent of the user's preference, ratings and outcomes. */
+internal fun labCatalogMetadata(
+    tracks: List<LabTrack>,
+    seed: Long,
+    condition: LabMetadataCondition,
+): Map<String, MusicSemanticEvidence> {
+    require(tracks.map { it.recordingId }.distinct().size == tracks.size)
+    fun draw(id: String, field: MusicSemanticField): Int {
+        // Separate deterministic stream per observable recording and field.
+        val mixed = seed xor (id.hashCode().toLong() shl 16) xor (field.ordinal.toLong() * 0x9E3779B9L)
+        return java.util.Random(mixed).nextInt(100)
+    }
+    return tracks.associate { track ->
+        val clean = labSemanticEvidence(track)
+        val wrong = labSemanticEvidence(track.copy(style = (track.style + 1) % 4))
+        val fields = MusicSemanticField.values().associateWith { field ->
+            val value = clean.labels.getValue(field)
+            val other = wrong.labels.getValue(field)
+            val unknown = MusicSemanticLabels(emptySet(), MusicSemanticCoverage.UNKNOWN)
+            val observed = draw(track.recordingId, field)
+            when (condition) {
+                LabMetadataCondition.CLEAN -> value
+                LabMetadataCondition.ABSENT -> unknown
+                LabMetadataCondition.SPARSE -> if (observed < 60) unknown else value
+                LabMetadataCondition.NOISY -> when {
+                    observed < 25 -> unknown
+                    observed < 45 -> other
+                    observed < 60 -> MusicSemanticLabels(value.values + other.values, MusicSemanticCoverage.COMPLETE)
+                    else -> value
+                }
+            }
+        }
+        track.recordingId to clean.copy(labels = fields)
+    }
+}
