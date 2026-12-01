@@ -242,18 +242,23 @@ class A0V2LocalReceiptInstrumentedTest {
             try {
                 assertTrue(receipt.file.inputStream().use { sessionOwner.stage(it,receipt.byteCount) })
                 val (sessionFlow,sessionAttempt)=localAttempt(receipt,bind=false)
-                val session=checkNotNull(A0V2OwnedLocalSession.open(
-                    sessionOwner,sessionFlow,sessionAttempt))
+                val session=checkNotNull(kotlinx.coroutines.runBlocking {
+                    A0V2OwnedLocalSession.openChecked(sessionOwner,sessionFlow,sessionAttempt)
+                })
                 try {
                     assertNull(A0V2OwnedLocalSession.open(sessionOwner,sessionFlow,sessionAttempt))
                     assertNull(session.previewBoundary())
                     assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,sessionOwner.discard())
                     assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,
-                        checkNotNull(session.inspect()).await(30_000))
+                        checkNotNull(kotlinx.coroutines.runBlocking {
+                            session.inspectChecked()
+                        }).await(30_000))
                     assertEquals(A0V2AttemptLifecycle.State.VALIDATED,session.state)
                     assertNull(session.inspect())
                     assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,
-                        checkNotNull(session.previewBoundary()).await(30_000))
+                        checkNotNull(kotlinx.coroutines.runBlocking {
+                            session.previewBoundaryChecked()
+                        }).await(30_000))
                     assertEquals(A0V2AttemptLifecycle.State.PUBLISHING,session.state)
                     assertFalse(session.authorizesTransfer)
                     assertFalse(session.authorizesPublication)

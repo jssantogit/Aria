@@ -54,11 +54,13 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
      * a transaction spanning the native reader or a publication permit.
      */
     suspend fun refreshCatalogReference():Boolean {
-        val check=catalogCurrent ?:return synchronized(this) { fenceRequest() }
         val checkpoint=synchronized(this) {
             if(state !in setOf(State.READY,State.CONNECTING,State.ACCEPTED,
                     State.RECEIVED,State.VALIDATED) || !fenceRequest())return false
             Triple(state,current,next)
+        }
+        val check=catalogCurrent ?:return synchronized(this) {
+            checkpoint==Triple(state,current,next) && fenceRequest()
         }
         val fresh=try {
             check()

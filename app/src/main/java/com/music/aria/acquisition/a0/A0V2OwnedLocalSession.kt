@@ -19,6 +19,18 @@ internal class A0V2OwnedLocalSession private constructor(
     val authorizesTransfer:Boolean get()=false
     val authorizesPublication:Boolean get()=false
 
+    /** Explicit suspend checkpoints for a catalog-backed local session.
+     * No database calls under the session or lifecycle monitor. */
+    suspend fun inspectChecked():A0V2BoundedLocalWorker.Ticket? {
+        if(!flow.refreshCatalogReference())return null
+        return inspect()
+    }
+
+    suspend fun previewBoundaryChecked():A0V2BoundedLocalWorker.Ticket? {
+        if(!flow.refreshCatalogReference())return null
+        return previewBoundary()
+    }
+
     @Synchronized fun inspect():A0V2BoundedLocalWorker.Ticket? {
         if(closed || state!=A0V2AttemptLifecycle.State.RECEIVED)return null
         return worker.submitOwnedReceiptInspection(flow,attempt,lease)
@@ -44,6 +56,12 @@ internal class A0V2OwnedLocalSession private constructor(
     }
 
     companion object {
+        suspend fun openChecked(owner:A0V2PrivateReceiptOwner,flow:A0V2AttemptLifecycle,
+            attempt:A0V2AttemptLifecycle.Attempt):A0V2OwnedLocalSession? {
+            if(!flow.refreshCatalogReference())return null
+            return open(owner,flow,attempt)
+        }
+
         fun open(owner:A0V2PrivateReceiptOwner,flow:A0V2AttemptLifecycle,
             attempt:A0V2AttemptLifecycle.Attempt):A0V2OwnedLocalSession? {
             val lease=owner.acquire() ?:return null
