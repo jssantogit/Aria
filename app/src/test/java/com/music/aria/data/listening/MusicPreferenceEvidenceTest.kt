@@ -50,6 +50,36 @@ class MusicPreferenceEvidenceTest {
     }
 
     @Test
+    fun boundedRelationshipPriorProtectsAllDirectStarsAndPreservesSignedEvidence() {
+        val identity = MusicIdentityEvidence("candidate", setOf("a"), setOf("r"), setOf("g"))
+        val keys = identity.keys().associateWith { MusicEntityPreference(it, 5.0, 100L) }
+        val overlap = MusicIdentityOverlap(setOf("a"), setOf("r"), setOf("g"))
+        val prior = MusicRelationshipPrior()
+        val positive = MusicNeighborhoodEvidence("candidate",
+            listOf(MusicNeighborSeed("seed", 5.0, overlap)), emptyList())
+        val unknown = prior.score(identity.attachPreferences(null, keys), positive)
+        assertEquals(4.0, unknown.entityAdjustment, 0.0)
+        assertEquals(4.0 / 3.0, unknown.neighborAdjustment, 1e-12)
+        assertEquals(1, unknown.positiveSeedCount)
+        assertTrue(unknown.adjustment in 0.0..6.0)
+        for (stars in listOf(1.0, 2.5, 3.0, 4.5, 5.0)) {
+            val direct = ExplicitRecordingRatingSignal("candidate", stars, 100L, 100L,
+                RecordingRatingDirection.INITIAL_SET, true)
+            val protected = prior.score(identity.attachPreferences(direct, keys), positive)
+            assertTrue(protected.protectedByDirectRating)
+            assertEquals(0.0, protected.adjustment, 0.0)
+        }
+        val negative = MusicNeighborhoodEvidence("candidate", emptyList(),
+            listOf(MusicNeighborSeed("negative", 1.0, overlap)))
+        assertTrue(prior.score(identity.attachPreferences(null, emptyMap()), negative).adjustment < 0)
+        assertEquals(0.0, prior.score(identity.attachPreferences(null, emptyMap()),
+            MusicNeighborhoodEvidence("candidate", emptyList(), emptyList())).adjustment, 0.0)
+        val clear = ExplicitRecordingRatingSignal("candidate", null, null, 100L,
+            RecordingRatingDirection.CLEARED, true)
+        assertEquals(unknown.adjustment, prior.score(identity.attachPreferences(clear, keys), positive).adjustment, 0.0)
+    }
+
+    @Test
     fun sparseNeighborIndexCountsEachSeedOnceAndNeverUsesOwnOrNeutralRating() = runTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             ListeningEventDatabase::class.java).allowMainThreadQueries().build()
