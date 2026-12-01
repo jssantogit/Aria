@@ -12,7 +12,7 @@ class A0V2ContextCorroborationTest {
     private val group="22222222-2222-4222-8222-222222222222"
     private fun slot(n:Int,title:String,strict:Boolean=false,
         edition:String=release,artist:String="Artist",album:String="Album",
-        seconds:Int=180):SoulseekBatchPlan.Entry {
+        seconds:Int=180,medium:Int?=null,position:Int?=null):SoulseekBatchPlan.Entry {
         val id="33333333-3333-4333-8333-"+n.toString().padStart(12,'0')
         val track="44444444-4444-4444-8444-"+n.toString().padStart(12,'0')
         val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(title=title,
@@ -22,7 +22,8 @@ class A0V2ContextCorroborationTest {
         return SoulseekBatchPlan.fromPrepared(A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
             track,artist+" - "+title,intent,scope=if(strict)
                 A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION else
-                A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT))!!
+                A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT,
+            mediumNumber=medium,trackNumber=position))!!
     }
     private val target=slot(1,"Song")
     private val siblings=listOf(slot(2,"Morning"),slot(3,"Evening"),slot(4,"Sunshine"))
@@ -84,6 +85,28 @@ class A0V2ContextCorroborationTest {
         val live=offer("Artist - VERY NICE (Live)")
         assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
             A0V2EvidenceExtractor.extract(canonical,intent,live,alias).identity.version)
+    }
+
+    @Test fun canonicalPositionDistinguishesEqualDurationLanguageVersions() {
+        val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(original,profile))
+        fun assess(filename:String)=A0V2EvidenceExtractor.extract(original,intent,
+            offer(filename,seconds=200,directory="Shared/Artist/Album"))
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            assess("14 - Love Shot").identity.releaseContext)
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            assess("01x14 - Love Shot").identity.releaseContext)
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            assess("02x01 - Love Shot").identity.releaseContext)
+        assertEquals(A0V2SelectionPolicy.Signal.SUPPORTED,
+            assess("01 - Love Shot").identity.releaseContext)
+        assertEquals(A0V2SelectionPolicy.Signal.SUPPORTED,
+            assess("Love Shot").identity.releaseContext)
+        val numeric=slot(1,"24/7",medium=1,position=9)
+        val numericIntent=checkNotNull(A0V2EvidenceExtractor.intent(numeric,profile))
+        assertNotEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            A0V2EvidenceExtractor.extract(numeric,numericIntent,
+                offer("24 7",directory="Shared/Artist/Album")).identity.releaseContext)
     }
 
     @Test fun explicitLanguageVersionCannotCorroborateUnqualifiedRecording() {

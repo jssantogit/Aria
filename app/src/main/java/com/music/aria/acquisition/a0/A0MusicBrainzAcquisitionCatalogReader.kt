@@ -46,6 +46,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         internal val catalogRecordingId:String?=null,
         val scope:Scope=Scope.EXACT_EDITION,
         val requiresUniqueRecordingSlot:Boolean=false,
+        internal val mediumNumber:Int?=null,
+        internal val trackNumber:Int?=null,
     ) {
         val scopeMatchesIntent:Boolean get()=intent.strictExactRelease==(scope==Scope.EXACT_EDITION)
         /** Conservative duplicate fences only: never proof of a peer file. */
@@ -105,7 +107,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         // exact slot checks before opening any network connection.
         if(dao.acquisitionRecordingSlots(recording).singleOrNull()!=slot)return null
         return PreparedTrack(target.trackMbid,target.query,target.intent,
-            target.catalogRecordingId,target.scope,requiresUniqueRecordingSlot=true)
+            target.catalogRecordingId,target.scope,requiresUniqueRecordingSlot=true,
+            mediumNumber=target.mediumNumber,trackNumber=target.trackNumber)
     }
 
     /** The provider adapter must supply ONLY an independently verified edition
@@ -192,6 +195,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||
             fresh.intent.requestedVersion!=intent.requestedVersion ||
             fresh.compatibilityRecordingIds!=target.compatibilityRecordingIds ||
+            (target.mediumNumber!=null && target.mediumNumber!=fresh.mediumNumber) ||
+            (target.trackNumber!=null && target.trackNumber!=fresh.trackNumber) ||
             prepared.any { it.intent.requestedAlbum!=intent.requestedAlbum } ||
             prepared.map { A0CandidateRank.tokens(it.intent.title) }.distinct().size!=prepared.size ||
             dao.acquisitionEditionSlots(release,group)!=cached)return null
@@ -235,7 +240,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
                 strictExactRelease=scope==Scope.EXACT_EDITION,expectedDurationSeconds=duration,quality=quality,
             )
         }.getOrNull() ?:return null
-        return PreparedTrack(track,query,intent,selection.track.recordingId,scope)
+        return PreparedTrack(track,query,intent,selection.track.recordingId,scope,
+            mediumNumber=selection.track.mediumNumber,trackNumber=selection.track.trackNumber)
     }
 
     enum class Preflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM }

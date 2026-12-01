@@ -71,7 +71,8 @@ internal object A0V2RecoveryRound {
                 x.intent.ids?.releaseGroupMbid==y.intent.ids?.releaseGroupMbid &&
                 x.intent.title==y.intent.title && x.intent.artistCredits==y.intent.artistCredits &&
                 x.intent.requestedVersion==y.intent.requestedVersion &&
-                x.compatibilityRecordingIds==y.compatibilityRecordingIds
+                x.compatibilityRecordingIds==y.compatibilityRecordingIds &&
+                x.mediumNumber==y.mediumNumber && x.trackNumber==y.trackNumber
         }
         return reference.size==fresh.size && reference.zip(fresh).all { (a,b)->same(a,b) }
     }

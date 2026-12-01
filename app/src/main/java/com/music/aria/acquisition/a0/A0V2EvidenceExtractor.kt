@@ -116,6 +116,36 @@ internal object A0V2EvidenceExtractor {
         return declared.any { it!=expected }
     }
 
+    // Only explicit leading position markers, not bare numbers embedded
+    // in titles, album names or artist names. Unknown position is not a
+    // conflict. A wrong position is a contradiction within a canonical
+    // release request, not evidence of a different acoustic recording.
+    private val simplePosition=Regex("^([0-9]{1,3})[ ._-]+")
+    private val discPosition=Regex("^([0-9]{2})[xX]([0-9]{2})[ ._-]+")
+    private fun positionConflict(target:SoulseekBatchPlan.Entry,
+        intent:A0CanonicalAcquisitionIntent,filename:String):Boolean {
+        val prepared=target.prepared ?:return false
+        val medium=prepared.mediumNumber?.takeIf { it>0 } ?:return false
+        val track=prepared.trackNumber?.takeIf { it>0 } ?:return false
+        val stem=filename.substringBeforeLast('.')
+        val protected=(listOf(intent.title,intent.requestedAlbum.orEmpty())+intent.artistCredits)
+            .flatMap(A0CandidateRank::tokens).filter { it.all(Char::isDigit) }
+            .flatMap { listOfNotNull(it,it.toIntOrNull()?.toString()) }.toSet()
+        fun safe(value:String)=value.toIntOrNull()?.takeIf {
+            it in 1..999 && value !in protected && it.toString() !in protected
+        }
+        discPosition.find(stem)?.let { marker ->
+            val disc=safe(marker.groupValues[1]) ?:return false
+            val number=safe(marker.groupValues[2]) ?:return false
+            return disc!=medium || number!=track
+        }
+        val number=simplePosition.find(stem)?.groupValues?.get(1)?.let(::safe)
+            ?:return false
+        // A plain track number does not establish the disc on a multi-disc
+        // edition, but it can still contradict the known track number.
+        return number!=track
+    }
+
     fun intent(target:SoulseekBatchPlan.Entry,
         profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):A0CanonicalAcquisitionIntent? {
         if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile))return null
@@ -183,10 +213,13 @@ internal object A0V2EvidenceExtractor {
             album(dir.substringBeforeLast('/').substringAfterLast('/')) else leaf
         // A directory is not an explicit album tag; a different folder can
         // be organizational. Keep it UNKNOWN, not a positive match.
-        val release=when(context.status) {
+        val release=when {
+            positionConflict(target,intent,claim.filename) -> Signal.CONTRADICTED
+            else -> when(context.status) {
             A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED,
             A0CanonicalAlbumPolicy.Status.UNCONSTRAINED -> Signal.SUPPORTED
             else -> Signal.UNKNOWN
+            }
         }
         // No inferred alias, stripped track number, generic folder or
         // corroboration-only label can authorize the encode experiment.
