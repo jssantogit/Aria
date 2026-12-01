@@ -18,7 +18,7 @@ import com.music.aria.data.catalog.ReleaseTrackEntity
 import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
 import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 
-internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES, PRODUCTION_WITH_TASTE_PROFILES, PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, PRODUCTION_WITH_STREAMING_TASTE_PROFILES, PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES, PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES }
+internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES, PRODUCTION_WITH_TASTE_PROFILES, PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, PRODUCTION_WITH_STREAMING_TASTE_PROFILES, PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES, PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES, PRODUCTION_WITH_COLLABORATIVE_FACTORS, PRODUCTION_WITH_TEMPORAL_FACTORS }
 
 /**
  * One independent, disposable production baseline arm. Only observable catalog
@@ -30,6 +30,7 @@ internal class LabRoomBaselineArm private constructor(
     private val policyMode: LabRoomPolicy,
     private val catalogProvider: String,
     private val hasSecondaryCopies: Boolean,
+    private val factorModel: LabLatentFactorModel?,
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
     private var sequence = 0
@@ -71,6 +72,12 @@ internal class LabRoomBaselineArm private constructor(
                     guard = if (policyMode == LabRoomPolicy.PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES)
                         MusicTasteMatchGuard(2, 2) else MusicTasteMatchGuard(),
                 )
+            LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS,
+            LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS -> LabCollaborativeReranker(
+                requireNotNull(factorModel), policyMode == LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
+                history = { LabCollaborativeHistory("evaluation", observed.toList(), ratingActions.toList()) },
+                now = { now },
+            )
             else -> null
         },
     )
@@ -147,7 +154,9 @@ internal class LabRoomBaselineArm private constructor(
             LabRoomPolicy.PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES,
             LabRoomPolicy.PRODUCTION_WITH_STREAMING_TASTE_PROFILES,
             LabRoomPolicy.PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES,
-            LabRoomPolicy.PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES ->
+            LabRoomPolicy.PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES,
+            LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS,
+            LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS ->
                 pipeline.rank().map { it.base.base.recordingId }
             LabRoomPolicy.NATIVE_STARS, LabRoomPolicy.NATIVE_STARS_WITH_RELATIONSHIPS -> rankNativeStars()
             LabRoomPolicy.NATIVE_STARS_WITH_TASTE_PROFILES -> rankWithTasteProfiles(request.cutoff)
@@ -240,12 +249,17 @@ internal class LabRoomBaselineArm private constructor(
             policyMode: LabRoomPolicy = LabRoomPolicy.PRODUCTION_BASELINE,
             metadata: Map<String, MusicSemanticEvidence> = emptyMap(),
             secondaryMetadata: Map<String, MusicSemanticEvidence> = emptyMap(),
+            factorModel: LabLatentFactorModel? = null,
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
             require(releases.all { it.key in credits && it.value.isNotBlank() })
             require(metadata.all { (id, value) -> id in credits && value.recordingId == id })
             require(secondaryMetadata.all { (id, value) -> id in credits && value.recordingId == id })
             require(secondaryMetadata.isEmpty() || metadata.isNotEmpty())
+            val needsFactors = policyMode == LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS ||
+                policyMode == LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS
+            require(needsFactors == (factorModel != null))
+            require(factorModel == null || factorModel.itemFactors.keys.all { it in credits })
             val provider = if (metadata.isEmpty()) CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER
                 else "opensubsonic:lab"
             val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java)
@@ -253,7 +267,7 @@ internal class LabRoomBaselineArm private constructor(
             try {
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
-                val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider, secondaryMetadata.isNotEmpty())
+                val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider, secondaryMetadata.isNotEmpty(), factorModel)
                 try {
                     arm.seed(credits, releases, metadata, secondaryMetadata)
                     return arm
