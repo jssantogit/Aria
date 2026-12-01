@@ -6,6 +6,7 @@ internal data class LabMatrixPlan(
     val ordinals: List<Int>,
     val profiles: List<LabProfile> = LabProfile.values().toList(),
     val ratingModes: List<LabRatingMode> = LabRatingMode.values().toList(),
+    val includeEntityRatings: Boolean = false,
 ) {
     init {
         require(ordinals.isNotEmpty() && ordinals.size <= 20)
@@ -17,7 +18,7 @@ internal data class LabMatrixPlan(
 
     fun keys(): List<LabComparisonKey> = profiles.flatMap { profile ->
         ratingModes.flatMap { mode ->
-            ordinals.map { ordinal -> LabComparisonKey(split, ordinal, profile, mode) }
+            ordinals.map { ordinal -> LabComparisonKey(split, ordinal, profile, mode, includeEntityRatings) }
         }
     }
 }
@@ -42,6 +43,8 @@ internal data class LabMatrixStratum(
     val challengerAbstentions: Int,
     val referenceRatingActions: Int,
     val challengerRatingActions: Int,
+    val referenceEntityRatingActions: Int,
+    val challengerEntityRatingActions: Int,
 )
 
 internal class LabMatrixReport(plan: LabMatrixPlan, comparisons: List<LabPairedComparison>) {
@@ -86,13 +89,15 @@ internal class LabMatrixReport(plan: LabMatrixPlan, comparisons: List<LabPairedC
                 challengerAbstentions = group.sumOf { it.challenger.abstentions },
                 referenceRatingActions = group.sumOf { it.reference.ratingActions },
                 challengerRatingActions = group.sumOf { it.challenger.ratingActions },
+                referenceEntityRatingActions = group.sumOf { it.reference.entityRatingActions },
+                challengerEntityRatingActions = group.sumOf { it.challenger.entityRatingActions },
             )
         }
     }
 
     /** Machine-readable paired rows, including nulls instead of silently imputing zero. */
     fun csv(): String = buildString {
-        appendLine("split,ordinal,profile,ratingMode,referencePrecision,challengerPrecision,referenceRecall,challengerRecall,referenceNdcg,challengerNdcg,ndcgDelta,referenceCoverage,challengerCoverage,referenceCompletionRate,challengerCompletionRate,referenceSkipRate,challengerSkipRate,referenceExposures,challengerExposures,referenceAbstentions,challengerAbstentions,referenceInterruptions,challengerInterruptions,referenceRatingActions,challengerRatingActions")
+        appendLine("split,ordinal,profile,ratingMode,referencePrecision,challengerPrecision,referenceRecall,challengerRecall,referenceNdcg,challengerNdcg,ndcgDelta,referenceCoverage,challengerCoverage,referenceCompletionRate,challengerCompletionRate,referenceSkipRate,challengerSkipRate,referenceExposures,challengerExposures,referenceAbstentions,challengerAbstentions,referenceInterruptions,challengerInterruptions,referenceRatingActions,challengerRatingActions,includeEntityRatings,referenceEntityRatingActions,challengerEntityRatingActions")
         for (row in rows) {
             val a = row.reference
             val b = row.challenger
@@ -103,6 +108,7 @@ internal class LabMatrixReport(plan: LabMatrixPlan, comparisons: List<LabPairedC
                 a.completionRate, b.completionRate, a.skipRate, b.skipRate,
                 a.exposures, b.exposures, a.abstentions, b.abstentions,
                 a.interruptions, b.interruptions, a.ratingActions, b.ratingActions,
+                if (row.key.includeEntityRatings) 1 else 0, a.entityRatingActions, b.entityRatingActions,
             ).joinToString(",") { it?.toString().orEmpty() })
         }
     }
