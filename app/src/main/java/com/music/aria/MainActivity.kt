@@ -1670,6 +1670,9 @@ private fun AriaApp(
     val appleGenreVisibleCounts by viewModel.appleGenreVisibleCounts.collectAsStateWithLifecycle()
     val activeGenrePagingTag = activeCanonicalGenre?.tag
     val appleGenreRevealed = activeGenrePagingTag?.let(appleGenreVisibleCounts::get) ?: 24
+    val discoveryGenreLabel = com.music.aria.ui.contextualPlaylistGenreQuery(
+        activeGenrePagingTag, discoveredGenres, catalogEditorialOrder,
+    )
     val nativeGenrePopularity = com.music.aria.ui.rememberNativeItunesGenrePopularity(
         viewModel = viewModel,
         tag = activeGenrePagingTag,
@@ -1682,6 +1685,7 @@ private fun AriaApp(
                 )
             } == true,
         releases = activeGenrePagingTag?.let(appleGenreReleases::get),
+        genreLabel = discoveryGenreLabel,
     )
     val amsGenrePopularity = com.music.aria.ui.rememberNativeAmsGenrePopularity(
         viewModel = viewModel,
@@ -1696,6 +1700,7 @@ private fun AriaApp(
                 )
             } == true,
         shelves = activeGenrePagingTag?.let(catalogRuntime.amsEditorial.genres::get),
+        genreLabel = discoveryGenreLabel,
     )
     val discogsGenrePopularity = com.music.aria.ui.rememberNativeDiscogsGenrePopularity(
         viewModel = viewModel,
@@ -1711,6 +1716,7 @@ private fun AriaApp(
             } == true,
         shelves = activeGenrePagingTag?.let(discogsGenreReleases::get),
         paging = discogsGenrePaging,
+        genreLabel = discoveryGenreLabel,
     )
     val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
         tag = activeCanonicalGenre?.tag,
