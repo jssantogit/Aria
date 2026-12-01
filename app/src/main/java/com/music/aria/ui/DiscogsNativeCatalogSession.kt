@@ -250,12 +250,7 @@ internal class DiscogsNativeCatalogSession(
         tag: String,
         candidate: com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate,
     ): List<DiscogsGenreRecordingProof> {
-        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
-            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
-            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.DISCOGS,
-            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
-            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
-        )) ?: return emptyList()
+        val lease = genreIdentityDemandLease(BuiltInProviderKeys.DISCOGS) ?: return emptyList()
         val generation = genreEditorialGeneration.value
         fun current() = lease.isCurrent() && genreEditorialGeneration.value == generation &&
             _genrePaging.value.tag == tag && candidate in _genrePaging.value.releases &&
@@ -313,12 +308,7 @@ internal class DiscogsNativeCatalogSession(
     }
 
     internal suspend fun probeGenreRecordingProof(tag: String) {
-        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
-            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.DISCOGS,
-            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.DISCOGS,
-            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
-            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
-        )) ?: return
+        val lease = genreIdentityDemandLease(BuiltInProviderKeys.DISCOGS) ?: return
         repeat(2) {
             if (!lease.isCurrent() || _genrePaging.value.tag != tag ||
                 _genreEditorial.value[tag] !is UiState.Success) return
