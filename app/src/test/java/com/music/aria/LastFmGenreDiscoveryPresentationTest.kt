@@ -274,6 +274,20 @@ class LastFmGenreDiscoveryPresentationTest {
             uniqueGenreDiscoveryCards(listOf(first, alternate, unrelated)))
     }
 
+    @Test fun heldCommunityProofMustRemainTheExactRecordingAndDestination() {
+        val provider = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
+        val proof = NativeGenreRecordingEvidence(provider, "itunes:br:track:123",
+            "11111111-1111-4111-8111-111111111111", "Song", "Artist", "itunes:br:album:456")
+        assertTrue(communityHeldProofMatches(proof, proof.copy()))
+        assertFalse(communityHeldProofMatches(proof, proof.copy(
+            recordingMbid = "22222222-2222-4222-8222-222222222222")))
+        assertFalse(communityHeldProofMatches(proof, proof.copy(nativeAlbumId = "itunes:br:album:789")))
+        assertFalse(communityHeldProofMatches(proof, proof.copy(artist = "Different credit")))
+        assertFalse(communityHeldProofMatches(proof, null))
+        assertFalse(communityHeldProofMatches(null, proof))
+        assertFalse(communityHeldProofMatches(null, null))
+    }
+
     @Test fun heldCommunityActionCannotFollowTheSameCardIntoAnotherGenre() {
         val song = candidate(1).card
         val section = HomeShelf("Discovery", listOf(song),
