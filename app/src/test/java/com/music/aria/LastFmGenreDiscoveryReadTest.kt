@@ -1,8 +1,14 @@
 package com.music.aria.ui
 
+import com.music.aria.data.catalog.metadata.AuthorizedLastFmPublicGenreReader
+import com.music.aria.data.catalog.metadata.LastFmPublicGenreReader
+import com.music.aria.data.catalog.metadata.LastFmPublicTagResponse
+import com.music.aria.data.catalog.metadata.LastFmPublicTagTransport
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LastFmGenreDiscoveryReadTest {
@@ -38,5 +44,22 @@ class LastFmGenreDiscoveryReadTest {
             ),
             lastFmGenreDiscoveryCapabilities(BuiltInProviderKeys.DISCOGS).toSet(),
         )
+    }
+
+    @Test fun lastfmCannotActAsTheEditorialIdentityProvider() = runBlocking {
+        var requests = 0
+        val reader = AuthorizedLastFmPublicGenreReader(
+            LastFmPublicGenreReader(LastFmPublicTagTransport {
+                requests++
+                LastFmPublicTagResponse(200, "{}")
+            }),
+            gate = { null },
+            endpoint = { "" },
+            apiKey = { "test-key" },
+        )
+        assertNull(readLastFmGenreDiscovery(
+            reader, "native:genre", "Jazz", BuiltInProviderKeys.LASTFM,
+        ) { listOf("unverified") })
+        assertEquals(0, requests)
     }
 }
