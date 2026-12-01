@@ -1673,7 +1673,7 @@ private fun AriaApp(
     val nativeGenrePopularity = com.music.aria.ui.rememberNativeItunesGenrePopularity(
         viewModel = viewModel,
         tag = activeGenrePagingTag,
-        enabled = selectedTab == TAB_EXPLORE && genrePopularityAuthorized &&
+        enabled = selectedTab == TAB_EXPLORE &&
             activeGenrePagingTag?.let { tag ->
                 com.music.aria.ui.shouldDispatchCanonicalGenreSource(
                     tag, catalogApple, catalogEditorialOrder, viewModel.canonicalGenreResultTag,
@@ -1686,7 +1686,7 @@ private fun AriaApp(
     val amsGenrePopularity = com.music.aria.ui.rememberNativeAmsGenrePopularity(
         viewModel = viewModel,
         tag = activeGenrePagingTag,
-        enabled = selectedTab == TAB_EXPLORE && genrePopularityAuthorized &&
+        enabled = selectedTab == TAB_EXPLORE &&
             activeGenrePagingTag?.let { tag ->
                 com.music.aria.ui.shouldDispatchCanonicalGenreSource(
                     tag, com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB,
@@ -1700,7 +1700,7 @@ private fun AriaApp(
     val discogsGenrePopularity = com.music.aria.ui.rememberNativeDiscogsGenrePopularity(
         viewModel = viewModel,
         tag = activeGenrePagingTag,
-        enabled = selectedTab == TAB_EXPLORE && genrePopularityAuthorized &&
+        enabled = selectedTab == TAB_EXPLORE &&
             activeGenrePagingTag?.let { tag ->
                 com.music.aria.ui.shouldDispatchCanonicalGenreSource(
                     tag, com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS,
