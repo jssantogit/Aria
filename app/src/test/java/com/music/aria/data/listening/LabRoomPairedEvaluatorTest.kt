@@ -395,4 +395,50 @@ class LabRoomPairedEvaluatorTest {
         report.metricLines("taste-union-vs-consensus", SyntheticListeningScenario.DRIFT_AT, 8).forEach(::println)
     }
 
+
+    @Test
+    fun collaborativeAndTemporalFactorsAreComparedInsideFullPipelineOnSeparateCalibrationListeners() = runTest {
+        val catalog = LabSharedCatalogKey(12345L)
+        val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
+        val specs = (0 until 50).map { index ->
+            LabCollaborativeListenerSpec(LabSplit.CALIBRATION, 200 + index,
+                LabProfile.values()[index % LabProfile.values().size],
+                LabRatingMode.values()[index % LabRatingMode.values().size])
+        }
+        val model = LabLatentFactorTrainer().train(
+            buildLabCollaborativeTrainingCorpus(catalog, specs, trainingCutoff))
+        val frozen = model.itemFactors.mapValues { it.value.toList() }
+        val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(260, 261),
+            profiles = listOf(LabProfile.DRIFT, LabProfile.MULTI_CLUSTER))
+        require(plan.ordinals.none { ordinal -> specs.any { it.ordinal == ordinal } })
+        val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
+        val evaluator = LabPairedEvaluator()
+        for ((referenceMode, challengerMode, label) in listOf(
+            Triple(LabRoomPolicy.PRODUCTION_BASELINE, LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS,
+                "production-vs-collaborative-factors"),
+            Triple(LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS, LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
+                "collaborative-vs-temporal-factors"),
+        )) {
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits, policyMode = referenceMode,
+                    factorModel = if (referenceMode == LabRoomPolicy.PRODUCTION_BASELINE) null else model)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits, policyMode = challengerMode,
+                        factorModel = model)
+                    try {
+                        evaluator.compareSharedCatalog(key, catalog, start, 8,
+                            reference = { reference::rank }, challenger = { challenger::rank })
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(12, report.rows.size)
+            assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+            assertEquals(frozen, model.itemFactors)
+            report.metricLines(label, start, 8).forEach(::println)
+        }
+    }
+
 }
