@@ -1718,6 +1718,10 @@ private fun AriaApp(
         paging = discogsGenrePaging,
         genreLabel = discoveryGenreLabel,
     )
+    val genreCommunityAccess = com.music.aria.ui.rememberGenreCommunityAccess()
+    val musicBrainzCommunityRows = com.music.aria.ui.rememberMusicBrainzCommunityRows(
+        viewModel, activeGenrePagingTag,
+    )
     val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
         tag = activeCanonicalGenre?.tag,
         genrePlaylists = activeGenrePlaylists,
@@ -1743,6 +1747,12 @@ private fun AriaApp(
         amsRecordingEvidence = amsGenrePopularity.evidence,
         discogsPopularity = discogsGenrePopularity.snapshot,
         discogsRecordingEvidence = discogsGenrePopularity.evidence,
+        communityLabel = discoveryGenreLabel,
+        itunesCommunity = nativeGenrePopularity.community,
+        amsCommunity = amsGenrePopularity.community,
+        discogsCommunity = discogsGenrePopularity.community,
+        mbCommunityRows = musicBrainzCommunityRows,
+        communityAuthorized = genreCommunityAccess,
     )
     val genreMbOwnsReleases = com.music.aria.ui
         .canonicalGenreShowsMusicBrainzReleases(canonicalGenreState)
