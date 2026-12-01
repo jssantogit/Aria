@@ -205,17 +205,23 @@ internal class PersonalRanker(
         if (candidates.isEmpty()) return emptyList()
         val now = nowEpochMs()
         val ids = candidates.map { it.recordingId }.distinct()
-        val evidence = reader.read(ids, policy.recentEventLimit)
-        require(evidence.keys == ids.toSet()) { "Incomplete or foreign recommendation evidence" }
-        return ids.map { id ->
-            val row = evidence.getValue(id)
-            require(row.rating.recordingId == id && row.summary.recordingId == id &&
-                row.recentEvents.size <= policy.recentEventLimit &&
-                row.recentEvents.all { it.recordingId == id }) {
-                "Mismatched recording evidence"
+        // Release raw event lists after scoring each chunk; do not retain an
+        // entire large library's recent listening history in memory.
+        val ranked = ArrayList<RankedRecordingCandidate>(ids.size)
+        for (chunk in ids.chunked(500)) {
+            val evidence = reader.read(chunk, policy.recentEventLimit)
+            require(evidence.keys == chunk.toSet()) { "Incomplete or foreign recommendation evidence" }
+            for (id in chunk) {
+                val row = evidence.getValue(id)
+                require(row.rating.recordingId == id && row.summary.recordingId == id &&
+                    row.recentEvents.size <= policy.recentEventLimit &&
+                    row.recentEvents.all { it.recordingId == id }) {
+                    "Mismatched recording evidence"
+                }
+                ranked += scoreOne(id, row.rating, row.summary, row.recentEvents, now)
             }
-            scoreOne(id, row.rating, row.summary, row.recentEvents, now)
-        }.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
+        }
+        return ranked.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
     }
 
     private suspend fun rankOne(
