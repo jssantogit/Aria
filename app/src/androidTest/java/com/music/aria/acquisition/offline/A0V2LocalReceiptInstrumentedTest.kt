@@ -147,6 +147,42 @@ class A0V2LocalReceiptInstrumentedTest {
             assertEquals(A0V2AttemptLifecycle.State.STOPPED,badCallback.state)
             assertNull(badCallback.begin())
 
+            // Cancellation must be able to acquire the state monitor while
+            // the actual inspection/recheck worker is inside its callback.
+            for(rechecking in listOf(false,true)) {
+                val (concurrent,concurrentAttempt)=localAttempt(receipt)
+                if(rechecking)assertTrue(concurrent.validateLocalReceipt(concurrentAttempt,receipt,root))
+                val entered=java.util.concurrent.CountDownLatch(1)
+                val release=java.util.concurrent.CountDownLatch(1)
+                val pool=java.util.concurrent.Executors.newFixedThreadPool(2)
+                try {
+                    val cancellation={
+                        entered.countDown()
+                        check(release.await(10,java.util.concurrent.TimeUnit.SECONDS))
+                        false
+                    }
+                    val work=pool.submit(java.util.concurrent.Callable {
+                        if(rechecking)concurrent.previewLocalPublicationBoundary(
+                            concurrentAttempt,receipt,cancellation)
+                        else concurrent.validateLocalReceipt(concurrentAttempt,receipt,root,cancellation)
+                    })
+                    assertTrue(entered.await(10,java.util.concurrent.TimeUnit.SECONDS))
+                    assertEquals(if(rechecking)A0V2AttemptLifecycle.State.RECHECKING
+                        else A0V2AttemptLifecycle.State.INSPECTING,concurrent.state)
+                    pool.submit { concurrent.stop() }.get(5,java.util.concurrent.TimeUnit.SECONDS)
+                    assertEquals(A0V2AttemptLifecycle.State.STOPPED,concurrent.state)
+                    release.countDown()
+                    assertFalse(work.get(10,java.util.concurrent.TimeUnit.SECONDS))
+                    assertEquals(A0V2AttemptLifecycle.State.STOPPED,concurrent.state)
+                    assertNull(concurrent.begin())
+                    assertFalse(concurrent.authorizesPublication)
+                } finally {
+                    release.countDown()
+                    pool.shutdownNow()
+                    assertTrue(pool.awaitTermination(15,java.util.concurrent.TimeUnit.SECONDS))
+                }
+            }
+
             val (modified,modifiedAttempt)=localAttempt(receipt)
             assertTrue(modified.validateLocalReceipt(modifiedAttempt,receipt,root))
             java.io.RandomAccessFile(receipt.file,"rw").use {
