@@ -19,6 +19,49 @@ internal data class MusicTasteSnapshot(
     val semanticEvidence: Map<String, MusicSemanticEvidence>,
 )
 
+/** One shared seed contract for normal snapshots and sparse seed planning. */
+internal fun musicTasteSeedsForRecording(
+    cutoff: Long,
+    evidence: MusicSemanticEvidence,
+    history: TemporalTasteEvidence,
+    rating: MusicTasteDirectRating?,
+): List<MusicTasteSeed> {
+    require(evidence.recordingId == history.recordingId)
+    require(rating == null || (rating.recordingId == evidence.recordingId &&
+        rating.changedAtEpochMs in 0 until cutoff && (rating.stars == null || rating.stars.isFinite())))
+    val horizon = rating?.let {
+        if (it.changedAtEpochMs >= cutoff - 7 * 86_400_000L) MusicTasteHorizon.RECENT
+        else MusicTasteHorizon.LONG_TERM
+    }
+    val explicit = horizon?.let {
+        MusicTasteSeedFactory.explicitRating(evidence, rating?.stars, horizon = it)
+    }
+    return buildList {
+        if (explicit != null) add(explicit)
+        if (explicit?.horizon != MusicTasteHorizon.LONG_TERM) {
+            MusicTasteSeedFactory.listeningBehavior(evidence, history.older,
+                MusicTasteHorizon.LONG_TERM)?.let { add(it) }
+        }
+        if (explicit?.horizon != MusicTasteHorizon.RECENT) {
+            MusicTasteSeedFactory.listeningBehavior(evidence, history.recent,
+                MusicTasteHorizon.RECENT)?.let { add(it) }
+        }
+    }
+}
+
+internal fun RecordingRatingHistoryEntity.toTasteDirectRating(cutoff: Long): MusicTasteDirectRating {
+    require(changedAtEpochMs in 0 until cutoff)
+    val stars = when (operation) {
+        RecordingRatingDao.OPERATION_SET -> requireNotNull(newRatingValue)
+        RecordingRatingDao.OPERATION_CLEAR -> {
+            require(newRatingValue == null)
+            null
+        }
+        else -> error("Unknown rating operation")
+    }
+    return MusicTasteDirectRating(recordingId, stars, changedAtEpochMs)
+}
+
 internal class MusicTasteEvidenceAssembler(
     private val builder: MusicTasteProfileBuilder = MusicTasteProfileBuilder(),
 ) {
@@ -39,27 +82,7 @@ internal class MusicTasteEvidenceAssembler(
         })
         val seeds = mutableListOf<MusicTasteSeed>()
         for ((id, evidence) in semantics.toSortedMap()) {
-            val rating = ratings[id]
-            val history = temporal.getValue(id)
-            val ratingHorizon = rating?.let {
-                if (it.changedAtEpochMs >= cutoff - 7 * day) MusicTasteHorizon.RECENT
-                else MusicTasteHorizon.LONG_TERM
-            }
-            // Latest CLEAR is represented explicitly, but never reintroduces an old rating.
-            val explicit = ratingHorizon?.let {
-                MusicTasteSeedFactory.explicitRating(evidence, rating?.stars, horizon = it)
-            }
-            explicit?.let(seeds::add)
-            // Non-neutral explicit feedback takes precedence in its own horizon.
-            // Other horizons retain independent observed behavior, not a fabricated rating.
-            if (explicit?.horizon != MusicTasteHorizon.LONG_TERM) {
-                MusicTasteSeedFactory.listeningBehavior(evidence, history.older,
-                    MusicTasteHorizon.LONG_TERM)?.let(seeds::add)
-            }
-            if (explicit?.horizon != MusicTasteHorizon.RECENT) {
-                MusicTasteSeedFactory.listeningBehavior(evidence, history.recent,
-                    MusicTasteHorizon.RECENT)?.let(seeds::add)
-            }
+            seeds.addAll(musicTasteSeedsForRecording(cutoff, evidence, temporal.getValue(id), ratings[id]))
         }
         return MusicTasteSnapshot(cutoff, ratings.toMap(), builder.build(seeds), semantics.toMap())
     }
@@ -95,17 +118,7 @@ internal class RoomMusicTasteSnapshotReader(
                 require(changes.map { it.recordingId }.distinct().size == changes.size)
                 for (change in changes) {
                     require(change.recordingId in chunk && change.changedAtEpochMs in 0 until cutoff)
-                    val stars = when (change.operation) {
-                        RecordingRatingDao.OPERATION_SET -> requireNotNull(change.newRatingValue)
-                        RecordingRatingDao.OPERATION_CLEAR -> {
-                            require(change.newRatingValue == null)
-                            null
-                        }
-                        else -> error("Unknown rating operation")
-                    }
-                    ratings[change.recordingId] = MusicTasteDirectRating(
-                        change.recordingId, stars, change.changedAtEpochMs,
-                    )
+                    ratings[change.recordingId] = change.toTasteDirectRating(cutoff)
                 }
             }
             temporal to ratings
