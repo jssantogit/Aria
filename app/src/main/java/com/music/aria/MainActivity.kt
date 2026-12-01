@@ -4988,7 +4988,11 @@ private fun AriaApp(
                             },
                             onShelfItemClick = { item, shelf ->
                                 if (!com.music.aria.ui.isGenreCommunityRole(shelf.catalogRole) ||
-                                    (selectedTab == TAB_EXPLORE && activeGenrePagingTag == visibleGenre.tag)) {
+                                    (selectedTab == TAB_EXPLORE &&
+                                        com.music.aria.ui.genreCommunityCardActionAllowed(
+                                            visibleGenre.tag, activeGenrePagingTag,
+                                            (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
+                                        ))) {
                                     onCanonicalShelfClick(
                                         item, shelf.title, canonicalEditorialPlaybackSource(explore = true), shelf.catalogRole,
                                     )
@@ -5011,8 +5015,8 @@ private fun AriaApp(
                                 if (com.music.aria.ui.isGenreCommunityRole(shelf.catalogRole)) {
                                     // A stale community card cannot fall through to a regular media menu.
                                     if (selectedTab == TAB_EXPLORE &&
-                                        activeGenrePagingTag == visibleGenre.tag &&
-                                        com.music.aria.ui.isVisibleGenreCommunityCard(
+                                        com.music.aria.ui.genreCommunityCardActionAllowed(
+                                            visibleGenre.tag, activeGenrePagingTag,
                                             (canonicalGenreState as? UiState.Success)?.data.orEmpty(), item,
                                         )) {
                                         if (item.browseId?.startsWith("apple_music_web:") == true)
@@ -7634,8 +7638,8 @@ private fun AriaApp(
             val communityHeldFor: (ShelfItem) -> com.music.aria.ui.screens.GenreCommunityHeldProof? = community@{ card ->
                 val tag = activeGenrePagingTag ?: return@community null
                 if (pageRouteKey != "$TAB_KEY$TAB_EXPLORE" ||
-                    providerShelfHeld.communityGenreRoute != tag ||
-                    !com.music.aria.ui.isVisibleGenreCommunityCard(
+                    !com.music.aria.ui.genreCommunityCardActionAllowed(
+                        providerShelfHeld.communityGenreRoute, tag,
                         (canonicalGenreState as? UiState.Success)?.data.orEmpty(), card,
                     )) return@community null
                 val label = discoveryGenreLabel
