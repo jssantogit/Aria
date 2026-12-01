@@ -20,7 +20,7 @@ METRIC_KEYS = (
 
 def _number(row: dict[str, Any], key: str) -> int:
     value = row.get(key, 0)
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
 def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -> str:
@@ -28,6 +28,7 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
     valid_rows = all(
         isinstance(row.get("scenario"), int)
         and not isinstance(row.get("scenario"), bool)
+        and isinstance(row.get("status"), str)
         and row.get("status") in {
             "success", "denied", "rate_limited", "unavailable", "timeout"
         }
@@ -101,10 +102,20 @@ def render_summary(root: Path) -> tuple[str, str]:
         "| Case | Last.fm | Editorial | Hints | Verified | Selected |",
         "| --- | --- | --- | ---: | ---: | ---: |",
     ])
-    for row in sorted(rows, key=lambda item: item.get("scenario", 0)):
+    for row in sorted(
+        rows,
+        key=lambda item: (
+            item.get("scenario")
+            if isinstance(item.get("scenario"), int) and not isinstance(item.get("scenario"), bool)
+            else 0
+        ),
+    ):
+        scenario = row.get("scenario")
+        scenario_label = scenario if isinstance(scenario, int) and not isinstance(scenario, bool) else "?"
+        lastfm_label = row.get("status") if isinstance(row.get("status"), str) else "invalid"
+        editorial_label = row.get("editorial_status") if isinstance(row.get("editorial_status"), str) else "invalid"
         summary.append(
-            f"| {row.get('scenario', '?')} | {row.get('status', 'unknown')} | "
-            f"{row.get('editorial_status', 'unknown')} | {_number(row, 'accepted_hints')} | "
+            f"| {scenario_label} | {lastfm_label} | {editorial_label} | {_number(row, 'accepted_hints')} | "
             f"{_number(row, 'editorial_verified')} | {_number(row, 'selected')} |"
         )
     return "\n".join(summary) + "\n", status
