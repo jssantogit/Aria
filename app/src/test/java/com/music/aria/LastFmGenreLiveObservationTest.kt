@@ -106,7 +106,16 @@ class LastFmGenreLiveObservationTest {
                 CanonicalCatalogSearchRow(it.musicBrainzId, CanonicalSearchKind.RECORDING,
                     it.title, it.artistDisplay, artworkUri = null)
             })
-            val snapshot = LastFmGenreDiscoverySnapshot(tag, tag, mb, rows, hints)
+            // Exercise the production read boundary, not a manually trusted
+            // snapshot. The same live response must be reused from the cache
+            // without another public request.
+            val snapshot = if (rows.isNotEmpty() && hints.isNotEmpty()) {
+                val admitted = readLastFmGenreDiscovery(reader, tag, tag, mb, gate = { gate }) { rows }
+                assertNotNull("Verified editorial membership must reuse the current live response", admitted)
+                assertTrue(requireNotNull(admitted).isCurrent())
+                assertEquals(hints, admitted.hints)
+                admitted
+            } else null
             val selected = selectMusicBrainzGenreDiscovery(tag, tag, snapshot, rows, true)
             val reads = transport.requests - before
             assertTrue(reads in 0..1)
