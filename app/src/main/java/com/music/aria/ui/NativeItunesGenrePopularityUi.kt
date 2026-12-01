@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 internal data class NativeItunesGenrePopularityUi(
     val snapshot: NativeGenrePopularitySnapshot?,
     val evidence: List<NativeGenreRecordingEvidence>,
+    val community: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
 )
 
 /** Route-scoped, optional public metrics. Never wait for this request before
@@ -28,6 +29,7 @@ internal fun rememberNativeItunesGenrePopularity(
     tag: String?,
     enabled: Boolean,
     releases: UiState<List<ItunesEditorialRelease>>?,
+    genreLabel: String? = null,
 ): NativeItunesGenrePopularityUi {
     val memo = viewModel.itunesGenreVerifiedRecordings
     val revision by memo.revision.collectAsStateWithLifecycle()
@@ -79,7 +81,15 @@ internal fun rememberNativeItunesGenrePopularity(
             delay(if (snapshot != null) 6L * 60 * 60 * 1000 else 5L * 60 * 1000)
         }
     }
+    val community = rememberLastFmGenreDiscovery(
+        reader = viewModel.lastFmCommunityReader,
+        route = tag,
+        label = genreLabel,
+        provider = BuiltInProviderKeys.ITUNES,
+        enabled = enabled,
+        evidence = evidence,
+    )
     return if (demandLease?.isCurrent() == true)
-        NativeItunesGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence)
+        NativeItunesGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence, community)
     else NativeItunesGenrePopularityUi(null, emptyList())
 }
