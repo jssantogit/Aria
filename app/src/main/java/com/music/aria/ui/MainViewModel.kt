@@ -495,6 +495,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot: LastFmGenreDiscoverySnapshot<CanonicalCatalogSearchRow>,
         val lease: ProviderReadLease,
         val generation: Long,
+        val editorialObservedAt: Long,
     )
     private val _musicBrainzGenreDiscovery = MutableStateFlow<MusicBrainzGenreDiscoverySession?>(null)
     internal val musicBrainzGenreDiscovery = _musicBrainzGenreDiscovery.asStateFlow()
@@ -502,7 +503,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal fun currentMusicBrainzGenreDiscovery(tag: String): List<CanonicalCatalogSearchRow> {
         val state = _musicBrainzGenreDiscovery.value ?: return emptyList()
         if (canonicalGenreResultTag != tag || !canonicalGenreEpoch.isCurrent(state.generation) ||
-            !state.lease.isCurrent()) return emptyList()
+            !state.lease.isCurrent() || !musicBrainzGenreProofFresh(
+                state.editorialObservedAt, android.os.SystemClock.elapsedRealtime(),
+            )) return emptyList()
         val label = musicBrainzGenreQuery(tag) ?: return emptyList()
         return selectMusicBrainzGenreDiscovery(tag, label, state.snapshot, state.snapshot.requested, true)
     }
@@ -524,7 +527,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val previous = _musicBrainzGenreDiscovery.value
             val previousCurrent = previous?.takeIf {
                 it.generation == generation && it.snapshot.route == tag &&
-                    it.snapshot.label == label && it.lease.isCurrent()
+                    it.snapshot.label == label && it.lease.isCurrent() &&
+                    musicBrainzGenreProofFresh(it.editorialObservedAt, android.os.SystemClock.elapsedRealtime())
             }
             if (previousCurrent?.snapshot?.isCurrent?.invoke() == true) return true
             // The initial full genre job already owns its recording query.
@@ -551,7 +555,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         },
                 )
             }
+            val observedAt = previousCurrent?.editorialObservedAt ?: android.os.SystemClock.elapsedRealtime()
             fun currentProofs() = if (currentRoute() && lease.isCurrent() &&
+                musicBrainzGenreProofFresh(observedAt, android.os.SystemClock.elapsedRealtime()) &&
                 _musicBrainzGenreDiscovery.value === previous &&
                 (previousCurrent == null || previousCurrent.lease.isCurrent())) rows else emptyList()
             if (currentProofs().isEmpty()) return false
@@ -560,7 +566,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             currentCoroutineContext().ensureActive()
             if (currentProofs().isEmpty() || !snapshot.isCurrent()) return false
             return _musicBrainzGenreDiscovery.compareAndSet(previous,
-                MusicBrainzGenreDiscoverySession(snapshot, lease, generation))
+                MusicBrainzGenreDiscoverySession(snapshot, lease, generation, observedAt))
         } finally {
             musicBrainzCommunityRefreshMutex.unlock()
         }
@@ -4648,6 +4654,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 val admitted = admittedMusicBrainzGenreDiscoveryProofs(recordings)
+                val editorialObservedAt = android.os.SystemClock.elapsedRealtime()
                 if (communityLease?.isCurrent() == true && admitted.isNotEmpty()) {
                     // Separate child read: ListenBrainz latency or failure must not block discovery.
                     launch {
@@ -4658,7 +4665,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             BuiltInProviderKeys.MUSICBRAINZ, ::currentProofs)
                         if (snapshot != null && currentProofs().isNotEmpty())
                             _musicBrainzGenreDiscovery.value = MusicBrainzGenreDiscoverySession(
-                                snapshot, communityLease, generation,
+                                snapshot, communityLease, generation, editorialObservedAt,
                             )
                     }
                 }
