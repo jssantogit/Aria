@@ -211,10 +211,22 @@ internal object A0V2EvidenceExtractor {
         }
     }
 
-    /** Only a known distinct language-version sibling of matching base
-     * title, artist, release and near-identical duration triggers the fence.
-     * No inference of a default recording language. A complete reference
-     * must be supplied by the caller; the manual-query baseline is unchanged.
+    // A translated catalog title may retain the complete original title in
+    // parentheses without an explicit language/version suffix. Recognize
+    // only a narrowly structured Han-script prefix and an exact parenthetic
+    // base. This is a collision signal, NOT a language or alias inference.
+    private val hanTitleWithBase=Regex("^([\\u3400-\\u4DBF\\u4E00-\\u9FFF]+(?: +[\\u3400-\\u4DBF\\u4E00-\\u9FFF]+)*) *\\(([^()]+)\\)$")
+    private fun parentheticBase(value:String):List<String>? {
+        val normalized=java.text.Normalizer.normalize(value.trim(),java.text.Normalizer.Form.NFKC)
+        val match=hanTitleWithBase.matchEntire(normalized) ?:return null
+        return A0CandidateRank.tokens(match.groupValues[2]).takeIf { it.isNotEmpty() }
+    }
+
+    /** A distinct recording with an explicitly named language version or
+     * a structured Han title retaining the same base can require a position
+     * fence. This only restricts selection: no language, alias or recording
+     * equivalence is inferred. The catalog-backed caller supplies the
+     * complete independently verified reference; manual queries are unchanged.
      */
     internal fun requiresExplicitPosition(target:SoulseekBatchPlan.Entry,
         siblings:List<SoulseekBatchPlan.Entry>):Boolean {
@@ -225,6 +237,7 @@ internal object A0V2EvidenceExtractor {
             siblings.size !in 3..63)return false
         val seconds=expected.expectedDurationSeconds ?:return false
         val title=A0CandidateRank.tokens(expected.title)
+        val translatedBase=parentheticBase(expected.title)
         return siblings.any { sibling ->
             val other=sibling.prepared?.intent ?:return@any false
             val otherIds=other.ids ?:return@any false
@@ -234,9 +247,11 @@ internal object A0V2EvidenceExtractor {
                 otherIds.releaseGroupMbid==ids.releaseGroupMbid &&
                 other.requestedAlbum==expected.requestedAlbum &&
                 other.artistCredits==expected.artistCredits &&
-                languageVersion(other.title)!=null &&
-                A0CandidateRank.tokens(other.title).dropLast(2)==title &&
-                kotlin.math.abs(duration.toLong()-seconds)<=8L
+                kotlin.math.abs(duration.toLong()-seconds)<=8L &&
+                ((languageVersion(other.title)!=null &&
+                    A0CandidateRank.tokens(other.title).dropLast(2)==title) ||
+                    (parentheticBase(other.title)==title && translatedBase==null) ||
+                    (translatedBase!=null && translatedBase==A0CandidateRank.tokens(other.title)))
         }
     }
 
