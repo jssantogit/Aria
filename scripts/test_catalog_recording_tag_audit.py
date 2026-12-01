@@ -40,7 +40,34 @@ class RecordingTagAuditTest(unittest.TestCase):
         r = observe(Client(), "jazz fusion")
         self.assertEqual(r["official_pages"], 2)
         self.assertEqual(r["official_sample"]["positive_exact_tag"], 2)
-        self.assertEqual(calls[2][1]["offset"], "1")
+        self.assertEqual(calls[1][1]["offset"], "1")
         self.assertTrue(r["lookup"]["same_vote_count"])
+    def test_late_transport_failure_preserves_official_observation(self):
+        owner = self
+        class Client:
+            def get(self, kind, ident, **params):
+                if ident:
+                    raise OSError("lookup unavailable")
+                if params["offset"] == "0" and "status:official" in params["query"]:
+                    return {"offset": 0, "count": 2, "recordings": [owner.row()]}
+                raise OSError("search unavailable")
+        r = observe(Client(), "jazz fusion")
+        self.assertEqual(r["status"], "partial")
+        self.assertEqual(r["official_pages"], 1)
+        self.assertEqual(r["official_sample"]["positive_exact_tag"], 1)
+        self.assertEqual([e["stage"] for e in r["errors"]],
+                         ["official_page_2", "lookup", "unrestricted_page"])
+
+    def test_lookup_disagreement_is_not_complete(self):
+        owner = self
+        class Client:
+            def get(self, kind, ident, **params):
+                if ident:
+                    return owner.row(votes=0)
+                return {"offset": 0, "count": 1, "recordings": [owner.row()]}
+        r = observe(Client(), "jazz fusion")
+        self.assertEqual(r["status"], "partial")
+        self.assertEqual(r["errors"][0]["error_type"], "EvidenceMismatch")
+
 if __name__ == "__main__":
     unittest.main()

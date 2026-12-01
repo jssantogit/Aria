@@ -17,8 +17,8 @@ jobs:
           persist-credentials: false
       - name: Deterministic evidence contracts
         run: python3 -m unittest discover -s scripts -p test_catalog_recording_tag_audit.py -v
-      - name: Observe fixed 12 subgenres
-        run: python3 scripts/catalog_recording_tag_audit.py
+      - name: Observe only five unresolved subgenres
+        run: python3 scripts/catalog_recording_tag_audit.py --followup
       - uses: actions/upload-artifact@v4
         if: always()
         with:

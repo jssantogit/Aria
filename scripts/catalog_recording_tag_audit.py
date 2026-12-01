@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Bounded public API observation, not a catalogue or semantic ranking gate."""
+import argparse
 import json
 import os
 from collections import Counter
@@ -11,6 +12,7 @@ from urllib.error import HTTPError
 TAGS = ("indie pop", "alternative rock", "trap", "house", "neo soul", "jazz fusion",
         "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
 LIMIT = 50
+FOLLOWUP_TAGS = ("alternative rock", "house", "neo soul", "indie folk", "post-punk")
 
 def mbid(value):
     if not isinstance(value, str):
@@ -80,49 +82,80 @@ def read_page(client, query, offset):
         raise ValueError("Inconsistent page")
     return rows, total
 
+def failure(stage, exc):
+    return {"stage": stage, "error_type": type(exc).__name__,
+            "http_status": exc.code if isinstance(exc, HTTPError) else None}
+
 def observe(client, tag):
     query = f'tag:"{tag}"'
-    raw, total = read_page(client, query, 0)
-    official, official_total = read_page(client, query + " AND status:official", 0)
-    pages = 1
-    if len(official) < official_total:
-        more, later_total = read_page(client, query + " AND status:official", len(official))
-        official += more
-        pages += 1
-        if later_total != official_total:
-            raise ValueError("Search count changed during pagination")
-    report = {"tag": tag, "status": "observed", "total_search_hits": total,
-              "official_search_hits": official_total, "official_pages": pages,
-              "unrestricted_sample": summarize(raw, tag), "official_sample": summarize(official, tag)}
-    # Validate exact search evidence against one current recording lookup.
-    # Lookup is bounded and is not used to inflate the sample counts.
+    official_query = query + " AND status:official"
+    report = {"tag": tag, "status": "partial", "errors": [],
+              "total_search_hits": None, "official_search_hits": None,
+              "official_pages": 0, "unrestricted_sample": None,
+              "official_sample": None, "lookup": None}
+    official = []
+    # Prioritize the actual requirement. Preserve successful pages even if
+    # a later page, comparison query, or lookup is temporarily unavailable.
+    try:
+        official, total = read_page(client, official_query, 0)
+        report["official_search_hits"] = total
+        report["official_pages"] = 1
+        report["official_sample"] = summarize(official, tag)
+    except Exception as exc:
+        report["errors"].append(failure("official_page_1", exc))
+    if report["official_pages"] and len(official) < report["official_search_hits"]:
+        try:
+            more, total = read_page(client, official_query, len(official))
+            if total != report["official_search_hits"]:
+                raise ValueError("Search count changed during pagination")
+            official += more
+            report["official_pages"] += 1
+            report["official_sample"] = summarize(official, tag)
+        except Exception as exc:
+            report["errors"].append(failure("official_page_2", exc))
     sample = next((r for r in official if isinstance(r, dict) and mbid(r.get("id"))
-                   and exact_vote(r, tag) is not None and exact_vote(r, tag) > 0), None)
+                   and exact_vote(r, tag) is not None and exact_vote(r, tag) > 0
+                   and audio_release(r) and artist_ids(r)), None)
     if sample is not None:
-        detail = client.get("recording", sample["id"], inc="tags+artist-credits+isrcs")
-        same = detail.get("id") == sample["id"] and detail.get("title") == sample.get("title") and artist_ids(detail) == artist_ids(sample)
-        vote = exact_vote(detail, tag)
-        report["lookup"] = {"same_identity": bool(same), "positive_exact_tag": bool(vote is not None and vote > 0),
-                            "same_vote_count": vote == exact_vote(sample, tag)}
-    else:
-        report["lookup"] = None
+        try:
+            detail = client.get("recording", sample["id"], inc="tags+artist-credits+isrcs")
+            same = (detail.get("id") == sample["id"] and detail.get("title") == sample.get("title")
+                    and artist_ids(detail) == artist_ids(sample))
+            vote = exact_vote(detail, tag)
+            report["lookup"] = {"same_identity": bool(same), "positive_exact_tag": bool(vote is not None and vote > 0),
+                                "same_vote_count": vote == exact_vote(sample, tag)}
+            if not all(report["lookup"].values()):
+                report["errors"].append({"stage": "lookup", "error_type": "EvidenceMismatch", "http_status": None})
+        except Exception as exc:
+            report["errors"].append(failure("lookup", exc))
+    try:
+        raw, total = read_page(client, query, 0)
+        report["total_search_hits"] = total
+        report["unrestricted_sample"] = summarize(raw, tag)
+    except Exception as exc:
+        report["errors"].append(failure("unrestricted_page", exc))
+    if not report["errors"]:
+        report["status"] = "observed"
+    elif report["official_sample"] is None and report["unrestricted_sample"] is None:
+        report["status"] = "error"
     return report
 
 def main():
-    client = PublicMusicBrainz(interval=1.2, timeout=20, max_http_requests=60)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--followup", action="store_true", help="Only five unresolved scenarios from run 46768010310")
+    args = parser.parse_args()
+    tags = FOLLOWUP_TAGS if args.followup else TAGS
+    client = PublicMusicBrainz(interval=2.5, timeout=20, max_http_requests=30 if args.followup else 60)
     reports = []
-    for tag in TAGS:
-        try:
-            result = observe(client, tag)
-        except Exception as exc:
-            result = {"tag": tag, "status": "error", "error_type": type(exc).__name__,
-                      "http_status": exc.code if isinstance(exc, HTTPError) else None}
+    for tag in tags:
+        result = observe(client, tag)
         reports.append(result)
         print("MB_RECORDING_TAG " + json.dumps(result, sort_keys=True), flush=True)
     report = {"scope": "public_musicbrainz_recording_tag_observation",
               "head_sha": os.getenv("GITHUB_SHA"), "requests": len(client.requests),
+              "followup_of": 46768010310 if args.followup else None,
               "scenarios": reports}
-    Path("recording-tag-audit.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    Path("recording-tag-audit.json").write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
     return 0 if all(r["status"] == "observed" for r in reports) else 1
 
 if __name__ == "__main__":
