@@ -58,12 +58,14 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
     @Synchronized fun submit(work:(()->Boolean)->Unit):Ticket? {
         if(closed || active!=null)return null
         val ticket=Ticket()
-        active=ticket
         val thread=Thread({
             var failed=true
             try {
                 if(!ticket.cancellationRequested())work(ticket::cancellationRequested)
                 failed=false
+            } catch(_:Exception) {
+                // Return a typed failure only; do not export raw paths,
+                // native exception messages or callback details.
             } finally {
                 synchronized(this) {
                     // Work has returned or thrown. The slot is not released
@@ -73,6 +75,7 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
                 }
             }
         },"aria-v2-local-shadow").apply { isDaemon=true }
+        active=ticket
         try {
             thread.start()
         } catch(_:RuntimeException) {
