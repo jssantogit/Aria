@@ -13,6 +13,8 @@ on:
       - 'app/src/main/java/com/music/aria/ui/LastFm*'
       - 'app/src/main/java/com/music/aria/ui/MainViewModel.kt'
       - 'app/src/main/java/com/music/aria/MainActivity.kt'
+      - 'sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/HomeScreen.kt'
+      - 'sharedUi/src/jvmTest/kotlin/com/music/aria/ui/screens/NativeHomeShelfPresentationTest.kt'
       - 'scripts/lastfm_live_summary.py'
       - 'scripts/test_lastfm_live_summary.py'
 
@@ -45,6 +47,8 @@ jobs:
             :app:testDevDebugUnitTest \
             --tests '*LastFm*Test' \
             --tests '*GenreIdentityDemandTest'
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :sharedUi:jvmTest --tests '*NativeHomeShelfPresentationTest'
       - name: Observe public tag coverage and canonical membership
         env:
           ARIA_LASTFM_LIVE: '1'
