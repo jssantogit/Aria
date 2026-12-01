@@ -68,24 +68,11 @@ private fun ItunesEditorialRelease.asAttributableShelfItem(): ShelfItem {
 internal fun appleHomeUnshownVerified(
     sourcePool: List<ItunesEditorialRelease>,
     initialShelves: List<HomeShelf>,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<ItunesEditorialRelease> {
     val shownIds = initialShelves.flatMap { it.items }
         .mapNotNull { it.browseId }.toSet()
-    return sourcePool.asSequence()
-        .filter { item ->
-            item.storefront.matches(Regex("^[a-z]{2}$")) &&
-                item.appleCollectionId > 0L &&
-                item.artistId?.let { it > 0L } == true &&
-                item.appleScopedId ==
-                    "itunes:${item.storefront}:album:${item.appleCollectionId}" &&
-                AppleCatalogBrowseRoute.parse(item.appleScopedId)?.kind ==
-                    ItunesCatalogItemType.ALBUM &&
-                item.title.isNotBlank() && item.artistName.isNotBlank()
-        }
-        .groupBy { it.appleScopedId }
-        .values.mapNotNull { group ->
-            group.firstOrNull()?.takeIf { first -> group.all { it == first } }
-        }
+    return appleHomeEditorialCandidates(sourcePool, todayIsoDate)
         .filterNot { it.appleScopedId in shownIds }
 }
 
@@ -95,9 +82,10 @@ internal fun appleHomeContinuationShelf(
     initialShelves: List<HomeShelf>,
     sourcePool: List<ItunesEditorialRelease>,
     revealedCount: Int,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): HomeShelf? {
     if (!selectedProviderIsApple || revealedCount <= 0) return null
-    val items = appleHomeUnshownVerified(sourcePool, initialShelves).asSequence()
+    val items = appleHomeUnshownVerified(sourcePool, initialShelves, todayIsoDate).asSequence()
         .take(revealedCount)
         .map(ItunesEditorialRelease::asAttributableShelfItem)
         .toList()
@@ -166,16 +154,14 @@ internal fun appleEditorialShelves(
  * unverified metadata rows cannot be fallback cards in the Apple-first feed.
  * Local playback picks remain independently verified and are not Apple titles.
  */
-internal fun appleFirstHomeShelves(
+/** Same verified native product pool for dispatch, landing and continuation. */
+internal fun appleHomeEditorialCandidates(
     appleAlbums: List<ItunesEditorialRelease>,
-    existingLocalShelves: List<HomeShelf>,
-    releasesHeading: String,
-    discoveryHeading: String,
-    todayIsoDate: String,
-): List<HomeShelf> {
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+): List<ItunesEditorialRelease> {
     val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
         ?: return emptyList()
-    val clean = appleAlbums.asSequence()
+    return appleAlbums.asSequence()
         .filter { album ->
             album.appleCollectionId > 0L && album.artistId?.let { it > 0L } == true &&
                 album.appleScopedId ==
@@ -194,6 +180,18 @@ internal fun appleFirstHomeShelves(
             val date = runCatching { LocalDate.parse(releaseDate.take(10)) }.getOrNull()
             date != null && date <= today
         }
+}
+
+internal fun appleFirstHomeShelves(
+    appleAlbums: List<ItunesEditorialRelease>,
+    existingLocalShelves: List<HomeShelf>,
+    releasesHeading: String,
+    discoveryHeading: String,
+    todayIsoDate: String,
+): List<HomeShelf> {
+    val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
+        ?: return emptyList()
+    val clean = appleHomeEditorialCandidates(appleAlbums, todayIsoDate)
         // Source-order is append-stable while public Apple probes complete.
         // Do not re-sort whole shelves every time a newly found album arrives.
     fun cards(releases: List<ItunesEditorialRelease>): List<ShelfItem> =
