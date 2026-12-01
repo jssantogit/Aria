@@ -50,4 +50,13 @@ class LastFmGenreDiscoverySelectionTest {
         }
         assertEquals(listOf(second), select(state = snapshot.copy(hints = wrongCredit)))
     }
+
+    @Test fun expiredOrRevokedHintSnapshotCannotSurviveAnAdapterCopy() {
+        var current = true
+        val state = snapshot.copy(isCurrent = { current })
+        assertEquals(listOf(second, first), select(state = state))
+        current = false
+        assertTrue(select(state = state).isEmpty())
+        assertTrue(select(state = state.copy(requested = listOf(second))).isEmpty())
+    }
 }
