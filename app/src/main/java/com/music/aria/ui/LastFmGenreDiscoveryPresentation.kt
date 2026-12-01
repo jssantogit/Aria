@@ -126,3 +126,26 @@ internal fun isGenreCommunityHeading(heading: String): Boolean =
 
 internal fun isVisibleGenreCommunityCard(shelves: List<HomeShelf>, item: ShelfItem): Boolean =
     shelves.any { it.catalogRole == CatalogShelfRole.GENRE_COMMUNITY_SONGS && item in it.items }
+
+
+/** When every community candidate is already in the native style rail,
+ * enrich its ordering instead of manufacturing a second, redundant section.
+ * The bounded boost never adds a card or changes its native playback rights. */
+internal fun orderGenreStyleSongsWithCommunity(
+    shelves: List<HomeShelf>,
+    candidates: List<GenreDiscoveryCard>,
+    popularRoutes: Set<String>,
+): List<HomeShelf> {
+    val style = shelves.filter { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS }
+        .singleOrNull() ?: return shelves
+    val admitted = candidates.distinctBy { it.recordingMbid }.map { it.card }
+        .filter { card -> !card.browseId.isNullOrBlank() && card.browseId !in popularRoutes &&
+            style.items.count { it.browseId == card.browseId } == 1 &&
+            card in style.items }
+        .distinctBy { it.browseId }.take(4)
+    if (admitted.size < 2) return shelves
+    val promoted = admitted.toSet()
+    val reordered = admitted + style.items.filterNot { it in promoted }
+    if (reordered == style.items) return shelves
+    return shelves.map { if (it === style) it.copy(items = reordered) else it }
+}
