@@ -1,0 +1,90 @@
+package com.music.aria.data.listening
+
+import android.app.Application
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class LabRoomPairedEvaluatorTest {
+    @Test
+    fun twoIndependentProductionArmsHaveIdenticalResultsIncludingStars() = runTest {
+        val key = LabComparisonKey(LabSplit.VALIDATION, 31, LabProfile.DRIFT, LabRatingMode.ACTIVE)
+        val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+        val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+        val context = RuntimeEnvironment.getApplication<Application>()
+        val reference = LabRoomBaselineArm.open(context, credits)
+        try {
+            val challenger = LabRoomBaselineArm.open(context, credits)
+            try {
+                val result = LabPairedEvaluator().compare(
+                    key, SyntheticListeningScenario.DRIFT_AT, 8,
+                    reference = { reference::rank },
+                    challenger = { challenger::rank },
+                )
+                assertEquals(result.reference, result.challenger)
+                assertEquals(0.0, result.precisionDelta, 0.0)
+                assertEquals(0.0, requireNotNull(result.ndcgDelta), 0.0)
+                assertEquals(8, result.reference.exposures)
+                assertEquals(8, result.reference.definedNdcgCount)
+            } finally { challenger.close() }
+        } finally { reference.close() }
+    }
+
+    @Test
+    fun productionBaselineAndStarsOnlyControlCanBeComparedWithoutAssumingWinner() = runTest {
+        val key = LabComparisonKey(LabSplit.VALIDATION, 32, LabProfile.MULTI_CLUSTER, LabRatingMode.SPARSE)
+        val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+        val arm = LabRoomBaselineArm.open(
+            RuntimeEnvironment.getApplication<Application>(),
+            scenario.catalog.associate { it.recordingId to it.artistId },
+        )
+        try {
+            val result = LabPairedEvaluator().compare(
+                key, SyntheticListeningScenario.DRIFT_AT, 8,
+                reference = LabControlPolicies::explicitStars,
+                challenger = { arm::rank },
+            )
+            assertEquals(8, result.reference.exposures)
+            assertEquals(8, result.challenger.exposures)
+            assertTrue(result.precisionDelta in -1.0..1.0)
+            assertTrue(requireNotNull(result.ndcgDelta) in -1.0..1.0)
+            println("RecommendationLab paired profile=${key.profile} split=${key.split} " +
+                "ordinal=${key.ordinal} ratingMode=${key.ratingMode} " +
+                "reference=explicit-stars challenger=production-baseline " +
+                "referenceSummary=${result.reference} challengerSummary=${result.challenger}")
+        } finally { arm.close() }
+    }
+
+    @Test
+    fun isolatedArmRejectsRewrittenHistoryAndFutureRatingBeforeIngestion() = runTest {
+        val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 33, LabProfile.FOCUSED)
+        val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+        val arm = LabRoomBaselineArm.open(RuntimeEnvironment.getApplication<Application>(), credits)
+        try {
+            val cutoff = SyntheticListeningScenario.START + SyntheticListeningScenario.DAY
+            val observed = scenario.observedBefore(cutoff)
+            val original = LabDecisionRequest(cutoff, credits.keys, observed)
+            val ranking = arm.rank(original)
+            assertEquals(ranking, arm.rank(original))
+            try {
+                arm.rank(original.copy(observed = observed.drop(1)))
+                fail("History rewrite accepted")
+            } catch (_: IllegalArgumentException) { }
+            try {
+                arm.rank(original.copy(ratingActions = listOf(LabRatingAction(credits.keys.first(), cutoff + 1, 5.0))))
+                fail("Future rating accepted")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals(ranking, arm.rank(original))
+        } finally { arm.close() }
+    }
+}
