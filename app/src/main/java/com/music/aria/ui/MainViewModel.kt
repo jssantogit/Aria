@@ -4323,6 +4323,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return NativeGenrePopularitySnapshot(tag, admitted, observations)
     }
 
+    internal fun isCurrentAmsCommunityCard(
+        tag: String,
+        label: String,
+        item: ShelfItem,
+        snapshot: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
+    ): Boolean {
+        val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            lastFmGenreDiscoveryCapabilities(provider)) ?: return false
+        val selected = selectAppleGenreDiscovery(tag, label, provider, snapshot,
+            currentAmsGenreRecordingEvidence(tag), lease.isCurrent())
+        return amsGenreDiscoveryCards(currentAmsGenreIdentityShelves(tag), selected)
+            .any { it.card == item } && lease.isCurrent()
+    }
+
     internal fun openLastFmItunesGenreTrack(
         tag: String,
         label: String,
