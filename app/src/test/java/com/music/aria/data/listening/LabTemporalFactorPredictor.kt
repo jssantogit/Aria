@@ -27,6 +27,7 @@ internal class LabTemporalFactorPredictor(
         cutoff: Long,
         history: LabCollaborativeHistory,
         eligible: Set<String>,
+        projectedFactors: Map<String, List<Double>> = emptyMap(),
     ): LabTemporalFactorPrediction {
         require(catalogKey == model.catalogKey && cutoff >= model.trainedBefore)
         require(cutoff >= policy.recentWindowMs)
@@ -49,8 +50,8 @@ internal class LabTemporalFactorPredictor(
         }
         val olderSamples = samples(false)
         val recentSamples = samples(true)
-        val older = model.predictSamples(olderSamples, eligible)
-        val recent = model.predictSamples(recentSamples, eligible)
+        val older = model.predictSamples(olderSamples, eligible, projectedFactors)
+        val recent = model.predictSamples(recentSamples, eligible, projectedFactors)
         val combined = when {
             older.isEmpty() -> recent
             recent.isEmpty() -> older
