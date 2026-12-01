@@ -12,9 +12,11 @@ METRIC_KEYS = (
     "raw_rows",
     "rows_with_mbid",
     "accepted_hints",
+    "editorial_raw",
     "editorial_verified",
     "mbid_intersection",
     "selected",
+    "requests",
 )
 
 
@@ -25,16 +27,55 @@ def _number(row: dict[str, Any], key: str) -> int:
 
 def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -> str:
     scenarios = [row.get("scenario") for row in rows]
-    valid_rows = all(
-        isinstance(row.get("scenario"), int)
-        and not isinstance(row.get("scenario"), bool)
-        and isinstance(row.get("status"), str)
-        and row.get("status") in {
-            "success", "denied", "rate_limited", "unavailable", "timeout"
-        }
-        and isinstance(row.get("editorial_status"), str)
-        for row in rows
-    )
+    def valid_row(row: dict[str, Any]) -> bool:
+        if not (
+            isinstance(row.get("scenario"), int)
+            and not isinstance(row.get("scenario"), bool)
+            and isinstance(row.get("status"), str)
+            and row.get("status") in {
+                "success", "denied", "rate_limited", "unavailable", "timeout"
+            }
+            and isinstance(row.get("editorial_status"), str)
+            and row.get("editorial_status") in {
+                "not_requested", "success", "unavailable_or_timeout"
+            }
+        ):
+            return False
+        metrics = (
+            "raw_rows", "rows_with_mbid", "accepted_hints", "editorial_raw",
+            "editorial_verified", "mbid_intersection", "selected", "requests",
+        )
+        if any(not isinstance(row.get(key), int) or isinstance(row.get(key), bool)
+               or row.get(key) < 0 for key in metrics):
+            return False
+        if (
+            row["raw_rows"] > 50
+            or row["rows_with_mbid"] > row["raw_rows"]
+            or row["accepted_hints"] > row["rows_with_mbid"]
+            or row["accepted_hints"] > 50
+            or row["editorial_verified"] > row["editorial_raw"]
+            or row["editorial_raw"] > 40
+            or row["mbid_intersection"] > min(row["accepted_hints"], row["editorial_verified"])
+            or row["selected"] > row["mbid_intersection"]
+            or row["selected"] > 24
+            or row["requests"] > 1
+        ):
+            return False
+        if row["accepted_hints"] == 0 and row["editorial_status"] != "not_requested":
+            return False
+        if row["accepted_hints"] > 0 and row["editorial_status"] == "not_requested":
+            return False
+        if row["editorial_status"] != "success" and any(
+            row[key] for key in ("editorial_raw", "editorial_verified", "mbid_intersection", "selected")
+        ):
+            return False
+        if row["status"] != "success" and (
+            row["accepted_hints"] or row["selected"] or row["mbid_intersection"]
+        ):
+            return False
+        return True
+
+    valid_rows = all(valid_row(row) for row in rows)
     complete = (
         malformed == 0
         and valid_rows
