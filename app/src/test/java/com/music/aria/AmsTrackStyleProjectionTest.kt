@@ -434,4 +434,57 @@ class AmsTrackStyleProjectionTest {
         assertEquals(listOf(album.scopedId),shelf.items.map { it.browseId })
         assertNull(amsStyleTrackAlbumShelf(listOf("21"),"br",listOf(album)))
     }
+
+    @Test fun styleCoverageCountsOnlyUniqueNativeIdentitiesInTheirSemanticRoles() {
+        val album=com.music.aria.data.model.ShelfItem("Album","Artist",null,null,"apple_music_web:br:album:1")
+        val artist=album.copy(title="Artist",browseId="apple_music_web:br:artist:2")
+        val song=album.copy(title="Song",browseId="apple_music_web:br:song:3")
+        val foreign=album.copy(browseId="apple_music_web:us:album:4")
+        val wrong=album.copy(browseId="itunes:br:album:5")
+        val role=com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES
+        val shelves=listOf(
+            com.music.aria.data.model.HomeShelf("Localized releases",listOf(album,artist,song,foreign,wrong),catalogRole=role),
+            com.music.aria.data.model.HomeShelf("Lançamentos",listOf(album),catalogRole=role),
+            com.music.aria.data.model.HomeShelf("Lançamentos",listOf(album.copy(browseId="apple_music_web:br:album:6")),
+                catalogRole=com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_ALBUMS),
+            com.music.aria.data.model.HomeShelf("Empty",listOf(foreign,wrong)),
+        )
+        val coverage=amsStyleCoverage(shelves,"br")
+        assertEquals(setOf(album.browseId,"apple_music_web:br:album:6"),coverage.albums)
+        assertEquals(setOf(album.browseId),coverage.releases)
+        assertEquals(setOf(artist.browseId),coverage.artists)
+        assertEquals(setOf(song.browseId),coverage.songs)
+        assertEquals(3,coverage.sections)
+        assertTrue(coverage.needsEnrichment)
+    }
+
+    @Test fun recentHydrationPrefersDatedExactLinkedTracksWithoutTreatingTheirDatesAsAlbumEvidence() {
+        val today=java.time.LocalDate.parse("2026-12-01")
+        fun track(n: Int)=AppleMusicWebItem(n.toString(),AppleMusicWebKind.SONG,"br","Track $n",
+            artistName="Artist",albumId=(100+n).toString(),genreNames=listOf("Drone"),
+            storeUrl="https://music.apple.com/br/album/album/${100+n}?i=$n")
+        val rows=(1..32).map(::track)+listOf(track(30).copy(releaseDate="2026-11-25"),
+            track(31).copy(releaseDate="2026-11-30"),track(32).copy(releaseDate="2026-11-26"))
+        val ids=amsStyleRecentHydrationIds(rows,"br","drone",today,setOf("131"),
+            setOf("apple_music_web:br:album:132"))
+        assertEquals(25,ids.size)
+        assertEquals("130",ids.first())
+        assertFalse("131" in ids)
+        assertFalse("132" in ids)
+        assertNull(amsStyleRecentReleaseShelf(ids,"br",listOf(
+            AppleMusicWebItem("130",AppleMusicWebKind.ALBUM,"br","Album")),today))
+    }
+
+    @Test fun exactSongArtistNominationsRequireVerifiedNativeLinksAndUnambiguousArtistIdentity() {
+        val first=AppleMusicWebItem("1",AppleMusicWebKind.SONG,"br","Song",artistName="Artist",
+            artistId="101",albumId="20",genreNames=listOf("Drone"),
+            storeUrl="https://music.apple.com/br/album/album/20?i=1")
+        val second=first.copy(id="2",artistId="102",storeUrl="https://music.apple.com/br/album/album/20?i=2")
+        val broad=first.copy(id="3",artistId="103",genreNames=listOf("Ambient"),
+            storeUrl="https://music.apple.com/br/album/album/20?i=3")
+        val conflict=first.copy(artistId="104")
+        assertEquals(listOf("101","102"),amsStyleExactSongArtistIds(listOf(first,second,broad),"br","drone"))
+        assertEquals(listOf("102"),amsStyleExactSongArtistIds(listOf(first,second,conflict,broad),"br","drone"))
+        assertTrue(amsStyleExactSongArtistIds(listOf(first.copy(artistName=null),first.copy(storefront="us")),"br","drone").isEmpty())
+    }
 }
