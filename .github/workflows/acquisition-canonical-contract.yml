@@ -112,6 +112,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: acquisition-v2-frozen-replay-${{ github.run_id }}
-          path: app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest.xml
+          path: |
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2ReplayTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2ContextCorroborationTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2PrivateReceiptOwnerTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2BoundedLocalWorkerTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzAcquisitionCatalogReaderTest.xml
           if-no-files-found: ignore
           retention-days: 7

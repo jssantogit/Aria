@@ -106,6 +106,17 @@ class A0V2FrozenReplayCorpusTest {
         val v1=A0V2Replay.summarize(reports,false)
         val v2=A0V2Replay.summarize(reports,true)
         println("V2_CORPUS_V1 summary v1="+v1+" v2="+v2)
+        // Keep the frozen fixtures/labels unchanged. Export all denominators
+        // so an impressive judged-only precision cannot hide unknowns.
+        for((policy,metrics) in listOf("v1" to v1,"v2" to v2)) {
+            println("V2_CORPUS_METRICS_V2 policy="+policy+
+                " valid="+metrics.validCases+" selected="+metrics.selected+
+                " judged="+metrics.judgedSelections+" unjudged="+metrics.unjudged+
+                " correct="+metrics.correct+" wrong="+metrics.wrong+
+                " precision="+metrics.precision+" judgmentCoverage="+metrics.judgmentCoverage+
+                " selectionRate="+metrics.selectionRate+
+                " lower="+metrics.precisionLowerBound+" upper="+metrics.precisionUpperBound)
+        }
         assertEquals(0,v2.invalid)
         assertEquals(0,v2.wrong)
         assertTrue(v2.correct>=cases.count { it.expectCorrect })

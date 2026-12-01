@@ -84,8 +84,8 @@ class A0V2ReplayTest {
     }
 
     @Test fun conflictingLabelsOrClaimsForSamePathInvalidateReplay() {
-        val first=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
-        val second=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME",320)
+        val first=offer("a","ILLIT - Magnetic.mp3","Shared\\ILLIT\\SUPER REAL ME")
+        val second=offer("a","ILLIT - Magnetic.mp3","Shared\\ILLIT\\SUPER REAL ME",320)
         assertTrue(A0V2Replay.evaluate(target,quality,listOf(first,first),
             listOf(Label.COMPATIBLE,Label.INCOMPATIBLE)).invalid)
         assertTrue(A0V2Replay.evaluate(target,quality,listOf(first,second),
