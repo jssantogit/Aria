@@ -47,17 +47,17 @@ internal object LabAcousticCorpusSplitGate {
      * set before extracting. A manifest mismatch is a rejection, not a skip.
      */
     fun describe(assignment: LabAcousticCorpusAssignment,
-        clips: List<LabPcmWavClip>): LabAcousticRecordingEvidence? {
+        clips: List<LabPcmWavClip>, includeDynamics: Boolean = false): LabAcousticRecordingEvidence? {
         val entry = assignment.entry
         require(clips.size == entry.clipSha256.size)
         require(clips.map { it.manifest.clipSha256 }.toSet() == entry.clipSha256)
-        return LabAcousticCorpusReader.describe(entry.recordingId, entry.sourceRevisionSha256, clips)
+        return LabAcousticCorpusReader.describe(entry.recordingId, entry.sourceRevisionSha256, clips, includeDynamics)
     }
 
     /** No validation or holdout descriptors can enter fitting through this seam. */
     fun fitCalibration(model: LabLatentFactorModel,
         assignments: List<LabAcousticCorpusAssignment>,
-        evidence: Map<String, LabAcousticRecordingEvidence>): LabAcousticFactorProjection? {
+        evidence: Map<String, LabAcousticRecordingEvidence>, includeDynamics: Boolean = false): LabAcousticFactorProjection? {
         verify(assignments)
         val calibration = assignments.filter { it.split == LabSplit.CALIBRATION }
             .associateBy { it.entry.recordingId }
@@ -68,6 +68,7 @@ internal object LabAcousticCorpusSplitGate {
                 row.usableClips in 2..row.submittedClips
         })
         require(evidence.keys.all { it in model.itemFactors })
-        return LabAcousticFactorProjection.fit(model, evidence.mapValues { it.value.descriptor })
+        return if (includeDynamics) LabAcousticFactorProjection.fitV2(model, evidence.mapValues { requireNotNull(it.value.dynamics) })
+        else LabAcousticFactorProjection.fit(model, evidence.mapValues { it.value.descriptor })
     }
 }
