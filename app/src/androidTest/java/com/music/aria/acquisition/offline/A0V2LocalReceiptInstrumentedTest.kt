@@ -8,6 +8,7 @@ import com.music.aria.acquisition.a0.A0PeerAvailability
 import com.music.aria.acquisition.a0.A0V2AttemptLifecycle
 import com.music.aria.acquisition.a0.A0V2BoundedLocalWorker
 import com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner
+import com.music.aria.acquisition.a0.A0V2OwnedLocalSession
 import com.music.aria.acquisition.a0.A0V2SelectionPolicy
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
@@ -81,7 +82,7 @@ class A0V2LocalReceiptInstrumentedTest {
         }
     }
     private fun localAttempt(receipt:A0VerifiedByteStager.Receipt,
-        sampleRate:Int=44_100,byteCount:Long=receipt.byteCount):
+        sampleRate:Int=44_100,byteCount:Long=receipt.byteCount,bind:Boolean=true):
         Pair<A0V2AttemptLifecycle,A0V2AttemptLifecycle.Attempt> {
         val offer=A0V2SelectionPolicy.Candidate(
             A0CandidateClaimClusters.Claim("Fixture Artist - Fixture Song.mp3","mp3",
@@ -93,7 +94,7 @@ class A0V2LocalReceiptInstrumentedTest {
         val flow=A0V2AttemptLifecycle.preview(intent,listOf(offer,offer),listOf("fixture-a","fixture-b"))
         val attempt=checkNotNull(flow.begin())
         assertTrue(flow.accepted(attempt))
-        assertTrue(flow.receivedLocal(attempt,receipt,checkNotNull(receipt.file.parentFile)))
+        if(bind)assertTrue(flow.receivedLocal(attempt,receipt,checkNotNull(receipt.file.parentFile)))
         assertFalse(flow.authorizesTransfer)
         assertFalse(flow.authorizesPublication)
         return flow to attempt
@@ -223,6 +224,35 @@ class A0V2LocalReceiptInstrumentedTest {
                 // BUSY preserves the independent fixture during native drain.
                 owner.discard()
             }
+
+            // The session owns the lease across both phases and closes it
+            // without exposing the owned file through the session API.
+            val sessionOwner=checkNotNull(A0V2PrivateReceiptOwner.create(
+                checkNotNull(root.parentFile).canonicalFile))
+            try {
+                assertTrue(receipt.file.inputStream().use { sessionOwner.stage(it,receipt.byteCount) })
+                val (sessionFlow,sessionAttempt)=localAttempt(receipt,bind=false)
+                val session=checkNotNull(A0V2OwnedLocalSession.open(
+                    sessionOwner,sessionFlow,sessionAttempt))
+                try {
+                    assertNull(A0V2OwnedLocalSession.open(sessionOwner,sessionFlow,sessionAttempt))
+                    assertNull(session.previewBoundary())
+                    assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,sessionOwner.discard())
+                    assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,
+                        checkNotNull(session.inspect()).await(30_000))
+                    assertEquals(A0V2AttemptLifecycle.State.VALIDATED,session.state)
+                    assertNull(session.inspect())
+                    assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,
+                        checkNotNull(session.previewBoundary()).await(30_000))
+                    assertEquals(A0V2AttemptLifecycle.State.PUBLISHING,session.state)
+                    assertFalse(session.authorizesTransfer)
+                    assertFalse(session.authorizesPublication)
+                    assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,session.discard())
+                    assertEquals(A0V2AttemptLifecycle.State.RECONCILE,session.state)
+                    assertNull(session.inspect())
+                    assertNull(session.previewBoundary())
+                } finally { session.discard() }
+            } finally { sessionOwner.discard() }
 
             val (modified,modifiedAttempt)=localAttempt(receipt)
             assertTrue(modified.validateLocalReceipt(modifiedAttempt,receipt,root))
