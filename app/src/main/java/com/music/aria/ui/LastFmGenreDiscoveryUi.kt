@@ -91,10 +91,21 @@ internal fun rememberMusicBrainzCommunityRows(
     val session by viewModel.musicBrainzGenreDiscovery.collectAsStateWithLifecycle()
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     var freshnessTick by remember(tag, session) { mutableStateOf(0L) }
-    LaunchedEffect(tag, session) {
-        if (tag != null && session != null) while (true) {
-            delay(15_000)
+    LaunchedEffect(tag, session, policy) {
+        if (tag == null) return@LaunchedEffect
+        val provider = BuiltInProviderKeys.MUSICBRAINZ
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            lastFmGenreDiscoveryCapabilities(provider)) ?: return@LaunchedEffect
+        while (lease.isCurrent()) {
             freshnessTick++
+            val refreshed = try {
+                viewModel.refreshMusicBrainzGenreDiscovery(tag)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            delay(if (refreshed) 15_000L else 60_000L)
         }
     }
     return remember(session, policy, tag, freshnessTick) {
