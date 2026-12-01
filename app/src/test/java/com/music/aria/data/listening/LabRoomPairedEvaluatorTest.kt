@@ -279,4 +279,35 @@ class LabRoomPairedEvaluatorTest {
         }
     }
 
+
+    @Test
+    fun compareInclusiveAndLeaveOneOutProfilesInTheSameFullPipeline() = runTest {
+        // Distinct calibration seed; do not modify frozen earlier experiments.
+        val plan = LabMatrixPlan(
+            LabSplit.CALIBRATION, listOf(102),
+            profiles = listOf(LabProfile.DRIFT, LabProfile.MULTI_CLUSTER),
+        )
+        val evaluator = LabPairedEvaluator()
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+            val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+            val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.CLEAN)
+            val context = RuntimeEnvironment.getApplication()
+            val reference = LabRoomBaselineArm.open(context, credits,
+                policyMode = LabRoomPolicy.PRODUCTION_WITH_TASTE_PROFILES, metadata = metadata)
+            try {
+                val challenger = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, metadata = metadata)
+                try {
+                    evaluator.compare(key, SyntheticListeningScenario.DRIFT_AT, 16,
+                        reference = { reference::rank }, challenger = { challenger::rank })
+                } finally { challenger.close() }
+            } finally { reference.close() }
+        }
+        assertEquals(6, report.rows.size)
+        assertTrue(report.rows.all { it.reference.exposures == 16 && it.challenger.exposures == 16 })
+        report.metricLines("taste-inclusive-vs-independent", SyntheticListeningScenario.DRIFT_AT, 16)
+            .forEach(::println)
+    }
+
 }
