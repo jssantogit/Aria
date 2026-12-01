@@ -304,7 +304,8 @@ internal class DiscogsNativeCatalogSession(
             lastFmGenreDiscoveryCapabilities(BuiltInProviderKeys.DISCOGS)) ?: return null
         val selected = selectDiscogsGenreDiscovery(tag, label, snapshot,
             currentGenreRecordingProof(tag), lease.isCurrent())
-        return discogsGenreDiscoverySelection(item, selected).takeIf { lease.isCurrent() }
+        return discogsGenreDiscoverySelection(item, selected)
+            .takeIf { lease.isCurrent() && snapshot?.isCurrent?.invoke() == true }
     }
 
     internal fun openCommunityGenreRecording(
