@@ -29,6 +29,7 @@ internal object LabAcousticRegressionBenchmark {
         assignments: List<LabAcousticCorpusAssignment>,
         calibrationEvidence: Map<String, LabAcousticRecordingEvidence>,
         validationEvidence: Map<String, LabAcousticRecordingEvidence>,
+        includeDynamics: Boolean = false,
     ): LabAcousticRegressionSummary {
         LabAcousticCorpusSplitGate.verify(assignments)
         // Validate numerical limits of the reference labels before evaluating errors.
@@ -51,10 +52,14 @@ internal object LabAcousticRegressionBenchmark {
             itemSupport = reference.itemSupport.filterKeys { it in trainingIds },
             initialWeightedMse = null, finalWeightedMse = null,
         )
-        val projector = LabAcousticCorpusSplitGate.fitCalibration(masked, assignments, calibrationEvidence)
+        if (includeDynamics) require(validationEvidence.values.all { it.dynamics != null })
+        val projector = LabAcousticCorpusSplitGate.fitCalibration(masked, assignments, calibrationEvidence, includeDynamics)
             ?: return LabAcousticRegressionSummary(validation.size, 0, null, null, null, null)
-        val predicted = projector.project(masked, trainingIds + validation.keys,
-            validationEvidence.mapValues { it.value.descriptor })
+        val eligible = trainingIds + validation.keys
+        fun project(fitted: LabAcousticFactorProjection): Map<String, List<Double>> =
+            if (includeDynamics) fitted.projectV2(masked, eligible, validationEvidence.mapValues { requireNotNull(it.value.dynamics) })
+            else fitted.project(masked, eligible, validationEvidence.mapValues { it.value.descriptor })
+        val predicted = project(projector)
         if (predicted.isEmpty()) return LabAcousticRegressionSummary(validation.size, 0, null, null, null, null)
         val mean = List(masked.policy.dimensions) { d ->
             projector.trainingIds.sorted().map { masked.itemFactors.getValue(it)[d] }.average()
@@ -77,13 +82,15 @@ internal object LabAcousticRegressionBenchmark {
         // The support/domain is identical by construction. This is a descriptive
         // negative-control distribution, not an independent-sample p-value.
         val ids = projector.trainingIds.sorted()
-        val trainingRows = ids.map { calibrationEvidence.getValue(it).descriptor }
-        val validationDescriptors = validationEvidence.mapValues { it.value.descriptor }
+        val trainingRows = ids.map { calibrationEvidence.getValue(it) }
         val errors = (0 until 31).map { trial ->
             val shuffled = trainingRows.toMutableList()
             java.util.Collections.shuffle(shuffled, java.util.Random(721090L + trial))
-            val control = requireNotNull(LabAcousticFactorProjection.fit(masked, ids.zip(shuffled).toMap()))
-            val estimates = control.project(masked, trainingIds + validation.keys, validationDescriptors)
+            val permutation = ids.zip(shuffled).toMap()
+            val control = requireNotNull(if (includeDynamics)
+                LabAcousticFactorProjection.fitV2(masked, permutation.mapValues { requireNotNull(it.value.dynamics) })
+            else LabAcousticFactorProjection.fit(masked, permutation.mapValues { it.value.descriptor }))
+            val estimates = project(control)
             check(estimates.keys == predicted.keys)
             estimates.map { (id, vector) -> mse(vector, truth.getValue(id)) }.average()
         }
