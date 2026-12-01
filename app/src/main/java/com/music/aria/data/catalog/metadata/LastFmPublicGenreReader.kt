@@ -174,6 +174,7 @@ internal class AuthorizedLastFmPublicGenreReader(
         val ttl: Long,
     )
     private val trackCache = linkedMapOf<String, CachedTracks>()
+    @Volatile private var publishedTrackCache: Map<String, CachedTracks> = emptyMap()
     private val trackAttempts = mutableListOf<Long>()
     private var trackBackoffUntil = 0L
 
@@ -196,6 +197,20 @@ internal class AuthorizedLastFmPublicGenreReader(
         return (prior.read as? LastFmPublicGenreRead.Success)?.evidence.orEmpty()
     }
 
+    /** Nonblocking proof freshness check. A reissued identical response must
+     * not revive a snapshot from a revoked ticket or an old credential. */
+    fun isCurrentTrackRead(tag: String, result: LastFmGenreTrackRead.Success): Boolean {
+        val label = nativeGenreLabelKey(tag) ?: return false
+        val prior = publishedTrackCache[label] ?: return false
+        val address = endpoint()
+        val key = apiKey()
+        return prior.read === result && gate() === prior.owner &&
+            prior.owner.accept(prior.ticket) &&
+            isOfficialLastFmPublicConfiguration(address, key) &&
+            prior.digest == credentialDigest(address, key) &&
+            nowMillis() - prior.at in 0L until prior.ttl
+    }
+
     /** Public community evidence with independent consent, a bounded first
      * page, shared transport and a process-wide retry budget. */
     suspend fun readTopTracks(tag: String): LastFmGenreTrackRead {
@@ -208,12 +223,14 @@ internal class AuthorizedLastFmPublicGenreReader(
             val ticket = owner?.open(capability, provider)
             if (owner == null || ticket == null) {
                 trackCache.clear()
+                publishedTrackCache = emptyMap()
                 return LastFmGenreTrackRead.Denied
             }
             val address = endpoint()
             val key = apiKey()
             if (!isOfficialLastFmPublicConfiguration(address, key)) {
                 trackCache.clear()
+                publishedTrackCache = emptyMap()
                 return LastFmGenreTrackRead.Unavailable
             }
             val digest = credentialDigest(address, key)
@@ -224,6 +241,7 @@ internal class AuthorizedLastFmPublicGenreReader(
                 value.owner !== owner || !owner.accept(value.ticket) ||
                     value.digest != digest || now - value.at !in 0L until value.ttl
             }
+            publishedTrackCache = trackCache.toMap()
             trackCache[label]?.let { if (current()) return it.read }
             trackAttempts.removeAll { now - it !in 0L until 6L * 60 * 60 * 1000 }
             if (now < trackBackoffUntil || trackAttempts.size >= 12)
@@ -248,6 +266,7 @@ internal class AuthorizedLastFmPublicGenreReader(
             if (ttl > 0) {
                 trackCache[label] = CachedTracks(owner, ticket, digest, result, nowMillis(), ttl)
                 while (trackCache.size > 16) trackCache.remove(trackCache.keys.first())
+                publishedTrackCache = trackCache.toMap()
             }
             return result
         } finally {
