@@ -106,6 +106,23 @@ class A0V2BoundedLocalWorkerTest {
         }
     }
 
+    @Test fun cancellationHookIsInvokedOnceAndNeverAfterTerminalCompletion() {
+        var calls=0
+        val cancelled=A0V2BoundedLocalWorker.Ticket { calls++ }
+        cancelled.requestCancellation()
+        cancelled.requestCancellation()
+        assertEquals(1,calls)
+        cancelled.finish(false)
+        assertEquals(A0V2BoundedLocalWorker.Outcome.CANCELLED,cancelled.await(1))
+        cancelled.requestCancellation()
+        assertEquals(1,calls)
+        val completed=A0V2BoundedLocalWorker.Ticket { calls++ }
+        completed.finish(false)
+        completed.requestCancellation()
+        assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,completed.await(1))
+        assertEquals(1,calls)
+    }
+
     @Test fun explicitCancellationCannotBecomeSuccessAfterWorkReturns() {
         val worker=A0V2BoundedLocalWorker()
         val entered=CountDownLatch(1)

@@ -83,6 +83,18 @@ class A0V2PostTransferLifecycleTest {
         assertEquals(2,flow.attemptsStarted)
         assertFalse(flow.authorizesTransfer)
     }
+    @Test fun staleWorkerCannotStopAnotherAttempt() {
+        val flow=machine()
+        val first=checkNotNull(flow.begin())
+        assertTrue(flow.preAcceptanceFailure(first))
+        val second=checkNotNull(flow.begin())
+        assertFalse(flow.stopIfCurrent(first))
+        assertEquals(A0V2AttemptLifecycle.State.CONNECTING,flow.state)
+        assertTrue(flow.stopIfCurrent(second))
+        assertEquals(A0V2AttemptLifecycle.State.STOPPED,flow.state)
+        assertNull(flow.begin())
+    }
+
     @Test fun uncertainPublicationAndCancellationNeverRetry() {
         for(outcome in A0AutoAcquisitionExecutor.PublishResult.values()) {
             val flow=machine()

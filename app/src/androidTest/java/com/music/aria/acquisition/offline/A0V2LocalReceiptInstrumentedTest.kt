@@ -6,6 +6,7 @@ import com.music.aria.acquisition.a0.A0AndroidAudioTechnicalProbe
 import com.music.aria.acquisition.a0.A0CandidateClaimClusters
 import com.music.aria.acquisition.a0.A0PeerAvailability
 import com.music.aria.acquisition.a0.A0V2AttemptLifecycle
+import com.music.aria.acquisition.a0.A0V2BoundedLocalWorker
 import com.music.aria.acquisition.a0.A0V2SelectionPolicy
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
@@ -181,6 +182,27 @@ class A0V2LocalReceiptInstrumentedTest {
                     pool.shutdownNow()
                     assertTrue(pool.awaitTermination(15,java.util.concurrent.TimeUnit.SECONDS))
                 }
+            }
+
+            // Actual local receipt inspection and recheck through the
+            // bounded worker; COMPLETED is not a compatibility verdict.
+            val (workerFlow,workerAttempt)=localAttempt(receipt)
+            A0V2BoundedLocalWorker().use { worker ->
+                val inspected=checkNotNull(worker.submitReceiptInspection(
+                    workerFlow,workerAttempt,receipt,root))
+                assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,inspected.await(30_000))
+                assertTrue(inspected.isDrained)
+                assertTrue(worker.isIdle)
+                assertEquals(A0V2AttemptLifecycle.State.VALIDATED,workerFlow.state)
+                val wrong=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,receipt.copy()))
+                assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,wrong.await(30_000))
+                assertEquals(A0V2AttemptLifecycle.State.VALIDATED,workerFlow.state)
+                val rechecked=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,receipt))
+                assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,rechecked.await(30_000))
+                assertEquals(A0V2AttemptLifecycle.State.PUBLISHING,workerFlow.state)
+                assertFalse(workerFlow.authorizesPublication)
+                workerFlow.stop()
+                assertEquals(A0V2AttemptLifecycle.State.RECONCILE,workerFlow.state)
             }
 
             val (modified,modifiedAttempt)=localAttempt(receipt)
