@@ -20,8 +20,13 @@ def validate(ids, observed, recovery_rows, canonical):
     assert 0<=ordinal<=observed
     assert (ordinal>0)==(recovery["final_status"]=="PROVISIONAL")
     assert recovery["initial_status"]!="NOT_EVALUATED" or (recovery["final_status"]=="NOT_EVALUATED" and planned==0)
-    assert recovery["final_status"]!="PROVISIONAL" or recovery["initial_status"]=="PROVISIONAL" or (
-        inspected>0 and corroborated>0 and contradictory==0), "Unexpected positive recovery"
+    if recovery["final_status"]=="PROVISIONAL":
+        assert contradictory==0, "Contradictory positive recovery"
+        if recovery["initial_status"]=="PROVISIONAL":
+            assert not any((planned,inspected,corroborated)), "Unexpected recovery of an existing selection"
+        else:
+            assert recovery["initial_status"]=="RECOVER_EVIDENCE" and (
+                inspected==planned and inspected>0 and corroborated>0), "Unexpected positive recovery"
     assert len(canonical)==observed, "Canonical audit cardinality mismatch"
     assert [int(x["ordinal"]) for x in canonical]==list(range(1,len(canonical)+1))
     reasons={"INVALID_TARGET","INCOMPLETE_SAMPLE","TITLE","ARTIST","VERSION","RELEASE_CONTEXT",
@@ -85,6 +90,10 @@ def validate(ids, observed, recovery_rows, canonical):
             contradictory, ordinal, cohort)), "Unexpected unevaluated recovery"
     if cohort:
         assert recovery["final_status"] == "ABSTAIN" and not ordinal
+        assert contradictory == 0, "Contradictory cohort report"
+        eligible = sum(row["final_identity"] == row["final_quality"] == "ELIGIBLE"
+            and row["final_conflicts"] == row["final_unknown"] == "NONE" for row in canonical)
+        assert eligible >= 2, "Cohort requires multiple eligible declarations"
     return {"observed": observed, "context_changes": changes, "cohort_ordinal": cohort}
 
 

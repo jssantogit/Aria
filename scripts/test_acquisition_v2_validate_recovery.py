@@ -56,10 +56,32 @@ class RecoveryReportTest(unittest.TestCase):
                       corroborated="0", selected_ordinal="0",
                       cohort_reason="COMPATIBLE_DECLARATIONS", cohort_ordinal="1")
         row.update(initial_identity="ELIGIBLE", initial_unknown="NONE")
-        validate([CASE], 1, [report], [row])
-        row["final_unknown"] = "QUALITY"
+        second = dict(row, ordinal="2")
+        validate([CASE], 2, [report], [row, second])
         with self.assertRaises(AssertionError):
             validate([CASE], 1, [report], [row])
+        report["contradictory"] = "1"
+        with self.assertRaises(AssertionError):
+            validate([CASE], 2, [report], [row, second])
+        report["contradictory"] = "0"
+        row["final_unknown"] = "QUALITY"
+        with self.assertRaises(AssertionError):
+            validate([CASE], 2, [report], [row, second])
+
+    def test_positive_recovery_requires_complete_noncontradictory_round(self):
+        for field, value in (("planned", "2"), ("contradictory", "1"),
+                             ("initial_status", "ABSTAIN"), ("initial_status", "PROVISIONAL")):
+            with self.subTest(field=field):
+                report, row = sample()
+                report[field] = value
+                with self.assertRaises(AssertionError):
+                    validate([CASE], 1, [report], [row])
+
+    def test_unchanged_provisional_decision_is_valid(self):
+        report, row = sample()
+        report.update(initial_status="PROVISIONAL", planned="0", inspected="0", corroborated="0")
+        row.update(initial_identity="ELIGIBLE", initial_unknown="NONE")
+        self.assertEqual(0, validate([CASE], 1, [report], [row])["context_changes"])
 
 
 if __name__ == "__main__":
