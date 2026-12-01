@@ -8,15 +8,6 @@ import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 
-/** Selection and dispatch must agree on the same projected content.
- * A successful transport containing only empty shelves is a settled miss. */
-internal fun genreEditorialShelfState(state: UiState<List<HomeShelf>>?): UiState<List<HomeShelf>> =
-    when (state) {
-        is UiState.Success -> UiState.Success(state.data.filter { it.items.isNotEmpty() })
-        is UiState.Error -> state
-        else -> UiState.Loading
-    }
-
 internal fun appleGenreEditorialMiss(
     tag: String, state: UiState<List<ItunesEditorialRelease>>?,
 ): Boolean = !AppleExploreGenrePolicy.supports(tag) || when (state) {
@@ -66,9 +57,9 @@ internal fun shouldDispatchCanonicalGenreSource(
             }
             BuiltInProviderKeys.ITUNES ->
                 appleGenreEditorialMiss(tag, appleByTag[tag])
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(genreEditorialShelfState(discogsByTag[tag]))
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsByTag[tag]))
             BuiltInProviderKeys.APPLE_MUSIC_WEB ->
-                !appleMusicWebGenreSupported(tag) || editorialPrimaryMiss(genreEditorialShelfState(amsByTag[tag]))
+                !appleMusicWebGenreSupported(tag) || editorialPrimaryMiss(nonEmptyEditorialShelfState(amsByTag[tag]))
             else -> false
         }
     }
