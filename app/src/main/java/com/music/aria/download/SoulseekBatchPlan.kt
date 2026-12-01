@@ -103,9 +103,34 @@ internal object SoulseekBatchPlan {
         Entry(track.trackMbid,track.query,track.intent.requestedAlbum,
             track.intent.expectedDurationSeconds,track).takeIf { it.canonicalMetadataMatches() }
 
-    /** Do not reinterpret an album/EP request as a set of recording-only requests. */
-    fun scopesMatchBatch(entries:List<Entry>):Boolean = entries.size==1 || entries.none {
-        it.prepared?.scope==A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT
+    /**
+     * A canonical batch cannot contain legacy filler, mix editions, reorder
+     * positions or reinterpret a recording-only request as an album.
+     * This verifies the shape of a batch, NOT completeness of the edition.
+     */
+    fun scopesMatchBatch(entries:List<Entry>):Boolean {
+        if(entries.size<=1)return true
+        val prepared=entries.mapNotNull { it.prepared }
+        if(prepared.isEmpty())return true
+        if(prepared.size!=entries.size || prepared.any {
+                !it.scopeMatchesIntent ||
+                    it.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION
+            })return false
+        val release=prepared.first().intent.ids?.releaseMbid ?:return false
+        val group=prepared.first().intent.ids?.releaseGroupMbid ?:return false
+        var previousDisc=0
+        var previousTrack=0
+        for(track in prepared) {
+            if(track.intent.ids?.releaseMbid!=release ||
+                track.intent.ids?.releaseGroupMbid!=group)return false
+            val disc=track.mediumNumber ?:return false
+            val position=track.trackNumber ?:return false
+            if(disc<=0 || position<=0 || disc<previousDisc ||
+                (disc==previousDisc && position<=previousTrack))return false
+            previousDisc=disc
+            previousTrack=position
+        }
+        return true
     }
 
     fun prepare(

@@ -250,6 +250,46 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     }
 
     /**
+     * Read-only preparation of an exact edition from a caller-supplied,
+     * independently verified complete crosswalk. Request order must match
+     * that proof, and every local slot, group, recording and position must
+     * agree. Do not accept a partial cached list as an album, or substitute
+     * recording-only requests for slots that fail. No transfer authority.
+     */
+    suspend fun prepareReconciledEditionBatch(
+        edition:ReconciledEdition,sourceReleaseKey:String,sourceTrackKeys:List<String>,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):List<com.music.aria.download.SoulseekBatchPlan.Entry>? {
+        fun safeKey(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
+        if(!safeKey(sourceReleaseKey) || sourceReleaseKey!=edition.sourceReleaseKey ||
+            edition.slots.size !in 2..64 ||
+            sourceTrackKeys!=edition.slots.map { it.sourceTrackKey } ||
+            sourceTrackKeys.any { !safeKey(it) } ||
+            sourceTrackKeys.distinct().size!=sourceTrackKeys.size)return null
+        val release=edition.releaseMbid.lowercase(Locale.ROOT)
+        val group=edition.groupMbid.lowercase(Locale.ROOT)
+        val cached=dao.acquisitionEditionSlots(release,group) ?:return null
+        if(cached.size!=edition.slots.size ||
+            cached.map { it.recordingMbid }.distinct().size!=cached.size ||
+            cached.zip(edition.slots).any { (mb,source) ->
+                !mb.recordingMbid.equals(source.recordingMbid,ignoreCase=true) ||
+                    mb.mediumNumber!=source.mediumNumber || mb.trackNumber!=source.trackNumber
+            })return null
+        val prepared=cached.map { slot ->
+            prepareTrack(release,slot.recordingMbid,slot.trackMbid,group,quality)
+                ?.takeIf { it.intent.expectedDurationSeconds!=null } ?:return null
+        }
+        val entries=prepared.map {
+            com.music.aria.download.SoulseekBatchPlan.fromPrepared(it) ?:return null
+        }
+        if(!com.music.aria.download.SoulseekBatchPlan.scopesMatchBatch(entries) ||
+            preflight(prepared)!=Preflight.READY ||
+            dao.acquisitionEditionSlots(release,group)!=cached)return null
+        return java.util.Collections.unmodifiableList(entries)
+    }
+
+    /**
      * Recovery reference only, never a batch download. Require the caller's
      * independently verified COMPLETE ordered crosswalk and compare every
      * slot against the local graph. A cache listing alone cannot establish

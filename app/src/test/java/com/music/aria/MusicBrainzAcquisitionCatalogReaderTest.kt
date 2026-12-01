@@ -371,6 +371,24 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                     A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
                     "source-album",release,group,s)
             val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
+            val keys=slots.map { it.sourceTrackKey }
+            val batch=reader.prepareReconciledEditionBatch(edition(slots),"source-album",keys)!!
+            assertEquals((1..4).map(::track),batch.map { it.trackId })
+            assertTrue(batch.all { it.prepared?.scope==
+                A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION })
+            assertTrue(batch.all { it.prepared?.authorizesTransfer==false })
+            assertTrue(SoulseekBatchPlan.scopesMatchBatch(batch))
+            assertTrue(SoulseekAutoQueueAdmission.allows(batch,true,true,true,true))
+            assertFalse(SoulseekBatchPlan.scopesMatchBatch(batch.reversed()))
+            assertFalse(SoulseekBatchPlan.scopesMatchBatch(
+                batch.dropLast(1)+batch.last().copy(prepared=null)))
+            assertFalse(SoulseekAutoQueueAdmission.allows(
+                batch.dropLast(1)+batch.last().copy(prepared=null),true,true,true,true))
+            assertNull(reader.prepareReconciledEditionBatch(edition(slots),"wrong-album",keys))
+            assertNull(reader.prepareReconciledEditionBatch(edition(slots),"source-album",keys.reversed()))
+            assertNull(reader.prepareReconciledEditionBatch(edition(slots),"source-album",keys.dropLast(1)))
+            assertNull(reader.prepareReconciledEditionBatch(
+                edition(slots.dropLast(1)),"source-album",keys.dropLast(1)))
             val target=reader.prepareRecordingFromTrack(release,rec(2),track(2),group)!!
             val siblings=reader.prepareRecoverySiblings(target,edition(slots))!!
             assertEquals(listOf(track(1),track(3),track(4)),siblings.map { it.trackId })
