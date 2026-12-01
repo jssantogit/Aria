@@ -269,6 +269,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     val labAcousticPattern = Regex(
         """ARIA_ACOUSTIC_REGRESSION_V1,(?:12345|67890),(?:aligned|independent),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){4}[0-9]+,[0-9]+,[0-9]+"""
     )
+    val labAblationPattern = Regex(
+        """ARIA_ACOUSTIC_ABLATION_V2,(?:12345|67890),(?:aligned|independent),(?:[0-9]+,){2}(?:[0-9eE+.-]*,){5}[0-9]+,[0-9]+"""
+    )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
         if (descriptor.className in labOutputClasses &&
@@ -277,7 +280,8 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                 .filter { line ->
                     line.length <= 512 && ((line.split(',').size == 33 && labMetricPattern.matches(line)) ||
                         (descriptor.className == "com.music.aria.data.listening.LabAcousticGroupedRegressionTest" &&
-                            line.split(',').size == 13 && labAcousticPattern.matches(line)))
+                            ((line.split(',').size == 13 && labAcousticPattern.matches(line)) ||
+                                (line.split(',').size == 12 && labAblationPattern.matches(line)))))
                 }
                 .forEach { labLogger.lifecycle(it) }
         }
