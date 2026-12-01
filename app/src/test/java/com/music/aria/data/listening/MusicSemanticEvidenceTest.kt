@@ -160,4 +160,37 @@ class MusicSemanticEvidenceTest {
         } finally { db.close() }
     }
 
+
+    @Test
+    fun revokedDuringQueryDiscardsAllLabelsAndStopsFurtherStoreReads() = runTest {
+        val home = "opensubsonic:home"
+        var configured = setOf(home, "opensubsonic:other")
+        var queries = 0
+        val store = object : com.music.aria.data.catalog.CanonicalLibraryAvailabilityStore {
+            override suspend fun recordingIdsForProviders(providerKeys: List<String>) = emptyList<String>()
+            override suspend fun tagsForProvider(providerKey: String, recordingIds: List<String>):
+                List<com.music.aria.data.catalog.CanonicalScopedTagRow> {
+                queries++
+                configured = emptySet()
+                return recordingIds.map { id ->
+                    com.music.aria.data.catalog.CanonicalScopedTagRow(
+                        id, "asset:$id", """["Pop"]""", null, null, null, null, null)
+                }
+            }
+        }
+        val reader = MusicSemanticEvidenceReader(CanonicalLibraryAvailabilityRepository(store,
+            CanonicalLibraryProviderConfigurationReader { configured }))
+        val scope = requireNotNull(reader.openReadScope(conservativeCopies = true))
+        val rows = scope.read(List(401) { "id-$it" })
+        assertEquals(401, rows.size)
+        assertEquals(1, queries)
+        assertTrue(rows.values.all { it.labels.values.all { label ->
+            label.values.isEmpty() && label.coverage == MusicSemanticCoverage.UNKNOWN
+        } })
+        configured = setOf(home, "opensubsonic:other")
+        assertFalse(scope.isCurrent())
+        assertTrue(scope.read(listOf("id-1")).getValue("id-1").labels.values.all { it.values.isEmpty() })
+        assertEquals(1, queries)
+    }
+
 }
