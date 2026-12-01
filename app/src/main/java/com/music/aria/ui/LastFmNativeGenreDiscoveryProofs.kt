@@ -15,8 +15,13 @@ internal fun admittedAppleGenreDiscoveryProofs(
         .groupBy { it.nativeTrackId }.values.mapNotNull { it.distinct().singleOrNull() }
         .filter {
             if (provider == BuiltInProviderKeys.ITUNES) nativeItunesGenreAlbumRoute(it) != null
-            else amsSongStorefront(it.nativeTrackId) != null &&
-                it.nativeAlbumId?.startsWith("apple_music_web:${amsSongStorefront(it.nativeTrackId)}:album:") == true
+            else {
+                val storefront = amsSongStorefront(it.nativeTrackId)
+                val album = AppleMusicWebNativeRoute.parse(it.nativeAlbumId)
+                storefront != null && album?.kind ==
+                    com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM &&
+                    album.storefront == storefront
+            }
         }
     val ids = nativeGenrePopularityRows(matching, setOf(provider)).map { it.musicBrainzId }.toSet()
     return matching.filter { it.recordingMbid in ids }
