@@ -30,7 +30,28 @@ internal data class LabRatingAction(val recordingId: String, val at: Long, val v
     }
 }
 
-internal data class LabTrack(val recordingId: String, val artistId: String, val style: Int)
+internal enum class LabEntityKind { ARTIST, ALBUM }
+
+/** Typed voluntary action; null clears only the entity's explicit rating. */
+internal data class LabEntityRatingAction(
+    val kind: LabEntityKind,
+    val entityId: String,
+    val recordingId: String,
+    val at: Long,
+    val value: Double?,
+) {
+    init {
+        require(entityId.isNotBlank() && recordingId.isNotBlank())
+        require(value == null || (value.isFinite() && value in 1.0..5.0 && value * 2 == kotlin.math.floor(value * 2)))
+    }
+}
+
+internal data class LabTrack(
+    val recordingId: String,
+    val artistId: String,
+    val style: Int,
+    val releaseId: String,
+)
 
 internal data class LabObservation(
     val recordingId: String,
@@ -137,6 +158,50 @@ internal class SyntheticListeningScenario private constructor(
         return if (previous == value) null else LabRatingAction(id, at, value)
     }
 
+    /**
+     * Voluntary entity-level preference, separate from both track stars and playback.
+     * The hidden evaluator may use durable taste; only the resulting deliberate action
+     * crosses the policy boundary. Require listening to multiple distinct members.
+     */
+    fun entityRatingsAfter(
+        observation: LabObservation,
+        history: List<LabObservation>,
+        previousActions: List<LabEntityRatingAction>,
+        mode: LabRatingMode,
+    ): List<LabEntityRatingAction> {
+        if (mode == LabRatingMode.NONE || observation.outcome == LabOutcome.INTERRUPTED) return emptyList()
+        require(history.all { it.endedAt < observation.startedAt })
+        require(previousActions.all { it.at < observation.startedAt })
+        val track = catalog.single { it.recordingId == observation.recordingId }
+        val at = observation.endedAt
+        val heard = (history + observation).filter { it.outcome != LabOutcome.INTERRUPTED }
+            .mapTo(hashSetOf()) { it.recordingId }
+        val participation = if (mode == LabRatingMode.ACTIVE) 0.35 else 0.08
+        return LabEntityKind.values().mapNotNull { kind ->
+            val entityId = if (kind == LabEntityKind.ARTIST) track.artistId else track.releaseId
+            val members = catalog.filter {
+                if (kind == LabEntityKind.ARTIST) it.artistId == entityId else it.releaseId == entityId
+            }
+            if (members.count { it.recordingId in heard } < 2) return@mapNotNull null
+            val random = Random(seed xor at xor entityId.hashCode().toLong() xor
+                (0x454E54495459L + kind.ordinal.toLong()))
+            if (random.nextDouble() >= participation) return@mapNotNull null
+            val previous = previousActions.lastOrNull { it.kind == kind && it.entityId == entityId }?.value
+            if (previous != null && random.nextDouble() < 0.06) {
+                return@mapNotNull LabEntityRatingAction(kind, entityId, track.recordingId, at, null)
+            }
+            // Separate entity preference includes a small stable entity bias. It is
+            // deliberately NOT a mean of the user's already-published track ratings.
+            val bias = Random(seed xor entityId.hashCode().toLong() xor 0x454E5442494153L)
+                .nextDouble() * 0.24 - 0.12
+            val durable = (members.map {
+                utility(profile, it, affinities.getValue(it.recordingId), at)
+            }.average() + bias).coerceIn(0.0, 1.0)
+            val value = (kotlin.math.round((1.0 + 4.0 * durable) * 2.0) / 2.0).coerceIn(1.0, 5.0)
+            if (previous == value) null else LabEntityRatingAction(kind, entityId, track.recordingId, at, value)
+        }
+    }
+
     companion object {
         const val DAY = 86_400_000L
         const val START = 1_700_000_000_000L
@@ -150,7 +215,7 @@ internal class SyntheticListeningScenario private constructor(
             val ids = (0 until 48).map { "lab-recording-$it" }.toMutableList()
             java.util.Collections.shuffle(ids, random)
             val catalog = ids.mapIndexed { index, id ->
-                LabTrack(id, "lab-artist-${index / 3}", index / 12)
+                LabTrack(id, "lab-artist-${index / 3}", index / 12, "lab-release-${index / 2}")
             }.sortedBy { it.recordingId }
             val affinities = catalog.associate { it.recordingId to (random.nextDouble() - 0.5) * 0.20 }
             val observations = buildList {
