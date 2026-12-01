@@ -36,6 +36,7 @@ internal data class LabDecisionRequest(
     val cutoff: Long,
     val eligible: Set<String>,
     val observed: List<LabObservation>,
+    val ratingActions: List<LabRatingAction> = emptyList(),
 )
 
 internal data class LabDecision(
@@ -43,6 +44,7 @@ internal data class LabDecision(
     val ranking: List<String>,
     val response: LabObservation?,
     val relevance: LabRankingMetrics,
+    val ratingAction: LabRatingAction? = null,
 )
 
 internal data class LabSimulationReport(val decisions: List<LabDecision>, val eligibleCount: Int) {
@@ -72,6 +74,7 @@ internal class LabClosedLoop(private val scenario: SyntheticListeningScenario) {
         steps: Int,
         intervalMs: Long = 6 * 3_600_000L,
         k: Int = 10,
+        ratingMode: LabRatingMode = LabRatingMode.NONE,
         policy: suspend (LabDecisionRequest) -> List<String>,
     ): LabSimulationReport {
         require(start in SyntheticListeningScenario.START..SyntheticListeningScenario.END)
@@ -80,15 +83,23 @@ internal class LabClosedLoop(private val scenario: SyntheticListeningScenario) {
         require(last <= SyntheticListeningScenario.END - 180_000L)
         val eligible = scenario.catalog.mapTo(linkedSetOf()) { it.recordingId }
         val history = scenario.observedBefore(start).toMutableList()
+        val ratings = mutableListOf<LabRatingAction>()
+        // Reconstruct only actions from the completed warmup, in chronological order.
+        history.forEachIndexed { index, observation ->
+            scenario.ratingAfter(observation, history.subList(0, index), ratings, ratingMode)?.let(ratings::add)
+        }
         val decisions = ArrayList<LabDecision>(steps)
         repeat(steps) { index ->
             val at = start + index * intervalMs
             check(history.all { it.endedAt < at })
-            val ranking = policy(LabDecisionRequest(at, eligible.toSet(), history.toList())).toList()
+            check(ratings.all { it.at < at })
+            val ranking = policy(LabDecisionRequest(at, eligible.toSet(), history.toList(), ratings.toList())).toList()
             val metrics = labRankingMetrics(ranking, eligible, scenario.relevantAt(at), k)
             val response = ranking.firstOrNull()?.let { scenario.react(it, at, history) }
+            val rating = response?.let { scenario.ratingAfter(it, history, ratings, ratingMode) }
             if (response != null) history.add(response)
-            decisions.add(LabDecision(at, ranking, response, metrics))
+            if (rating != null) ratings.add(rating)
+            decisions.add(LabDecision(at, ranking, response, metrics, rating))
         }
         return LabSimulationReport(decisions.toList(), eligible.size)
     }
