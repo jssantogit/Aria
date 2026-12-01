@@ -52,8 +52,19 @@ internal data class CanonicalAvailableRecordingTags(
     val folderPathEvidenceUnknown: Boolean = true,
 )
 
+/** Request-local metadata scope; callers must discard derived evidence if invalidated.
+ * Provider/account identifiers never cross the Catalog boundary.
+ */
+internal interface CanonicalTagReadScope {
+    fun isCurrent(): Boolean
+    suspend fun read(recordingIds: List<String>): List<CanonicalAvailableRecordingTags>
+}
+
 internal fun interface CanonicalLibraryAvailabilityReader {
     suspend fun availableRecordingIds(): List<String>
+
+    /** Legacy injected readers cannot certify a multi-batch scope. */
+    fun openTagReadScope(): CanonicalTagReadScope? = null
 
     /** Old readers cannot prove remote tags, so their default stays unknown. */
     suspend fun availableRecordingTags(
@@ -180,6 +191,26 @@ internal class CanonicalLibraryAvailabilityRepository(
     private val store: CanonicalLibraryAvailabilityStore,
     private val providerConfiguration: CanonicalLibraryProviderConfigurationReader,
 ) : CanonicalLibraryAvailabilityReader {
+    override fun openTagReadScope(): CanonicalTagReadScope {
+        val captured = providerConfiguration.configuredProviderKeys().toSet()
+        require(captured.all(String::isNotBlank))
+        return object : CanonicalTagReadScope {
+            private var invalidated = false
+            override fun isCurrent(): Boolean {
+                if (providerConfiguration.configuredProviderKeys() != captured) invalidated = true
+                return !invalidated
+            }
+
+            override suspend fun read(recordingIds: List<String>): List<CanonicalAvailableRecordingTags> {
+                val ids = recordingIds.distinct()
+                require(ids.all(String::isNotBlank))
+                if (!isCurrent()) return ids.map { CanonicalAvailableRecordingTags(it) }
+                val rows = readTagsForScope(ids, captured.toList().sorted())
+                return if (isCurrent()) rows else ids.map { CanonicalAvailableRecordingTags(it) }
+            }
+        }
+    }
+
     /**
      * Return only tags associated with the currently configured accounts.
      * An unclassified/local asset remains UNKNOWN for genre/mood, but an
@@ -191,8 +222,12 @@ internal class CanonicalLibraryAvailabilityRepository(
         val ids = recordingIds.distinct()
         require(ids.all(String::isNotBlank))
         if (ids.isEmpty()) return emptyList()
-        val configured = providerConfiguration.configuredProviderKeys().toList().sorted()
-        require(configured.all(String::isNotBlank))
+        return openTagReadScope().read(ids)
+    }
+
+    private suspend fun readTagsForScope(
+        ids: List<String>, configured: List<String>,
+    ): List<CanonicalAvailableRecordingTags> {
         data class MutableTagEvidence(
             val genres: MutableSet<String> = linkedSetOf(),
             val moods: MutableSet<String> = linkedSetOf(),
@@ -232,11 +267,6 @@ internal class CanonicalLibraryAvailabilityRepository(
                     if (folder == null) target.folderUnknown = true else target.folderPaths.add(folder)
                 }
             }
-        }
-        // A remote permission/account can change while Room is suspended.
-        // Never publish evidence from the older provider set.
-        if (providerConfiguration.configuredProviderKeys() != configured.toSet()) {
-            return ids.map { CanonicalAvailableRecordingTags(recordingId = it) }
         }
         return ids.map { id ->
             val value = byRecording.getValue(id)
