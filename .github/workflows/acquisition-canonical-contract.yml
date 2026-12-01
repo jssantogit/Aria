@@ -14,6 +14,8 @@ on:
       - 'scripts/test_acquisition_v2_summarize_live.py'
       - 'app/src/androidTest/java/com/music/aria/acquisition/live/SoulseekLiveSelectionTest.kt'
       - 'app/src/androidTest/java/com/music/aria/acquisition/live/A0LiveRecoveryReference.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0V2LocalReceiptInstrumentedTest.kt'
+      - 'scripts/acquisition_v2_offline_receipt.sh'
       - 'scripts/acquisition_live_selection.sh'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2SelectionPolicy.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AlternativeEncodePolicy.kt'
