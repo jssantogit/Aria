@@ -270,8 +270,9 @@ internal class MusicTasteProfileBuilder(
                     val similarity: Double
                     val confidence: Double
                     if (own == null) {
-                        similarity = cosine(vector, profile.centroid)?.takeIf { it > 0.0 }
-                            ?: return@mapNotNull null
+                        val dot = vector.entries.sumOf { (token, value) -> value * (profile.centroid[token] ?: 0.0) }
+                        if (dot <= 0.0 || profile.centroidNormSquared <= 0.0) return@mapNotNull null
+                        similarity = (dot / sqrt(profile.centroidNormSquared)).coerceIn(0.0, 1.0)
                         confidence = profile.confidence
                     } else {
                         val remaining = profile.effectiveSupport - own.weight
