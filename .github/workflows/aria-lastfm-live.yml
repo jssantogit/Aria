@@ -11,6 +11,9 @@ on:
       - 'app/src/test/java/com/music/aria/LastFm*Test.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/metadata/LastFm*'
       - 'app/src/main/java/com/music/aria/ui/LastFm*'
+      - 'app/src/main/java/com/music/aria/ui/screens/AmsSearchHeldMenu.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalEditorialFeedProjection.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalEditorialFeedProjectionTest.kt'
       - 'app/src/main/java/com/music/aria/ui/MainViewModel.kt'
       - 'app/src/main/java/com/music/aria/MainActivity.kt'
       - 'sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/HomeScreen.kt'
@@ -46,7 +49,11 @@ jobs:
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
             --tests '*LastFm*Test' \
-            --tests '*GenreIdentityDemandTest'
+            --tests '*GenreIdentityDemandTest' \
+            --tests '*CanonicalEditorialFeedProjectionTest' \
+            --tests '*NativeGenrePopularityRankingTest' \
+            --tests '*DiscogsGenrePopularityRankingTest' \
+            --tests '*AmsGenrePopularityEvidenceTest'
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :sharedUi:jvmTest --tests '*NativeHomeShelfPresentationTest'
       - name: Observe public tag coverage and canonical membership
