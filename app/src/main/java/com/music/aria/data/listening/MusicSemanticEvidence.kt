@@ -38,8 +38,9 @@ internal interface MusicSemanticReadScope {
 }
 
 internal class MusicSemanticEvidenceReader(private val availability: CanonicalLibraryAvailabilityReader) {
-    fun openReadScope(): MusicSemanticReadScope? {
-        val scope = availability.openTagReadScope() ?: return null
+    fun openReadScope(conservativeCopies: Boolean = false): MusicSemanticReadScope? {
+        val scope = (if (conservativeCopies) availability.openConservativeTagReadScope()
+            else availability.openTagReadScope()) ?: return null
         return object : MusicSemanticReadScope {
             override fun isCurrent() = scope.isCurrent()
             override suspend fun read(recordingIds: List<String>) =
