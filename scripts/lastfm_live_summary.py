@@ -89,6 +89,7 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
 
     successful = sum(row.get("status") == "success" for row in rows)
     selected = sum(_number(row, "selected") for row in rows)
+    mbid_intersections = sum(_number(row, "mbid_intersection") for row in rows)
     editorial_requested = sum(row.get("editorial_status") != "not_requested" for row in rows)
     editorial_success = sum(row.get("editorial_status") == "success" for row in rows)
 
@@ -99,9 +100,11 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
             return "observed_with_verified_intersection"
         return "partial_verified_intersection"
     if successful < len(EXPECTED_SCENARIOS):
-        return "partial_responses"
+        return "partial_mbid_overlap" if mbid_intersections else "partial_responses"
     if editorial_requested > editorial_success:
         return "editorial_unavailable" if editorial_success == 0 else "editorial_incomplete"
+    if mbid_intersections:
+        return "mbid_overlap_unverified"
     return "observed_without_verified_intersection"
 
 
@@ -123,6 +126,7 @@ def render_summary(root: Path) -> tuple[str, str]:
     editorial_requested = sum(row.get("editorial_status") != "not_requested" for row in rows)
     editorial_success = sum(row.get("editorial_status") == "success" for row in rows)
     intersecting_cases = sum(_number(row, "selected") > 0 for row in rows)
+    mbid_overlap_cases = sum(_number(row, "mbid_intersection") > 0 for row in rows)
 
     summary = [
         "## Last.fm public genre observation",
@@ -131,6 +135,7 @@ def render_summary(root: Path) -> tuple[str, str]:
         f"Cases: {len(rows)}/12",
         f"Successful responses: {successful}/12",
         f"Editorial responses: {editorial_success}/{editorial_requested} requested",
+        f"Cases with MBID overlap: {mbid_overlap_cases}/12",
         f"Cases with verified selection: {intersecting_cases}/12",
         f"Malformed metric files: {malformed}",
         "This is an observational report, not an automatic acceptance of coverage.",
@@ -140,8 +145,8 @@ def render_summary(root: Path) -> tuple[str, str]:
         summary.append(f"- {key}: {sum(_number(row, key) for row in rows)}")
     summary.extend([
         "",
-        "| Case | Last.fm | Editorial | Hints | Verified | Selected |",
-        "| --- | --- | --- | ---: | ---: | ---: |",
+        "| Case | Last.fm | Editorial | Hints | Verified | MBID ∩ | Selected |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: |",
     ])
     for row in sorted(
         rows,
