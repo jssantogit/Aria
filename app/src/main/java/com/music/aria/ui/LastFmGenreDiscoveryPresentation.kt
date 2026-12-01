@@ -50,9 +50,10 @@ internal fun genreCommunityShelf(
     }.distinctBy { it.recordingMbid }.distinctBy { it.card.browseId }
         .take(12).map { it.card }
     if (cards.isEmpty()) return null
+    val discoveryRoutes = cards.mapNotNull { it.browseId }.toSet()
     if (existing.any {
         it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS &&
-            it.items.map { card -> card.browseId } == cards.map { card -> card.browseId }
+            it.items.mapNotNull { card -> card.browseId }.toSet().containsAll(discoveryRoutes)
     }) return null
     return HomeShelf(
         if (fromAlbumMembership) GENRE_ALBUM_DISCOVERY_HEADING else GENRE_COMMUNITY_DISCOVERY_HEADING,
