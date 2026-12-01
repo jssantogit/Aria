@@ -12,7 +12,7 @@ internal object A0V2ReceivedIdentityGate {
         ARTIST_MISSING, ARTIST_CONFLICT, ALBUM_MISSING, ALBUM_CONFLICT,
         VERSION_UNCONFIRMED, EXACT_EDITION_UNPROVEN, TRACK_POSITION_MISSING,
         TRACK_POSITION_CONFLICT, DISC_POSITION_MISSING, DISC_POSITION_CONFLICT,
-        POSITION_REFERENCE_MISMATCH }
+        POSITION_REFERENCE_MISMATCH, TRACK_TOTAL_CONFLICT, DISC_TOTAL_CONFLICT }
     class Tags(val title:String?,val artist:String?,val album:String?,
         val trackPosition:String?=null,val discPosition:String?=null) {
         override fun toString()="ReceivedTags(redacted)"
@@ -26,7 +26,8 @@ internal object A0V2ReceivedIdentityGate {
     internal class PositionRequirement private constructor(
         private val boundIntent:A0CanonicalAcquisitionIntent,
         val track:Int?,val disc:Int?,val requireDisc:Boolean,
-        internal val verifiedTitle:String?=null) {
+        internal val verifiedTitle:String?=null,
+        internal val trackTotal:Int?=null,internal val discTotal:Int?=null) {
         fun matches(intent:A0CanonicalAcquisitionIntent):Boolean=boundIntent===intent
         companion object {
             /** Single-disc cohort alias, not an arbitrary tag synonym.
@@ -39,27 +40,42 @@ internal object A0V2ReceivedIdentityGate {
                 if(!alias.matchesEdition(edition) || slot.mediumNumber!=1 ||
                     slot.trackNumber!=position)return null
                 val title=alias.titleFor(target) ?:return null
-                return PositionRequirement(slot.intent,position,1,false,title)
+                return PositionRequirement(slot.intent,position,1,false,title,
+                    trackTotal=edition.slots.size,discTotal=1)
             }
 
             fun fromReference(target:com.music.aria.download.SoulseekBatchPlan.Entry,
                 siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>):PositionRequirement? {
                 if(!A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings))return null
                 val slot=target.prepared ?:return null
+                // Totals are only comparable for a fully positioned, contiguous
+                // reference. The catalog-backed caller must already establish
+                // completeness; a sparse synthetic reference proves no total.
+                val entries=(listOf(target)+siblings).mapNotNull { it.prepared }
+                val byDisc=entries.groupBy { it.mediumNumber }
+                val discs=byDisc.keys.filterNotNull().sorted()
+                val positioned=entries.size==siblings.size+1 && null !in byDisc &&
+                    discs==(1..discs.size).toList() &&
+                    byDisc.values.all { tracks ->
+                        tracks.mapNotNull { it.trackNumber }.sorted()==(1..tracks.size).toList()
+                    }
                 return PositionRequirement(slot.intent,slot.trackNumber?.takeIf { it>0 },
                     slot.mediumNumber?.takeIf { it>0 },
-                    A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings))
+                    A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings),
+                    trackTotal=if(positioned)byDisc[slot.mediumNumber]?.size else null,
+                    discTotal=if(positioned)discs.size else null)
             }
         }
     }
     // Accept only a bounded integer or N/total, not free-form disc labels.
     private val positionPattern=Regex("^([0-9]{1,3})(?:/([0-9]{1,3}))?$")
-    private fun number(value:String):Int? {
+    private data class Position(val number:Int,val total:Int?)
+    private fun number(value:String):Position? {
         val match=positionPattern.matchEntire(value.trim()) ?:return null
         val position=match.groupValues[1].toIntOrNull()?.takeIf { it>0 } ?:return null
         val total=match.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull()
         if(total!=null && total<position)return null
-        return position
+        return Position(position,total)
     }
 
     fun assess(intent:A0CanonicalAcquisitionIntent,tags:Tags?,
@@ -92,7 +108,8 @@ internal object A0V2ReceivedIdentityGate {
         if(intent.requestedAlbum!=null)
             match(intent.requestedAlbum,tags.album,null,Reason.ALBUM_MISSING,Reason.ALBUM_CONFLICT)
         if(position!=null) {
-            fun check(expected:Int?,raw:String?,required:Boolean,absent:Reason,conflict:Reason) {
+            fun check(expected:Int?,expectedTotal:Int?,raw:String?,required:Boolean,
+                absent:Reason,conflict:Reason,totalConflict:Reason) {
                 if(raw.isNullOrBlank()) {
                     if(required)missing.add(absent)
                     return
@@ -101,13 +118,15 @@ internal object A0V2ReceivedIdentityGate {
                 when {
                     actual==null -> conflicts.add(Reason.INVALID_TAG)
                     expected==null -> missing.add(absent)
-                    actual!=expected -> conflicts.add(conflict)
+                    actual.number!=expected -> conflicts.add(conflict)
                 }
+                if(actual?.total!=null && expectedTotal!=null && actual.total!=expectedTotal)
+                    conflicts.add(totalConflict)
             }
-            check(position.track,tags.trackPosition,true,Reason.TRACK_POSITION_MISSING,
-                Reason.TRACK_POSITION_CONFLICT)
-            check(position.disc,tags.discPosition,position.requireDisc,Reason.DISC_POSITION_MISSING,
-                Reason.DISC_POSITION_CONFLICT)
+            check(position.track,position.trackTotal,tags.trackPosition,true,Reason.TRACK_POSITION_MISSING,
+                Reason.TRACK_POSITION_CONFLICT,Reason.TRACK_TOTAL_CONFLICT)
+            check(position.disc,position.discTotal,tags.discPosition,position.requireDisc,Reason.DISC_POSITION_MISSING,
+                Reason.DISC_POSITION_CONFLICT,Reason.DISC_TOTAL_CONFLICT)
         }
         // Typed version requests need an independent positive version check.
         // The first tag contract cannot certify them, even if strings match.
