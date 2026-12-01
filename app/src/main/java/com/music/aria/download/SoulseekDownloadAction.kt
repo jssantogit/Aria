@@ -68,6 +68,15 @@ internal object SoulseekDownloadAction {
 
     fun submit(context:Context,requested:List<Song>,from:DownloadTarget?,playing:Song?=null):Result {
         val pilot = BuildConfig.FLAVOR == "dev" && BuildConfig.DEBUG
+        // This synchronous entry has no canonical edition proof. Do not
+        // discard a logical Recording/Release context to construct a legacy
+        // artist/title request; the explicit catalog action must prepare it.
+        if(SoulseekBatchPlan.requiresCanonicalPreparation(from?.id) ||
+            requested.any { song ->
+                SoulseekBatchPlan.requiresCanonicalPreparation(song.videoId) ||
+                    SoulseekBatchPlan.requiresCanonicalPreparation(song.localUri) ||
+                    SoulseekBatchPlan.requiresCanonicalPreparation(song.albumId)
+            })return Result.REFUSED
         val validIds = requested.all {
             it.videoId.isNotBlank() && it.videoId.length <= 180 &&
                 !it.videoId.any(Char::isISOControl)

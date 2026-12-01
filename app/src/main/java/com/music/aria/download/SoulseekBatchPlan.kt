@@ -12,6 +12,18 @@ internal object SoulseekBatchPlan {
     const val MAX_TRACKS = 64
 
     /**
+     * These namespaces explicitly declare canonical context. A missing or
+     * malformed PreparedTrack must not silently become a legacy title query.
+     * Bare UUIDs and opaque provider keys are not identity evidence.
+     */
+    fun requiresCanonicalPreparation(value:String?):Boolean {
+        val key=value?.trim() ?:return false
+        return key.startsWith("musicbrainz:recording:",ignoreCase=true) ||
+            key.startsWith("catalog:",ignoreCase=true) ||
+            key.startsWith("bitchord://canonical",ignoreCase=true)
+    }
+
+    /**
      * Pure, read-only join between canonical release slots and peer-offer
      * observations. A peer's folder is not proof of a release or an album
      * download. This never starts a transfer or changes the manual batch.
@@ -66,7 +78,7 @@ internal object SoulseekBatchPlan {
             ?.let { "musicbrainz:recording:${it.lowercase(java.util.Locale.ROOT)}" } ?: trackId
 
         fun canonicalMetadataMatches(): Boolean {
-            val catalog=prepared ?: return true
+            val catalog=prepared ?: return !requiresCanonicalPreparation(trackId)
             val intent=catalog.intent
             return intent.origin==A0CanonicalAcquisitionIntent.Origin.CANONICAL_CATALOG &&
                 intent.ids?.recordingMbid!=null && intent.ids.releaseMbid!=null &&

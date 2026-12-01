@@ -45,6 +45,28 @@ class SoulseekAutoQueueAdmissionTest {
                 listOf(entry(query=" ")),true,true,true,true))
     }
 
+    @Test fun explicitCanonicalNamespacesCannotDowngradeToLegacyEntries() {
+        val marked=listOf(
+            "musicbrainz:recording:11111111-1111-4111-8111-111111111111",
+            "catalog:RECORDING:11111111-1111-4111-8111-111111111111",
+            "bitchord://canonical?recordingId=synthetic",
+            " BITCHORD://CANONICAL ",
+            "catalog:",
+        )
+        for(key in marked) {
+            assertTrue(SoulseekBatchPlan.requiresCanonicalPreparation(key))
+            assertFalse(entry(id=key).canonicalMetadataMatches())
+            assertEquals(SoulseekAutoQueueAdmission.Refusal.INVALID_TRACK_METADATA,
+                SoulseekAutoQueueAdmission.refusal(listOf(entry(id=key)),true,true,true,true))
+        }
+        for(key in listOf("rec-1","src:provider::track",
+            "11111111-1111-4111-8111-111111111111")) {
+            assertFalse(SoulseekBatchPlan.requiresCanonicalPreparation(key))
+            assertTrue(entry(id=key).canonicalMetadataMatches())
+        }
+        assertFalse(SoulseekBatchPlan.requiresCanonicalPreparation(null))
+    }
+
     @Test fun malformedIntentMetadataNeverEntersTheServiceQueue() {
         val invalid=listOf(
             entry(query=" "),
