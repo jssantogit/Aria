@@ -54,4 +54,33 @@ class LabPairedEvaluatorTest {
         )
         assertEquals(listOf("b", "a", "c", "d"), rank(LabDecisionRequest(t + 4, ids, emptyList(), actions)))
     }
+
+    @Test
+    fun targetMetricsUseOriginalPositionsWithoutChangingAnyExposureOrPolicyRequest() = runTest {
+        val key = LabComparisonKey(LabSplit.CALIBRATION, 311, LabProfile.FOCUSED, LabRatingMode.NONE)
+        val catalog = LabSharedCatalogKey(12345L)
+        val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+        val start = SyntheticListeningScenario.DRIFT_AT
+        val target = scenario.relevantAt(start).sorted().take(2).toSet()
+        assertTrue(target.isNotEmpty())
+        val evaluator = LabPairedEvaluator()
+        val regular = evaluator.compareSharedCatalog(key, catalog, start, 8,
+            LabControlPolicies::lexical, LabControlPolicies::rotation)
+        val (overall, subset) = evaluator.compareSharedCatalogWithTarget(key, catalog, start, 8,
+            target, LabControlPolicies::lexical, LabControlPolicies::rotation)
+        assertEquals(regular, overall)
+        assertEquals(overall.reference.exposures, subset.reference.exposures)
+        assertEquals(overall.challenger.completionRate, subset.challenger.completionRate)
+        assertTrue(subset.reference.meanPrecision <= overall.reference.meanPrecision)
+        assertTrue(subset.challenger.meanPrecision <= overall.challenger.meanPrecision)
+        val ids = scenario.catalog.map { it.recordingId }.toSet()
+        val chosen = target.first()
+        val irrelevant = (ids - target).sorted().take(4)
+        val rank = irrelevant + chosen
+        val targeted = labRankingMetrics(rank, ids, setOf(chosen), 10)
+        assertEquals(0.1, targeted.precision, 1e-12)
+        assertEquals(1.0, requireNotNull(targeted.recall), 1e-12)
+        assertEquals(kotlin.math.ln(2.0) / kotlin.math.ln(6.0),
+            requireNotNull(targeted.ndcg), 1e-12)
+    }
 }
