@@ -22,6 +22,22 @@ internal data class LabAcousticDescriptorV1(
     }
 }
 
+/** Versioned extension; dynamics are descriptive, not beat or genre estimates. */
+internal data class LabAcousticDescriptorV2(
+    val static: LabAcousticDescriptorV1,
+    val bandTemporalDeviation: List<Double>,
+    val meanSpectralChange: Double,
+    val envelopeVariation: Double,
+    val activityTransitionFraction: Double,
+    val adjacentActivePairs: Int,
+) {
+    init {
+        require(bandTemporalDeviation.size == 8 && bandTemporalDeviation.all { it.isFinite() && it in 0.0..0.5 })
+        require(listOf(meanSpectralChange, envelopeVariation, activityTransitionFraction).all { it.isFinite() && it in 0.0..1.0 })
+        require(adjacentActivePairs >= 0)
+    }
+}
+
 internal object LabAcousticDescriptorExtractor {
     const val SAMPLE_RATE = 16_000
     private const val FRAME = 512
@@ -33,7 +49,15 @@ internal object LabAcousticDescriptorExtractor {
     private val window = DoubleArray(FRAME) { i -> 0.5 - 0.5 * cos(2.0 * PI * i / (FRAME - 1)) }
 
     /** Fixed mono normalized samples; no implicit resampling, path/URI, decoder or network. */
-    fun extract(samples: FloatArray, sampleRate: Int): LabAcousticDescriptorV1? {
+    fun extract(samples: FloatArray, sampleRate: Int): LabAcousticDescriptorV1? = analyze(samples, sampleRate, null)
+
+    fun extractV2(samples: FloatArray, sampleRate: Int): LabAcousticDescriptorV2? {
+        val dynamics = Dynamics()
+        val static = analyze(samples, sampleRate, dynamics) ?: return null
+        return dynamics.finish(static)
+    }
+
+    private fun analyze(samples: FloatArray, sampleRate: Int, dynamics: Dynamics?): LabAcousticDescriptorV1? {
         require(sampleRate == SAMPLE_RATE)
         require(samples.size in MIN_SAMPLES..MAX_SAMPLES)
         require(samples.all { it.isFinite() && it in -1.0f..1.0f })
@@ -58,18 +82,28 @@ internal object LabAcousticDescriptorExtractor {
                 imag[i] = 0.0
             }
             val meanSquare = square / FRAME
-            if (meanSquare < ACTIVE_RMS * ACTIVE_RMS) continue
+            if (meanSquare < ACTIVE_RMS * ACTIVE_RMS) {
+                dynamics?.frame(null, 0.0)
+                continue
+            }
             active++
             totalActiveMeanSquare += meanSquare
             fft(real, imag)
+            val frameBands = if (dynamics != null) DoubleArray(8) else null
             for (bin in 1..FRAME / 2) {
                 val frequency = bin.toDouble() * SAMPLE_RATE / FRAME
                 val power = (real[bin] * real[bin] + imag[bin] * imag[bin]) *
                     if (bin == FRAME / 2) 1.0 else 2.0
                 val band = bandEnds.indexOfFirst { frequency < it }.let { if (it < 0) bandEnds.lastIndex else it }
                 bands[band] += power
+                if (frameBands != null) frameBands[band] += power
                 totalPower += power
                 weightedFrequency += frequency * power
+            }
+            if (frameBands != null) {
+                val framePower = frameBands.sum()
+                if (framePower > 0.0) dynamics?.frame(frameBands.map { it / framePower }, sqrt(meanSquare))
+                else dynamics?.frame(null, 0.0)
             }
         }
         if (active == 0 || totalPower <= 0.0) return null
@@ -79,6 +113,52 @@ internal object LabAcousticDescriptorExtractor {
             sqrt(totalActiveMeanSquare / active).coerceIn(0.0, 1.0),
             active.toDouble() / frames,
         )
+    }
+
+    /** Bounded online statistics; silence breaks spectral adjacency. */
+    private class Dynamics {
+        private val sums = DoubleArray(8)
+        private val squares = DoubleArray(8)
+        private var active = 0
+        private var frames = 0
+        private var transitions = 0
+        private var previous: List<Double>? = null
+        private var flux = 0.0
+        private var pairs = 0
+        private var rmsSum = 0.0
+        private var rmsSquareSum = 0.0
+
+        fun frame(bands: List<Double>?, rms: Double) {
+            if (frames > 0 && (previous == null) != (bands == null)) transitions++
+            frames++
+            if (bands != null) {
+                active++
+                for (i in bands.indices) {
+                    sums[i] += bands[i]
+                    squares[i] += bands[i] * bands[i]
+                }
+                previous?.let { before ->
+                    flux += bands.indices.sumOf { kotlin.math.abs(bands[it] - before[it]) } / 2.0
+                    pairs++
+                }
+                rmsSum += rms
+                rmsSquareSum += rms * rms
+            }
+            previous = bands
+        }
+
+        fun finish(static: LabAcousticDescriptorV1): LabAcousticDescriptorV2 {
+            check(active > 0 && frames > 0)
+            val mean = rmsSum / active
+            val deviation = sqrt((rmsSquareSum / active - mean * mean).coerceAtLeast(0.0))
+            return LabAcousticDescriptorV2(static,
+                List(8) { i -> sqrt((squares[i] / active - (sums[i] / active) * (sums[i] / active))
+                    .coerceAtLeast(0.0)).coerceAtMost(0.5) },
+                if (pairs == 0) 0.0 else (flux / pairs).coerceIn(0.0, 1.0),
+                (deviation / (mean + deviation)).coerceIn(0.0, 1.0),
+                if (frames <= 1) 0.0 else transitions.toDouble() / (frames - 1),
+                pairs)
+        }
     }
 
     private fun fft(real: DoubleArray, imag: DoubleArray) {
