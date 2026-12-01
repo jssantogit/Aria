@@ -238,4 +238,45 @@ class LabRoomPairedEvaluatorTest {
         report.metricLines("stars-vs-taste-drift", SyntheticListeningScenario.DRIFT_AT, 32).forEach(::println)
     }
 
+
+    @Test
+    fun fullPipelineTastePriorWithDegradedMetadataUsesMatchedIndependentArms() = runTest {
+        val plan = LabMatrixPlan(
+            split = LabSplit.CALIBRATION,
+            ordinals = listOf(101),
+            profiles = listOf(LabProfile.DRIFT, LabProfile.MULTI_CLUSTER),
+        )
+        val evaluator = LabPairedEvaluator()
+        for (condition in LabMetadataCondition.values()) {
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, condition)
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_BASELINE, metadata = metadata)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_TASTE_PROFILES, metadata = metadata)
+                    try {
+                        evaluator.compare(key, SyntheticListeningScenario.DRIFT_AT, 8,
+                            reference = { reference::rank }, challenger = { challenger::rank })
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(6, report.rows.size)
+            assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+            if (condition == LabMetadataCondition.ABSENT) {
+                assertTrue(report.rows.all { it.reference == it.challenger })
+            }
+            val experiment = when (condition) {
+                LabMetadataCondition.CLEAN -> "production-vs-taste-clean"
+                LabMetadataCondition.SPARSE -> "production-vs-taste-sparse"
+                LabMetadataCondition.NOISY -> "production-vs-taste-noisy"
+                LabMetadataCondition.ABSENT -> "production-vs-taste-absent"
+            }
+            report.metricLines(experiment, SyntheticListeningScenario.DRIFT_AT, 8).forEach(::println)
+        }
+    }
+
 }
