@@ -21,6 +21,7 @@ internal data class LabPolicySummary(
     val abstentions: Int,
     val interruptions: Int,
     val ratingActions: Int,
+    val entityRatingActions: Int = 0,
 )
 
 internal data class LabPairedComparison(
@@ -47,11 +48,12 @@ internal class LabPairedEvaluator {
         steps: Int,
         reference: () -> (suspend (LabDecisionRequest) -> List<String>),
         challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
+        includeEntityRatings: Boolean = false,
     ): LabPairedComparison {
         val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
         val loop = LabClosedLoop(scenario)
-        val base = loop.run(start, steps, ratingMode = key.ratingMode, policy = reference())
-        val next = loop.run(start, steps, ratingMode = key.ratingMode, policy = challenger())
+        val base = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = includeEntityRatings, policy = reference())
+        val next = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = includeEntityRatings, policy = challenger())
         return LabPairedComparison(key, summarize(base), summarize(next))
     }
 
@@ -71,6 +73,7 @@ internal class LabPairedEvaluator {
             abstentions = report.abstentions,
             interruptions = report.interruptions,
             ratingActions = report.decisions.count { it.ratingAction != null },
+            entityRatingActions = report.decisions.sumOf { it.entityRatingActions.size },
         )
     }
 }
