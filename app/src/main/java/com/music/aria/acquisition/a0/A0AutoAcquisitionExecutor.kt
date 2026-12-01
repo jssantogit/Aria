@@ -134,8 +134,10 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
         if(!running.compareAndSet(false,true))
             return recordOutcome(manual(Reason.SINGLE_FLIGHT))
         try {
-            fun revoked()=isCancelled() || !stillAuthorized() ||
-                Thread.currentThread().isInterrupted
+            val requestValidity=A0RequestValidityFence {
+                !isCancelled() && stillAuthorized() && !Thread.currentThread().isInterrupted
+            }
+            fun revoked()=!requestValidity.isCurrent()
             if(revoked())return recordOutcome(cancelled())
             val choice=A0AutoCandidateSelectionPolicy.preview(target,observed,profile)
             if(choice.status!=A0AutoCandidateSelectionPolicy.Status.PROVISIONAL ||

@@ -114,10 +114,13 @@ internal object A0AndroidAutoAcquisitionEngine {
                 userRequested,optedIn,pilot,AppSettings.downloadsAllowedNow,ready))
             return gate(EngineGate.CONSENT_POLICY_REJECTED)
         val generation=SoulseekActiveSession.generation()
-        fun stopped()=isCancelled() || !A0AndroidAutoConsent.enabled(app) ||
-            !AppSettings.downloadsAllowedNow ||
-            !SoulseekActiveSession.isCurrent(generation) ||
-            Thread.currentThread().isInterrupted
+        val requestValidity=A0RequestValidityFence {
+            !isCancelled() && A0AndroidAutoConsent.enabled(app) &&
+                AppSettings.downloadsAllowedNow &&
+                SoulseekActiveSession.isCurrent(generation) &&
+                !Thread.currentThread().isInterrupted
+        }
+        fun stopped()=!requestValidity.isCurrent()
         if(stopped())return gate(EngineGate.SESSION_STOP)
         val canonicalTracks=entries.mapNotNull { it.prepared }
         // Reuse the same Room reader for initial batch admission and the
