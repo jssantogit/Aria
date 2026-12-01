@@ -10,7 +10,8 @@ import com.music.aria.download.SoulseekBatchPlan
  */
 internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     private val intent:A0CanonicalAcquisitionIntent?,
-    candidates:List<A0V2SelectionPolicy.Candidate>) {
+    candidates:List<A0V2SelectionPolicy.Candidate>,
+    private val position:A0V2ReceivedIdentityGate.PositionRequirement?=null) {
     private val claims=candidates.map { it.claim }
     enum class State { READY, CONNECTING, ACCEPTED, RECEIVED, VALIDATED, PUBLISHING,
         EXHAUSTED, STOPPED, REJECTED, INCONCLUSIVE, PUBLISHED, RECONCILE }
@@ -57,7 +58,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             return true
         }
         val result=A0V2PostTransferGate.assess(requested,claim.format,
-            receiptBytes,actualBytes,decoded,tags)
+            receiptBytes,actualBytes,decoded,tags,position)
         state=when(result.status) {
             A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE -> State.VALIDATED
             A0V2PostTransferGate.Status.REJECT -> State.REJECTED
@@ -107,7 +108,8 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             val round=A0V2RecoveryRound.evaluate(target,profile,observed,siblings,inventories,sampleTruncated)
             val plan=A0V2SourcePlan.order(round.evaluatedCandidates,observed.map { it.peerUsername },
                 reliability,failedPeers,round.final)
-            return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates)
+            val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,siblings)
+            return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates,position)
         }
     }
 }

@@ -16,11 +16,12 @@ internal object A0V2PostTransferGate {
     fun assess(intent:A0CanonicalAcquisitionIntent,extension:String,
         receiptByteCount:Long,actualByteCount:Long,
         decoded:A0AutoPostTransferTechnicalGate.Decoded?,
-        tags:A0V2ReceivedIdentityGate.Tags?):Result {
+        tags:A0V2ReceivedIdentityGate.Tags?,
+        position:A0V2ReceivedIdentityGate.PositionRequirement?=null):Result {
         val technical=A0AutoPostTransferTechnicalGate.assess(
             intent.quality,extension,intent.expectedDurationSeconds,
             receiptByteCount,actualByteCount,decoded,enforceLegacyLosslessFloor=false)
-        val identity=A0V2ReceivedIdentityGate.assess(intent,tags)
+        val identity=A0V2ReceivedIdentityGate.assess(intent,tags,position)
         val status=when {
             technical.status==A0AutoPostTransferTechnicalGate.Status.REJECT ||
                 identity.status==A0V2ReceivedIdentityGate.Status.REJECT -> Status.REJECT

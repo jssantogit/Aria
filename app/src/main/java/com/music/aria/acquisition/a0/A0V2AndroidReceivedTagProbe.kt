@@ -31,9 +31,13 @@ internal object A0V2AndroidReceivedTagProbe {
             val artist=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             if(stopped())return null
             val album=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+            if(stopped())return null
+            val track=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+            if(stopped())return null
+            val disc=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)
             if(stopped() || source.length()!=receipt.byteCount ||
                 source.lastModified()!=modified || Files.isSymbolicLink(source.toPath()))return null
-            return A0V2ReceivedIdentityGate.Tags(title,artist,album)
+            return A0V2ReceivedIdentityGate.Tags(title,artist,album,track,disc)
         }catch(_:Exception) {
             return null
         }finally {

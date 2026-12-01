@@ -154,9 +154,32 @@ class A0V2ContextCorroborationTest {
         val selected=A0V2RecoveryRound.evaluate(original,profile,listOf(unknown,wrong,numbered),reference)
         assertEquals(2,selected.final.selectedIndex)
         assertFalse(selected.authorizesTransfer)
+        val position=checkNotNull(A0V2ReceivedIdentityGate.PositionRequirement.fromReference(original,reference))
+        fun tags(track:String?,disc:String?=null)=
+            A0V2ReceivedIdentityGate.Tags("Love Shot","Artist","Album",track,disc)
+        fun receipt(track:String?,disc:String?=null)=A0V2ReceivedIdentityGate.assess(intent,tags(track,disc),position)
+        assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,receipt("01/15").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,receipt(null).status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("14/15").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("01/15","02").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("01/0").status)
+        val flow=A0V2AttemptLifecycle.previewObserved(original,profile,listOf(numbered),reference)
+        val attempt=checkNotNull(flow.begin())
+        assertTrue(flow.accepted(attempt))
+        assertTrue(flow.received(attempt))
+        val decoded=A0AutoPostTransferTechnicalGate.Decoded(
+            A0CanonicalAcquisitionIntent.Codec.MP3,"mp3",200_000,320,44_100,null,true)
+        assertTrue(flow.validate(attempt,numbered.claim.sizeBytes,numbered.claim.sizeBytes,decoded,tags("14/15")))
+        assertEquals(A0V2AttemptLifecycle.State.REJECTED,flow.state)
+        assertFalse(flow.beginPublication(attempt))
         val multidisc=listOf(slot(2,"Love Shot (Chinese Version)",seconds=200,medium=2,position=1),
             slot(3,"Evening",medium=1,position=3),slot(4,"Sunshine",medium=1,position=4))
         assertTrue(A0V2EvidenceExtractor.requiresExplicitDisc(original,multidisc))
+        val discRequirement=checkNotNull(A0V2ReceivedIdentityGate.PositionRequirement.fromReference(original,multidisc))
+        assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,
+            A0V2ReceivedIdentityGate.assess(intent,tags("1"),discRequirement).status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
+            A0V2ReceivedIdentityGate.assess(intent,tags("1","1/2"),discRequirement).status)
         assertNull(A0V2RecoveryRound.evaluate(original,profile,listOf(numbered),multidisc).final.selectedIndex)
         val correctDisc=offer("01x01 - Love Shot",seconds=200,directory="Shared/Artist/Album")
         val otherDisc=offer("02x01 - Love Shot",seconds=200,directory="Shared/Artist/Album")

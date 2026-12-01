@@ -14,6 +14,9 @@ class A0V2ReceivedIdentityGateTest {
         assertEquals(Status.COMPATIBLE_TAGS_UNVERIFIED,result.status)
         assertFalse(result.authorizesPublication)
         assertFalse(result.provesRecordingIdentity)
+        // Ordinary noncanonical requests do not acquire an invented slot.
+        assertEquals(Status.COMPATIBLE_TAGS_UNVERIFIED,A0V2ReceivedIdentityGate.assess(
+            intent,Tags("Magnetic","ILLIT","SUPER REAL ME","2/4","1")).status)
     }
     @Test fun validAudioCanStillHaveWrongMusicalIdentity() {
         val wrong=listOf(

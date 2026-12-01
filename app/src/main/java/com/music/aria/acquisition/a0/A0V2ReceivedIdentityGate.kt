@@ -10,21 +10,49 @@ internal object A0V2ReceivedIdentityGate {
     enum class Status { COMPATIBLE_TAGS_UNVERIFIED, INCONCLUSIVE, REJECT }
     enum class Reason { NO_TAGS, INVALID_TAG, TITLE_MISSING, TITLE_CONFLICT,
         ARTIST_MISSING, ARTIST_CONFLICT, ALBUM_MISSING, ALBUM_CONFLICT,
-        VERSION_UNCONFIRMED, EXACT_EDITION_UNPROVEN }
-    class Tags(val title:String?,val artist:String?,val album:String?) {
+        VERSION_UNCONFIRMED, EXACT_EDITION_UNPROVEN, TRACK_POSITION_MISSING,
+        TRACK_POSITION_CONFLICT, DISC_POSITION_MISSING, DISC_POSITION_CONFLICT }
+    class Tags(val title:String?,val artist:String?,val album:String?,
+        val trackPosition:String?=null,val discPosition:String?=null) {
         override fun toString()="ReceivedTags(redacted)"
     }
     data class Assessment(val status:Status,val reasons:Set<Reason>) {
         val authorizesPublication:Boolean get()=false
         val provesRecordingIdentity:Boolean get()=false
     }
-    fun assess(intent:A0CanonicalAcquisitionIntent,tags:Tags?):Assessment {
+    /** Bound by the same prepared slot/reference used during selection.
+     * Unknown canonical positions cannot produce a positive receipt verdict. */
+    internal class PositionRequirement private constructor(
+        val track:Int?,val disc:Int?,val requireDisc:Boolean) {
+        companion object {
+            fun fromReference(target:com.music.aria.download.SoulseekBatchPlan.Entry,
+                siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>):PositionRequirement? {
+                if(!A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings))return null
+                val slot=target.prepared
+                return PositionRequirement(slot?.trackNumber?.takeIf { it>0 },
+                    slot?.mediumNumber?.takeIf { it>0 },
+                    A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings))
+            }
+        }
+    }
+    // Accept only a bounded integer or N/total, not free-form disc labels.
+    private val positionPattern=Regex("^([0-9]{1,3})(?:/([0-9]{1,3}))?$")
+    private fun number(value:String):Int? {
+        val match=positionPattern.matchEntire(value.trim()) ?:return null
+        val position=match.groupValues[1].toIntOrNull()?.takeIf { it>0 } ?:return null
+        val total=match.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull()
+        if(total!=null && total<position)return null
+        return position
+    }
+
+    fun assess(intent:A0CanonicalAcquisitionIntent,tags:Tags?,
+        position:PositionRequirement?=null):Assessment {
         if(tags==null)return Assessment(Status.INCONCLUSIVE,setOf(Reason.NO_TAGS))
         val missing=linkedSetOf<Reason>()
         val conflicts=linkedSetOf<Reason>()
         fun valid(value:String?)=value==null || (value.length<=512 &&
             !value.any(Char::isISOControl) && A0CandidateRank.safeDisplayName(value)==value)
-        if(!listOf(tags.title,tags.artist,tags.album).all(::valid))
+        if(!listOf(tags.title,tags.artist,tags.album,tags.trackPosition,tags.discPosition).all(::valid))
             return Assessment(Status.REJECT,setOf(Reason.INVALID_TAG))
         fun match(expected:String,observed:String?,alias:String?,absent:Reason,conflict:Reason) {
             val actual=A0CandidateRank.tokens(observed.orEmpty())
@@ -44,6 +72,24 @@ internal object A0V2ReceivedIdentityGate {
             Reason.ARTIST_MISSING,Reason.ARTIST_CONFLICT)
         if(intent.requestedAlbum!=null)
             match(intent.requestedAlbum,tags.album,null,Reason.ALBUM_MISSING,Reason.ALBUM_CONFLICT)
+        if(position!=null) {
+            fun check(expected:Int?,raw:String?,required:Boolean,absent:Reason,conflict:Reason) {
+                if(raw.isNullOrBlank()) {
+                    if(required)missing.add(absent)
+                    return
+                }
+                val actual=number(raw)
+                when {
+                    actual==null -> conflicts.add(Reason.INVALID_TAG)
+                    expected==null -> missing.add(absent)
+                    actual!=expected -> conflicts.add(conflict)
+                }
+            }
+            check(position.track,tags.trackPosition,true,Reason.TRACK_POSITION_MISSING,
+                Reason.TRACK_POSITION_CONFLICT)
+            check(position.disc,tags.discPosition,position.requireDisc,Reason.DISC_POSITION_MISSING,
+                Reason.DISC_POSITION_CONFLICT)
+        }
         // Typed version requests need an independent positive version check.
         // The first tag contract cannot certify them, even if strings match.
         if(intent.requestedVersion.isNotEmpty())missing.add(Reason.VERSION_UNCONFIRMED)
