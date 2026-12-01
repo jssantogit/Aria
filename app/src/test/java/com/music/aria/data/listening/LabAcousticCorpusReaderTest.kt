@@ -37,6 +37,7 @@ class LabAcousticCorpusReaderTest {
         val result = requireNotNull(LabAcousticCorpusReader.describe("recording:a", source, listOf(a, b, c)))
         assertEquals(2, result.usableClips)
         assertEquals(3, result.submittedClips)
+        assertEquals(setOf(a.manifest.clipSha256, b.manifest.clipSha256, c.manifest.clipSha256), result.clipSha256)
         assertEquals(result, LabAcousticCorpusReader.describe("recording:a", source, listOf(c, b, a)))
         assertEquals((440.0 + 2200.0) / (2.0 * 8000.0), result.descriptor.normalizedCentroid, 0.002)
         assertEquals(0.5, result.descriptor.bandFractions[2], 0.02)
