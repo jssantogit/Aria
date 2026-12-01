@@ -20,6 +20,7 @@ import com.music.aria.acquisition.a0.A0VerifiedByteStager
 import com.music.aria.acquisition.a0.SoulseekActiveSession
 import com.music.aria.acquisition.a0.SoulseekCredentialVault
 import com.music.aria.download.SoulseekBatchPlan
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
