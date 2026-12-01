@@ -8,7 +8,7 @@ on:
       - 'validation/dynamic-catalog-lastfm-*'
     paths:
       - '.github/workflows/aria-lastfm-live.yml'
-      - 'app/src/test/java/com/music/aria/LastFmGenreLiveObservationTest.kt'
+      - 'app/src/test/java/com/music/aria/LastFm*Test.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/metadata/LastFm*'
       - 'app/src/main/java/com/music/aria/ui/LastFm*'
       - 'scripts/lastfm_live_summary.py'
