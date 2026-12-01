@@ -196,8 +196,9 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                         val receipt=download.receipt
                         diagnostic(DiagnosticStage.RECEIPT_RECEIVED)
                         try {
-                            val staleAfterReceipt=if(revoked())null else canonicalFailure()
-                            if(revoked()) {
+                            val requestRevoked=revoked()
+                            val staleAfterReceipt=if(requestRevoked)null else canonicalFailure()
+                            if(requestRevoked) {
                                 sequence.cancel()
                                 result=cancelled(sequence.attemptsStarted)
                             } else if(staleAfterReceipt!=null) {

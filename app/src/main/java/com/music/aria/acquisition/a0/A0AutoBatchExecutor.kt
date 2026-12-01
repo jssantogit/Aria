@@ -123,11 +123,12 @@ internal class A0AutoBatchExecutor(
                 result.selectedSource?.let {
                     publishedSources.add(it.peerUsername to it.remotePath)
                 }
-            val canonicalReview=result?.reason in setOf(
+            val canonicalReview=result?.reason?.let { reason -> reason in setOf(
                 A0AutoAcquisitionExecutor.Reason.CANONICAL_TARGET_STALE,
                 A0AutoAcquisitionExecutor.Reason.LOCAL_ASSET_CLAIM,
                 A0AutoAcquisitionExecutor.Reason.CANONICAL_LIBRARY_UNAVAILABLE,
                 A0AutoAcquisitionExecutor.Reason.CANONICAL_REVALIDATION_FAILED)
+            }==true
             finishSlot(index,when(result?.status) {
                 A0AutoAcquisitionExecutor.Status.PUBLISHED -> TrackStatus.PUBLISHED
                 A0AutoAcquisitionExecutor.Status.CANCELLED -> TrackStatus.CANCELLED
