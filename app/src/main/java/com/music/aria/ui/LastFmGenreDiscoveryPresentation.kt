@@ -172,10 +172,10 @@ internal fun projectGenreCommunityShelf(
         provider == BuiltInProviderKeys.ITUNES || provider == BuiltInProviderKeys.DISCOGS)
 }
 
-internal const val GENRE_ALBUM_DISCOVERY_HEADING = "Para descobrir"
-internal const val GENRE_COMMUNITY_DISCOVERY_HEADING = "Para descobrir"
-internal fun isGenreCommunityHeading(heading: String): Boolean =
-    heading == GENRE_ALBUM_DISCOVERY_HEADING || heading == GENRE_COMMUNITY_DISCOVERY_HEADING
+internal const val GENRE_ALBUM_DISCOVERY_HEADING = "Músicas para descobrir"
+internal const val GENRE_COMMUNITY_DISCOVERY_HEADING = "Músicas para descobrir"
+internal fun isGenreCommunityRole(role: CatalogShelfRole?): Boolean =
+    role == CatalogShelfRole.GENRE_COMMUNITY_SONGS
 
 internal fun isVisibleGenreCommunityCard(shelves: List<HomeShelf>, item: ShelfItem): Boolean =
     shelves.any { it.catalogRole == CatalogShelfRole.GENRE_COMMUNITY_SONGS && item in it.items }
