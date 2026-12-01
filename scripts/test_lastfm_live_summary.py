@@ -26,6 +26,7 @@ def cases(lastfm_status="success", editorial_status="success", selected=0, hints
             editorial_raw = editorial_verified = intersection = 0
         rows.append({
             "scenario": number,
+            "tag": f"genre-{number}",
             "status": status,
             "editorial_status": case_editorial,
             "raw_rows": 2 if status == "success" else 0,
@@ -157,7 +158,7 @@ class LastFmLiveSummaryTest(unittest.TestCase):
             summary, status = render_summary(root)
             self.assertEqual("observed_with_verified_intersection", status)
             self.assertIn("Cases: 12/12", summary)
-            self.assertIn("| 12 | success | success | 2 | 3 | 1 | 1 |", summary)
+            self.assertIn("| 12 | genre-12 | success | success | 2 | 3 | 1 | 1 |", summary)
             self.assertNotIn("recordingMbid", summary)
             self.assertNotIn("api_key", summary)
 
