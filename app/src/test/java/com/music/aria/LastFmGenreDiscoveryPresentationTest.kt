@@ -28,7 +28,7 @@ class LastFmGenreDiscoveryPresentationTest {
         val rows = (1..15).map { candidate(it) }
         val section = genreCommunityShelf(rows, emptyList(), emptySet(), true)!!
         assertEquals(rows.take(12).map { it.card }, section.items)
-        assertEquals("Para descobrir", section.title)
+        assertEquals("Músicas para descobrir", section.title)
         assertEquals(section.title, genreCommunityShelf(rows, emptyList(), emptySet(), false)?.title)
         assertTrue(section.subtitle.isBlank())
         val native = HomeShelf("Style", section.items, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
@@ -197,5 +197,19 @@ class LastFmGenreDiscoveryPresentationTest {
         ).single()
         assertEquals(listOf(rows[4], rows[3], rows[2], rows[1], rows[0], rows[5]).map { it.card }, boosted.items)
         assertEquals(style.items.toSet(), boosted.items.toSet())
+    }
+
+    @Test fun communityNavigationUsesOnlyTheRoleAndNeverTheDisplayedLabel() {
+        val song = candidate(1).card
+        val album = ShelfItem("Album", "Artist", null, null, "discogs:release:123")
+        val releases = HomeShelf("Para descobrir", listOf(album), catalogRole = CatalogShelfRole.GENRE_DISCOVERY)
+        val community = HomeShelf(releases.title, listOf(song), catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS)
+        assertFalse(isGenreCommunityRole(releases.catalogRole))
+        assertFalse(isGenreCommunityRole(CatalogShelfRole.HOME_DISCOVERY))
+        assertFalse(isGenreCommunityRole(null))
+        assertTrue(isGenreCommunityRole(community.catalogRole))
+        assertTrue(isGenreCommunityRole(community.copy(title = "Translated heading").catalogRole))
+        assertFalse(isVisibleGenreCommunityCard(listOf(releases, community), album))
+        assertTrue(isVisibleGenreCommunityCard(listOf(releases, community), song))
     }
 }
