@@ -28,6 +28,10 @@ class LabMatrixEvaluatorTest {
         assertEquals(46, csv.size)
         assertTrue(csv.all { it.split(',').size == 28 })
         assertEquals(45, csv.drop(1).map { it.split(',').take(4) }.distinct().size)
+        val lines = report.metricLines("lexical-vs-rotation", SyntheticListeningScenario.DRIFT_AT, 8)
+        assertEquals(45, lines.size)
+        assertTrue(lines.all { it.startsWith("ARIA_LAB_METRIC_V2,lexical-vs-rotation,") && it.split(',').size == 33 })
+        lines.forEach(::println)
     }
 
     @Test
