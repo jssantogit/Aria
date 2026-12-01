@@ -34,3 +34,14 @@ internal fun selectMusicBrainzGenreDiscovery(
  * silently extend an old MusicBrainz membership proof indefinitely. */
 internal fun musicBrainzGenreProofFresh(observedAt: Long, now: Long): Boolean =
     observedAt >= 0L && now >= observedAt && now - observedAt < 6L * 60 * 60 * 1000
+/** Throttle retries only while the exact authorization lease remains current.
+ * Revocation/regrant or a new route must be allowed to start a fresh read. */
+internal fun musicBrainzGenreRefreshThrottled(
+    generation: Long,
+    previousGeneration: Long,
+    now: Long,
+    previousAttempt: Long,
+    previousLeaseCurrent: Boolean,
+): Boolean = previousLeaseCurrent && generation == previousGeneration &&
+    now - previousAttempt in 0L until 15L * 60 * 1000
+
