@@ -410,7 +410,9 @@ class LabRoomPairedEvaluatorTest {
         val frozen = model.itemFactors.mapValues { it.value.toList() }
         val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(260, 261),
             profiles = listOf(LabProfile.DRIFT, LabProfile.MULTI_CLUSTER))
-        require(plan.ordinals.none { ordinal -> specs.any { it.ordinal == ordinal } })
+        val supportPlan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(280, 281))
+        require((plan.ordinals + supportPlan.ordinals).distinct().size == plan.ordinals.size + supportPlan.ordinals.size)
+        require((plan.ordinals + supportPlan.ordinals).none { ordinal -> specs.any { it.ordinal == ordinal } })
         val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
         val evaluator = LabPairedEvaluator()
         for ((referenceMode, challengerMode, label) in listOf(
@@ -418,8 +420,12 @@ class LabRoomPairedEvaluatorTest {
                 "production-vs-collaborative-factors"),
             Triple(LabRoomPolicy.PRODUCTION_WITH_COLLABORATIVE_FACTORS, LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
                 "collaborative-vs-temporal-factors"),
+            Triple(LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
+                LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS,
+                "temporal-vs-support-weighted-factors"),
         )) {
-            val report = LabMatrixEvaluator().run(plan) { key ->
+            val experimentPlan = if (label == "temporal-vs-support-weighted-factors") supportPlan else plan
+            val report = LabMatrixEvaluator().run(experimentPlan) { key ->
                 val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
                 val credits = scenario.catalog.associate { it.recordingId to it.artistId }
                 val context = RuntimeEnvironment.getApplication()
@@ -434,7 +440,7 @@ class LabRoomPairedEvaluatorTest {
                     } finally { challenger.close() }
                 } finally { reference.close() }
             }
-            assertEquals(12, report.rows.size)
+            assertEquals(experimentPlan.keys().size, report.rows.size)
             assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
             assertEquals(frozen, model.itemFactors)
             report.metricLines(label, start, 8).forEach(::println)
