@@ -3,6 +3,7 @@ package com.music.aria.acquisition.a0
 import android.content.Context
 import android.os.Looper
 import com.music.aria.BuildConfig
+import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.model.Song
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import kotlinx.coroutines.runBlocking
@@ -75,7 +76,8 @@ internal object A0ManualRetainedCandidateTransfer {
         val app=context.applicationContext
         val generation=SoulseekActiveSession.generation()
         val requestValidity=A0RequestValidityFence {
-            !isCancelled() && SoulseekActiveSession.isCurrent(generation) &&
+            !isCancelled() && AppSettings.downloadsAllowedNow &&
+                SoulseekActiveSession.isCurrent(generation) &&
                 !Thread.currentThread().isInterrupted
         }
         fun revoked()=!requestValidity.isCurrent()
