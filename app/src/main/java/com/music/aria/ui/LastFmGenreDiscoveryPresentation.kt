@@ -189,8 +189,21 @@ internal const val GENRE_COMMUNITY_DISCOVERY_HEADING = "Músicas para descobrir"
 internal fun isGenreCommunityRole(role: CatalogShelfRole?): Boolean =
     role == CatalogShelfRole.GENRE_COMMUNITY_SONGS
 
-internal fun isVisibleGenreCommunityCard(shelves: List<HomeShelf>, item: ShelfItem): Boolean =
-    shelves.any { it.catalogRole == CatalogShelfRole.GENRE_COMMUNITY_SONGS && item in it.items }
+internal fun isVisibleGenreCommunityCard(shelves: List<HomeShelf>, item: ShelfItem): Boolean {
+    val route = item.browseId?.takeIf { it.isNotBlank() } ?: return false
+    val shelf = shelves.filter { isGenreCommunityRole(it.catalogRole) }.singleOrNull()
+        ?: return false
+    return shelf.items.filter { it.browseId == route }.singleOrNull() == item
+}
+
+/** A card reappearing in a different genre is not the original held target. */
+internal fun genreCommunityCardActionAllowed(
+    originRoute: String?,
+    activeRoute: String?,
+    shelves: List<HomeShelf>,
+    item: ShelfItem,
+): Boolean = !originRoute.isNullOrBlank() && originRoute == activeRoute &&
+    isVisibleGenreCommunityCard(shelves, item)
 
 
 /** When every community candidate is already in the native style rail,
