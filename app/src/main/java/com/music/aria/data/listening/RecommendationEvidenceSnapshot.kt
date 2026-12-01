@@ -1,0 +1,73 @@
+package com.music.aria.data.listening
+
+import androidx.room.withTransaction
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+/** Ephemeral, first-party evidence only. No learned preference or persisted score. */
+internal data class RecommendationEvidence(
+    val rating: ExplicitRecordingRatingSignal,
+    val summary: RecordingBehaviorSummary,
+    val recentEvents: List<ListeningEvent>,
+)
+
+internal fun interface RecommendationEvidenceReader {
+    suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence>
+}
+
+/**
+ * Experimental reader, not wired to the production pipeline. Each bounded chunk is
+ * coherent within one Room transaction. Different chunks may observe different
+ * database revisions; this is not a global point-in-time or historical snapshot.
+ *
+ * Keep the exact per-recording recent-event query (including tie ordering), avoiding
+ * framework SQLite window functions on older supported Android versions. Cold tracks
+ * require no event read; populated tracks remain bounded by the requested top K.
+ */
+internal class RoomRecommendationEvidenceReader(
+    private val database: ListeningEventDatabase,
+    private val chunkSize: Int = 500,
+) : RecommendationEvidenceReader {
+    init { require(chunkSize in 1..500) }
+
+    override suspend fun read(
+        recordingIds: List<String>,
+        recentEventLimit: Int,
+    ): Map<String, RecommendationEvidence> {
+        require(recordingIds.all { it.isNotBlank() })
+        require(recentEventLimit > 0)
+        val unique = recordingIds.distinct()
+        val result = LinkedHashMap<String, RecommendationEvidence>(unique.size)
+        val ratingDao = database.recordingRatingDao()
+        val eventDao = database.listeningEventDao()
+        val events = RoomListeningEventStore(eventDao)
+        for (ids in unique.chunked(chunkSize)) {
+            currentCoroutineContext().ensureActive()
+            val chunk = database.withTransaction {
+                val current = ratingDao.currentRatingsForIds(ids).associateBy { it.recordingId }
+                val latest = ratingDao.latestChangesForIds(ids).associateBy { it.recordingId }
+                val summaries = eventDao.recommendationSummariesForIds(ids).associateBy { it.recordingId }
+                ids.associateWith { id ->
+                    val summary = summaries[id] ?: RecordingBehaviorSummary(
+                        recordingId = id,
+                        starts = 0,
+                        completions = 0,
+                        earlySkips = 0,
+                        lateSkips = 0,
+                        interruptions = 0,
+                        totalListenedMs = 0,
+                        lastEventAtEpochMs = null,
+                    )
+                    RecommendationEvidence(
+                        rating = RecordingRatingSnapshotRows(current[id], latest[id]).toExplicitRatingSignal(id),
+                        summary = summary,
+                        recentEvents = if (id in summaries) events.recentEventsForRecording(id, recentEventLimit)
+                            else emptyList(),
+                    )
+                }
+            }
+            result.putAll(chunk)
+        }
+        return result
+    }
+}
