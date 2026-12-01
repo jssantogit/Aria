@@ -18,6 +18,7 @@ internal class StreamingMusicTasteReranker(
     private val scorePolicy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val chunkSize: Int = 400,
     private val excludeOwnContribution: Boolean = true,
+    private val guard: MusicTasteMatchGuard = MusicTasteMatchGuard(),
 ) : ExperimentalPersonalReranker {
     init { require(chunkSize in 1..500) }
 
@@ -59,7 +60,7 @@ internal class StreamingMusicTasteReranker(
             require(rows.keys == missing.toSet() && rows.all { (id, row) -> id == row.recordingId })
             for (candidate in batch) {
                 val evidence = seedRows[candidate.recordingId] ?: rows.getValue(candidate.recordingId)
-                val affinity = builder.match(evidence, profiles, excludeOwnContribution)
+                val affinity = builder.match(evidence, profiles, excludeOwnContribution, guard)
                 result += candidate.withTasteAdjustment(
                     scorer.score(affinity, candidate.features.explicitRating), scorePolicy,
                 )
