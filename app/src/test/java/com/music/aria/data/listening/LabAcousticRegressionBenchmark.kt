@@ -10,6 +10,7 @@ internal data class LabAcousticRegressionSummary(
     val meanControlSquaredError: Double?,
     val meanCosine: Double?,
     val meanControlCosine: Double?,
+    val definedCosinePairs: Int = 0,
 )
 
 internal object LabAcousticRegressionBenchmark {
@@ -26,6 +27,8 @@ internal object LabAcousticRegressionBenchmark {
         validationEvidence: Map<String, LabAcousticRecordingEvidence>,
     ): LabAcousticRegressionSummary {
         LabAcousticCorpusSplitGate.verify(assignments)
+        // Validate numerical limits of the reference labels before evaluating errors.
+        LabFactorArtifactCodec.encode(reference)
         val trainingIds = assignments.filter { it.split == LabSplit.CALIBRATION }
             .map { it.entry.recordingId }.toSet()
         val validation = assignments.filter { it.split == LabSplit.VALIDATION }
@@ -59,13 +62,19 @@ internal object LabAcousticRegressionBenchmark {
                 (a.indices.sumOf { a[it] * b[it] } / denominator).coerceIn(-1.0, 1.0)
         }
         val truth = predicted.keys.associateWith { reference.itemFactors.getValue(it) }
+        val pairedCosines = predicted.mapNotNull { (id, vector) ->
+            val a = cosine(vector, truth.getValue(id))
+            val b = cosine(mean, truth.getValue(id))
+            if (a == null || b == null) null else a to b
+        }
         fun averageDefined(values: List<Double>): Double? = values.takeIf { it.isNotEmpty() }?.average()
         return LabAcousticRegressionSummary(
             validation.size, predicted.size,
             predicted.map { (id, vector) -> mse(vector, truth.getValue(id)) }.average(),
             predicted.keys.map { mse(mean, truth.getValue(it)) }.average(),
-            averageDefined(predicted.mapNotNull { (id, vector) -> cosine(vector, truth.getValue(id)) }),
-            averageDefined(predicted.keys.mapNotNull { cosine(mean, truth.getValue(it)) }),
+            averageDefined(pairedCosines.map { it.first }),
+            averageDefined(pairedCosines.map { it.second }),
+            pairedCosines.size,
         )
     }
 }
