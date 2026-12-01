@@ -41,6 +41,7 @@ class A0AutoAcquisitionExecutorTest {
         var inspections=0
         var failCount=0
         var afterFetch:(()->Unit)?=null
+        var duringFetch:((()->Boolean)->Unit)?=null
         var afterInspect:(()->Unit)?=null
         var decoded:A0AutoPostTransferTechnicalGate.Decoded?=null
         var canonicalState=A0AutoAcquisitionExecutor.CanonicalPreflight.READY
@@ -75,6 +76,7 @@ class A0AutoAcquisitionExecutorTest {
                 A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET)
             if(fetches<=failCount)return A0AutoAcquisitionExecutor.FetchResult.RetryableConnectionFailure
             afterFetch?.invoke()
+            duringFetch?.invoke(isCancelled)
             val scratch=File.createTempFile("a0-auto-test-", ".observed")
             java.io.RandomAccessFile(scratch,"rw").use { it.setLength(6_440_000L) }
             return A0AutoAcquisitionExecutor.FetchResult.Received(
@@ -323,6 +325,29 @@ class A0AutoAcquisitionExecutorTest {
             assertEquals(0,port.cleanups)
             assertEquals(1,port.finishes)
         }
+    }
+
+    @Test fun requestRevocationObservedDuringFetchCannotBeReversedBeforeReceiptHandling() {
+        var authorized=true
+        val port=FakePort().apply {
+            decoded=this@A0AutoAcquisitionExecutorTest.decoded
+            duringFetch={isCancelled ->
+                authorized=false
+                assertTrue(isCancelled())
+                authorized=true
+                assertTrue(isCancelled())
+            }
+        }
+        val result=A0AutoAcquisitionExecutor(port).run(
+            target,choices("p1")+choices("p2"),quality,
+            userRequested=true,optedIn=true,stillAuthorized={authorized})
+        assertEquals(A0AutoAcquisitionExecutor.Status.CANCELLED,result.status)
+        assertEquals(A0AutoAcquisitionExecutor.Reason.REVOKED_OR_CANCELLED,result.reason)
+        assertEquals(1,port.fetches)
+        assertEquals(0,port.inspections)
+        assertEquals(0,port.publishes)
+        assertEquals(1,port.cleanups)
+        assertEquals(1,port.finishes)
     }
 
     @Test fun catalogRaceAtTransportEntryIsNotMisreportedAsNetworkFailure() {
