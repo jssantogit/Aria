@@ -49,4 +49,28 @@ class LastFmNativeGenreDiscoveryProofsTest {
             "apple_music_web:br:artist:456"))
             assertTrue(admitted(proof.copy(nativeAlbumId = album)).isEmpty())
     }
+
+    @Test fun alternateAppleEditionDoesNotHideConflictingRecordingCredit() {
+        val alternate = itunes.copy(nativeTrackId = "itunes:br:track:124",
+            nativeAlbumId = "itunes:br:album:457")
+        val conflict = itunes.copy(artist = "Other artist")
+        val unrelated = itunes.copy(nativeTrackId = "itunes:br:track:125",
+            recordingMbid = "22222222-2222-4222-8222-222222222222")
+        val provider = BuiltInProviderKeys.ITUNES
+        assertEquals(listOf(itunes, alternate, unrelated),
+            admittedAppleGenreDiscoveryProofs(provider, listOf(itunes, alternate, unrelated)))
+        assertEquals(listOf(unrelated),
+            admittedAppleGenreDiscoveryProofs(provider, listOf(itunes, conflict, alternate, unrelated)))
+    }
+
+    @Test fun alternateDiscogsEditionDoesNotHideConflictingRecordingCredit() {
+        val alternate = discogs.copy(releaseId = 124)
+        val conflict = discogs.copy(title = "Other song")
+        val unrelated = discogs.copy(position = "2",
+            recordingMbid = "22222222-2222-4222-8222-222222222222")
+        assertEquals(listOf(discogs, alternate, unrelated),
+            admittedDiscogsGenreDiscoveryProofs(listOf(discogs, alternate, unrelated)))
+        assertEquals(listOf(unrelated),
+            admittedDiscogsGenreDiscoveryProofs(listOf(discogs, conflict, alternate, unrelated)))
+    }
 }
