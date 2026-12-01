@@ -340,7 +340,7 @@ internal fun AmsShelfHeldMenu(
             onViewSource=link?.let { url ->
                 { if (latestAllowed(item)) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
             },
-            viewSourceLabel="Abrir no Apple Music",
+            viewSourceLabel=if (item.fromCommunity) "Abrir página original" else "Abrir no Apple Music",
         )
     }
 }
