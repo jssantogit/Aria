@@ -32,9 +32,12 @@ internal fun labCatalogMetadata(
 ): Map<String, MusicSemanticEvidence> {
     require(tracks.map { it.recordingId }.distinct().size == tracks.size)
     fun draw(id: String, field: MusicSemanticField): Int {
-        // Separate deterministic stream per observable recording and field.
-        val mixed = seed xor (id.hashCode().toLong() shl 16) xor (field.ordinal.toLong() * 0x9E3779B9L)
-        return java.util.Random(mixed).nextInt(100)
+        // Domain-separated hash avoids correlated adjacent Java Random seeds.
+        // Keep the existing simulator's streams frozen for historical comparisons.
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("aria-lab-metadata-v1|$seed|${field.name}|$id".toByteArray(Charsets.UTF_8))
+        val draw = java.nio.ByteBuffer.wrap(bytes).int.toLong() and 0xffffffffL
+        return (draw % 100L).toInt()
     }
     return tracks.associate { track ->
         val clean = labSemanticEvidence(track)
