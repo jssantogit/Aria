@@ -118,6 +118,14 @@ class LastFmGenreDiscoveryPresentationTest {
             listOf(first, conflicting, existing, fresh), listOf(style), emptySet(),
         )?.items)
         assertEquals(listOf(first), uniqueGenreDiscoveryCards(listOf(first, first)))
+        val alternateEdition = first.copy(
+            card = first.card.copy(browseId = "itunes:br:track:alternate"),
+        )
+        assertEquals(listOf(first), uniqueGenreDiscoveryCards(listOf(first, alternateEdition)))
+        val contradictoryEdition = alternateEdition.copy(
+            card = alternateEdition.card.copy(title = "Contradictory title"),
+        )
+        assertTrue(uniqueGenreDiscoveryCards(listOf(first, contradictoryEdition)).isEmpty())
     }
 
     @Test fun visibleStyleRecordingSuppressesAnAlternateNativeEditionWithoutSuppressingUnseenSongs() {
@@ -139,6 +147,14 @@ class LastFmGenreDiscoveryPresentationTest {
             listOf(evidence, evidence.copy(recordingMbid = unseen.recordingMbid)), emptyList()).isEmpty())
         assertTrue(visibleGenreRecordingMbids(existing,
             listOf(evidence, evidence.copy(artist = "Contradictory credit")), emptyList()).isEmpty())
+        val alternateVisible = candidate(1, "itunes:br:track:alternate")
+            .let { it.copy(card = it.card.copy(title = "Different title")) }
+        val twoRoutes = listOf(style.copy(items = listOf(visible.card, alternateVisible.card)), albums)
+        assertTrue(visibleGenreRecordingMbids(twoRoutes,
+            listOf(evidence, evidence.copy(
+                nativeTrackId = alternateVisible.card.browseId!!,
+                title = "Different title",
+            )), emptyList()).isEmpty())
         val discogsProof = DiscogsGenreRecordingProof(123, "1", visible.recordingMbid,
             visible.card.title, visible.card.subtitle)
         assertTrue(visibleGenreRecordingMbids(existing, emptyList(),
