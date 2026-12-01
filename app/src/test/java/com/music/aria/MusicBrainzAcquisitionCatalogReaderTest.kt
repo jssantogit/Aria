@@ -483,10 +483,33 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertTrue(ready.validate(readyAttempt,bytes,bytes,decoded,tags))
             assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.VALIDATED,ready.state)
             active=false
-            assertFalse(ready.beginPublication(readyAttempt))
+            assertFalse(ready.beginPublicationChecked(readyAttempt))
             active=true
-            assertFalse(ready.beginPublication(readyAttempt))
+            assertFalse(ready.beginPublicationChecked(readyAttempt))
             assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,ready.state)
+
+            // Independently change a catalog row after a successful local
+            // simulation. Even with the request generation still current,
+            // the checked boundary must reject the stale reference.
+            val staleBoundary=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories)
+            val boundaryAttempt=checkNotNull(staleBoundary.beginChecked())
+            assertTrue(staleBoundary.accepted(boundaryAttempt))
+            assertTrue(staleBoundary.received(boundaryAttempt))
+            assertTrue(staleBoundary.validate(boundaryAttempt,bytes,bytes,decoded,tags))
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.VALIDATED,staleBoundary.state)
+            assertFalse(staleBoundary.beginPublication(boundaryAttempt))
+            suspend fun siblingDuration(duration:Long) {
+                dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
+                    trackMbid=track(1),releaseId="edition",recordingId="rec1",
+                    mediumNumber=1,trackNumber=1,title="Morning",durationMs=duration,
+                    artistDisplay="Artist"))
+            }
+            siblingDuration(181_000)
+            assertFalse(staleBoundary.beginPublicationChecked(boundaryAttempt))
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,staleBoundary.state)
+            siblingDuration(180_000)
+            assertFalse(staleBoundary.beginPublicationChecked(boundaryAttempt))
 
             // A predicate failure is a revoked request, not permission to
             // continue with an obsolete catalog or settings generation.
@@ -499,6 +522,54 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertFalse(faulty.preAcceptanceFailure(faultyAttempt))
             assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,faulty.state)
             assertNull(faulty.beginChecked())
+
+            // Local fixture ownership must not be consumed by a stale plan.
+            // No native audio reader is reached in these rejection controls.
+            val privateCache=java.nio.file.Files.createTempDirectory("v2-catalog-fixture-")
+                .toRealPath().toFile()
+            try {
+                val owner=checkNotNull(com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner.create(privateCache))
+                try {
+                    val synthetic=ByteArray(128*1024)
+                    assertTrue(owner.stage(synthetic.inputStream(),synthetic.size.toLong()))
+                    val local=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                        request,profile,listOf(source),reader,edition(slots),inventories)
+                    val localAttempt=checkNotNull(local.beginChecked())
+                    assertTrue(local.accepted(localAttempt))
+                    assertNull(com.music.aria.acquisition.a0.A0V2OwnedLocalSession.open(owner,local,localAttempt))
+                    siblingDuration(181_000)
+                    assertNull(com.music.aria.acquisition.a0.A0V2OwnedLocalSession.openChecked(owner,local,localAttempt))
+                    assertEquals(com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner.State.SEALED,owner.status)
+                    siblingDuration(180_000)
+                    assertNull(com.music.aria.acquisition.a0.A0V2OwnedLocalSession.openChecked(owner,local,localAttempt))
+                    assertEquals(com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner.State.SEALED,owner.status)
+                    assertEquals(com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
+                } finally { owner.discard() }
+                val secondOwner=checkNotNull(com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner.create(privateCache))
+                try {
+                    val synthetic=ByteArray(128*1024)
+                    assertTrue(secondOwner.stage(synthetic.inputStream(),synthetic.size.toLong()))
+                    val local=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                        request,profile,listOf(source),reader,edition(slots),inventories)
+                    val localAttempt=checkNotNull(local.beginChecked())
+                    assertTrue(local.accepted(localAttempt))
+                    val session=checkNotNull(com.music.aria.acquisition.a0.A0V2OwnedLocalSession.openChecked(
+                        secondOwner,local,localAttempt))
+                    try {
+                        assertNull(session.inspect())
+                        siblingDuration(181_000)
+                        assertNull(session.inspectChecked())
+                        assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,session.state)
+                        siblingDuration(180_000)
+                        assertNull(session.inspectChecked())
+                    } finally { session.discard() }
+                    assertEquals(com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner.State.DISCARDED,secondOwner.status)
+                } finally { secondOwner.discard() }
+            } finally {
+                siblingDuration(180_000)
+                // Do not recursively delete anything in this fixture root.
+                assertTrue(privateCache.delete())
+            }
 
             // Exercise the real catalog-backed orchestration, not just scoring
             // an already assembled inventory. All peer data here is synthetic.

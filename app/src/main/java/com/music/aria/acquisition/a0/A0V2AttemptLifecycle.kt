@@ -2,6 +2,7 @@ package com.music.aria.acquisition.a0
 
 import com.music.aria.download.SoulseekBatchPlan
 import java.io.File
+import kotlinx.coroutines.ensureActive
 
 /**
  * Shadow-only sequential attempt lifecycle. No sockets, write ownership,
@@ -64,7 +65,10 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             checkpoint==Triple(state,current,next) && fenceRequest()
         }
         val fresh=try {
-            check()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val matches=check()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            matches
         } catch(cancelled:kotlinx.coroutines.CancellationException) {
             stop()
             throw cancelled
@@ -187,7 +191,15 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     }
 
     // Simulation-only path. Real local observations require a fresh hash pass.
-    @Synchronized fun beginPublication(attempt:Attempt):Boolean {
+    suspend fun beginPublicationChecked(attempt:Attempt):Boolean {
+        if(!refreshCatalogReference())return false
+        return beginPublicationPrepared(attempt)
+    }
+
+    fun beginPublication(attempt:Attempt):Boolean =
+        !requiresCatalogCheckpoint && beginPublicationPrepared(attempt)
+
+    @Synchronized private fun beginPublicationPrepared(attempt:Attempt):Boolean {
         if(current!==attempt || state!=State.VALIDATED || localObservation!=null || !fenceRequest())return false
         state=State.PUBLISHING
         return true
