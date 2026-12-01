@@ -63,6 +63,38 @@ class LabCollaborativeRerankerTest {
                 }
                 assertEquals(before, ratings.ratedRecordings())
             }
+            val trainedOnly = LabCollaborativeReranker(model, true, { history }, { cutoff }).rerank(base)
+            val coldMetadata = listOf("favorite", "similar", "cold").associateWith { id ->
+                MusicSemanticEvidence(id, MusicSemanticField.values().associateWith { field ->
+                    MusicSemanticLabels(setOf(field.name.lowercase()), MusicSemanticCoverage.COMPLETE)
+                }, MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+            }
+            var current = true
+            var revokeDuringRead = false
+            var reads = 0
+            val coldReranker = LabCollaborativeReranker(model, true, { history }, { cutoff },
+                openColdScope = {
+                    object : MusicSemanticReadScope {
+                        override fun isCurrent() = current
+                        override suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> {
+                            assertEquals(ids.toSet(), recordingIds.toSet())
+                            reads++
+                            if (revokeDuringRead) current = false
+                            return coldMetadata
+                        }
+                    }
+                })
+            val extended = coldReranker.rerank(base)
+            assertTrue(extended.single { it.recordingId == "cold" }.components.collaborativeFactorAdjustment in 0.0..6.0)
+            assertTrue(extended.single { it.recordingId == "cold" }.components.collaborativeFactorAdjustment > 0.0)
+            assertEquals(trainedOnly.filterNot { it.recordingId == "cold" }.associateBy { it.recordingId },
+                extended.filterNot { it.recordingId == "cold" }.associateBy { it.recordingId })
+            revokeDuringRead = true
+            assertEquals(trainedOnly, coldReranker.rerank(base))
+            assertEquals(2, reads)
+            assertEquals(trainedOnly, coldReranker.rerank(base))
+            assertEquals(2, reads)
+            assertEquals(before, ratings.ratedRecordings())
             history = history.copy(ratings = history.ratings + LabRatingAction("favorite", ratedAt, null))
             assertEquals(base, LabCollaborativeReranker(model, false, { history }, { cutoff }).rerank(base))
             assertEquals(factors, model.itemFactors)
