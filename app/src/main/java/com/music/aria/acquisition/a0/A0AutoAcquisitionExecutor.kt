@@ -196,7 +196,7 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                         val receipt=download.receipt
                         diagnostic(DiagnosticStage.RECEIPT_RECEIVED)
                         try {
-                            val staleAfterReceipt=canonicalFailure()
+                            val staleAfterReceipt=if(revoked())null else canonicalFailure()
                             if(revoked()) {
                                 sequence.cancel()
                                 result=cancelled(sequence.attemptsStarted)
@@ -249,6 +249,9 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
                                                 // The Android port checks again before A2 and
                                                 // after A2, immediately before A3 AVAILABLE.
                                                 port.publish(receipt,name,::revoked)
+                                            }catch(error:CanonicalPreflightRejected) {
+                                                diagnostic(DiagnosticStage.CANONICAL_PREFLIGHT,error.result)
+                                                PublishResult.CANONICAL_REJECTED
                                             }catch(_:Exception) {
                                                 // Any unclassified exception may have occurred
                                                 // AFTER the provider made the file visible.

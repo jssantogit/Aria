@@ -122,10 +122,12 @@ internal object A0AndroidAutoAcquisitionEngine {
         val canonicalTracks=entries.mapNotNull { it.prepared }
         // Reuse the same Room reader for initial batch admission and the
         // per-track checks injected into the actual P/F/publication port.
-        val catalogReader=if(canonicalTracks.isNotEmpty())try {
-            A0MusicBrainzAcquisitionCatalogReader(
-                CanonicalCatalogDatabase.get(app).catalogDao())
-        }catch(_:Exception) { null } else null
+        val catalogReader=if(canonicalTracks.isNotEmpty()) {
+            try {
+                A0MusicBrainzAcquisitionCatalogReader(
+                    CanonicalCatalogDatabase.get(app).catalogDao())
+            }catch(_:Exception) { null }
+        } else null
         fun canonicalPreflight(entry:SoulseekBatchPlan.Entry):
             A0AutoAcquisitionExecutor.CanonicalPreflight {
             val prepared=entry.prepared ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.READY
