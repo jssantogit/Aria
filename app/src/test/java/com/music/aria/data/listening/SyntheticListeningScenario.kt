@@ -228,13 +228,13 @@ internal class SyntheticListeningScenario private constructor(
             val random = Random(seed)
             // Frozen single-listener experiments keep the original shuffle and random stream.
             // A shared world has its own catalog stream; IDs cannot collide with legacy worlds.
-            val prefix = if (catalogKey == null) "lab-recording" else
-                "lab-shared-v${catalogKey.version}-${catalogKey.seed}-recording"
-            val ids = (0 until 48).map { "$prefix-$it" }.toMutableList()
+            val namespace = if (catalogKey == null) "lab" else
+                "lab-shared-v${catalogKey.version}-${catalogKey.seed}"
+            val ids = (0 until 48).map { "$namespace-recording-$it" }.toMutableList()
             val catalogRandom = if (catalogKey == null) random else Random(catalogKey.seed xor 0x434154414C4F47L)
             java.util.Collections.shuffle(ids, catalogRandom)
             val catalog = ids.mapIndexed { index, id ->
-                LabTrack(id, "lab-artist-${index / 3}", index / 12, "lab-release-${index / 2}")
+                LabTrack(id, "$namespace-artist-${index / 3}", index / 12, "$namespace-release-${index / 2}")
             }.sortedBy { it.recordingId }
             val affinities = catalog.associate { it.recordingId to (random.nextDouble() - 0.5) * 0.20 }
             val observations = buildList {
