@@ -114,12 +114,18 @@ internal fun visibleGenreRecordingMbids(
         it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS ||
             it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
     }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
-    val nativeIds = native.filter { it.nativeTrackId in routes }.groupBy { it.nativeTrackId }
-        .values.mapNotNull { proofs -> proofs.map { it.recordingMbid }.distinct().singleOrNull() }
+    val nativeIds = native.filter { it.nativeTrackId in routes }
+        .groupBy { it.nativeTrackId }.values.mapNotNull { proofs ->
+            proofs.map { listOf(it.recordingMbid, it.title, it.artist) }
+                .distinct().singleOrNull()?.first()
+        }
     val discogsIds = discogs.mapNotNull { proof ->
-        discogsGenreRecordingCard(proof)?.browseId?.takeIf { it in routes }
-            ?.let { it to proof.recordingMbid }
-    }.groupBy({ it.first }, { it.second }).values.mapNotNull { it.distinct().singleOrNull() }
+        val card = discogsGenreRecordingCard(proof)?.takeIf { it.browseId in routes }
+            ?: return@mapNotNull null
+        Triple(card.browseId.orEmpty(), proof.recordingMbid, listOf(card.title, card.subtitle))
+    }.groupBy { it.first }.values.mapNotNull { proofs ->
+        proofs.map { it.second to it.third }.distinct().singleOrNull()?.first
+    }
     return (nativeIds + discogsIds + routes.filter { it.startsWith("catalog:RECORDING:") }
         .map { it.removePrefix("catalog:RECORDING:") }).toSet()
 }
