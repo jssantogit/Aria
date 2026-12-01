@@ -416,6 +416,38 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 requestCurrent={++lifecycleChecks<3})
             assertNull(revokedLifecycle.begin())
             assertEquals(3,lifecycleChecks)
+            // Revocation AFTER construction must still invalidate the
+            // retained plan. Restoring the generation cannot revive it.
+            var active=true
+            val retained=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories,
+                requestCurrent={active})
+            active=false
+            assertNull(retained.begin())
+            active=true
+            assertNull(retained.begin())
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,retained.state)
+
+            val connected=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories,
+                requestCurrent={active})
+            val connectedAttempt=checkNotNull(connected.begin())
+            active=false
+            assertFalse(connected.accepted(connectedAttempt))
+            active=true
+            assertNull(connected.begin())
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,connected.state)
+
+            val accepted=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories,
+                requestCurrent={active})
+            val acceptedAttempt=checkNotNull(accepted.begin())
+            assertTrue(accepted.accepted(acceptedAttempt))
+            active=false
+            assertFalse(accepted.received(acceptedAttempt))
+            active=true
+            assertFalse(accepted.received(acceptedAttempt))
+            assertNull(accepted.begin())
             // Exercise the real catalog-backed orchestration, not just scoring
             // an already assembled inventory. All peer data here is synthetic.
             val raw=inventory.map { choice -> A0SoulseekSearchFile(choice.remotePath,

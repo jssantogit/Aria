@@ -13,7 +13,8 @@ import java.io.File
 internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     private val intent:A0CanonicalAcquisitionIntent?,
     candidates:List<A0V2SelectionPolicy.Candidate>,
-    private val position:A0V2ReceivedIdentityGate.PositionRequirement?=null) {
+    private val position:A0V2ReceivedIdentityGate.PositionRequirement?=null,
+    private val requestCurrent:()->Boolean={true}) {
     private val claims=candidates.map { it.claim }
     enum class State { READY, CONNECTING, ACCEPTED, RECEIVED, INSPECTING, VALIDATED, RECHECKING, PUBLISHING,
         EXHAUSTED, STOPPED, REJECTED, INCONCLUSIVE, PUBLISHED, RECONCILE }
@@ -34,30 +35,41 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     val attemptsStarted:Int get()=synchronized(this) { next }
     val authorizesPublication:Boolean get()=false
 
+    // Only an in-memory, nonblocking request generation/cancellation
+    // predicate is allowed here. Catalog I/O stays outside this monitor.
+    // Once observed revoked, the request cannot be revived by a later true.
+    private fun currentRequest():Boolean = try { requestCurrent() } catch(_:Exception) { false }
+
+    private fun fenceRequest():Boolean {
+        if(currentRequest())return true
+        stop()
+        return false
+    }
+
     @Synchronized fun begin():Attempt? {
-        if(state!=State.READY || next>=order.size)return null
+        if(state!=State.READY || next>=order.size || !fenceRequest())return null
         return Attempt(order[next++]).also { current=it; state=State.CONNECTING }
     }
     @Synchronized fun preAcceptanceFailure(attempt:Attempt):Boolean {
-        if(current!==attempt || state!=State.CONNECTING)return false
+        if(current!==attempt || state!=State.CONNECTING || !fenceRequest())return false
         current=null
         state=if(next<order.size)State.READY else State.EXHAUSTED
         return true
     }
     @Synchronized fun accepted(attempt:Attempt):Boolean {
-        if(current!==attempt || state!=State.CONNECTING)return false
+        if(current!==attempt || state!=State.CONNECTING || !fenceRequest())return false
         state=State.ACCEPTED
         return true
     }
     @Synchronized fun received(attempt:Attempt):Boolean {
-        if(current!==attempt || state!=State.ACCEPTED)return false
+        if(current!==attempt || state!=State.ACCEPTED || !fenceRequest())return false
         state=State.RECEIVED
         return true
     }
     /** Bind the exact local fixture when it enters the received state. */
     @Synchronized fun receivedLocal(attempt:Attempt,receipt:A0VerifiedByteStager.Receipt,
         privateDirectory:File):Boolean {
-        if(current!==attempt || state!=State.ACCEPTED)return false
+        if(current!==attempt || state!=State.ACCEPTED || !fenceRequest())return false
         pendingReceipt=PendingReceipt(receipt,privateDirectory)
         state=State.RECEIVED
         return true
@@ -71,7 +83,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     @Synchronized fun validate(attempt:Attempt,receiptBytes:Long,actualBytes:Long,
         decoded:A0AutoPostTransferTechnicalGate.Decoded?,
         tags:A0V2ReceivedIdentityGate.Tags?):Boolean {
-        if(current!==attempt || state!=State.RECEIVED || pendingReceipt!=null)return false
+        if(current!==attempt || state!=State.RECEIVED || pendingReceipt!=null || !fenceRequest())return false
         val requested=intent ?:return false
         val claim=claims.getOrNull(attempt.candidateIndex) ?:return false
         if(receiptBytes!=claim.sizeBytes) {
@@ -95,7 +107,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     fun validateLocalReceipt(attempt:Attempt,receipt:A0VerifiedByteStager.Receipt,
         privateDirectory:File,cancelled:()->Boolean={false}):Boolean {
         val (requested,claim)=synchronized(this) {
-            if(current!==attempt || state!=State.RECEIVED)return false
+            if(current!==attempt || state!=State.RECEIVED || !fenceRequest())return false
             val pending=pendingReceipt ?:return false
             if(pending.receipt!==receipt || pending.directory!=privateDirectory)return false
             val requested=intent ?:return false
@@ -110,7 +122,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             state=State.INSPECTING
             requested to claim
         }
-        fun stopped()=synchronized(this) { current!==attempt || state!=State.INSPECTING } ||
+        fun stopped()=synchronized(this) { current!==attempt || state!=State.INSPECTING || !fenceRequest() } ||
             cancellationRequested(cancelled)
         val result=try {
             A0V2AndroidReceiptValidation.inspectAttempt(requested,claim,position,
@@ -120,7 +132,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         }
         val revoked=stopped()
         return synchronized(this) {
-            if(current!==attempt || state!=State.INSPECTING)return@synchronized false
+            if(current!==attempt || state!=State.INSPECTING || !fenceRequest())return@synchronized false
             pendingReceipt=null
             state=when {
                 revoked || result?.status==A0V2AndroidReceiptValidation.Status.CANCELLED -> State.STOPPED
@@ -136,7 +148,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
 
     // Simulation-only path. Real local observations require a fresh hash pass.
     @Synchronized fun beginPublication(attempt:Attempt):Boolean {
-        if(current!==attempt || state!=State.VALIDATED || localObservation!=null)return false
+        if(current!==attempt || state!=State.VALIDATED || localObservation!=null || !fenceRequest())return false
         state=State.PUBLISHING
         return true
     }
@@ -145,13 +157,13 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     fun previewLocalPublicationBoundary(attempt:Attempt,receipt:A0VerifiedByteStager.Receipt,
         cancelled:()->Boolean={false}):Boolean {
         val observation=synchronized(this) {
-            if(current!==attempt || state!=State.VALIDATED)return false
+            if(current!==attempt || state!=State.VALIDATED || !fenceRequest())return false
             val observation=localObservation ?:return false
             if(observation.receipt!==receipt)return false
             state=State.RECHECKING
             observation
         }
-        fun stopped()=synchronized(this) { current!==attempt || state!=State.RECHECKING } ||
+        fun stopped()=synchronized(this) { current!==attempt || state!=State.RECHECKING || !fenceRequest() } ||
             cancellationRequested(cancelled)
         val result=try {
             observation.result.recheckBeforePublication(receipt,::stopped)
@@ -160,7 +172,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         }
         val revoked=stopped()
         return synchronized(this) {
-            if(current!==attempt || state!=State.RECHECKING)return@synchronized false
+            if(current!==attempt || state!=State.RECHECKING || !fenceRequest())return@synchronized false
             localObservation=null
             state=when {
                 revoked || result==A0V2AndroidReceiptValidation.Recheck.CANCELLED -> State.STOPPED
@@ -209,6 +221,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         /**
          * Catalog-backed shadow entry point. Re-read the independently
          * reconciled edition before retaining a plan and its receipt fence.
+         * requestCurrent must be a fast thread-safe in-memory predicate.
          * No peer requests, transfer, or publication authority.
          */
         suspend fun previewCatalog(target:SoulseekBatchPlan.Entry,
@@ -220,19 +233,20 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             requestCurrent:()->Boolean={true},
             sampleTruncated:Boolean=false):A0V2AttemptLifecycle {
             fun empty()=A0V2AttemptLifecycle(emptyList(),null,emptyList())
-            if(!requestCurrent() || sampleTruncated || observed.size>512)return empty()
+            fun valid()=try { requestCurrent() } catch(_:Exception) { false }
+            if(!valid() || sampleTruncated || observed.size>512)return empty()
             val prepared=target.prepared ?:return empty()
             val intent=A0V2EvidenceExtractor.intent(target,profile) ?:return empty()
             val snapshot=observed.toList()
             val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return empty()
-            if(!requestCurrent())return empty()
+            if(!valid())return empty()
             val round=A0V2RecoveryRound.evaluate(target,profile,snapshot,reference,inventories)
             val plan=A0V2SourcePlan.order(round.evaluatedCandidates,snapshot.map { it.peerUsername },
                 A0PeerReliabilityEvidence(),emptySet(),round.final)
             val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,reference,edition)
             val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return empty()
-            if(!requestCurrent() || !A0V2RecoveryRound.sameReference(reference,fresh))return empty()
-            return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates,position)
+            if(!valid() || !A0V2RecoveryRound.sameReference(reference,fresh))return empty()
+            return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates,position,requestCurrent)
         }
 
         fun previewObserved(target:SoulseekBatchPlan.Entry,
