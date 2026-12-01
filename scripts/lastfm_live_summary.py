@@ -162,7 +162,8 @@ def render_summary(root: Path) -> tuple[str, str]:
         editorial_label = row.get("editorial_status") if isinstance(row.get("editorial_status"), str) else "invalid"
         summary.append(
             f"| {scenario_label} | {lastfm_label} | {editorial_label} | {_number(row, 'accepted_hints')} | "
-            f"{_number(row, 'editorial_verified')} | {_number(row, 'selected')} |"
+            f"{_number(row, 'editorial_verified')} | {_number(row, 'mbid_intersection')} | "
+            f"{_number(row, 'selected')} |"
         )
     return "\n".join(summary) + "\n", status
 
