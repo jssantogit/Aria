@@ -69,6 +69,12 @@ class A0V2LosslessCohortAuditTest {
         assertEquals(A0V2LosslessCohortAudit.Reason.IDENTITY_UNPROVEN,
             A0V2LosslessCohortAudit.evaluateCanonicalContext(
                 target,alias,sameRate,listOf("a","a")).reason)
+        assertEquals(A0V2LosslessCohortAudit.Reason.IDENTITY_UNPROVEN,
+            A0V2LosslessCohortAudit.evaluateCanonicalContext(
+                target,alias,sameRate,listOf("PeerA","peera")).reason)
+        assertEquals(A0V2LosslessCohortAudit.Reason.IDENTITY_UNPROVEN,
+            A0V2LosslessCohortAudit.evaluateCanonicalContext(
+                target,alias,sameRate,listOf(" peerA","peerB")).reason)
         assertNull(A0V2LosslessCohortAudit.evaluateCanonicalContext(
             target,alias,sameRate,listOf("a","")).selectedIndex)
         val wrong=standard.mapIndexed { index,_ -> offer("03 - Very Nice.flac",size=20_000_000L+index) }

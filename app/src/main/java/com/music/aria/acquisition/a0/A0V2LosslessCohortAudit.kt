@@ -1,6 +1,7 @@
 package com.music.aria.acquisition.a0
 
 import com.music.aria.acquisition.a0.A0V2SelectionPolicy.Signal
+import java.util.Locale
 
 /**
  * Narrow counterfactual for the FLAC ambiguity seen in real controls.
@@ -197,11 +198,23 @@ internal object A0V2LosslessCohortAudit {
         return evaluateInternal(intent,offers,true,true,peerKeys,true,canonicalPosition=position)
     }
 
+    private fun normalizedPeerKeys(raw:List<String>?,expected:Int):List<String>? {
+        if(raw==null || raw.size!=expected)return null
+        val result=ArrayList<String>(raw.size)
+        for(key in raw) {
+            if(key.isBlank() || key!=key.trim() || key.length>128 ||
+                key.any(Char::isISOControl))return null
+            result.add(key.lowercase(Locale.ROOT))
+        }
+        return result
+    }
+
     private fun evaluateInternal(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
         profileVariants:Boolean,expandedLabels:Boolean=false,
         quarantinePeers:List<String>?=null,standardRateCohort:Boolean=false,
         alternateLabelIntent:A0CanonicalAcquisitionIntent?=null,canonicalPosition:Int?=null):Result {
         fun stop(reason:Reason)=Result(null,reason)
+        val peers=normalizedPeerKeys(quarantinePeers,offers.size)
         if(intent.strictExactRelease || intent.requestedVersion.isNotEmpty() ||
             intent.requestedAlbum.isNullOrBlank() || offers.size !in 2..512)
             return stop(Reason.NOT_APPLICABLE)
@@ -227,9 +240,7 @@ internal object A0V2LosslessCohortAudit {
         val standardRate=if(mixedRates) {
             if(intent.quality.preset!=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS ||
                 rates.size!=2 || rates.count { it in standardRates }!=1 ||
-                rates.count { it in highRates }!=1 || quarantinePeers==null ||
-                quarantinePeers.size!=offers.size ||
-                quarantinePeers.any { it.isBlank() || it.length>128 || it.any(Char::isISOControl) })
+                rates.count { it in highRates }!=1 || peers==null)
                 return stop(Reason.TECHNICAL_CONFLICT)
             rates.single { it in standardRates }
         } else null
@@ -263,17 +274,13 @@ internal object A0V2LosslessCohortAudit {
             if(positions.isEmpty())return stop(Reason.IDENTITY_UNPROVEN)
             // Multiple paths from one account do not independently
             // corroborate the conflicting encode declarations.
-            if(quarantinePeers==null || quarantinePeers.size!=offers.size ||
-                quarantinePeers.any { it.isBlank() || it.length>128 || it.any(Char::isISOControl) } ||
-                retained.map { quarantinePeers[it] }.distinct().size<2)
+            if(peers==null || retained.map { peers[it] }.distinct().size<2)
                 return stop(Reason.IDENTITY_UNPROVEN)
         }
         if(unresolved.isNotEmpty()) {
             if(canonicalPosition!=null)return stop(Reason.IDENTITY_UNPROVEN)
-            if(quarantinePeers==null || quarantinePeers.size!=offers.size ||
-                quarantinePeers.any { it.isBlank() || it.length>128 || it.any(Char::isISOControl) } ||
-                unresolved.size!=1 || retained.size<3 ||
-                retained.map { quarantinePeers[it] }.distinct().size<3)
+            if(peers==null || unresolved.size!=1 || retained.size<3 ||
+                retained.map { peers[it] }.distinct().size<3)
                 return stop(Reason.IDENTITY_UNPROVEN)
             val index=unresolved.single()
             val offer=offers[index]
@@ -304,7 +311,7 @@ internal object A0V2LosslessCohortAudit {
                 candidates[high].claim.bitDepth!=24 || positions.size!=1)
                 return stop(Reason.IDENTITY_UNPROVEN)
             val standard=retained.filter { candidates[it].claim.sampleRateHz==standardRate }
-            val keys=requireNotNull(quarantinePeers)
+            val keys=requireNotNull(peers)
             if(standard.map { keys[it] }.distinct().size<3 ||
                 standard.none { labels[it]?.position==positions.single() })
                 return stop(Reason.TECHNICAL_CONFLICT)
