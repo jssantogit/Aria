@@ -151,6 +151,54 @@ class A0V2PrivateReceiptOwnerTest {
         assertArrayEquals(bytes,Files.readAllBytes(path))
     }
 
+    @Test fun cleanupAndSecondStagingAreBlockedWhileStreamIsActive() {
+        val owner=owner()
+        val entered=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        val pool=java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val source=object:java.io.ByteArrayInputStream(bytes) {
+                override fun read(buffer:ByteArray,offset:Int,length:Int):Int {
+                    entered.countDown()
+                    check(release.await(10,java.util.concurrent.TimeUnit.SECONDS))
+                    return super.read(buffer,offset,length)
+                }
+            }
+            val staging=pool.submit(java.util.concurrent.Callable {
+                owner.stage(source,bytes.size.toLong())
+            })
+            assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(A0V2PrivateReceiptOwner.State.STAGING,owner.status)
+            assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+            assertFalse(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+            assertNull(owner.acquire())
+            release.countDown()
+            assertTrue(staging.get(10,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(A0V2PrivateReceiptOwner.State.SEALED,owner.status)
+            assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+            assertTrue(pool.awaitTermination(15,java.util.concurrent.TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun symlinkReplacingReceiptIsNeverFollowedOrDeleted() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        val outside=Files.write(temp.root.toPath().resolve("outside"),bytes)
+        val path=lease.receipt.file.toPath()
+        Files.delete(path)
+        Files.createSymbolicLink(path,outside)
+        assertNull(lease.pin())
+        lease.close()
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.FAILED,owner.discard())
+        assertTrue(Files.isSymbolicLink(path))
+        assertArrayEquals(bytes,Files.readAllBytes(outside))
+        Files.delete(path)
+    }
+
     @Test fun failedStagingCannotYieldLease() {
         val owner=owner()
         assertFalse(owner.stage(bytes.copyOf(50).inputStream(),bytes.size.toLong()))
