@@ -77,6 +77,14 @@ internal object MusicTasteSeedFactory {
     }
 }
 
+/** Sufficient statistics for removing one contributor from a fixed cluster at scoring time. */
+internal data class MusicTasteContribution(
+    val vector: Map<String, Double>,
+    val weight: Double,
+    val confidence: Double,
+    val source: MusicTasteSignalSource,
+)
+
 internal data class MusicTasteProfile(
     /** Ephemeral deterministic ID; never persisted as user identity. */
     val id: String,
@@ -92,6 +100,7 @@ internal data class MusicTasteProfile(
     val reportedTempoCenterBpm: Double? = null,
     val tempoSupportCount: Int = 0,
     val tempoConfidence: Double = 0.0,
+    val contributions: Map<String, MusicTasteContribution> = emptyMap(),
 )
 
 internal data class MusicTasteProfileBuildResult(
@@ -246,6 +255,7 @@ internal class MusicTasteProfileBuilder(
     fun match(
         evidence: MusicSemanticEvidence,
         profiles: List<MusicTasteProfile>,
+        excludeOwnContribution: Boolean = false,
     ): MusicTasteAffinity {
         val vector = semanticVector(evidence)
         val candidateConfidence = semanticEvidenceConfidence(evidence)
@@ -253,6 +263,9 @@ internal class MusicTasteProfileBuilder(
         fun best(horizon: MusicTasteHorizon, polarity: MusicTastePolarity): MusicTasteProfileMatch? =
             profiles.asSequence()
                 .filter { it.horizon == horizon && it.polarity == polarity }
+                .mapNotNull { profile ->
+                    if (excludeOwnContribution) withoutContributor(profile, evidence.recordingId) else profile
+                }
                 .mapNotNull { profile ->
                     cosine(vector, profile.centroid)?.takeIf { it > 0.0 }?.let { similarity ->
                         MusicTasteProfileMatch(
@@ -271,6 +284,34 @@ internal class MusicTasteProfileBuilder(
             longTermNegative = best(MusicTasteHorizon.LONG_TERM, MusicTastePolarity.NEGATIVE),
             recentPositive = best(MusicTasteHorizon.RECENT, MusicTastePolarity.POSITIVE),
             recentNegative = best(MusicTasteHorizon.RECENT, MusicTastePolarity.NEGATIVE),
+        )
+    }
+
+    /**
+     * Fixed-cluster leave-one-out, not a full reclustering. Use other contributors'
+     * sufficient statistics; singleton clusters abstain. Tempo is diagnostic only and
+     * is withheld after removal rather than presenting a stale aggregate.
+     */
+    private fun withoutContributor(profile: MusicTasteProfile, id: String): MusicTasteProfile? {
+        val own = profile.contributions[id] ?: return profile
+        if (profile.supportCount <= 1) return null
+        val remaining = profile.effectiveSupport - own.weight
+        if (remaining <= 1e-12) return null
+        val count = profile.supportCount - 1
+        val centroid = profile.centroid.mapNotNull { (token, value) ->
+            val sum = value * profile.effectiveSupport - (own.vector[token] ?: 0.0) * own.weight
+            if (sum <= 1e-12) null else token to (sum / remaining)
+        }.toMap()
+        if (centroid.isEmpty()) return null
+        val meanConfidence = ((profile.contributions.values.sumOf { it.confidence } - own.confidence) / count)
+            .coerceIn(0.0, 1.0)
+        return profile.copy(
+            centroid = centroid, supportCount = count, effectiveSupport = remaining,
+            confidence = (meanConfidence * (1.0 - exp(-remaining))).coerceIn(0.0, 1.0),
+            explicitSeedCount = profile.explicitSeedCount - if (own.source == MusicTasteSignalSource.EXPLICIT_RATING) 1 else 0,
+            behaviorSeedCount = profile.behaviorSeedCount - if (own.source == MusicTasteSignalSource.LISTENING_BEHAVIOR) 1 else 0,
+            reportedTempoCenterBpm = null, tempoSupportCount = 0, tempoConfidence = 0.0,
+            contributions = emptyMap(),
         )
     }
 
@@ -298,11 +339,14 @@ internal class MusicTasteProfileBuilder(
         private var tempoWeightedSquaredSum = 0.0
         private var tempoWeight = 0.0
         private var tempoSupport = 0
+        private val contributions = linkedMapOf<String, MusicTasteContribution>()
 
         fun add(seed: MusicTasteSeed, vector: Map<String, Double>, semanticConfidence: Double) {
             val weight = abs(seed.strength) * seed.confidence * semanticConfidence
             require(weight.isFinite() && weight > 0.0)
             vector.forEach { (token, value) -> sums[token] = (sums[token] ?: 0.0) + value * weight }
+            check(contributions.put(seed.recordingId, MusicTasteContribution(vector.toMap(), weight,
+                seed.confidence * semanticConfidence, seed.source)) == null)
             support++
             effectiveSupport += weight
             confidenceSum += seed.confidence * semanticConfidence
@@ -349,6 +393,7 @@ internal class MusicTasteProfileBuilder(
                 reportedTempoCenterBpm = stableTempo,
                 tempoSupportCount = tempoSupport,
                 tempoConfidence = stableTempoConfidence,
+                contributions = contributions.toMap(),
             )
         }
     }
