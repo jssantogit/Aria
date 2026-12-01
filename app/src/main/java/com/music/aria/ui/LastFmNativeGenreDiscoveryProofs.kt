@@ -16,7 +16,7 @@ internal fun admittedAppleGenreDiscoveryProofs(
         .filter {
             if (provider == BuiltInProviderKeys.ITUNES) nativeItunesGenreAlbumRoute(it) != null
             else amsSongStorefront(it.nativeTrackId) != null &&
-                it.nativeAlbumId.startsWith("apple_music_web:${amsSongStorefront(it.nativeTrackId)}:album:")
+                it.nativeAlbumId?.startsWith("apple_music_web:${amsSongStorefront(it.nativeTrackId)}:album:") == true
         }
     val ids = nativeGenrePopularityRows(matching, setOf(provider)).map { it.musicBrainzId }.toSet()
     return matching.filter { it.recordingMbid in ids }
