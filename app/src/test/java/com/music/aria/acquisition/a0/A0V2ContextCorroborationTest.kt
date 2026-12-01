@@ -142,7 +142,7 @@ class A0V2ContextCorroborationTest {
             edition.provider,edition.sourceReleaseKey,release,group,
             listOf(edition.slots.first(),edition.slots[1].let {
                 A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
-                    it.sourceTrackKey,it.recordingMbid,it.mediumNumber,it.trackNumber,"VERY NICE")
+                    it.sourceTrackKey,it.recordingMbid,it.mediumNumber,it.trackNumber,"NICE VERY")
             })+edition.slots.drop(2))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
             canonical,duplicateSourceTitle,"source-0"))

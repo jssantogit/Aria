@@ -10,8 +10,8 @@ import com.music.aria.acquisition.a0.A0V2SelectionPolicy.Signal
  * are not identity signals. No network, file I/O or transfer capability.
  */
 /**
- * Caller-supplied catalog evidence, never inferred from a peer. The current
- * transport prefilter only preserves aliases with the same title token set;
+ * Provider-slot evidence only, never inferred from a peer or a free-standing
+ * caller string. The complete edition crosswalk carries every source title;
  * do not admit arbitrary translations or weaken the canonical request.
  */
 internal class A0V2VerifiedTitleAlias private constructor(
@@ -98,8 +98,8 @@ internal class A0V2VerifiedTitleAlias private constructor(
             return next==alternate.size
         }
 
-        /** The caller must already have independently verified the crosswalk
-         * and alternate title for this exact provider track. Not audio proof. */
+        /** The provider adapter must attach the exact source title to each
+         * slot only after verifying the complete crosswalk. Not audio proof. */
         fun fromReconciled(target:SoulseekBatchPlan.Entry,
             edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
             sourceTrackKey:String):A0V2VerifiedTitleAlias? {
@@ -127,8 +127,10 @@ internal class A0V2VerifiedTitleAlias private constructor(
             // A free-standing caller string is not evidence of provider metadata.
             val sourceTitle=slot.sourceTitle ?:return null
             val alternate=A0CandidateRank.tokens(sourceTitle)
-            if(edition.slots.count { A0CandidateRank.tokens(it.sourceTitle.orEmpty())==alternate }!=1)
-                return null
+            val aliasWords=alternate.toSet()
+            if(edition.slots.count {
+                A0CandidateRank.tokens(it.sourceTitle.orEmpty()).toSet()==aliasWords
+            }!=1)return null
             val canonical=A0CandidateRank.tokens(intent.title)
             // Never reorder or remove a version descriptor. A richer
             // catalog version contract is required before aliasing such titles.
