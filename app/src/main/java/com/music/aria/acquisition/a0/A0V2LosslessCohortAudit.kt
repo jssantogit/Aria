@@ -178,9 +178,9 @@ internal object A0V2LosslessCohortAudit {
         val intent=target.prepared?.intent ?:return Result(null,Reason.NOT_APPLICABLE)
         val position=alias.singleDiscPositionFor(target)
             ?:return Result(null,Reason.NOT_APPLICABLE)
-        val query=alias.queryFor(target) ?:return Result(null,Reason.NOT_APPLICABLE)
-        val title=query.substringAfter(" - ","")
-        if(title.isBlank())return Result(null,Reason.NOT_APPLICABLE)
+        // The query is a transport representation; credits and titles may
+        // themselves contain a spaced dash. Use the bound title directly.
+        val title=alias.titleFor(target) ?:return Result(null,Reason.NOT_APPLICABLE)
         val labelIntent=A0CanonicalAcquisitionIntent.manual(title,intent.artistCredits,
             intent.requestedAlbum,expectedDurationSeconds=intent.expectedDurationSeconds,
             quality=intent.quality)
@@ -249,6 +249,8 @@ internal object A0V2LosslessCohortAudit {
         val positions=retained.mapNotNull { labels[it]?.position }.distinct()
         if(canonicalPosition!=null && positions.any { it!=canonicalPosition })
             return stop(Reason.POSITION_CONFLICT)
+        if(canonicalPosition!=null && positions.isEmpty())
+            return stop(Reason.IDENTITY_UNPROVEN)
         if(unresolved.isNotEmpty()) {
             if(canonicalPosition!=null)return stop(Reason.IDENTITY_UNPROVEN)
             if(quarantinePeers==null || quarantinePeers.size!=offers.size ||

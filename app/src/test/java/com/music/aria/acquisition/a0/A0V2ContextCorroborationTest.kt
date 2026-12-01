@@ -77,6 +77,17 @@ class A0V2ContextCorroborationTest {
             listOf(A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
                 original.sourceTrackKey,original.recordingMbid,2,1))+edition.slots.drop(1))
         assertFalse(alias.matchesEdition(moved))
+        val changedSibling=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            edition.provider,edition.sourceReleaseKey,release,group,
+            edition.slots.dropLast(1)+A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
+                "new-source",edition.slots.last().recordingMbid,1,4))
+        assertFalse(alias.matchesEdition(changedSibling))
+        val partial=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            edition.provider,edition.sourceReleaseKey,release,group,
+            edition.slots.reversed())
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,partial,"source-0","VERY NICE"))
+        assertFalse(alias.matchesEdition(partial))
+        assertEquals("VERY NICE",alias.titleFor(canonical))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
             slot(1,"NICE VERY NICE Live"),edition,"source-0","VERY NICE Live"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-1","VERY NICE"))

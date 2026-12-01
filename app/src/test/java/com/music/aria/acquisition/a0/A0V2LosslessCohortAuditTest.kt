@@ -36,6 +36,21 @@ class A0V2LosslessCohortAuditTest {
             })
         val alias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(target,edition,"track-2","Very Nice"))
         val peers=listOf("a","b","c","d")
+        val multi=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            edition.provider,edition.sourceReleaseKey,release,group,edition.slots.mapIndexed { i,slot ->
+                if(i<2)slot else A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
+                    slot.sourceTrackKey,slot.recordingMbid,2,i-1)
+            })
+        val multiAlias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(target,multi,"track-2","Very Nice"))
+        assertNull(multiAlias.singleDiscPositionFor(target))
+        assertFalse(alias.matchesEdition(multi))
+        val unnumbered=listOf(offer("Very Nice.flac"),offer("Nice Very Nice.flac",size=21_000_000))
+        assertEquals(A0V2LosslessCohortAudit.Reason.IDENTITY_UNPROVEN,
+            A0V2LosslessCohortAudit.evaluateCanonicalContext(target,alias,unnumbered,
+                peers.take(2)).reason)
+        assertEquals(A0V2LosslessCohortAudit.Reason.NOT_APPLICABLE,
+            A0V2LosslessCohortAudit.evaluateCanonicalContext(target,multiAlias,unnumbered,
+                peers.take(2)).reason)
         val standard=listOf(offer("02 - Very Nice.flac"),
             offer("02 - Nice Very Nice.flac",size=21_000_000),
             offer("Artist_Album_02_Very Nice.flac",size=22_000_000))

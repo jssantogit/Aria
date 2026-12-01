@@ -17,12 +17,13 @@ import com.music.aria.acquisition.a0.A0V2SelectionPolicy.Signal
 internal class A0V2VerifiedTitleAlias private constructor(
     private val trackId:String,private val recording:String,
     private val release:String,private val group:String,
-    private val canonicalTitle:String,private val alternateQuery:String,
+    private val canonicalTitle:String,private val alternateTitle:String,private val alternateQuery:String,
     private val sourceReleaseKey:String,private val sourceTrackKey:String,
     private val provider:A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider,
     private val mediumNumber:Int,private val trackNumber:Int,
     private val canonicalQuery:String,private val album:String?,
     private val duration:Int?,private val credits:List<String>,
+    private val referenceSlots:List<SlotIdentity>,
 ) {
     fun queryFor(target:SoulseekBatchPlan.Entry):String? {
         val prepared=target.prepared ?:return null
@@ -38,19 +39,48 @@ internal class A0V2VerifiedTitleAlias private constructor(
             !intent.strictExactRelease &&
             intent.requestedVersion.isEmpty() }
     }
+    fun titleFor(target:SoulseekBatchPlan.Entry):String? =
+        alternateTitle.takeIf { queryFor(target)!=null }
+
     fun singleDiscPositionFor(target:SoulseekBatchPlan.Entry):Int? =
-        trackNumber.takeIf { mediumNumber==1 && queryFor(target)!=null }
+        trackNumber.takeIf { mediumNumber==1 &&
+            referenceSlots.all { it.medium==1 } && queryFor(target)!=null }
+
+    private data class SlotIdentity(val key:String,val recording:String,val medium:Int,val track:Int)
 
     fun matchesEdition(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition):Boolean {
         val slot=edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey } ?:return false
         return edition.releaseMbid==release && edition.groupMbid==group &&
             edition.provider==provider && edition.sourceReleaseKey==sourceReleaseKey &&
+            snapshot(edition)==referenceSlots &&
             edition.slots.count { it.recordingMbid==recording }==1 &&
             slot.recordingMbid==recording && slot.mediumNumber==mediumNumber &&
             slot.trackNumber==trackNumber
     }
 
     companion object {
+        private fun snapshot(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition)=
+            edition.slots.map { SlotIdentity(it.sourceTrackKey,it.recordingMbid,it.mediumNumber,it.trackNumber) }
+
+        private fun validSlots(slots:List<SlotIdentity>):Boolean {
+            fun safe(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
+            if(slots.size !in 4..64 || slots.any { !safe(it.key) || !safe(it.recording) ||
+                    it.medium<=0 || it.track<=0 } ||
+                slots.map { it.key }.distinct().size!=slots.size ||
+                slots.map { it.recording }.distinct().size!=slots.size)return false
+            var medium=1
+            var track=1
+            for(slot in slots) {
+                if(slot.medium==medium+1 && slot.track==1 && track>1) {
+                    medium++
+                    track=1
+                }
+                if(slot.medium!=medium || slot.track!=track)return false
+                track++
+            }
+            return true
+        }
+
         // Permit only an ordered reduction of redundant canonical tokens.
         // No new token, reordered unique token or added repetition.
         private fun orderedReduction(canonical:List<String>,alternate:List<String>):Boolean {
@@ -80,6 +110,8 @@ internal class A0V2VerifiedTitleAlias private constructor(
                 edition.slots.count { it.recordingMbid==recording }!=1 ||
                 edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey }?.recordingMbid!=recording)
                 return null
+            val referenceSlots=snapshot(edition)
+            if(!validSlots(referenceSlots))return null
             val slot=edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey } ?:return null
             if(slot.mediumNumber<=0 || slot.trackNumber<=0 ||
                 (prepared.mediumNumber!=null && prepared.mediumNumber!=slot.mediumNumber) ||
@@ -98,9 +130,9 @@ internal class A0V2VerifiedTitleAlias private constructor(
             val query=com.music.aria.download.SoulseekDownloadRouting.automaticQuery(
                 intent.artistCredits.joinToString(" "),alternateTitle,true) ?:return null
             return A0V2VerifiedTitleAlias(target.trackId,recording,release,group,
-                intent.title,query,edition.sourceReleaseKey,sourceTrackKey,edition.provider,
+                intent.title,alternateTitle,query,edition.sourceReleaseKey,sourceTrackKey,edition.provider,
                 slot.mediumNumber,slot.trackNumber,target.query,intent.requestedAlbum,
-                intent.expectedDurationSeconds,intent.artistCredits.toList())
+                intent.expectedDurationSeconds,intent.artistCredits.toList(),referenceSlots)
         }
     }
 }
