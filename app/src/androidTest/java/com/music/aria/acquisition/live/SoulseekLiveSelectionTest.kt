@@ -264,7 +264,7 @@ class SoulseekLiveSelectionTest {
                                 context,generation,profile).use { folder ->
                                 val alias=checkNotNull(
                                     com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
-                                        reference.target,reference.edition,"1130828898","VERY NICE"))
+                                        reference.target,reference.edition,"1130828898"))
                                 val recovered=A0V2RecoveryRound.recoverCatalog(reference.target,profile,offers,
                                     reference.reader,reference.edition,folder,
                                     { SoulseekActiveSession.isCurrent(generation) &&

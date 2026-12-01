@@ -98,7 +98,8 @@ b0db928d-6517-46d6-991e-02e16822da99|2b0984fe-77b6-4ef3-ad81-7c889b82e572|Love L
                 dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
                     trackMbid=track,releaseId="edition",recordingId=recId,mediumNumber=1,
                     trackNumber=index+1,title=title,durationMs=duration,artistDisplay=artist))
-                A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(sourceTrack,recording,1,index+1)
+                A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(sourceTrack,recording,1,index+1,
+                    sourceTitle=itunesRows[index][1])
             }
             val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
             val edition=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
