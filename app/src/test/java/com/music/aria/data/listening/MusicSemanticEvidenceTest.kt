@@ -1,0 +1,96 @@
+package com.music.aria.data.listening
+
+import android.app.Application
+import androidx.room.Room
+import com.music.aria.data.catalog.CanonicalAvailableRecordingTags
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.CanonicalLibraryAvailabilityReader
+import com.music.aria.data.catalog.CanonicalLibraryAvailabilityRepository
+import com.music.aria.data.catalog.CanonicalLibraryProviderConfigurationReader
+import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
+import com.music.aria.data.catalog.MediaAssetEntity
+import com.music.aria.data.catalog.MediaAssetTagsEntity
+import com.music.aria.data.catalog.RecordingEntity
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class MusicSemanticEvidenceTest {
+    @Test
+    fun realCatalogTagsRespectCurrentSourceAndKeepUnknownDistinctFromEmpty() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.catalogDao()
+            val home = "opensubsonic:home"
+            val other = "opensubsonic:other"
+            for (id in listOf("shared", "empty", "unknown")) {
+                dao.upsertRecording(RecordingEntity(id, id, "Artist", 180_000L))
+                dao.upsertMediaAsset(MediaAssetEntity("home:$id", id, home, id,
+                    "opensubsonic://home/$id", null, null, null, null))
+            }
+            dao.upsertMediaAsset(MediaAssetEntity("other:shared", "shared", other,
+                "shared", "opensubsonic://other/shared", null, null, null, null))
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity("home:shared",
+                """["Dream Pop","dream pop","K-Pop"]""", """["Calm"]""",
+                bpmsJson = "[128.0]", stylesJson = """["Shoegaze"]"""))
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity("other:shared", """["Jazz"]""", null))
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity("home:empty", "[]", "[]"))
+            var scope = setOf(home)
+            val reader = MusicSemanticEvidenceReader(CanonicalLibraryAvailabilityRepository(
+                RoomCanonicalLibraryAvailabilityStore(dao), CanonicalLibraryProviderConfigurationReader { scope },
+            ))
+            val initial = reader.read(listOf("shared", "empty", "unknown", "missing", "shared"))
+            val genre = MusicSemanticField.GENRE
+            assertEquals(setOf("dream pop", "k-pop"), initial.getValue("shared").labels.getValue(genre).values)
+            assertEquals(MusicSemanticCoverage.COMPLETE, initial.getValue("empty").labels.getValue(genre).coverage)
+            assertEquals(MusicSemanticCoverage.UNKNOWN, initial.getValue("unknown").labels.getValue(genre).coverage)
+            assertEquals(MusicSemanticCoverage.UNKNOWN, initial.getValue("missing").labels.getValue(genre).coverage)
+            assertEquals(setOf(128.0), initial.getValue("shared").tempo.reportedBpms)
+            scope = setOf(other)
+            assertEquals(setOf("jazz"), reader.read(listOf("shared")).getValue("shared").labels.getValue(genre).values)
+            scope = emptySet()
+            assertEquals(MusicSemanticCoverage.UNKNOWN, reader.read(listOf("shared")).getValue("shared").labels.getValue(genre).coverage)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun channelComparisonAbstainsForMissingAndConflictingEvidence() = runTest {
+        val rows = listOf(
+            CanonicalAvailableRecordingTags("a", genres = listOf("Pop", "Rock"), genreEvidenceUnknown = false,
+                bpms = listOf(120.0), bpmEvidenceUnknown = false),
+            CanonicalAvailableRecordingTags("b", genres = listOf("pop"), genreEvidenceUnknown = true,
+                bpms = listOf(100.0), bpmEvidenceUnknown = false),
+            CanonicalAvailableRecordingTags("c", genres = listOf("Jazz"), genreEvidenceUnknown = true,
+                bpms = listOf(120.0, 240.0), bpmEvidenceUnknown = false),
+            CanonicalAvailableRecordingTags("d", genres = listOf("Jazz"), genreEvidenceUnknown = false),
+            CanonicalAvailableRecordingTags("bad", genres = listOf(" "), genreEvidenceUnknown = false,
+                bpms = listOf(Double.NaN), bpmEvidenceUnknown = false),
+        )
+        val availability = object : CanonicalLibraryAvailabilityReader {
+            override suspend fun availableRecordingIds() = rows.map { it.recordingId }
+            override suspend fun availableRecordingTags(recordingIds: List<String>) = rows.filter { it.recordingId in recordingIds }
+        }
+        val evidence = MusicSemanticEvidenceReader(availability).read(rows.map { it.recordingId })
+        val a = evidence.getValue("a")
+        val genre = MusicSemanticField.GENRE
+        val partial = a.compareTo(evidence.getValue("b"))
+        assertEquals(0.5, requireNotNull(partial.fields.getValue(genre).overlap), 1e-12)
+        assertFalse(partial.fields.getValue(genre).complete)
+        assertEquals(100.0 / 120.0, requireNotNull(partial.tempoSimilarity), 1e-12)
+        val ambiguous = a.compareTo(evidence.getValue("c"))
+        assertNull(ambiguous.fields.getValue(genre).overlap)
+        assertNull(ambiguous.tempoSimilarity)
+        assertEquals(0.0, requireNotNull(a.compareTo(evidence.getValue("d")).fields.getValue(genre).overlap), 0.0)
+        assertEquals(MusicSemanticCoverage.UNKNOWN, evidence.getValue("bad").labels.getValue(genre).coverage)
+        assertEquals(MusicSemanticCoverage.UNKNOWN, evidence.getValue("bad").tempo.coverage)
+    }
+}
