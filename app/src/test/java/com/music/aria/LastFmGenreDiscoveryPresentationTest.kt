@@ -122,6 +122,14 @@ class LastFmGenreDiscoveryPresentationTest {
             card = first.card.copy(browseId = "itunes:br:track:alternate"),
         )
         assertEquals(listOf(first), uniqueGenreDiscoveryCards(listOf(first, alternateEdition)))
+        val formattingEdition = first.copy(
+            card = first.card.copy(
+                browseId = "itunes:br:track:formatted",
+                title = " song ",
+                subtitle = " ARTIST ",
+            ),
+        )
+        assertEquals(listOf(first), uniqueGenreDiscoveryCards(listOf(first, formattingEdition)))
         val contradictoryEdition = alternateEdition.copy(
             card = alternateEdition.card.copy(title = "Contradictory title"),
         )
