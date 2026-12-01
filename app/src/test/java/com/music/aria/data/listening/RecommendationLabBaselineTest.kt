@@ -158,6 +158,70 @@ class RecommendationLabBaselineTest {
         assertEquals(ln(2.0) / ln(3.0), reversed.ndcg, 1e-12)
     }
 
+    @Test
+    fun seededDriftReplayReportsBaselineWithoutExposingOracleToRanker() = runTest {
+        val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 11, LabProfile.DRIFT)
+        for (track in scenario.catalog) addRecording(track.recordingId)
+        val eligible = scenario.catalog.map { it.recordingId }.toSet()
+        var consumed = 0
+        val checkpoints = listOf(
+            SyntheticListeningScenario.DRIFT_AT - 1,
+            SyntheticListeningScenario.DRIFT_AT,
+            SyntheticListeningScenario.END,
+        )
+        for (cutoff in checkpoints) {
+            val observed = scenario.observedBefore(cutoff)
+            for (observation in observed.drop(consumed)) replay(observation)
+            consumed = observed.size
+            clock.advance(cutoff - clock.now)
+            val ranking = rankedIds()
+            assertEquals(eligible, ranking.toSet())
+            assertEquals(eligible.size, ranking.size)
+            assertEquals(ranking, rankedIds())
+            assertEquals(ranking.take(10), rankedIds(10))
+            // The oracle is evaluated only after the ranker returns.
+            val relevant = scenario.relevantAt(cutoff)
+            val metrics = evaluate(ranking, relevant, 10)
+            assertTrue(listOf(metrics.precision, metrics.recall, metrics.ndcg).all { it in 0.0..1.0 })
+            println("RecommendationLab baseline profile=${scenario.profile} seed=${scenario.seed} cutoff=$cutoff " +
+                "observations=$consumed precision10=${metrics.precision} recall10=${metrics.recall} ndcg10=${metrics.ndcg}")
+        }
+        assertEquals(112, consumed)
+    }
+
+    private suspend fun replay(observation: LabObservation) {
+        clock.advance(observation.startedAt - clock.now)
+        events.recordPlaybackStarted(
+            PlaybackStart(
+                recordingId = observation.recordingId,
+                selectionIntent = if (observation.manual) SelectionIntent.MANUAL else SelectionIntent.AUTOMATIC,
+                selectionOrigin = SelectionOrigin.LIBRARY,
+            ),
+        )
+        clock.advance(observation.endedAt - clock.now)
+        val cause = when (observation.outcome) {
+            LabOutcome.COMPLETED -> PlaybackEndCause.ENDED
+            LabOutcome.EARLY_SKIP, LabOutcome.LATE_SKIP -> PlaybackEndCause.NEXT
+            LabOutcome.INTERRUPTED -> PlaybackEndCause.STOPPED
+        }
+        val expected = when (observation.outcome) {
+            LabOutcome.COMPLETED -> ListeningEventType.PLAYBACK_COMPLETED
+            LabOutcome.EARLY_SKIP -> ListeningEventType.PLAYBACK_SKIPPED_EARLY
+            LabOutcome.LATE_SKIP -> ListeningEventType.PLAYBACK_SKIPPED_LATE
+            LabOutcome.INTERRUPTED -> ListeningEventType.PLAYBACK_INTERRUPTED
+        }
+        val end = events.recordPlaybackEnded(
+            PlaybackEnd(
+                recordingId = observation.recordingId,
+                listenedDurationMs = observation.endedAt - observation.startedAt,
+                recordingDurationMs = 180_000L,
+                endCause = cause,
+            ),
+        )
+        assertEquals(expected, end.type)
+        assertEquals(observation.endedAt, end.occurredAtEpochMs)
+    }
+
     private suspend fun rankedIds(limit: Int? = null): List<String> =
         pipeline.rank(limit).map { it.base.base.recordingId }
 
