@@ -73,4 +73,28 @@ class LastFmNativeGenreDiscoveryProofsTest {
         assertEquals(listOf(unrelated),
             admittedDiscogsGenreDiscoveryProofs(listOf(discogs, conflict, alternate, unrelated)))
     }
+
+    @Test fun appleRouteClaimedByTwoMbidsQuarantinesBothEvenAcrossAlternateEditions() {
+        val secondId = "22222222-2222-4222-8222-222222222222"
+        val thirdId = "33333333-3333-4333-8333-333333333333"
+        val conflict = itunes.copy(recordingMbid = secondId)
+        val firstAlternate = itunes.copy(nativeTrackId = "itunes:br:track:124")
+        val secondAlternate = conflict.copy(nativeTrackId = "itunes:br:track:125")
+        val unrelated = itunes.copy(nativeTrackId = "itunes:br:track:126", recordingMbid = thirdId)
+        val batch = listOf(itunes, conflict, firstAlternate, secondAlternate, unrelated)
+        assertEquals(listOf(unrelated), admittedAppleGenreDiscoveryProofs(BuiltInProviderKeys.ITUNES, batch))
+        assertEquals(listOf(unrelated), admittedAppleGenreDiscoveryProofs(BuiltInProviderKeys.ITUNES, batch.reversed()))
+    }
+
+    @Test fun discogsPositionClaimedByTwoMbidsCannotBeRescuedByAlternateEditions() {
+        val secondId = "22222222-2222-4222-8222-222222222222"
+        val thirdId = "33333333-3333-4333-8333-333333333333"
+        val conflict = discogs.copy(recordingMbid = secondId)
+        val firstAlternate = discogs.copy(releaseId = 124)
+        val secondAlternate = conflict.copy(releaseId = 125)
+        val unrelated = discogs.copy(position = "2", recordingMbid = thirdId)
+        val batch = listOf(discogs, conflict, firstAlternate, secondAlternate, unrelated)
+        assertEquals(listOf(unrelated), admittedDiscogsGenreDiscoveryProofs(batch))
+        assertEquals(listOf(unrelated), admittedDiscogsGenreDiscoveryProofs(batch.reversed()))
+    }
 }
