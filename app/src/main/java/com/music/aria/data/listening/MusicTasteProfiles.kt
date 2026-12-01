@@ -109,6 +109,7 @@ internal data class MusicTasteProfileMatch(
     val affinity: Double,
     /** Independent auxiliary channel; null for absent or conflicting reported BPM. */
     val tempoSimilarity: Double? = null,
+    val candidateEvidenceConfidence: Double = 1.0,
 )
 
 internal data class MusicTasteAffinity(
@@ -205,7 +206,8 @@ internal class MusicTasteProfileBuilder(
                 val clusters = mutableListOf<MutableTasteCluster>()
                 for (seed in group) {
                     val vector = semanticVector(seed.evidence)
-                    if (vector.isEmpty()) {
+                    val semanticConfidence = semanticEvidenceConfidence(seed.evidence)
+                    if (vector.isEmpty() || semanticConfidence <= 0.0) {
                         noSemantics++
                         continue
                     }
@@ -213,9 +215,9 @@ internal class MusicTasteProfileBuilder(
                         cosine(vector, cluster.centroid())?.let { index to it }
                     }.maxWithOrNull(compareBy<Pair<Int, Double>> { it.second }.thenBy { -it.first })
                     if (nearest != null && nearest.second >= minimumClusterSimilarity) {
-                        clusters[nearest.first].add(seed, vector)
+                        clusters[nearest.first].add(seed, vector, semanticConfidence)
                     } else if (clusters.size < maximumProfilesPerGroup) {
-                        clusters += MutableTasteCluster().also { it.add(seed, vector) }
+                        clusters += MutableTasteCluster().also { it.add(seed, vector, semanticConfidence) }
                     } else {
                         // Never force unrelated interests into an arbitrary existing profile.
                         overflow++
@@ -246,7 +248,8 @@ internal class MusicTasteProfileBuilder(
         profiles: List<MusicTasteProfile>,
     ): MusicTasteAffinity {
         val vector = semanticVector(evidence)
-        if (vector.isEmpty()) return MusicTasteAffinity(null, null, null, null)
+        val candidateConfidence = semanticEvidenceConfidence(evidence)
+        if (vector.isEmpty() || candidateConfidence <= 0.0) return MusicTasteAffinity(null, null, null, null)
         fun best(horizon: MusicTasteHorizon, polarity: MusicTastePolarity): MusicTasteProfileMatch? =
             profiles.asSequence()
                 .filter { it.horizon == horizon && it.polarity == polarity }
@@ -257,7 +260,8 @@ internal class MusicTasteProfileBuilder(
                             similarity = similarity,
                             profileConfidence = profile.confidence,
                             tempoSimilarity = reportedTempoSimilarity(evidence, profile),
-                            affinity = (similarity * profile.confidence).coerceIn(0.0, 1.0),
+                            affinity = (similarity * profile.confidence * candidateConfidence).coerceIn(0.0, 1.0),
+                            candidateEvidenceConfidence = candidateConfidence,
                         )
                     }
                 }
@@ -295,13 +299,13 @@ internal class MusicTasteProfileBuilder(
         private var tempoWeight = 0.0
         private var tempoSupport = 0
 
-        fun add(seed: MusicTasteSeed, vector: Map<String, Double>) {
-            val weight = abs(seed.strength) * seed.confidence
+        fun add(seed: MusicTasteSeed, vector: Map<String, Double>, semanticConfidence: Double) {
+            val weight = abs(seed.strength) * seed.confidence * semanticConfidence
             require(weight.isFinite() && weight > 0.0)
             vector.forEach { (token, value) -> sums[token] = (sums[token] ?: 0.0) + value * weight }
             support++
             effectiveSupport += weight
-            confidenceSum += seed.confidence
+            confidenceSum += seed.confidence * semanticConfidence
             when (seed.source) {
                 MusicTasteSignalSource.EXPLICIT_RATING -> explicit++
                 MusicTasteSignalSource.LISTENING_BEHAVIOR -> behavior++
@@ -359,6 +363,19 @@ internal class MusicTasteProfileBuilder(
         val center = profile.reportedTempoCenterBpm ?: return null
         if (profile.tempoConfidence <= 0.0 || !candidate.isFinite() || candidate <= 0.0 || candidate > 999.0) return null
         return (minOf(candidate, center) / maxOf(candidate, center)).coerceIn(0.0, 1.0)
+    }
+
+    private fun semanticEvidenceConfidence(evidence: MusicSemanticEvidence): Double {
+        val knownCoverage = MusicSemanticField.values().mapNotNull { field ->
+            val labels = evidence.labels[field] ?: return@mapNotNull null
+            if (labels.values.isEmpty()) return@mapNotNull null
+            when (labels.coverage) {
+                MusicSemanticCoverage.UNKNOWN -> null
+                MusicSemanticCoverage.PARTIAL -> 0.5
+                MusicSemanticCoverage.COMPLETE -> 1.0
+            }
+        }
+        return knownCoverage.average().takeIf { it.isFinite() } ?: 0.0
     }
 
     private fun semanticVector(evidence: MusicSemanticEvidence): Map<String, Double> {
