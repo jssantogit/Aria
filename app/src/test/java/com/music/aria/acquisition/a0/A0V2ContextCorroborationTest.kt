@@ -41,6 +41,62 @@ class A0V2ContextCorroborationTest {
             holder.releaseShadowChoices().single()
         } finally { socket.close() }
     }
+    @Test fun canonicalTokenSetKeepsVerifiedAliasInP37Inventory() {
+        val canonical=slot(1,"NICE VERY NICE",medium=1,position=2)
+        val slots=listOf(canonical)+listOf(
+            slot(2,"Morning",medium=1,position=1),
+            slot(3,"Evening",medium=1,position=3),
+            slot(4,"Sunshine",medium=1,position=4))
+        val edition=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
+            "collection",release,group,slots.mapIndexed { i,entry ->
+                A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("source-"+i,
+                    checkNotNull(entry.prepared?.intent?.ids?.recordingMbid),1,
+                    if(i==0)2 else if(i==1)1 else i+1,
+                    if(i==0)"VERY NICE" else checkNotNull(entry.prepared?.intent?.title))
+            }.sortedBy { it.trackNumber })
+        val alias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(
+            canonical,edition,"source-0"))
+        // The cheap P37 title filter uses token sets. Removing a redundant
+        // repeated token leaves the same necessary title set, so the alias is
+        // retained before the stricter V2 identity extractor runs.
+        assertEquals(A0ReleaseDiscoveryShadowAdapter.titleOptions(canonical.query),
+            A0ReleaseDiscoveryShadowAdapter.titleOptions("Artist - VERY NICE"))
+        val folder="Shared/Artist/Album"
+        fun file(name:String)=A0SoulseekSearchFile(
+            "$folder/$name.mp3",7_200_000,"mp3",mapOf(0 to 320,1 to 180))
+        val raw=listOf(file("02 - NICE VERY NICE"),file("02 - VERY NICE"),
+            file("01 - Morning"),file("03 - Evening"),file("04 - Sunshine"))
+        val socket=Socket()
+        try {
+            val handoff=A0ObservedCandidateHandoff(socket,"local",177,true,
+                searchPhrase=canonical.query,requestedAlbum=canonical.album,
+                expectedDurationSeconds=canonical.durationSeconds,saveFormatsOnly=true,
+                qualityProfile=profile,collectReleaseShadow=true,
+                releaseQueries=slots.sortedBy { it.prepared?.trackNumber }.map { it.query },
+                collectManualCandidates=false)
+            assertTrue(handoff.offerParsed(A0SoulseekSearchResponse(
+                "peer",177,raw,emptyList(),true,128_000,0),"peer"))
+            val retained=handoff.releaseShadowChoices()
+            val source=checkNotNull(retained.singleOrNull {
+                it.remotePath.endsWith("02 - NICE VERY NICE.mp3")
+            })
+            val aliasChoice=checkNotNull(retained.singleOrNull {
+                it.remotePath.endsWith("02 - VERY NICE.mp3")
+            })
+            val intent=checkNotNull(A0V2EvidenceExtractor.intent(canonical,profile))
+            assertNotEquals(A0V2SelectionPolicy.Signal.SUPPORTED,
+                A0V2EvidenceExtractor.extract(canonical,intent,aliasChoice).identity.title)
+            assertEquals(A0V2SelectionPolicy.Signal.SUPPORTED,
+                A0V2EvidenceExtractor.extract(canonical,intent,aliasChoice,alias).identity.title)
+            assertEquals(A0V2FolderInventoryAudit.Status.COMPLETE_RELEVANT_SAMPLE,
+                A0V2FolderInventoryAudit.inspect(0,source,slots,raw,retained).status)
+            assertEquals(A0V2FolderInventoryAudit.Status.INCOMPLETE,
+                A0V2FolderInventoryAudit.inspect(0,source,slots,raw,
+                    retained.filterNot { it===aliasChoice }).status)
+        } finally { socket.close() }
+    }
+
     @Test fun verifiedSameTokenAliasRescuesOnlyBoundRecording() {
         val canonical=slot(1,"NICE VERY NICE")
         val edition=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
