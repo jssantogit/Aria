@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.room.Room
 import com.music.aria.data.catalog.ArtistEntity
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.CatalogReleaseGroupEntity
+import com.music.aria.data.catalog.CatalogReleaseGroupEditionEntity
 import com.music.aria.data.catalog.RecordingArtistCreditEntity
 import com.music.aria.data.catalog.RecordingEntity
 import com.music.aria.data.catalog.ReleaseEntity
@@ -61,6 +63,31 @@ class MusicIdentityEvidenceTest {
             val refreshed = reader.read(ids)
             assertTrue(refreshed.getValue("b").artistIds.isEmpty())
             assertEquals(setOf("artist:1"), snapshot.getValue("b").artistIds)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun differentEditionsShareOnlyVerifiedReleaseGroupEdges() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.catalogDao()
+            for (id in listOf("a", "b", "unrelated"))
+                dao.upsertRecording(RecordingEntity(id, "Same title", "Same artist", 180_000L))
+            for (id in listOf("edition:1", "edition:2", "unrelated:edition"))
+                dao.upsertRelease(ReleaseEntity(id, "Same album", null, null))
+            dao.upsertReleaseTrack(ReleaseTrackEntity("edition:1", "a", 1))
+            dao.upsertReleaseTrack(ReleaseTrackEntity("edition:2", "b", 1))
+            dao.upsertReleaseTrack(ReleaseTrackEntity("unrelated:edition", "unrelated", 1))
+            dao.upsertCatalogReleaseGroup(CatalogReleaseGroupEntity("group", "Album", null, "Album", null))
+            dao.upsertCatalogReleaseGroupEdition(CatalogReleaseGroupEditionEntity("group", "edition:1"))
+            dao.upsertCatalogReleaseGroupEdition(CatalogReleaseGroupEditionEntity("group", "edition:2"))
+            val snapshot = RoomMusicIdentityEvidenceReader(db).read(listOf("a", "b", "unrelated"))
+            assertEquals(setOf("group"), snapshot.getValue("a").releaseGroupIds)
+            assertEquals(MusicIdentityOverlap(emptySet(), emptySet(), setOf("group")),
+                snapshot.getValue("a").overlap(snapshot.getValue("b")))
+            assertEquals(MusicIdentityOverlap(emptySet(), emptySet(), emptySet()),
+                snapshot.getValue("a").overlap(snapshot.getValue("unrelated")))
         } finally { db.close() }
     }
 
