@@ -80,6 +80,25 @@ class MusicPreferenceEvidenceTest {
     }
 
     @Test
+    fun highDegreeNeighborhoodAbstainsInsteadOfBiasingPriorTowardFirstIds() {
+        val candidate = MusicIdentityEvidence("candidate", setOf("shared"), emptySet(), emptySet())
+        val identities = List(20) { i ->
+            MusicIdentityEvidence("seed-$i", setOf("shared"), emptySet(), emptySet())
+        }.associateBy { it.recordingId }
+        val ratings = identities.keys.associateWith { id ->
+            ExplicitRecordingRatingSignal(id, 5.0, 100L, 100L, RecordingRatingDirection.INITIAL_SET, true)
+        }
+        val result = MusicIdentityNeighborhood(identities, ratings, maximumMatchedSeeds = 10).evidence(candidate)
+        assertTrue(!result.complete)
+        assertTrue(result.positiveSeeds.isEmpty() && result.negativeSeeds.isEmpty())
+        val score = MusicRelationshipPrior().score(candidate.attachPreferences(null, emptyMap()), result)
+        assertTrue(!score.neighborEvidenceComplete)
+        assertEquals(0.0, score.neighborAdjustment, 0.0)
+        assertTrue(MusicIdentityNeighborhood(identities, ratings, maximumMatchedSeeds = 20)
+            .evidence(candidate).complete)
+    }
+
+    @Test
     fun sparseNeighborIndexCountsEachSeedOnceAndNeverUsesOwnOrNeutralRating() = runTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             ListeningEventDatabase::class.java).allowMainThreadQueries().build()
