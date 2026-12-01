@@ -112,6 +112,58 @@ internal data class MusicTasteAffinity(
     val recentNegative: MusicTasteProfileMatch?,
 )
 
+internal data class MusicTasteProfileScore(
+    val adjustment: Double,
+    val longTermPositive: Double,
+    val longTermNegative: Double,
+    val recentPositive: Double,
+    val recentNegative: Double,
+    val protectedByDirectRating: Boolean,
+)
+
+internal data class MusicTasteProfilePolicy(
+    val longTermPositiveWeight: Double = 10.0,
+    val longTermNegativeWeight: Double = 10.0,
+    val recentPositiveWeight: Double = 24.0,
+    val recentNegativeWeight: Double = 24.0,
+    val maximumAdjustment: Double = 24.0,
+) {
+    init {
+        require(listOf(longTermPositiveWeight, longTermNegativeWeight, recentPositiveWeight,
+            recentNegativeWeight, maximumAdjustment).all { it.isFinite() && it >= 0.0 })
+        require(maximumAdjustment <= 60.0)
+    }
+}
+
+/** Separate bounded prior; a non-neutral explicit track rating always wins. */
+internal class MusicTasteProfileScorer(
+    private val policy: MusicTasteProfilePolicy = MusicTasteProfilePolicy(),
+    private val ratingPolicy: PersonalRankerPolicy = PersonalRankerPolicy(),
+) {
+    fun score(affinity: MusicTasteAffinity, directRating: Double?): MusicTasteProfileScore {
+        val protected = directRating != null &&
+            ratingPolicy.explicitPreference(directRating) != 0.0
+        fun value(match: MusicTasteProfileMatch?): Double = match?.affinity ?: 0.0
+        val longPositive = value(affinity.longTermPositive)
+        val longNegative = value(affinity.longTermNegative)
+        val recentPositive = value(affinity.recentPositive)
+        val recentNegative = value(affinity.recentNegative)
+        val raw = if (protected) 0.0 else
+            policy.longTermPositiveWeight * longPositive -
+                policy.longTermNegativeWeight * longNegative +
+                policy.recentPositiveWeight * recentPositive -
+                policy.recentNegativeWeight * recentNegative
+        return MusicTasteProfileScore(
+            adjustment = raw.coerceIn(-policy.maximumAdjustment, policy.maximumAdjustment),
+            longTermPositive = longPositive,
+            longTermNegative = longNegative,
+            recentPositive = recentPositive,
+            recentNegative = recentNegative,
+            protectedByDirectRating = protected,
+        )
+    }
+}
+
 /**
  * Deterministic sparse multi-interest clustering (Embers-inspired architecture, not an
  * Embers reproduction). Genre/style/mood remain separate weighted channels. No acoustic
