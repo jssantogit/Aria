@@ -15,6 +15,9 @@ internal data class LabAcousticRegressionSummary(
     val meanPermutedMse: Double? = null,
     val bestPermutedMse: Double? = null,
     val permutationsAtLeastAsGood: Int = 0,
+    // Internal synthetic identities only; never included in metric stdout.
+    val fittedIds: Set<String> = emptySet(),
+    val predictedIds: Set<String> = emptySet(),
 )
 
 internal object LabAcousticRegressionBenchmark {
@@ -60,7 +63,8 @@ internal object LabAcousticRegressionBenchmark {
             if (includeDynamics) fitted.projectV2(masked, eligible, validationEvidence.mapValues { requireNotNull(it.value.dynamics) })
             else fitted.project(masked, eligible, validationEvidence.mapValues { it.value.descriptor })
         val predicted = project(projector)
-        if (predicted.isEmpty()) return LabAcousticRegressionSummary(validation.size, 0, null, null, null, null)
+        if (predicted.isEmpty()) return LabAcousticRegressionSummary(validation.size, 0, null, null, null, null,
+            fittedIds = projector.trainingIds.toSet())
         val mean = List(masked.policy.dimensions) { d ->
             projector.trainingIds.sorted().map { masked.itemFactors.getValue(it)[d] }.average()
         }
@@ -102,6 +106,7 @@ internal object LabAcousticRegressionBenchmark {
             averageDefined(pairedCosines.map { it.second }),
             pairedCosines.size,
             errors.size, errors.average(), errors.minOrNull(), errors.count { it <= alignedMse + 1e-12 },
+            projector.trainingIds.toSet(), predicted.keys.toSet(),
         )
     }
 }
