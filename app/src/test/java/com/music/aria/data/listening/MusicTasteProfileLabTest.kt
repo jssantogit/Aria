@@ -99,9 +99,10 @@ class MusicTasteProfileLabTest {
         return prepared.scenario.catalog.map { it.recordingId }.sortedWith(
             compareByDescending<String> { id ->
                 val direct = latestRatings[id]
-                if (direct != null) {
-                    // Direct stars are first-class and are not adjusted by a semantic profile.
-                    policy.explicitPreference(direct)
+                val directScore = policy.explicitPreference(direct)
+                if (direct != null && directScore != 0.0) {
+                    // Non-neutral direct stars are first-class and are not adjusted by a semantic profile.
+                    directScore
                 } else {
                     val affinity = prepared.builder.match(prepared.evidence.getValue(id), prepared.profiles)
                     24.0 * (affinity.recentPositive?.affinity ?: 0.0) -
