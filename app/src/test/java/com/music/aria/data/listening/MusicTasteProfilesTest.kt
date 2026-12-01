@@ -10,6 +10,8 @@ class MusicTasteProfilesTest {
         style: String? = null,
         mood: String? = null,
         coverage: MusicSemanticCoverage = MusicSemanticCoverage.COMPLETE,
+        bpms: Set<Double> = emptySet(),
+        bpmCoverage: MusicSemanticCoverage = MusicSemanticCoverage.UNKNOWN,
     ): MusicSemanticEvidence {
         fun values(value: String?): Set<String> = if (value == null) emptySet() else setOf(value)
         return MusicSemanticEvidence(
@@ -25,7 +27,7 @@ class MusicTasteProfilesTest {
                 values(mood), if (mood == null) MusicSemanticCoverage.UNKNOWN else coverage,
             ),
         ),
-        tempo = MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN),
+        tempo = MusicSemanticTempo(bpms, bpmCoverage),
         )
     }
 
@@ -193,6 +195,40 @@ class MusicTasteProfilesTest {
         assertEquals(0.0, scorer.score(
             MusicTasteAffinity(null, null, null, null), null,
         ).adjustment, 0.0)
+    }
+
+    @Test
+    fun reportedTempoIsASeparateOptionalChannelAndConflictsAbstain() {
+        val seeds = listOf(
+            seed("tempo-a", "house", "deep-house").copy(evidence = semantic(
+                "tempo-a", "house", "deep-house", bpms = setOf(100.0),
+                bpmCoverage = MusicSemanticCoverage.COMPLETE,
+            )),
+            seed("tempo-b", "house", "deep-house").copy(evidence = semantic(
+                "tempo-b", "house", "deep-house", bpms = setOf(120.0),
+                bpmCoverage = MusicSemanticCoverage.COMPLETE,
+            )),
+            seed("tempo-conflict", "house", "deep-house").copy(evidence = semantic(
+                "tempo-conflict", "house", "deep-house", bpms = setOf(80.0, 160.0),
+                bpmCoverage = MusicSemanticCoverage.COMPLETE,
+            )),
+        )
+        val builder = MusicTasteProfileBuilder()
+        val result = builder.build(seeds)
+        val profile = result.profiles.single()
+        assertEquals(3, profile.supportCount)
+        assertEquals(2, profile.tempoSupportCount)
+        assertEquals(110.0, requireNotNull(profile.reportedTempoCenterBpm), 1e-12)
+        val candidate = semantic("candidate", "house", "deep-house", bpms = setOf(110.0),
+            bpmCoverage = MusicSemanticCoverage.COMPLETE)
+        assertEquals(1.0, requireNotNull(builder.match(candidate, result.profiles)
+            .longTermPositive?.tempoSimilarity), 1e-12)
+        val ambiguous = candidate.copy(tempo = MusicSemanticTempo(
+            setOf(110.0, 220.0), MusicSemanticCoverage.COMPLETE,
+        ))
+        assertNull(builder.match(ambiguous, result.profiles).longTermPositive?.tempoSimilarity)
+        val missing = semantic("missing", "house", "deep-house")
+        assertNull(builder.match(missing, result.profiles).longTermPositive?.tempoSimilarity)
     }
 
     @Test
