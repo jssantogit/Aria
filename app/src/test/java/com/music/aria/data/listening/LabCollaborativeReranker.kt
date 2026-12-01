@@ -23,12 +23,14 @@ internal class LabCollaborativeReranker(
             LabTemporalFactorPredictor(model, temporalPolicy).predict(model.catalogKey, cutoff, snapshot, eligible).combined
         else model.predict(model.catalogKey, cutoff, snapshot, eligible)
         if (predictions.isEmpty()) return base
-        val extended = if (openColdScope != null && eligible.any { it !in model.itemFactors }) {
+        val extended = if (openColdScope != null && eligible.size <= 2_000 && eligible.any { it !in model.itemFactors }) {
             val scope = openColdScope()
             if (scope == null || !scope.isCurrent()) predictions else {
                 val metadata = scope.read(eligible.sorted())
-                if (scope.isCurrent()) LabColdItemPrior.extend(model, predictions, eligible, metadata)
-                else predictions
+                if (!scope.isCurrent()) predictions else {
+                    val projected = LabColdItemPrior.extend(model, predictions, eligible, metadata)
+                    if (scope.isCurrent()) projected else predictions
+                }
             }
         } else predictions
         return base.map { candidate ->
