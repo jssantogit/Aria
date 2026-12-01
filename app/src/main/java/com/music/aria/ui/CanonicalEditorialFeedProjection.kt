@@ -119,8 +119,8 @@ internal fun projectCanonicalHomeEditorial(
                     nativeMusicBrainzShelves,
                 ),
             apple to appleState,
-            discogs to discogsEditorial,
-            BuiltInProviderKeys.APPLE_MUSIC_WEB to amsEditorial,
+            discogs to nonEmptyEditorialShelfState(discogsEditorial),
+            BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsEditorial),
         ),
     )
 }
@@ -284,8 +284,8 @@ internal fun projectCanonicalGenreState(
     val chosen = selectCatalogEditorial(eligibleProviders, mapOf(
         BuiltInProviderKeys.MUSICBRAINZ to mbState,
         BuiltInProviderKeys.ITUNES to appleState,
-        BuiltInProviderKeys.DISCOGS to genreEditorialShelfState(discogsByTag[tag]),
-        BuiltInProviderKeys.APPLE_MUSIC_WEB to genreEditorialShelfState(amsByTag[tag]),
+        BuiltInProviderKeys.DISCOGS to nonEmptyEditorialShelfState(discogsByTag[tag]),
+        BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsByTag[tag]),
     ))
     val initialReleases = (chosen.state as? UiState.Success)?.data.orEmpty()
     val releases = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
