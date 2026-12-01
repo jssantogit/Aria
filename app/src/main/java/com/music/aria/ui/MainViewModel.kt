@@ -502,12 +502,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     internal fun currentMusicBrainzGenreDiscovery(tag: String): List<CanonicalCatalogSearchRow> {
         val state = _musicBrainzGenreDiscovery.value ?: return emptyList()
-        if (canonicalGenreResultTag != tag || !canonicalGenreEpoch.isCurrent(state.generation) ||
-            !state.lease.isCurrent() || !musicBrainzGenreProofFresh(
-                state.editorialObservedAt, android.os.SystemClock.elapsedRealtime(),
-            )) return emptyList()
         val label = musicBrainzGenreQuery(tag) ?: return emptyList()
-        return selectMusicBrainzGenreDiscovery(tag, label, state.snapshot, state.snapshot.requested, true)
+        fun currentSession() = _musicBrainzGenreDiscovery.value === state &&
+            canonicalGenreResultTag == tag && canonicalGenreEpoch.isCurrent(state.generation) &&
+            musicBrainzGenreQuery(tag) == label && state.lease.isCurrent() &&
+            musicBrainzGenreProofFresh(state.editorialObservedAt, android.os.SystemClock.elapsedRealtime())
+        if (!currentSession()) return emptyList()
+        val selected = selectMusicBrainzGenreDiscovery(tag, label, state.snapshot, state.snapshot.requested, true)
+        return selected.takeIf { currentSession() && state.snapshot.isCurrent() }.orEmpty()
     }
     private val musicBrainzCommunityRefreshMutex = kotlinx.coroutines.sync.Mutex()
     private var musicBrainzCommunityRefreshGeneration = -1L
@@ -4667,14 +4669,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // Separate child read: ListenBrainz latency or failure must not block discovery.
                     launch {
                         fun currentProofs() = if (canonicalGenreEpoch.isCurrent(generation) &&
-                            canonicalGenreResultTag == tag && gate.accept(ticket) &&
-                            communityLease.isCurrent()) admitted else emptyList()
+                            canonicalGenreResultTag == tag && musicBrainzGenreQuery(tag) == query &&
+                            gate.accept(ticket) && communityLease.isCurrent() &&
+                            musicBrainzGenreProofFresh(editorialObservedAt, android.os.SystemClock.elapsedRealtime())
+                        ) admitted else emptyList()
                         val snapshot = readLastFmGenreDiscovery(lastFmCommunityReader, tag, query,
                             BuiltInProviderKeys.MUSICBRAINZ, ::currentProofs)
-                        if (snapshot != null && currentProofs().isNotEmpty())
-                            _musicBrainzGenreDiscovery.value = MusicBrainzGenreDiscoverySession(
+                        currentCoroutineContext().ensureActive()
+                        if (snapshot != null) {
+                            val incoming = MusicBrainzGenreDiscoverySession(
                                 snapshot, communityLease, generation, editorialObservedAt,
                             )
+                            // Atomic update: if another generation publishes while the
+                            // old request is completing, the newer session wins.
+                            _musicBrainzGenreDiscovery.update { published ->
+                                if (musicBrainzInitialDiscoveryCanReplace(generation, published?.generation) &&
+                                    currentProofs().isNotEmpty() && snapshot.isCurrent()) incoming
+                                else published
+                            }
+                        }
                     }
                 }
                 val measured = if (chartTicket == null || !gate.accept(chartTicket) || admitted.isEmpty()) null else try {
