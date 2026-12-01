@@ -33,6 +33,9 @@ internal class A0V2PrivateReceiptOwner private constructor(
         // All counters are guarded by the owner's monitor.
         private var pins=0
         private var closing=false
+        internal val isOpen:Boolean get()=synchronized(owner) {
+            owner.active===this && !closing && owner.sameRoot()
+        }
         internal fun pin():AutoCloseable? = synchronized(owner) {
             if(owner.active!==this || closing || pins!=0 || !owner.sameRoot())return@synchronized null
             pins++

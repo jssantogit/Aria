@@ -7,6 +7,7 @@ import com.music.aria.acquisition.a0.A0CandidateClaimClusters
 import com.music.aria.acquisition.a0.A0PeerAvailability
 import com.music.aria.acquisition.a0.A0V2AttemptLifecycle
 import com.music.aria.acquisition.a0.A0V2BoundedLocalWorker
+import com.music.aria.acquisition.a0.A0V2PrivateReceiptOwner
 import com.music.aria.acquisition.a0.A0V2SelectionPolicy
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
@@ -184,39 +185,43 @@ class A0V2LocalReceiptInstrumentedTest {
                 }
             }
 
-            // Actual local receipt inspection and recheck through the
-            // bounded worker; COMPLETED is not a compatibility verdict.
-            // Use a distinct private fixture directory outside the outer
-            // fixture's cleanup scope. A failed timeout assertion must never
-            // delete a file still being read by a draining native worker.
-            val workerRoot=Files.createTempDirectory(checkNotNull(root.parentFile).toPath(),
-                "v2-worker-offline-").toRealPath().toFile()
+            // Actual Android readers with a fresh, owned local fixture.
+            // No external network, production transport or publication.
+            val owner=checkNotNull(A0V2PrivateReceiptOwner.create(
+                checkNotNull(root.parentFile).canonicalFile))
             val worker=A0V2BoundedLocalWorker()
+            var lease:A0V2PrivateReceiptOwner.Lease?=null
             try {
-                val workerReceipt=receipt.file.inputStream().use {
-                    A0VerifiedByteStager.stageObserved(it,workerRoot,receipt.byteCount)
-                }
-                val (workerFlow,workerAttempt)=localAttempt(workerReceipt)
-                val inspected=checkNotNull(worker.submitReceiptInspection(
-                    workerFlow,workerAttempt,workerReceipt,workerRoot))
+                assertTrue(receipt.file.inputStream().use { owner.stage(it,receipt.byteCount) })
+                val owned=checkNotNull(owner.acquire())
+                lease=owned
+                assertTrue(owned.isOpen)
+                assertNull(owner.acquire())
+                assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+                val (workerFlow,workerAttempt)=localAttempt(owned.receipt)
+                val inspected=checkNotNull(worker.submitOwnedReceiptInspection(
+                    workerFlow,workerAttempt,owned))
                 assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,inspected.await(30_000))
                 assertTrue(inspected.isDrained)
                 assertTrue(worker.isIdle)
                 assertEquals(A0V2AttemptLifecycle.State.VALIDATED,workerFlow.state)
-                val wrong=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,workerReceipt.copy()))
-                assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,wrong.await(30_000))
-                assertEquals(A0V2AttemptLifecycle.State.VALIDATED,workerFlow.state)
-                val rechecked=checkNotNull(worker.submitBoundaryPreview(workerFlow,workerAttempt,workerReceipt))
+                assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+                val rechecked=checkNotNull(worker.submitOwnedBoundaryPreview(
+                    workerFlow,workerAttempt,owned))
                 assertEquals(A0V2BoundedLocalWorker.Outcome.COMPLETED,rechecked.await(30_000))
                 assertEquals(A0V2AttemptLifecycle.State.PUBLISHING,workerFlow.state)
                 assertFalse(workerFlow.authorizesPublication)
                 workerFlow.stop()
                 assertEquals(A0V2AttemptLifecycle.State.RECONCILE,workerFlow.state)
+                owned.close()
+                assertFalse(owned.isOpen)
+                assertNull(worker.submitOwnedBoundaryPreview(workerFlow,workerAttempt,owned))
+                assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
             } finally {
                 worker.close()
-                // Preserve only this disposable emulator fixture if native
-                // code has not returned. Process teardown is the final fence.
-                if(worker.isIdle)assertTrue(workerRoot.deleteRecursively())
+                lease?.close()
+                // BUSY preserves the independent fixture during native drain.
+                owner.discard()
             }
 
             val (modified,modifiedAttempt)=localAttempt(receipt)
