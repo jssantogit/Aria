@@ -62,6 +62,10 @@ class A0V2ContextCorroborationTest {
         assertNull(alias.queryFor(slot(1,"NICE VERY NICE",artist="Other Artist")))
         assertNull(alias.queryFor(slot(1,"NICE VERY NICE",album="Other Album")))
         assertNull(alias.queryFor(slot(1,"NICE VERY NICE",seconds=181)))
+        assertNull(alias.queryFor(slot(1,"NICE VERY NICE",medium=2,position=1)))
+        assertNull(alias.queryFor(slot(1,"NICE VERY NICE",medium=1,position=2)))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(
+            slot(1,"NICE VERY NICE",medium=1,position=2),edition,"source-0","VERY NICE"))
         assertTrue(alias.matchesEdition(edition))
         val differentProvider=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.DISCOGS,
@@ -321,6 +325,27 @@ class A0V2ContextCorroborationTest {
         assertNull(invalid.final.selectedIndex)
         assertEquals(0,invalid.corroborated)
         assertFalse(invalid.authorizesTransfer)
+    }
+
+    @Test fun siblingPositionConflictCannotSupplyMissingReleaseContext() {
+        val numberedTarget=slot(1,"Song",medium=1,position=1)
+        val numberedSiblings=listOf(slot(2,"Morning",medium=1,position=2),
+            slot(3,"Evening",medium=2,position=1),
+            slot(4,"Sunshine",medium=2,position=2))
+        val source=offer("Artist - Song")
+        val correct=listOf(source,offer("Artist - Morning"),
+            offer("Artist - Evening"),offer("Artist - Sunshine"))
+        val complete=A0V2ContextCorroboration.evaluate(numberedTarget,source,
+            numberedSiblings,correct,profile)
+        assertEquals(A0V2ContextCorroboration.Status.CORROBORATED,complete.status)
+        assertEquals(3,complete.matchedSiblings)
+        // Same title, artist and duration, but wrong track: not a corroborating slot.
+        val misplaced=correct.dropLast(1)+offer("01 - Sunshine")
+        val incomplete=A0V2ContextCorroboration.evaluate(numberedTarget,source,
+            numberedSiblings,misplaced,profile)
+        assertEquals(A0V2ContextCorroboration.Status.INSUFFICIENT,incomplete.status)
+        assertEquals(2,incomplete.matchedSiblings)
+        assertFalse(incomplete.authorizesTransfer)
     }
 
     @Test fun rawFolderAuditNeverHidesRelevantDeclarationsDuringScreening() {

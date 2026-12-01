@@ -271,7 +271,9 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
                 fresh.intent.requestedAlbum!=intent.requestedAlbum ||
                 fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||
                 fresh.intent.requestedVersion!=intent.requestedVersion ||
-                fresh.compatibilityRecordingIds!=track.compatibilityRecordingIds)
+                fresh.compatibilityRecordingIds!=track.compatibilityRecordingIds ||
+                (track.mediumNumber!=null && track.mediumNumber!=fresh.mediumNumber) ||
+                (track.trackNumber!=null && track.trackNumber!=fresh.trackNumber))
                 return Preflight.STALE_TARGET
             recordings.add(recording.lowercase(Locale.ROOT))
         }

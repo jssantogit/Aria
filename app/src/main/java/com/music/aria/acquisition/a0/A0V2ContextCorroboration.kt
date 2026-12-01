@@ -79,6 +79,8 @@ internal object A0V2ContextCorroboration {
                 c.identity.title==Signal.SUPPORTED &&
                     c.identity.artist==Signal.SUPPORTED &&
                     c.identity.version!=Signal.CONTRADICTED &&
+                    // Missing context is permitted, contradictory slot evidence is not.
+                    c.identity.releaseContext!=Signal.CONTRADICTED &&
                     (expected.requestedVersion.isEmpty() || c.identity.version==Signal.SUPPORTED) &&
                     duration!=null && duration in 15..7200 &&
                     abs(duration.toLong()-checkNotNull(expected.expectedDurationSeconds))<=8L

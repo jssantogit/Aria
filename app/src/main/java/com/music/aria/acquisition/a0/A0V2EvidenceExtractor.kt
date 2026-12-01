@@ -25,13 +25,17 @@ internal class A0V2VerifiedTitleAlias private constructor(
     private val duration:Int?,private val credits:List<String>,
 ) {
     fun queryFor(target:SoulseekBatchPlan.Entry):String? {
-        val intent=target.prepared?.intent ?:return null
+        val prepared=target.prepared ?:return null
+        val intent=prepared.intent
         return alternateQuery.takeIf { target.canonicalMetadataMatches() &&
             target.trackId==trackId && intent.ids?.recordingMbid==recording &&
             intent.ids?.releaseMbid==release && intent.ids?.releaseGroupMbid==group &&
             intent.title==canonicalTitle && target.query==canonicalQuery &&
             intent.requestedAlbum==album && intent.expectedDurationSeconds==duration &&
-            intent.artistCredits==credits && !intent.strictExactRelease &&
+            intent.artistCredits==credits &&
+            (prepared.mediumNumber==null || prepared.mediumNumber==mediumNumber) &&
+            (prepared.trackNumber==null || prepared.trackNumber==trackNumber) &&
+            !intent.strictExactRelease &&
             intent.requestedVersion.isEmpty() }
     }
     fun singleDiscPositionFor(target:SoulseekBatchPlan.Entry):Int? =
@@ -52,7 +56,8 @@ internal class A0V2VerifiedTitleAlias private constructor(
         fun fromReconciled(target:SoulseekBatchPlan.Entry,
             edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
             sourceTrackKey:String,alternateTitle:String):A0V2VerifiedTitleAlias? {
-            val intent=target.prepared?.intent ?:return null
+            val prepared=target.prepared ?:return null
+            val intent=prepared.intent
             val ids=intent.ids ?:return null
             val recording=ids.recordingMbid ?:return null
             val release=ids.releaseMbid ?:return null
@@ -65,6 +70,8 @@ internal class A0V2VerifiedTitleAlias private constructor(
                 return null
             val slot=edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey } ?:return null
             if(slot.mediumNumber<=0 || slot.trackNumber<=0 ||
+                (prepared.mediumNumber!=null && prepared.mediumNumber!=slot.mediumNumber) ||
+                (prepared.trackNumber!=null && prepared.trackNumber!=slot.trackNumber) ||
                 edition.sourceReleaseKey.isBlank() || sourceTrackKey.isBlank() ||
                 intent.expectedDurationSeconds==null || intent.artistCredits.isEmpty())return null
             val canonical=A0CandidateRank.tokens(intent.title)
