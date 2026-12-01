@@ -20,6 +20,16 @@ internal enum class LabOutcome {
     COMPLETED, EARLY_SKIP, LATE_SKIP, INTERRUPTED,
 }
 
+internal enum class LabRatingMode { NONE, SPARSE, ACTIVE }
+
+/** Null is a deliberate clear operation, not a missing observation. */
+internal data class LabRatingAction(val recordingId: String, val at: Long, val value: Double?) {
+    init {
+        require(recordingId.isNotBlank())
+        require(value == null || (value.isFinite() && value in 1.0..5.0 && value * 2 == kotlin.math.floor(value * 2)))
+    }
+}
+
 internal data class LabTrack(val recordingId: String, val artistId: String, val style: Int)
 
 internal data class LabObservation(
@@ -83,6 +93,48 @@ internal class SyntheticListeningScenario private constructor(
             LabOutcome.INTERRUPTED -> 35_000L
         }
         return LabObservation(recordingId, at, at + elapsed, false, outcome)
+    }
+
+    /**
+     * Simulated deliberate rating action, not a playback-derived automatic rating.
+     * Uses a separate random stream and latent durable utility, not outcome or rank score.
+     * A missing action is not a neutral rating; CLEAR is a distinct explicit action.
+     */
+    fun ratingAfter(
+        observation: LabObservation,
+        history: List<LabObservation>,
+        ratings: List<LabRatingAction>,
+        mode: LabRatingMode,
+    ): LabRatingAction? {
+        if (mode == LabRatingMode.NONE || observation.outcome == LabOutcome.INTERRUPTED) return null
+        require(history.all { it.endedAt <= observation.startedAt })
+        require(ratings.all { it.at <= observation.startedAt })
+        val id = observation.recordingId
+        val track = catalog.single { it.recordingId == id }
+        val at = observation.endedAt
+        val random = Random(seed xor at xor id.hashCode().toLong() xor 0x52415445L)
+        val participation = if (mode == LabRatingMode.ACTIVE) 0.80 else 0.18
+        if (random.nextDouble() >= participation) return null
+        val previous = ratings.lastOrNull { it.recordingId == id }?.value
+        if (previous != null && random.nextDouble() < 0.06) return LabRatingAction(id, at, null)
+
+        val durable = utility(profile, track, affinities.getValue(id), at)
+        val recent = history.count {
+            it.recordingId == id && at - it.endedAt <= 2 * DAY && it.outcome != LabOutcome.INTERRUPTED
+        }
+        val value = when {
+            durable >= 0.90 && previous == 5.0 && recent >= 3 -> 4.5
+            durable >= 0.90 -> 5.0
+            durable >= 0.78 -> 4.5
+            durable >= 0.65 -> 4.0
+            durable >= 0.55 -> 3.5
+            durable >= 0.45 -> 3.0
+            durable >= 0.35 -> 2.5
+            durable >= 0.25 -> 2.0
+            durable >= 0.15 -> 1.5
+            else -> 1.0
+        }
+        return if (previous == value) null else LabRatingAction(id, at, value)
     }
 
     companion object {
