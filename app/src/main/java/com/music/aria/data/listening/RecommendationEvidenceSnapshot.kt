@@ -13,12 +13,19 @@ internal data class RecommendationEvidence(
 
 internal fun interface RecommendationEvidenceReader {
     suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence>
+
+    /** Optional scope spanning all ranker chunks; default readers retain their existing contract. */
+    suspend fun <T> withReadScope(recordingCount: Int, block: suspend () -> T): T = block()
 }
+
+internal enum class RecommendationSnapshotConsistency { PER_CHUNK, WHOLE_REQUEST }
 
 /**
  * Experimental reader, not wired to the production pipeline. Each bounded chunk is
  * coherent within one Room transaction. Different chunks may observe different
- * database revisions; this is not a global point-in-time or historical snapshot.
+ * database revisions by default. An explicitly bounded WHOLE_REQUEST transaction
+ * can isolate all listening/rating reads in one database; catalog/provider state and
+ * historical as-of time are not covered by that transaction.
  *
  * Keep the exact per-recording recent-event query (including tie ordering), avoiding
  * framework SQLite window functions on older supported Android versions. Cold tracks
@@ -27,8 +34,21 @@ internal fun interface RecommendationEvidenceReader {
 internal class RoomRecommendationEvidenceReader(
     private val database: ListeningEventDatabase,
     private val chunkSize: Int = 500,
+    private val consistency: RecommendationSnapshotConsistency = RecommendationSnapshotConsistency.PER_CHUNK,
+    private val maxConsistentCandidates: Int = 2_000,
 ) : RecommendationEvidenceReader {
-    init { require(chunkSize in 1..500) }
+    init {
+        require(chunkSize in 1..500)
+        require(maxConsistentCandidates in 1..2_000)
+    }
+
+    /** Whole-request Room transaction is opt-in and bounded; never silently downgrade. */
+    override suspend fun <T> withReadScope(recordingCount: Int, block: suspend () -> T): T {
+        require(recordingCount >= 0)
+        if (consistency == RecommendationSnapshotConsistency.PER_CHUNK || recordingCount == 0) return block()
+        require(recordingCount <= maxConsistentCandidates) { "Consistent recommendation request exceeds bound" }
+        return database.withTransaction { block() }
+    }
 
     override suspend fun read(
         recordingIds: List<String>,
@@ -37,6 +57,10 @@ internal class RoomRecommendationEvidenceReader(
         require(recordingIds.all { it.isNotBlank() })
         require(recentEventLimit > 0)
         val unique = recordingIds.distinct()
+        return withReadScope(unique.size) { readChunks(unique, recentEventLimit) }
+    }
+
+    private suspend fun readChunks(unique: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence> {
         val result = LinkedHashMap<String, RecommendationEvidence>(unique.size)
         val ratingDao = database.recordingRatingDao()
         val eventDao = database.listeningEventDao()
