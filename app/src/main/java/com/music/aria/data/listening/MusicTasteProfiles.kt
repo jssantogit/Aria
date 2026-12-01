@@ -162,7 +162,7 @@ internal class MusicTasteProfileBuilder(
                         overflow++
                     }
                 }
-                val ordered = clusters.map { it.snapshot() }.sortedWith(
+                val ordered = clusters.map { it.snapshot(horizon, polarity) }.sortedWith(
                     compareByDescending<MusicTasteProfile> { it.supportCount }
                         .thenByDescending { it.effectiveSupport }
                         .thenBy { it.centroid.keys.sorted().joinToString("|") },
@@ -247,12 +247,12 @@ internal class MusicTasteProfileBuilder(
         fun centroid(): Map<String, Double> =
             if (effectiveSupport <= 0.0) emptyMap() else sums.mapValues { it.value / effectiveSupport }
 
-        fun snapshot(): MusicTasteProfile {
+        fun snapshot(horizon: MusicTasteHorizon, polarity: MusicTastePolarity): MusicTasteProfile {
             val confidence = (confidenceSum / support) * (1.0 - exp(-effectiveSupport))
             return MusicTasteProfile(
                 id = "",
-                horizon = MusicTasteHorizon.LONG_TERM, // replaced by the builder's group
-                polarity = MusicTastePolarity.POSITIVE, // replaced by the builder's group
+                horizon = horizon,
+                polarity = polarity
                 centroid = centroid(),
                 supportCount = support,
                 effectiveSupport = effectiveSupport,
