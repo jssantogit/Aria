@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - integration/idm-providers-main-20261121
+      - validation/dynamic-catalog-final-20261201
     paths:
       - .github/workflows/idm-catalog-feeding-measurements.yml
       - app/src/test/java/com/music/aria/IdmCatalogFeedingMeasurementTest.kt
