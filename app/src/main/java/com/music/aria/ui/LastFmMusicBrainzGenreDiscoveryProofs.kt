@@ -37,11 +37,15 @@ internal fun musicBrainzGenreProofFresh(observedAt: Long, now: Long): Boolean =
 /** Throttle retries only while the exact authorization lease remains current.
  * Revocation/regrant or a new route must be allowed to start a fresh read. */
 internal fun musicBrainzGenreRefreshThrottled(
+    route: String,
+    label: String,
+    previousRoute: String?,
+    previousLabel: String?,
     generation: Long,
     previousGeneration: Long,
     now: Long,
     previousAttempt: Long,
     previousLeaseCurrent: Boolean,
-): Boolean = previousLeaseCurrent && generation == previousGeneration &&
-    now - previousAttempt in 0L until 15L * 60 * 1000
+): Boolean = previousLeaseCurrent && route == previousRoute && label == previousLabel &&
+    generation == previousGeneration && now - previousAttempt in 0L until 15L * 60 * 1000
 
