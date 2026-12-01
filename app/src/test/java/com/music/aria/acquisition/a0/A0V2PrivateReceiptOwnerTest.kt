@@ -47,6 +47,47 @@ class A0V2PrivateReceiptOwnerTest {
         assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
     }
 
+    @Test fun workerTimeoutKeepsClosedLeasePinnedUntilNativeWorkReturns() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        val worker=A0V2BoundedLocalWorker()
+        val entered=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        val ticket=checkNotNull(worker.submitOwned(lease) {
+            entered.countDown()
+            check(release.await(10,java.util.concurrent.TimeUnit.SECONDS))
+        })
+        try {
+            assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(A0V2BoundedLocalWorker.Outcome.DRAINING,ticket.await(10))
+            lease.close()
+            assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+            assertTrue(lease.receipt.file.exists())
+            assertNull(owner.acquire())
+            release.countDown()
+            assertEquals(A0V2BoundedLocalWorker.Outcome.CANCELLED,ticket.await(5_000))
+            assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
+        } finally {
+            release.countDown()
+            worker.close()
+            ticket.await(5_000)
+            lease.close()
+            owner.discard()
+        }
+    }
+
+    @Test fun refusedWorkDoesNotLeakLeasePin() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        val worker=A0V2BoundedLocalWorker()
+        worker.close()
+        assertNull(worker.submitOwned(lease) {})
+        lease.close()
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
+    }
+
     @Test fun ownersDoNotShareDirectoriesOrReceipts() {
         val first=owner()
         val second=owner()

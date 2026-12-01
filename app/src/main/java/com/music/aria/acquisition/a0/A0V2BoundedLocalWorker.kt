@@ -76,7 +76,33 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
             flow.previewLocalPublicationBoundary(attempt,receipt,cancelled)
         }
 
-    @Synchronized private fun submitInternal(stopAttempt:()->Unit,work:(()->Boolean)->Unit):Ticket? {
+    /** Keep the owner pinned across the entire worker lifetime, even when
+     * the caller closes its lease or the wait expires. */
+    fun submitOwnedReceiptInspection(flow:A0V2AttemptLifecycle,attempt:A0V2AttemptLifecycle.Attempt,
+        lease:A0V2PrivateReceiptOwner.Lease):Ticket? =
+        submitOwned(lease,{ flow.stopIfCurrent(attempt) }) { cancelled ->
+            flow.validateLocalReceipt(attempt,lease.receipt,lease.directory,cancelled)
+        }
+
+    fun submitOwnedBoundaryPreview(flow:A0V2AttemptLifecycle,attempt:A0V2AttemptLifecycle.Attempt,
+        lease:A0V2PrivateReceiptOwner.Lease):Ticket? =
+        submitOwned(lease,{ flow.stopIfCurrent(attempt) }) { cancelled ->
+            flow.previewLocalPublicationBoundary(attempt,lease.receipt,cancelled)
+        }
+
+    internal fun submitOwned(lease:A0V2PrivateReceiptOwner.Lease,
+        stopAttempt:()->Unit={},work:(()->Boolean)->Unit):Ticket? {
+        val pin=lease.pin() ?:return null
+        return try {
+            submitInternal(stopAttempt,work,pin).also { if(it==null)pin.close() }
+        } catch(error:Exception) {
+            pin.close()
+            throw error
+        }
+    }
+
+    @Synchronized private fun submitInternal(stopAttempt:()->Unit,work:(()->Boolean)->Unit,
+        pin:AutoCloseable?=null):Ticket? {
         if(closed || active!=null)return null
         val ticket=Ticket(stopAttempt)
         val thread=Thread({
@@ -91,8 +117,10 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
                 synchronized(this) {
                     // Work has returned or thrown. The slot is not released
                     // by timeout, interruption of the caller, or close().
-                    ticket.finish(failed)
-                    active=null
+                    try { pin?.close() } finally {
+                        ticket.finish(failed)
+                        active=null
+                    }
                 }
             }
         },"aria-v2-local-shadow").apply { isDaemon=true }
@@ -100,8 +128,10 @@ internal class A0V2BoundedLocalWorker : AutoCloseable {
         try {
             thread.start()
         } catch(_:RuntimeException) {
-            ticket.finish(true)
-            active=null
+            try { pin?.close() } finally {
+                ticket.finish(true)
+                active=null
+            }
         }
         return ticket
     }
