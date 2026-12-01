@@ -294,6 +294,33 @@ internal class DiscogsNativeCatalogSession(
         ))
     }
 
+    internal fun currentCommunityGenreRecordingSelection(
+        tag: String,
+        label: String,
+        item: ShelfItem,
+        snapshot: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>?,
+    ): DiscogsGenreRecordingProof? {
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            lastFmGenreDiscoveryCapabilities(BuiltInProviderKeys.DISCOGS)) ?: return null
+        val selected = selectDiscogsGenreDiscovery(tag, label, snapshot,
+            currentGenreRecordingProof(tag), lease.isCurrent())
+        return discogsGenreDiscoverySelection(item, selected).takeIf { lease.isCurrent() }
+    }
+
+    internal fun openCommunityGenreRecording(
+        tag: String,
+        label: String,
+        item: ShelfItem,
+        snapshot: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>?,
+    ): Boolean {
+        val proof = currentCommunityGenreRecordingSelection(tag, label, item, snapshot) ?: return false
+        val release = _genrePaging.value.releases.filter { it.releaseId == proof.releaseId }
+            .distinct().singleOrNull() ?: return false
+        if (currentCommunityGenreRecordingSelection(tag, label, item, snapshot) != proof) return false
+        openReleaseFromSearch(DiscogsNativeReleaseSearchRow(release.releaseId, release.title))
+        return true
+    }
+
     internal fun openGenreRecording(
         tag: String,
         item: ShelfItem,
