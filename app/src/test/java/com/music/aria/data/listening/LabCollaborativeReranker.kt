@@ -8,6 +8,7 @@ internal class LabCollaborativeReranker(
     private val now: () -> Long,
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val temporalPolicy: LabTemporalFactorPolicy = LabTemporalFactorPolicy(),
+    private val openColdScope: (() -> MusicSemanticReadScope?)? = null,
 ) : ExperimentalPersonalReranker {
     override suspend fun rerank(base: List<RankedRecordingCandidate>): List<RankedRecordingCandidate> {
         if (base.isEmpty()) return base
@@ -22,8 +23,16 @@ internal class LabCollaborativeReranker(
             LabTemporalFactorPredictor(model, temporalPolicy).predict(model.catalogKey, cutoff, snapshot, eligible).combined
         else model.predict(model.catalogKey, cutoff, snapshot, eligible)
         if (predictions.isEmpty()) return base
+        val extended = if (openColdScope != null && eligible.any { it !in model.itemFactors }) {
+            val scope = openColdScope()
+            if (scope == null || !scope.isCurrent()) predictions else {
+                val metadata = scope.read(eligible.sorted())
+                if (scope.isCurrent()) LabColdItemPrior.extend(model, predictions, eligible, metadata)
+                else predictions
+            }
+        } else predictions
         return base.map { candidate ->
-            val prediction = predictions[candidate.recordingId]
+            val prediction = extended[candidate.recordingId]
             val delta = if (candidate.components.explicitPreference != 0.0 || prediction == null) 0.0
             else 12.0 * prediction
             require(delta.isFinite() && delta in -12.0..12.0)
