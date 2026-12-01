@@ -14,7 +14,8 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     private val intent:A0CanonicalAcquisitionIntent?,
     candidates:List<A0V2SelectionPolicy.Candidate>,
     private val position:A0V2ReceivedIdentityGate.PositionRequirement?=null,
-    private val requestCurrent:()->Boolean={true}) {
+    private val requestCurrent:()->Boolean={true},
+    private val catalogCurrent:(suspend ()->Boolean)?=null) {
     private val claims=candidates.map { it.claim }
     enum class State { READY, CONNECTING, ACCEPTED, RECEIVED, INSPECTING, VALIDATED, RECHECKING, PUBLISHING,
         EXHAUSTED, STOPPED, REJECTED, INCONCLUSIVE, PUBLISHED, RECONCILE }
@@ -44,6 +45,39 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         if(currentRequest())return true
         stop()
         return false
+    }
+
+    /**
+     * Explicit catalog checkpoint for a local shadow caller. The database
+     * read must not hold the lifecycle monitor; a stop or competing state
+     * transition during suspension invalidates the checkpoint. This is not
+     * a transaction spanning the native reader or a publication permit.
+     */
+    suspend fun refreshCatalogReference():Boolean {
+        val check=catalogCurrent ?:return synchronized(this) { fenceRequest() }
+        val checkpoint=synchronized(this) {
+            if(state !in setOf(State.READY,State.CONNECTING,State.ACCEPTED,
+                    State.RECEIVED,State.VALIDATED) || !fenceRequest())return false
+            Triple(state,current,next)
+        }
+        val fresh=try {
+            check()
+        } catch(cancelled:kotlinx.coroutines.CancellationException) {
+            stop()
+            throw cancelled
+        } catch(_:Exception) { false }
+        return synchronized(this) {
+            // Any observed stale reference permanently revokes this plan,
+            // even if another operation advanced while the read was active.
+            if(!fresh) { stop();return@synchronized false }
+            if(checkpoint!=Triple(state,current,next))return@synchronized false
+            fenceRequest()
+        }
+    }
+
+    suspend fun beginChecked():Attempt? {
+        if(!refreshCatalogReference())return null
+        return begin()
     }
 
     @Synchronized fun begin():Attempt? {
@@ -246,7 +280,11 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,reference,edition)
             val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return empty()
             if(!valid() || !A0V2RecoveryRound.sameReference(reference,fresh))return empty()
-            return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates,position,requestCurrent)
+            return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates,position,
+                requestCurrent,catalogCurrent={
+                    val current=reader.prepareRecoverySiblings(prepared,edition)
+                    current!=null && A0V2RecoveryRound.sameReference(reference,current)
+                })
         }
 
         fun previewObserved(target:SoulseekBatchPlan.Entry,

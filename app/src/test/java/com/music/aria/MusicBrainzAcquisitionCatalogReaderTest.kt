@@ -407,6 +407,24 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertNotNull(lifecycle.begin())
             assertFalse(lifecycle.authorizesTransfer)
             assertFalse(lifecycle.authorizesPublication)
+            val checked=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories)
+            assertTrue(checked.refreshCatalogReference())
+            assertNotNull(checked.beginChecked())
+            val stalePlan=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories)
+            dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
+                trackMbid=track(1),releaseId="edition",recordingId="rec1",
+                mediumNumber=1,trackNumber=1,title="Morning",durationMs=181_000,
+                artistDisplay="Artist"))
+            assertNull(stalePlan.beginChecked())
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,stalePlan.state)
+            dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
+                trackMbid=track(1),releaseId="edition",recordingId="rec1",
+                mediumNumber=1,trackNumber=1,title="Morning",durationMs=180_000,
+                artistDisplay="Artist"))
+            assertNull(stalePlan.beginChecked())
+            assertNull(stalePlan.begin())
             val partialLifecycle=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots.dropLast(1)),inventories)
             assertNull(partialLifecycle.begin())
