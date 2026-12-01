@@ -168,13 +168,13 @@ class MusicTasteProfilesTest {
         val match = MusicTasteProfileMatch("profile", 0.9, 0.8, 0.8)
         val affinity = MusicTasteAffinity(
             longTermPositive = match,
-            longTermNegative = match.copy(profileId = "avoid-long"),
-            recentPositive = match.copy(profileId = "recent"),
-            recentNegative = match.copy(profileId = "avoid-recent"),
+            longTermNegative = match.copy(profileId = "avoid-long", affinity = 0.1),
+            recentPositive = match.copy(profileId = "recent", affinity = 0.9),
+            recentNegative = match.copy(profileId = "avoid-recent", affinity = 0.2),
         )
         val scorer = MusicTasteProfileScorer()
         val un-rated = scorer.score(affinity, null)
-        assertEquals(19.0, un-rated.adjustment, 1e-12)
+        assertEquals(23.8, un-rated.adjustment, 1e-12)
         assertFalse(un-rated.protectedByDirectRating)
         assertEquals(0.8, un-rated.recentPositive, 0.0)
         val neutral = scorer.score(affinity, 3.0)
