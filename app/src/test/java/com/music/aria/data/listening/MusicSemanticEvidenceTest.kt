@@ -55,6 +55,16 @@ class MusicSemanticEvidenceTest {
             assertEquals(MusicSemanticCoverage.UNKNOWN, initial.getValue("unknown").labels.getValue(genre).coverage)
             assertEquals(MusicSemanticCoverage.UNKNOWN, initial.getValue("missing").labels.getValue(genre).coverage)
             assertEquals(setOf(128.0), initial.getValue("shared").tempo.reportedBpms)
+            val captured = requireNotNull(reader.openReadScope())
+            assertTrue(captured.isCurrent())
+            assertEquals(initial.getValue("shared"), captured.read(listOf("shared")).getValue("shared"))
+            scope = setOf(other)
+            assertFalse(captured.isCurrent())
+            assertEquals(MusicSemanticCoverage.UNKNOWN,
+                captured.read(listOf("shared")).getValue("shared").labels.getValue(genre).coverage)
+            scope = setOf(home)
+            // A previously observed revocation must not revive an old request.
+            assertFalse(captured.isCurrent())
             scope = setOf(other)
             assertEquals(setOf("jazz"), reader.read(listOf("shared")).getValue("shared").labels.getValue(genre).values)
             scope = emptySet()
