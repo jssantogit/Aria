@@ -67,12 +67,14 @@ jobs:
             --tests 'com.music.aria.LastFmGenreLiveObservationTest.observePublicTagCoverageAgainstEditorialMembership'
       - name: Summarize aggregate evidence
         if: always()
+        shell: bash
         run: |
-          python3 scripts/lastfm_live_summary.py lastfm-live-metrics "$GITHUB_STEP_SUMMARY"
+          python3 scripts/lastfm_live_summary.py lastfm-live-metrics "$GITHUB_STEP_SUMMARY" | tee lastfm-live-report.md
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: lastfm-public-genre-observations
-          path: lastfm-live-metrics/
+          # Publish only the allowlisted aggregate report, not the input JSON.
+          path: lastfm-live-report.md
           if-no-files-found: warn
           retention-days: 7
