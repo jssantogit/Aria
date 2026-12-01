@@ -29,6 +29,9 @@ internal fun rememberNativeAmsGenrePopularity(
     val ownMemo = viewModel.amsGenreIdentityMemo
     val ownRevision by ownMemo.revision.collectAsStateWithLifecycle()
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val demandLease = remember(tag, enabled, policy) {
+        if (!enabled || tag == null) null else genreIdentityDemandLease(BuiltInProviderKeys.APPLE_MUSIC_WEB)
+    }
     val lease = remember(tag, enabled, policy) {
         if (!enabled || tag == null) null else ProviderReadLease.acquire(
             ProviderRuntime.gateOrNull(), listOf(
@@ -41,24 +44,24 @@ internal fun rememberNativeAmsGenrePopularity(
         it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_SONGS &&
             it.items.isNotEmpty()
     }
-    LaunchedEffect(tag, lease, readyForProbe, policy) {
-        if (tag == null || !readyForProbe || lease?.isCurrent() != true) return@LaunchedEffect
-        while (lease.isCurrent()) {
+    LaunchedEffect(tag, demandLease, readyForProbe, policy) {
+        if (tag == null || !readyForProbe || demandLease?.isCurrent() != true) return@LaunchedEffect
+        while (demandLease.isCurrent()) {
             viewModel.probeAmsGenreIdentities(tag)
             delay(5L * 60 * 1000)
         }
     }
     var tick by remember(tag, enabled) { mutableStateOf(0L) }
-    LaunchedEffect(tag, lease) {
-        if (tag != null && lease?.isCurrent() == true) while (lease.isCurrent()) {
+    LaunchedEffect(tag, demandLease) {
+        if (tag != null && demandLease?.isCurrent() == true) while (demandLease.isCurrent()) {
             delay(15_000)
             memo.purgeRevoked()
             ownMemo.purgeRevoked()
             tick++
         }
     }
-    val evidence = remember(tag, shelves, lease, revision, ownRevision, tick, policy) {
-        if (tag == null || lease?.isCurrent() != true) emptyList()
+    val evidence = remember(tag, shelves, demandLease, revision, ownRevision, tick, policy) {
+        if (tag == null || demandLease?.isCurrent() != true) emptyList()
         else viewModel.currentAmsGenreRecordingEvidence(tag)
     }
     var snapshot by remember(tag, lease) { mutableStateOf<NativeGenrePopularitySnapshot?>(null) }
@@ -69,6 +72,6 @@ internal fun rememberNativeAmsGenrePopularity(
             delay(if (snapshot != null) 6L * 60 * 60 * 1000 else 5L * 60 * 1000)
         }
     }
-    return if (lease?.isCurrent() == true) NativeItunesGenrePopularityUi(snapshot, evidence)
+    return if (demandLease?.isCurrent() == true) NativeItunesGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence)
         else NativeItunesGenrePopularityUi(null, emptyList())
 }
