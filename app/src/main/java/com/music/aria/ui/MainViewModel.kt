@@ -527,6 +527,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val label = musicBrainzGenreQuery(tag) ?: return false
             fun currentRoute() = canonicalGenreResultTag == tag &&
                 canonicalGenreEpoch.isCurrent(generation) &&
+                musicBrainzGenreQuery(tag) == label &&
                 _canonicalGenreResults.value is UiState.Success
             if (!currentRoute()) return false
             val previous = _musicBrainzGenreDiscovery.value
