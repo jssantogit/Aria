@@ -35,6 +35,27 @@ class A0V2ReceiptIntegrityTest {
         assertEquals(A0V2ReceiptIntegrity.Status.INVALID_SOURCE,A0V2ReceiptIntegrity.verify(receipt,root))
         assertEquals(A0V2ReceiptIntegrity.Status.CANCELLED,A0V2ReceiptIntegrity.verify(receipt,root){true})
     }
+    @Test fun lexicalParentSegmentsCannotRedirectNativeReaders()=fixture { root,receipt ->
+        val outside=Files.createTempDirectory("aria-receipt-other-").toRealPath()
+        try {
+            val child=Files.createDirectory(outside.resolve("child"))
+            val link=Files.createSymbolicLink(root.toPath().resolve("redirect"),child)
+            val different=outside.resolve(receipt.file.name)
+            Files.write(different,ByteArray(receipt.byteCount.toInt()) { 42 })
+            val redirected=link.resolve("..").resolve(receipt.file.name)
+            assertEquals(receipt.file.toPath(),redirected.normalize())
+            assertEquals(different,redirected.toRealPath())
+            val result=A0V2ReceiptIntegrity.inspect(receipt.copy(file=redirected.toFile()),root)
+            assertEquals(A0V2ReceiptIntegrity.Status.INVALID_SOURCE,result.status)
+            assertEquals(A0V2ReceiptIntegrity.Detail.INVALID_PATH,result.detail)
+            val nonCanonicalRoot=File(root,".")
+            assertEquals(A0V2ReceiptIntegrity.Status.INVALID_SOURCE,
+                A0V2ReceiptIntegrity.verify(receipt,nonCanonicalRoot))
+            assertEquals(A0V2ReceiptIntegrity.Status.MATCH,A0V2ReceiptIntegrity.verify(receipt,root))
+            Files.delete(link)
+        } finally { outside.toFile().deleteRecursively() }
+    }
+
     @Test fun forgedLengthDigestAndMidReadCancellationAreRejected()=fixture { root,receipt ->
         assertEquals(A0V2ReceiptIntegrity.Status.CHANGED,
             A0V2ReceiptIntegrity.verify(receipt.copy(byteCount=receipt.byteCount+1),root))

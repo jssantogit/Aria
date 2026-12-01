@@ -33,9 +33,15 @@ internal object A0V2ReceiptIntegrity {
             !receipt.sha256Hex.matches(Regex("[0-9a-fA-F]{64}")))
             return Check(Status.INVALID_SOURCE,Detail.INVALID_RECEIPT)
         return try {
-            val root=privateDirectory.toPath().toAbsolutePath().normalize()
-            val path=receipt.file.toPath().toAbsolutePath().normalize()
-            val name=path.fileName.toString()
+            // Native media readers receive the original File path. Never
+            // hash a lexically normalized substitute: a symlink followed by
+            // ".." can resolve to a different file in the filesystem.
+            val root=privateDirectory.toPath().toAbsolutePath()
+            val path=receipt.file.toPath().toAbsolutePath()
+            if(root!=root.normalize() || path!=path.normalize())
+                return Check(Status.INVALID_SOURCE,Detail.INVALID_PATH)
+            val name=path.fileName?.toString()
+                ?:return Check(Status.INVALID_SOURCE,Detail.INVALID_PATH)
             // File.createTempFile does not promise a numeric-only random suffix.
             // Ownership, direct-child containment and the digest are the guards.
             if(path.parent!=root || name.length !in 12..255 ||
