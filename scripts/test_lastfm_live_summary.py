@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lastfm_live_summary import classify, render_summary
+from lastfm_live_summary import EXPECTED_TAGS, classify, render_summary
 
 
 def cases(lastfm_status="success", editorial_status="success", selected=0, hints=2, intersection=None):
@@ -26,7 +26,7 @@ def cases(lastfm_status="success", editorial_status="success", selected=0, hints
             editorial_raw = editorial_verified = intersection = 0
         rows.append({
             "scenario": number,
-            "tag": f"genre-{number}",
+            "tag": EXPECTED_TAGS[number - 1],
             "status": status,
             "editorial_status": case_editorial,
             "raw_rows": 2 if status == "success" else 0,
@@ -140,6 +140,11 @@ class LastFmLiveSummaryTest(unittest.TestCase):
         rows[0]["editorial_raw"] = 0
         self.assertEqual("incomplete", classify(rows, configured=False))
 
+    def test_duplicate_genre_labels_cannot_pass_the_fixed_matrix(self):
+        rows = cases()
+        rows[-1]["tag"] = rows[0]["tag"]
+        self.assertEqual("incomplete", classify(rows, configured=False))
+
     def test_malformed_metric_file_is_reported_as_incomplete(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -158,7 +163,7 @@ class LastFmLiveSummaryTest(unittest.TestCase):
             summary, status = render_summary(root)
             self.assertEqual("observed_with_verified_intersection", status)
             self.assertIn("Cases: 12/12", summary)
-            self.assertIn("| 12 | genre-12 | success | success | 2 | 3 | 1 | 1 |", summary)
+            self.assertIn("| 12 | post-punk | success | success | 2 | 3 | 1 | 1 |", summary)
             self.assertNotIn("recordingMbid", summary)
             self.assertNotIn("api_key", summary)
 
