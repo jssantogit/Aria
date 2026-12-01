@@ -261,16 +261,24 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "com.music.aria.data.listening.MusicTasteProfileLabTest",
         "com.music.aria.data.listening.LabLatentFactorModelTest",
         "com.music.aria.data.listening.LabItemMeanModelTest",
+        "com.music.aria.data.listening.LabAcousticGroupedRegressionTest",
     )
     val labMetricPattern = Regex(
         """ARIA_LAB_METRIC_V2,(?:stars-vs-production|lexical-vs-rotation|stars-vs-relationships|stars-vs-production-drift|stars-vs-multi-interest|stars-vs-taste-drift|production-vs-taste-(?:clean|sparse|noisy|absent)|taste-inclusive-vs-independent|taste-guard-(?:sparse|noisy)|taste-union-vs-consensus|stars-vs-collaborative-factors|production-vs-collaborative-factors|collaborative-vs-temporal-factors|item-mean-vs-collaborative-factors|temporal-vs-support-weighted-factors|production-vs-temporal-validation-world[12]|temporal-vs-cold-(?:prior|target)-(?:clean|noisy|absent)|(?:temporal|mean|shuffled)-vs-acoustic-cold(?:-target)?),[0-9]+,[0-9]+,10,(?:CALIBRATION|VALIDATION|HOLDOUT),[0-9]+,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9eE+.,-]+"""
+    )
+    val labAcousticPattern = Regex(
+        """ARIA_ACOUSTIC_REGRESSION_V1,(?:12345|67890),(?:aligned|independent),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){4}[0-9]+,[0-9]+,[0-9]+"""
     )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
         if (descriptor.className in labOutputClasses &&
             event.destination == org.gradle.api.tasks.testing.TestOutputEvent.Destination.StdOut) {
             event.message.lineSequence().map { it.trim() }
-                .filter { it.length <= 512 && it.split(',').size == 33 && labMetricPattern.matches(it) }
+                .filter { line ->
+                    line.length <= 512 && ((line.split(',').size == 33 && labMetricPattern.matches(line)) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabAcousticGroupedRegressionTest" &&
+                            line.split(',').size == 13 && labAcousticPattern.matches(line)))
+                }
                 .forEach { labLogger.lifecycle(it) }
         }
     })
