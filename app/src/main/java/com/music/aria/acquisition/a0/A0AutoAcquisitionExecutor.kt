@@ -21,7 +21,7 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
         RECEIPT_RECEIVED, PROBE_UNAVAILABLE, POST_TRANSFER_GATE,
         DESTINATION_INVALID, PUBLISH_RESULT, CLEANUP_EXCEPTION,
     }
-    enum class CanonicalPreflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM, UNAVAILABLE }
+    enum class CanonicalPreflight { READY, LEGACY_UNVERIFIED, STALE_TARGET, LOCAL_ASSET_CLAIM, UNAVAILABLE }
     class CanonicalPreflightRejected(val result:CanonicalPreflight):
         IOException("Canonical acquisition preflight rejected: ${result.name}")
     interface Port {
@@ -96,7 +96,7 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
     private fun cancelled(attempts:Int=0)=
         Result(Status.CANCELLED,Reason.REVOKED_OR_CANCELLED,attempts)
     private fun preflightReason(result:CanonicalPreflight):Reason? = when(result) {
-        CanonicalPreflight.READY -> null
+        CanonicalPreflight.READY, CanonicalPreflight.LEGACY_UNVERIFIED -> null
         CanonicalPreflight.STALE_TARGET -> Reason.CANONICAL_TARGET_STALE
         CanonicalPreflight.LOCAL_ASSET_CLAIM -> Reason.LOCAL_ASSET_CLAIM
         CanonicalPreflight.UNAVAILABLE -> Reason.CANONICAL_LIBRARY_UNAVAILABLE

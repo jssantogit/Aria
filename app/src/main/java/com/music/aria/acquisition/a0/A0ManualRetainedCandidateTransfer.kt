@@ -93,7 +93,7 @@ internal object A0ManualRetainedCandidateTransfer {
             }catch(_:Exception) { null }
         } else null
         fun canonicalPreflight():A0AutoAcquisitionExecutor.CanonicalPreflight {
-            if(prepared==null)return A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+            if(prepared==null)return A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED
             val reader=catalogReader
                 ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
             val current=try {
@@ -120,7 +120,8 @@ internal object A0ManualRetainedCandidateTransfer {
             report(Stage.SESSION_REVOKED)
             return Status.TRANSFER_FAILED
         }
-        if(initialCanonical!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
+        if(initialCanonical !in setOf(A0AutoAcquisitionExecutor.CanonicalPreflight.READY,
+                A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED)) {
             report(Stage.CANONICAL_REJECTED)
             return Status.PRECHECK_REJECTED
         }
@@ -180,7 +181,8 @@ internal object A0ManualRetainedCandidateTransfer {
                 report(Stage.SESSION_REVOKED)
                 return Status.TRANSFER_FAILED
             }
-            if(postReceiptCanonical!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
+            if(postReceiptCanonical !in setOf(A0AutoAcquisitionExecutor.CanonicalPreflight.READY,
+                    A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED)) {
                 report(Stage.CANONICAL_REJECTED)
                 return Status.PRECHECK_REJECTED
             }

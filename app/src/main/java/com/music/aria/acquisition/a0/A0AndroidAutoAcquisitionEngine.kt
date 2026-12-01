@@ -133,7 +133,8 @@ internal object A0AndroidAutoAcquisitionEngine {
         } else null
         fun canonicalPreflight(entry:SoulseekBatchPlan.Entry):
             A0AutoAcquisitionExecutor.CanonicalPreflight {
-            val prepared=entry.prepared ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+            val prepared=entry.prepared
+                ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED
             val reader=catalogReader
                 ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
             val current=try {

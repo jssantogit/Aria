@@ -35,7 +35,7 @@ internal class A0AndroidAutoAcquisitionPort(
     /** UI observation only; A3 state advances before this callback. */
     private val onTransferStarting:()->Unit={},
     private val canonicalPreflightCheck:()->A0AutoAcquisitionExecutor.CanonicalPreflight={
-        A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+        A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED
     },
 ):A0AutoAcquisitionExecutor.Port {
     interface AuthenticatedTransport {
@@ -75,7 +75,8 @@ internal class A0AndroidAutoAcquisitionPort(
 
     private fun requireCanonicalCurrent() {
         val result=canonicalPreflight()
-        if(result!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY)
+        if(result !in setOf(A0AutoAcquisitionExecutor.CanonicalPreflight.READY,
+                A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED))
             throw A0AutoAcquisitionExecutor.CanonicalPreflightRejected(result)
     }
 

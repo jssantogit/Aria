@@ -297,6 +297,23 @@ class A0AutoAcquisitionExecutorTest {
         assertEquals(1,port.publishes)
     }
 
+    @Test fun legacySlotIsExplicitlyMarkedUnverifiedWithoutChangingV1Behavior() {
+        val port=FakePort().apply {
+            canonicalState=A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED
+            decoded=this@A0AutoAcquisitionExecutorTest.decoded
+        }
+        val result=A0AutoAcquisitionExecutor(port).run(
+            target,choices("p1"),quality,userRequested=true,optedIn=true,
+            stillAuthorized={true})
+        assertEquals(A0AutoAcquisitionExecutor.Status.PUBLISHED,result.status)
+        assertEquals(1,port.fetches)
+        assertEquals(1,port.publishes)
+        assertTrue(port.diagnosticStages.any {
+            it.first==A0AutoAcquisitionExecutor.DiagnosticStage.CANONICAL_PREFLIGHT &&
+                it.second==A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED
+        })
+    }
+
     @Test fun staleOrUnavailableCatalogBeforeTransferFailsClosedWithoutPeerBytes() {
         for(state in listOf(
             A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET,
