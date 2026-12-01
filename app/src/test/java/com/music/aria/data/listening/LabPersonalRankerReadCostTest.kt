@@ -47,6 +47,13 @@ class LabPersonalRankerReadCostTest {
             assertEquals(ids.size, behavior.summaries)
             assertEquals(ids.size, behavior.recent)
             assertTrue(result.take(10).all { it.score.isFinite() })
+            val groupedStart = System.nanoTime()
+            val grouped = ranker.rankWithEvidence(candidates, RoomRecommendationEvidenceReader(db, chunkSize = 64))
+            val groupedElapsedNs = System.nanoTime() - groupedStart
+            assertEquals(result, grouped)
+            // Both arms use the same clock and complete score projection. Timings are
+            // diagnostic host observations, not thresholds or claims of device speedup.
+            println("RecommendationLab evidence-parity pointElapsedNs=$elapsedNs groupedElapsedNs=$groupedElapsedNs")
             assertEquals(8, ratings.ratedRecordings().size)
             println("RecommendationLab read-cost unique=${ids.size} ratingSignals=${explicit.signals} " +
                 "summaries=${behavior.summaries} recentEventReads=${behavior.recent} hostElapsedNs=$elapsedNs")
