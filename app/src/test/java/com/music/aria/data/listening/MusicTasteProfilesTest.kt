@@ -156,7 +156,7 @@ class MusicTasteProfilesTest {
         val result = MusicTasteProfileBuilder().build(listOf(partial, unknown))
         assertEquals(1, result.profiles.size)
         assertEquals(1, result.seedsWithoutSemanticEvidence)
-        assertEquals(0, result.profiles.single().supportCount.let { it - 1 })
+        assertEquals(1, result.profiles.single().supportCount)
         assertTrue(result.profiles.single().confidence < 0.6)
     }
 
