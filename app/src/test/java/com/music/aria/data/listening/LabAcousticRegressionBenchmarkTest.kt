@@ -43,6 +43,9 @@ class LabAcousticRegressionBenchmarkTest {
         assertTrue(requireNotNull(result.meanControlSquaredError) > 0.4)
         assertTrue(requireNotNull(result.meanCosine) > 0.95)
         assertEquals(2, result.definedCosinePairs)
+        assertEquals(31, result.permutationCount)
+        assertTrue(requireNotNull(result.meanPermutedMse) > requireNotNull(result.meanSquaredError))
+        assertTrue(result.permutationsAtLeastAsGood < result.permutationCount)
         assertEquals(result, LabAcousticRegressionBenchmark.evaluateValidation(reference,
             plan.reversed(), train.toList().reversed().toMap(), eval.toList().reversed().toMap()))
         val absent = LabAcousticRegressionBenchmark.evaluateValidation(reference, plan, train, emptyMap())
@@ -51,6 +54,9 @@ class LabAcousticRegressionBenchmarkTest {
         assertNull(absent.meanSquaredError)
         assertNull(absent.meanControlSquaredError)
         assertEquals(0, absent.definedCosinePairs)
+        assertEquals(0, absent.permutationCount)
+        assertNull(absent.meanPermutedMse)
+        assertNull(absent.bestPermutedMse)
     }
 
     @Test
