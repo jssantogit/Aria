@@ -4338,22 +4338,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .any { it.card == item } && lease.isCurrent()
     }
 
+    internal fun currentLastFmItunesGenreTrack(
+        tag: String,
+        label: String,
+        item: ShelfItem,
+        snapshot: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
+    ): NativeGenreRecordingEvidence? {
+        val provider = BuiltInProviderKeys.ITUNES
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            lastFmGenreDiscoveryCapabilities(provider)) ?: return null
+        val fresh = itunesGenreVerifiedRecordings.evidenceFor(
+            tag, "br", (_appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty(),
+        )
+        val selected = selectAppleGenreDiscovery(tag, label, provider, snapshot, fresh, lease.isCurrent())
+        val proof = itunesGenreDiscoverySelection(item, selected) ?: return null
+        return proof.takeIf { lease.isCurrent() }
+    }
+
     internal fun openLastFmItunesGenreTrack(
         tag: String,
         label: String,
         item: ShelfItem,
         snapshot: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>?,
     ): Boolean {
-        val provider = BuiltInProviderKeys.ITUNES
-        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
-            lastFmGenreDiscoveryCapabilities(provider)) ?: return false
-        val fresh = itunesGenreVerifiedRecordings.evidenceFor(
-            tag, "br", (_appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty(),
-        )
-        val selected = selectAppleGenreDiscovery(tag, label, provider, snapshot, fresh, lease.isCurrent())
-        val proof = itunesGenreDiscoverySelection(item, selected) ?: return false
+        val proof = currentLastFmItunesGenreTrack(tag, label, item, snapshot) ?: return false
         val album = nativeItunesGenreAlbumRoute(proof) ?: return false
-        return lease.isCurrent() && openAppleHomeAlbum(album, "Álbum", proof.artist, null)
+        if (currentLastFmItunesGenreTrack(tag, label, item, snapshot) != proof) return false
+        return openAppleHomeAlbum(album, "Álbum", proof.artist, null)
     }
 
     internal fun openNativeItunesGenreTrack(
