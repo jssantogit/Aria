@@ -21,6 +21,10 @@ internal object LabFactorArtifactCodec {
         require(model.itemFactors.size <= MAX_ITEMS)
         require(model.itemFactors.keys.all { it.isNotBlank() && it.length <= MAX_ID_CHARS })
         require(model.itemSupport.values.sumOf { it.toLong() } <= model.observedSamples.toLong())
+        // Reject coefficients for which the imported fold-in step is numerically unsafe.
+        require(model.itemFactors.values.all { factors ->
+            model.policy.learningRate * (factors.sumOf { it * it } + model.policy.regularization) <= 1.0
+        })
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(MAGIC)
@@ -58,7 +62,9 @@ internal object LabFactorArtifactCodec {
     }
 
     /** Callers must supply the exact expected synthetic world and evaluation cutoff. */
-    fun decode(bytes: ByteArray, expectedCatalog: LabSharedCatalogKey, cutoff: Long): LabLatentFactorModel {
+    fun decode(bytes: ByteArray, expectedCatalog: LabSharedCatalogKey, cutoff: Long,
+        expectedRecordingIds: Set<String>): LabLatentFactorModel {
+        require(expectedRecordingIds.isNotEmpty() && expectedRecordingIds.none { it.isBlank() })
         require(bytes.size in (DIGEST_BYTES + 1)..MAX_BYTES)
         val body = bytes.copyOfRange(0, bytes.size - DIGEST_BYTES)
         require(MessageDigest.isEqual(digest(body), bytes.copyOfRange(body.size, bytes.size)))
@@ -88,7 +94,7 @@ internal object LabFactorArtifactCodec {
                 var previous: String? = null
                 repeat(count) {
                     val id = input.readUTF()
-                    require(id.isNotBlank() && id.length <= MAX_ID_CHARS)
+                    require(id.isNotBlank() && id.length <= MAX_ID_CHARS && id in expectedRecordingIds)
                     require(previous?.let { it < id } ?: true)
                     previous = id
                     support[id] = input.readInt()
