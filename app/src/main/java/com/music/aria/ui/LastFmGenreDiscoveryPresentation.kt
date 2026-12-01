@@ -1,0 +1,61 @@
+package com.music.aria.ui
+
+import com.music.aria.data.model.CatalogShelfRole
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.screens.CanonicalCatalogSearchRow
+
+/** Preserve the native route and card. Last.fm is an ordering signal only. */
+internal data class GenreDiscoveryCard(val recordingMbid: String, val card: ShelfItem)
+
+internal fun itunesGenreDiscoveryCard(proof: NativeGenreRecordingEvidence): ShelfItem? {
+    nativeItunesGenreAlbumRoute(proof) ?: return null
+    return ShelfItem(proof.title, proof.artist, null, null, proof.nativeTrackId)
+}
+
+internal fun amsGenreDiscoveryCards(
+    shelves: List<HomeShelf>,
+    proofs: List<NativeGenreRecordingEvidence>,
+): List<GenreDiscoveryCard> {
+    val cards = shelves.filter { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS }
+        .flatMap { it.items }.groupBy { it.browseId }
+    return proofs.filter { it.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB }.mapNotNull { proof ->
+        val card = cards[proof.nativeTrackId]?.distinct()?.singleOrNull()
+            ?.takeIf { it.title == proof.title && it.subtitle == proof.artist } ?: return@mapNotNull null
+        GenreDiscoveryCard(proof.recordingMbid, card)
+    }
+}
+
+internal fun musicBrainzGenreDiscoveryCard(row: CanonicalCatalogSearchRow): ShelfItem? {
+    if (admittedMusicBrainzGenreDiscoveryProofs(listOf(row)).isEmpty()) return null
+    return ShelfItem(row.title, row.subtitle.orEmpty(), row.artworkUri, null,
+        "catalog:RECORDING:${row.musicBrainzId}")
+}
+
+/** Popularity wins exact recording duplicates; unrelated editions must not
+ * be merged based on title or artist. Preserve rank among remaining candidates.
+ * Do not repeat an identical native style rail. */
+internal fun genreCommunityShelf(
+    candidates: List<GenreDiscoveryCard>,
+    existing: List<HomeShelf>,
+    popularRecordingMbids: Set<String>,
+    fromAlbumMembership: Boolean = false,
+): HomeShelf? {
+    val popularRoutes = existing.filter { it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS }
+        .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    val cards = candidates.filter {
+        it.recordingMbid !in popularRecordingMbids &&
+            !it.card.browseId.isNullOrBlank() && it.card.browseId !in popularRoutes
+    }.distinctBy { it.recordingMbid }.distinctBy { it.card.browseId }
+        .take(12).map { it.card }
+    if (cards.isEmpty()) return null
+    if (existing.any {
+        it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS &&
+            it.items.map { card -> card.browseId } == cards.map { card -> card.browseId }
+    }) return null
+    return HomeShelf(
+        if (fromAlbumMembership) "Descobertas dos álbuns" else "Descobertas da comunidade",
+        cards, catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS,
+    )
+}
