@@ -16,7 +16,7 @@ internal fun genreIdentityDemandLease(provider: ProviderKey): ProviderReadLease?
 
 /** Ordered alternatives share the exact same mandatory grants. */
 internal fun genreIdentityDemandCapabilities(provider: ProviderKey): List<List<Pair<ProviderCapability, ProviderKey>>> {
-    val required listOf(
+    val required = listOf(
         ProviderCapability.EDITORIAL_DISCOGRAPHY to provider,
         ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
     ) + if (provider == BuiltInProviderKeys.DISCOGS)
