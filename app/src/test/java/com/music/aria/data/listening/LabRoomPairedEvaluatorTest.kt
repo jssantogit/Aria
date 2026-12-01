@@ -96,6 +96,39 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun explicitEntityFeedbackIsReplayedThroughNativeDaoInBothIndependentArms() = runTest {
+        val key = LabComparisonKey(LabSplit.VALIDATION, 51, LabProfile.DRIFT, LabRatingMode.ACTIVE)
+        val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+        val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+        val releases = scenario.catalog.associate { it.recordingId to it.releaseId }
+        val context = RuntimeEnvironment.getApplication()
+        val a = LabRoomBaselineArm.open(context, credits, releases)
+        try {
+            val b = LabRoomBaselineArm.open(context, credits, releases)
+            try {
+                var artistActions = 0
+                var albumActions = 0
+                val paired = LabPairedEvaluator().compare(
+                    key, SyntheticListeningScenario.DRIFT_AT, 8,
+                    reference = {
+                        { request ->
+                            artistActions = request.entityRatingActions.count { it.kind == LabEntityKind.ARTIST }
+                            albumActions = request.entityRatingActions.count { it.kind == LabEntityKind.ALBUM }
+                            a.rank(request)
+                        }
+                    },
+                    challenger = { b::rank },
+                    includeEntityRatings = true,
+                )
+                assertEquals(paired.reference, paired.challenger)
+                assertEquals(8, paired.reference.exposures)
+                assertTrue(artistActions > 0)
+                assertTrue(albumActions > 0)
+            } finally { b.close() }
+        } finally { a.close() }
+    }
+
+    @Test
     fun isolatedArmRejectsRewrittenHistoryAndFutureRatingBeforeIngestion() = runTest {
         val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 33, LabProfile.FOCUSED)
         val credits = scenario.catalog.associate { it.recordingId to it.artistId }
