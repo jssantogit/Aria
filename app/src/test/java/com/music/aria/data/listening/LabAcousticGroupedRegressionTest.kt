@@ -78,6 +78,8 @@ class LabAcousticGroupedRegressionTest {
                     val dynamic = LabAcousticRegressionBenchmark.evaluateValidation(model, assignments, train, eval, includeDynamics = true)
                     assertEquals(result.eligible, dynamic.eligible)
                     assertEquals(result.predicted, dynamic.predicted)
+                    assertEquals(result.fittedIds, dynamic.fittedIds)
+                    assertEquals(result.predictedIds, dynamic.predictedIds)
                     assertEquals(result.meanControlSquaredError, dynamic.meanControlSquaredError)
                     assertEquals(result.permutationCount, dynamic.permutationCount)
                     println(listOf("ARIA_ACOUSTIC_ABLATION_V2", seed, label, result.eligible, result.predicted,
