@@ -2,6 +2,7 @@
 import argparse
 import csv
 import hashlib
+import io
 import json
 import re
 from collections import Counter
@@ -65,7 +66,7 @@ def plan(rows):
                          "source_url": row["track_url"], "license_url": row["license_url"],
                          "rights_review": "REQUIRED"})
     accepted.sort(key=lambda x: (x["split"], x["genre"], x["recording_id"]))
-    return {"dataset": "gclef-cmu/freetzan", "revision": REVISION, "status": "CANDIDATES_ONLY",
+    return {"dataset": "gclef-cmu/freetzan", "expected_revision": REVISION, "revision_verified": False, "status": "CANDIDATES_ONLY",
             "review_required": True, "counts": dict(Counter(x["split"] for x in accepted)),
             "excluded": dict(sorted(excluded.items())), "candidates": accepted}
 
@@ -75,10 +76,14 @@ def main():
     parser.add_argument("metadata", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    data = args.metadata.read_bytes()
+    with args.metadata.open("rb") as stream:
+        data = stream.read(4 * 1024 * 1024 + 1)
     if len(data) > 4 * 1024 * 1024:
         raise ValueError("metadata too large")
-    result = plan(csv.DictReader(data.decode("utf-8-sig").splitlines()))
+    reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))
+    if not reader.fieldnames or len(reader.fieldnames) != len(set(reader.fieldnames)) or not FIELDS <= set(reader.fieldnames):
+        raise ValueError("missing or duplicate metadata columns")
+    result = plan(reader)
     result["metadata_sha256"] = hashlib.sha256(data).hexdigest()
     with args.output.open("x", encoding="utf-8") as out:
         json.dump(result, out, ensure_ascii=False, indent=2, sort_keys=True)
