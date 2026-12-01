@@ -1,0 +1,175 @@
+package com.music.aria.data.listening
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class MusicTasteProfilesTest {
+    private fun semantic(
+        id: String,
+        genre: String? = null,
+        style: String? = null,
+        mood: String? = null,
+        coverage: MusicSemanticCoverage = MusicSemanticCoverage.COMPLETE,
+    ) = MusicSemanticEvidence(
+        recordingId = id,
+        labels = mapOf(
+            MusicSemanticField.GENRE to MusicSemanticLabels(
+                genre?.let(::setOf).orEmpty(), if (genre == null) MusicSemanticCoverage.UNKNOWN else coverage,
+            ),
+            MusicSemanticField.STYLE to MusicSemanticLabels(
+                style?.let(::setOf).orEmpty(), if (style == null) MusicSemanticCoverage.UNKNOWN else coverage,
+            ),
+            MusicSemanticField.MOOD to MusicSemanticLabels(
+                mood?.let(::setOf).orEmpty(), if (mood == null) MusicSemanticCoverage.UNKNOWN else coverage,
+            ),
+        ),
+        tempo = MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN),
+    )
+
+    private fun seed(
+        id: String,
+        genre: String,
+        style: String,
+        strength: Double = 1.0,
+        horizon: MusicTasteHorizon = MusicTasteHorizon.LONG_TERM,
+        source: MusicTasteSignalSource = MusicTasteSignalSource.EXPLICIT_RATING,
+        confidence: Double = 1.0,
+    ) = MusicTasteSeed(
+        recordingId = id,
+        evidence = semantic(id, genre, style),
+        strength = strength,
+        confidence = confidence,
+        horizon = horizon,
+        source = source,
+    )
+
+    @Test
+    fun multipleInterestsNegativeTasteAndTemporalHorizonsRemainSeparate() {
+        val seeds = listOf(
+            seed("pop-1", "pop", "dance"),
+            seed("pop-2", "pop", "dance"),
+            seed("ambient-1", "ambient", "drone"),
+            seed("ambient-2", "ambient", "drone"),
+            seed("avoid-pop", "pop", "dance", strength = -1.0),
+            seed("recent-ambient", "ambient", "drone", horizon = MusicTasteHorizon.RECENT,
+                source = MusicTasteSignalSource.LISTENING_BEHAVIOR, confidence = 0.5),
+        )
+        val builder = MusicTasteProfileBuilder()
+        val result = builder.build(seeds)
+        assertEquals(3, result.profiles.size)
+        assertEquals(0, result.seedsWithoutSemanticEvidence)
+        assertEquals(0, result.seedsBeyondProfileLimit)
+        assertEquals(2, result.profiles.count {
+            it.horizon == MusicTasteHorizon.LONG_TERM && it.polarity == MusicTastePolarity.POSITIVE
+        })
+        assertEquals(1, result.profiles.count {
+            it.horizon == MusicTasteHorizon.LONG_TERM && it.polarity == MusicTastePolarity.NEGATIVE
+        })
+        assertEquals(1, result.profiles.count {
+            it.horizon == MusicTasteHorizon.RECENT && it.polarity == MusicTastePolarity.POSITIVE
+        })
+        val pop = builder.match(semantic("candidate-pop", "pop", "dance"), result.profiles)
+        assertNotNull(pop.longTermPositive)
+        assertNotNull(pop.longTermNegative)
+        assertNull(pop.recentPositive)
+        val ambient = builder.match(semantic("candidate-ambient", "ambient", "drone"), result.profiles)
+        assertNotNull(ambient.longTermPositive)
+        assertNotNull(ambient.recentPositive)
+        assertNull(ambient.longTermNegative)
+        val unknown = builder.match(semantic("candidate-unknown"), result.profiles)
+        assertNull(unknown.longTermPositive)
+        assertNull(unknown.longTermNegative)
+        assertNull(unknown.recentPositive)
+        assertNull(unknown.recentNegative)
+    }
+
+    @Test
+    fun directRatingWinsOverBehaviorForTheSameRecordingAndHorizon() {
+        val directDislike = seed("same", "jazz", "fusion", strength = -1.0)
+        val behaviorLike = seed("same", "jazz", "fusion", strength = 1.0,
+            source = MusicTasteSignalSource.LISTENING_BEHAVIOR, confidence = 0.8)
+        val result = MusicTasteProfileBuilder().build(listOf(behaviorLike, directDislike))
+        assertEquals(1, result.duplicateSeedsCollapsed)
+        assertEquals(1, result.profiles.size)
+        assertEquals(MusicTastePolarity.NEGATIVE, result.profiles.single().polarity)
+        assertEquals(1, result.profiles.single().explicitSeedCount)
+        assertEquals(0, result.profiles.single().behaviorSeedCount)
+    }
+
+    @Test
+    fun conflictingSignalsFromTheSameSourceAreRejectedInsteadOfArbitrarilyChosen() {
+        val positive = seed("same", "jazz", "fusion", strength = 1.0)
+        val negative = seed("same", "jazz", "fusion", strength = -1.0)
+        try {
+            MusicTasteProfileBuilder().build(listOf(positive, negative))
+            fail("Conflicting explicit evidence must not be silently resolved")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test
+    fun factoryPreservesExplicitStarsAndBehaviorAsDistinctSignals() {
+        val evidence = semantic("recording", "pop", "dance")
+        val policy = PersonalRankerPolicy()
+        assertEquals(1.0, requireNotNull(MusicTasteSeedFactory.explicitRating(evidence, 5.0, policy)).strength, 0.0)
+        assertEquals(-1.0, requireNotNull(MusicTasteSeedFactory.explicitRating(evidence, 1.0, policy)).strength, 0.0)
+        assertNull(MusicTasteSeedFactory.explicitRating(evidence, 3.0, policy))
+        assertNull(MusicTasteSeedFactory.explicitRating(evidence, null, policy))
+        val recent = MusicTasteSeedFactory.listeningBehavior(
+            evidence, TasteWindowEvidence(4, 0, 0), MusicTasteHorizon.RECENT,
+        )
+        assertNotNull(recent)
+        assertEquals(MusicTasteSignalSource.LISTENING_BEHAVIOR, recent?.source)
+        assertEquals(MusicTasteHorizon.RECENT, recent?.horizon)
+        assertTrue(requireNotNull(recent).strength > 0.0)
+        assertNull(MusicTasteSeedFactory.listeningBehavior(
+            evidence, TasteWindowEvidence(1, 0, 0), MusicTasteHorizon.RECENT,
+        ))
+        assertNull(MusicTasteSeedFactory.listeningBehavior(
+            evidence, TasteWindowEvidence(2, 1, 1), MusicTasteHorizon.RECENT,
+        ))
+    }
+
+    @Test
+    fun unrelatedInterestsAreNotForcedIntoTheMaximumProfileCount() {
+        val seeds = (0 until 5).map { index ->
+            seed("isolated-$index", "genre-$index", "style-$index", strength = 1.0 - index * 0.1)
+        }
+        val result = MusicTasteProfileBuilder(maximumProfilesPerGroup = 2).build(seeds)
+        assertEquals(2, result.profiles.size)
+        assertEquals(3, result.seedsBeyondProfileLimit)
+        assertEquals(2, result.profiles.sumOf { it.supportCount })
+    }
+
+    @Test
+    fun incompleteEvidenceIsUsefulButUnknownEvidenceDoesNotCreateAProfile() {
+        val partial = seed("partial", "dream pop", "shoegaze", confidence = 0.6).copy(
+            evidence = semantic("partial", "dream pop", "shoegaze", coverage = MusicSemanticCoverage.PARTIAL),
+        )
+        val unknown = MusicTasteSeed(
+            recordingId = "unknown",
+            evidence = semantic("unknown"),
+            strength = 1.0,
+            confidence = 1.0,
+            horizon = MusicTasteHorizon.LONG_TERM,
+            source = MusicTasteSignalSource.EXPLICIT_RATING,
+        )
+        val result = MusicTasteProfileBuilder().build(listOf(partial, unknown))
+        assertEquals(1, result.profiles.size)
+        assertEquals(1, result.seedsWithoutSemanticEvidence)
+        assertEquals(0, result.profiles.single().supportCount.let { it - 1 })
+        assertTrue(result.profiles.single().confidence < 0.6)
+    }
+
+    @Test
+    fun clusteringAndProfileIdsAreIndependentOfInputOrder() {
+        val seeds = listOf(
+            seed("a", "pop", "dance"),
+            seed("b", "pop", "dance"),
+            seed("c", "jazz", "fusion"),
+            seed("d", "jazz", "fusion"),
+            seed("e", "ambient", "drone", strength = -1.0),
+        )
+        val builder = MusicTasteProfileBuilder()
+        assertEquals(builder.build(seeds), builder.build(seeds.reversed()))
+    }
+}
