@@ -34,7 +34,12 @@ class LastFmGenreLiveObservationTest {
             if (response.status == 200) runCatching {
                 val root = Json.parseToJsonElement(response.body).jsonObject
                 val rows = (root["tracks"] ?: root["toptracks"])?.jsonObject
-                    ?.get("track")?.jsonArray ?: return@runCatching
+                    ?.get("track")?.jsonArray
+                if (rows == null) {
+                    rawRows = 0
+                    rowsWithMbid = 0
+                    return@runCatching
+                }
                 rawRows = rows.size
                 rowsWithMbid = rows.count {
                     it.jsonObject["mbid"]?.jsonPrimitive?.contentOrNull
