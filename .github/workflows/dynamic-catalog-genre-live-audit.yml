@@ -1,0 +1,81 @@
+name: Dynamic catalogue · fixed live genre matrix
+on:
+  push:
+    branches: [audit/dynamic-catalog-genre-live-20261201]
+    paths: ['.github/workflows/dynamic-catalog-genre-live-audit.yml']
+permissions:
+  contents: read
+jobs:
+  genre-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    concurrency:
+      group: idm-catalog-live-full
+      cancel-in-progress: false
+    env:
+      IDM_CATALOG_LIVE: '1'
+      IDM_CATALOG_LIVE_SCOPE: full
+      IDM_CATALOG_METRICS_DIR: ${{ github.workspace }}/genre-live-metrics
+      IDM_CATALOG_DISCOGS_TOKEN: ${{ secrets.DISCOGS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Observe the fixed 45-cell catalogue genre corpus
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          mkdir -p "$IDM_CATALOG_METRICS_DIR"
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests 'com.music.aria.IdmCatalogLiveObservationTest.live_genre_parity_matrix'
+      - name: Verify completeness and publish only aggregate measurements
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          tags = ("pop", "rock", "hip_hop", "electronic", "jazz", "k_pop",
+                  "metal", "rnb", "folk", "hard_rock", "house", "techno",
+                  "trance", "smooth_jazz", "bluegrass")
+          expected = {f"live_genre_matrix_{p}_{t}.json" for p in
+                      ("musicbrainz", "itunes", "discogs") for t in tags}
+          folder = Path(os.environ["IDM_CATALOG_METRICS_DIR"])
+          actual = {p.name for p in folder.glob("live_genre_matrix_*.json")}
+          lines = ["# Fixed live genre matrix", "",
+                   "Coverage observation, not a synthetic parity claim.", "",
+                   "| Scenario | Landing | Cumulative | Target | Status |",
+                   "|---|---:|---:|---:|---|"]
+          complete = actual == expected
+          for name in sorted(expected & actual):
+              row = json.loads((folder / name).read_text())
+              if row.get("mode") != "live-network-observation":
+                  complete = False
+                  continue
+              values = [row.get(k) for k in ("landing_visible_releases", "displayed_unique", "verified_target")]
+              status = row.get("status")
+              if any(type(v) is not int or v < 0 for v in values) or not isinstance(status, str) or not status.replace("_", "").isalnum() or len(status) > 80:
+                  complete = False
+                  continue
+              lines.append("| " + " | ".join(map(str, [name.removeprefix("live_genre_matrix_").removesuffix(".json"), *values, status])) + " |")
+              print("DYNAMIC_GENRE_LIVE", name, *values, status)
+          lines += ["", f"Expected: {len(expected)}; observed reports: {len(actual & expected)}.",
+                    "Source errors and missing credentials are observations, not successful coverage."]
+          report = "\n".join(lines) + "\n"
+          Path("genre-live-report.md").write_text(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(report)
+          if not complete:
+              raise SystemExit("Incomplete or invalid fixed corpus")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dynamic-genre-live-aggregate
+          path: genre-live-report.md
+          if-no-files-found: warn
+          retention-days: 7
