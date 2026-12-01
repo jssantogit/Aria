@@ -101,6 +101,8 @@ internal data class MusicTasteProfile(
     val tempoSupportCount: Int = 0,
     val tempoConfidence: Double = 0.0,
     val contributions: Map<String, MusicTasteContribution> = emptyMap(),
+    val contributorConfidenceSum: Double = 0.0,
+    val centroidNormSquared: Double = centroid.values.sumOf { it * it },
 )
 
 internal data class MusicTasteProfileBuildResult(
@@ -264,19 +266,42 @@ internal class MusicTasteProfileBuilder(
             profiles.asSequence()
                 .filter { it.horizon == horizon && it.polarity == polarity }
                 .mapNotNull { profile ->
-                    if (excludeOwnContribution) withoutContributor(profile, evidence.recordingId) else profile
-                }
-                .mapNotNull { profile ->
-                    cosine(vector, profile.centroid)?.takeIf { it > 0.0 }?.let { similarity ->
-                        MusicTasteProfileMatch(
-                            profileId = profile.id,
-                            similarity = similarity,
-                            profileConfidence = profile.confidence,
-                            tempoSimilarity = reportedTempoSimilarity(evidence, profile),
-                            affinity = (similarity * profile.confidence * candidateConfidence).coerceIn(0.0, 1.0),
-                            candidateEvidenceConfidence = candidateConfidence,
-                        )
+                    val own = if (excludeOwnContribution) profile.contributions[evidence.recordingId] else null
+                    val similarity: Double
+                    val confidence: Double
+                    if (own == null) {
+                        similarity = cosine(vector, profile.centroid)?.takeIf { it > 0.0 }
+                            ?: return@mapNotNull null
+                        confidence = profile.confidence
+                    } else {
+                        val remaining = profile.effectiveSupport - own.weight
+                        if (profile.supportCount <= 1 || remaining <= 1e-12) return@mapNotNull null
+                        // Cosine is invariant to the common positive centroid divisor.
+                        // Subtract the candidate's weighted unit vector without copying
+                        // the centroid or traversing the full contributor list.
+                        val scale = own.weight / profile.effectiveSupport
+                        val dot = vector.entries.sumOf { (token, value) ->
+                            value * ((profile.centroid[token] ?: 0.0) - scale * (own.vector[token] ?: 0.0))
+                        }
+                        val cross = own.vector.entries.sumOf { (token, value) ->
+                            value * (profile.centroid[token] ?: 0.0)
+                        }
+                        val ownNorm = own.vector.values.sumOf { it * it }
+                        val normSquared = profile.centroidNormSquared - 2.0 * scale * cross + scale * scale * ownNorm
+                        if (dot <= 1e-12 || normSquared <= 1e-24) return@mapNotNull null
+                        similarity = (dot / sqrt(normSquared)).coerceIn(0.0, 1.0)
+                        val meanConfidence = ((profile.contributorConfidenceSum - own.confidence) /
+                            (profile.supportCount - 1)).coerceIn(0.0, 1.0)
+                        confidence = (meanConfidence * (1.0 - exp(-remaining))).coerceIn(0.0, 1.0)
                     }
+                    MusicTasteProfileMatch(
+                        profileId = profile.id,
+                        similarity = similarity,
+                        profileConfidence = confidence,
+                        tempoSimilarity = if (own == null) reportedTempoSimilarity(evidence, profile) else null,
+                        affinity = (similarity * confidence * candidateConfidence).coerceIn(0.0, 1.0),
+                        candidateEvidenceConfidence = candidateConfidence,
+                    )
                 }
                 .maxWithOrNull(compareBy<MusicTasteProfileMatch> { it.affinity }.thenBy { it.profileId })
         return MusicTasteAffinity(
@@ -284,34 +309,6 @@ internal class MusicTasteProfileBuilder(
             longTermNegative = best(MusicTasteHorizon.LONG_TERM, MusicTastePolarity.NEGATIVE),
             recentPositive = best(MusicTasteHorizon.RECENT, MusicTastePolarity.POSITIVE),
             recentNegative = best(MusicTasteHorizon.RECENT, MusicTastePolarity.NEGATIVE),
-        )
-    }
-
-    /**
-     * Fixed-cluster leave-one-out, not a full reclustering. Use other contributors'
-     * sufficient statistics; singleton clusters abstain. Tempo is diagnostic only and
-     * is withheld after removal rather than presenting a stale aggregate.
-     */
-    private fun withoutContributor(profile: MusicTasteProfile, id: String): MusicTasteProfile? {
-        val own = profile.contributions[id] ?: return profile
-        if (profile.supportCount <= 1) return null
-        val remaining = profile.effectiveSupport - own.weight
-        if (remaining <= 1e-12) return null
-        val count = profile.supportCount - 1
-        val centroid = profile.centroid.mapNotNull { (token, value) ->
-            val sum = value * profile.effectiveSupport - (own.vector[token] ?: 0.0) * own.weight
-            if (sum <= 1e-12) null else token to (sum / remaining)
-        }.toMap()
-        if (centroid.isEmpty()) return null
-        val meanConfidence = ((profile.contributions.values.sumOf { it.confidence } - own.confidence) / count)
-            .coerceIn(0.0, 1.0)
-        return profile.copy(
-            centroid = centroid, supportCount = count, effectiveSupport = remaining,
-            confidence = (meanConfidence * (1.0 - exp(-remaining))).coerceIn(0.0, 1.0),
-            explicitSeedCount = profile.explicitSeedCount - if (own.source == MusicTasteSignalSource.EXPLICIT_RATING) 1 else 0,
-            behaviorSeedCount = profile.behaviorSeedCount - if (own.source == MusicTasteSignalSource.LISTENING_BEHAVIOR) 1 else 0,
-            reportedTempoCenterBpm = null, tempoSupportCount = 0, tempoConfidence = 0.0,
-            contributions = emptyMap(),
         )
     }
 
@@ -394,6 +391,7 @@ internal class MusicTasteProfileBuilder(
                 tempoSupportCount = tempoSupport,
                 tempoConfidence = stableTempoConfidence,
                 contributions = contributions.toMap(),
+                contributorConfidenceSum = confidenceSum,
             )
         }
     }
