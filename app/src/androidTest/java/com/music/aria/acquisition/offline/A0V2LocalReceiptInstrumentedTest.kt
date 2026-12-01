@@ -124,7 +124,7 @@ class A0V2LocalReceiptInstrumentedTest {
                     mediumNumber=medium,trackNumber=position)))
         }
         val target=slot(1,"Fixture Song",1,1)
-        val reference=listOf(slot(2,"Fixture Song (Chinese Version)",2,1),
+        val reference=listOf(slot(2,"宣告 (Fixture Song)",2,1),
             slot(3,"Other Song",1,2),slot(4,"Third Song",1,3))
         assertTrue(com.music.aria.acquisition.a0.A0V2EvidenceExtractor.requiresExplicitPosition(target,reference))
         assertTrue(com.music.aria.acquisition.a0.A0V2EvidenceExtractor.requiresExplicitDisc(target,reference))
@@ -132,6 +132,9 @@ class A0V2LocalReceiptInstrumentedTest {
             "position-correct" to A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE,
             "position-wrong" to A0V2PostTransferGate.Status.REJECT,
             "disc-wrong" to A0V2PostTransferGate.Status.REJECT,
+            "track-total-wrong" to A0V2PostTransferGate.Status.REJECT,
+            "disc-total-wrong" to A0V2PostTransferGate.Status.REJECT,
+            "position-no-total" to A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE,
             "correct" to A0V2PostTransferGate.Status.INCONCLUSIVE)
         for((name,status) in expected) {
             inspect(name) { receipt,_,_ ->
@@ -145,6 +148,8 @@ class A0V2LocalReceiptInstrumentedTest {
                 when(name) {
                     "position-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_POSITION_CONFLICT in reasons)
                     "disc-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_POSITION_CONFLICT in reasons)
+                    "track-total-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_TOTAL_CONFLICT in reasons)
+                    "disc-total-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_TOTAL_CONFLICT in reasons)
                     "correct" -> {
                         assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_POSITION_MISSING in reasons)
                         assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_POSITION_MISSING in reasons)
@@ -235,6 +240,9 @@ class A0V2LocalReceiptInstrumentedTest {
                     assess("2/15").status)
                 assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,assess(null).status)
                 assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,assess("1/15").status)
+                val wrongTotal=assess("2/14")
+                assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,wrongTotal.status)
+                assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_TOTAL_CONFLICT in wrongTotal.reasons)
                 assertFalse(assess("2/15").provesRecordingIdentity)
                 assertFalse(assess("2/15").authorizesPublication)
             }

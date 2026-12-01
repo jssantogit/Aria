@@ -15,9 +15,13 @@ make_fixture correct 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixtu
 make_fixture wrong-artist 320k -metadata 'title=Fixture Song' -metadata 'artist=Other Artist' -metadata 'album=Fixture Album'
 make_fixture remix 320k -metadata 'title=Fixture Song (Remix)' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album'
 # Equal title/artist/album/duration but different embedded slots.
-make_fixture position-correct 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/15' -metadata 'disc=1/2'
-make_fixture position-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=14/15' -metadata 'disc=1/2'
-make_fixture disc-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/15' -metadata 'disc=2/2'
+make_fixture position-correct 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/3' -metadata 'disc=1/2'
+make_fixture position-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=2/3' -metadata 'disc=1/2'
+make_fixture disc-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/3' -metadata 'disc=2/2'
+# Correct positions but contradictory declared totals.
+make_fixture track-total-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/15' -metadata 'disc=1/2'
+make_fixture disc-total-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/3' -metadata 'disc=1/3'
+make_fixture position-no-total 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1' -metadata 'disc=1'
 make_fixture untagged 320k
 make_fixture low-quality 128k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album'
 make_fixture alias-correct 320k -metadata 'title=VERY NICE' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/4'
