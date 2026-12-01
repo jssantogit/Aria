@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test offline planner
-        run: python3 -m unittest discover -s scripts/recommendation -p 'test_plan_acoustic_corpus.py'
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_*acoustic*.py'
       - name: Fetch pinned public metadata only
         run: |
           mkdir -p "$RUNNER_TEMP/aria-corpus"
@@ -41,3 +41,11 @@ jobs:
           summary = {k: plan[k] for k in ("expected_revision", "revision_verified", "metadata_sha256", "status", "counts", "excluded")}
           print("ARIA_CORPUS_PREFLIGHT " + json.dumps(summary, sort_keys=True))
           PY
+      - name: Produce candidate readiness and review tasks (not authorization)
+        run: python3 scripts/recommendation/report_acoustic_readiness.py "$RUNNER_TEMP/aria-corpus/candidates.json" "$RUNNER_TEMP/aria-corpus/review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-acoustic-candidate-review
+          path: ${{ runner.temp }}/aria-corpus/review.json
+          if-no-files-found: error
+          retention-days: 7
