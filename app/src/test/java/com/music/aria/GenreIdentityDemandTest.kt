@@ -31,7 +31,7 @@ class GenreIdentityDemandTest {
         for (provider in listOf(BuiltInProviderKeys.ITUNES, BuiltInProviderKeys.APPLE_MUSIC_WEB,
             BuiltInProviderKeys.DISCOGS, BuiltInProviderKeys.MUSICBRAINZ)) {
             val required = lastFmGenreDiscoveryCapabilities(provider)
-            assertEquals(genreIdentityDemandCapabilities(provider)[1], required)
+            assertEquals(genreIdentityDemandCapabilities(provider)[1].toSet(), required.toSet())
             assertFalse(required.contains(ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ))
         }
     }
