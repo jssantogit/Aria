@@ -23,6 +23,8 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     private val order=indices.toList()
     private var next=0
     private var current:Attempt?=null
+    private class PendingReceipt(val receipt:A0VerifiedByteStager.Receipt,val directory:File)
+    private var pendingReceipt:PendingReceipt?=null
     private class LocalObservation(val receipt:A0VerifiedByteStager.Receipt,
         val result:A0V2AndroidReceiptValidation.Result)
     private var localObservation:LocalObservation?=null
@@ -52,6 +54,15 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         state=State.RECEIVED
         return true
     }
+    /** Bind the exact local fixture when it enters the received state. */
+    @Synchronized fun receivedLocal(attempt:Attempt,receipt:A0VerifiedByteStager.Receipt,
+        privateDirectory:File):Boolean {
+        if(current!==attempt || state!=State.ACCEPTED)return false
+        pendingReceipt=PendingReceipt(receipt,privateDirectory)
+        state=State.RECEIVED
+        return true
+    }
+
     private fun cancellationRequested(cancelled:()->Boolean):Boolean =
         Thread.currentThread().isInterrupted || try { cancelled() } catch(_:Exception) { true }
 
@@ -60,7 +71,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     @Synchronized fun validate(attempt:Attempt,receiptBytes:Long,actualBytes:Long,
         decoded:A0AutoPostTransferTechnicalGate.Decoded?,
         tags:A0V2ReceivedIdentityGate.Tags?):Boolean {
-        if(current!==attempt || state!=State.RECEIVED)return false
+        if(current!==attempt || state!=State.RECEIVED || pendingReceipt!=null)return false
         val requested=intent ?:return false
         val claim=claims.getOrNull(attempt.candidateIndex) ?:return false
         if(receiptBytes!=claim.sizeBytes) {
@@ -85,6 +96,8 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         privateDirectory:File,cancelled:()->Boolean={false}):Boolean {
         val (requested,claim)=synchronized(this) {
             if(current!==attempt || state!=State.RECEIVED)return false
+            val pending=pendingReceipt ?:return false
+            if(pending.receipt!==receipt || pending.directory!=privateDirectory)return false
             val requested=intent ?:return false
             val claim=claims.getOrNull(attempt.candidateIndex) ?:return false
             state=State.INSPECTING
@@ -101,6 +114,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
         val revoked=stopped()
         return synchronized(this) {
             if(current!==attempt || state!=State.INSPECTING)return@synchronized false
+            pendingReceipt=null
             state=when {
                 revoked || result?.status==A0V2AndroidReceiptValidation.Status.CANCELLED -> State.STOPPED
                 result?.status==A0V2AndroidReceiptValidation.Status.INTEGRITY_FAILED -> State.REJECTED
@@ -167,6 +181,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
                 State.INSPECTING,State.VALIDATED,State.RECHECKING))
             state=State.STOPPED
         localObservation=null
+        pendingReceipt=null
         current=null
     }
     companion object {

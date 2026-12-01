@@ -91,7 +91,7 @@ class A0V2LocalReceiptInstrumentedTest {
         val flow=A0V2AttemptLifecycle.preview(intent,listOf(offer,offer),listOf("fixture-a","fixture-b"))
         val attempt=checkNotNull(flow.begin())
         assertTrue(flow.accepted(attempt))
-        assertTrue(flow.received(attempt))
+        assertTrue(flow.receivedLocal(attempt,receipt,checkNotNull(receipt.file.parentFile)))
         assertFalse(flow.authorizesTransfer)
         assertFalse(flow.authorizesPublication)
         return flow to attempt
@@ -101,6 +101,10 @@ class A0V2LocalReceiptInstrumentedTest {
         inspect("correct") { receipt,_,_ ->
             val root=checkNotNull(receipt.file.parentFile)
             val (flow,attempt)=localAttempt(receipt)
+            assertFalse(flow.validateLocalReceipt(attempt,receipt.copy(),root))
+            assertFalse(flow.validateLocalReceipt(attempt,receipt,checkNotNull(root.parentFile)))
+            assertFalse(flow.validate(attempt,receipt.byteCount,receipt.byteCount,null,null))
+            assertEquals(A0V2AttemptLifecycle.State.RECEIVED,flow.state)
             assertTrue(flow.validateLocalReceipt(attempt,receipt,root))
             assertEquals(A0V2AttemptLifecycle.State.VALIDATED,flow.state)
             assertFalse(flow.beginPublication(attempt))
@@ -142,6 +146,19 @@ class A0V2LocalReceiptInstrumentedTest {
             })
             assertEquals(A0V2AttemptLifecycle.State.STOPPED,badCallback.state)
             assertNull(badCallback.begin())
+
+            val (modified,modifiedAttempt)=localAttempt(receipt)
+            assertTrue(modified.validateLocalReceipt(modifiedAttempt,receipt,root))
+            java.io.RandomAccessFile(receipt.file,"rw").use {
+                it.seek(receipt.byteCount-1)
+                val last=it.readUnsignedByte()
+                it.seek(receipt.byteCount-1)
+                it.writeByte(last xor 1)
+            }
+            assertFalse(modified.previewLocalPublicationBoundary(modifiedAttempt,receipt))
+            assertEquals(A0V2AttemptLifecycle.State.REJECTED,modified.state)
+            assertFalse(modified.beginPublication(modifiedAttempt))
+            assertNull(modified.begin())
         }
     }
 
