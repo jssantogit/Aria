@@ -143,24 +143,27 @@ class LastFmGenreDiscoveryPresentationTest {
         val known = visibleGenreRecordingMbids(existing, listOf(evidence, unseenEvidence), emptyList())
         assertEquals(setOf(visible.recordingMbid), known)
         assertEquals(listOf(unseen.card), genreCommunityShelf(listOf(alternate, unseen), existing, known)?.items)
-        assertTrue(visibleGenreRecordingMbids(existing,
-            listOf(evidence, evidence.copy(recordingMbid = unseen.recordingMbid)), emptyList()).isEmpty())
-        assertTrue(visibleGenreRecordingMbids(existing,
-            listOf(evidence, evidence.copy(artist = "Contradictory credit")), emptyList()).isEmpty())
+        assertEquals(setOf(visible.recordingMbid, unseen.recordingMbid),
+            visibleGenreRecordingMbids(existing,
+                listOf(evidence, evidence.copy(recordingMbid = unseen.recordingMbid)), emptyList()))
+        assertEquals(setOf(visible.recordingMbid),
+            visibleGenreRecordingMbids(existing,
+                listOf(evidence, evidence.copy(artist = "Contradictory credit")), emptyList()))
         val alternateVisible = candidate(1, "itunes:br:track:alternate")
             .let { it.copy(card = it.card.copy(title = "Different title")) }
         val twoRoutes = listOf(style.copy(items = listOf(visible.card, alternateVisible.card)), albums)
-        assertTrue(visibleGenreRecordingMbids(twoRoutes,
+        assertEquals(setOf(visible.recordingMbid), visibleGenreRecordingMbids(twoRoutes,
             listOf(evidence, evidence.copy(
                 nativeTrackId = alternateVisible.card.browseId!!,
                 title = "Different title",
-            )), emptyList()).isEmpty())
+            )), emptyList()))
         val discogsProof = DiscogsGenreRecordingProof(123, "1", visible.recordingMbid,
             visible.card.title, visible.card.subtitle)
         val discogsCard = discogsGenreRecordingCard(discogsProof)!!
         val discogsStyle = style.copy(items = listOf(discogsCard))
-        assertTrue(visibleGenreRecordingMbids(listOf(discogsStyle), emptyList(),
-            listOf(discogsProof, discogsProof.copy(title = "Contradictory title"))).isEmpty())
+        assertEquals(setOf(visible.recordingMbid),
+            visibleGenreRecordingMbids(listOf(discogsStyle), emptyList(),
+                listOf(discogsProof, discogsProof.copy(title = "Contradictory title"))))
     }
 
     @Test fun highestRankedTrackRemainsTheLeaderEvenWhenItsDisplayedCreditIsMissing() {
