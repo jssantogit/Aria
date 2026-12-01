@@ -43,7 +43,28 @@ internal object A0V2AndroidReceiptValidation {
     }
     fun inspect(intent:A0CanonicalAcquisitionIntent,extension:String,
         receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
-        cancelled:()->Boolean={false}):Result {
+        cancelled:()->Boolean={false}):Result =
+        inspectBound(intent,extension,receipt,privateDirectory,null,cancelled)
+
+    /** Shadow receipt inspection retaining the immutable canonical request.
+     * Caller supplies the same reference as the preceding selection. This
+     * does not fetch providers or independently verify reference provenance.
+     */
+    fun inspectCanonical(target:com.music.aria.download.SoulseekBatchPlan.Entry,
+        profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>,
+        extension:String,receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
+        cancelled:()->Boolean={false}):Result? {
+        val prepared=target.prepared ?:return null
+        if(A0V2EvidenceExtractor.intent(target,profile)!==prepared.intent)return null
+        val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,siblings)
+        return inspectBound(prepared.intent,extension,receipt,privateDirectory,position,cancelled)
+    }
+
+    private fun inspectBound(intent:A0CanonicalAcquisitionIntent,extension:String,
+        receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
+        position:A0V2ReceivedIdentityGate.PositionRequirement?,
+        cancelled:()->Boolean):Result {
         check(Looper.myLooper()!=Looper.getMainLooper())
         fun stop(s:A0V2ReceiptIntegrity.Status,before:A0V2ReceiptIntegrity.Status,
             after:A0V2ReceiptIntegrity.Status?=null)=Result(
@@ -58,7 +79,7 @@ internal object A0V2AndroidReceiptValidation {
         if(cancelled() || Thread.currentThread().isInterrupted)
             return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before,after)
         val verdict=A0V2PostTransferGate.assess(intent,extension,receipt.byteCount,
-            receipt.file.length(),decoded,tags)
+            receipt.file.length(),decoded,tags,position)
         return Result(Status.OBSERVED,before,after,verdict,
             if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)receipt else null,
             if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)privateDirectory else null)

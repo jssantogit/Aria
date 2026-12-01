@@ -11,7 +11,8 @@ internal object A0V2ReceivedIdentityGate {
     enum class Reason { NO_TAGS, INVALID_TAG, TITLE_MISSING, TITLE_CONFLICT,
         ARTIST_MISSING, ARTIST_CONFLICT, ALBUM_MISSING, ALBUM_CONFLICT,
         VERSION_UNCONFIRMED, EXACT_EDITION_UNPROVEN, TRACK_POSITION_MISSING,
-        TRACK_POSITION_CONFLICT, DISC_POSITION_MISSING, DISC_POSITION_CONFLICT }
+        TRACK_POSITION_CONFLICT, DISC_POSITION_MISSING, DISC_POSITION_CONFLICT,
+        POSITION_REFERENCE_MISMATCH }
     class Tags(val title:String?,val artist:String?,val album:String?,
         val trackPosition:String?=null,val discPosition:String?=null) {
         override fun toString()="ReceivedTags(redacted)"
@@ -23,14 +24,16 @@ internal object A0V2ReceivedIdentityGate {
     /** Bound by the same prepared slot/reference used during selection.
      * Unknown canonical positions cannot produce a positive receipt verdict. */
     internal class PositionRequirement private constructor(
+        private val boundIntent:A0CanonicalAcquisitionIntent,
         val track:Int?,val disc:Int?,val requireDisc:Boolean) {
+        fun matches(intent:A0CanonicalAcquisitionIntent):Boolean=boundIntent===intent
         companion object {
             fun fromReference(target:com.music.aria.download.SoulseekBatchPlan.Entry,
                 siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>):PositionRequirement? {
                 if(!A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings))return null
-                val slot=target.prepared
-                return PositionRequirement(slot?.trackNumber?.takeIf { it>0 },
-                    slot?.mediumNumber?.takeIf { it>0 },
+                val slot=target.prepared ?:return null
+                return PositionRequirement(slot.intent,slot.trackNumber?.takeIf { it>0 },
+                    slot.mediumNumber?.takeIf { it>0 },
                     A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings))
             }
         }
@@ -47,6 +50,8 @@ internal object A0V2ReceivedIdentityGate {
 
     fun assess(intent:A0CanonicalAcquisitionIntent,tags:Tags?,
         position:PositionRequirement?=null):Assessment {
+        if(position!=null && !position.matches(intent))
+            return Assessment(Status.INCONCLUSIVE,setOf(Reason.POSITION_REFERENCE_MISMATCH))
         if(tags==null)return Assessment(Status.INCONCLUSIVE,setOf(Reason.NO_TAGS))
         val missing=linkedSetOf<Reason>()
         val conflicts=linkedSetOf<Reason>()
