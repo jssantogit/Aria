@@ -601,6 +601,15 @@ class LabRoomPairedEvaluatorTest {
             projection.trainingIds.sorted().map { model.itemFactors.getValue(it)[dim] }.average()
         }
         val meanProjected = projected.keys.associateWith { mean }
+        // Negative control: destroy the correspondence between acoustic observations
+        // and item vectors while retaining the training feature distribution.
+        val ids = training.keys.sorted()
+        val shuffled = ids.map { training.getValue(it) }.toMutableList()
+        java.util.Collections.shuffle(shuffled, java.util.Random(320_12345L))
+        val scrambled = ids.zip(shuffled).toMap()
+        val shuffledProjection = requireNotNull(LabAcousticFactorProjection.fit(model, scrambled))
+            .project(model, original.recordingIds, descriptors)
+        assertEquals(projected.keys, shuffledProjection.keys)
         val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(320))
         val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
         val evaluator = LabPairedEvaluator()
@@ -608,6 +617,7 @@ class LabRoomPairedEvaluatorTest {
         for ((control, label) in listOf(
             emptyMap<String, List<Double>>() to "temporal-vs-acoustic-cold",
             meanProjected to "mean-vs-acoustic-cold",
+            shuffledProjection to "shuffled-vs-acoustic-cold",
         )) {
             val targetRows = mutableListOf<LabPairedComparison>()
             val report = LabMatrixEvaluator().run(plan) { key ->
