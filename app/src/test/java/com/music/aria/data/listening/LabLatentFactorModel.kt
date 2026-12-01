@@ -100,10 +100,16 @@ internal data class LabLatentFactorModel(
     }
 
     /** Shared frozen fold-in for causal temporal experiments; item space never changes. */
-    internal fun predictSamples(input: List<LabFactorSample>, eligible: Set<String>): Map<String, Double> {
+    internal fun predictSamples(input: List<LabFactorSample>, eligible: Set<String>,
+        projectedFactors: Map<String, List<Double>> = emptyMap()): Map<String, Double> {
         require(input.map { it.listenerId }.distinct().size <= 1)
         require(input.map { it.recordingId }.distinct().size == input.size)
         require(input.all { it.recordingId in eligible })
+        require(projectedFactors.all { (id, vector) ->
+            id in eligible && id !in itemFactors && vector.size == policy.dimensions &&
+                vector.all(Double::isFinite) &&
+                policy.learningRate * (vector.sumOf { it * it } + policy.regularization) <= 1.0
+        })
         val samples = input.filter { it.recordingId in itemFactors }.sortedBy { it.recordingId }
         if (samples.isEmpty()) return emptyMap()
         val user = DoubleArray(policy.dimensions)
@@ -117,8 +123,12 @@ internal data class LabLatentFactorModel(
             }
         }
         require(user.all(Double::isFinite))
-        return itemFactors.filterKeys { it in eligible }.mapValues { (_, item) ->
+        val trained = itemFactors.filterKeys { it in eligible }.mapValues { (_, item) ->
             user.indices.sumOf { user[it] * item[it] }.coerceIn(-1.0, 1.0)
+        }
+        // Cold vectors are score-only; never use them to fold in the listener.
+        return if (projectedFactors.isEmpty()) trained else trained + projectedFactors.mapValues { (_, item) ->
+            0.5 * user.indices.sumOf { user[it] * item[it] }.coerceIn(-1.0, 1.0)
         }
     }
 }
