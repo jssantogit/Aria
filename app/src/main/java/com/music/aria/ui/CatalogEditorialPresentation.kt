@@ -14,6 +14,15 @@ internal data class CatalogEditorialSelection(
     val state: UiState<List<HomeShelf>>,
 )
 
+/** Selection and dispatch must agree on the same projected content.
+ * A successful transport containing only empty shelves is a settled miss. */
+internal fun nonEmptyEditorialShelfState(state: UiState<List<HomeShelf>>?): UiState<List<HomeShelf>> =
+    when (state) {
+        is UiState.Success -> UiState.Success(state.data.filter { it.items.isNotEmpty() })
+        is UiState.Error -> state
+        else -> UiState.Loading
+    }
+
 /** No backend is mandatory; a loading primary cannot be bypassed by stale secondary data. */
 internal fun selectCatalogEditorial(
     ordered: List<ProviderKey>,
