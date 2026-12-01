@@ -71,6 +71,24 @@ internal interface ListeningEventDao {
         recordingIds: List<String>,
     ): List<SmartPlaylistBehaviorEvidenceRow>
 
+    /** Exact ranker aggregate, unlike the reduced Smart Playlist projection. */
+    @Query(
+        """
+        SELECT recordingId,
+            SUM(CASE WHEN type = 'PLAYBACK_STARTED' THEN 1 ELSE 0 END) AS starts,
+            SUM(CASE WHEN type = 'PLAYBACK_COMPLETED' THEN 1 ELSE 0 END) AS completions,
+            SUM(CASE WHEN type = 'PLAYBACK_SKIPPED_EARLY' THEN 1 ELSE 0 END) AS earlySkips,
+            SUM(CASE WHEN type = 'PLAYBACK_SKIPPED_LATE' THEN 1 ELSE 0 END) AS lateSkips,
+            SUM(CASE WHEN type = 'PLAYBACK_INTERRUPTED' THEN 1 ELSE 0 END) AS interruptions,
+            SUM(CASE WHEN listenedDurationMs IS NOT NULL THEN listenedDurationMs ELSE 0 END) AS totalListenedMs,
+            MAX(occurredAtEpochMs) AS lastEventAtEpochMs
+        FROM listening_event
+        WHERE recordingId IN (:recordingIds)
+        GROUP BY recordingId
+        """,
+    )
+    suspend fun recommendationSummariesForIds(recordingIds: List<String>): List<RecordingBehaviorSummary>
+
     @Query("SELECT * FROM listening_session WHERE id = :sessionId")
     suspend fun session(sessionId: String): ListeningSessionEntity?
 
