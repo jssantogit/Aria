@@ -5,6 +5,7 @@ import com.music.aria.data.catalog.metadata.LastFmGenreTrackRead
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.data.providers.ProviderReadLease
 import com.music.aria.data.providers.ProviderRuntime
 
@@ -16,6 +17,7 @@ internal suspend fun <T> readLastFmGenreDiscovery(
     route: String,
     label: String,
     provider: ProviderKey,
+    gate: () -> ProviderPolicyGate? = { ProviderRuntime.gateOrNull() },
     currentProofs: () -> List<T>,
 ): LastFmGenreDiscoverySnapshot<T>? {
     if (route.isBlank() || label.isBlank() || provider !in setOf(
@@ -23,16 +25,19 @@ internal suspend fun <T> readLastFmGenreDiscovery(
             BuiltInProviderKeys.DISCOGS, BuiltInProviderKeys.MUSICBRAINZ,
         )) return null
     val capabilities = lastFmGenreDiscoveryCapabilities(provider)
-    val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), capabilities) ?: return null
+    val owner = gate() ?: return null
+    val lease = ProviderReadLease.acquire(owner, capabilities) ?: return null
+    fun currentLease() = gate() === owner && lease.isCurrent()
     val requested = currentProofs().distinct()
-    if (requested.isEmpty() || !lease.isCurrent()) return null
+    if (requested.isEmpty() || !currentLease()) return null
     val result = reader.readTopTracks(label) as? LastFmGenreTrackRead.Success ?: return null
-    if (!lease.isCurrent()) return null
+    if (!currentLease()) return null
     val live = currentProofs().toSet()
-    if (requested.none { it in live } || !lease.isCurrent()) return null
+    if (requested.none { it in live } || !currentLease() ||
+        !reader.isCurrentTrackRead(label, result)) return null
     // Retain the entire original batch to allow the selector to detect conflicts.
     return LastFmGenreDiscoverySnapshot(route, label, provider, requested, result.hints) {
-        lease.isCurrent() && reader.isCurrentTrackRead(label, result)
+        currentLease() && reader.isCurrentTrackRead(label, result)
     }
 }
 
