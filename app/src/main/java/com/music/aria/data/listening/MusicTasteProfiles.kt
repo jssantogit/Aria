@@ -112,6 +112,17 @@ internal data class MusicTasteProfileBuildResult(
     val seedsBeyondProfileLimit: Int,
 )
 
+/** A conservative opt-in gate; corroboration is not proof of metadata correctness. */
+internal data class MusicTasteMatchGuard(
+    val minimumSharedFields: Int = 1,
+    val minimumRemainingSupport: Int = 1,
+) {
+    init {
+        require(minimumSharedFields in 1..MusicSemanticField.values().size)
+        require(minimumRemainingSupport in 1..2_000)
+    }
+}
+
 internal data class MusicTasteProfileMatch(
     val profileId: String,
     val similarity: Double,
@@ -258,6 +269,7 @@ internal class MusicTasteProfileBuilder(
         evidence: MusicSemanticEvidence,
         profiles: List<MusicTasteProfile>,
         excludeOwnContribution: Boolean = false,
+        guard: MusicTasteMatchGuard = MusicTasteMatchGuard(),
     ): MusicTasteAffinity {
         val vector = semanticVector(evidence)
         val candidateConfidence = semanticEvidenceConfidence(evidence)
@@ -268,6 +280,15 @@ internal class MusicTasteProfileBuilder(
                 .filter { it.horizon == horizon && it.polarity == polarity }
                 .mapNotNull { profile ->
                     val own = if (excludeOwnContribution) profile.contributions[evidence.recordingId] else null
+                    val remainingSupport = profile.supportCount - if (own == null) 0 else 1
+                    if (remainingSupport < guard.minimumRemainingSupport) return@mapNotNull null
+                    if (guard.minimumSharedFields > 1) {
+                        val scale = if (own == null) 0.0 else own.weight / profile.effectiveSupport
+                        val sharedFields = vector.keys.filter { token ->
+                            (profile.centroid[token] ?: 0.0) - scale * (own?.vector?.get(token) ?: 0.0) > 1e-12
+                        }.map { it.substringBefore(':') }.distinct().size
+                        if (sharedFields < guard.minimumSharedFields) return@mapNotNull null
+                    }
                     val similarity: Double
                     val confidence: Double
                     if (own == null) {
