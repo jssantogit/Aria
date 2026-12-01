@@ -103,4 +103,61 @@ class MusicSemanticEvidenceTest {
         assertEquals(MusicSemanticCoverage.UNKNOWN, evidence.getValue("bad").labels.getValue(genre).coverage)
         assertEquals(MusicSemanticCoverage.UNKNOWN, evidence.getValue("bad").tempo.coverage)
     }
+
+    @Test
+    fun conservativeScopeRetainsOnlyCommonLabelsWithoutChangingLegacyUnion() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.catalogDao()
+            val home = "opensubsonic:home"
+            val other = "opensubsonic:other"
+            val ids = listOf("overlap", "disjoint", "same", "missing", "empty", "mixed")
+            for (id in ids) {
+                dao.upsertRecording(RecordingEntity(id, id, "Artist", 180_000L))
+                for ((prefix, provider) in listOf("h" to home, "o" to other)) {
+                    dao.upsertMediaAsset(MediaAssetEntity("$prefix:$id", id, provider, id,
+                        "opensubsonic://$prefix/$id", null, null, null, null))
+                }
+            }
+            val pairs = mapOf(
+                "overlap" to ("""["Pop","Dance"]""" to """["pop","Indie"]"""),
+                "disjoint" to ("""["Jazz"]""" to """["Rock"]"""),
+                "same" to ("""["  Dream Pop  ","POP"]""" to """["pop","dream pop"]"""),
+                "missing" to ("""["Ambient"]""" to null),
+                "empty" to ("[]" to "[]"),
+                "mixed" to ("""["House"]""" to "[]"),
+            )
+            for ((id, tags) in pairs) {
+                dao.upsertMediaAssetTags(MediaAssetTagsEntity("h:$id", tags.first, null))
+                if (tags.second != null)
+                    dao.upsertMediaAssetTags(MediaAssetTagsEntity("o:$id", tags.second, null))
+            }
+            var configured = setOf(home, other)
+            val reader = MusicSemanticEvidenceReader(CanonicalLibraryAvailabilityRepository(
+                RoomCanonicalLibraryAvailabilityStore(dao),
+                CanonicalLibraryProviderConfigurationReader { configured },
+            ))
+            val baseline = reader.read(ids)
+            val scope = requireNotNull(reader.openReadScope(conservativeCopies = true))
+            val rows = scope.read(ids.take(3)) + scope.read(ids.drop(3))
+            val genre = MusicSemanticField.GENRE
+            fun labels(id: String) = rows.getValue(id).labels.getValue(genre)
+            assertEquals(setOf("pop", "dance", "indie"), baseline.getValue("overlap").labels.getValue(genre).values)
+            assertEquals(MusicSemanticLabels(setOf("pop"), MusicSemanticCoverage.PARTIAL), labels("overlap"))
+            assertEquals(MusicSemanticLabels(emptySet(), MusicSemanticCoverage.UNKNOWN), labels("disjoint"))
+            assertEquals(MusicSemanticLabels(setOf("dream pop", "pop"), MusicSemanticCoverage.COMPLETE), labels("same"))
+            assertEquals(MusicSemanticLabels(setOf("ambient"), MusicSemanticCoverage.PARTIAL), labels("missing"))
+            assertEquals(MusicSemanticLabels(emptySet(), MusicSemanticCoverage.COMPLETE), labels("empty"))
+            assertEquals(MusicSemanticLabels(setOf("house"), MusicSemanticCoverage.PARTIAL), labels("mixed"))
+            assertEquals(baseline, reader.read(ids))
+            configured = setOf(home)
+            assertFalse(scope.isCurrent())
+            assertEquals(MusicSemanticCoverage.UNKNOWN,
+                scope.read(listOf("overlap")).getValue("overlap").labels.getValue(genre).coverage)
+            assertEquals(setOf("pop", "dance"), requireNotNull(reader.openReadScope(conservativeCopies = true))
+                .read(listOf("overlap")).getValue("overlap").labels.getValue(genre).values)
+        } finally { db.close() }
+    }
+
 }
