@@ -20,6 +20,8 @@ make_fixture position-wrong 320k -metadata 'title=Fixture Song' -metadata 'artis
 make_fixture disc-wrong 320k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/15' -metadata 'disc=2/2'
 make_fixture untagged 320k
 make_fixture low-quality 128k -metadata 'title=Fixture Song' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album'
+make_fixture alias-correct 320k -metadata 'title=VERY NICE' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/4'
+make_fixture alias-live 320k -metadata 'title=VERY NICE (Live)' -metadata 'artist=Fixture Artist' -metadata 'album=Fixture Album' -metadata 'track=1/4'
 for file in "$out"/*.mp3; do
   test -s "$file"
 done

@@ -53,12 +53,14 @@ internal object A0V2AndroidReceiptValidation {
     fun inspectCanonical(target:com.music.aria.download.SoulseekBatchPlan.Entry,
         profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>,
-        extension:String,receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
+        extension:String,selectedClaim:A0CandidateClaimClusters.Claim,
+        receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
         cancelled:()->Boolean={false}):Result? {
         val prepared=target.prepared ?:return null
         if(A0V2EvidenceExtractor.intent(target,profile)!==prepared.intent)return null
         val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,siblings)
-        return inspectBound(prepared.intent,extension,receipt,privateDirectory,position,cancelled)
+        return inspectBound(prepared.intent,extension,receipt,privateDirectory,
+            position,cancelled,selectedClaim)
     }
 
     /** An explicitly reconciled alias cohort's selected declaration and

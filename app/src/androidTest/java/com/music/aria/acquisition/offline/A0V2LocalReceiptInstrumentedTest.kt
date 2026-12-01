@@ -134,8 +134,10 @@ class A0V2LocalReceiptInstrumentedTest {
             "correct" to A0V2PostTransferGate.Status.INCONCLUSIVE)
         for((name,status) in expected) {
             inspect(name) { receipt,_,_ ->
+                val selectedClaim=com.music.aria.acquisition.a0.A0CandidateClaimClusters.Claim(
+                    "Fixture Artist - Fixture Song.mp3","mp3",receipt.byteCount,320,20,44_100,null)
                 val bound=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonical(target,
-                    intent.quality,reference,"mp3",receipt,receipt.file.parentFile!!))
+                    intent.quality,reference,"mp3",selectedClaim,receipt,receipt.file.parentFile!!))
                 assertEquals(name,A0V2AndroidReceiptValidation.Status.OBSERVED,bound.status)
                 assertEquals(name,status,bound.verdict?.status)
                 val reasons=checkNotNull(bound.verdict).identity.reasons
@@ -147,12 +149,61 @@ class A0V2LocalReceiptInstrumentedTest {
                         assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_POSITION_MISSING in reasons)
                     }
                 }
+                if(name=="position-correct") {
+                    val wrongRate=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonical(target,
+                        intent.quality,reference,"mp3",selectedClaim.copy(sampleRateHz=48_000),
+                        receipt,receipt.file.parentFile!!))
+                    assertEquals(A0V2PostTransferGate.Status.REJECT,wrongRate.verdict?.status)
+                    assertTrue(A0V2PostTransferGate.ClaimReason.SAMPLE_RATE in
+                        checkNotNull(wrongRate.verdict).claim.reasons)
+                    val wrongBytes=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonical(target,
+                        intent.quality,reference,"mp3",selectedClaim.copy(sizeBytes=receipt.byteCount+1),
+                        receipt,receipt.file.parentFile!!))
+                    assertEquals(A0V2PostTransferGate.Status.REJECT,wrongBytes.verdict?.status)
+                    assertTrue(A0V2PostTransferGate.ClaimReason.BYTE_COUNT in
+                        checkNotNull(wrongBytes.verdict).claim.reasons)
+                }
                 val gate=if(status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)
                     A0V2AndroidReceiptValidation.Recheck.MATCH
                 else A0V2AndroidReceiptValidation.Recheck.NOT_COMPATIBLE
                 assertEquals(name,gate,bound.recheckBeforePublication(receipt))
                 assertFalse(bound.authorizesPublication)
             }
+        }
+
+        val aliasTarget=slot(1,"NICE VERY NICE",1,1)
+        val aliasReference=listOf(aliasTarget,slot(2,"Morning",1,2),
+            slot(3,"Evening",1,3),slot(4,"Sunshine",1,4))
+        val aliasEdition=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
+            "fixture-collection",release,group,aliasReference.mapIndexed { i,entry ->
+                A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("alias-source-"+i,
+                    checkNotNull(entry.prepared?.intent?.ids?.recordingMbid),1,i+1)
+            })
+        val verifiedAlias=checkNotNull(com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
+            aliasTarget,aliasEdition,"alias-source-0","VERY NICE"))
+        fun aliasClaim(receipt:A0VerifiedByteStager.Receipt)=
+            com.music.aria.acquisition.a0.A0CandidateClaimClusters.Claim(
+                "Fixture Artist - VERY NICE.mp3","mp3",receipt.byteCount,320,20,44_100,null)
+        inspect("alias-correct") { receipt,_,_ ->
+            val bound=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonicalAlias(
+                aliasTarget,intent.quality,aliasEdition,verifiedAlias,aliasClaim(receipt),
+                receipt,receipt.file.parentFile!!))
+            assertEquals(A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE,bound.verdict?.status)
+            assertEquals(A0V2PostTransferGate.ClaimStatus.CONSISTENT,
+                checkNotNull(bound.verdict).claim.status)
+            assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
+                checkNotNull(bound.verdict).identity.status)
+            assertFalse(bound.authorizesPublication)
+        }
+        inspect("alias-live") { receipt,_,_ ->
+            val bound=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonicalAlias(
+                aliasTarget,intent.quality,aliasEdition,verifiedAlias,aliasClaim(receipt),
+                receipt,receipt.file.parentFile!!))
+            assertEquals(A0V2PostTransferGate.Status.REJECT,bound.verdict?.status)
+            assertTrue(A0V2ReceivedIdentityGate.Reason.TITLE_CONFLICT in
+                checkNotNull(bound.verdict).identity.reasons)
+            assertFalse(bound.authorizesPublication)
         }
     }
 
