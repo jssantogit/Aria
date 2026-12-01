@@ -31,6 +31,7 @@ internal data class LabAcousticRecordingEvidence(
     val descriptor: LabAcousticDescriptorV1,
     val usableClips: Int,
     val submittedClips: Int,
+    val clipSha256: Set<String>,
 )
 
 internal object LabAcousticCorpusReader {
@@ -95,7 +96,7 @@ internal object LabAcousticCorpusReader {
             descriptors.map { it.activeFrameFraction }.average(),
         )
         return LabAcousticRecordingEvidence(recordingId, sourceRevisionSha256,
-            descriptor, descriptors.size, clips.size)
+            descriptor, descriptors.size, clips.size, clips.map { it.manifest.clipSha256 }.toSet())
     }
 
     internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
