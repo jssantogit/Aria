@@ -171,8 +171,8 @@ internal class MusicTasteProfileScorer(
 }
 
 /**
- * Deterministic sparse multi-interest clustering (Embers-inspired architecture, not an
- * Embers reproduction). Genre/style/mood remain separate weighted channels. No acoustic
+ * Deterministic sparse multi-interest clustering, informed by slow/fast-interest research.
+ * This is not a reproduction of Spotify's neural representation models. Genre/style/mood remain separate weighted channels. No acoustic
  * claims, taxonomy inference, provider requests, persistence, or production rank changes.
  *
  * Each recording contributes at most once per horizon. Explicit track stars take precedence
@@ -291,6 +291,7 @@ internal class MusicTasteProfileBuilder(
         private var explicit = 0
         private var behavior = 0
         private var tempoWeightedSum = 0.0
+        private var tempoWeightedSquaredSum = 0.0
         private var tempoWeight = 0.0
         private var tempoSupport = 0
 
@@ -309,6 +310,7 @@ internal class MusicTasteProfileBuilder(
                 ?.takeIf { seed.evidence.tempo.coverage == MusicSemanticCoverage.COMPLETE }
             if (reportedBpm != null && reportedBpm.isFinite() && reportedBpm > 0.0 && reportedBpm <= 999.0) {
                 tempoWeightedSum += reportedBpm * weight
+                tempoWeightedSquaredSum += reportedBpm * reportedBpm * weight
                 tempoWeight += weight
                 tempoSupport++
             }
@@ -319,6 +321,17 @@ internal class MusicTasteProfileBuilder(
 
         fun snapshot(horizon: MusicTasteHorizon, polarity: MusicTastePolarity): MusicTasteProfile {
             val confidence = (confidenceSum / support) * (1.0 - exp(-effectiveSupport))
+            val tempoMean = if (tempoWeight > 0.0) tempoWeightedSum / tempoWeight else null
+            val tempoVariance = if (tempoMean != null)
+                (tempoWeightedSquaredSum / tempoWeight - tempoMean * tempoMean).coerceAtLeast(0.0)
+            else null
+            val tempoVariation = if (tempoMean != null && tempoMean > 0.0 && tempoVariance != null)
+                sqrt(tempoVariance) / tempoMean else Double.POSITIVE_INFINITY
+            // A single BPM or a multimodal half/double-time cluster is not a stable tempo profile.
+            val stableTempo = tempoMean?.takeIf { tempoSupport >= 2 && tempoVariation <= 0.25 }
+            val stableTempoConfidence = if (stableTempo != null)
+                ((tempoSupport.toDouble() / support) * (1.0 - exp(-tempoWeight))).coerceIn(0.0, 1.0)
+            else 0.0
             return MusicTasteProfile(
                 id = "",
                 horizon = horizon,
@@ -329,11 +342,9 @@ internal class MusicTasteProfileBuilder(
                 confidence = confidence.coerceIn(0.0, 1.0),
                 explicitSeedCount = explicit,
                 behaviorSeedCount = behavior,
-                reportedTempoCenterBpm = if (tempoWeight > 0.0) tempoWeightedSum / tempoWeight else null,
+                reportedTempoCenterBpm = stableTempo,
                 tempoSupportCount = tempoSupport,
-                tempoConfidence = if (tempoWeight > 0.0)
-                    ((tempoSupport.toDouble() / support) * (1.0 - exp(-tempoWeight))).coerceIn(0.0, 1.0)
-                else 0.0,
+                tempoConfidence = stableTempoConfidence,
             )
         }
     }
