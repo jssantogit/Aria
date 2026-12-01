@@ -47,6 +47,7 @@ internal data class LabDecision(
     val relevance: LabRankingMetrics,
     val ratingAction: LabRatingAction? = null,
     val entityRatingActions: List<LabEntityRatingAction> = emptyList(),
+    val targetRelevance: LabRankingMetrics? = null,
 )
 
 internal data class LabSimulationReport(val decisions: List<LabDecision>, val eligibleCount: Int) {
@@ -78,6 +79,7 @@ internal class LabClosedLoop(private val scenario: SyntheticListeningScenario) {
         k: Int = 10,
         ratingMode: LabRatingMode = LabRatingMode.NONE,
         includeEntityRatings: Boolean = false,
+        targetSubset: Set<String>? = null,
         policy: suspend (LabDecisionRequest) -> List<String>,
     ): LabSimulationReport {
         require(start in SyntheticListeningScenario.START..SyntheticListeningScenario.END)
@@ -85,6 +87,7 @@ internal class LabClosedLoop(private val scenario: SyntheticListeningScenario) {
         val last = Math.addExact(start, Math.multiplyExact((steps - 1).toLong(), intervalMs))
         require(last <= SyntheticListeningScenario.END - 180_000L)
         val eligible = scenario.catalog.mapTo(linkedSetOf()) { it.recordingId }
+        require(targetSubset == null || (targetSubset.isNotEmpty() && targetSubset.all { it in eligible }))
         val history = scenario.observedBefore(start).toMutableList()
         val ratings = mutableListOf<LabRatingAction>()
         val entityRatings = mutableListOf<LabEntityRatingAction>()
@@ -101,7 +104,10 @@ internal class LabClosedLoop(private val scenario: SyntheticListeningScenario) {
             check(ratings.all { it.at < at })
             check(entityRatings.all { it.at < at })
             val ranking = policy(LabDecisionRequest(at, eligible.toSet(), history.toList(), ratings.toList(), entityRatings.toList())).toList()
-            val metrics = labRankingMetrics(ranking, eligible, scenario.relevantAt(at), k)
+            val relevant = scenario.relevantAt(at)
+            val metrics = labRankingMetrics(ranking, eligible, relevant, k)
+            // Target recall/NDCG judge only relevant withheld IDs at their actual full-list positions.
+            val targeted = targetSubset?.let { labRankingMetrics(ranking, eligible, relevant.intersect(it), k) }
             val response = ranking.firstOrNull()?.let { scenario.react(it, at, history) }
             val rating = response?.let { scenario.ratingAfter(it, history, ratings, ratingMode) }
             val entityActions = if (includeEntityRatings && response != null)
@@ -109,7 +115,7 @@ internal class LabClosedLoop(private val scenario: SyntheticListeningScenario) {
             if (response != null) history.add(response)
             if (rating != null) ratings.add(rating)
             entityRatings.addAll(entityActions)
-            decisions.add(LabDecision(at, ranking, response, metrics, rating, entityActions))
+            decisions.add(LabDecision(at, ranking, response, metrics, rating, entityActions, targeted))
         }
         return LabSimulationReport(decisions.toList(), eligible.size)
     }
