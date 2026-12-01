@@ -77,6 +77,32 @@ class A0V2ReplayTest {
         assertEquals(1,metrics.invalid)
         assertEquals(1,metrics.unjudged)
         assertNull(metrics.precision)
+        assertEquals(1.0,metrics.selectionRate!!,0.0)
+        assertEquals(0.0,metrics.judgmentCoverage!!,0.0)
+        assertEquals(0.0,metrics.precisionLowerBound!!,0.0)
+        assertEquals(1.0,metrics.precisionUpperBound!!,0.0)
+    }
+
+    @Test fun conflictingLabelsOrClaimsForSamePathInvalidateReplay() {
+        val first=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME")
+        val second=offer("a","ILLIT - Magnetic.mp3","Shared\\\\ILLIT\\\\SUPER REAL ME",320)
+        assertTrue(A0V2Replay.evaluate(target,quality,listOf(first,first),
+            listOf(Label.COMPATIBLE,Label.INCOMPATIBLE)).invalid)
+        assertTrue(A0V2Replay.evaluate(target,quality,listOf(first,second),
+            listOf(Label.COMPATIBLE,Label.COMPATIBLE)).invalid)
+        assertFalse(A0V2Replay.evaluate(target,quality,listOf(first,first),
+            listOf(Label.COMPATIBLE,Label.COMPATIBLE)).invalid)
+    }
+
+    @Test fun unknownSelectionsAreVisibleAlongsideJudgedPrecision() {
+        val metrics=A0V2Replay.Metrics(10,1,3,1,2,2,1)
+        assertEquals(9,metrics.validCases)
+        assertEquals(6,metrics.selected)
+        assertEquals(0.75,metrics.precision!!,0.0)
+        assertEquals(4.0/6.0,metrics.judgmentCoverage!!,0.0)
+        assertEquals(0.5,metrics.precisionLowerBound!!,0.0)
+        assertEquals(5.0/6.0,metrics.precisionUpperBound!!,0.0)
+        assertEquals(6.0/9.0,metrics.selectionRate!!,0.0)
     }
 
     @Test fun recoveryBudgetCountsDistinctFoldersRatherThanRepeatedOffers() {

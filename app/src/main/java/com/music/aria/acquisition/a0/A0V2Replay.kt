@@ -25,6 +25,14 @@ internal object A0V2Replay {
         val unjudged:Int,val compatibleUnselected:Int,val noCompatibleKnown:Int) {
         val judgedSelections:Int get()=correct+wrong
         val precision:Double? get()=if(judgedSelections==0)null else correct.toDouble()/judgedSelections
+        val selected:Int get()=judgedSelections+unjudged
+        val validCases:Int get()=cases-invalid
+        val selectionRate:Double? get()=if(validCases==0)null else selected.toDouble()/validCases
+        val judgmentCoverage:Double? get()=if(selected==0)null else judgedSelections.toDouble()/selected
+        // Bounds, not estimated precision: unknown selected labels may
+        // ultimately be either compatible or incompatible.
+        val precisionLowerBound:Double? get()=if(selected==0)null else correct.toDouble()/selected
+        val precisionUpperBound:Double? get()=if(selected==0)null else (correct+unjudged).toDouble()/selected
     }
     fun summarize(results:List<Result>,v2:Boolean):Metrics {
         val valid=results.filterNot { it.invalid }
@@ -42,10 +50,17 @@ internal object A0V2Replay {
         inventories:List<A0V2RecoveryRound.Inventory> = emptyList()):Result {
         val intent=A0V2EvidenceExtractor.intent(target,profile)
         val seen=HashMap<Pair<String,String>,A0CandidateClaimClusters.Claim>()
-        val contradictory=observed.size<=512 && observed.any {
-            val prior=seen.putIfAbsent(it.peerUsername to it.remotePath,it.claim)
-            prior!=null && !A0CandidateClaimClusters.sameClaim(prior,it.claim)
-        }
+        val claimsLabels=HashMap<Pair<String,String>,Label>()
+        val contradictory=observed.size<=512 && labels.size==observed.size &&
+            observed.withIndex().any { (i,offer) ->
+                val key=offer.peerUsername to offer.remotePath.replace('\\','/')
+                val prior=seen.putIfAbsent(key,offer.claim)
+                val oldLabel=claimsLabels.putIfAbsent(key,labels[i])
+                // Duplicate observations of one path cannot be counted as
+                // independently incompatible and compatible ground truth.
+                (prior!=null && !A0CandidateClaimClusters.sameClaim(prior,offer.claim)) ||
+                    (oldLabel!=null && oldLabel!=labels[i])
+            }
         if(intent==null || labels.size!=observed.size || observed.size>512 ||
             sampleTruncated || contradictory)
             return Result(Outcome.NO_COMPATIBLE_KNOWN,Outcome.NO_COMPATIBLE_KNOWN,
