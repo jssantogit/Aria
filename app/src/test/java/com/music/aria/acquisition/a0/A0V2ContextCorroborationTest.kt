@@ -165,6 +165,9 @@ class A0V2ContextCorroborationTest {
             receipt("NICE VERY NICE","1/4").status)
         assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,receipt("VERY NICE",null).status)
         assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE","2").status)
+        val wrongTotal=receipt("VERY NICE","1/15")
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,wrongTotal.status)
+        assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_TOTAL_CONFLICT in wrongTotal.reasons)
         assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE (Live)","1").status)
         assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE","1","Other").status)
         assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE","1",album="Other").status)
@@ -332,6 +335,15 @@ class A0V2ContextCorroborationTest {
         assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,compatible.status)
         assertFalse(compatible.provesRecordingIdentity)
         assertFalse(compatible.authorizesPublication)
+        val wrongTotal=assess("Love Shot","1/14")
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,wrongTotal.status)
+        assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_TOTAL_CONFLICT in wrongTotal.reasons)
+        val wrongDiscTotal=A0V2ReceivedIdentityGate.assess(intent,
+            A0V2ReceivedIdentityGate.Tags("Love Shot","Artist","Album","1/15","1/2"),position)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,wrongDiscTotal.status)
+        assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_TOTAL_CONFLICT in wrongDiscTotal.reasons)
+        assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
+            assess("Love Shot","1").status)
     }
 
     @Test fun translatedTitleCollisionIsScopedToIndependentSiblingIdentity() {
