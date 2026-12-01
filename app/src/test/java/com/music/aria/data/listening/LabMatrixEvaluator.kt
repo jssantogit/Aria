@@ -1,0 +1,121 @@
+package com.music.aria.data.listening
+
+/** Predeclared, bounded experiment plan. Holdout execution must be explicitly selected. */
+internal data class LabMatrixPlan(
+    val split: LabSplit,
+    val ordinals: List<Int>,
+    val profiles: List<LabProfile> = LabProfile.values().toList(),
+    val ratingModes: List<LabRatingMode> = LabRatingMode.values().toList(),
+) {
+    init {
+        require(ordinals.isNotEmpty() && ordinals.size <= 20)
+        require(ordinals.distinct().size == ordinals.size)
+        require(ordinals.all { it in 0..999 })
+        require(profiles.isNotEmpty() && profiles.distinct().size == profiles.size)
+        require(ratingModes.isNotEmpty() && ratingModes.distinct().size == ratingModes.size)
+    }
+
+    fun keys(): List<LabComparisonKey> = profiles.flatMap { profile ->
+        ratingModes.flatMap { mode ->
+            ordinals.map { ordinal -> LabComparisonKey(split, ordinal, profile, mode) }
+        }
+    }
+}
+
+internal data class LabMatrixStratum(
+    val profile: LabProfile,
+    val ratingMode: LabRatingMode,
+    val pairs: Int,
+    val meanPrecisionDelta: Double,
+    val meanNdcgDelta: Double?,
+    val definedNdcgPairs: Int,
+    val worstNdcgDelta: Double?,
+    val ndcgWins: Int,
+    val ndcgTies: Int,
+    val ndcgLosses: Int,
+    val meanCoverageDelta: Double,
+    val meanCompletionDelta: Double?,
+    val definedCompletionPairs: Int,
+    val meanSkipDelta: Double?,
+    val definedSkipPairs: Int,
+    val referenceAbstentions: Int,
+    val challengerAbstentions: Int,
+    val referenceRatingActions: Int,
+    val challengerRatingActions: Int,
+)
+
+internal class LabMatrixReport(plan: LabMatrixPlan, comparisons: List<LabPairedComparison>) {
+    val rows = comparisons.toList()
+    val strata: List<LabMatrixStratum>
+
+    init {
+        val expected = plan.keys()
+        require(rows.size == expected.size && rows.map { it.key }.toSet() == expected.toSet()) {
+            "Missing, duplicate or unexpected experimental pairs"
+        }
+        strata = rows.groupBy { it.key.profile to it.key.ratingMode }.map { (key, group) ->
+            val ndcg = group.mapNotNull { it.ndcgDelta }
+            val completion = group.mapNotNull { pair ->
+                val a = pair.reference.completionRate
+                val b = pair.challenger.completionRate
+                if (a == null || b == null) null else b - a
+            }
+            val skip = group.mapNotNull { pair ->
+                val a = pair.reference.skipRate
+                val b = pair.challenger.skipRate
+                if (a == null || b == null) null else b - a
+            }
+            val epsilon = 1e-12
+            LabMatrixStratum(
+                profile = key.first,
+                ratingMode = key.second,
+                pairs = group.size,
+                meanPrecisionDelta = group.map { it.precisionDelta }.average(),
+                meanNdcgDelta = ndcg.takeIf { it.isNotEmpty() }?.average(),
+                definedNdcgPairs = ndcg.size,
+                worstNdcgDelta = ndcg.minOrNull(),
+                ndcgWins = ndcg.count { it > epsilon },
+                ndcgTies = ndcg.count { kotlin.math.abs(it) <= epsilon },
+                ndcgLosses = ndcg.count { it < -epsilon },
+                meanCoverageDelta = group.map { it.challenger.coverage - it.reference.coverage }.average(),
+                meanCompletionDelta = completion.takeIf { it.isNotEmpty() }?.average(),
+                definedCompletionPairs = completion.size,
+                meanSkipDelta = skip.takeIf { it.isNotEmpty() }?.average(),
+                definedSkipPairs = skip.size,
+                referenceAbstentions = group.sumOf { it.reference.abstentions },
+                challengerAbstentions = group.sumOf { it.challenger.abstentions },
+                referenceRatingActions = group.sumOf { it.reference.ratingActions },
+                challengerRatingActions = group.sumOf { it.challenger.ratingActions },
+            )
+        }
+    }
+
+    /** Machine-readable paired rows, including nulls instead of silently imputing zero. */
+    fun csv(): String = buildString {
+        appendLine("split,ordinal,profile,ratingMode,referencePrecision,challengerPrecision,referenceRecall,challengerRecall,referenceNdcg,challengerNdcg,ndcgDelta,referenceCoverage,challengerCoverage,referenceCompletionRate,challengerCompletionRate,referenceSkipRate,challengerSkipRate,referenceExposures,challengerExposures,referenceAbstentions,challengerAbstentions,referenceInterruptions,challengerInterruptions,referenceRatingActions,challengerRatingActions")
+        for (row in rows) {
+            val a = row.reference
+            val b = row.challenger
+            appendLine(listOf(
+                row.key.split, row.key.ordinal, row.key.profile, row.key.ratingMode,
+                a.meanPrecision, b.meanPrecision, a.meanRecall, b.meanRecall,
+                a.meanNdcg, b.meanNdcg, row.ndcgDelta, a.coverage, b.coverage,
+                a.completionRate, b.completionRate, a.skipRate, b.skipRate,
+                a.exposures, b.exposures, a.abstentions, b.abstentions,
+                a.interruptions, b.interruptions, a.ratingActions, b.ratingActions,
+            ).joinToString(",") { it?.toString().orEmpty() })
+        }
+    }
+}
+
+internal class LabMatrixEvaluator {
+    suspend fun run(
+        plan: LabMatrixPlan,
+        compare: suspend (LabComparisonKey) -> LabPairedComparison,
+    ): LabMatrixReport {
+        val comparisons = plan.keys().map { key ->
+            compare(key).also { require(it.key == key) { "Comparison key differs from declared plan" } }
+        }
+        return LabMatrixReport(plan, comparisons)
+    }
+}
