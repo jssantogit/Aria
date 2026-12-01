@@ -8,6 +8,10 @@ from pathlib import Path
 from typing import Any
 
 EXPECTED_SCENARIOS = set(range(1, 13))
+EXPECTED_TAGS = (
+    "indie pop", "alternative rock", "trap", "house", "neo soul", "jazz fusion",
+    "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk",
+)
 METRIC_KEYS = (
     "raw_rows",
     "rows_with_mbid",
@@ -83,6 +87,7 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
         and valid_rows
         and len(rows) == len(EXPECTED_SCENARIOS)
         and set(scenarios) == EXPECTED_SCENARIOS
+        and {row["tag"] for row in rows} == set(EXPECTED_TAGS)
     )
     if configured:
         return "not_configured"
