@@ -350,6 +350,8 @@ fun HomeScreen(
     modulePagingRoles: Set<CatalogShelfRole> = emptySet(),
     onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
     shelfIdentityScope: String? = null,
+    /** Preserve semantic shelf identity for catalog navigation, independent of its visible label. */
+    onShelfItemClick: ((ShelfItem, HomeShelf) -> Unit)? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
@@ -472,10 +474,11 @@ fun HomeScreen(
                     itemsIndexedShelves(
                         shelves = visibleShelves,
                         editorialArtwork = editorialArtwork,
-                        onItemClick = { item, shelfTitle ->
+                        onItemClick = { item, shelf ->
                             if (item.browseId == CONTINUE_LISTENING_BROWSE_ID)
                                 onContinue?.invoke(currentSong?.videoId.orEmpty())
-                            else onItemClick(item, shelfTitle)
+                            else if (onShelfItemClick != null) onShelfItemClick(item, shelf)
+                            else onItemClick(item, shelf.title)
                         },
                         onItemLongPress = onItemLongPress?.let { hold ->
                             { item: ShelfItem ->
@@ -563,7 +566,7 @@ internal fun homeShelfRenderKeys(shelves: List<HomeShelf>, scope: String? = null
 
 private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves: List<HomeShelf>,
-    onItemClick: (ShelfItem, String) -> Unit,
+    onItemClick: (ShelfItem, HomeShelf) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
@@ -580,7 +583,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves.forEachIndexed { index, shelf ->
         item(key = renderKeys[index]) {
             CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
-            val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
+            val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf) }
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
                 CONTINUE_LISTENING_BROWSE_ID
             ) null else onItemLongPress
