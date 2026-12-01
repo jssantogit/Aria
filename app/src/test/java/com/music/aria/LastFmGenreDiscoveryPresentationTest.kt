@@ -1,0 +1,80 @@
+package com.music.aria.ui
+
+import com.music.aria.data.model.CatalogShelfRole
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
+import org.junit.Assert.*
+import org.junit.Test
+
+class LastFmGenreDiscoveryPresentationTest {
+    private fun candidate(n: Int, route: String = "itunes:br:track:$n") =
+        GenreDiscoveryCard("11111111-1111-4111-8111-${n.toString().padStart(12,'0')}",
+            ShelfItem("Song $n", "Artist", null, null, route))
+
+    @Test fun popularityDuplicatesAreExcludedByRecordingAndNativeRoute() {
+        val a = candidate(1)
+        val b = candidate(2)
+        val c = candidate(3)
+        val popular = HomeShelf("Popular", listOf(b.card), catalogRole = CatalogShelfRole.GENRE_POPULAR_SONGS)
+        val result = genreCommunityShelf(
+            listOf(a, candidate(4, b.card.browseId!!), b, c, c),
+            listOf(popular), setOf(a.recordingMbid),
+        )!!
+        assertEquals(listOf(c.card), result.items)
+        assertEquals(CatalogShelfRole.GENRE_COMMUNITY_SONGS, result.catalogRole)
+    }
+
+    @Test fun preservesRankLimitsAndNativeShelfDoesNotRepeatExactly() {
+        val rows = (1..15).map { candidate(it) }
+        val section = genreCommunityShelf(rows, emptyList(), emptySet(), true)!!
+        assertEquals(rows.take(12).map { it.card }, section.items)
+        assertEquals("Para descobrir", section.title)
+        assertEquals(section.title, genreCommunityShelf(rows, emptyList(), emptySet(), false)?.title)
+        assertTrue(section.subtitle.isBlank())
+        val native = HomeShelf("Style", section.items, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
+        assertNull(genreCommunityShelf(rows, listOf(native), emptySet()))
+        assertNull(genreCommunityShelf(emptyList(), emptyList(), emptySet()))
+    }
+
+    @Test fun exactNativeClickRequiresTheCurrentCardAndProof() {
+        val mbid = "11111111-1111-4111-8111-111111111111"
+        val apple = NativeGenreRecordingEvidence(
+            com.music.aria.data.providers.BuiltInProviderKeys.ITUNES,
+            "itunes:br:track:123", mbid, "Song", "Artist", "itunes:br:album:456",
+        )
+        val card = itunesGenreDiscoveryCard(apple)!!
+        assertEquals(apple, itunesGenreDiscoverySelection(card, listOf(apple)))
+        assertNull(itunesGenreDiscoverySelection(card.copy(title = "Other"), listOf(apple)))
+        assertNull(itunesGenreDiscoverySelection(card, emptyList()))
+        assertNull(itunesGenreDiscoverySelection(card, listOf(apple, apple.copy(nativeAlbumId = "itunes:br:album:789"))))
+        val discogs = DiscogsGenreRecordingProof(123, "1", mbid, "Song", "Artist")
+        val native = discogsGenreRecordingCard(discogs)!!
+        assertEquals(discogs, discogsGenreDiscoverySelection(native, listOf(discogs)))
+        assertNull(discogsGenreDiscoverySelection(native, listOf(discogs.copy(position = "2"))))
+    }
+
+    @Test fun compositorUsesOnlyChosenAuthorizedProviderAndSuppressesStaleRoute() {
+        val provider = com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS
+        val mbid = "11111111-1111-4111-8111-111111111111"
+        val proof = DiscogsGenreRecordingProof(123, "1", mbid, "Song", "Artist")
+        val snapshot = LastFmGenreDiscoverySnapshot("jazz", "Jazz", provider, listOf(proof),
+            listOf(com.music.aria.data.catalog.metadata.LastFmGenreTrackHint(mbid, "Song", "Artist", 1)))
+        val release = HomeShelf("Álbuns", listOf(ShelfItem("Album", "Artist", null, null, "discogs:release:123")),
+            catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        fun project(authorized: Boolean, label: String, evidence: List<DiscogsGenreRecordingProof>) =
+            (projectCanonicalGenreState(
+                tag = "jazz", genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = com.music.aria.data.model.UiState.Loading,
+                ordered = listOf(provider), releasesHeading = "Lançamentos",
+                discogsByTag = mapOf("jazz" to com.music.aria.data.model.UiState.Success(listOf(release))),
+                discogsRecordingEvidence = evidence, discogsCommunity = snapshot,
+                communityLabel = label, communityAuthorized = if (authorized) setOf(provider) else emptySet(),
+            ) as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
+        val cards = project(true, "Jazz", listOf(proof))
+        assertEquals(listOf(discogsGenreRecordingCard(proof)), cards.last().items)
+        assertTrue(isVisibleGenreCommunityCard(cards, cards.last().items.single()))
+        assertFalse(isVisibleGenreCommunityCard(project(false, "Jazz", listOf(proof)), cards.last().items.single()))
+        assertFalse(isVisibleGenreCommunityCard(project(true, "Other", listOf(proof)), cards.last().items.single()))
+        assertFalse(isVisibleGenreCommunityCard(project(true, "Jazz", emptyList()), cards.last().items.single()))
+    }
+}

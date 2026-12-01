@@ -124,6 +124,48 @@ class AppleExploreGenreEditorialTest {
         assertEquals(2, result.probeReport?.probesMade)
     }
 
+    @Test fun observedNativeGenreOutsideStaticDictionaryCanBeQueriedExactly() = runBlocking {
+        assertFalse(AppleExploreGenrePolicy.supports("soul jazz"))
+        val observed = observedItunesGenres(listOf(edition(1, "Soul Jazz")), "br").single()
+        val requests = mutableListOf<String>()
+        val source = AppleExploreGenreDiscovery(nativeSource = AppleNativeGenreSearchSource { term, market ->
+            requests += "$term:$market"
+            AppleEditorialLoad.Success(listOf(edition(2, "Soul Jazz"), edition(3, "Jazz"),
+                edition(4, "Soul Jazz").copy(storefront = "us")), AppleEditorialReadState.COMPLETE)
+        })
+        val result = source.discoverNativeObserved(observed) as AppleEditorialLoad.Success
+        assertEquals(listOf("Soul Jazz:br"), requests)
+        assertEquals(listOf(2L), result.releases.map { it.appleCollectionId })
+        assertTrue(source.discoverNativeObserved(observed, "us") is AppleEditorialLoad.Failure)
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun artworkEnrichmentCannotEraseAnOtherwiseConsistentGenreObservation() {
+        val original = edition(1,"Soul Jazz")
+        val updated = original.copy(artworkUrl="https://is1-ssl.mzstatic.com/new.jpg")
+        assertEquals("soul jazz",observedItunesGenres(listOf(original,updated),"br").single().key.nativeId)
+        assertTrue(observedItunesGenres(listOf(original,updated.copy(genre="Jazz")),"br").isEmpty())
+        assertTrue(observedItunesGenres(listOf(original,updated.copy(artistId=99)),"br").isEmpty())
+    }
+
+    @Test fun observedCategoriesReachExploreAndSearchWithoutCrossProviderFallback() {
+        val order = listOf(com.music.aria.data.providers.BuiltInProviderKeys.ITUNES)
+        val home = com.music.aria.data.model.UiState.Success(listOf(edition(1,"Soul Jazz"),edition(2,"Jazz")))
+        val discovered = com.music.aria.ui.observedItunesExploreGenres(order,home,emptyMap())
+        val genre = discovered.single()
+        assertEquals("Soul Jazz",genre.title)
+        val browseId = com.music.aria.ui.canonicalGenreBrowseId(genre)
+        assertTrue(com.music.aria.ui.canonicalExploreGenreShelf("Gêneros",discovered=discovered)
+            .items.any { it.browseId == browseId })
+        assertEquals(genre,com.music.aria.ui.canonicalExploreGenreForBrowseId(browseId,discovered))
+        assertNull(com.music.aria.ui.canonicalExploreGenreForBrowseId(browseId))
+        assertTrue(com.music.aria.ui.canonicalExploreGenreSearchHits("Soul Jazz",discovered=discovered)
+            .any { it.browseId == browseId })
+        assertTrue(com.music.aria.ui.observedItunesExploreGenres(emptyList(),home,emptyMap()).isEmpty())
+        assertTrue(AppleExploreGenrePolicy.matches(genre.tag,"Soul Jazz"))
+        assertFalse(AppleExploreGenrePolicy.matches(genre.tag,"Jazz"))
+    }
+
     @Test fun unsupportedNativeGenreDoesNotContactAnySource() = runBlocking {
         var called = false
         val explorer = AppleExploreGenreDiscovery(
@@ -145,6 +187,27 @@ class AppleExploreGenreEditorialTest {
         )
         assertEquals(listOf("itunes:br:album:102"),
             shelves.flatMap { it.items }.map { it.browseId })
+    }
+
+    @Test fun genreDiscoveryDiversifiesAdmittedArtistsWithoutChangingTheLandingPool() {
+        val candidates = (1L..24L).map { id ->
+            edition(id, "K-Pop").copy(
+                artistId = if (id <= 12L) 42L else id,
+                artistName = if (id <= 12L) "Band" else "Artist $id",
+                releaseDate = "2024-01-01",
+                format = ItunesEditorialReleaseFormat.ALBUM,
+            )
+        }
+        val shelves = com.music.aria.ui.appleFirstGenreShelves("k-pop", candidates, null,
+            "Lançamentos", "2026-11-30")
+        val discovery = shelves.single { it.title == "Para descobrir" }
+        val ids = discovery.items.map { card -> candidates.single { it.appleScopedId == card.browseId }.artistId }
+        assertTrue(ids.distinct().size > 1)
+        val displayed = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(24, displayed.size)
+        assertEquals(candidates.map { it.appleScopedId }.toSet(), displayed.toSet())
+        assertEquals(displayed.size, displayed.distinct().size)
+        assertTrue(shelves.none { it.title == "Lançamentos" })
     }
 
     @Test fun genrePresentationPreservesStorefrontAndNativeAppleAlbumRouting() {
@@ -187,6 +250,10 @@ class AppleExploreGenreEditorialTest {
             todayIsoDate = "2026-11-22",
         )
         val names = shelves.map { it.title }
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES,
+            shelves.single { it.title == "Lançamentos" }.catalogRole)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS,
+            shelves.single { it.title == "Álbuns" }.catalogRole)
         assertTrue("Lançamentos" in names)
         assertTrue("Para descobrir" in names)
         assertTrue("Álbuns" in names)

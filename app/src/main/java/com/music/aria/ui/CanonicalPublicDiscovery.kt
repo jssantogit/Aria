@@ -5,6 +5,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzReleaseGroupHit
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist
 import com.music.aria.data.catalog.metadata.canonicalStreamingTitleIsSafe
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
@@ -182,14 +183,17 @@ internal val canonicalExploreGenres = listOf(
     CanonicalExploreGenre("punk", "Punk"),
 )
 
-internal fun canonicalExploreGenreForBrowseId(browseId: String?): CanonicalExploreGenre? =
-    canonicalAllExploreGenres.firstOrNull { browseId == canonicalGenreBrowseId(it) }
+internal fun canonicalExploreGenreForBrowseId(
+    browseId: String?, discovered: List<CanonicalExploreGenre> = emptyList(),
+): CanonicalExploreGenre? =
+    (canonicalAllExploreGenres + discovered).firstOrNull { browseId == canonicalGenreBrowseId(it) }
 
 internal fun canonicalExploreGenreShelf(
     heading: String,
     verifiedCovers: Map<String, String> = emptyMap(),
+    discovered: List<CanonicalExploreGenre> = emptyList(),
 ): HomeShelf =
-    HomeShelf(heading, canonicalExploreGenres.map { genre ->
+    HomeShelf(heading, (canonicalExploreGenres + discovered.filter { it.parentTag == null }).distinctBy { it.tag }.map { genre ->
         ShelfItem(
             title = genre.title,
             subtitle = "",
@@ -251,6 +255,7 @@ internal fun canonicalGenreEditorialShelves(
     playlists: List<ListenBrainzPublicPlaylist> = emptyList(),
 ): List<HomeShelf> {
     val playlistShelf = canonicalPublicPlaylistShelf("Playlists", playlists)
+        ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
     val eligible = rows.asSequence()
         .filter { it.kind == CanonicalSearchKind.RELEASE_GROUP &&
             canonicalEditorialReleaseType(it) != null &&
@@ -268,19 +273,19 @@ internal fun canonicalGenreEditorialShelves(
     // before the hero uses all the limited results from a sparse tag search.
     // Every MusicBrainz ReleaseGroup still appears in at most one section.
     val assigned = mutableSetOf<String>()
-    fun take(candidates: List<CanonicalCatalogSearchRow>, limit: Int): List<CanonicalCatalogSearchRow> {
-        val picked = candidates.asSequence()
-            .filter { it.musicBrainzId.lowercase(Locale.ROOT) !in assigned }
-            .take(limit).toList()
+    fun take(candidates: List<CanonicalCatalogSearchRow>, limit: Int, diverse: Boolean = false): List<CanonicalCatalogSearchRow> {
+        val available = candidates.filter { it.musicBrainzId.lowercase(Locale.ROOT) !in assigned }
+        val picked = if (diverse) editorialDiversePrefix(available, limit) { editorialCreditKey(it.subtitle) }
+            else available.take(limit)
         picked.forEach { assigned += it.musicBrainzId.lowercase(Locale.ROOT) }
         return picked
     }
-    fun shelf(title: String, rows: List<CanonicalCatalogSearchRow>): HomeShelf? =
+    fun shelf(title: String, rows: List<CanonicalCatalogSearchRow>, role: CatalogShelfRole): HomeShelf? =
         rows.takeIf { it.isNotEmpty() }?.let { available ->
             HomeShelf(title, available.map { row ->
                 ShelfItem(row.title, row.subtitle.orEmpty(), row.artworkUri, null,
                     canonicalNativeBrowseId(row))
-            })
+            }, catalogRole = role)
         }
 
     val freshSince = runCatching {
@@ -301,20 +306,20 @@ internal fun canonicalGenreEditorialShelves(
     val launchSeed = take(fresh, 1)
     val albumSeed = take(albums, 1)
     val singleSeed = take(singles, 1)
-    val discoveries = take(featured, if (eligible.size >= 12) 4 else 2)
+    val discoveries = take(featured, if (eligible.size >= 12) 4 else 2, diverse = true)
     val launches = launchSeed + take(fresh, 11)
-    val albumShelf = albumSeed + take(albums, 15)
-    val singleShelf = singleSeed + take(singles, 15)
-    val more = take(eligible, 16)
+    val albumShelf = albumSeed + take(albums, 15, diverse = true)
+    val singleShelf = singleSeed + take(singles, 15, diverse = true)
+    val more = take(eligible, 16, diverse = true)
     // The detail heading already names the genre: don't append ' · Rock'
     // to each shelf. Missing evidence omits that shelf, not a fake release.
     return listOfNotNull(
-        shelf("Para descobrir", discoveries),
-        shelf("Lançamentos", launches),
+        shelf("Para descobrir", discoveries, CatalogShelfRole.GENRE_DISCOVERY),
+        shelf("Lançamentos", launches, CatalogShelfRole.GENRE_RELEASES),
         playlistShelf,
-        shelf("Álbuns", albumShelf),
-        shelf("Singles e EPs", singleShelf),
-        shelf("Mais para explorar", more),
+        shelf("Álbuns", albumShelf, CatalogShelfRole.GENRE_ALBUMS),
+        shelf("Singles e EPs", singleShelf, CatalogShelfRole.GENRE_SINGLES_EPS),
+        shelf("Mais para explorar", more, CatalogShelfRole.GENRE_MORE),
     )
 }
 
@@ -477,13 +482,13 @@ internal fun canonicalHomeWithWorldwideEditorial(
             maxOf(1, launchCandidates.size / 2)
         else minOf(10, launchCandidates.size / 3)
         val launches = unique(launchCandidates.take(launchCount).map(::item))
-        val index = shelves.indexOfFirst { it.title == releasesHeading }
-        if (index >= 0) shelves[index] = shelves[index].copy(items = launches)
-        else shelves.add(0, HomeShelf(releasesHeading, launches))
+        val index = shelves.indexOfFirst { it.matchesCatalogRole(CatalogShelfRole.HOME_RELEASES, releasesHeading) }
+        if (index >= 0) shelves[index] = shelves[index].copy(items = launches, catalogRole = CatalogShelfRole.HOME_RELEASES)
+        else shelves.add(0, HomeShelf(releasesHeading, launches, catalogRole = CatalogShelfRole.HOME_RELEASES))
     } else {
         // No verified recent album: keep personal offline cards but discard
         // an old source group accidentally labeled as a fresh global launch.
-        val index = shelves.indexOfFirst { it.title == releasesHeading }
+        val index = shelves.indexOfFirst { it.matchesCatalogRole(CatalogShelfRole.HOME_RELEASES, releasesHeading) }
         if (index >= 0) {
             val personal = shelves[index].items.filter { card ->
                 val id = card.browseId.orEmpty()
@@ -522,7 +527,7 @@ internal fun canonicalHomeWithWorldwideEditorial(
     )).sortedWith(compareByDescending<ShelfItem> { !it.thumbnailUrl.isNullOrBlank() })
     val discovery = unique(availableDiscovery.distinctBy { it.browseId })
     if (discovery.isNotEmpty())
-        shelves.add(minOf(1, shelves.size), HomeShelf("Para descobrir", discovery))
+        shelves.add(minOf(1, shelves.size), HomeShelf("Para descobrir", discovery, catalogRole = CatalogShelfRole.HOME_DISCOVERY))
 
     // "Em alta" is ONLY upstream ListenBrainz evidence or verified local
     // listening evidence already present. Recent release dates are not charts.
@@ -542,7 +547,7 @@ internal fun canonicalHomeWithWorldwideEditorial(
     publicPlaylists?.takeIf { it.items.isNotEmpty() }?.let { shelf ->
         shelves.add(minOf(3, shelves.size), shelf)
     }
-    fun appendPublic(heading: String, rows: List<CanonicalCatalogSearchRow>) {
+    fun appendPublic(heading: String, rows: List<CanonicalCatalogSearchRow>, role: CatalogShelfRole? = null) {
         // Pagination may supply hundreds of valid releases, but earlier
         // Home shelves already consumed a leading prefix. Take twelve
         // *unassigned* source IDs, not twelve raw candidates followed by
@@ -557,7 +562,7 @@ internal fun canonicalHomeWithWorldwideEditorial(
             .take(12)
             .toList()
         val cards = unique(available)
-        if (cards.isNotEmpty()) shelves.add(HomeShelf(heading, cards))
+        if (cards.isNotEmpty()) shelves.add(HomeShelf(heading, cards, catalogRole = role))
     }
     val unused = publicRows.filterNot {
         canonicalNativeBrowseId(it) in selected ||
@@ -573,7 +578,7 @@ internal fun canonicalHomeWithWorldwideEditorial(
         appendPublic(albumsHeading,
             listOfNotNull(reservedAlbum) + unused.filter {
                 canonicalEditorialReleaseType(it) == "Album"
-            })
+            }, CatalogShelfRole.HOME_ALBUMS)
         val unusedSingles = publicRows.filterNot {
             canonicalNativeBrowseId(it) in selected ||
                 it.musicBrainzId == reservedMore?.musicBrainzId
@@ -581,10 +586,10 @@ internal fun canonicalHomeWithWorldwideEditorial(
         appendPublic(singlesHeading,
             listOfNotNull(reservedSingle) + unusedSingles.filter {
                 canonicalEditorialReleaseType(it) in setOf("EP", "Single")
-            })
+            }, CatalogShelfRole.HOME_SINGLES_EPS)
     }
     appendPublic(moreHeading,
-        listOfNotNull(reservedMore) + publicRows.filterNot { canonicalNativeBrowseId(it) in selected })
+        listOfNotNull(reservedMore) + publicRows.filterNot { canonicalNativeBrowseId(it) in selected }, CatalogShelfRole.HOME_MORE)
     // A personal, account-verified ListenBrainz recommendation is not a genre
     // or public popularity claim. Never put it in Explore's taxonomy grid.
     personal?.takeIf { it.title.isNotBlank() && it.items.isNotEmpty() }?.let { personalShelf ->

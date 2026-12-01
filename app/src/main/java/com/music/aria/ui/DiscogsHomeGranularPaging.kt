@@ -22,6 +22,7 @@ internal data class DiscogsHomePageSnapshot(
     val failed: Boolean = false,
     /** A provider page ceiling is NOT evidence of complete global coverage. */
     val sourceCeilingHit: Boolean = false,
+    val landingGenres: List<com.music.aria.data.catalog.metadata.NativeGenreObservation> = emptyList(),
 ) {
     val hasMore: Boolean get() = nextQueryIndex != null &&
         cursors.getOrNull(nextQueryIndex) != null
@@ -37,6 +38,7 @@ internal fun initialDiscogsHomePageSnapshot(
         cursors = List(queryCount) { landingCursors[it] ?: DiscogsEditorialCursor() },
         nextQueryIndex = if (queryCount > 0) 0 else null,
         knownMasterIds = alreadyVerified.map { it.masterId }.toSet(),
+        landingGenres = com.music.aria.data.catalog.metadata.observedDiscogsGenres(alreadyVerified),
     )
 }
 

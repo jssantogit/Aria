@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import java.text.Normalizer
 import java.util.Locale
@@ -71,18 +72,21 @@ internal val idmParityCapacityGenres = listOf("rock", "electronic", "jazz")
 internal fun canonicalGenreBrowseId(genre: CanonicalExploreGenre): String =
     "catalog:GENRE:" + genre.tag
 
-internal fun canonicalExploreGenreRelationsShelf(genre: CanonicalExploreGenre): HomeShelf? {
-    val neighbours = if (genre.parentTag == null) {
-        canonicalExploreSubgenres.filter { it.parentTag == genre.tag }
-    } else {
-        // A subgenre points to OTHER styles under the same parent; no self-link,
-        // unrelated style or unsupported invented popularity ordering.
-        canonicalExploreSubgenres.filter {
-            it.parentTag == genre.parentTag && it.tag != genre.tag
-        }
+internal fun canonicalExploreGenreRelationsShelf(
+    genre: CanonicalExploreGenre,
+    discovered: List<CanonicalExploreGenre> = emptyList(),
+): HomeShelf? {
+    val categories = (canonicalAllExploreGenres + discovered).distinctBy { it.tag }
+    // Resolve again against the current snapshot, not an obsolete navigation object.
+    val current = categories.firstOrNull { it.tag == genre.tag } ?: return null
+    val children = categories.filter { it.parentTag == current.tag && it.tag != current.tag }
+    val neighbours = children.ifEmpty {
+        val parent = current.parentTag?.takeIf { tag -> categories.any { it.tag == tag } }
+            ?: return null
+        categories.filter { it.parentTag == parent && it.tag != current.tag }
     }
     if (neighbours.isEmpty()) return null
-    val label = if (genre.parentTag == null) "Subgêneros" else "Estilos relacionados"
+    val label = if (children.isNotEmpty()) "Subgêneros" else "Estilos relacionados"
     return HomeShelf(label, neighbours.map { related ->
         ShelfItem(
             title = related.title,
@@ -91,7 +95,7 @@ internal fun canonicalExploreGenreRelationsShelf(genre: CanonicalExploreGenre): 
             videoId = null,
             browseId = canonicalGenreBrowseId(related),
         )
-    })
+    }, catalogRole = CatalogShelfRole.GENRE_RELATIONS)
 }
 
 private fun normalizedGenreQuery(value: String): String =
@@ -104,6 +108,7 @@ private fun normalizedGenreQuery(value: String): String =
 internal fun canonicalExploreGenreSearchHits(
     query: String,
     limit: Int = 6,
+    discovered: List<CanonicalExploreGenre> = emptyList(),
 ): List<ShelfItem> {
     val term = normalizedGenreQuery(query)
     if (term.length < 2) return emptyList()
@@ -116,7 +121,7 @@ internal fun canonicalExploreGenreSearchHits(
                     normalized.startsWith(term,index)
             }
     }
-    return canonicalAllExploreGenres.asSequence()
+    return (canonicalAllExploreGenres + discovered).distinctBy { it.tag }.asSequence()
         .filter { genre -> matches(genre.title) || matches(genre.tag) }
         .sortedWith(compareBy<CanonicalExploreGenre> { genre ->
             val title = normalizedGenreQuery(genre.title)

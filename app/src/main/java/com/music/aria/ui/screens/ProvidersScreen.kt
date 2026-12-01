@@ -773,6 +773,7 @@ private fun ProviderCapability.organizeScopeTitle(): String = when (this) {
     ProviderCapability.ACOUSTIC_IDENTIFICATION -> "Identificação acústica"
     ProviderCapability.ARTIST_ARTWORK -> "Retratos de artistas"
     ProviderCapability.LISTENING_STATISTICS -> "Scrobbling"
+    ProviderCapability.COMMUNITY_DISCOVERY -> "Descoberta comunitária"
     ProviderCapability.PERSONAL_RECOMMENDATIONS -> "Recomendações pessoais"
     ProviderCapability.PUBLIC_PLAYLISTS -> "Playlists públicas"
     ProviderCapability.CHART_MOST_PLAYED -> "Rankings de reprodução"

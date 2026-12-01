@@ -24,6 +24,7 @@ internal fun shouldDispatchCanonicalGenreSource(
     amsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
 ): Boolean {
     if (target !in ordered) return false
+    com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag)?.let { return target == it }
     val preceding = ordered.takeWhile { it != target }
     return preceding.all { source ->
         when (source) {

@@ -9,6 +9,7 @@ import com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy
 import java.time.LocalDate
 import com.music.aria.data.catalog.metadata.ItunesEditorialReleaseFormat
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.screens.AppleEditorialSearchRow
 
@@ -243,12 +244,12 @@ internal fun appleFirstHomeShelves(
         if (items.isEmpty()) null else shelf.copy(items = items)
     }
     return buildList {
-        if (launches.isNotEmpty()) add(HomeShelf(releasesHeading, cards(launches)))
-        if (discovery.isNotEmpty()) add(HomeShelf(discoveryHeading, cards(discovery)))
-        if (albums.isNotEmpty()) add(HomeShelf("Álbuns", cards(albums)))
-        if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", cards(singles)))
+        if (launches.isNotEmpty()) add(HomeShelf(releasesHeading, cards(launches), catalogRole = CatalogShelfRole.HOME_RELEASES))
+        if (discovery.isNotEmpty()) add(HomeShelf(discoveryHeading, cards(discovery), catalogRole = CatalogShelfRole.HOME_DISCOVERY))
+        if (albums.isNotEmpty()) add(HomeShelf("Álbuns", cards(albums), catalogRole = CatalogShelfRole.HOME_ALBUMS))
+        if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", cards(singles), catalogRole = CatalogShelfRole.HOME_SINGLES_EPS))
         if (other.isNotEmpty()) add(HomeShelf("Outros lançamentos", cards(other)))
-        if (more.isNotEmpty()) add(HomeShelf("Mais para explorar", cards(more)))
+        if (more.isNotEmpty()) add(HomeShelf("Mais para explorar", cards(more), catalogRole = CatalogShelfRole.HOME_MORE))
         addAll(local)
     }
 }
@@ -302,7 +303,7 @@ internal fun appleGenreContinuationShelf(
             item.browseId?.let(shownIds::add) == true
         }
     return additional.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do gênero", it)
+        HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }
 }
 
@@ -334,9 +335,11 @@ internal fun appleFirstGenreShelves(
         it.format == ItunesEditorialReleaseFormat.UNCLASSIFIED
     }
     val assigned = mutableSetOf<String>()
-    fun takeUnique(rows: List<ItunesEditorialRelease>, max: Int): List<ItunesEditorialRelease> {
-        val selected = rows.asSequence().filter { it.appleScopedId !in assigned }
-            .take(max).toList()
+    fun takeUnique(rows: List<ItunesEditorialRelease>, max: Int, diverse: Boolean = false): List<ItunesEditorialRelease> {
+        val available = rows.filter { it.appleScopedId !in assigned }
+        val selected = if (diverse) editorialDiversePrefix(available, max) { row ->
+            row.artistId?.takeIf { it > 0L }?.let { "${row.storefront}:$it" }
+        } else available.take(max)
         selected.forEach { assigned += it.appleScopedId }
         return selected
     }
@@ -344,24 +347,24 @@ internal fun appleFirstGenreShelves(
     val albumSeed = takeUnique(albums, 1)
     val singlesSeed = takeUnique(singles, 1)
     val otherSeed = takeUnique(unclassified, 1)
-    val discovery = takeUnique(releases, if (releases.size >= 12) 4 else 2)
+    val discovery = takeUnique(releases, if (releases.size >= 12) 4 else 2, diverse = true)
     val launches = recentSeed + takeUnique(recent, 11)
-    val albumRail = albumSeed + takeUnique(albums, 11)
-    val singleRail = singlesSeed + takeUnique(singles, 11)
-    val otherRail = otherSeed + takeUnique(unclassified, 11)
-    val more = takeUnique(releases, 16)
-    fun shelf(title: String, items: List<ItunesEditorialRelease>): HomeShelf? =
+    val albumRail = albumSeed + takeUnique(albums, 11, diverse = true)
+    val singleRail = singlesSeed + takeUnique(singles, 11, diverse = true)
+    val otherRail = otherSeed + takeUnique(unclassified, 11, diverse = true)
+    val more = takeUnique(releases, 16, diverse = true)
+    fun shelf(title: String, items: List<ItunesEditorialRelease>, role: CatalogShelfRole): HomeShelf? =
         items.takeIf { it.isNotEmpty() }?.let {
-            HomeShelf(title, it.map(ItunesEditorialRelease::asAttributableShelfItem))
+            HomeShelf(title, it.map(ItunesEditorialRelease::asAttributableShelfItem), catalogRole = role)
         }
     return listOfNotNull(
-        shelf("Para descobrir", discovery),
-        shelf(releaseHeading, launches),
+        shelf("Para descobrir", discovery, CatalogShelfRole.GENRE_DISCOVERY),
+        shelf(releaseHeading, launches, CatalogShelfRole.GENRE_RELEASES),
         publicPlaylists?.takeIf { it.items.isNotEmpty() },
-        shelf("Álbuns", albumRail),
-        shelf("Singles e EPs", singleRail),
-        shelf("Outros lançamentos", otherRail),
-        shelf("Mais para explorar", more),
+        shelf("Álbuns", albumRail, CatalogShelfRole.GENRE_ALBUMS),
+        shelf("Singles e EPs", singleRail, CatalogShelfRole.GENRE_SINGLES_EPS),
+        shelf("Outros lançamentos", otherRail, CatalogShelfRole.GENRE_OTHER_RELEASES),
+        shelf("Mais para explorar", more, CatalogShelfRole.GENRE_MORE),
     )
 }
 

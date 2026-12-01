@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.metadata.ListenBrainzPopularityEvidence
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderRuntime
@@ -21,7 +22,7 @@ internal fun canonicalGenrePopularShelf(snapshot: CanonicalGenrePopularSnapshot)
         rows = snapshot.rows,
         evidence = snapshot.observations,
         heading = "Músicas populares",
-    )
+    )?.copy(catalogRole = CatalogShelfRole.GENRE_POPULAR_SONGS)
 
 /** React to capability opt-out; a cached ranking must disappear immediately. */
 @Composable

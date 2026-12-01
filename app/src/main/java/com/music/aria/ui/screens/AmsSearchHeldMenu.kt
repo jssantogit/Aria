@@ -346,23 +346,34 @@ internal fun AmsShelfHeldMenu(
 
 
 /** The source-specific route never changes the native held-card presentation. */
+/** Metadata-only menu; the exact native proof is compared again on every action. */
+internal data class GenreCommunityHeldProof(
+    val proof: Any,
+    val openLabel: String,
+    val sourceUrl: String? = null,
+)
+
 internal class ProviderShelfHeldState {
     var target by mutableStateOf<com.music.aria.data.model.ShelfItem?>(null)
         private set
     var origin by mutableStateOf<HeldItem?>(null)
         private set
     val visible get() = target != null && origin != null
+    var communityOrigin by mutableStateOf(false)
+        private set
 
-    fun hold(card: com.music.aria.data.model.ShelfItem) {
+    fun hold(card: com.music.aria.data.model.ShelfItem, fromCommunity: Boolean = false) {
         val captured = LongPressOrigin.consume()
+        val positionRoute = card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true
         if (captured == null || card.videoId != null ||
-            canonicalCatalogEntityMenuSpec(card.browseId, card.appleStoreUrl) == null ||
-            com.music.aria.ui.providerHeldOverflowRoute(card.browseId, true, true) == null
+            (!fromCommunity && !positionRoute && (canonicalCatalogEntityMenuSpec(card.browseId, card.appleStoreUrl) == null ||
+                com.music.aria.ui.providerHeldOverflowRoute(card.browseId, true, true) == null))
         ) {
             captured?.releaseLift()
             return
         }
         origin = captured
+        communityOrigin = fromCommunity
         target = card
     }
 
@@ -382,7 +393,12 @@ internal fun ProviderShelfHeldMenu(
     openFor: (com.music.aria.data.model.ShelfItem) -> (() -> Unit)?,
     hazeState: HazeState,
     bottomChromeClearance: Dp,
+    discogsRecordingFor: (com.music.aria.data.model.ShelfItem) -> com.music.aria.ui.DiscogsGenreRecordingProof? = { null },
+    communityFor: (com.music.aria.data.model.ShelfItem) -> GenreCommunityHeldProof? = { null },
 ) {
+    val uri = LocalUriHandler.current
+    val latestRecordingFor by androidx.compose.runtime.rememberUpdatedState(discogsRecordingFor)
+    val latestCommunityFor by androidx.compose.runtime.rememberUpdatedState(communityFor)
     val latestAllowed by androidx.compose.runtime.rememberUpdatedState(allowed)
     val latestOpenFor by androidx.compose.runtime.rememberUpdatedState(openFor)
     fun open(card: com.music.aria.data.model.ShelfItem) {
@@ -409,7 +425,46 @@ internal fun ProviderShelfHeldMenu(
         onDismiss = held::dismiss,
         onPreviewClick = if (target?.let(latestOpenFor) != null) ::open else null,
     ) { card ->
-        CanonicalCatalogEntityMenuBody(
+        if (held.communityOrigin) {
+            val proof = latestCommunityFor(card)
+            if (proof != null) {
+                val current = { latestAllowed(card) && latestCommunityFor(card) == proof }
+                BrowseActionsSheet(
+                    target = BrowseTarget(
+                        browseId = card.browseId.orEmpty(), title = card.title, subtitle = card.subtitle,
+                        type = BrowseType.OTHER, fromCard = false,
+                    ),
+                    presentation = SongActionsPresentation.Menu,
+                    onOpenLabel = proof.openLabel,
+                    onOpen = { if (current()) open(card) },
+                    onShare = AmsHeldTrackShare(card.title, card.subtitle, proof.sourceUrl, current, held::dismiss),
+                    onViewSource = proof.sourceUrl?.let { url ->
+                        { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
+                    },
+                    viewSourceLabel = "Abrir página original",
+                )
+            }
+        } else if (card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
+            val proof = latestRecordingFor(card)
+            if (proof != null) {
+                val source = com.music.aria.ui.discogsNativeAttributionUrl("discogs:release:${proof.releaseId}")
+                val current = { latestAllowed(card) && latestRecordingFor(card) == proof }
+                BrowseActionsSheet(
+                    target = BrowseTarget(
+                        browseId = card.browseId, title = card.title, subtitle = card.subtitle,
+                        type = BrowseType.OTHER, fromCard = false,
+                    ),
+                    presentation = SongActionsPresentation.Menu,
+                    onOpenLabel = "Abrir álbum",
+                    onOpen = { if (current()) open(card) },
+                    onShare = AmsHeldTrackShare(card.title, card.subtitle, source, current, held::dismiss),
+                    onViewSource = source?.let { url ->
+                        { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
+                    },
+                    viewSourceLabel = "Abrir edição no Discogs",
+                )
+            }
+        } else CanonicalCatalogEntityMenuBody(
             browseId = card.browseId.orEmpty(), title = card.title,
             subtitle = card.subtitle.orEmpty(), artworkUrl = card.thumbnailUrl,
             sourceStoreUrl = card.appleStoreUrl, onDismiss = held::dismiss,

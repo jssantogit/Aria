@@ -29,4 +29,29 @@ class CanonicalGenreSupplementPolicyTest {
             "metal", listOf(apple, mb), UiState.Error("Unavailable"),
         ))
     }
+
+    @Test fun discogsAndAmsCanBothReceiveIndependentCommunitySupplement() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        assertTrue(shouldSupplementCanonicalGenre("jazz", listOf(discogs, mb), null,
+            null, UiState.Loading, null))
+        assertTrue(shouldSupplementCanonicalGenre("jazz", listOf(ams, mb), null,
+            null, null, UiState.Loading))
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(discogs, mb), "jazz",
+            null, UiState.Loading, null))
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(discogs), null,
+            null, UiState.Loading, null))
+    }
+
+    @Test fun settledMissAndNativeRouteDoNotTriggerDuplicateOrUnprovedCrosswalk() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(discogs, mb), null,
+            null, UiState.Success(emptyList()), null))
+        assertFalse(shouldSupplementCanonicalGenre("discogs-native:style:soul jazz",
+            listOf(discogs, mb), null, null, UiState.Loading, null))
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(mb, discogs), null,
+            null, UiState.Loading, null))
+        assertTrue(shouldSupplementCanonicalGenre("jazz", listOf(discogs, apple, mb), null,
+            UiState.Loading, UiState.Error("Unavailable"), null))
+    }
 }

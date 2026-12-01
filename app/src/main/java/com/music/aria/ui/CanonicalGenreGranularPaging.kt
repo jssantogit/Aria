@@ -10,6 +10,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzCatalogPage
 import com.music.aria.data.catalog.metadata.MusicBrainzReleaseGroupHit
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -92,7 +93,7 @@ internal fun canonicalGenreContinuationShelf(
         }
         .toList()
     return rows.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do gênero", it)
+        HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }
 }
 

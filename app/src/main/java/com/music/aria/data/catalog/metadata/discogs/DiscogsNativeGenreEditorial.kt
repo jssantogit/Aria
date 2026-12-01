@@ -1,6 +1,7 @@
 package com.music.aria.data.catalog.metadata.discogs
 
 import com.music.aria.BuildConfig
+import com.music.aria.data.catalog.metadata.discogsNativeLabelKey
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderRequestDeniedException
@@ -37,13 +38,8 @@ internal data class DiscogsEditorialQuery(
     /** Optional exact Discogs Genre required in addition to a Style. */
     val requiredGenre: String? = null,
 ) {
-    fun isValid(): Boolean = sourceName.length in 2..80 &&
-        sourceName.none(Character::isISOControl) &&
-        sourceName.none { it == '\\' || it == '/' } &&
-        (requiredGenre == null || (isStyle &&
-            requiredGenre.length in 2..80 &&
-            requiredGenre.none(Character::isISOControl) &&
-            requiredGenre.none { it == '\\' || it == '/' }))
+    fun isValid(): Boolean = discogsNativeLabelKey(sourceName) != null &&
+        (requiredGenre == null || (isStyle && discogsNativeLabelKey(requiredGenre) != null))
 }
 
 /** Per-gesture verified output target; raw positions remain capped at twelve. */
@@ -58,6 +54,8 @@ internal data class DiscogsEditorialCandidate(
     val formats: List<String>,
     /** Exact artist IDs from the same verified release, never a name match. */
     val creditedArtists: List<Pair<Long, String>> = emptyList(),
+    val nativeGenres: List<String> = emptyList(),
+    val nativeStyles: List<String> = emptyList(),
 ) {
     val browseId: String get() = "discogs:release:$releaseId"
 }
@@ -551,6 +549,8 @@ internal class DiscogsNativeGenreEditorial(
             year = release.year ?: master.year, formats = release.formats,
             creditedArtists = if (release.artistIds.size == release.artistNames.size)
                 release.artistIds.zip(release.artistNames) else emptyList(),
+            nativeGenres = master.genres,
+            nativeStyles = master.styles,
         )
     }
 
