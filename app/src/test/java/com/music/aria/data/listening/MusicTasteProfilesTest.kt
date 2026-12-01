@@ -163,6 +163,12 @@ class MusicTasteProfilesTest {
         assertEquals(1, result.seedsWithoutSemanticEvidence)
         assertEquals(1, result.profiles.single().supportCount)
         assertTrue(result.profiles.single().confidence < 0.6)
+        val partialMatch = requireNotNull(MusicTasteProfileBuilder().match(partial.evidence, result.profiles).longTermPositive)
+        assertEquals(0.5, partialMatch.candidateEvidenceConfidence, 0.0)
+        val completeMatch = requireNotNull(MusicTasteProfileBuilder().match(
+            semantic("complete", "dream pop", "shoegaze"), result.profiles,
+        ).longTermPositive)
+        assertTrue(completeMatch.affinity > partialMatch.affinity)
     }
 
     @Test
