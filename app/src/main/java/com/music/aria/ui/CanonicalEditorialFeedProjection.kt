@@ -362,8 +362,11 @@ internal fun projectCanonicalGenreState(
         chosen.provider in communityAuthorized && chosen.state is UiState.Success) {
         val selected = selectAppleGenreDiscovery(tag, communityLabel,
             BuiltInProviderKeys.APPLE_MUSIC_WEB, amsCommunity, amsRecordingEvidence, true)
-        orderGenreStyleSongsWithCommunity(base, amsGenreDiscoveryCards(releases, selected),
-            popular?.items.orEmpty().mapNotNull { it.browseId }.toSet())
+        orderGenreStyleSongsWithCommunity(
+            base, amsGenreDiscoveryCards(releases, selected),
+            popular?.items.orEmpty().mapNotNull { it.browseId }.toSet(),
+            visibleGenreRecordingMbids(listOfNotNull(popular), amsRecordingEvidence, emptyList()),
+        )
     } else base
     val displayed = enrichedBase + listOfNotNull(community)
     return when {
