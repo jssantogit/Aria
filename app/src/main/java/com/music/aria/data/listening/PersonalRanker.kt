@@ -64,6 +64,8 @@ internal data class RankedRecordingCandidate(
     val components: RecommendationScoreComponents,
     val reasons: Set<RecommendationReason>,
     val features: RecordingRecommendationFeatures,
+    /** Optional experimental semantic evidence; base features and score components stay intact. */
+    val tasteProfileScore: MusicTasteProfileScore? = null,
 )
 
 /**
