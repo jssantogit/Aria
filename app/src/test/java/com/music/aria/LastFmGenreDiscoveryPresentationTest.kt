@@ -157,7 +157,9 @@ class LastFmGenreDiscoveryPresentationTest {
             )), emptyList()).isEmpty())
         val discogsProof = DiscogsGenreRecordingProof(123, "1", visible.recordingMbid,
             visible.card.title, visible.card.subtitle)
-        assertTrue(visibleGenreRecordingMbids(existing, emptyList(),
+        val discogsCard = discogsGenreRecordingCard(discogsProof)!!
+        val discogsStyle = style.copy(items = listOf(discogsCard))
+        assertTrue(visibleGenreRecordingMbids(listOf(discogsStyle), emptyList(),
             listOf(discogsProof, discogsProof.copy(title = "Contradictory title"))).isEmpty())
     }
 
