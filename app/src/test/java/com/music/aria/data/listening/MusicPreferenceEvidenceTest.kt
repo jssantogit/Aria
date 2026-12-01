@@ -1,0 +1,82 @@
+package com.music.aria.data.listening
+
+import android.app.Application
+import androidx.room.Room
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class MusicPreferenceEvidenceTest {
+    @Test
+    fun explicitTrackDislikeCoexistsWithRelatedPositiveStarsWithoutOverwriting() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.canonicalEntityRatingDao()
+            val ratings = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { 100L })
+            ratings.setRecordingRating("candidate", 1.5)
+            val identity = MusicIdentityEvidence("candidate", setOf("same", "other"),
+                setOf("same"), setOf("same"))
+            dao.upsert(CanonicalEntityRatingEntity("ARTIST", "same", 5.0, 100L))
+            dao.upsert(CanonicalEntityRatingEntity("ALBUM", "same", 4.5, 200L))
+            dao.upsert(CanonicalEntityRatingEntity("RELEASE_GROUP", "same", 2.0, 300L))
+            dao.upsert(CanonicalEntityRatingEntity("ARTIST", "other", 3.2, 300L))
+            dao.upsert(CanonicalEntityRatingEntity("ARTIST", "itunes:br:artist:same", 5.0, 300L))
+            val reader = RoomMusicEntityPreferenceReader(db, chunkSize = 1)
+            val rows = reader.read(identity.keys())
+            assertEquals(3, rows.size)
+            val signal = ratings.explicitRatingSignal("candidate")
+            val evidence = identity.attachPreferences(signal, rows)
+            assertEquals(1.5, requireNotNull(evidence.direct?.currentRating), 0.0)
+            assertEquals(listOf(5.0, 4.5, 2.0), evidence.related.map { it.stars })
+            dao.clear("ALBUM", "same")
+            val refreshed = identity.attachPreferences(signal, reader.read(identity.keys()))
+            assertEquals(listOf(5.0, 2.0), refreshed.related.map { it.stars })
+            assertEquals(signal, ratings.explicitRatingSignal("candidate"))
+            assertEquals(1, ratings.ratingHistory("candidate").size)
+            assertNull(identity.attachPreferences(null, rows).direct)
+            assertTrue(reader.read(emptySet()).isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test
+    fun sparseNeighborIndexCountsEachSeedOnceAndNeverUsesOwnOrNeutralRating() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val ratings = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { 100L })
+            val candidate = MusicIdentityEvidence("candidate", setOf("a"), setOf("r"), setOf("g"))
+            val positive = MusicIdentityEvidence("positive", setOf("a"), setOf("r"), setOf("g"))
+            val negative = MusicIdentityEvidence("negative", setOf("a"), emptySet(), emptySet())
+            val neutral = MusicIdentityEvidence("neutral", setOf("a"), emptySet(), emptySet())
+            val cleared = MusicIdentityEvidence("cleared", setOf("a"), emptySet(), emptySet())
+            val unrelated = MusicIdentityEvidence("unrelated", emptySet(), setOf("a"), emptySet())
+            val identities = listOf(candidate, positive, negative, neutral, cleared, unrelated)
+                .associateBy { it.recordingId }
+            for ((id, stars) in mapOf("candidate" to 1.5, "positive" to 5.0, "negative" to 2.0,
+                "neutral" to 3.0, "cleared" to 4.5, "unrelated" to 5.0))
+                ratings.setRecordingRating(id, stars)
+            ratings.clearRecordingRating("cleared")
+            val signals = identities.keys.associateWith { ratings.explicitRatingSignal(it) }
+            val index = MusicIdentityNeighborhood(identities, signals)
+            val evidence = index.evidence(candidate)
+            assertEquals(listOf("positive"), evidence.positiveSeeds.map { it.recordingId })
+            assertEquals(listOf("negative"), evidence.negativeSeeds.map { it.recordingId })
+            assertEquals(MusicIdentityOverlap(setOf("a"), setOf("r"), setOf("g")),
+                evidence.positiveSeeds.single().overlap)
+            val empty = index.evidence(MusicIdentityEvidence("cold", emptySet(), emptySet(), emptySet()))
+            assertTrue(empty.positiveSeeds.isEmpty() && empty.negativeSeeds.isEmpty())
+            assertEquals(1.5, requireNotNull(ratings.currentRating("candidate")).value, 0.0)
+        } finally { db.close() }
+    }
+}
