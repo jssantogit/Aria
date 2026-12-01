@@ -58,6 +58,46 @@ class LabTemporalFactorPredictorTest {
     }
 
     @Test
+    fun supportWeightedBlendUsesOnlySupportedEvidenceAndPreservesFixedControl() {
+        val history = LabCollaborativeHistory("unseen", emptyList(), listOf(
+            LabRatingAction("old", boundary - 2, 5.0),
+            LabRatingAction("similar-old", boundary - 1, 5.0),
+            LabRatingAction("new", boundary, 5.0),
+        ))
+        val fixed = LabTemporalFactorPredictor(model).predict(catalog, cutoff, history, ids)
+        val adaptive = LabTemporalFactorPredictor(model,
+            LabTemporalFactorPolicy(supportWeighted = true))
+        val result = adaptive.predict(catalog, cutoff, history, ids)
+        val weight = (0.65 * 0.5) / (0.35 * (2.0 / 3.0) + 0.65 * 0.5)
+        assertEquals(fixed.older, result.older)
+        assertEquals(fixed.recent, result.recent)
+        for (id in result.combined.keys) {
+            assertEquals((1.0 - weight) * result.older.getValue(id) +
+                weight * result.recent.getValue(id), result.combined.getValue(id), 1e-12)
+        }
+        assertTrue(result.combined.getValue("similar-old") > fixed.combined.getValue("similar-old"))
+        val unsupported = history.copy(ratings = history.ratings + LabRatingAction("cold", boundary + 1, 5.0))
+        assertEquals(result, adaptive.predict(catalog, cutoff, unsupported, ids))
+        val onlyRecent = history.copy(ratings = history.ratings.takeLast(1))
+        val single = adaptive.predict(catalog, cutoff, onlyRecent, ids)
+        assertEquals(single.recent, single.combined)
+    }
+
+    @Test
+    fun supportWeightedBlendPreservesEndpointWeights() {
+        val history = LabCollaborativeHistory("unseen", emptyList(), listOf(
+            LabRatingAction("old", boundary - 1, 5.0),
+            LabRatingAction("new", boundary, 5.0),
+        ))
+        for (weight in listOf(0.0, 1.0)) {
+            val prediction = LabTemporalFactorPredictor(model,
+                LabTemporalFactorPolicy(recentWeight = weight, supportWeighted = true))
+                .predict(catalog, cutoff, history, ids)
+            assertEquals(if (weight == 0.0) prediction.older else prediction.recent, prediction.combined)
+        }
+    }
+
+    @Test
     fun recentCompletedAndSkippedWindowsDoNotChangeTheFrozenItemSpace() {
         val recent = boundary + 1000L
         val observations = listOf(
