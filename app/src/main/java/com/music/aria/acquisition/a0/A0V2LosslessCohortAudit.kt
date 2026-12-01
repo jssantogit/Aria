@@ -187,6 +187,16 @@ internal object A0V2LosslessCohortAudit {
         return evaluateInternal(intent,offers,true,true,peerKeys,true,labelIntent,position)
     }
 
+    /** Caller must have bound the position to a complete fresh edition.
+     * Does not synthesize an alias or grant transfer authority. */
+    internal fun evaluateCanonicalPosition(intent:A0CanonicalAcquisitionIntent,
+        offers:List<Offer>,peerKeys:List<String>,position:Int):Result {
+        if(position<=0 || intent.ids?.recordingMbid==null ||
+            intent.ids?.releaseMbid==null || intent.ids?.releaseGroupMbid==null)
+            return Result(null,Reason.NOT_APPLICABLE)
+        return evaluateInternal(intent,offers,true,true,peerKeys,true,canonicalPosition=position)
+    }
+
     private fun evaluateInternal(intent:A0CanonicalAcquisitionIntent,offers:List<Offer>,
         profileVariants:Boolean,expandedLabels:Boolean=false,
         quarantinePeers:List<String>?=null,standardRateCohort:Boolean=false,

@@ -59,6 +59,44 @@ internal object A0V2RecoveryRound {
         return result
     }
 
+    /**
+     * Alias-free canonical cohort experiment. Only an independently supplied
+     * full crosswalk validated against the local graph may bind a position.
+     * Re-evaluate the original observed choices; no caller-supplied scores,
+     * folder probes, transport or production decision.
+     */
+    suspend fun evaluateCanonicalCohortCatalog(target:SoulseekBatchPlan.Entry,
+        profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        observed:List<A0ObservedCandidateHandoff.Choice>,
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+        requestCurrent:()->Boolean,
+        sampleTruncated:Boolean=false):A0V2LosslessCohortAudit.Result {
+        fun stop()=A0V2LosslessCohortAudit.Result(null,A0V2LosslessCohortAudit.Reason.NOT_APPLICABLE)
+        val prepared=target.prepared ?:return stop()
+        val position=prepared.trackNumber?.takeIf { it>0 } ?:return stop()
+        if(!requestCurrent() || sampleTruncated || observed.size !in 2..512 ||
+            prepared.mediumNumber!=1 || !target.canonicalMetadataMatches() ||
+            !target.matchesQuality(profile) || edition.slots.size !in 4..64 ||
+            edition.slots.map { it.trackNumber }!=(1..edition.slots.size).toList() ||
+            edition.slots.any { it.mediumNumber!=1 } ||
+            edition.slots.getOrNull(position-1)?.recordingMbid!=prepared.intent.ids?.recordingMbid)
+            return stop()
+        val snapshot=observed.toList()
+        val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return stop()
+        if(!requestCurrent())return stop()
+        val report=evaluate(target,profile,snapshot)
+        if(report.final.reason!=A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS ||
+            report.evaluatedCandidates.size!=snapshot.size || !requestCurrent())return stop()
+        val result=A0V2LosslessCohortAudit.evaluateCanonicalPosition(prepared.intent,
+            snapshot.mapIndexed { i,choice ->
+                A0V2LosslessCohortAudit.Offer(report.evaluatedCandidates[i],choice.remotePath)
+            },snapshot.map { it.peerUsername },position)
+        val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return stop()
+        if(!requestCurrent() || !sameReference(reference,fresh))return stop()
+        return result
+    }
+
     private fun sameReference(reference:List<SoulseekBatchPlan.Entry>,
         fresh:List<SoulseekBatchPlan.Entry>):Boolean {
         fun same(a:SoulseekBatchPlan.Entry,b:SoulseekBatchPlan.Entry):Boolean {

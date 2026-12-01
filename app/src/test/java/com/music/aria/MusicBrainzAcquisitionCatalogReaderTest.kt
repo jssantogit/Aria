@@ -353,6 +353,38 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                     "peer",177,listOf(file),emptyList(),true,128_000,0),"peer"))
                 collector.releaseShadowChoices().single()
             }
+            // A complete canonical reference does not require a title alias.
+            // The same two independently observed lossless declarations can
+            // be evaluated without creating any synthetic alternate title.
+            val lossless=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
+                preset=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS,strict=true)
+            val losslessRequest=SoulseekBatchPlan.fromPrepared(
+                reader.prepareRecordingFromTrack(release,rec(2),track(2),group,lossless)!!)!!
+            fun losslessOffer(peer:String,size:Long):A0ObservedCandidateHandoff.Choice =
+                Socket().use { socket ->
+                    val collector=A0ObservedCandidateHandoff(socket,"local",177,true,
+                        searchPhrase=losslessRequest.query,requestedAlbum=losslessRequest.album,
+                        expectedDurationSeconds=180,qualityProfile=lossless,collectReleaseShadow=true)
+                    val file=A0SoulseekSearchFile("Shared\\Artist\\Album\\02 - Artist - Song.flac",
+                        size,"flac",mapOf(1 to 180,4 to 44_100,5 to 16))
+                    assertTrue(collector.offerParsed(A0SoulseekSearchResponse(
+                        peer,177,listOf(file),emptyList(),true,128_000,0),peer))
+                    collector.releaseShadowChoices().single()
+                }
+            val losslessOffers=listOf(losslessOffer("peer-a",20_000_000),
+                losslessOffer("peer-b",21_000_000))
+            val cohort=A0V2RecoveryRound.evaluateCanonicalCohortCatalog(losslessRequest,
+                lossless,losslessOffers,reader,edition(slots),{true})
+            assertEquals(com.music.aria.acquisition.a0.A0V2LosslessCohortAudit.Reason.COMPATIBLE_DECLARATIONS,
+                cohort.reason)
+            assertNotNull(cohort.selectedIndex)
+            assertFalse(cohort.authorizesTransfer)
+            assertNull(A0V2RecoveryRound.evaluateCanonicalCohortCatalog(losslessRequest,
+                lossless,losslessOffers,reader,edition(slots.dropLast(1)),{true}).selectedIndex)
+            assertNull(A0V2RecoveryRound.evaluateCanonicalCohortCatalog(losslessRequest,
+                lossless,losslessOffers,reader,edition(slots),{false}).selectedIndex)
+            assertNull(A0V2RecoveryRound.evaluateCanonicalCohortCatalog(losslessRequest,
+                lossless,losslessOffers,reader,edition(slots),{true},sampleTruncated=true).selectedIndex)
             val source=offer("Song")
             val inventory=listOf(source,offer("Morning"),offer("Evening"),offer("Sunshine"))
             val inventories=listOf(A0V2RecoveryRound.Inventory(0,inventory))
