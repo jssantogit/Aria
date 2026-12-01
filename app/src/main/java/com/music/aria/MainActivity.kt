@@ -1720,7 +1720,14 @@ private fun AriaApp(
     )
     val genreCommunityAccess = com.music.aria.ui.rememberGenreCommunityAccess()
     val musicBrainzCommunityRows = com.music.aria.ui.rememberMusicBrainzCommunityRows(
-        viewModel, activeGenrePagingTag,
+        viewModel, activeGenrePagingTag?.takeIf { tag ->
+            selectedTab == TAB_EXPLORE &&
+                com.music.aria.ui.shouldDispatchCanonicalGenreSource(
+                    tag, catalogMb, catalogEditorialOrder, viewModel.canonicalGenreResultTag,
+                    canonicalGenreResults, appleGenreReleases, discogsGenreReleases,
+                    catalogRuntime.amsEditorial.genres,
+                )
+        },
     )
     val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
         tag = activeCanonicalGenre?.tag,
