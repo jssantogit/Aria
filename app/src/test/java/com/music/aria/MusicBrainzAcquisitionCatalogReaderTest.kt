@@ -160,6 +160,18 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
                 reader.preflight(listOf(prepared)))
             val recordingRequest=reader.prepareRecordingFromTrack(release,rec,track,group)!!
+            // The bridge accepts only a preidentified local Recording entity,
+            // not a raw MBID, display title or provider-native key.
+            val known=reader.prepareKnownRecording("recording")!!
+            assertEquals(track,known.trackMbid)
+            assertTrue(known.requiresUniqueRecordingSlot)
+            assertFalse(known.authorizesTransfer)
+            assertNull(reader.prepareKnownRecording(rec))
+            assertNull(reader.prepareKnownRecording("Song"))
+            assertNull(reader.prepareKnownRecording("recording",missing))
+            val explicitKnown=reader.prepareKnownRecording("recording",track)!!
+            assertEquals(track,explicitKnown.trackMbid)
+            assertFalse(explicitKnown.requiresUniqueRecordingSlot)
             val unique=reader.prepareUniqueRecording(rec)!!
             assertEquals(recordingRequest.trackMbid,unique.trackMbid)
             assertEquals(recordingRequest.scope,unique.scope)
@@ -177,6 +189,8 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 releaseId="other-edition",mbid=other,title="Other Album",artistDisplay="Artist",
                 releaseDate=null,country=null,status="Official",fetchedAtEpochMs=1L))
             assertNull(reader.prepareUniqueRecording(rec))
+            assertNull(reader.prepareKnownRecording("recording"))
+            assertEquals(missing,reader.prepareKnownRecording("recording",missing)?.trackMbid)
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,reader.preflight(listOf(unique)))
             val otherSlot=reader.prepareRecordingFromSlot(rec,missing)!!
             assertEquals(other,otherSlot.intent.ids?.releaseMbid)
@@ -224,6 +238,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
                 reader.preflight(listOf(prepared)))
             dao.upsertMediaAsset(asset("3","local-mediastore","recording"))
+            assertNull(reader.prepareKnownRecording("recording",track))
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM,
                 reader.preflight(listOf(prepared)))
             dao.deleteMediaAsset("local-mediastore","3")

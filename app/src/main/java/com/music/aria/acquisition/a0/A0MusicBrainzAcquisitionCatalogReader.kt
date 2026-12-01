@@ -111,6 +111,42 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             mediumNumber=target.mediumNumber,trackNumber=target.trackNumber)
     }
 
+    /**
+     * Read-only bridge for an already identified canonical Recording entity.
+     * Do not pass a provider-native track key, title or arbitrary Song.videoId
+     * as a Recording ID. No lookup by title, no new external identity claim,
+     * no provider request and no authorization to transfer. An explicit
+     * Track MBID is authoritative for context; never retry as unique recording
+     * when that slot fails. For a recording-only request the cache must contain
+     * exactly one slot.
+     */
+    suspend fun prepareKnownRecording(
+        catalogRecordingId:String,
+        trackMbid:String?=null,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedTrack? {
+        if(catalogRecordingId.isBlank() || catalogRecordingId.length>180 ||
+            catalogRecordingId.any(Char::isISOControl))return null
+        suspend fun recordingMbid():String? {
+            if(dao.recordingById(catalogRecordingId)==null)return null
+            val mbid=dao.externalIdentitiesForEntity("musicbrainz","recording",catalogRecordingId)
+                .singleOrNull()?.externalId ?:return null
+            if(!Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").matches(mbid))
+                return null
+            if(dao.entityIdForExternalIdentity("musicbrainz","recording",mbid)!=catalogRecordingId)
+                return null
+            return mbid
+        }
+        val mbid=recordingMbid() ?:return null
+        val prepared=(if(trackMbid==null)prepareUniqueRecording(mbid,quality)
+            else prepareRecordingFromSlot(mbid,trackMbid,quality)) ?:return null
+        if(prepared.catalogRecordingId!=catalogRecordingId ||
+            preflight(listOf(prepared))!=Preflight.READY ||
+            recordingMbid()!=mbid)return null
+        return prepared
+    }
+
     /** The provider adapter must supply ONLY an independently verified edition
      * crosswalk, in canonical track order. Never build this from a search hit,
      * a cover, UPC alone, or a Discogs master. This validates the MB side of
