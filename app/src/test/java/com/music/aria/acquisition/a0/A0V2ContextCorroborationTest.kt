@@ -326,7 +326,8 @@ class A0V2ContextCorroborationTest {
         assertEquals(2,decision.final.selectedIndex)
         assertFalse(decision.authorizesTransfer)
         val intent=checkNotNull(A0V2EvidenceExtractor.intent(original,profile))
-        val position=checkNotNull(A0V2ReceivedIdentityGate.PositionRequirement.fromReference(original,reference))
+        val position=checkNotNull(A0V2ReceivedIdentityGate.PositionRequirement.fromReference(
+            original,reference,receiptEdition(listOf(original)+reference)))
         fun assess(title:String,track:String?)=A0V2ReceivedIdentityGate.assess(intent,
             A0V2ReceivedIdentityGate.Tags(title,"Artist","Album",track),position)
         assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,assess("Love Shot",null).status)
@@ -346,15 +347,41 @@ class A0V2ContextCorroborationTest {
             assess("Love Shot","1").status)
     }
 
+    private fun receiptEdition(entries:List<SoulseekBatchPlan.Entry>)=
+        A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
+            "fixture-edition",release,group,entries.map { checkNotNull(it.prepared) }
+                .sortedWith(compareBy({it.mediumNumber},{it.trackNumber}))
+                .mapIndexed { i,slot ->
+                    A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("fixture-"+i,
+                        checkNotNull(slot.intent.ids?.recordingMbid),
+                        checkNotNull(slot.mediumNumber),checkNotNull(slot.trackNumber),slot.intent.title)
+                })
+
     @Test fun invalidOrSparseReferenceNeverSuppliesReceiptTotals() {
         val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
         val variant=slot(2,"宣告 (Love Shot)",seconds=200,medium=1,position=2)
         val third=slot(3,"Evening",medium=1,position=3)
         val fourth=slot(4,"Sunshine",medium=1,position=4)
         val intent=checkNotNull(A0V2EvidenceExtractor.intent(original,profile))
-        fun position(reference:List<SoulseekBatchPlan.Entry>)=checkNotNull(
-            A0V2ReceivedIdentityGate.PositionRequirement.fromReference(original,reference))
-        val complete=position(listOf(variant,third,fourth))
+        val full=listOf(variant,third,fourth)
+        val edition=receiptEdition(listOf(original)+full)
+        fun position(reference:List<SoulseekBatchPlan.Entry>,
+            crosswalk:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition?=edition)=checkNotNull(
+            A0V2ReceivedIdentityGate.PositionRequirement.fromReference(original,reference,crosswalk))
+        val complete=position(full)
+        val unproven=position(full,null)
+        assertNull(unproven.trackTotal)
+        assertNull(unproven.discTotal)
+        assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
+            A0V2ReceivedIdentityGate.assess(intent,
+                A0V2ReceivedIdentityGate.Tags("Love Shot","Artist","Album","1/15"),unproven).status)
+        val prefix=position(listOf(variant,third))
+        assertNull(prefix.trackTotal)
+        assertNull(prefix.discTotal)
+        val reordered=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            edition.provider,edition.sourceReleaseKey,release,group,edition.slots.reversed())
+        assertNull(position(full,reordered).trackTotal)
         assertEquals(4,complete.trackTotal)
         assertEquals(1,complete.discTotal)
         val invalid=listOf(

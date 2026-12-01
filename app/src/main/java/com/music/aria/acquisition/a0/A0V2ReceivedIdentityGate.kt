@@ -45,12 +45,14 @@ internal object A0V2ReceivedIdentityGate {
             }
 
             fun fromReference(target:com.music.aria.download.SoulseekBatchPlan.Entry,
-                siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>):PositionRequirement? {
+                siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>,
+                edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition?=null):PositionRequirement? {
                 if(!A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings))return null
                 val slot=target.prepared ?:return null
-                // Totals are only comparable for a fully positioned, contiguous
-                // reference. The catalog-backed caller must already establish
-                // completeness; a sparse synthetic reference proves no total.
+                // A contiguous prefix alone never proves edition totals.
+                // Require a separately reconciled full source crosswalk and
+                // compare all recording identities/positions. The caller must
+                // independently establish crosswalk completeness and freshness.
                 val reference=listOf(target)+siblings
                 val entries=reference.mapNotNull { it.prepared }
                 val byDisc=entries.groupBy { it.mediumNumber }
@@ -67,7 +69,21 @@ internal object A0V2ReceivedIdentityGate {
                             it.intent.requestedAlbum==slot.intent.requestedAlbum &&
                             !it.intent.strictExactRelease
                     }
-                val positioned=coherent && entries.size==reference.size && null !in byDisc &&
+                val crosswalkMatches=edition!=null && ids!=null &&
+                    edition.releaseMbid.equals(ids.releaseMbid,ignoreCase=true) &&
+                    edition.groupMbid.equals(ids.releaseGroupMbid,ignoreCase=true) &&
+                    edition.sourceReleaseKey.isNotBlank() &&
+                    edition.slots.size in 4..64 &&
+                    edition.slots.size==reference.size &&
+                    edition.slots.all { it.sourceTrackKey.isNotBlank() } &&
+                    edition.slots.map { it.sourceTrackKey }.distinct().size==edition.slots.size &&
+                    edition.slots.map { Triple(it.recordingMbid.lowercase(java.util.Locale.ROOT),
+                        it.mediumNumber,it.trackNumber) }==
+                    entries.sortedWith(compareBy({it.mediumNumber},{it.trackNumber})).map {
+                        Triple(it.intent.ids?.recordingMbid?.lowercase(java.util.Locale.ROOT),
+                            it.mediumNumber,it.trackNumber)
+                    }
+                val positioned=crosswalkMatches && coherent && entries.size==reference.size && null !in byDisc &&
                     discs==(1..discs.size).toList() &&
                     byDisc.values.all { tracks ->
                         tracks.mapNotNull { it.trackNumber }.sorted()==(1..tracks.size).toList()

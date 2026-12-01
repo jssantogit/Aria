@@ -341,6 +341,16 @@ class A0V2LocalReceiptInstrumentedTest {
             slot(3,"Other Song",1,2),slot(4,"Third Song",1,3))
         assertTrue(com.music.aria.acquisition.a0.A0V2EvidenceExtractor.requiresExplicitPosition(target,reference))
         assertTrue(com.music.aria.acquisition.a0.A0V2EvidenceExtractor.requiresExplicitDisc(target,reference))
+        val completeEdition=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+            A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
+            "fixture-collision-edition",release,group,(listOf(target)+reference)
+                .map { checkNotNull(it.prepared) }
+                .sortedWith(compareBy({it.mediumNumber},{it.trackNumber}))
+                .mapIndexed { index,slot ->
+                    A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("source-"+index,
+                        checkNotNull(slot.intent.ids?.recordingMbid),
+                        checkNotNull(slot.mediumNumber),checkNotNull(slot.trackNumber),slot.intent.title)
+                })
         val expected=mapOf(
             "position-correct" to A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE,
             "position-wrong" to A0V2PostTransferGate.Status.REJECT,
@@ -354,14 +364,22 @@ class A0V2LocalReceiptInstrumentedTest {
                 val selectedClaim=com.music.aria.acquisition.a0.A0CandidateClaimClusters.Claim(
                     "Fixture Artist - Fixture Song.mp3","mp3",receipt.byteCount,320,20,44_100,null)
                 val bound=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonical(target,
-                    intent.quality,reference,"mp3",selectedClaim,receipt,receipt.file.parentFile!!))
+                    intent.quality,reference,"mp3",selectedClaim,receipt,receipt.file.parentFile!!,
+                    edition=completeEdition))
                 assertEquals(name,A0V2AndroidReceiptValidation.Status.OBSERVED,bound.status)
                 assertEquals(name,status,bound.verdict?.status)
                 val reasons=checkNotNull(bound.verdict).identity.reasons
                 when(name) {
                     "position-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_POSITION_CONFLICT in reasons)
                     "disc-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_POSITION_CONFLICT in reasons)
-                    "track-total-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_TOTAL_CONFLICT in reasons)
+                    "track-total-wrong" -> {
+                        assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_TOTAL_CONFLICT in reasons)
+                        val withoutCrosswalk=checkNotNull(A0V2AndroidReceiptValidation.inspectCanonical(
+                            target,intent.quality,reference,"mp3",selectedClaim,receipt,receipt.file.parentFile!!))
+                        assertEquals(A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE,
+                            withoutCrosswalk.verdict?.status)
+                        assertFalse(withoutCrosswalk.authorizesPublication)
+                    }
                     "disc-total-wrong" -> assertTrue(A0V2ReceivedIdentityGate.Reason.DISC_TOTAL_CONFLICT in reasons)
                     "correct" -> {
                         assertTrue(A0V2ReceivedIdentityGate.Reason.TRACK_POSITION_MISSING in reasons)

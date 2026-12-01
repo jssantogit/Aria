@@ -67,10 +67,11 @@ internal object A0V2AndroidReceiptValidation {
         siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>,
         extension:String,selectedClaim:A0CandidateClaimClusters.Claim,
         receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
-        cancelled:()->Boolean={false}):Result? {
+        cancelled:()->Boolean={false},
+        edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition?=null):Result? {
         val prepared=target.prepared ?:return null
         if(A0V2EvidenceExtractor.intent(target,profile)!==prepared.intent)return null
-        val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,siblings)
+        val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,siblings,edition)
         return inspectBound(prepared.intent,extension,receipt,privateDirectory,
             position,cancelled,selectedClaim)
     }
