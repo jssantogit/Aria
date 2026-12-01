@@ -404,7 +404,8 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             val lifecycle=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots),inventories)
             assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.READY,lifecycle.state)
-            assertNotNull(lifecycle.begin())
+            assertNull(lifecycle.begin())
+            assertNotNull(lifecycle.beginChecked())
             assertFalse(lifecycle.authorizesTransfer)
             assertFalse(lifecycle.authorizesPublication)
             val checked=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
@@ -424,15 +425,15 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 mediumNumber=1,trackNumber=1,title="Morning",durationMs=180_000,
                 artistDisplay="Artist"))
             assertNull(stalePlan.beginChecked())
-            assertNull(stalePlan.begin())
+            assertNull(stalePlan.beginChecked())
             val partialLifecycle=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots.dropLast(1)),inventories)
-            assertNull(partialLifecycle.begin())
+            assertNull(partialLifecycle.beginChecked())
             var lifecycleChecks=0
             val revokedLifecycle=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots),inventories,
                 requestCurrent={++lifecycleChecks<3})
-            assertNull(revokedLifecycle.begin())
+            assertNull(revokedLifecycle.beginChecked())
             assertEquals(3,lifecycleChecks)
             // Revocation AFTER construction must still invalidate the
             // retained plan. Restoring the generation cannot revive it.
@@ -441,38 +442,38 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 request,profile,listOf(source),reader,edition(slots),inventories,
                 requestCurrent={active})
             active=false
-            assertNull(retained.begin())
+            assertNull(retained.beginChecked())
             active=true
-            assertNull(retained.begin())
+            assertNull(retained.beginChecked())
             assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,retained.state)
 
             val connected=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots),inventories,
                 requestCurrent={active})
-            val connectedAttempt=checkNotNull(connected.begin())
+            val connectedAttempt=checkNotNull(connected.beginChecked())
             active=false
             assertFalse(connected.accepted(connectedAttempt))
             active=true
-            assertNull(connected.begin())
+            assertNull(connected.beginChecked())
             assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,connected.state)
 
             val accepted=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots),inventories,
                 requestCurrent={active})
-            val acceptedAttempt=checkNotNull(accepted.begin())
+            val acceptedAttempt=checkNotNull(accepted.beginChecked())
             assertTrue(accepted.accepted(acceptedAttempt))
             active=false
             assertFalse(accepted.received(acceptedAttempt))
             active=true
             assertFalse(accepted.received(acceptedAttempt))
-            assertNull(accepted.begin())
+            assertNull(accepted.beginChecked())
 
             // A successful synthetic validation must not survive a revoked
             // request at the final boundary. This is not a real publication.
             val ready=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots),inventories,
                 requestCurrent={active})
-            val readyAttempt=checkNotNull(ready.begin())
+            val readyAttempt=checkNotNull(ready.beginChecked())
             assertTrue(ready.accepted(readyAttempt))
             assertTrue(ready.received(readyAttempt))
             val bytes=source.claim.sizeBytes
@@ -493,11 +494,11 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             val faulty=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
                 request,profile,listOf(source),reader,edition(slots),inventories,
                 requestCurrent={if(throwOnCheck)error("synthetic generation read failure") else true})
-            val faultyAttempt=checkNotNull(faulty.begin())
+            val faultyAttempt=checkNotNull(faulty.beginChecked())
             throwOnCheck=true
             assertFalse(faulty.preAcceptanceFailure(faultyAttempt))
             assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,faulty.state)
-            assertNull(faulty.begin())
+            assertNull(faulty.beginChecked())
 
             // Exercise the real catalog-backed orchestration, not just scoring
             // an already assembled inventory. All peer data here is synthetic.

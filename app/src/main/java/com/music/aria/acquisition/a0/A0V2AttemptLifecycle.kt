@@ -35,6 +35,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
     val authorizesTransfer:Boolean get()=false
     val attemptsStarted:Int get()=synchronized(this) { next }
     val authorizesPublication:Boolean get()=false
+    internal val requiresCatalogCheckpoint:Boolean get()=catalogCurrent!=null
 
     // Only an in-memory, nonblocking request generation/cancellation
     // predicate is allowed here. Catalog I/O stays outside this monitor.
@@ -79,10 +80,13 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
 
     suspend fun beginChecked():Attempt? {
         if(!refreshCatalogReference())return null
-        return begin()
+        return beginPrepared()
     }
 
-    @Synchronized fun begin():Attempt? {
+    /** Unchecked entry point is reserved for pure synthetic replay. */
+    fun begin():Attempt? = if(requiresCatalogCheckpoint)null else beginPrepared()
+
+    @Synchronized private fun beginPrepared():Attempt? {
         if(state!=State.READY || next>=order.size || !fenceRequest())return null
         return Attempt(order[next++]).also { current=it; state=State.CONNECTING }
     }

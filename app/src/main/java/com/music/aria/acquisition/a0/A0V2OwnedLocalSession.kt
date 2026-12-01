@@ -23,20 +23,26 @@ internal class A0V2OwnedLocalSession private constructor(
      * No database calls under the session or lifecycle monitor. */
     suspend fun inspectChecked():A0V2BoundedLocalWorker.Ticket? {
         if(!flow.refreshCatalogReference())return null
-        return inspect()
+        return inspectPrepared()
     }
 
     suspend fun previewBoundaryChecked():A0V2BoundedLocalWorker.Ticket? {
         if(!flow.refreshCatalogReference())return null
-        return previewBoundary()
+        return previewBoundaryPrepared()
     }
 
-    @Synchronized fun inspect():A0V2BoundedLocalWorker.Ticket? {
+    fun inspect():A0V2BoundedLocalWorker.Ticket? =
+        if(flow.requiresCatalogCheckpoint)null else inspectPrepared()
+
+    fun previewBoundary():A0V2BoundedLocalWorker.Ticket? =
+        if(flow.requiresCatalogCheckpoint)null else previewBoundaryPrepared()
+
+    @Synchronized private fun inspectPrepared():A0V2BoundedLocalWorker.Ticket? {
         if(closed || state!=A0V2AttemptLifecycle.State.RECEIVED)return null
         return worker.submitOwnedReceiptInspection(flow,attempt,lease)
     }
 
-    @Synchronized fun previewBoundary():A0V2BoundedLocalWorker.Ticket? {
+    @Synchronized private fun previewBoundaryPrepared():A0V2BoundedLocalWorker.Ticket? {
         if(closed || state!=A0V2AttemptLifecycle.State.VALIDATED)return null
         return worker.submitOwnedBoundaryPreview(flow,attempt,lease)
     }
@@ -59,10 +65,14 @@ internal class A0V2OwnedLocalSession private constructor(
         suspend fun openChecked(owner:A0V2PrivateReceiptOwner,flow:A0V2AttemptLifecycle,
             attempt:A0V2AttemptLifecycle.Attempt):A0V2OwnedLocalSession? {
             if(!flow.refreshCatalogReference())return null
-            return open(owner,flow,attempt)
+            return openPrepared(owner,flow,attempt)
         }
 
         fun open(owner:A0V2PrivateReceiptOwner,flow:A0V2AttemptLifecycle,
+            attempt:A0V2AttemptLifecycle.Attempt):A0V2OwnedLocalSession? =
+            if(flow.requiresCatalogCheckpoint)null else openPrepared(owner,flow,attempt)
+
+        private fun openPrepared(owner:A0V2PrivateReceiptOwner,flow:A0V2AttemptLifecycle,
             attempt:A0V2AttemptLifecycle.Attempt):A0V2OwnedLocalSession? {
             val lease=owner.acquire() ?:return null
             if(!flow.receivedLocal(attempt,lease.receipt,lease.directory)) {
