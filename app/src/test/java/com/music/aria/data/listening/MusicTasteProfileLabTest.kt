@@ -9,25 +9,6 @@ import kotlinx.coroutines.test.runTest
 class MusicTasteProfileLabTest {
     private val cutoff = SyntheticListeningScenario.DRIFT_AT + 7 * SyntheticListeningScenario.DAY
 
-    private fun semantics(track: LabTrack): MusicSemanticEvidence {
-        val (genre, style, mood) = when (track.style) {
-            0 -> Triple("pop", "dance-pop", "upbeat")
-            1 -> Triple("ambient", "dark-ambient", "introspective")
-            2 -> Triple("jazz", "jazz-fusion", "relaxed")
-            else -> Triple("alternative-rock", "post-punk", "melancholic")
-        }
-        fun channel(value: String) = MusicSemanticLabels(setOf(value), MusicSemanticCoverage.COMPLETE)
-        return MusicSemanticEvidence(
-            recordingId = track.recordingId,
-            labels = mapOf(
-                MusicSemanticField.GENRE to channel(genre),
-                MusicSemanticField.STYLE to channel(style),
-                MusicSemanticField.MOOD to channel(mood),
-            ),
-            tempo = MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN),
-        )
-    }
-
     private fun window(
         observations: List<LabObservation>,
         recordingId: String,
@@ -61,7 +42,7 @@ class MusicTasteProfileLabTest {
             scenario.ratingAfter(observation, observations.subList(0, index), ratings, key.ratingMode)
                 ?.let(ratings::add)
         }
-        val evidence = scenario.catalog.associate { it.recordingId to semantics(it) }
+        val evidence = scenario.catalog.associate { it.recordingId to labSemanticEvidence(it) }
         val temporal = scenario.catalog.associate { track ->
             val id = track.recordingId
             id to TemporalTasteEvidence(
