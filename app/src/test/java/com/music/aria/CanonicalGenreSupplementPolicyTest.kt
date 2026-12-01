@@ -54,4 +54,14 @@ class CanonicalGenreSupplementPolicyTest {
         assertTrue(shouldSupplementCanonicalGenre("jazz", listOf(discogs, apple, mb), null,
             UiState.Loading, UiState.Error("Unavailable"), null))
     }
+
+    @Test fun emptyShelfPlaceholdersDoNotCompeteWithFullMusicBrainzFallback() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val miss = UiState.Success(listOf(com.music.aria.data.model.HomeShelf("Álbuns", emptyList())))
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(discogs, mb), null,
+            null, miss, null))
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(ams, mb), null,
+            null, null, miss))
+    }
 }
