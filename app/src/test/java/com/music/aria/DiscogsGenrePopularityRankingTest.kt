@@ -65,13 +65,33 @@ class DiscogsGenrePopularityRankingTest {
     }
 
     @Test fun conflictingPositionsAndRepeatedMetricsAreRejected() {
-        assertEquals(listOf(b), discogsGenrePopularityIds(listOf(
+        assertTrue(discogsGenrePopularityIds(listOf(
             first, first.copy(recordingMbid = b), second,
-        )))
+        )).isEmpty())
         val disputed = snapshot.copy(observations = snapshot.observations +
             ListenBrainzPopularityEvidence.Known(a, 40, 20))
         assertEquals(listOf(second), currentDiscogsGenreRanking(
             "jazz", disputed, rows, true,
         ).map { it.proof })
+    }
+
+    @Test fun conflictingPositionQuarantinesBothRecordingsEvenWhenMetricsAreValid() {
+        val c = "33333333-3333-4333-8333-333333333333"
+        val third = first.copy(position = "3", recordingMbid = c, title = "Third")
+        val clean = rows + third
+        val conflict = first.copy(recordingMbid = b, title = second.title)
+        val disputed = clean + conflict
+        val measured = snapshot.copy(requested = clean,
+            observations = snapshot.observations + ListenBrainzPopularityEvidence.Known(c, 20, 10))
+        assertEquals(listOf(c), discogsGenrePopularityIds(disputed))
+        assertEquals(listOf(third), currentDiscogsGenreRanking("jazz", measured, disputed, true).map { it.proof })
+        assertEquals(listOf(third), currentDiscogsGenreRanking("jazz",
+            measured.copy(requested = disputed), clean, true).map { it.proof })
+    }
+
+    @Test fun rejectedPositionCannotConcealInconsistentCreditsOnAlternateEdition() {
+        val disputed = rows + first.copy(artist = "Different")
+        assertEquals(listOf(b), discogsGenrePopularityIds(disputed))
+        assertEquals(listOf(second), currentDiscogsGenreRanking("jazz", snapshot, disputed, true).map { it.proof })
     }
 }
