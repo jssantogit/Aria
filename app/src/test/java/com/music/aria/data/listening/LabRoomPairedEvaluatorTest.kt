@@ -97,7 +97,7 @@ class LabRoomPairedEvaluatorTest {
 
     @Test
     fun explicitEntityFeedbackIsReplayedThroughNativeDaoInBothIndependentArms() = runTest {
-        val key = LabComparisonKey(LabSplit.VALIDATION, 51, LabProfile.DRIFT, LabRatingMode.ACTIVE)
+        val key = LabComparisonKey(LabSplit.VALIDATION, 51, LabProfile.DRIFT, LabRatingMode.ACTIVE, includeEntityRatings = true)
         val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
         val credits = scenario.catalog.associate { it.recordingId to it.artistId }
         val releases = scenario.catalog.associate { it.recordingId to it.releaseId }
@@ -118,7 +118,6 @@ class LabRoomPairedEvaluatorTest {
                         }
                     },
                     challenger = { b::rank },
-                    includeEntityRatings = true,
                 )
                 assertEquals(paired.reference, paired.challenger)
                 assertEquals(8, paired.reference.exposures)
