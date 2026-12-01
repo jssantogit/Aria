@@ -14,15 +14,17 @@ class LabClosedLoopTest {
         val loop = LabClosedLoop(scenario)
         val start = SyntheticListeningScenario.DRIFT_AT
         suspend fun runPolicy(): LabSimulationReport {
-            var previous: LabObservation? = null
-            return loop.run(start, steps = 12) { request ->
+            val snapshots = mutableListOf<LabDecisionRequest>()
+            val report = loop.run(start, steps = 12) { request ->
                 assertTrue(request.observed.all { it.endedAt < request.cutoff })
-                if (previous != null) assertEquals(previous, request.observed.last())
-                val candidate = request.eligible.sorted().first()
-                // Compute expected response in the test only; do not provide it to policy.
-                previous = scenario.react(candidate, request.cutoff, request.observed)
-                listOf(candidate)
+                snapshots.add(request)
+                listOf(request.eligible.sorted().first())
             }
+            val warmup = scenario.observedBefore(start)
+            for ((index, request) in snapshots.withIndex()) {
+                assertEquals(warmup + report.decisions.take(index).mapNotNull { it.response }, request.observed)
+            }
+            return report
         }
         val a = runPolicy()
         val b = runPolicy()
