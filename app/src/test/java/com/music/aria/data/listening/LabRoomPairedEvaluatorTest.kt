@@ -21,7 +21,7 @@ class LabRoomPairedEvaluatorTest {
         val key = LabComparisonKey(LabSplit.VALIDATION, 31, LabProfile.DRIFT, LabRatingMode.ACTIVE)
         val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
         val credits = scenario.catalog.associate { it.recordingId to it.artistId }
-        val context = RuntimeEnvironment.getApplication<Application>()
+        val context = RuntimeEnvironment.getApplication()
         val reference = LabRoomBaselineArm.open(context, credits)
         try {
             val challenger = LabRoomBaselineArm.open(context, credits)
@@ -45,7 +45,7 @@ class LabRoomPairedEvaluatorTest {
         val key = LabComparisonKey(LabSplit.VALIDATION, 32, LabProfile.MULTI_CLUSTER, LabRatingMode.SPARSE)
         val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
         val arm = LabRoomBaselineArm.open(
-            RuntimeEnvironment.getApplication<Application>(),
+            RuntimeEnvironment.getApplication(),
             scenario.catalog.associate { it.recordingId to it.artistId },
         )
         try {
@@ -69,7 +69,7 @@ class LabRoomPairedEvaluatorTest {
     fun isolatedArmRejectsRewrittenHistoryAndFutureRatingBeforeIngestion() = runTest {
         val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 33, LabProfile.FOCUSED)
         val credits = scenario.catalog.associate { it.recordingId to it.artistId }
-        val arm = LabRoomBaselineArm.open(RuntimeEnvironment.getApplication<Application>(), credits)
+        val arm = LabRoomBaselineArm.open(RuntimeEnvironment.getApplication(), credits)
         try {
             val cutoff = SyntheticListeningScenario.START + SyntheticListeningScenario.DAY
             val observed = scenario.observedBefore(cutoff)
