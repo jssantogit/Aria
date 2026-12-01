@@ -50,8 +50,14 @@ class A0V2ContextCorroborationTest {
                     checkNotNull(entry.prepared?.intent?.ids?.recordingMbid),1,i+1,
                     if(i==0)"VERY NICE" else checkNotNull(entry.prepared?.intent?.title))
             })
+        fun editionWithTargetTitle(title:String)=
+            A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+                edition.provider,edition.sourceReleaseKey,release,group,
+                listOf(A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
+                    "source-0",edition.slots.first().recordingMbid,1,1,title))+
+                    edition.slots.drop(1))
         val alias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(
-            canonical,edition,"source-0","VERY NICE"))
+            canonical,edition,"source-0"))
         val source=offer("Artist - VERY NICE")
         val intent=checkNotNull(A0V2EvidenceExtractor.intent(canonical,profile))
         assertNotEquals(A0V2SelectionPolicy.Signal.SUPPORTED,
@@ -66,7 +72,7 @@ class A0V2ContextCorroborationTest {
         assertNull(alias.queryFor(slot(1,"NICE VERY NICE",medium=2,position=1)))
         assertNull(alias.queryFor(slot(1,"NICE VERY NICE",medium=1,position=2)))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            slot(1,"NICE VERY NICE",medium=1,position=2),edition,"source-0","VERY NICE"))
+            slot(1,"NICE VERY NICE",medium=1,position=2),edition,"source-0"))
         assertTrue(alias.matchesEdition(edition))
         val differentProvider=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.DISCOGS,
@@ -87,7 +93,7 @@ class A0V2ContextCorroborationTest {
         val partial=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             edition.provider,edition.sourceReleaseKey,release,group,
             edition.slots.reversed())
-        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,partial,"source-0","VERY NICE"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,partial,"source-0"))
         assertFalse(alias.matchesEdition(partial))
         assertEquals("VERY NICE",alias.titleFor(canonical))
         val positioned=slot(1,"NICE VERY NICE",medium=1,position=1)
@@ -112,26 +118,26 @@ class A0V2ContextCorroborationTest {
         assertNull(A0V2ReceivedIdentityGate.PositionRequirement.fromAlias(
             slot(1,"NICE VERY NICE",medium=1,position=2),edition,alias))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            slot(1,"NICE VERY NICE Live"),edition,"source-0","VERY NICE Live"))
-        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-1","VERY NICE"))
-        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-0","Nice"))
+            slot(1,"NICE VERY NICE Live"),edition,"source-0"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-1"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,editionWithTargetTitle("Nice"),"source-0"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            canonical,edition,"source-0","Very Nice Very"))
+            canonical,editionWithTargetTitle("Very Nice Very"),"source-0"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            canonical,edition,"source-0","Very Very Nice"))
+            canonical,editionWithTargetTitle("Very Very Nice"),"source-0"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            slot(1,"Save Your Tears"),edition,"source-0","Tears Your Save"))
+            slot(1,"Save Your Tears"),edition,"source-0"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            slot(1,"Save Save Your Tears"),edition,"source-0","Tears Your Save"))
+            slot(1,"Save Save Your Tears"),edition,"source-0"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            canonical,edition,"source-0","Very Nice Nice Nice"))
+            canonical,editionWithTargetTitle("Very Nice Nice Nice"),"source-0"))
         val mismatchedSourceTitle=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             edition.provider,edition.sourceReleaseKey,release,group,
             listOf(A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
                 "source-0",edition.slots.first().recordingMbid,1,1,"VERY NICE (Live)"))+
                 edition.slots.drop(1))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            canonical,mismatchedSourceTitle,"source-0","VERY NICE"))
+            canonical,mismatchedSourceTitle,"source-0"))
         val duplicateSourceTitle=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             edition.provider,edition.sourceReleaseKey,release,group,
             listOf(edition.slots.first(),edition.slots[1].let {
@@ -139,7 +145,7 @@ class A0V2ContextCorroborationTest {
                     it.sourceTrackKey,it.recordingMbid,it.mediumNumber,it.trackNumber,"VERY NICE")
             })+edition.slots.drop(2))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            canonical,duplicateSourceTitle,"source-0","VERY NICE"))
+            canonical,duplicateSourceTitle,"source-0"))
         val missingSiblingTitle=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             edition.provider,edition.sourceReleaseKey,release,group,
             edition.slots.dropLast(1)+edition.slots.last().let {
@@ -147,7 +153,7 @@ class A0V2ContextCorroborationTest {
                     it.sourceTrackKey,it.recordingMbid,it.mediumNumber,it.trackNumber)
             })
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
-            canonical,missingSiblingTitle,"source-0","VERY NICE"))
+            canonical,missingSiblingTitle,"source-0"))
         val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),offer("Artist - Sunshine"))
         val report=A0V2RecoveryRound.evaluate(canonical,profile,listOf(source),siblings,
             listOf(A0V2RecoveryRound.Inventory(0,inventory)),verifiedAlias=alias)

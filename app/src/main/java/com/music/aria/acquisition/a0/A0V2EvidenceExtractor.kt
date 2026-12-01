@@ -102,7 +102,7 @@ internal class A0V2VerifiedTitleAlias private constructor(
          * and alternate title for this exact provider track. Not audio proof. */
         fun fromReconciled(target:SoulseekBatchPlan.Entry,
             edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
-            sourceTrackKey:String,alternateTitle:String):A0V2VerifiedTitleAlias? {
+            sourceTrackKey:String):A0V2VerifiedTitleAlias? {
             val prepared=target.prepared ?:return null
             val intent=prepared.intent
             val ids=intent.ids ?:return null
@@ -126,7 +126,6 @@ internal class A0V2VerifiedTitleAlias private constructor(
             // The alias must be carried by the exact reconciled provider slot.
             // A free-standing caller string is not evidence of provider metadata.
             val sourceTitle=slot.sourceTitle ?:return null
-            if(sourceTitle!=alternateTitle)return null
             val alternate=A0CandidateRank.tokens(sourceTitle)
             if(edition.slots.count { A0CandidateRank.tokens(it.sourceTitle.orEmpty())==alternate }!=1)
                 return null
@@ -139,7 +138,7 @@ internal class A0V2VerifiedTitleAlias private constructor(
             if(!orderedReduction(canonical,alternate) ||
                 canonical.any { it in versionWords })return null
             val query=com.music.aria.download.SoulseekDownloadRouting.automaticQuery(
-                intent.artistCredits.joinToString(" "),alternateTitle,true) ?:return null
+                intent.artistCredits.joinToString(" "),sourceTitle,true) ?:return null
             return A0V2VerifiedTitleAlias(target.trackId,recording,release,group,
                 intent.title,sourceTitle,query,edition.sourceReleaseKey,sourceTrackKey,edition.provider,
                 slot.mediumNumber,slot.trackNumber,target.query,intent.requestedAlbum,

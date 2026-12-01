@@ -35,14 +35,14 @@ class A0V2LosslessCohortAuditTest {
                     if(it==2)recording else "55555555-5555-4555-8555-55555555555$it",1,it,
                     if(it==2)"Very Nice" else "Track $it")
             })
-        val alias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(target,edition,"track-2","Very Nice"))
+        val alias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(target,edition,"track-2"))
         val peers=listOf("a","b","c","d")
         val multi=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             edition.provider,edition.sourceReleaseKey,release,group,edition.slots.mapIndexed { i,slot ->
                 if(i<2)slot else A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot(
                     slot.sourceTrackKey,slot.recordingMbid,2,i-1,slot.sourceTitle)
             })
-        val multiAlias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(target,multi,"track-2","Very Nice"))
+        val multiAlias=checkNotNull(A0V2VerifiedTitleAlias.fromReconciled(target,multi,"track-2"))
         assertNull(multiAlias.singleDiscPositionFor(target))
         assertFalse(alias.matchesEdition(multi))
         val unnumbered=listOf(offer("Very Nice.flac"),offer("Nice Very Nice.flac",size=21_000_000))

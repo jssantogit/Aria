@@ -183,7 +183,7 @@ class A0V2LocalReceiptInstrumentedTest {
                     if(i==0)"VERY NICE" else checkNotNull(entry.prepared?.intent?.title))
             })
         val verifiedAlias=checkNotNull(com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
-            aliasTarget,aliasEdition,"alias-source-0","VERY NICE"))
+            aliasTarget,aliasEdition,"alias-source-0"))
         fun aliasClaim(receipt:A0VerifiedByteStager.Receipt)=
             com.music.aria.acquisition.a0.A0CandidateClaimClusters.Claim(
                 "Fixture Artist - VERY NICE.mp3","mp3",receipt.byteCount,320,20,44_100,null)
