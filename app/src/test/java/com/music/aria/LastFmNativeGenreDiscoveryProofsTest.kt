@@ -36,4 +36,17 @@ class LastFmNativeGenreDiscoveryProofsTest {
         assertTrue(select(listOf(discogs.copy(releaseId = 456))).isEmpty())
         assertTrue(select(listOf(discogs, discogs.copy(title = "Other"))).isEmpty())
     }
+
+    @Test fun amsDiscoveryRequiresFullyParsedAlbumRouteInSameStorefront() {
+        val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val proof = NativeGenreRecordingEvidence(provider, "apple_music_web:br:song:123", mbid,
+            "Song", "Artist", "apple_music_web:br:album:456")
+        fun admitted(candidate: NativeGenreRecordingEvidence) =
+            admittedAppleGenreDiscoveryProofs(provider, listOf(candidate))
+        assertEquals(listOf(proof), admitted(proof))
+        for (album in listOf(null, "apple_music_web:br:album:", "apple_music_web:br:album:abc",
+            "apple_music_web:br:album:456:extra", "apple_music_web:us:album:456",
+            "apple_music_web:br:artist:456"))
+            assertTrue(admitted(proof.copy(nativeAlbumId = album)).isEmpty())
+    }
 }
