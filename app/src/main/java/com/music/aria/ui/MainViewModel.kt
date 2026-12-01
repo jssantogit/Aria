@@ -506,6 +506,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val label = musicBrainzGenreQuery(tag) ?: return emptyList()
         return selectMusicBrainzGenreDiscovery(tag, label, state.snapshot, state.snapshot.requested, true)
     }
+    private val musicBrainzCommunityRefreshMutex = kotlinx.coroutines.sync.Mutex()
+    private var musicBrainzCommunityRefreshGeneration = -1L
+    private var musicBrainzCommunityAttemptMs = -1L
+
+    /** Screen-scoped refresh of optional evidence; never reset the release
+     * feed or rerun a valid editorial recording batch just for a cache miss. */
+    internal suspend fun refreshMusicBrainzGenreDiscovery(tag: String): Boolean {
+        if (!musicBrainzCommunityRefreshMutex.tryLock()) return false
+        try {
+            val generation = canonicalGenreEpoch.current()
+            val label = musicBrainzGenreQuery(tag) ?: return false
+            fun currentRoute() = canonicalGenreResultTag == tag &&
+                canonicalGenreEpoch.isCurrent(generation) &&
+                _canonicalGenreResults.value is UiState.Success
+            if (!currentRoute()) return false
+            val previous = _musicBrainzGenreDiscovery.value
+            val previousCurrent = previous?.takeIf {
+                it.generation == generation && it.snapshot.route == tag &&
+                    it.snapshot.label == label && it.lease.isCurrent()
+            }
+            if (previousCurrent?.snapshot?.isCurrent?.invoke() == true) return true
+            // The initial full genre job already owns its recording query.
+            if (canonicalGenreJob?.isActive == true) return false
+            val provider = BuiltInProviderKeys.MUSICBRAINZ
+            val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+                lastFmGenreDiscoveryCapabilities(provider)) ?: return false
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (musicBrainzCommunityRefreshGeneration == generation &&
+                now - musicBrainzCommunityAttemptMs in 0L until 15L * 60 * 1000)
+                return false
+            musicBrainzCommunityRefreshGeneration = generation
+            musicBrainzCommunityAttemptMs = now
+            val rows = previousCurrent?.snapshot?.requested ?: withContext(Dispatchers.IO) {
+                val tagged = try {
+                    musicBrainzEditorialSearch.searchRecordingsForTag(label, 40)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (_: Exception) { null }
+                admittedMusicBrainzGenreDiscoveryProofs(
+                    (tagged as? MusicBrainzCatalogSearchResult.Success)?.page?.items.orEmpty()
+                        .filter(::isCuratedMusicBrainzRecording).map { hit ->
+                            CanonicalCatalogSearchRow(hit.musicBrainzId, CanonicalSearchKind.RECORDING,
+                                hit.title, hit.artistDisplay, artworkUri = null)
+                        },
+                )
+            }
+            fun currentProofs() = if (currentRoute() && lease.isCurrent() &&
+                _musicBrainzGenreDiscovery.value === previous &&
+                (previousCurrent == null || previousCurrent.lease.isCurrent())) rows else emptyList()
+            if (currentProofs().isEmpty()) return false
+            val snapshot = readLastFmGenreDiscovery(lastFmCommunityReader, tag, label,
+                provider, ::currentProofs) ?: return false
+            currentCoroutineContext().ensureActive()
+            if (currentProofs().isEmpty() || !snapshot.isCurrent()) return false
+            return _musicBrainzGenreDiscovery.compareAndSet(previous,
+                MusicBrainzGenreDiscoverySession(snapshot, lease, generation))
+        } finally {
+            musicBrainzCommunityRefreshMutex.unlock()
+        }
+    }
+
     private var canonicalGenreJob: Job? = null
     private val canonicalGenreEpoch = DiscoveryRequestEpoch()
     private val _canonicalGenrePaging = MutableStateFlow(CanonicalGenrePageSnapshot())
