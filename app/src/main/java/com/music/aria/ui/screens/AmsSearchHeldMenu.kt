@@ -362,11 +362,18 @@ internal class ProviderShelfHeldState {
     val visible get() = target != null && origin != null
     var communityOrigin by mutableStateOf(false)
         private set
+    var communityGenreRoute by mutableStateOf<String?>(null)
+        private set
 
-    fun hold(card: com.music.aria.data.model.ShelfItem, fromCommunity: Boolean = false) {
+    fun hold(
+        card: com.music.aria.data.model.ShelfItem,
+        fromCommunity: Boolean = false,
+        genreRoute: String? = null,
+    ) {
         val captured = LongPressOrigin.consume()
         val positionRoute = card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true
         if (captured == null || card.videoId != null ||
+            (fromCommunity && genreRoute.isNullOrBlank()) ||
             (!fromCommunity && !positionRoute && (canonicalCatalogEntityMenuSpec(card.browseId, card.appleStoreUrl) == null ||
                 com.music.aria.ui.providerHeldOverflowRoute(card.browseId, true, true) == null))
         ) {
@@ -375,6 +382,7 @@ internal class ProviderShelfHeldState {
         }
         origin = captured
         communityOrigin = fromCommunity
+        communityGenreRoute = genreRoute.takeIf { fromCommunity }
         target = card
     }
 
