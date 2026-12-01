@@ -32,6 +32,22 @@ class RecoveryReportTest(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     validate([CASE], 1, [report], [row])
 
+    def test_reason_sets_cannot_fabricate_eligibility(self):
+        for changes in (
+            {"initial_identity": "ELIGIBLE"},
+            {"initial_quality": "REJECTED"},
+            {"initial_unknown": "RELEASE_CONTEXT,RELEASE_CONTEXT"},
+            {"initial_unknown": "AMBIGUOUS_CLAIMS"},
+            {"initial_conflicts": "RELEASE_CONTEXT"},
+            {"final_identity": "NEEDS_EVIDENCE"},
+            {"final_quality": "NEEDS_EVIDENCE"},
+        ):
+            with self.subTest(changes=changes):
+                report, row = sample()
+                row.update(changes)
+                with self.assertRaises(AssertionError):
+                    validate([CASE], 1, [report], [row])
+
     def test_fake_counts_and_winner_rejected(self):
         for field, value in (("corroborated", "2"), ("selected_ordinal", "2"),
                              ("reason", "VERSION"), ("cohort_ordinal", "1")):

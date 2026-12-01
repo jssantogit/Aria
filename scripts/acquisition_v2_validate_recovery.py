@@ -32,6 +32,8 @@ def validate(ids, observed, recovery_rows, canonical):
     reasons={"INVALID_TARGET","INCOMPLETE_SAMPLE","TITLE","ARTIST","VERSION","RELEASE_CONTEXT",
              "EXACT_EDITION_UNPROVEN","DURATION","INVALID_SIZE","ENCODING","QUALITY",
              "AMBIGUOUS_CLAIMS","NO_READY_SOURCE","NO_ELIGIBLE_CANDIDATE"}
+    assessment_reasons={"TITLE","ARTIST","VERSION","RELEASE_CONTEXT",
+        "EXACT_EDITION_UNPROVEN","DURATION","INVALID_SIZE","ENCODING","QUALITY"}
     for item in canonical:
         assert item["case"]==ids[0]
         for stage in ("initial","final"):
@@ -42,7 +44,17 @@ def validate(ids, observed, recovery_rows, canonical):
             for kind in ("conflicts","unknown"):
                 value=item[stage+"_"+kind]
                 assert value=="NONE" or (identity!="NOT_EVALUATED" and
-                    set(value.split(","))<=reasons), "Unexpected canonical reason"
+                    set(value.split(","))<=assessment_reasons and
+                    len(value.split(","))==len(set(value.split(",")))), "Unexpected canonical reason"
+            if identity!="NOT_EVALUATED":
+                conflicts=set() if item[stage+"_conflicts"]=="NONE" else set(item[stage+"_conflicts"].split(","))
+                unknown=set() if item[stage+"_unknown"]=="NONE" else set(item[stage+"_unknown"].split(","))
+                assert not conflicts & unknown, "Conflicting evidence disposition"
+                expected_identity=("REJECTED" if conflicts-{"QUALITY"} else
+                    "NEEDS_EVIDENCE" if unknown-{"QUALITY"} else "ELIGIBLE")
+                expected_quality=("REJECTED" if "QUALITY" in conflicts else
+                    "NEEDS_EVIDENCE" if "QUALITY" in unknown else "ELIGIBLE")
+                assert identity==expected_identity and quality==expected_quality, "Inconsistent assessment disposition"
     cohort=int(recovery["cohort_ordinal"])
     cohort_reason=recovery["cohort_reason"]
     assert cohort_reason in {"NOT_EVALUATED","COMPATIBLE_DECLARATIONS","NOT_APPLICABLE",
