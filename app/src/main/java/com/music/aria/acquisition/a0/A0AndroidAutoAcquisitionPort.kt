@@ -188,10 +188,17 @@ internal class A0AndroidAutoAcquisitionPort(
                 isCancelled={revoked(isCancelled)},
                 commitGuard={ commit ->
                     // A2 may take time copying into MediaStore. Re-read the
-                    // canonical slot after the copy and before A3 claims AVAILABLE.
-                    // Keep Room I/O outside the session-generation monitor.
+                    // canonical slot and request authority after the copy,
+                    // before A3 claims AVAILABLE. Keep Room I/O outside the
+                    // session-generation monitor; recheck revocation inside it.
                     requireCanonicalCurrent()
-                    SoulseekActiveSession.commitIfCurrent(expectedGeneration,commit)
+                    if(revoked(isCancelled))
+                        throw IOException("Soulseek auto publication revoked")
+                    SoulseekActiveSession.commitIfCurrent(expectedGeneration) {
+                        if(revoked(isCancelled))
+                            throw IOException("Soulseek auto publication revoked")
+                        commit()
+                    }
                 }
             )
             // Index the already-committed A3 MediaStore URI in the same
