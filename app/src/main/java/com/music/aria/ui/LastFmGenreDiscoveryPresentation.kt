@@ -33,28 +33,51 @@ internal fun musicBrainzGenreDiscoveryCard(row: CanonicalCatalogSearchRow): Shel
         "catalog:RECORDING:${row.musicBrainzId}")
 }
 
-/** Popularity wins exact recording duplicates; unrelated editions must not
- * be merged based on title or artist. Preserve rank among remaining candidates.
- * Do not repeat an identical native style rail. */
+/** A repeated native route with conflicting identity is not a useful
+ * candidate. Preserve the source's rank and reject contradictions before
+ * removing duplicate recordings. */
+internal fun uniqueGenreDiscoveryCards(candidates: List<GenreDiscoveryCard>): List<GenreDiscoveryCard> =
+    candidates.filter { !it.card.browseId.isNullOrBlank() }
+        .groupBy { it.card.browseId }.values.mapNotNull { it.distinct().singleOrNull() }
+        .distinctBy { it.recordingMbid }
+
+/** Prefer different displayed credits in a first pass. Credit text is used
+ * ONLY for presentation diversity, never to assert artist identity.
+ * A sparse genre can still fill its quota from the remaining ranked songs. */
+internal fun diverseGenreDiscoveryCards(
+    ranked: List<GenreDiscoveryCard>,
+    limit: Int,
+): List<GenreDiscoveryCard> {
+    require(limit in 1..12)
+    val seen = mutableSetOf<String>()
+    val varied = ranked.filter {
+        val credit = java.text.Normalizer.normalize(it.card.subtitle.trim(),
+            java.text.Normalizer.Form.NFKC).replace(Regex("\\s+"), " ")
+            .lowercase(java.util.Locale.ROOT)
+        credit.isNotBlank() && seen.add(credit)
+    }.take(limit)
+    val selected = varied.toSet()
+    return varied + ranked.filterNot { it in selected }.take(limit - varied.size)
+}
+
+/** Popularity wins exact recording duplicates; already displayed native
+ * style cards are not repeated. Filter before applying the visible cap,
+ * otherwise a novel lower-ranked candidate could be lost behind duplicates. */
 internal fun genreCommunityShelf(
     candidates: List<GenreDiscoveryCard>,
     existing: List<HomeShelf>,
     popularRecordingMbids: Set<String>,
     fromAlbumMembership: Boolean = false,
 ): HomeShelf? {
-    val popularRoutes = existing.filter { it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS }
-        .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
-    val cards = candidates.filter {
-        it.recordingMbid !in popularRecordingMbids &&
-            !it.card.browseId.isNullOrBlank() && it.card.browseId !in popularRoutes
-    }.distinctBy { it.recordingMbid }.distinctBy { it.card.browseId }
-        .take(12).map { it.card }
+    val existingRoutes = existing.filter {
+        it.catalogRole == CatalogShelfRole.GENRE_POPULAR_SONGS ||
+            it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
+    }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    val eligible = uniqueGenreDiscoveryCards(candidates).filter {
+        it.recordingMbid !in popularRecordingMbids && it.card.browseId !in existingRoutes
+    }
+    val cards = diverseGenreDiscoveryCards(eligible, 12).map { it.card }
     if (cards.isEmpty()) return null
-    val discoveryRoutes = cards.mapNotNull { it.browseId }.toSet()
-    if (existing.any {
-        it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS &&
-            it.items.mapNotNull { card -> card.browseId }.toSet().containsAll(discoveryRoutes)
-    }) return null
     return HomeShelf(
         if (fromAlbumMembership) GENRE_ALBUM_DISCOVERY_HEADING else GENRE_COMMUNITY_DISCOVERY_HEADING,
         cards, catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS,
@@ -138,11 +161,12 @@ internal fun orderGenreStyleSongsWithCommunity(
 ): List<HomeShelf> {
     val style = shelves.filter { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS }
         .singleOrNull() ?: return shelves
-    val admitted = candidates.distinctBy { it.recordingMbid }.map { it.card }
-        .filter { card -> !card.browseId.isNullOrBlank() && card.browseId !in popularRoutes &&
-            style.items.count { it.browseId == card.browseId } == 1 &&
-            card in style.items }
-        .distinctBy { it.browseId }.take(4)
+    val eligible = uniqueGenreDiscoveryCards(candidates).filter { candidate ->
+        val card = candidate.card
+        card.browseId !in popularRoutes &&
+            style.items.count { it.browseId == card.browseId } == 1 && card in style.items
+    }
+    val admitted = diverseGenreDiscoveryCards(eligible, 4).map { it.card }
     if (admitted.size < 2) return shelves
     val promoted = admitted.toSet()
     val reordered = admitted + style.items.filterNot { it in promoted }
