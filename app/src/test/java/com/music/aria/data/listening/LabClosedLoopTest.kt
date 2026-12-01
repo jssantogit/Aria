@@ -72,6 +72,38 @@ class LabClosedLoopTest {
     }
 
     @Test
+    fun ratingActionsAreOptionalReproducibleAndOnlyVisibleAfterTheirTimestamp() = runTest {
+        val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 19, LabProfile.DRIFT)
+        val start = SyntheticListeningScenario.DRIFT_AT
+        suspend fun simulate(mode: LabRatingMode): Pair<LabSimulationReport, List<LabDecisionRequest>> {
+            val requests = mutableListOf<LabDecisionRequest>()
+            val report = LabClosedLoop(scenario).run(start, steps = 12, ratingMode = mode) { request ->
+                requests.add(request)
+                assertTrue(request.ratingActions.all { it.at < request.cutoff })
+                assertTrue(request.ratingActions.all { action ->
+                    request.observed.any { it.recordingId == action.recordingId && it.endedAt == action.at }
+                })
+                listOf(request.eligible.sorted().first())
+            }
+            return report to requests.toList()
+        }
+        val (offReport, offRequests) = simulate(LabRatingMode.NONE)
+        val (activeReport, activeRequests) = simulate(LabRatingMode.ACTIVE)
+        assertTrue(offRequests.all { it.ratingActions.isEmpty() })
+        assertTrue(offReport.decisions.all { it.ratingAction == null })
+        assertTrue(activeRequests.first().ratingActions.isNotEmpty())
+        assertEquals(activeReport to activeRequests, simulate(LabRatingMode.ACTIVE))
+        // Holding recommendations fixed, adding explicit feedback must not alter the
+        // playback random stream or retrospectively change observed playback.
+        assertEquals(offReport.decisions.map { it.response }, activeReport.decisions.map { it.response })
+        val warmup = activeRequests.first().ratingActions
+        activeRequests.forEachIndexed { index, request ->
+            assertEquals(warmup + activeReport.decisions.take(index).mapNotNull { it.ratingAction },
+                request.ratingActions)
+        }
+    }
+
+    @Test
     fun rankingMetricsPenalizeMissingSlotsAndReportUndefinedTruth() {
         val eligible = setOf("a", "b", "c")
         val m = labRankingMetrics(listOf("a"), eligible, setOf("a", "b"), 2)
