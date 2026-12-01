@@ -1,0 +1,28 @@
+name: MusicBrainz · recording tag evidence audit
+on:
+  push:
+    branches: [audit/musicbrainz-recording-tags-20261201]
+permissions:
+  contents: read
+concurrency:
+  group: idm-catalog-live-full
+  cancel-in-progress: false
+jobs:
+  recording-tags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deterministic evidence contracts
+        run: python3 -m unittest discover -s scripts -p test_catalog_recording_tag_audit.py -v
+      - name: Observe fixed 12 subgenres
+        run: python3 scripts/catalog_recording_tag_audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: musicbrainz-recording-tag-aggregate
+          path: recording-tag-audit.json
+          if-no-files-found: warn
+          retention-days: 7
