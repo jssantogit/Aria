@@ -11,17 +11,6 @@ private fun <T> conflictingGenreRecordingIds(
 ): Set<String> = proofs.map(identity).groupBy { it.recordingMbid }
     .filterValues { it.distinct().size > 1 }.keys
 
-/** A single native route cannot identify two recordings. Quarantine every
- * MBID claimed by that route, even if one also has a clean alternate edition.
- * Other recordings remain eligible; identical duplicate proofs are harmless. */
-internal fun <T, R> ambiguousGenreRouteRecordingIds(
-    proofs: List<T>,
-    route: (T) -> R,
-    recordingId: (T) -> String,
-): Set<String> = proofs.groupBy(route).values.flatMap { claims ->
-    claims.map(recordingId).distinct().takeIf { it.size > 1 }.orEmpty()
-}.toSet()
-
 /** Reuse native track/album and release/position proof contracts. Last.fm
  * does not supply a destination or expand editorial membership. */
 internal fun admittedAppleGenreDiscoveryProofs(
