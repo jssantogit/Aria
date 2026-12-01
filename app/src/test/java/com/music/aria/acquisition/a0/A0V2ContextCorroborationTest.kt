@@ -376,9 +376,14 @@ class A0V2ContextCorroborationTest {
         assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
             A0V2ReceivedIdentityGate.assess(intent,
                 A0V2ReceivedIdentityGate.Tags("Love Shot","Artist","Album","1/15"),unproven).status)
-        val prefix=position(listOf(variant,third))
+        // Keep the existing minimum four-slot collision context. A
+        // continuous four-slot prefix of a five-slot edition proves no total.
+        val fifth=slot(5,"Midnight",medium=1,position=5)
+        val prefix=position(full,receiptEdition(listOf(original)+full+fifth))
         assertNull(prefix.trackTotal)
         assertNull(prefix.discTotal)
+        assertNull(A0V2ReceivedIdentityGate.PositionRequirement.fromReference(
+            original,listOf(variant,third),edition))
         val reordered=A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
             edition.provider,edition.sourceReleaseKey,release,group,edition.slots.reversed())
         assertNull(position(full,reordered).trackTotal)
