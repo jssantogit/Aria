@@ -221,6 +221,87 @@ class RecommendationLabBaselineTest {
             "skips=${report.skips} interruptions=${report.interruptions} abstentions=${report.abstentions}")
     }
 
+    @Test
+    fun explicitStarsSurviveContradictoryListeningAndPreserveChangeHistory() = runTest {
+        addRecording("favorite")
+        addRecording("always-four-five")
+        addRecording("disliked")
+        ratings.setRecordingRating("favorite", 5.0)
+        ratings.setRecordingRating("always-four-five", 4.5)
+        ratings.setRecordingRating("disliked", 1.5)
+        clock.advance(30 * DAY)
+        // Explicitly chosen rating remains the authority, even when a listener skips
+        // a favorite or repeatedly completes a track they rated poorly.
+        val start = clock.now
+        replay(LabObservation("favorite", start, start + 15_000L, true, LabOutcome.EARLY_SKIP))
+        repeat(8) { complete("disliked") }
+        assertEquals(5.0, requireNotNull(ratings.currentRating("favorite")).value, 0.0)
+        assertEquals(1.5, requireNotNull(ratings.currentRating("disliked")).value, 0.0)
+        assertTrue(rankedIds().indexOf("favorite") < rankedIds().indexOf("disliked"))
+        clock.advance(2 * DAY)
+        ratings.setRecordingRating("favorite", 4.5)
+        val changed = ratings.explicitRatingSignal("favorite")
+        assertEquals(RecordingRatingDirection.DECREASED, changed.lastChangeDirection)
+        assertEquals(RecordingRatingDirection.INITIAL_SET,
+            ratings.explicitRatingSignal("always-four-five").lastChangeDirection)
+        assertEquals(4.5, requireNotNull(changed.currentRating), 0.0)
+        val history = ratings.ratingHistory("favorite")
+        assertEquals(2, history.size)
+        assertTrue(history.any { it.previousValue == 5.0 && it.newValue == 4.5 })
+        clock.advance(DAY)
+        ratings.clearRecordingRating("favorite")
+        val cleared = ratings.explicitRatingSignal("favorite")
+        assertEquals(null, cleared.currentRating)
+        assertEquals(RecordingRatingDirection.CLEARED, cleared.lastChangeDirection)
+        assertTrue(cleared.hasExplicitFeedback)
+        val result = pipeline.rank().single { it.base.base.recordingId == "favorite" }.base.base
+        assertEquals(0.0, result.components.explicitPreference, 0.0)
+        assertEquals(3, ratings.ratingHistory("favorite").size)
+    }
+
+    @Test
+    fun closedLoopWithVoluntaryStarsReplaysNativeRatingWritesInTemporalOrder() = runTest {
+        val scenario = SyntheticListeningScenario.generate(LabSplit.VALIDATION, 19, LabProfile.DRIFT)
+        for (track in scenario.catalog) addRecording(track.recordingId)
+        var consumed = 0
+        var ratingCount = 0
+        val expected = mutableMapOf<String, Double?>()
+        val report = LabClosedLoop(scenario).run(
+            start = SyntheticListeningScenario.DRIFT_AT,
+            steps = 8,
+            ratingMode = LabRatingMode.ACTIVE,
+        ) { request ->
+            val newActions = request.ratingActions.drop(ratingCount)
+            val newObservations = request.observed.drop(consumed)
+            // A rating after an observation must be applied after the terminal event
+            // and before a later observation. No future actions may enter the store.
+            val actionsByTime = newActions.groupBy { it.at }
+            for (observation in newObservations) {
+                replay(observation)
+                for (action in actionsByTime[observation.endedAt].orEmpty()) {
+                    if (action.value == null) ratings.clearRecordingRating(action.recordingId)
+                    else ratings.setRecordingRating(action.recordingId, action.value)
+                    expected[action.recordingId] = action.value
+                }
+            }
+            assertTrue(newActions.all { action -> newObservations.any { it.endedAt == action.at && it.recordingId == action.recordingId } })
+            consumed = request.observed.size
+            ratingCount = request.ratingActions.size
+            clock.advance(request.cutoff - clock.now)
+            val before = expected.keys.associateWith { ratings.ratingHistory(it) }
+            val ranked = pipeline.rank(10)
+            for ((id, value) in expected) assertEquals(value, ratings.currentRating(id)?.value)
+            assertEquals(before, expected.keys.associateWith { ratings.ratingHistory(it) })
+            ranked.map { it.base.base.recordingId }
+        }
+        assertEquals(8, report.exposures)
+        assertTrue(ratingCount > 0)
+        assertTrue(expected.values.any { it != null })
+        assertEquals(56 + 7, consumed)
+        println("RecommendationLab rating-aware profile=${scenario.profile} seed=${scenario.seed} " +
+            "ratingActions=$ratingCount completionRate=${report.completionRate} coverage=${report.coverage}")
+    }
+
     private suspend fun replay(observation: LabObservation) {
         clock.advance(observation.startedAt - clock.now)
         events.recordPlaybackStarted(
