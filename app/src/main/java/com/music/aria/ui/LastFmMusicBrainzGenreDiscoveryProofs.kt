@@ -30,6 +30,14 @@ internal fun selectMusicBrainzGenreDiscovery(
 }
 
 
+/** The initial read may publish only over an empty or older generation.
+ * A delayed response must never replace a newer or already published session. */
+internal fun musicBrainzInitialDiscoveryCanReplace(
+    incomingGeneration: Long,
+    publishedGeneration: Long?,
+): Boolean = incomingGeneration >= 0L &&
+    (publishedGeneration == null || publishedGeneration < incomingGeneration)
+
 /** Editorial membership itself expires; renewing a community cache must not
  * silently extend an old MusicBrainz membership proof indefinitely. */
 internal fun musicBrainzGenreProofFresh(observedAt: Long, now: Long): Boolean =
