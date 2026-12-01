@@ -1,0 +1,34 @@
+# Recommendation V2 — Aria Lab
+
+Status: approved direction; implementation in a single dedicated draft PR.
+Baseline: main at 35e7a07e1bdef1a717df8680252b15bf992a9057. Catalog dynamic PR #244 is independent; no dependency on its unmerged commits.
+
+## Boundaries
+
+- Keep the existing Kotlin LibraryRecommendationPipeline and PersonalRanker as the reference; do not change their scores until a reproducible evaluation exists.
+- Android is the only product platform. The lab is a test/CI harness, not an app, service, or alternate production recommender.
+- Existing Recording identity, catalog availability, listening events, explicit ratings, provider grants and diagnostics remain authoritative.
+- Use synthetic events through the actual Listening ingestion and rating APIs in isolated stores; never insert them into real user data or send scrobbles.
+- An external candidate is not a playable MediaAsset. Discovery does not grant playback or acquisition permission.
+- Model features and scores must retain provenance, version, time cutoff and unknown-versus-negative semantics. Revoked external evidence must not continue to influence the model.
+- Explicit user preference remains independently inspectable; learned preferences must not rewrite explicit ratings.
+
+## Initial baseline findings
+
+The current LibraryRecommendationPipeline has availability, personal ranking, session, artist diversity, controlled exploration and final limit. Its ranker reads rating, summary and recent events individually per candidate; batch/snapshot optimization should be benchmarked before changing runtime. Current clock seams allow virtual-time testing. Existing integration tests exercise actual Room stores.
+
+## Delivery order
+
+1. Isolated virtual-clock fixture and baseline replay; deterministic synthetic metrics with independently specified relevance labels.
+2. Freeze reference results and add seeded profile families, time splits, replay, longitudinal closed-loop simulation and negative controls.
+3. Measure catalog size and feature-read latency/memory; develop versioned bulk feature snapshots without changing the reference ordering.
+4. Compare content/metadata/audio representations and taste clusters; retain an explicit no-feature fallback. Encoder and index selection require evidence, resource and license review.
+5. Provider-neutral candidate generation, library and discovery modes; integrate approved catalog contracts without coupling to a specific provider.
+6. Compare candidate rankers and adaptive policies; preserve baseline and report per-profile regressions, coverage and uncertainty.
+7. Live authorized provider probes, frozen replay artifacts and Android integration; no live signal required for deterministic CI.
+
+## Evaluation policy
+
+Separate simulation truth (hidden from the engine), observed events, candidate eligibility and recommendations. Advance virtual time monotonically. No future events; no overlap of calibration/validation/test seeds or chronological windows. Record seed, scenario, policy, cutoff, corpus and code revision. Do not use held-out outcomes to tune. Keep deterministic contracts blocking; stochastic metrics require predeclared thresholds and repeated seeds. Report Precision@K, Recall@K and NDCG@K, coverage, diversity, novelty, negative exposure, adaptation latency and resource use as applicable. Simulated outcomes are not real-user quality; live data validates provider integration, not satisfaction. Human acceptance remains separate.
+
+No production ranking change, new dependency, external model, or new CI workflow is introduced by the first baseline test slice. Existing Android unit-test CI is the initial gate; a dedicated workflow can be added after inspecting existing workflow/build conventions.
