@@ -118,8 +118,8 @@ internal fun projectGenreCommunityShelf(
         provider == BuiltInProviderKeys.ITUNES || provider == BuiltInProviderKeys.DISCOGS)
 }
 
-internal const val GENRE_ALBUM_DISCOVERY_HEADING = "Descobertas dos álbuns"
-internal const val GENRE_COMMUNITY_DISCOVERY_HEADING = "Descobertas da comunidade"
+internal const val GENRE_ALBUM_DISCOVERY_HEADING = "Para descobrir"
+internal const val GENRE_COMMUNITY_DISCOVERY_HEADING = "Para descobrir"
 internal fun isGenreCommunityHeading(heading: String): Boolean =
     heading == GENRE_ALBUM_DISCOVERY_HEADING || heading == GENRE_COMMUNITY_DISCOVERY_HEADING
 
