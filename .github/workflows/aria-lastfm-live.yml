@@ -13,6 +13,13 @@ on:
       - 'app/src/main/java/com/music/aria/ui/LastFm*'
       - 'app/src/main/java/com/music/aria/ui/screens/AmsSearchHeldMenu.kt'
       - 'app/src/main/java/com/music/aria/ui/CanonicalEditorialFeedProjection.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalHomeEditorialDispatch.kt'
+      - 'app/src/main/java/com/music/aria/ui/CatalogEditorialPresentation.kt'
+      - 'app/src/main/java/com/music/aria/ui/AppleEditorialAndroidPresentation.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalHomeEditorialDispatchTest.kt'
+      - 'app/src/test/java/com/music/aria/AppleHomeVerifiedPoolCapacityTest.kt'
+      - 'app/src/test/java/com/music/aria/CatalogEditorialPresentationTest.kt'
+      - 'app/src/test/java/com/music/aria/AmsStyleArtworkLiveTest.kt'
       - 'app/src/main/java/com/music/aria/ui/CanonicalGenreEditorialDispatch.kt'
       - 'app/src/main/java/com/music/aria/ui/CanonicalGenreSupplementPolicy.kt'
       - 'app/src/test/java/com/music/aria/CanonicalGenreEditorialDispatchTest.kt'
@@ -62,6 +69,9 @@ jobs:
             --tests '*LastFm*Test' \
             --tests '*GenreIdentityDemandTest' \
             --tests '*CanonicalEditorialFeedProjectionTest' \
+            --tests '*CanonicalHomeEditorialDispatchTest' \
+            --tests '*AppleHomeVerifiedPoolCapacityTest' \
+            --tests '*CatalogEditorialPresentationTest' \
             --tests '*CanonicalGenreEditorialDispatchTest' \
             --tests '*CanonicalGenreSupplementPolicyTest' \
             --tests '*NativeGenrePopularityRankingTest' \
