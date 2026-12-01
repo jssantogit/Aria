@@ -81,6 +81,16 @@ class A0V2ContextCorroborationTest {
             slot(1,"NICE VERY NICE Live"),edition,"source-0","VERY NICE Live"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-1","VERY NICE"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-0","Nice"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(
+            canonical,edition,"source-0","Very Nice Very"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(
+            canonical,edition,"source-0","Very Very Nice"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(
+            slot(1,"Save Your Tears"),edition,"source-0","Tears Your Save"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(
+            slot(1,"Save Save Your Tears"),edition,"source-0","Tears Your Save"))
+        assertNull(A0V2VerifiedTitleAlias.fromReconciled(
+            canonical,edition,"source-0","Very Nice Nice Nice"))
         val inventory=listOf(source,offer("Artist - Morning"),offer("Artist - Evening"),offer("Artist - Sunshine"))
         val report=A0V2RecoveryRound.evaluate(canonical,profile,listOf(source),siblings,
             listOf(A0V2RecoveryRound.Inventory(0,inventory)),verifiedAlias=alias)

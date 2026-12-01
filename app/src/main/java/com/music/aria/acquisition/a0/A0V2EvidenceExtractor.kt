@@ -51,6 +51,18 @@ internal class A0V2VerifiedTitleAlias private constructor(
     }
 
     companion object {
+        // Permit only an ordered reduction of redundant canonical tokens.
+        // No new token, reordered unique token or added repetition.
+        private fun orderedReduction(canonical:List<String>,alternate:List<String>):Boolean {
+            if(alternate.isEmpty() || alternate.size>=canonical.size ||
+                alternate.toSet()!=canonical.toSet())return false
+            var next=0
+            for(word in canonical) {
+                if(next<alternate.size && word==alternate[next])next++
+            }
+            return next==alternate.size
+        }
+
         /** The caller must already have independently verified the crosswalk
          * and alternate title for this exact provider track. Not audio proof. */
         fun fromReconciled(target:SoulseekBatchPlan.Entry,
@@ -81,7 +93,7 @@ internal class A0V2VerifiedTitleAlias private constructor(
             val versionWords=setOf("version","ver","live","remix","acoustic","demo",
                 "instrumental","karaoke","cover","edit","remaster","remastered",
                 "extended","radio","nightcore","slowed","sped","reverb","bootleg")
-            if(canonical.isEmpty() || alternate==canonical || alternate.toSet()!=canonical.toSet() ||
+            if(!orderedReduction(canonical,alternate) ||
                 canonical.any { it in versionWords })return null
             val query=com.music.aria.download.SoulseekDownloadRouting.automaticQuery(
                 intent.artistCredits.joinToString(" "),alternateTitle,true) ?:return null
