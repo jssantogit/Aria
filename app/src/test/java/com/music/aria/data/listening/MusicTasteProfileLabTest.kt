@@ -96,20 +96,13 @@ class MusicTasteProfileLabTest {
     private fun ranking(prepared: Prepared): List<String> {
         val latestRatings = prepared.ratings.groupBy { it.recordingId }.mapValues { (_, actions) -> actions.last().value }
         val policy = PersonalRankerPolicy()
+        val scorer = MusicTasteProfileScorer()
         return prepared.scenario.catalog.map { it.recordingId }.sortedWith(
             compareByDescending<String> { id ->
                 val direct = latestRatings[id]
                 val directScore = policy.explicitPreference(direct)
-                if (direct != null && directScore != 0.0) {
-                    // Non-neutral direct stars are first-class and are not adjusted by a semantic profile.
-                    directScore
-                } else {
-                    val affinity = prepared.builder.match(prepared.evidence.getValue(id), prepared.profiles)
-                    24.0 * (affinity.recentPositive?.affinity ?: 0.0) -
-                        24.0 * (affinity.recentNegative?.affinity ?: 0.0) +
-                        10.0 * (affinity.longTermPositive?.affinity ?: 0.0) -
-                        10.0 * (affinity.longTermNegative?.affinity ?: 0.0)
-                }
+                val affinity = prepared.builder.match(prepared.evidence.getValue(id), prepared.profiles)
+                directScore + scorer.score(affinity, direct).adjustment
             }.thenBy { it },
         )
     }
