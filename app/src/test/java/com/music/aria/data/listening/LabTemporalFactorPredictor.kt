@@ -4,6 +4,7 @@ package com.music.aria.data.listening
 internal data class LabTemporalFactorPolicy(
     val recentWindowMs: Long = 7 * SyntheticListeningScenario.DAY,
     val recentWeight: Double = 0.65,
+    val supportWeighted: Boolean = false,
 ) {
     init {
         require(recentWindowMs in SyntheticListeningScenario.DAY..28 * SyntheticListeningScenario.DAY)
@@ -46,15 +47,29 @@ internal class LabTemporalFactorPredictor(
             )
             return labFactorSamples(partition, eligible, cutoff)
         }
-        val older = model.predictSamples(samples(false), eligible)
-        val recent = model.predictSamples(samples(true), eligible)
+        val olderSamples = samples(false)
+        val recentSamples = samples(true)
+        val older = model.predictSamples(olderSamples, eligible)
+        val recent = model.predictSamples(recentSamples, eligible)
         val combined = when {
             older.isEmpty() -> recent
             recent.isEmpty() -> older
             else -> {
                 check(older.keys == recent.keys)
+                // Only supported observations contribute confidence. Saturation prevents a
+                // long history from permanently overwhelming a genuine recent shift.
+                fun confidence(samples: List<LabFactorSample>): Double {
+                    val mass = samples.filter { it.recordingId in model.itemFactors }.sumOf { it.weight }
+                    return mass / (1.0 + mass)
+                }
+                val weight = if (policy.supportWeighted) {
+                    val oldMass = (1.0 - policy.recentWeight) * confidence(olderSamples)
+                    val newMass = policy.recentWeight * confidence(recentSamples)
+                    check(oldMass + newMass > 0.0)
+                    newMass / (oldMass + newMass)
+                } else policy.recentWeight
                 older.mapValues { (id, value) ->
-                    ((1.0 - policy.recentWeight) * value + policy.recentWeight * recent.getValue(id))
+                    ((1.0 - weight) * value + weight * recent.getValue(id))
                         .coerceIn(-1.0, 1.0)
                 }
             }
