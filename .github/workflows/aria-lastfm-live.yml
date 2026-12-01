@@ -1,0 +1,66 @@
+name: Aria · Last.fm public genre observations
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/dynamic-catalog-20261130
+    paths:
+      - '.github/workflows/aria-lastfm-live.yml'
+      - 'app/src/test/java/com/music/aria/LastFmGenreLiveObservationTest.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/metadata/LastFm*'
+      - 'app/src/main/java/com/music/aria/ui/LastFm*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aria-lastfm-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  observations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Observe public tag coverage and canonical membership
+        env:
+          ARIA_LASTFM_LIVE: '1'
+          ARIA_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          ARIA_LASTFM_METRICS_DIR: ${{ github.workspace }}/lastfm-live-metrics
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.LastFmGenreLiveObservationTest.observePublicTagCoverageAgainstEditorialMembership'
+      - name: Summarize aggregate evidence
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path('lastfm-live-metrics')
+          rows = [json.loads(p.read_text()) for p in root.glob('scenario_*.json')]
+          config = root / 'configuration.json'
+          print('Observation status:', 'not_configured' if config.exists() else ('observed' if len(rows) == 12 else 'incomplete'))
+          print('Cases:', len(rows), '/ 12')
+          for key in ('raw_rows', 'rows_with_mbid', 'accepted_hints', 'editorial_verified', 'mbid_intersection', 'selected'):
+              print(key + ':', sum(row.get(key) or 0 for row in rows))
+          print('Successful responses:', sum(row.get('status') == 'success' for row in rows))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lastfm-public-genre-observations
+          path: lastfm-live-metrics/
+          if-no-files-found: warn
+          retention-days: 7
