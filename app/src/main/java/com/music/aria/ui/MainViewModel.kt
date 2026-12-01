@@ -573,7 +573,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 (previousCurrent == null || previousCurrent.lease.isCurrent())) rows else emptyList()
             if (currentProofs().isEmpty()) return false
             val snapshot = readLastFmGenreDiscovery(lastFmCommunityReader, tag, label,
-                provider, ::currentProofs) ?: return false
+                provider, currentProofs = ::currentProofs) ?: return false
             currentCoroutineContext().ensureActive()
             if (currentProofs().isEmpty() || !snapshot.isCurrent()) return false
             return _musicBrainzGenreDiscovery.compareAndSet(previous,
@@ -4687,7 +4687,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             musicBrainzGenreProofFresh(editorialObservedAt, android.os.SystemClock.elapsedRealtime())
                         ) admitted else emptyList()
                         val snapshot = readLastFmGenreDiscovery(lastFmCommunityReader, tag, query,
-                            BuiltInProviderKeys.MUSICBRAINZ, ::currentProofs)
+                            BuiltInProviderKeys.MUSICBRAINZ, currentProofs = ::currentProofs)
                         currentCoroutineContext().ensureActive()
                         if (snapshot != null) {
                             val incoming = MusicBrainzGenreDiscoverySession(
