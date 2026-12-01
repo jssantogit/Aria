@@ -66,4 +66,52 @@ class LastFmGenreDiscoverySelectionTest {
         assertTrue(select(state = state).isEmpty())
         assertEquals(2, checks)
     }
+
+    @Test fun duplicateRecordingHintsCannotPromoteAnAmbiguousRank() {
+        val duplicated = snapshot.hints + LastFmGenreTrackHint(
+            a.recordingMbid, a.title, a.artist, 4,
+        )
+        assertEquals(
+            listOf(second),
+            select(state = snapshot.copy(hints = duplicated)),
+        )
+    }
+
+    @Test fun presentationEquivalentCreditFormattingDoesNotBreakExactIdentityProof() {
+        val normalized = snapshot.hints.map {
+            if (it.recordingMbid == b.recordingMbid)
+                it.copy(title = "  SECOND  ", artist = "  ARTIST   ")
+            else it
+        }
+        assertEquals(
+            listOf(second, first),
+            select(state = snapshot.copy(hints = normalized)),
+        )
+    }
+
+    @Test fun conflictingNativeProofsAreRejectedBeforeIntersection() {
+        val conflictingCurrent = first.copy(
+            identity = a.copy(title = "Contradictory title"),
+        )
+        assertEquals(
+            listOf(second),
+            select(current = listOf(first, conflictingCurrent, second)),
+        )
+        val conflictingRequested = snapshot.copy(
+            requested = listOf(first, first.copy(
+                identity = a.copy(artist = "Contradictory artist"),
+            ), second),
+        )
+        assertEquals(listOf(second), select(state = conflictingRequested))
+    }
+
+    @Test fun outOfRangeCommunityRankCannotOrderAnEditorialRecording() {
+        val outOfRange = snapshot.hints.map {
+            if (it.recordingMbid == b.recordingMbid) it.copy(rank = 51) else it
+        }
+        assertEquals(
+            listOf(first),
+            select(state = snapshot.copy(hints = outOfRange)),
+        )
+    }
 }
