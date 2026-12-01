@@ -11,6 +11,8 @@ import com.music.aria.data.catalog.CanonicalRecordingArtistGroupingRepository
 import com.music.aria.data.catalog.MediaAssetEntity
 import com.music.aria.data.catalog.RecordingArtistCreditEntity
 import com.music.aria.data.catalog.RecordingEntity
+import com.music.aria.data.catalog.ReleaseEntity
+import com.music.aria.data.catalog.ReleaseTrackEntity
 import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
 import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 
@@ -47,6 +49,10 @@ internal class LabRoomBaselineArm private constructor(
     )
     private val observed = mutableListOf<LabObservation>()
     private val ratingActions = mutableListOf<LabRatingAction>()
+    private val entityActions = mutableListOf<LabEntityRatingAction>()
+    private val entityDao = listening.canonicalEntityRatingDao()
+    private var credits = emptyMap<String, String>()
+    private var releases = emptyMap<String, String>()
     private var eligible = emptySet<String>()
     private var lastCutoff: Long? = null
 
@@ -56,6 +62,9 @@ internal class LabRoomBaselineArm private constructor(
         require(request.observed.take(observed.size) == observed && request.observed.size >= observed.size)
         require(request.ratingActions.take(ratingActions.size) == ratingActions &&
             request.ratingActions.size >= ratingActions.size)
+        require(request.entityRatingActions.size >= entityActions.size &&
+            request.entityRatingActions.take(entityActions.size) == entityActions)
+        val newEntities = request.entityRatingActions.drop(entityActions.size)
         val newEvents = request.observed.drop(observed.size)
         val newRatings = request.ratingActions.drop(ratingActions.size)
         require(newEvents.all {
@@ -68,6 +77,16 @@ internal class LabRoomBaselineArm private constructor(
         require(newRatings.all { action ->
             newEvents.any { it.recordingId == action.recordingId && it.endedAt == action.at }
         })
+        require(newEntities.zipWithNext().all { (a, b) -> a.at <= b.at })
+        require(newEntities.map { Triple(it.kind, it.entityId, it.at) }.distinct().size == newEntities.size)
+        require(newEntities.all { action ->
+            val member = if (action.kind == LabEntityKind.ARTIST) credits[action.recordingId]
+                else releases[action.recordingId]
+            member == action.entityId && newEvents.any {
+                it.recordingId == action.recordingId && it.endedAt == action.at
+            }
+        })
+        val entitiesByTime = newEntities.groupBy { it.at }
         val byTime = newRatings.groupBy { it.at }
         for (observation in newEvents) {
             ingest(observation)
@@ -75,15 +94,29 @@ internal class LabRoomBaselineArm private constructor(
                 if (action.value == null) ratings.clearRecordingRating(action.recordingId)
                 else ratings.setRecordingRating(action.recordingId, action.value)
             }
+            for (action in entitiesByTime[observation.endedAt].orEmpty()) {
+                if (action.value == null) entityDao.clear(action.kind.name, action.entityId)
+                else entityDao.upsert(CanonicalEntityRatingEntity(action.kind.name, action.entityId, action.value, now))
+            }
         }
         observed.addAll(newEvents)
         ratingActions.addAll(newRatings)
+        entityActions.addAll(newEntities)
         now = request.cutoff
         lastCutoff = request.cutoff
         val expected = ratingActions.associate { it.recordingId to it.value }.filterValues { it != null }
         check(ratings.ratedRecordings().associate { it.recordingId to it.value } == expected)
         val before = ratingActions.map { it.recordingId }.distinct().associateWith { ratings.ratingHistory(it) }
+        val entityState = entityActions.associate { (it.kind to it.entityId) to it }
+        suspend fun verifyEntityState() {
+            for ((key, action) in entityState) {
+                val expectedRow = action.value?.let { CanonicalEntityRatingEntity(key.first.name, key.second, it, action.at) }
+                check(entityDao.current(key.first.name, key.second) == expectedRow)
+            }
+        }
+        verifyEntityState()
         val output = pipeline.rank().map { it.base.base.recordingId }
+        verifyEntityState()
         check(output.size == eligible.size && output.toSet() == eligible)
         check(before == before.keys.associateWith { ratings.ratingHistory(it) })
         return output
@@ -126,8 +159,13 @@ internal class LabRoomBaselineArm private constructor(
     }
 
     companion object {
-        suspend fun open(context: Context, credits: Map<String, String>): LabRoomBaselineArm {
+        suspend fun open(
+            context: Context,
+            credits: Map<String, String>,
+            releases: Map<String, String> = emptyMap(),
+        ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
+            require(releases.all { it.key in credits && it.value.isNotBlank() })
             val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java)
                 .allowMainThreadQueries().build()
             try {
@@ -135,7 +173,7 @@ internal class LabRoomBaselineArm private constructor(
                     .allowMainThreadQueries().build()
                 val arm = LabRoomBaselineArm(catalog, listening)
                 try {
-                    arm.seed(credits)
+                    arm.seed(credits, releases)
                     return arm
                 } catch (failure: Throwable) {
                     listening.close()
@@ -148,7 +186,7 @@ internal class LabRoomBaselineArm private constructor(
         }
     }
 
-    private suspend fun seed(credits: Map<String, String>) {
+    private suspend fun seed(credits: Map<String, String>, releases: Map<String, String>) {
         for (artist in credits.values.distinct().sorted()) dao.upsertArtist(ArtistEntity(artist, artist))
         for ((id, artist) in credits.toSortedMap()) {
             dao.upsertRecording(RecordingEntity(id, id, artist, 180_000L))
@@ -163,6 +201,10 @@ internal class LabRoomBaselineArm private constructor(
         dao.upsertRecordingArtistCredits(credits.toSortedMap().map { (id, artist) ->
             RecordingArtistCreditEntity(id, 0, artist)
         })
+        for (release in releases.values.distinct().sorted()) dao.upsertRelease(ReleaseEntity(release, release, null, null))
+        for ((id, release) in releases.toSortedMap()) dao.upsertReleaseTrack(ReleaseTrackEntity(release, id, null))
+        this.credits = credits.toMap()
+        this.releases = releases.toMap()
         eligible = credits.keys.toSet()
     }
 }
