@@ -12,6 +12,11 @@ internal enum class LabSplit(private val offset: Int) {
     }
 }
 
+/** Versioned identity world, independent from listener seed and data split. */
+internal data class LabSharedCatalogKey(val seed: Long, val version: Int = 1) {
+    init { require(seed >= 0 && version == 1) }
+}
+
 internal enum class LabProfile {
     FOCUSED, MULTI_CLUSTER, DRIFT, ECLECTIC, PASSIVE,
 }
@@ -208,12 +213,26 @@ internal class SyntheticListeningScenario private constructor(
         const val DRIFT_AT = START + 14 * DAY
         const val END = START + 28 * DAY
 
-        fun generate(split: LabSplit, ordinal: Int, profile: LabProfile): SyntheticListeningScenario {
+        fun generate(split: LabSplit, ordinal: Int, profile: LabProfile): SyntheticListeningScenario =
+            generateInternal(split, ordinal, profile, null)
+
+        /** Shared catalog world for collaborative training; listener randomness remains split-specific. */
+        fun generateSharedCatalog(
+            split: LabSplit, ordinal: Int, profile: LabProfile, catalogKey: LabSharedCatalogKey,
+        ): SyntheticListeningScenario = generateInternal(split, ordinal, profile, catalogKey)
+
+        private fun generateInternal(
+            split: LabSplit, ordinal: Int, profile: LabProfile, catalogKey: LabSharedCatalogKey?,
+        ): SyntheticListeningScenario {
             val seed = split.seed(ordinal)
             val random = Random(seed)
-            // Shuffle identity assignment so lexical IDs are not an oracle for style.
-            val ids = (0 until 48).map { "lab-recording-$it" }.toMutableList()
-            java.util.Collections.shuffle(ids, random)
+            // Frozen single-listener experiments keep the original shuffle and random stream.
+            // A shared world has its own catalog stream; IDs cannot collide with legacy worlds.
+            val prefix = if (catalogKey == null) "lab-recording" else
+                "lab-shared-v${catalogKey.version}-${catalogKey.seed}-recording"
+            val ids = (0 until 48).map { "$prefix-$it" }.toMutableList()
+            val catalogRandom = if (catalogKey == null) random else Random(catalogKey.seed xor 0x434154414C4F47L)
+            java.util.Collections.shuffle(ids, catalogRandom)
             val catalog = ids.mapIndexed { index, id ->
                 LabTrack(id, "lab-artist-${index / 3}", index / 12, "lab-release-${index / 2}")
             }.sortedBy { it.recordingId }
