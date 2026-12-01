@@ -25,9 +25,23 @@ internal object A0V2ReceivedIdentityGate {
      * Unknown canonical positions cannot produce a positive receipt verdict. */
     internal class PositionRequirement private constructor(
         private val boundIntent:A0CanonicalAcquisitionIntent,
-        val track:Int?,val disc:Int?,val requireDisc:Boolean) {
+        val track:Int?,val disc:Int?,val requireDisc:Boolean,
+        internal val verifiedTitle:String?=null) {
         fun matches(intent:A0CanonicalAcquisitionIntent):Boolean=boundIntent===intent
         companion object {
+            /** Single-disc cohort alias, not an arbitrary tag synonym.
+             * The caller must already have verified the complete crosswalk. */
+            fun fromAlias(target:com.music.aria.download.SoulseekBatchPlan.Entry,
+                edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+                alias:A0V2VerifiedTitleAlias):PositionRequirement? {
+                val slot=target.prepared ?:return null
+                val position=alias.singleDiscPositionFor(target) ?:return null
+                if(!alias.matchesEdition(edition) || slot.mediumNumber!=1 ||
+                    slot.trackNumber!=position)return null
+                val title=alias.titleFor(target) ?:return null
+                return PositionRequirement(slot.intent,position,1,false,title)
+            }
+
             fun fromReference(target:com.music.aria.download.SoulseekBatchPlan.Entry,
                 siblings:List<com.music.aria.download.SoulseekBatchPlan.Entry>):PositionRequirement? {
                 if(!A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings))return null
@@ -68,7 +82,7 @@ internal object A0V2ReceivedIdentityGate {
                 actual!=canonical && (alternative.isEmpty() || actual!=alternative) -> conflicts.add(conflict)
             }
         }
-        match(intent.title,tags.title,A0CjkTitleAliases.latinAlias(intent.title),
+        match(intent.title,tags.title,position?.verifiedTitle ?: A0CjkTitleAliases.latinAlias(intent.title),
             Reason.TITLE_MISSING,Reason.TITLE_CONFLICT)
         // A complete explicit credit is required. A multi-credit request
         // cannot be reduced to the first artist or to a bag of tokens.

@@ -61,10 +61,27 @@ internal object A0V2AndroidReceiptValidation {
         return inspectBound(prepared.intent,extension,receipt,privateDirectory,position,cancelled)
     }
 
+    /** An explicitly reconciled alias cohort's selected declaration and
+     * private receipt. No generic alias expansion or transfer authority. */
+    fun inspectCanonicalAlias(target:com.music.aria.download.SoulseekBatchPlan.Entry,
+        profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+        alias:A0V2VerifiedTitleAlias,selectedClaim:A0CandidateClaimClusters.Claim,
+        receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
+        cancelled:()->Boolean={false}):Result? {
+        val prepared=target.prepared ?:return null
+        if(A0V2EvidenceExtractor.intent(target,profile)!==prepared.intent)return null
+        val position=A0V2ReceivedIdentityGate.PositionRequirement.fromAlias(target,edition,alias)
+            ?:return null
+        return inspectBound(prepared.intent,selectedClaim.format,receipt,privateDirectory,
+            position,cancelled,selectedClaim)
+    }
+
     private fun inspectBound(intent:A0CanonicalAcquisitionIntent,extension:String,
         receipt:A0VerifiedByteStager.Receipt,privateDirectory:File,
         position:A0V2ReceivedIdentityGate.PositionRequirement?,
-        cancelled:()->Boolean):Result {
+        cancelled:()->Boolean,
+        selectedClaim:A0CandidateClaimClusters.Claim?=null):Result {
         check(Looper.myLooper()!=Looper.getMainLooper())
         fun stop(s:A0V2ReceiptIntegrity.Status,before:A0V2ReceiptIntegrity.Status,
             after:A0V2ReceiptIntegrity.Status?=null)=Result(
@@ -79,7 +96,7 @@ internal object A0V2AndroidReceiptValidation {
         if(cancelled() || Thread.currentThread().isInterrupted)
             return stop(A0V2ReceiptIntegrity.Status.CANCELLED,before,after)
         val verdict=A0V2PostTransferGate.assess(intent,extension,receipt.byteCount,
-            receipt.file.length(),decoded,tags,position)
+            receipt.file.length(),decoded,tags,position,selectedClaim)
         return Result(Status.OBSERVED,before,after,verdict,
             if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)receipt else null,
             if(verdict.status==A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE)privateDirectory else null)

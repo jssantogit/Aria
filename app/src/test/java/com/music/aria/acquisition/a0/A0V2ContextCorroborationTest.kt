@@ -88,6 +88,27 @@ class A0V2ContextCorroborationTest {
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,partial,"source-0","VERY NICE"))
         assertFalse(alias.matchesEdition(partial))
         assertEquals("VERY NICE",alias.titleFor(canonical))
+        val positioned=slot(1,"NICE VERY NICE",medium=1,position=1)
+        val position=checkNotNull(A0V2ReceivedIdentityGate.PositionRequirement.fromAlias(
+            positioned,edition,alias))
+        val receiptIntent=checkNotNull(A0V2EvidenceExtractor.intent(positioned,profile))
+        fun receipt(title:String,track:String?,artist:String="Artist",album:String="Album")=
+            A0V2ReceivedIdentityGate.assess(receiptIntent,
+                A0V2ReceivedIdentityGate.Tags(title,artist,album,track),position)
+        assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
+            receipt("VERY NICE","1/4").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,
+            receipt("NICE VERY NICE","1/4").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,receipt("VERY NICE",null).status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE","2").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE (Live)","1").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE","1","Other").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,receipt("VERY NICE","1",album="Other").status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,A0V2ReceivedIdentityGate.assess(
+            receiptIntent,A0V2ReceivedIdentityGate.Tags("VERY NICE","Artist","Album","1")).status)
+        assertNull(A0V2ReceivedIdentityGate.PositionRequirement.fromAlias(positioned,changedSibling,alias))
+        assertNull(A0V2ReceivedIdentityGate.PositionRequirement.fromAlias(
+            slot(1,"NICE VERY NICE",medium=1,position=2),edition,alias))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(
             slot(1,"NICE VERY NICE Live"),edition,"source-0","VERY NICE Live"))
         assertNull(A0V2VerifiedTitleAlias.fromReconciled(canonical,edition,"source-1","VERY NICE"))
