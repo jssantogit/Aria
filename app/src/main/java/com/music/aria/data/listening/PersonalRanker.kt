@@ -1,5 +1,6 @@
 package com.music.aria.data.listening
 
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -203,25 +204,28 @@ internal class PersonalRanker(
         reader: RecommendationEvidenceReader,
     ): List<RankedRecordingCandidate> {
         if (candidates.isEmpty()) return emptyList()
-        val now = nowEpochMs()
         val ids = candidates.map { it.recordingId }.distinct()
-        // Release raw event lists after scoring each chunk; do not retain an
-        // entire large library's recent listening history in memory.
-        val ranked = ArrayList<RankedRecordingCandidate>(ids.size)
-        for (chunk in ids.chunked(500)) {
-            val evidence = reader.read(chunk, policy.recentEventLimit)
-            require(evidence.keys == chunk.toSet()) { "Incomplete or foreign recommendation evidence" }
-            for (id in chunk) {
-                val row = evidence.getValue(id)
-                require(row.rating.recordingId == id && row.summary.recordingId == id &&
-                    row.recentEvents.size <= policy.recentEventLimit &&
-                    row.recentEvents.all { it.recordingId == id }) {
-                    "Mismatched recording evidence"
+        return reader.withReadScope(ids.size) {
+            val now = nowEpochMs()
+            // Release raw event lists after scoring each chunk; do not retain an
+            // entire large library's recent listening history in memory.
+            val ranked = ArrayList<RankedRecordingCandidate>(ids.size)
+            for (chunk in ids.chunked(500)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val evidence = reader.read(chunk, policy.recentEventLimit)
+                require(evidence.keys == chunk.toSet()) { "Incomplete or foreign recommendation evidence" }
+                for (id in chunk) {
+                    val row = evidence.getValue(id)
+                    require(row.rating.recordingId == id && row.summary.recordingId == id &&
+                        row.recentEvents.size <= policy.recentEventLimit &&
+                        row.recentEvents.all { it.recordingId == id }) {
+                        "Mismatched recording evidence"
+                    }
+                    ranked += scoreOne(id, row.rating, row.summary, row.recentEvents, now)
                 }
-                ranked += scoreOne(id, row.rating, row.summary, row.recentEvents, now)
             }
+            ranked.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
         }
-        return ranked.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
     }
 
     private suspend fun rankOne(
