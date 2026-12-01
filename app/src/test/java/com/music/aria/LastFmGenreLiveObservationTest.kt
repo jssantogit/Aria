@@ -26,10 +26,11 @@ class LastFmGenreLiveObservationTest {
             error("Unexpected taxonomy request")
         override suspend fun topTracks(apiKey: String, tag: String): LastFmPublicTagResponse {
             requests++
-            val response = upstream.topTracks(apiKey, tag)
-            status = response.status
+            status = null
             rawRows = null
             rowsWithMbid = null
+            val response = upstream.topTracks(apiKey, tag)
+            status = response.status
             if (response.status == 200) runCatching {
                 val root = Json.parseToJsonElement(response.body).jsonObject
                 val rows = (root["tracks"] ?: root["toptracks"])?.jsonObject
@@ -87,7 +88,13 @@ class LastFmGenreLiveObservationTest {
             }
             val hints = (result as? LastFmGenreTrackRead.Success)?.hints.orEmpty()
             val response = if (hints.isNotEmpty()) withTimeoutOrNull(35_000L) {
-                source.searchRecordingsForTag(tag, 40)
+                try {
+                    source.searchRecordingsForTag(tag, 40)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
             } else null
             val hits = (response as? MusicBrainzCatalogSearchResult.Success)?.page?.items.orEmpty()
             val rows = admittedMusicBrainzGenreDiscoveryProofs(hits.filter(::isCuratedMusicBrainzRecording).map {
@@ -110,6 +117,11 @@ class LastFmGenreLiveObservationTest {
                 put("raw_rows", if (reads == 1) transport.rawRows?.let(::JsonPrimitive) ?: JsonNull else JsonNull)
                 put("rows_with_mbid", if (reads == 1) transport.rowsWithMbid?.let(::JsonPrimitive) ?: JsonNull else JsonNull)
                 put("accepted_hints", hints.size)
+                put("editorial_status", when {
+                    hints.isEmpty() -> "not_requested"
+                    response is MusicBrainzCatalogSearchResult.Success -> "success"
+                    else -> "unavailable_or_timeout"
+                })
                 put("editorial_raw", hits.size)
                 put("editorial_verified", rows.size)
                 put("mbid_intersection", rows.count { row -> hints.any { it.recordingMbid == row.musicBrainzId } })
