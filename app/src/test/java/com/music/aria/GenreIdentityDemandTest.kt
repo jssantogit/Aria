@@ -35,4 +35,42 @@ class GenreIdentityDemandTest {
             assertFalse(required.contains(ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ))
         }
     }
+
+    @Test fun realGateIndependentlyRevokesCommunityWithoutCancellingChartLease() {
+        val provider = BuiltInProviderKeys.ITUNES
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val lb = BuiltInProviderKeys.LISTENBRAINZ
+        val lf = BuiltInProviderKeys.LASTFM
+        fun policy(chart: Boolean, community: Boolean, identity: Boolean = true) =
+            com.music.aria.data.providers.ProviderCapabilityPolicy(
+                listOf(
+                    com.music.aria.data.providers.ProviderDescriptor(provider, setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY), readiness = com.music.aria.data.providers.ProviderReadiness.READY),
+                    com.music.aria.data.providers.ProviderDescriptor(mb, setOf(ProviderCapability.IDENTITY), readiness = com.music.aria.data.providers.ProviderReadiness.READY),
+                    com.music.aria.data.providers.ProviderDescriptor(lb, setOf(ProviderCapability.CHART_MOST_PLAYED), readiness = com.music.aria.data.providers.ProviderReadiness.READY),
+                    com.music.aria.data.providers.ProviderDescriptor(lf, setOf(ProviderCapability.COMMUNITY_DISCOVERY), readiness = com.music.aria.data.providers.ProviderReadiness.READY),
+                ),
+                mapOf(
+                    ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(com.music.aria.data.providers.ProviderChoice(provider, true, 0)),
+                    ProviderCapability.IDENTITY to listOf(com.music.aria.data.providers.ProviderChoice(mb, identity, 0)),
+                    ProviderCapability.CHART_MOST_PLAYED to listOf(com.music.aria.data.providers.ProviderChoice(lb, chart, 0)),
+                    ProviderCapability.COMMUNITY_DISCOVERY to listOf(com.music.aria.data.providers.ProviderChoice(lf, community, 0)),
+                ),
+            )
+        val gate = com.music.aria.data.providers.ProviderPolicyGate(policy(true, true))
+        val alternatives = genreIdentityDemandCapabilities(provider)
+        fun lease(index: Int) = com.music.aria.data.providers.ProviderReadLease.acquire(gate, alternatives[index])
+        val chart = requireNotNull(lease(0))
+        val discovery = requireNotNull(lease(1))
+        gate.replace(policy(true, false))
+        assertTrue(chart.isCurrent())
+        assertFalse(discovery.isCurrent())
+        assertNull(lease(1))
+        gate.replace(policy(false, true))
+        assertFalse(chart.isCurrent())
+        assertNotNull(lease(1))
+        assertFalse(discovery.isCurrent())
+        gate.replace(policy(true, true, identity = false))
+        assertNull(lease(0))
+        assertNull(lease(1))
+    }
 }
