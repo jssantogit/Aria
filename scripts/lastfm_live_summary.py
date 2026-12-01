@@ -117,20 +117,48 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
     return "observed_without_verified_intersection"
 
 
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field")
+        result[key] = value
+    return result
+
+
 def render_summary(root: Path) -> tuple[str, str]:
     rows: list[dict[str, Any]] = []
     malformed = 0
     for path in sorted(root.glob("scenario_*.json")):
         try:
-            row = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(row, dict):
+            row = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
+            if (
+                not isinstance(row, dict)
+                or type(row.get("scenario")) is not int
+                or path.name != f"scenario_{row['scenario']}.json"
+                or type(row.get("schema")) is not int
+                or row["schema"] != 1
+                or row.get("source_payloads_retained") is not False
+            ):
                 malformed += 1
                 continue
             rows.append(row)
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeError, ValueError):
             malformed += 1
 
-    status = classify(rows, (root / "configuration.json").exists(), malformed)
+    marker = root / "configuration.json"
+    configured = marker.exists()
+    if configured:
+        try:
+            configuration = json.loads(marker.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
+            if configuration != {"status": "not_configured", "source_payloads_retained": False} or (
+                configuration.get("source_payloads_retained") is not False
+            ):
+                malformed += 1
+        except (OSError, UnicodeError, ValueError, AttributeError):
+            malformed += 1
+
+    status = classify(rows, configured, malformed)
     successful = sum(row.get("status") == "success" for row in rows)
     editorial_requested = sum(row.get("editorial_status") != "not_requested" for row in rows)
     editorial_success = sum(row.get("editorial_status") == "success" for row in rows)
