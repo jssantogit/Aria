@@ -21,13 +21,13 @@ internal class LabAcousticFactorProjection private constructor(
     /** Only unknown, eligible recordings may receive an inferred vector. */
     fun project(model: LabLatentFactorModel, eligible: Set<String>,
         descriptors: Map<String, LabAcousticDescriptorV1>): Map<String, List<Double>> {
-        require(featureVersion == 1)
+        require(featureVersion == 1 && eligible.size <= MAX_ITEMS && descriptors.size <= MAX_ITEMS)
         return projectRows(model, eligible, descriptors.mapValues { (_, row) -> FeatureRow(features(row), row.activeFrameFraction) })
     }
 
     fun projectV2(model: LabLatentFactorModel, eligible: Set<String>,
         descriptors: Map<String, LabAcousticDescriptorV2>): Map<String, List<Double>> {
-        require(featureVersion == 2)
+        require(featureVersion == 2 && eligible.size <= MAX_ITEMS && descriptors.size <= MAX_ITEMS)
         return projectRows(model, eligible, descriptors.mapValues { (_, row) -> FeatureRow(featuresV2(row), row.static.activeFrameFraction) })
     }
 
@@ -76,12 +76,16 @@ internal class LabAcousticFactorProjection private constructor(
 
         /** Uses only explicitly supplied descriptors of trained items; no target or user history. */
         fun fit(model: LabLatentFactorModel,
-            descriptors: Map<String, LabAcousticDescriptorV1>): LabAcousticFactorProjection? =
-            fitRows(model, descriptors.mapValues { (_, row) -> FeatureRow(features(row), row.activeFrameFraction) }, 1)
+            descriptors: Map<String, LabAcousticDescriptorV1>): LabAcousticFactorProjection? {
+            require(descriptors.size <= MAX_ITEMS)
+            return fitRows(model, descriptors.mapValues { (_, row) -> FeatureRow(features(row), row.activeFrameFraction) }, 1)
+        }
 
         fun fitV2(model: LabLatentFactorModel,
-            descriptors: Map<String, LabAcousticDescriptorV2>): LabAcousticFactorProjection? =
-            fitRows(model, descriptors.mapValues { (_, row) -> FeatureRow(featuresV2(row), row.static.activeFrameFraction) }, 2)
+            descriptors: Map<String, LabAcousticDescriptorV2>): LabAcousticFactorProjection? {
+            require(descriptors.size <= MAX_ITEMS)
+            return fitRows(model, descriptors.mapValues { (_, row) -> FeatureRow(featuresV2(row), row.static.activeFrameFraction) }, 2)
+        }
 
         private fun fitRows(model: LabLatentFactorModel, descriptors: Map<String, FeatureRow>,
             version: Int): LabAcousticFactorProjection? {
