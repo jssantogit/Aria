@@ -26,7 +26,7 @@ internal class A0AutoAcquisitionExecutor(private val port:Port) {
         IOException("Canonical acquisition preflight rejected: ${result.name}")
     interface Port {
         /** Fresh Room check; implementations without a canonical catalog may keep READY. */
-        fun canonicalPreflight():CanonicalPreflight=CanonicalPreflight.READY
+        fun canonicalPreflight():CanonicalPreflight=CanonicalPreflight.LEGACY_UNVERIFIED
         /** Safe enum-only events, no identities, paths or source metadata. */
         fun diagnostic(stage:DiagnosticStage,reason:Enum<*>?=null) {}
         /** One redacted terminal result per run; no source handles or user metadata. */
