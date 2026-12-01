@@ -59,6 +59,19 @@ internal interface RecordingRatingDao {
     )
     suspend fun latestChange(recordingId: String): RecordingRatingHistoryEntity?
 
+    /** Latest append-only change by sequence, including CLEAR without a current row. */
+    @Query(
+        """
+        SELECT * FROM recording_rating_history
+        WHERE sequence IN (
+            SELECT MAX(sequence) FROM recording_rating_history
+            WHERE recordingId IN (:recordingIds)
+            GROUP BY recordingId
+        )
+        """,
+    )
+    suspend fun latestChangesForIds(recordingIds: List<String>): List<RecordingRatingHistoryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCurrent(entity: RecordingRatingCurrentEntity)
 
