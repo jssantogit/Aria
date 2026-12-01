@@ -196,6 +196,11 @@ internal fun isVisibleGenreCommunityCard(shelves: List<HomeShelf>, item: ShelfIt
     return shelf.items.filter { it.browseId == route }.singleOrNull() == item
 }
 
+/** Visible card text/route alone cannot authorize an action after the
+ * recording or native destination has been reconciled to a different proof. */
+internal fun communityHeldProofMatches(captured: Any?, live: Any?): Boolean =
+    captured != null && live != null && captured == live
+
 /** A card reappearing in a different genre is not the original held target. */
 internal fun genreCommunityCardActionAllowed(
     originRoute: String?,
