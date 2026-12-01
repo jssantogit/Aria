@@ -1,0 +1,91 @@
+package com.music.aria.acquisition.a0
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Local shadow experiment: one worker, no backlog. A timeout/cancellation
+ * requests cooperative stop, but does NOT imply a native call has exited.
+ * Keep the private receipt and its exclusive owner alive while DRAINING.
+ * No transfer, filesystem ownership, publication or production wiring.
+ */
+internal class A0V2BoundedLocalWorker : AutoCloseable {
+    enum class Outcome { COMPLETED, CANCELLED, FAILED, DRAINING }
+
+    class Ticket internal constructor() {
+        private val cancelled=AtomicBoolean(false)
+        private val done=CountDownLatch(1)
+        @Volatile private var terminal:Outcome?=null
+
+        val isDrained:Boolean get()=done.count==0L
+        fun cancellationRequested():Boolean=cancelled.get() || Thread.currentThread().isInterrupted
+
+        @Synchronized fun requestCancellation() {
+            if(terminal==null)cancelled.set(true)
+        }
+
+        /** Bounded caller wait only. A draining ticket still owns its work. */
+        fun await(timeoutMillis:Long):Outcome {
+            require(timeoutMillis in 1..30_000)
+            val finished=try {
+                done.await(timeoutMillis,TimeUnit.MILLISECONDS)
+            } catch(_:InterruptedException) {
+                requestCancellation()
+                Thread.currentThread().interrupt()
+                return Outcome.DRAINING
+            }
+            if(finished)return checkNotNull(terminal)
+            requestCancellation()
+            return if(isDrained)checkNotNull(terminal) else Outcome.DRAINING
+        }
+
+        @Synchronized internal fun finish(failed:Boolean) {
+            check(terminal==null)
+            terminal=when {
+                cancelled.get() -> Outcome.CANCELLED
+                failed -> Outcome.FAILED
+                else -> Outcome.COMPLETED
+            }
+            done.countDown()
+        }
+    }
+
+    private var active:Ticket?=null
+    private var closed=false
+
+    /** A second submission is refused, including while a timed-out job drains. */
+    @Synchronized fun submit(work:(()->Boolean)->Unit):Ticket? {
+        if(closed || active!=null)return null
+        val ticket=Ticket()
+        active=ticket
+        val thread=Thread({
+            var failed=true
+            try {
+                if(!ticket.cancellationRequested())work(ticket::cancellationRequested)
+                failed=false
+            } finally {
+                synchronized(this) {
+                    // Work has returned or thrown. The slot is not released
+                    // by timeout, interruption of the caller, or close().
+                    ticket.finish(failed)
+                    active=null
+                }
+            }
+        },"aria-v2-local-shadow").apply { isDaemon=true }
+        try {
+            thread.start()
+        } catch(_:RuntimeException) {
+            ticket.finish(true)
+            active=null
+        }
+        return ticket
+    }
+
+    val isIdle:Boolean get()=synchronized(this) { active==null }
+
+    @Synchronized override fun close() {
+        closed=true
+        active?.requestCancellation()
+    }
+}
