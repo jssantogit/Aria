@@ -31,6 +31,8 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
         if not (
             isinstance(row.get("scenario"), int)
             and not isinstance(row.get("scenario"), bool)
+            and isinstance(row.get("tag"), str)
+            and 0 < len(row.get("tag").strip()) <= 80
             and isinstance(row.get("status"), str)
             and row.get("status") in {
                 "success", "denied", "rate_limited", "unavailable", "timeout"
@@ -145,8 +147,8 @@ def render_summary(root: Path) -> tuple[str, str]:
         summary.append(f"- {key}: {sum(_number(row, key) for row in rows)}")
     summary.extend([
         "",
-        "| Case | Last.fm | Editorial | Hints | Verified | MBID ∩ | Selected |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: |",
+        "| Case | Genre | Last.fm | Editorial | Hints | Verified | MBID ∩ | Selected |",
+        "| ---: | --- | --- | --- | ---: | ---: | ---: | ---: |",
     ])
     for row in sorted(
         rows,
@@ -158,10 +160,11 @@ def render_summary(root: Path) -> tuple[str, str]:
     ):
         scenario = row.get("scenario")
         scenario_label = scenario if isinstance(scenario, int) and not isinstance(scenario, bool) else "?"
+        tag_label = row.get("tag").strip() if isinstance(row.get("tag"), str) else "invalid"
         lastfm_label = row.get("status") if isinstance(row.get("status"), str) else "invalid"
         editorial_label = row.get("editorial_status") if isinstance(row.get("editorial_status"), str) else "invalid"
         summary.append(
-            f"| {scenario_label} | {lastfm_label} | {editorial_label} | {_number(row, 'accepted_hints')} | "
+            f"| {scenario_label} | {tag_label} | {lastfm_label} | {editorial_label} | {_number(row, 'accepted_hints')} | "
             f"{_number(row, 'editorial_verified')} | {_number(row, 'mbid_intersection')} | "
             f"{_number(row, 'selected')} |"
         )
