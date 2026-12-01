@@ -491,6 +491,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _canonicalGenrePopular =
         MutableStateFlow<CanonicalGenrePopularSnapshot?>(null)
     internal val canonicalGenrePopular = _canonicalGenrePopular.asStateFlow()
+    private data class MusicBrainzGenreDiscoverySession(
+        val snapshot: LastFmGenreDiscoverySnapshot<CanonicalCatalogSearchRow>,
+        val lease: ProviderReadLease,
+        val generation: Long,
+    )
+    private val _musicBrainzGenreDiscovery = MutableStateFlow<MusicBrainzGenreDiscoverySession?>(null)
+
+    internal fun currentMusicBrainzGenreDiscovery(tag: String): List<CanonicalCatalogSearchRow> {
+        val state = _musicBrainzGenreDiscovery.value ?: return emptyList()
+        if (canonicalGenreResultTag != tag || !canonicalGenreEpoch.isCurrent(state.generation) ||
+            !state.lease.isCurrent()) return emptyList()
+        val label = musicBrainzGenreQuery(tag) ?: return emptyList()
+        return selectMusicBrainzGenreDiscovery(tag, label, state.snapshot, state.snapshot.requested, true)
+    }
     private var canonicalGenreJob: Job? = null
     private val canonicalGenreEpoch = DiscoveryRequestEpoch()
     private val _canonicalGenrePaging = MutableStateFlow(CanonicalGenrePageSnapshot())
@@ -4390,6 +4404,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Full MB fallback owns artist/popularity rows exclusively. A slower
         // Apple-primary supplement from another tag must not overwrite them.
         clearCanonicalGenreSupplement()
+        _musicBrainzGenreDiscovery.value = null
         val gate = ProviderRuntime.gateOrNull()
         val ticket = gate?.open(
             ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
@@ -4513,37 +4528,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val chartTicket = gate.open(
                 ProviderCapability.CHART_MOST_PLAYED, BuiltInProviderKeys.LISTENBRAINZ,
             )
-            if (chartTicket != null) {
+            val communityLease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+                ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
+                ProviderCapability.COMMUNITY_DISCOVERY to BuiltInProviderKeys.LASTFM,
+            ))
+            if (chartTicket != null || communityLease?.isCurrent() == true) {
                 val tagged = try {
                     musicBrainzEditorialSearch.searchRecordingsForTag(query, 40)
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (_: Exception) { null }
-                if (!gate.accept(ticket) || !gate.accept(chartTicket) ||
+                if (!gate.accept(ticket) ||
                     !canonicalGenreEpoch.isCurrent(generation)
                 ) return@launch
                 val recordings = (tagged as? MusicBrainzCatalogSearchResult.Success)
                     ?.page?.items.orEmpty()
                     .filter(::isCuratedMusicBrainzRecording)
-                    .distinctBy { it.musicBrainzId }
                     .map { hit ->
                         CanonicalCatalogSearchRow(
                             hit.musicBrainzId, CanonicalSearchKind.RECORDING,
                             hit.title, hit.artistDisplay, artworkUri = null,
                         )
                     }
-                val measured = if (recordings.isEmpty()) null else try {
+                val admitted = admittedMusicBrainzGenreDiscoveryProofs(recordings)
+                if (communityLease?.isCurrent() == true && admitted.isNotEmpty()) {
+                    // Separate child read: ListenBrainz latency or failure must not block discovery.
+                    launch {
+                        fun currentProofs() = if (canonicalGenreEpoch.isCurrent(generation) &&
+                            canonicalGenreResultTag == tag && gate.accept(ticket) &&
+                            communityLease.isCurrent()) admitted else emptyList()
+                        val snapshot = readLastFmGenreDiscovery(lastFmCommunityReader, tag, query,
+                            BuiltInProviderKeys.MUSICBRAINZ, ::currentProofs)
+                        if (snapshot != null && currentProofs().isNotEmpty())
+                            _musicBrainzGenreDiscovery.value = MusicBrainzGenreDiscoverySession(
+                                snapshot, communityLease, generation,
+                            )
+                    }
+                }
+                val measured = if (chartTicket == null || !gate.accept(chartTicket) || admitted.isEmpty()) null else try {
                     listenBrainzPopularityClient.recordingPopularity(
-                        recordings.map { it.musicBrainzId },
+                        admitted.map { it.musicBrainzId },
                     )
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (_: Exception) { ListenBrainzPopularityFetchResult.Unavailable }
-                if (gate.accept(ticket) && gate.accept(chartTicket) &&
+                if (chartTicket != null && gate.accept(ticket) && gate.accept(chartTicket) &&
                     canonicalGenreEpoch.isCurrent(generation)
                 ) {
                     val evidence = (measured as? ListenBrainzPopularityFetchResult.Success)
                         ?.observations.orEmpty()
                     _canonicalGenrePopular.value =
-                        CanonicalGenrePopularSnapshot(selected.tag, recordings, evidence)
+                        CanonicalGenrePopularSnapshot(selected.tag, admitted, evidence)
                 }
             }
             // These MB tag results are editorial search seeds only.
