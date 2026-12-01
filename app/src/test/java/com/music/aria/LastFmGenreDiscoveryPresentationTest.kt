@@ -183,4 +183,16 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(listOf(leader, artistB, artistC, repeatedB), diverseGenreDiscoveryCards(rows, 4))
         assertEquals(listOf(leader), diverseGenreDiscoveryCards(rows, 1))
     }
+
+    @Test fun styleBoostDoesNotPromoteAnAlternateEditionOfAnAlreadyPopularRecording() {
+        val rows = (1..6).map { candidate(it) }
+        val style = HomeShelf("Músicas", rows.map { it.card }, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
+        val ranked = rows.reversed()
+        val boosted = orderGenreStyleSongsWithCommunity(
+            listOf(style), ranked, setOf("itunes:br:track:alternate-popular"),
+            setOf(rows.last().recordingMbid),
+        ).single()
+        assertEquals(listOf(rows[4], rows[3], rows[2], rows[1], rows[0], rows[5]).map { it.card }, boosted.items)
+        assertEquals(style.items.toSet(), boosted.items.toSet())
+    }
 }
