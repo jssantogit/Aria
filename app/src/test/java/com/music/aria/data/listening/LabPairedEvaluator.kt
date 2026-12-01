@@ -67,6 +67,21 @@ internal class LabPairedEvaluator {
         return compareScenario(key, scenario, start, steps, reference, challenger)
     }
 
+    /** Same closed-loop exposures supply relevance and artist diagnostics. */
+    suspend fun compareSharedCatalogWithDiversity(
+        key: LabComparisonKey, catalogKey: LabSharedCatalogKey, start: Long, steps: Int,
+        reference: () -> (suspend (LabDecisionRequest) -> List<String>),
+        challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
+    ): LabDiversityComparison {
+        val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalogKey)
+        val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+        val loop = LabClosedLoop(scenario)
+        val base = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings, policy = reference())
+        val next = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings, policy = challenger())
+        return LabDiversityComparison(LabPairedComparison(key, summarize(base), summarize(next)),
+            labExposureDiversity(base, credits), labExposureDiversity(next, credits))
+    }
+
     /** Two summaries of the same exposures, not a second counterfactual simulation. */
     suspend fun compareSharedCatalogWithTarget(
         key: LabComparisonKey, catalogKey: LabSharedCatalogKey, start: Long, steps: Int,
