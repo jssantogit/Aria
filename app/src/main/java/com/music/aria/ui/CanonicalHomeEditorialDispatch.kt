@@ -6,6 +6,16 @@ import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
 
+/** A completed raw response is not a hit unless Home can render it. */
+internal fun appleHomeEditorialMiss(
+    state: UiState<List<ItunesEditorialRelease>>,
+    todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+): Boolean = when (state) {
+    is UiState.Success -> appleHomeEditorialCandidates(state.data, todayIsoDate).isEmpty()
+    is UiState.Error -> true
+    UiState.Loading -> false
+}
+
 /**
  * Headless dispatch for existing Home. Keep this out of AriaApp's huge
  * Compose method so new provider conditions do not inflate JVM bytecode.
@@ -31,8 +41,8 @@ internal fun shouldStartAppleHomeEditorial(
                 musicBrainzHomeEditorialShelves(
                     visibleHomeShelves, releasesHeading,
                 ).isEmpty()
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(discogsState)
-            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(amsState)
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
+            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
             else -> false
         }
     }
@@ -49,9 +59,9 @@ internal fun shouldStartMusicBrainzHomeEditorial(
     if (BuiltInProviderKeys.MUSICBRAINZ !in ordered) return false
     return ordered.takeWhile { it != BuiltInProviderKeys.MUSICBRAINZ }.all { source ->
         when (source) {
-            BuiltInProviderKeys.ITUNES -> editorialPrimaryMiss(appleState)
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(discogsState)
-            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(amsState)
+            BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
+            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
             else -> false
         }
     }
@@ -73,8 +83,8 @@ internal fun shouldStartDiscogsHomeEditorial(
         when (source) {
             BuiltInProviderKeys.MUSICBRAINZ -> !mbLoading &&
                 musicBrainzHomeEditorialShelves(visibleHomeShelves, releasesHeading).isEmpty()
-            BuiltInProviderKeys.ITUNES -> editorialPrimaryMiss(appleState)
-            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(amsState)
+            BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
+            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
             else -> false
         }
     }
@@ -94,8 +104,8 @@ internal fun shouldStartAmsHomeEditorial(
         when (source) {
             BuiltInProviderKeys.MUSICBRAINZ -> !mbLoading &&
                 musicBrainzHomeEditorialShelves(visibleHomeShelves, releasesHeading).isEmpty()
-            BuiltInProviderKeys.ITUNES -> editorialPrimaryMiss(appleState)
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(discogsState)
+            BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
             else -> false
         }
     }
@@ -175,7 +185,7 @@ internal object CanonicalHomeEditorialDispatch {
         discogsState: UiState<List<HomeShelf>>,
     ) {
         if (ordered.firstOrNull() != BuiltInProviderKeys.DISCOGS ||
-            !editorialPrimaryMiss(discogsState)) return
+            !editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))) return
         when (ordered.getOrNull(1)) {
             BuiltInProviderKeys.MUSICBRAINZ -> viewModel.loadCanonicalWorldwideReleases()
             BuiltInProviderKeys.ITUNES -> viewModel.loadAppleHomeEditorial()
