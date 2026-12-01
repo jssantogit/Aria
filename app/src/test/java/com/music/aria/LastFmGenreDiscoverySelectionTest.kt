@@ -59,4 +59,11 @@ class LastFmGenreDiscoverySelectionTest {
         assertTrue(select(state = state).isEmpty())
         assertTrue(select(state = state.copy(requested = listOf(second))).isEmpty())
     }
+
+    @Test fun revocationDuringSelectionCannotPublishTheCompletedBatch() {
+        var checks = 0
+        val state = snapshot.copy(isCurrent = { ++checks == 1 })
+        assertTrue(select(state = state).isEmpty())
+        assertEquals(2, checks)
+    }
 }
