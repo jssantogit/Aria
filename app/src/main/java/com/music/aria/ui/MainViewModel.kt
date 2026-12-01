@@ -4172,11 +4172,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Optional exact identity enrichment; never mutate the native release list. */
     internal suspend fun probeNativeItunesGenreIdentities(tag: String) {
-        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
-            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
-            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
-            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
-        )) ?: return
+        val lease = genreIdentityDemandLease(BuiltInProviderKeys.ITUNES) ?: return
         fun releases() = (_appleGenreReleases.value[tag] as? UiState.Success)?.data.orEmpty()
         repeat(2) {
             currentCoroutineContext().ensureActive()
@@ -4242,11 +4238,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal suspend fun probeAmsGenreIdentities(tag: String) {
-        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
-            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
-            ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
-            ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
-        )) ?: return
+        val lease = genreIdentityDemandLease(BuiltInProviderKeys.APPLE_MUSIC_WEB) ?: return
         repeat(4) {
             currentCoroutineContext().ensureActive()
             if (!lease.isCurrent()) return
