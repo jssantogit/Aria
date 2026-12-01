@@ -197,6 +197,27 @@ internal class PersonalRanker(
             )
     }
 
+    /** Experimental opt-in path; normal production rank() remains the reference. */
+    suspend fun rankWithEvidence(
+        candidates: List<RecommendationCandidate>,
+        reader: RecommendationEvidenceReader,
+    ): List<RankedRecordingCandidate> {
+        if (candidates.isEmpty()) return emptyList()
+        val now = nowEpochMs()
+        val ids = candidates.map { it.recordingId }.distinct()
+        val evidence = reader.read(ids, policy.recentEventLimit)
+        require(evidence.keys == ids.toSet()) { "Incomplete or foreign recommendation evidence" }
+        return ids.map { id ->
+            val row = evidence.getValue(id)
+            require(row.rating.recordingId == id && row.summary.recordingId == id &&
+                row.recentEvents.size <= policy.recentEventLimit &&
+                row.recentEvents.all { it.recordingId == id }) {
+                "Mismatched recording evidence"
+            }
+            scoreOne(id, row.rating, row.summary, row.recentEvents, now)
+        }.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
+    }
+
     private suspend fun rankOne(
         candidate: RecommendationCandidate,
         now: Long,
@@ -208,6 +229,16 @@ internal class PersonalRanker(
             recordingId = recordingId,
             limit = policy.recentEventLimit,
         )
+        return scoreOne(recordingId, ratingSignal, summary, recentEvents, now)
+    }
+
+    private fun scoreOne(
+        recordingId: String,
+        ratingSignal: ExplicitRecordingRatingSignal,
+        summary: RecordingBehaviorSummary,
+        recentEvents: List<ListeningEvent>,
+        now: Long,
+    ): RankedRecordingCandidate {
         val features = features(recordingId, ratingSignal, summary, recentEvents)
         val reasons = linkedSetOf<RecommendationReason>()
 
