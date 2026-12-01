@@ -89,6 +89,26 @@ internal interface ListeningEventDao {
     )
     suspend fun recommendationSummariesForIds(recordingIds: List<String>): List<RecordingBehaviorSummary>
 
+    /** Two non-overlapping temporal windows; only observed terminal evidence before cutoff. */
+    @Query("""
+        SELECT recordingId,
+            SUM(CASE WHEN occurredAtEpochMs >= :recentSince AND type = 'PLAYBACK_COMPLETED' THEN 1 ELSE 0 END) AS recentCompletions,
+            SUM(CASE WHEN occurredAtEpochMs >= :recentSince AND type = 'PLAYBACK_SKIPPED_EARLY' THEN 1 ELSE 0 END) AS recentEarlySkips,
+            SUM(CASE WHEN occurredAtEpochMs >= :recentSince AND type = 'PLAYBACK_SKIPPED_LATE' THEN 1 ELSE 0 END) AS recentLateSkips,
+            SUM(CASE WHEN occurredAtEpochMs < :recentSince AND type = 'PLAYBACK_COMPLETED' THEN 1 ELSE 0 END) AS olderCompletions,
+            SUM(CASE WHEN occurredAtEpochMs < :recentSince AND type = 'PLAYBACK_SKIPPED_EARLY' THEN 1 ELSE 0 END) AS olderEarlySkips,
+            SUM(CASE WHEN occurredAtEpochMs < :recentSince AND type = 'PLAYBACK_SKIPPED_LATE' THEN 1 ELSE 0 END) AS olderLateSkips
+        FROM listening_event
+        WHERE recordingId IN (:recordingIds)
+          AND occurredAtEpochMs >= :olderSince AND occurredAtEpochMs < :cutoff
+          AND ((type = 'PLAYBACK_COMPLETED' AND listenedDurationMs > 0)
+              OR type IN ('PLAYBACK_SKIPPED_EARLY', 'PLAYBACK_SKIPPED_LATE'))
+        GROUP BY recordingId
+    """)
+    suspend fun temporalTasteEvidence(
+        recordingIds: List<String>, olderSince: Long, recentSince: Long, cutoff: Long,
+    ): List<TemporalTasteEvidenceRow>
+
     @Query("SELECT * FROM listening_session WHERE id = :sessionId")
     suspend fun session(sessionId: String): ListeningSessionEntity?
 
