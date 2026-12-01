@@ -120,6 +120,14 @@ class A0V2LocalReceiptInstrumentedTest {
             assertEquals(A0V2AttemptLifecycle.State.RECONCILE,flow.state)
             assertNull(flow.begin())
 
+            val (wrongSize,wrongSizeAttempt)=localAttempt(receipt,byteCount=receipt.byteCount+1)
+            assertTrue(wrongSize.validateLocalReceipt(wrongSizeAttempt,receipt,root) {
+                error("A known byte-count conflict must not enter inspection")
+            })
+            assertEquals(A0V2AttemptLifecycle.State.REJECTED,wrongSize.state)
+            assertFalse(wrongSize.previewLocalPublicationBoundary(wrongSizeAttempt,receipt))
+            assertNull(wrongSize.begin())
+
             val (wrongRate,wrongRateAttempt)=localAttempt(receipt,sampleRate=48_000)
             assertTrue(wrongRate.validateLocalReceipt(wrongRateAttempt,receipt,root))
             assertEquals(A0V2AttemptLifecycle.State.REJECTED,wrongRate.state)

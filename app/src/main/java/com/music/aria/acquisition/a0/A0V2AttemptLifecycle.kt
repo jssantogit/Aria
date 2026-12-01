@@ -100,6 +100,13 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             if(pending.receipt!==receipt || pending.directory!=privateDirectory)return false
             val requested=intent ?:return false
             val claim=claims.getOrNull(attempt.candidateIndex) ?:return false
+            // A declared byte-count conflict is conclusive without media
+            // decoding. Do not spend native work on an impossible match.
+            if(receipt.byteCount!=claim.sizeBytes) {
+                pendingReceipt=null
+                state=State.REJECTED
+                return true
+            }
             state=State.INSPECTING
             requested to claim
         }
