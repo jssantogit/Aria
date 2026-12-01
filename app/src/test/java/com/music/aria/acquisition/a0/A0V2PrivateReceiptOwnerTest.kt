@@ -30,6 +30,23 @@ class A0V2PrivateReceiptOwnerTest {
         assertNull(owner.acquire())
     }
 
+    @Test fun closingLeaseDoesNotReleasePinnedWork() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        val pin=checkNotNull(lease.pin())
+        assertNull(lease.pin())
+        lease.close()
+        assertNull(lease.pin())
+        assertNull(owner.acquire())
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.BUSY,owner.discard())
+        assertTrue(lease.receipt.file.exists())
+        pin.close()
+        pin.close()
+        assertEquals(A0V2PrivateReceiptOwner.State.SEALED,owner.status)
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,owner.discard())
+    }
+
     @Test fun ownersDoNotShareDirectoriesOrReceipts() {
         val first=owner()
         val second=owner()

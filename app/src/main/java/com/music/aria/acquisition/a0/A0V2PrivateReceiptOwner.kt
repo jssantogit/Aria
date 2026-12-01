@@ -29,7 +29,28 @@ internal class A0V2PrivateReceiptOwner private constructor(
         internal val receipt:A0VerifiedByteStager.Receipt,
         internal val directory:File
     ) : AutoCloseable {
-        override fun close() { owner.release(this) }
+        // A work pin survives close() until the actual worker returns.
+        // All counters are guarded by the owner's monitor.
+        private var pins=0
+        private var closing=false
+        internal fun pin():AutoCloseable? = synchronized(owner) {
+            if(owner.active!==this || closing || pins!=0 || !owner.sameRoot())return@synchronized null
+            pins++
+            object:AutoCloseable {
+                private var released=false
+                override fun close()=synchronized(owner) {
+                    if(!released) {
+                        released=true
+                        pins--
+                        if(closing && pins==0)owner.release(this@Lease)
+                    }
+                }
+            }
+        }
+        override fun close()=synchronized(owner) {
+            closing=true
+            if(pins==0)owner.release(this)
+        }
         override fun toString()="LocalReceiptLease(redacted)"
     }
 
@@ -78,7 +99,12 @@ internal class A0V2PrivateReceiptOwner private constructor(
         if(!sameRoot()) { state=State.FAILED;return Cleanup.FAILED }
         return try {
             val expected=receipt?.file?.toPath()
-            val children=Files.newDirectoryStream(root).use { it.toList() }
+            val children=Files.newDirectoryStream(root).use { stream ->
+                val entries=stream.iterator()
+                val first=if(entries.hasNext())entries.next() else null
+                if(entries.hasNext())throw IOException("Unexpected local fixture entry")
+                listOfNotNull(first)
+            }
             if(children.any { it!=expected || !Files.isRegularFile(it,LinkOption.NOFOLLOW_LINKS) })
                 throw IOException("Unexpected local fixture entry")
             if(expected!=null && children.contains(expected))Files.delete(expected)
