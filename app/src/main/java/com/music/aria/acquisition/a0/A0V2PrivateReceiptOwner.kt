@@ -21,6 +21,7 @@ internal class A0V2PrivateReceiptOwner private constructor(
     enum class Cleanup { BUSY, DISCARDED, FAILED }
     private var state=State.EMPTY
     private var receipt:A0VerifiedByteStager.Receipt?=null
+    private var receiptKey:Any?=null
     private var active:Lease?=null
     val status:State get()=synchronized(this) { state }
 
@@ -34,10 +35,10 @@ internal class A0V2PrivateReceiptOwner private constructor(
         private var pins=0
         private var closing=false
         internal val isOpen:Boolean get()=synchronized(owner) {
-            owner.active===this && !closing && owner.sameRoot()
+            owner.active===this && !closing && owner.sameRoot() && owner.sameReceipt()
         }
         internal fun pin():AutoCloseable? = synchronized(owner) {
-            if(owner.active!==this || closing || pins!=0 || !owner.sameRoot())return@synchronized null
+            if(owner.active!==this || closing || pins!=0 || !owner.sameRoot() || !owner.sameReceipt())return@synchronized null
             pins++
             object:AutoCloseable {
                 private var released=false
@@ -62,6 +63,18 @@ internal class A0V2PrivateReceiptOwner private constructor(
         attrs.isDirectory && attrs.fileKey()==rootKey && root.toRealPath()==root
     } catch(_:Exception) { false }
 
+    private fun fileKey(sealed:A0VerifiedByteStager.Receipt):Any? = try {
+        val path=sealed.file.toPath()
+        val attrs=Files.readAttributes(path,BasicFileAttributes::class.java,LinkOption.NOFOLLOW_LINKS)
+        if(path.parent==root && attrs.isRegularFile)attrs.fileKey() else null
+    } catch(_:Exception) { null }
+
+    private fun sameReceipt():Boolean {
+        val sealed=receipt ?:return false
+        val key=receiptKey ?:return false
+        return fileKey(sealed)==key
+    }
+
     /** Stage only generated/authorized local bytes. Caller owns the stream. */
     fun stage(source:InputStream,byteCount:Long,cancelled:()->Boolean={false}):Boolean {
         synchronized(this) {
@@ -74,7 +87,8 @@ internal class A0V2PrivateReceiptOwner private constructor(
         } catch(_:Exception) { null }
         return synchronized(this) {
             receipt=staged
-            state=if(staged!=null && sameRoot())State.SEALED else State.FAILED
+            receiptKey=if(staged!=null && sameRoot())fileKey(staged) else null
+            state=if(staged!=null && receiptKey!=null)State.SEALED else State.FAILED
             state==State.SEALED
         }
     }
@@ -82,14 +96,14 @@ internal class A0V2PrivateReceiptOwner private constructor(
     @Synchronized fun acquire():Lease? {
         if(state!=State.SEALED)return null
         val sealed=receipt ?:return null
-        if(!sameRoot()) { state=State.FAILED;return null }
+        if(!sameRoot() || !sameReceipt()) { state=State.FAILED;return null }
         return Lease(this,sealed,root.toFile()).also { active=it;state=State.LEASED }
     }
 
     @Synchronized private fun release(lease:Lease) {
         if(active!==lease || state!=State.LEASED)return
         active=null
-        state=if(sameRoot())State.SEALED else State.FAILED
+        state=if(sameRoot() && sameReceipt())State.SEALED else State.FAILED
     }
 
     /**
@@ -110,9 +124,14 @@ internal class A0V2PrivateReceiptOwner private constructor(
             }
             if(children.any { it!=expected || !Files.isRegularFile(it,LinkOption.NOFOLLOW_LINKS) })
                 throw IOException("Unexpected local fixture entry")
-            if(expected!=null && children.contains(expected))Files.delete(expected)
+            if(expected!=null && children.contains(expected)) {
+                if(!sameReceipt() || !sameRoot())throw IOException("Replaced local fixture")
+                Files.delete(expected)
+            }
+            if(!sameRoot())throw IOException("Replaced fixture directory")
             Files.delete(root)
             receipt=null
+            receiptKey=null
             state=State.DISCARDED
             Cleanup.DISCARDED
         } catch(_:Exception) {

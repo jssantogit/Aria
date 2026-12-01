@@ -131,6 +131,26 @@ class A0V2PrivateReceiptOwnerTest {
         assertTrue(Files.exists(original.resolve(lease.receipt.file.name)))
     }
 
+    @Test fun replacementAtSameFileNameIsNotDeletedEvenWithIdenticalBytes() {
+        val owner=owner()
+        assertTrue(owner.stage(bytes.inputStream(),bytes.size.toLong()))
+        val lease=checkNotNull(owner.acquire())
+        val path=lease.receipt.file.toPath()
+        val original=path.resolveSibling("original")
+        Files.move(path,original)
+        Files.write(path,bytes)
+        assertFalse(lease.isOpen)
+        assertNull(lease.pin())
+        lease.close()
+        // Move original away so the cleanup check cannot rely on an
+        // extra directory entry to detect the substituted receipt.
+        Files.move(original,temp.root.toPath().resolve("original-bytes"))
+        assertNull(owner.acquire())
+        assertEquals(A0V2PrivateReceiptOwner.Cleanup.FAILED,owner.discard())
+        assertTrue(Files.exists(path))
+        assertArrayEquals(bytes,Files.readAllBytes(path))
+    }
+
     @Test fun failedStagingCannotYieldLease() {
         val owner=owner()
         assertFalse(owner.stage(bytes.copyOf(50).inputStream(),bytes.size.toLong()))
