@@ -50,7 +50,9 @@ class LabColdItemPriorTest {
         val ambiguous = row("cold").copy(labels = row("cold").labels.mapValues {
             MusicSemanticLabels(it.value.values + "ambiguous", MusicSemanticCoverage.COMPLETE)
         })
-        assertEquals(scores, LabColdItemPrior.extend(model, scores, ids,
-            metadata + ("b" to row("b")) + ("cold" to ambiguous)))
+        val extended = LabColdItemPrior.extend(model, scores, ids,
+            metadata + ("b" to row("b")) + ("cold" to ambiguous))
+        assertFalse(extended.containsKey("cold"))
+        assertEquals(0.3, extended.getValue("other"), 1e-12)
     }
 }
