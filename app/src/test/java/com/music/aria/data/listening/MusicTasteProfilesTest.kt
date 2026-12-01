@@ -262,4 +262,54 @@ class MusicTasteProfilesTest {
         val builder = MusicTasteProfileBuilder()
         assertEquals(builder.build(seeds), builder.build(seeds.reversed()))
     }
+
+    @Test
+    fun leaveOneOutRejectsSingletonSelfEvidenceButKeepsIndependentNeighbors() {
+        val builder = MusicTasteProfileBuilder()
+        val own = seed("own", "pop", "dance", source = MusicTasteSignalSource.LISTENING_BEHAVIOR)
+        val singleton = builder.build(listOf(own)).profiles
+        assertNotNull(builder.match(own.evidence, singleton).longTermPositive)
+        assertNull(builder.match(own.evidence, singleton, excludeOwnContribution = true).longTermPositive)
+        val other = seed("other", "pop", "dance", strength = 0.8, confidence = 0.6)
+        val combined = builder.build(listOf(own, other)).profiles
+        val expected = requireNotNull(builder.match(own.evidence, builder.build(listOf(other)).profiles).longTermPositive)
+        val actual = requireNotNull(builder.match(own.evidence, combined, excludeOwnContribution = true).longTermPositive)
+        assertEquals(expected.similarity, actual.similarity, 1e-10)
+        assertEquals(expected.profileConfidence, actual.profileConfidence, 1e-10)
+        assertEquals(expected.affinity, actual.affinity, 1e-10)
+        assertEquals(builder.match(other.evidence.copy(recordingId = "cold"), combined),
+            builder.match(other.evidence.copy(recordingId = "cold"), combined, excludeOwnContribution = true))
+        assertEquals(2, combined.single().supportCount)
+        assertEquals(setOf("own", "other"), combined.single().contributions.keys)
+    }
+
+    @Test
+    fun leaveOneOutRemovesContributionAcrossBothHorizonsAndPolarity() {
+        val builder = MusicTasteProfileBuilder()
+        val old = seed("same", "jazz", "fusion")
+        val recent = seed("same", "jazz", "fusion", strength = -1.0,
+            horizon = MusicTasteHorizon.RECENT, source = MusicTasteSignalSource.LISTENING_BEHAVIOR)
+        val profiles = builder.build(listOf(old, recent)).profiles
+        val inclusive = builder.match(old.evidence, profiles)
+        assertNotNull(inclusive.longTermPositive)
+        assertNotNull(inclusive.recentNegative)
+        val independent = builder.match(old.evidence, profiles, excludeOwnContribution = true)
+        assertEquals(MusicTasteAffinity(null, null, null, null), independent)
+    }
+
+    @Test
+    fun sparseSubtractionMatchesRebuiltFixedClusterWithPartiallySharedFeatures() {
+        val builder = MusicTasteProfileBuilder(minimumClusterSimilarity = 0.25)
+        val own = seed("own", "pop", "dance")
+        val other = seed("other", "pop", "indie", strength = 0.8, confidence = 0.7)
+        val profiles = builder.build(listOf(own, other)).profiles
+        assertEquals(1, profiles.size)
+        val actual = requireNotNull(builder.match(own.evidence, profiles,
+            excludeOwnContribution = true).longTermPositive)
+        val expected = requireNotNull(builder.match(own.evidence,
+            builder.build(listOf(other)).profiles).longTermPositive)
+        assertEquals(expected.similarity, actual.similarity, 1e-10)
+        assertEquals(expected.affinity, actual.affinity, 1e-10)
+    }
+
 }
