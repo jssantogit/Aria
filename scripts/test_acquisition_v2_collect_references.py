@@ -1,5 +1,5 @@
 import unittest
-from acquisition_v2_collect_references import itunes, musicbrainz, seconds
+from acquisition_v2_collect_references import itunes, musicbrainz, seconds, exo_store_candidates
 
 class CollectorTest(unittest.TestCase):
     def test_rounding(self):
@@ -21,8 +21,26 @@ class CollectorTest(unittest.TestCase):
               "discNumber":1,"trackNumber":1,"trackId":2,"trackName":"Song","artistName":"Artist","trackTimeMillis":192000}
         raw={"resultCount":2,"results":[album,song]}
         self.assertEqual("2",itunes(raw,1)["tracks"][0]["track_key"])
+        self.assertEqual("itunes:JP:1",itunes(raw,1,"JP")["release_key"])
+        song["trackId"]=None
+        with self.assertRaises(ValueError): itunes(raw,1)
+        song["trackId"]=2
+        song["trackNumber"]=2
+        with self.assertRaises(ValueError): itunes(raw,1)
+        song["trackNumber"]=1
         song["collectionId"]=3
         with self.assertRaises(ValueError): itunes(raw,1)
+
+    def test_exo_store_discovery_does_not_promote_partial_or_wrong_artist(self):
+        album={"wrapperType":"collection","collectionType":"Album","collectionId":1,
+               "artistName":"EXO","collectionName":"LOVE SHOT – The 5th Album Repackage","trackCount":15}
+        rows=[album,dict(album,collectionId=2,trackCount=4),
+              dict(album,collectionId=3,artistName="Other"),
+              dict(album,collectionId=4,collectionName="Other"),
+              dict(album,collectionId=True),dict(album)]
+        self.assertEqual([1],exo_store_candidates({"results":rows,"resultCount":len(rows)}))
+        with self.assertRaises(ValueError):
+            exo_store_candidates({"results":rows,"resultCount":1})
 
 if __name__=="__main__":
     unittest.main()
