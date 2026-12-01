@@ -303,6 +303,57 @@ class A0V2ContextCorroborationTest {
                 requireExplicitPosition=true,requireExplicitDisc=true).identity.releaseContext)
     }
 
+    @Test fun structuredTranslatedCatalogTitleRequiresPositionWithoutInferringLanguage() {
+        // Synthetic identity graph with the observed bibliographic title shape.
+        // No real peer claims or source-provider crosswalk are implied.
+        val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
+        val translated=slot(14,"宣告 (Love Shot)",seconds=200,medium=1,position=14)
+        val others=(2..15).filter { it!=14 }.map {
+            slot(it,"Track $it",seconds=240,medium=1,position=it)
+        }
+        val reference=listOf(translated)+others
+        assertTrue(A0V2EvidenceExtractor.requiresExplicitPosition(original,reference))
+        assertTrue(A0V2EvidenceExtractor.requiresExplicitPosition(translated,listOf(original)+others))
+        assertFalse(A0V2EvidenceExtractor.requiresExplicitDisc(original,reference))
+        val unknown=offer("Artist - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        val wrong=offer("14 - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        val numbered=offer("01 - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        assertNull(A0V2RecoveryRound.evaluate(original,profile,listOf(unknown),reference).final.selectedIndex)
+        val decision=A0V2RecoveryRound.evaluate(original,profile,listOf(unknown,wrong,numbered),reference)
+        assertEquals(2,decision.final.selectedIndex)
+        assertFalse(decision.authorizesTransfer)
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(original,profile))
+        val position=checkNotNull(A0V2ReceivedIdentityGate.PositionRequirement.fromReference(original,reference))
+        fun assess(title:String,track:String?)=A0V2ReceivedIdentityGate.assess(intent,
+            A0V2ReceivedIdentityGate.Tags(title,"Artist","Album",track),position)
+        assertEquals(A0V2ReceivedIdentityGate.Status.INCONCLUSIVE,assess("Love Shot",null).status)
+        assertEquals(A0V2ReceivedIdentityGate.Status.REJECT,assess("Love Shot","14/15").status)
+        val compatible=assess("Love Shot","1/15")
+        assertEquals(A0V2ReceivedIdentityGate.Status.COMPATIBLE_TAGS_UNVERIFIED,compatible.status)
+        assertFalse(compatible.provesRecordingIdentity)
+        assertFalse(compatible.authorizesPublication)
+    }
+
+    @Test fun translatedTitleCollisionIsScopedToIndependentSiblingIdentity() {
+        val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
+        val others=listOf(slot(3,"Evening"),slot(4,"Sunshine"))
+        fun fence(sibling:SoulseekBatchPlan.Entry)=
+            A0V2EvidenceExtractor.requiresExplicitPosition(original,listOf(sibling)+others)
+        assertTrue(fence(slot(2,"宣告（Love Shot）",seconds=208)))
+        assertFalse(fence(slot(1,"宣告 (Love Shot)",seconds=200))) // same recording
+        assertFalse(fence(slot(2,"宣告 (Love Shot)",seconds=209)))
+        assertFalse(fence(slot(2,"宣告 (Love Shot)",seconds=200,artist="Different Artist")))
+        assertFalse(fence(slot(2,"宣告 (Love Shot)",seconds=200,album="Different Album")))
+        assertFalse(fence(slot(2,"宣告 (Love Shot)",seconds=200,
+            edition="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")))
+        assertFalse(fence(slot(2,"宣告 (Shot Love)",seconds=200)))
+        assertFalse(fence(slot(2,"宣告 (Love Shot Remix)",seconds=200)))
+        assertFalse(fence(slot(2,"Prelude (Love Shot)",seconds=200)))
+        assertFalse(fence(slot(2,"宣告 Love Shot",seconds=200)))
+        assertFalse(A0V2EvidenceExtractor.requiresExplicitPosition(original,
+            listOf(slot(2,"宣告 (Love Shot)",seconds=200))))
+    }
+
     @Test fun explicitLanguageVersionCannotCorroborateUnqualifiedRecording() {
         val original=slot(1,"Love Shot")
         val chinese=slot(5,"Love Shot (Chinese Version)")
