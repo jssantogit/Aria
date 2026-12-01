@@ -14,7 +14,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Fixed public corpus, observational rather than a fabricated quality gate.
- * No secrets, raw responses, titles or recording IDs are retained in reports. */
+ * No secrets, raw responses, track titles or recording IDs are retained; only fixed genre labels and aggregate counts. */
 class LastFmGenreLiveObservationTest {
     private class CountedTransport : LastFmPublicTagTransport {
         private val upstream = KtorLastFmPublicTagTransport()
