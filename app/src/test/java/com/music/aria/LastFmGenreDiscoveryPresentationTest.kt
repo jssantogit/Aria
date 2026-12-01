@@ -274,6 +274,22 @@ class LastFmGenreDiscoveryPresentationTest {
             uniqueGenreDiscoveryCards(listOf(first, alternate, unrelated)))
     }
 
+    @Test fun amsHeldCommunityTargetRequiresOriginalProof() {
+        val scope = com.music.aria.ui.screens.AmsShelfHoldScope(1, "jazz", null)
+        val card = candidate(1).card
+        val proof = candidate(1)
+        assertNotNull(com.music.aria.ui.screens.AmsShelfHeldTarget(scope, card = card))
+        assertEquals(proof, com.music.aria.ui.screens.AmsShelfHeldTarget(
+            scope, card = card, fromCommunity = true, communityProof = proof,
+        ).communityProof)
+        try {
+            com.music.aria.ui.screens.AmsShelfHeldTarget(scope, card = card, fromCommunity = true)
+            fail("A community target without an original proof must not exist")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+
     @Test fun heldCommunityProofMustRemainTheExactRecordingAndDestination() {
         val provider = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
         val proof = NativeGenreRecordingEvidence(provider, "itunes:br:track:123",
