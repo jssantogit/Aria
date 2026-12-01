@@ -203,6 +203,7 @@ internal data class AmsShelfHeldTarget(
     val scope: AmsShelfHoldScope,
     val card: com.music.aria.data.model.ShelfItem? = null,
     val track: NativeMetadataTrack? = null,
+    val fromCommunity: Boolean = false,
 ) {
     init { require((card != null) != (track != null)) }
 }
@@ -212,14 +213,14 @@ internal class AmsShelfHeldState {
     var origin by mutableStateOf<HeldItem?>(null)
         private set
     val visible get() = target != null && origin != null
-    fun hold(card: com.music.aria.data.model.ShelfItem, scope: AmsShelfHoldScope) {
+    fun hold(card: com.music.aria.data.model.ShelfItem, scope: AmsShelfHoldScope, fromCommunity: Boolean = false) {
         val song = scope.detail == null && com.music.aria.ui.amsSongStorefront(card.browseId) != null &&
             appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId) != null
         if ((!song && com.music.aria.ui.AppleMusicWebNativeRoute.parse(card.browseId) == null) ||
             card.videoId != null || card.title.isBlank()) return
         origin = LongPressOrigin.consume()
         if (origin == null) return
-        target = AmsShelfHeldTarget(scope,card=card)
+        target = AmsShelfHeldTarget(scope,card=card,fromCommunity=fromCommunity)
     }
     fun holdTrack(track: NativeMetadataTrack, scope: AmsShelfHoldScope) {
         if (scope.detail == null || com.music.aria.ui.amsSongStorefront(track.key) == null) return
