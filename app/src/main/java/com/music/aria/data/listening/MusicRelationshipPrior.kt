@@ -14,6 +14,7 @@ internal data class MusicRelationshipPriorScore(
     val positiveSeedCount: Int,
     val negativeSeedCount: Int,
     val protectedByDirectRating: Boolean,
+    val neighborEvidenceComplete: Boolean,
 )
 
 /** Initial calibration hypothesis; not a production tuning decision. */
@@ -37,6 +38,7 @@ internal class MusicRelationshipPrior(
         require(preference.direct == null || preference.direct.recordingId == preference.recordingId)
         require(preference.related.map { it.key }.distinct().size == preference.related.size)
         val seeds = neighborhood.positiveSeeds + neighborhood.negativeSeeds
+        require(neighborhood.complete || seeds.isEmpty()) { "Incomplete neighborhoods cannot carry partial evidence" }
         require(seeds.map { it.recordingId }.distinct().size == seeds.size)
         require(seeds.none { it.recordingId == preference.recordingId })
         require(neighborhood.positiveSeeds.all { it.stars > 3.0 && it.stars <= 5.0 })
@@ -47,7 +49,7 @@ internal class MusicRelationshipPrior(
             maximumEntityAdjustment * preference.related.map { unitPreference(it.stars) }.average()
         // Shrink sparse neighbor evidence; shared artist/release/group edges
         // never turn one seed into three independent votes.
-        val neighbor = if (protected || seeds.isEmpty()) 0.0 else
+        val neighbor = if (protected || !neighborhood.complete || seeds.isEmpty()) 0.0 else
             maximumNeighborAdjustment * seeds.sumOf { unitPreference(it.stars) } / (seeds.size + 2.0)
         return MusicRelationshipPriorScore(
             recordingId = preference.recordingId,
@@ -58,6 +60,7 @@ internal class MusicRelationshipPrior(
             positiveSeedCount = neighborhood.positiveSeeds.size,
             negativeSeedCount = neighborhood.negativeSeeds.size,
             protectedByDirectRating = protected,
+            neighborEvidenceComplete = neighborhood.complete,
         )
     }
 
