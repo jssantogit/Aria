@@ -164,6 +164,14 @@ internal object A0ManualRetainedCandidateTransfer {
             }
             receipt=fetch.receipt
             report(Stage.RECEIPT_STAGED)
+            if(revoked()) {
+                report(Stage.SESSION_REVOKED)
+                return Status.TRANSFER_FAILED
+            }
+            if(canonicalPreflight()!=A0AutoAcquisitionExecutor.CanonicalPreflight.READY) {
+                report(Stage.CANONICAL_REJECTED)
+                return Status.PRECHECK_REJECTED
+            }
             val extension=choice.claim.format
             val decoded=port.inspect(checkNotNull(receipt),extension,::revoked)
             report(if(decoded==null)Stage.PROBE_UNAVAILABLE else Stage.PROBE_COMPLETE)
