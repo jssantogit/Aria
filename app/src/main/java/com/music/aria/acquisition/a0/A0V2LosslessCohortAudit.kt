@@ -214,10 +214,10 @@ internal object A0V2LosslessCohortAudit {
         quarantinePeers:List<String>?=null,standardRateCohort:Boolean=false,
         alternateLabelIntent:A0CanonicalAcquisitionIntent?=null,canonicalPosition:Int?=null):Result {
         fun stop(reason:Reason)=Result(null,reason)
-        val peers=normalizedPeerKeys(quarantinePeers,offers.size)
         if(intent.strictExactRelease || intent.requestedVersion.isNotEmpty() ||
             intent.requestedAlbum.isNullOrBlank() || offers.size !in 2..512)
             return stop(Reason.NOT_APPLICABLE)
+        val peers=normalizedPeerKeys(quarantinePeers,offers.size)
         val candidates=offers.map { it.candidate }
         val current=A0V2SelectionPolicy.preview(intent,candidates)
         if(current.reason!=A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS)
