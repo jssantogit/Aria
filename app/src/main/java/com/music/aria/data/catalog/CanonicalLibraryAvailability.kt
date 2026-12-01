@@ -243,7 +243,7 @@ internal class CanonicalLibraryAvailabilityRepository(
                 val ids = recordingIds.distinct()
                 require(ids.all(String::isNotBlank))
                 if (!isCurrent()) return ids.map { CanonicalAvailableRecordingTags(it) }
-                val rows = readTagsForScope(ids, captured.toList().sorted(), conservative)
+                val rows = readTagsForScope(ids, captured.toList().sorted(), conservative, ::isCurrent)
                 return if (isCurrent()) rows else ids.map { CanonicalAvailableRecordingTags(it) }
             }
         }
@@ -265,6 +265,7 @@ internal class CanonicalLibraryAvailabilityRepository(
 
     private suspend fun readTagsForScope(
         ids: List<String>, configured: List<String>, conservative: Boolean,
+        isCurrent: () -> Boolean,
     ): List<CanonicalAvailableRecordingTags> {
         data class MutableTagEvidence(
             val genres: MutableSet<String> = linkedSetOf(),
@@ -289,7 +290,10 @@ internal class CanonicalLibraryAvailabilityRepository(
         val byRecording = ids.associateWith { MutableTagEvidence() }
         for (provider in configured) {
             for (batch in ids.chunked(400)) {
-                for (row in store.tagsForProvider(provider, batch)) {
+                if (!isCurrent()) return ids.map { CanonicalAvailableRecordingTags(it) }
+                val rows = store.tagsForProvider(provider, batch)
+                if (!isCurrent()) return ids.map { CanonicalAvailableRecordingTags(it) }
+                for (row in rows) {
                     val target = byRecording[row.recordingId] ?: continue
                     target.hasAsset = true
                     val genres = parseAvailableTagList(row.genresJson)
