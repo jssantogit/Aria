@@ -83,6 +83,16 @@ class ExperimentalMusicTasteRerankerTest {
                 row.copy(labels = emptyMap())
             }, temporal, direct)
             assertEquals(base, ExperimentalMusicTasteReranker({ absent }).rerank(base))
+            // Oversized requests retain the full original order and never invoke a partial snapshot.
+            val fallback = ExperimentalMusicTasteReranker(
+                readSnapshot = { error("Oversized request must not read evidence") },
+                maxCandidates = 4,
+            )
+            assertEquals(base, fallback.rerank(base))
+            val independent = ExperimentalMusicTasteReranker({ snapshot },
+                excludeOwnContribution = true).rerank(base)
+            // The unrated neighbor is not a contributor; exclusion preserves its score.
+            assertEquals(byId.getValue("similar"), independent.single { it.recordingId == "similar" })
         } finally { db.close() }
     }
 
