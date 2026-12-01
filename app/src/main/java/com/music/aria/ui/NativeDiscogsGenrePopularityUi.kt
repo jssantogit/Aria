@@ -25,6 +25,9 @@ internal fun rememberNativeDiscogsGenrePopularity(
     val revision by memo.revision.collectAsStateWithLifecycle()
     val generation by session.genreEditorialGeneration.collectAsStateWithLifecycle()
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val demandLease = remember(tag, enabled, policy) {
+        if (!enabled || tag == null) null else genreIdentityDemandLease(BuiltInProviderKeys.DISCOGS)
+    }
     val lease = remember(tag, enabled, policy) {
         if (!enabled || tag == null) null else ProviderReadLease.acquire(
             ProviderRuntime.gateOrNull(), listOf(
@@ -36,23 +39,23 @@ internal fun rememberNativeDiscogsGenrePopularity(
         )
     }
     val ready = paging.tag == tag && paging.releases.isNotEmpty() && shelves is UiState.Success
-    LaunchedEffect(tag, lease, ready, generation) {
-        if (tag == null || !ready || lease?.isCurrent() != true) return@LaunchedEffect
-        while (lease.isCurrent()) {
+    LaunchedEffect(tag, demandLease, ready, generation) {
+        if (tag == null || !ready || demandLease?.isCurrent() != true) return@LaunchedEffect
+        while (demandLease.isCurrent()) {
             session.probeGenreRecordingProof(tag)
             delay(5L * 60 * 1000)
         }
     }
-    var tick by remember(tag, lease) { mutableStateOf(0L) }
-    LaunchedEffect(tag, lease) {
-        if (tag != null && lease?.isCurrent() == true) while (lease.isCurrent()) {
+    var tick by remember(tag, demandLease) { mutableStateOf(0L) }
+    LaunchedEffect(tag, demandLease) {
+        if (tag != null && demandLease?.isCurrent() == true) while (demandLease.isCurrent()) {
             delay(15_000)
             memo.purgeRevoked()
             tick++
         }
     }
-    val evidence = remember(tag, lease, shelves, paging, revision, generation, tick) {
-        if (tag == null || lease?.isCurrent() != true) emptyList()
+    val evidence = remember(tag, demandLease, shelves, paging, revision, generation, tick) {
+        if (tag == null || demandLease?.isCurrent() != true) emptyList()
         else session.currentGenreRecordingProof(tag)
     }
     var snapshot by remember(tag, lease, generation) {
@@ -65,6 +68,6 @@ internal fun rememberNativeDiscogsGenrePopularity(
             delay(if (snapshot != null) 6L * 60 * 60 * 1000 else 5L * 60 * 1000)
         }
     }
-    return if (lease?.isCurrent() == true) NativeDiscogsGenrePopularityUi(snapshot, evidence)
+    return if (demandLease?.isCurrent() == true) NativeDiscogsGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence)
         else NativeDiscogsGenrePopularityUi(null, emptyList())
 }
