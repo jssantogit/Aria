@@ -79,4 +79,20 @@ class LastFmGenreDiscoveryPresentationTest {
         assertFalse(isVisibleGenreCommunityCard(project(true, "Other", listOf(proof)), cards.last().items.single()))
         assertFalse(isVisibleGenreCommunityCard(project(true, "Jazz", emptyList()), cards.last().items.single()))
     }
+
+    @Test fun nativeStyleOrderUsesBoundedCommunityBoostWithoutAddingCardsOrSections() {
+        val rows = (1..9).map { candidate(it) }
+        val style = HomeShelf("Músicas", rows.map { it.card }, catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
+        val albums = HomeShelf("Álbuns", emptyList(), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val base = listOf(albums, style)
+        val ranked = rows.reversed() + candidate(20)
+        val result = orderGenreStyleSongsWithCommunity(base, ranked, setOf(rows[8].card.browseId!!))
+        assertEquals(albums, result.first())
+        assertEquals(listOf(rows[7], rows[6], rows[5], rows[4], rows[0], rows[1], rows[2], rows[3], rows[8]).map { it.card }, result.last().items)
+        assertEquals(style.items.toSet(), result.last().items.toSet())
+        assertEquals(style.title, result.last().title)
+        assertEquals(style.catalogRole, result.last().catalogRole)
+        assertEquals(base, orderGenreStyleSongsWithCommunity(base, listOf(rows.last()), emptySet()))
+        assertEquals(base, orderGenreStyleSongsWithCommunity(base, emptyList(), emptySet()))
+    }
 }
