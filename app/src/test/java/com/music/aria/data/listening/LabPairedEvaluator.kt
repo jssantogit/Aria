@@ -51,6 +51,30 @@ internal class LabPairedEvaluator {
         challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
     ): LabPairedComparison {
         val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+        return compareScenario(key, scenario, start, steps, reference, challenger)
+    }
+
+    /** Explicit shared-catalog experiment; legacy pairs retain their frozen generator. */
+    suspend fun compareSharedCatalog(
+        key: LabComparisonKey,
+        catalogKey: LabSharedCatalogKey,
+        start: Long,
+        steps: Int,
+        reference: () -> (suspend (LabDecisionRequest) -> List<String>),
+        challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
+    ): LabPairedComparison {
+        val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalogKey)
+        return compareScenario(key, scenario, start, steps, reference, challenger)
+    }
+
+    private suspend fun compareScenario(
+        key: LabComparisonKey,
+        scenario: SyntheticListeningScenario,
+        start: Long,
+        steps: Int,
+        reference: () -> (suspend (LabDecisionRequest) -> List<String>),
+        challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
+    ): LabPairedComparison {
         val loop = LabClosedLoop(scenario)
         val base = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings, policy = reference())
         val next = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings, policy = challenger())
