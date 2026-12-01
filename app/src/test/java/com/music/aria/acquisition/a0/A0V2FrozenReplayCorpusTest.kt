@@ -24,7 +24,7 @@ class A0V2FrozenReplayCorpusTest {
     private val loveShot=SoulseekBatchPlan.Entry("love-shot","EXO - Love Shot","LOVE SHOT - The 5th Album Repackage",200)
 
     private data class Fixture(val label:Label,val name:String,val directory:String,
-        val bitrate:Int=320,val seconds:Int?=null)
+        val bitrate:Int=320,val seconds:Int?=null,val speed:Int=128_000)
     private data class Case(val id:String,val target:SoulseekBatchPlan.Entry,
         val offers:List<Fixture>,val expectCorrect:Boolean=false)
     private fun right(name:String,dir:String,rate:Int=320)=Fixture(Label.COMPATIBLE,name,dir,rate)
@@ -82,7 +82,7 @@ class A0V2FrozenReplayCorpusTest {
                 duration.toLong()*f.bitrate*125,"mp3",mapOf(0 to f.bitrate,1 to duration))
             val peer="fixture-"+index
             assertTrue(holder.offerParsed(A0SoulseekSearchResponse(
-                peer,177,listOf(file),emptyList(),true,128_000,0),peer))
+                peer,177,listOf(file),emptyList(),true,f.speed,0),peer))
             holder.releaseShadowChoices().single()
         } finally { socket.close() }
     }
@@ -111,6 +111,67 @@ class A0V2FrozenReplayCorpusTest {
         assertTrue(v2.correct>=cases.count { it.expectCorrect })
         assertEquals(24,v1.cases)
         assertEquals(24,v2.cases)
+    }
+
+    /**
+     * Synthetic declarations modeled on the published EXO track order.
+     * Same rounded duration for the original and Chinese version. Labels
+     * fixed before scoring, not inferred from filenames of real peers.
+     */
+    @Test fun equalDurationCanonicalPositionCorpus() {
+        val canonical=A0CanonicalAcquisitionIntent.confirmedCatalog(
+            title="Love Shot",artistCredits=listOf("EXO"),
+            requestedAlbum="LOVE SHOT - The 5th Album Repackage",
+            expectedDurationSeconds=200,quality=quality,
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(
+                "17ae9778-cc94-449f-90f5-5cc77704c75a",
+                "4a75fe9a-d39d-400e-ba13-b2247896fd4b",
+                "7f266820-472e-41c7-b77c-a4671d9d2bdd"),
+            strictExactRelease=false)
+        val target=checkNotNull(SoulseekBatchPlan.fromPrepared(
+            A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+                "21351041-9dbf-4bcc-9338-c29b7f62a2c8","EXO - Love Shot",canonical,
+                scope=A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT,
+                mediumNumber=1,trackNumber=1)))
+        val good=right("01 - Love Shot.mp3",l)
+        val wrongPosition=wrong("14 - Love Shot.mp3",l).copy(speed=1_000_000)
+        val wrongDisc=wrong("02x01 - Love Shot.mp3",l).copy(speed=1_000_000)
+        val explicit=wrong("EXO - Love Shot (Chinese Version).mp3",l).copy(speed=1_000_000)
+        val unknownVersion=unknown("Love Shot.mp3",l)
+        val scenarios=listOf(
+            Case("POSITION01",target,listOf(good),true),
+            Case("POSITION02",target,listOf(wrongPosition)),
+            Case("POSITION03",target,listOf(wrongDisc)),
+            Case("POSITION04",target,listOf(explicit)),
+            Case("POSITION05",target,listOf(good,wrongPosition),true),
+            Case("POSITION06",target,listOf(wrongPosition,good),true),
+            Case("POSITION07",target,listOf(wrongDisc,explicit,good),true),
+            Case("POSITION08",target,listOf(unknownVersion,wrongPosition)),
+            Case("POSITION09",target,listOf(wrongPosition,wrongDisc,explicit)),
+            Case("POSITION10",target,listOf(good,wrongPosition.copy(bitrate=192)),true)
+        )
+        var correct=0
+        var unjudged=0
+        var abstained=0
+        for(scenario in scenarios) {
+            val observed=scenario.offers.mapIndexed { i,f -> offer(target,f,i) }
+            val report=A0V2Replay.evaluate(target,quality,observed,
+                scenario.offers.map { it.label })
+            assertFalse(scenario.id,report.invalid)
+            assertNotEquals(scenario.id,Outcome.WRONG,report.v2)
+            if(scenario.expectCorrect)assertEquals(scenario.id,Outcome.CORRECT,report.v2)
+            when(report.v2) {
+                Outcome.CORRECT -> correct++
+                Outcome.UNJUDGED -> unjudged++
+                else -> abstained++
+            }
+            println("V2_CANONICAL_POSITION_V1 id="+scenario.id+" result="+report.v2+
+                " reason="+report.v2Reason)
+        }
+        assertEquals(5,correct)
+        assertEquals(scenarios.size,correct+unjudged+abstained)
+        println("V2_CANONICAL_POSITION_V1 summary correct="+correct+
+            " unjudged="+unjudged+" abstained="+abstained)
     }
 
     /**
