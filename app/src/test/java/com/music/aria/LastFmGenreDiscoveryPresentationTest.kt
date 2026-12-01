@@ -138,4 +138,14 @@ class LastFmGenreDiscoveryPresentationTest {
         assertTrue(visibleGenreRecordingMbids(existing,
             listOf(evidence, evidence.copy(recordingMbid = unseen.recordingMbid)), emptyList()).isEmpty())
     }
+
+    @Test fun highestRankedTrackRemainsTheLeaderEvenWhenItsDisplayedCreditIsMissing() {
+        val leader = candidate(1).let { it.copy(card = it.card.copy(subtitle = "")) }
+        val artistB = candidate(2).let { it.copy(card = it.card.copy(subtitle = "Artist B")) }
+        val artistC = candidate(3).let { it.copy(card = it.card.copy(subtitle = "Artist C")) }
+        val repeatedB = candidate(4).let { it.copy(card = it.card.copy(subtitle = "artist b")) }
+        val rows = listOf(leader, artistB, repeatedB, artistC)
+        assertEquals(listOf(leader, artistB, artistC, repeatedB), diverseGenreDiscoveryCards(rows, 4))
+        assertEquals(listOf(leader), diverseGenreDiscoveryCards(rows, 1))
+    }
 }
