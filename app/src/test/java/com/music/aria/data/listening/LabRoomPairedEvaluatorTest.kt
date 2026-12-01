@@ -559,6 +559,58 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun temporalExposureRotationIsComparedAcrossCalibrationProfiles() = runTest {
+        val catalog = LabSharedCatalogKey(12345L)
+        val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
+        val specs = (0 until 50).map { index ->
+            LabCollaborativeListenerSpec(LabSplit.CALIBRATION, 200 + index,
+                LabProfile.values()[index % LabProfile.values().size],
+                LabRatingMode.values()[index % LabRatingMode.values().size])
+        }
+        val model = LabLatentFactorTrainer().train(buildLabCollaborativeTrainingCorpus(catalog, specs, trainingCutoff))
+        val frozen = LabFactorArtifactCodec.encode(model)
+        val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(340, 341))
+        val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
+        val evaluator = LabPairedEvaluator()
+        val diagnostics = mutableListOf<LabDiversityComparison>()
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+            val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+            val context = RuntimeEnvironment.getApplication()
+            val reference = LabRoomBaselineArm.open(context, credits,
+                policyMode = LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS, factorModel = model)
+            try {
+                val challenger = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS, factorModel = model,
+                    rotateExposureArtist = true)
+                try {
+                    val paired = evaluator.compareSharedCatalogWithDiversity(key, catalog, start, 8,
+                        reference = { reference::rank }, challenger = { challenger::rank })
+                    diagnostics.add(paired)
+                    paired.relevance
+                } finally { challenger.close() }
+            } finally { reference.close() }
+        }
+        assertEquals(30, report.rows.size)
+        assertEquals(30, diagnostics.size)
+        assertArrayEquals(frozen, LabFactorArtifactCodec.encode(model))
+        assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+        report.metricLines("temporal-vs-exposure-rotation", start, 8).forEach(::println)
+        for (pair in diagnostics) {
+            val key = pair.relevance.key
+            val a = pair.reference
+            val b = pair.challenger
+            assertEquals(pair.relevance.reference.exposures, a.exposures)
+            assertEquals(pair.relevance.challenger.exposures, b.exposures)
+            println(listOf("ARIA_LAB_DIVERSITY_V1", key.ordinal, key.profile, key.ratingMode,
+                a.uniqueRecordings, b.uniqueRecordings, a.uniqueArtists, b.uniqueArtists,
+                a.normalizedArtistEntropy, b.normalizedArtistEntropy,
+                a.consecutiveArtistRepeatRate, b.consecutiveArtistRepeatRate,
+                a.meanTopKArtistCoverage, b.meanTopKArtistCoverage).joinToString(",") { it?.toString() ?: "" })
+        }
+    }
+
+    @Test
     fun acousticColdProjectionIsComparedWithFrozenFactorsAndMeanVectorControl() = runTest {
         val catalog = LabSharedCatalogKey(12345L)
         val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
