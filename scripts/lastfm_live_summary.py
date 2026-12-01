@@ -25,8 +25,18 @@ def _number(row: dict[str, Any], key: str) -> int:
 
 def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -> str:
     scenarios = [row.get("scenario") for row in rows]
+    valid_rows = all(
+        isinstance(row.get("scenario"), int)
+        and not isinstance(row.get("scenario"), bool)
+        and row.get("status") in {
+            "success", "denied", "rate_limited", "unavailable", "timeout"
+        }
+        and isinstance(row.get("editorial_status"), str)
+        for row in rows
+    )
     complete = (
         malformed == 0
+        and valid_rows
         and len(rows) == len(EXPECTED_SCENARIOS)
         and set(scenarios) == EXPECTED_SCENARIOS
     )
@@ -97,7 +107,7 @@ def render_summary(root: Path) -> tuple[str, str]:
             f"{row.get('editorial_status', 'unknown')} | {_number(row, 'accepted_hints')} | "
             f"{_number(row, 'editorial_verified')} | {_number(row, 'selected')} |"
         )
-    return "\\n".join(summary) + "\\n", status
+    return "\n".join(summary) + "\n", status
 
 
 def main() -> int:
@@ -106,7 +116,7 @@ def main() -> int:
     summary, status = render_summary(Path(sys.argv[1]))
     print(summary, end="")
     with Path(sys.argv[2]).open("a", encoding="utf-8") as output:
-        output.write("\\n" + summary)
+        output.write("\n" + summary)
     if status != "observed_with_verified_intersection":
         print(f"::warning::Last.fm coverage not homologated: {status}")
     return 1 if status == "incomplete" else 0
