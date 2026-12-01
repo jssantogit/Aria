@@ -217,10 +217,14 @@ internal fun orderGenreStyleSongsWithCommunity(
 ): List<HomeShelf> {
     val style = shelves.filter { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS }
         .singleOrNull() ?: return shelves
+    // A promoted card should contribute discovery value, not repeat a song
+    // already visible in another explicit song rail. Album/playlist containers
+    // still do not establish recording membership.
+    val otherSongRoutes = genreVisibleSongRoutes(shelves.filterNot { it === style }) + popularRoutes
     val eligible = uniqueGenreDiscoveryCards(candidates).filter { candidate ->
         val card = candidate.card
         candidate.recordingMbid !in popularRecordingMbids &&
-            card.browseId !in popularRoutes &&
+            card.browseId !in otherSongRoutes &&
             style.items.count { it.browseId == card.browseId } == 1 && card in style.items
     }
     val admitted = diverseGenreDiscoveryCards(eligible, 4).map { it.card }
