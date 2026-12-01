@@ -202,4 +202,40 @@ class LabRoomPairedEvaluatorTest {
             assertEquals(ranking, arm.rank(original))
         } finally { arm.close() }
     }
+
+    /** Same native Room stores, eligibility, catalog metadata and causal feedback in both arms.
+     *  Only the multi-interest adjustment differs. No assumption of improvement.
+     */
+    @Test
+    fun multiInterestRoomClosedLoopMeasuresAdaptationAcrossIndependentDriftSeeds() = runTest {
+        val plan = LabMatrixPlan(
+            split = LabSplit.CALIBRATION,
+            ordinals = listOf(91, 92),
+            profiles = listOf(LabProfile.DRIFT),
+        )
+        val evaluator = LabPairedEvaluator()
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
+            val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+            val metadata = scenario.catalog.associate { it.recordingId to labSemanticEvidence(it) }
+            val context = RuntimeEnvironment.getApplication()
+            val reference = LabRoomBaselineArm.open(context, credits,
+                policyMode = LabRoomPolicy.NATIVE_STARS, metadata = metadata)
+            try {
+                val challenger = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.NATIVE_STARS_WITH_TASTE_PROFILES, metadata = metadata)
+                try {
+                    evaluator.compare(key, SyntheticListeningScenario.DRIFT_AT, 32,
+                        reference = { reference::rank }, challenger = { challenger::rank })
+                } finally { challenger.close() }
+            } finally { reference.close() }
+        }
+        assertEquals(6, report.rows.size)
+        assertTrue(report.rows.all {
+            it.reference.exposures == 32 && it.challenger.exposures == 32 &&
+                it.reference.meanNdcg != null && it.challenger.meanNdcg != null
+        })
+        report.metricLines("stars-vs-taste-drift", SyntheticListeningScenario.DRIFT_AT, 32).forEach(::println)
+    }
+
 }
