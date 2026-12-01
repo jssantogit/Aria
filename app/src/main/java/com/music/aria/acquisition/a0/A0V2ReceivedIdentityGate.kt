@@ -73,9 +73,12 @@ internal object A0V2ReceivedIdentityGate {
                     edition.releaseMbid.equals(ids.releaseMbid,ignoreCase=true) &&
                     edition.groupMbid.equals(ids.releaseGroupMbid,ignoreCase=true) &&
                     edition.sourceReleaseKey.isNotBlank() &&
+                    edition.sourceReleaseKey.length<=180 &&
+                    !edition.sourceReleaseKey.any(Char::isISOControl) &&
                     edition.slots.size in 4..64 &&
                     edition.slots.size==reference.size &&
-                    edition.slots.all { it.sourceTrackKey.isNotBlank() } &&
+                    edition.slots.all { it.sourceTrackKey.isNotBlank() &&
+                        it.sourceTrackKey.length<=180 && !it.sourceTrackKey.any(Char::isISOControl) } &&
                     edition.slots.map { it.sourceTrackKey }.distinct().size==edition.slots.size &&
                     edition.slots.map { Triple(it.recordingMbid.lowercase(java.util.Locale.ROOT),
                         it.mediumNumber,it.trackNumber) }==
