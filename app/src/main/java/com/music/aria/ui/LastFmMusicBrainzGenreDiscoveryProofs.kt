@@ -28,3 +28,9 @@ internal fun selectMusicBrainzGenreDiscovery(
         GenreDiscoveryIdentity(it.musicBrainzId, it.title, it.subtitle.orEmpty())
     }
 }
+
+
+/** Editorial membership itself expires; renewing a community cache must not
+ * silently extend an old MusicBrainz membership proof indefinitely. */
+internal fun musicBrainzGenreProofFresh(observedAt: Long, now: Long): Boolean =
+    observedAt >= 0L && now >= observedAt && now - observedAt < 6L * 60 * 60 * 1000
