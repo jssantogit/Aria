@@ -2826,8 +2826,8 @@ private fun AriaApp(
         viewModel.appleMusicWebDetailNavigation.back()
         if (viewModel.appleMusicWebDetailNavigation.stack.value.isEmpty()) appleShelfReturnTab = null
     }
-    val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType) -> Unit =
-        click@{ item, shelfTitle, tabOrigin ->
+    val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
+        click@{ item, shelfTitle, tabOrigin, shelfRole ->
         com.music.aria.ui.parseCanonicalAppleChartRoute(item.browseId,chartProvider,true)?.let { territory ->
             if (chartAuthorized) {
                 chartNavigation.openAlbums(territory)
@@ -2857,7 +2857,7 @@ private fun AriaApp(
             genreNavigation.open(genre, fromSearch = false)
             return@click
         }
-        if (com.music.aria.ui.isGenreCommunityHeading(shelfTitle)) {
+        if (com.music.aria.ui.isGenreCommunityRole(shelfRole)) {
             val tag = activeGenrePagingTag ?: return@click
             if (selectedTab != TAB_EXPLORE ||
                 !com.music.aria.ui.isVisibleGenreCommunityCard(
@@ -4891,7 +4891,12 @@ private fun AriaApp(
                             listState = homeListState,
                             onItemClick = { item, heading ->
                                 onCanonicalShelfClick(
-                                    item, heading, canonicalEditorialPlaybackSource(explore = false),
+                                    item, heading, canonicalEditorialPlaybackSource(explore = false), null,
+                                )
+                            },
+                            onShelfItemClick = { item, shelf ->
+                                onCanonicalShelfClick(
+                                    item, shelf.title, canonicalEditorialPlaybackSource(explore = false), shelf.catalogRole,
                                 )
                             },
                             onRetry = {
@@ -4971,7 +4976,7 @@ private fun AriaApp(
                                 onCanonicalGenreClick = { item ->
                                     onCanonicalShelfClick(
                                         item, canonicalGenresHeading,
-                                        canonicalEditorialPlaybackSource(explore = true),
+                                        canonicalEditorialPlaybackSource(explore = true), null,
                                     )
                                 },
                             )
@@ -4987,7 +4992,12 @@ private fun AriaApp(
                             listState = genreListState,
                             onItemClick = { item, heading ->
                                 onCanonicalShelfClick(
-                                    item, heading, canonicalEditorialPlaybackSource(explore = true),
+                                    item, heading, canonicalEditorialPlaybackSource(explore = true), null,
+                                )
+                            },
+                            onShelfItemClick = { item, shelf ->
+                                onCanonicalShelfClick(
+                                    item, shelf.title, canonicalEditorialPlaybackSource(explore = true), shelf.catalogRole,
                                 )
                             },
                             onRetry = { refreshCanonicalGenreEditorial(visibleGenre.tag, true) },
@@ -7665,7 +7675,7 @@ private fun AriaApp(
                                         it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_COMMUNITY_SONGS)
                                 }?.let { shelf ->
                                     { onCanonicalShelfClick(card, shelf.title,
-                                        canonicalEditorialPlaybackSource(explore = explore)) }
+                                        canonicalEditorialPlaybackSource(explore = explore), shelf.catalogRole) }
                                 }
                         }
                         else -> {
