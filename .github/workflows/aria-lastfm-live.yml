@@ -13,6 +13,8 @@ on:
       - 'app/src/main/java/com/music/aria/ui/LastFm*'
       - 'app/src/main/java/com/music/aria/ui/screens/AmsSearchHeldMenu.kt'
       - 'app/src/main/java/com/music/aria/ui/CanonicalEditorialFeedProjection.kt'
+      - 'app/src/main/java/com/music/aria/ui/AppleMusicWebNativeCatalogSession.kt'
+      - 'app/src/test/java/com/music/aria/AmsTrackStyleProjectionTest.kt'
       - 'app/src/main/java/com/music/aria/ui/CanonicalHomeEditorialDispatch.kt'
       - 'app/src/main/java/com/music/aria/ui/CatalogEditorialPresentation.kt'
       - 'app/src/main/java/com/music/aria/ui/AppleEditorialAndroidPresentation.kt'
@@ -69,6 +71,8 @@ jobs:
             --tests '*LastFm*Test' \
             --tests '*GenreIdentityDemandTest' \
             --tests '*CanonicalEditorialFeedProjectionTest' \
+            --tests '*AmsTrackStyleProjectionTest' \
+            --tests '*AppleMusicWebNativeCatalogSessionTest' \
             --tests '*CanonicalHomeEditorialDispatchTest' \
             --tests '*AppleHomeVerifiedPoolCapacityTest' \
             --tests '*CatalogEditorialPresentationTest' \
