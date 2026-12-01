@@ -79,6 +79,67 @@ class RecommendationEvidenceParityTest {
     }
 
     @Test
+    fun wholeRequestScopeIsExplicitBoundedAndMatchesQuiescentChunkedReader() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val ratings = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { 10_000L })
+            val events = RoomListeningEventStore(db.listeningEventDao())
+            val ranker = PersonalRanker(events, ratings, nowEpochMs = { 20_000L })
+            ratings.setRecordingRating("a", 4.5)
+            ratings.setRecordingRating("b", 5.0)
+            val candidates = listOf("a", "b", "c", "d", "e").map(::RecommendationCandidate)
+            val scoped = RoomRecommendationEvidenceReader(db, chunkSize = 2,
+                consistency = RecommendationSnapshotConsistency.WHOLE_REQUEST,
+                maxConsistentCandidates = 5)
+            assertEquals(ranker.rank(candidates), ranker.rankWithEvidence(candidates, scoped))
+            assertEquals(RoomRecommendationEvidenceReader(db, chunkSize = 2).read(
+                candidates.map { it.recordingId }, 50), scoped.read(candidates.map { it.recordingId }, 50))
+            try {
+                ranker.rankWithEvidence(candidates + RecommendationCandidate("f"), scoped)
+                fail("Oversized whole-request transaction accepted")
+            } catch (_: IllegalArgumentException) { }
+            // Bound counts unique canonical IDs, not duplicate input rows.
+            assertEquals(ranker.rank(candidates), ranker.rankWithEvidence(candidates + candidates, scoped))
+        } finally { db.close() }
+    }
+
+    @Test
+    fun rankerHoldsOneReaderScopeAcrossMultipleScoringChunks() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val real = RoomRecommendationEvidenceReader(db)
+            var inScope = false
+            var calls = 0
+            var scopes = 0
+            val tracking = object : RecommendationEvidenceReader {
+                override suspend fun <T> withReadScope(recordingCount: Int, block: suspend () -> T): T {
+                    assertEquals(501, recordingCount)
+                    assertTrue(!inScope)
+                    scopes++
+                    inScope = true
+                    return try { block() } finally { inScope = false }
+                }
+
+                override suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence> {
+                    assertTrue(inScope)
+                    assertTrue(recordingIds.size <= 500)
+                    calls++
+                    return real.read(recordingIds, recentEventLimit)
+                }
+            }
+            val ranker = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()),
+                RoomRecordingRatingStore(db.recordingRatingDao()), nowEpochMs = { 20_000L })
+            val candidates = List(501) { RecommendationCandidate("scope-$it") }
+            assertEquals(501, ranker.rankWithEvidence(candidates, tracking).size)
+            assertEquals(1, scopes)
+            assertEquals(2, calls)
+            assertTrue(!inScope)
+        } finally { db.close() }
+    }
+
+    @Test
     fun evidenceReaderAndRankerRejectMalformedRequestsAndIncompleteResults() = runTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             ListeningEventDatabase::class.java).allowMainThreadQueries().build()
