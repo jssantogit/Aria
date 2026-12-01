@@ -11,6 +11,8 @@ on:
       - 'app/src/test/java/com/music/aria/LastFm*Test.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/metadata/LastFm*'
       - 'app/src/main/java/com/music/aria/ui/LastFm*'
+      - 'app/src/main/java/com/music/aria/ui/MainViewModel.kt'
+      - 'app/src/main/java/com/music/aria/MainActivity.kt'
       - 'scripts/lastfm_live_summary.py'
       - 'scripts/test_lastfm_live_summary.py'
 
