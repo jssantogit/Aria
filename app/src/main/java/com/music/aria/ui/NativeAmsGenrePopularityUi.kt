@@ -23,6 +23,7 @@ internal fun rememberNativeAmsGenrePopularity(
     tag: String?,
     enabled: Boolean,
     shelves: UiState<List<HomeShelf>>?,
+    genreLabel: String? = null,
 ): NativeItunesGenrePopularityUi {
     val memo = viewModel.itunesGenreVerifiedRecordings
     val revision by memo.revision.collectAsStateWithLifecycle()
@@ -72,6 +73,14 @@ internal fun rememberNativeAmsGenrePopularity(
             delay(if (snapshot != null) 6L * 60 * 60 * 1000 else 5L * 60 * 1000)
         }
     }
-    return if (demandLease?.isCurrent() == true) NativeItunesGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence)
+    val community = rememberLastFmGenreDiscovery(
+        reader = viewModel.lastFmCommunityReader,
+        route = tag,
+        label = genreLabel,
+        provider = BuiltInProviderKeys.APPLE_MUSIC_WEB,
+        enabled = enabled,
+        evidence = evidence,
+    )
+    return if (demandLease?.isCurrent() == true) NativeItunesGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence, community)
         else NativeItunesGenrePopularityUi(null, emptyList())
 }
