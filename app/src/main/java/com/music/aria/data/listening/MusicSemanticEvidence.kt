@@ -32,12 +32,32 @@ internal data class MusicSemanticEvidence(
  * Scope is a transient read, never a cached Recording-wide truth. Reading all
  * requested IDs in one invocation preserves the repository's scope-change guard.
  */
+internal interface MusicSemanticReadScope {
+    fun isCurrent(): Boolean
+    suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence>
+}
+
 internal class MusicSemanticEvidenceReader(private val availability: CanonicalLibraryAvailabilityReader) {
-    suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> {
+    fun openReadScope(): MusicSemanticReadScope? {
+        val scope = availability.openTagReadScope() ?: return null
+        return object : MusicSemanticReadScope {
+            override fun isCurrent() = scope.isCurrent()
+            override suspend fun read(recordingIds: List<String>) =
+                readProjected(recordingIds, scope::read)
+        }
+    }
+
+    suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> =
+        readProjected(recordingIds, availability::availableRecordingTags)
+
+    private suspend fun readProjected(
+        recordingIds: List<String>,
+        readRows: suspend (List<String>) -> List<CanonicalAvailableRecordingTags>,
+    ): Map<String, MusicSemanticEvidence> {
         require(recordingIds.none { it.isBlank() })
         val ids = recordingIds.distinct()
         if (ids.isEmpty()) return emptyMap()
-        val rows = availability.availableRecordingTags(ids)
+        val rows = readRows(ids)
         currentCoroutineContext().ensureActive()
         require(rows.map { it.recordingId }.distinct().size == rows.size)
         val byId = rows.associateBy { it.recordingId }
