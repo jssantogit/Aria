@@ -59,3 +59,17 @@ internal fun genreCommunityShelf(
         cards, catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS,
     )
 }
+
+/** Exact click match against a newly selected proof batch; never match title
+ * alone or treat the community rank as a playback/album grant. */
+internal fun itunesGenreDiscoverySelection(
+    item: ShelfItem, proofs: List<NativeGenreRecordingEvidence>,
+): NativeGenreRecordingEvidence? = proofs.filter { itunesGenreDiscoveryCard(it) == item }.singleOrNull()
+
+internal fun discogsGenreDiscoverySelection(
+    item: ShelfItem, proofs: List<DiscogsGenreRecordingProof>,
+): DiscogsGenreRecordingProof? = proofs.filter { discogsGenreRecordingCard(it) == item }.singleOrNull()
+
+internal fun musicBrainzGenreDiscoverySelection(
+    item: ShelfItem, rows: List<CanonicalCatalogSearchRow>,
+): CanonicalCatalogSearchRow? = rows.filter { musicBrainzGenreDiscoveryCard(it) == item }.singleOrNull()
