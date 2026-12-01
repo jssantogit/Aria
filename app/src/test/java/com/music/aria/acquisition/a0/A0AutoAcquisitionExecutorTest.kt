@@ -47,6 +47,7 @@ class A0AutoAcquisitionExecutorTest {
         var publicationSucceeds=true
         var publicationUncertain=false
         var publicationCanonicalRejected=false
+        var throwCanonicalAtFetch=false
         override fun canonicalPreflight()=canonicalState
         val diagnosticStages=mutableListOf<Pair<
             A0AutoAcquisitionExecutor.DiagnosticStage,Enum<*>?>>()
@@ -70,6 +71,8 @@ class A0AutoAcquisitionExecutorTest {
         ):A0AutoAcquisitionExecutor.FetchResult {
             fetches++
             fetchedPeers.add(candidate.peerUsername)
+            if(throwCanonicalAtFetch)throw A0AutoAcquisitionExecutor.CanonicalPreflightRejected(
+                A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET)
             if(fetches<=failCount)return A0AutoAcquisitionExecutor.FetchResult.RetryableConnectionFailure
             afterFetch?.invoke()
             val scratch=File.createTempFile("a0-auto-test-", ".observed")
@@ -322,6 +325,24 @@ class A0AutoAcquisitionExecutorTest {
         }
     }
 
+    @Test fun catalogRaceAtTransportEntryIsNotMisreportedAsNetworkFailure() {
+        val port=FakePort().apply {
+            decoded=this@A0AutoAcquisitionExecutorTest.decoded
+            throwCanonicalAtFetch=true
+        }
+        val result=A0AutoAcquisitionExecutor(port).run(
+            target,choices("p1")+choices("p2"),quality,
+            userRequested=true,optedIn=true,stillAuthorized={true})
+        assertEquals(A0AutoAcquisitionExecutor.Status.MANUAL_REVIEW,result.status)
+        assertEquals(A0AutoAcquisitionExecutor.Reason.CANONICAL_TARGET_STALE,result.reason)
+        assertEquals(1,result.attempts)
+        assertEquals(1,port.fetches)
+        assertEquals(0,port.inspections)
+        assertEquals(0,port.publishes)
+        assertEquals(0,port.cleanups)
+        assertEquals(1,port.finishes)
+    }
+
     @Test fun catalogChangedAfterReceiptDiscardsBytesBeforeNativeInspection() {
         val port=FakePort().apply {
             decoded=this@A0AutoAcquisitionExecutorTest.decoded
@@ -356,7 +377,7 @@ class A0AutoAcquisitionExecutorTest {
         assertEquals(1,port.cleanups)
     }
 
-    @Test fun androidPortCanonicalRejectAfterA2MapsToManualNotSuccess() {
+    @Test fun canonicalRejectAtPublicationBoundaryMapsToManualNotSuccess() {
         val port=FakePort().apply {
             decoded=this@A0AutoAcquisitionExecutorTest.decoded
             publicationCanonicalRejected=true
