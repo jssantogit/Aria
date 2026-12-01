@@ -253,6 +253,24 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "robolectric.dependency.repo.url",
         "https://maven-central.storage-download.googleapis.com/maven2/",
     )
+    // Do not enable arbitrary test stdout: catalog/provider tests can contain
+    // private evidence. Forward only the Lab's synthetic numeric rows.
+    val labOutputClasses = setOf(
+        "com.music.aria.data.listening.LabMatrixEvaluatorTest",
+        "com.music.aria.data.listening.LabRoomPairedEvaluatorTest",
+    )
+    val labMetricPattern = Regex(
+        """ARIA_LAB_METRIC_V2,(?:stars-vs-production|lexical-vs-rotation),[0-9]+,[0-9]+,10,(?:CALIBRATION|VALIDATION|HOLDOUT),[0-9]+,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9eE+.,-]+"""
+    )
+    val labLogger = logger
+    addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
+        if (descriptor.className in labOutputClasses &&
+            event.destination == org.gradle.api.tasks.testing.TestOutputEvent.Destination.StdOut) {
+            event.message.lineSequence().map { it.trim() }
+                .filter { it.length <= 512 && it.split(',').size == 33 && labMetricPattern.matches(it) }
+                .forEach { labLogger.lifecycle(it) }
+        }
+    })
 }
 
 
