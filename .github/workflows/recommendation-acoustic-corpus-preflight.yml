@@ -1,0 +1,43 @@
+name: Recommendation acoustic corpus metadata preflight
+on:
+  push:
+    branches:
+      - lab/recommendation-corpus-preflight-20261201
+    paths:
+      - .github/workflows/recommendation-acoustic-corpus-preflight.yml
+      - scripts/recommendation/**
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/recommendation-acoustic-corpus-preflight.yml
+      - scripts/recommendation/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/recommendation-v2-20261201')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test offline planner
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_plan_acoustic_corpus.py'
+      - name: Fetch pinned public metadata only
+        run: |
+          mkdir -p "$RUNNER_TEMP/aria-corpus"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 --max-filesize 4194304 'https://huggingface.co/datasets/gclef-cmu/freetzan/resolve/a272f55063e6ead720fc41656f45c11cb150505c/metadata.csv' -o "$RUNNER_TEMP/aria-corpus/metadata.csv"
+      - name: Candidate-only license preflight
+        run: |
+          python3 scripts/recommendation/plan_acoustic_corpus.py "$RUNNER_TEMP/aria-corpus/metadata.csv" "$RUNNER_TEMP/aria-corpus/candidates.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          plan = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "aria-corpus/candidates.json").read_text())
+          assert plan["review_required"] and plan["status"] == "CANDIDATES_ONLY"
+          assert all(x["rights_review"] == "REQUIRED" for x in plan["candidates"])
+          summary = {k: plan[k] for k in ("expected_revision", "revision_verified", "metadata_sha256", "status", "counts", "excluded")}
+          print("ARIA_CORPUS_PREFLIGHT " + json.dumps(summary, sort_keys=True))
+          PY
