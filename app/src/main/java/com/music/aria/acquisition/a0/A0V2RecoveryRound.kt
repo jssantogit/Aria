@@ -104,7 +104,7 @@ internal object A0V2RecoveryRound {
         return result
     }
 
-    private fun sameReference(reference:List<SoulseekBatchPlan.Entry>,
+    internal fun sameReference(reference:List<SoulseekBatchPlan.Entry>,
         fresh:List<SoulseekBatchPlan.Entry>):Boolean {
         fun same(a:SoulseekBatchPlan.Entry,b:SoulseekBatchPlan.Entry):Boolean {
             val x=a.prepared ?:return false

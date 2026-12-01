@@ -401,6 +401,21 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(0,recovered.final.selectedIndex)
             assertEquals(1,recovered.corroborated)
             assertFalse(recovered.authorizesTransfer)
+            val lifecycle=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories)
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.READY,lifecycle.state)
+            assertNotNull(lifecycle.begin())
+            assertFalse(lifecycle.authorizesTransfer)
+            assertFalse(lifecycle.authorizesPublication)
+            val partialLifecycle=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots.dropLast(1)),inventories)
+            assertNull(partialLifecycle.begin())
+            var lifecycleChecks=0
+            val revokedLifecycle=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories,
+                requestCurrent={++lifecycleChecks<3})
+            assertNull(revokedLifecycle.begin())
+            assertEquals(3,lifecycleChecks)
             // Exercise the real catalog-backed orchestration, not just scoring
             // an already assembled inventory. All peer data here is synthetic.
             val raw=inventory.map { choice -> A0SoulseekSearchFile(choice.remotePath,
@@ -453,6 +468,8 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 reader,edition(slots),inventories)
             assertEquals(A0V2SelectionPolicy.Reason.INVALID_TARGET,stale.final.reason)
             assertNull(stale.final.selectedIndex)
+            assertNull(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories).begin())
             val fresh=reader.prepareRecordingFromTrack(release,rec(2),track(2),group)!!
             dao.deleteObsoleteCatalogMusicBrainzTracks("edition",listOf(track(1),track(2),track(3)))
             assertNull(reader.prepareRecoverySiblings(fresh,edition(slots)))

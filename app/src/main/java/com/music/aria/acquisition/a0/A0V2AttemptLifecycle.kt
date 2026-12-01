@@ -206,6 +206,35 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             val plan=A0V2SourcePlan.preview(intent,candidates,peerKeys,reliability,failedPeers,sampleTruncated)
             return A0V2AttemptLifecycle(plan.indices,intent,candidates)
         }
+        /**
+         * Catalog-backed shadow entry point. Re-read the independently
+         * reconciled edition before retaining a plan and its receipt fence.
+         * No peer requests, transfer, or publication authority.
+         */
+        suspend fun previewCatalog(target:SoulseekBatchPlan.Entry,
+            profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+            observed:List<A0ObservedCandidateHandoff.Choice>,
+            reader:A0MusicBrainzAcquisitionCatalogReader,
+            edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition,
+            inventories:List<A0V2RecoveryRound.Inventory> = emptyList(),
+            requestCurrent:()->Boolean={true},
+            sampleTruncated:Boolean=false):A0V2AttemptLifecycle {
+            fun empty()=A0V2AttemptLifecycle(emptyList(),null,emptyList())
+            if(!requestCurrent() || sampleTruncated || observed.size>512)return empty()
+            val prepared=target.prepared ?:return empty()
+            val intent=A0V2EvidenceExtractor.intent(target,profile) ?:return empty()
+            val snapshot=observed.toList()
+            val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return empty()
+            if(!requestCurrent())return empty()
+            val round=A0V2RecoveryRound.evaluate(target,profile,snapshot,reference,inventories)
+            val plan=A0V2SourcePlan.order(round.evaluatedCandidates,snapshot.map { it.peerUsername },
+                A0PeerReliabilityEvidence(),emptySet(),round.final)
+            val position=A0V2ReceivedIdentityGate.PositionRequirement.fromReference(target,reference,edition)
+            val fresh=reader.prepareRecoverySiblings(prepared,edition) ?:return empty()
+            if(!requestCurrent() || !A0V2RecoveryRound.sameReference(reference,fresh))return empty()
+            return A0V2AttemptLifecycle(plan.indices,intent,round.evaluatedCandidates,position)
+        }
+
         fun previewObserved(target:SoulseekBatchPlan.Entry,
             profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
             observed:List<A0ObservedCandidateHandoff.Choice>,
