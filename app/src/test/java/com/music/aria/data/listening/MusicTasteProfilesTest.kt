@@ -164,6 +164,38 @@ class MusicTasteProfilesTest {
     }
 
     @Test
+    fun profileScoringKeepsDirectNonNeutralStarsAndBoundsSemanticAdjustments() {
+        val match = MusicTasteProfileMatch("profile", 0.9, 0.8, 0.8)
+        val affinity = MusicTasteAffinity(
+            longTermPositive = match,
+            longTermNegative = match.copy(profileId = "avoid-long"),
+            recentPositive = match.copy(profileId = "recent"),
+            recentNegative = match.copy(profileId = "avoid-recent"),
+        )
+        val scorer = MusicTasteProfileScorer()
+        val un-rated = scorer.score(affinity, null)
+        assertEquals(19.0, un-rated.adjustment, 1e-12)
+        assertFalse(un-rated.protectedByDirectRating)
+        assertEquals(0.8, un-rated.recentPositive, 0.0)
+        val neutral = scorer.score(affinity, 3.0)
+        assertEquals(un-rated.adjustment, neutral.adjustment, 0.0)
+        assertFalse(neutral.protectedByDirectRating)
+        for (stars in listOf(1.0, 2.5, 3.5, 4.0, 4.5, 5.0)) {
+            val protected = scorer.score(affinity, stars)
+            assertEquals(0.0, protected.adjustment, 0.0)
+            assertTrue(protected.protectedByDirectRating)
+        }
+        val extreme = scorer.score(affinity.copy(
+            longTermNegative = null,
+            recentNegative = null,
+        ), null)
+        assertEquals(24.0, extreme.adjustment, 0.0)
+        assertEquals(0.0, scorer.score(
+            MusicTasteAffinity(null, null, null, null), null,
+        ).adjustment, 0.0)
+    }
+
+    @Test
     fun clusteringAndProfileIdsAreIndependentOfInputOrder() {
         val seeds = listOf(
             seed("a", "pop", "dance"),
