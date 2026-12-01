@@ -25,6 +25,8 @@ def cases(lastfm_status="success", editorial_status="success", selected=0, hints
         else:
             editorial_raw = editorial_verified = intersection = 0
         rows.append({
+            "schema": 1,
+            "source_payloads_retained": False,
             "scenario": number,
             "tag": EXPECTED_TAGS[number - 1],
             "status": status,
@@ -178,6 +180,49 @@ class LastFmLiveSummaryTest(unittest.TestCase):
             summary, status = render_summary(root)
             self.assertEqual("incomplete", status)
             self.assertIn("Malformed metric files: 1", summary)
+
+    def test_only_exact_configuration_marker_can_report_not_configured(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = root / "configuration.json"
+            marker.write_text('{"status":"not_configured","source_payloads_retained":false}', encoding="utf-8")
+            self.assertEqual("not_configured", render_summary(root)[1])
+            for invalid in (
+                b"{}",
+                b"\\xff",
+                b'{"status":"not_configured","source_payloads_retained":0}',
+                b'{"status":"not_configured","source_payloads_retained":false,"status":"not_configured"}',
+            ):
+                marker.write_bytes(invalid)
+                self.assertEqual("incomplete", render_summary(root)[1])
+
+    def test_observation_artifacts_require_matching_filename_schema_and_retention(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scenario_1.json"
+            row = cases()[0]
+            for changed in (
+                dict(row, scenario=2),
+                dict(row, schema=True),
+                dict(row, schema=2),
+                dict(row, source_payloads_retained=True),
+                dict(row, source_payloads_retained=0),
+            ):
+                path.write_text(json.dumps(changed), encoding="utf-8")
+                summary, status = render_summary(root)
+                self.assertEqual("incomplete", status)
+                self.assertIn("Malformed metric files: 1", summary)
+
+    def test_invalid_utf8_and_duplicate_json_fields_are_malformed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scenario_1.json"
+            row = json.dumps(cases()[0])
+            for invalid in (b"\\xff", (row[:-1] + ', "scenario": 1}').encode("utf-8")):
+                path.write_bytes(invalid)
+                summary, status = render_summary(root)
+                self.assertEqual("incomplete", status)
+                self.assertIn("Malformed metric files: 1", summary)
 
     def test_rendered_report_is_aggregate_only_and_contains_each_case(self):
         with tempfile.TemporaryDirectory() as temporary:
