@@ -30,6 +30,7 @@ def cases(lastfm_status="success", editorial_status="success", selected=0, hints
             "scenario": number,
             "tag": EXPECTED_TAGS[number - 1],
             "status": status,
+            "http_status": 200 if status == "success" else None,
             "editorial_status": case_editorial,
             "raw_rows": 2 if status == "success" else 0,
             "rows_with_mbid": case_hints,
@@ -46,6 +47,7 @@ def cases(lastfm_status="success", editorial_status="success", selected=0, hints
 def make_timeout(row):
     row.update({
         "status": "timeout",
+        "http_status": None,
         "editorial_status": "not_requested",
         "raw_rows": 0,
         "rows_with_mbid": 0,
@@ -160,6 +162,28 @@ class LastFmLiveSummaryTest(unittest.TestCase):
         rows = cases(selected=1)
         rows[0]["requests"] = 0
         self.assertEqual("incomplete", classify(rows, configured=False))
+
+    def test_live_success_requires_a_real_successful_http_response(self):
+        for http in (None, 429, 500, True, "200"):
+            rows = cases(selected=1)
+            rows[0]["http_status"] = http
+            self.assertEqual("incomplete", classify(rows, configured=False))
+        rows = cases()
+        del rows[0]["http_status"]
+        self.assertEqual("incomplete", classify(rows, configured=False))
+
+    def test_http_metrics_cannot_claim_rows_without_a_response(self):
+        rows = cases(lastfm_status="unavailable")
+        rows[0].update(http_status=503, raw_rows=2)
+        self.assertEqual("incomplete", classify(rows, configured=False))
+        rows = cases(lastfm_status="denied")
+        rows[0]["http_status"] = 200
+        self.assertEqual("incomplete", classify(rows, configured=False))
+        rows = cases(lastfm_status="rate_limited")
+        rows[0].update(requests=0, http_status=None)
+        rows[1]["http_status"] = 429
+        rows[2]["http_status"] = 200
+        self.assertEqual("no_successful_responses", classify(rows, configured=False))
 
     def test_report_does_not_echo_unrecognized_source_fields(self):
         with tempfile.TemporaryDirectory() as temporary:
