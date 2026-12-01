@@ -524,6 +524,7 @@ class LabRoomPairedEvaluatorTest {
             LabMetadataCondition.NOISY to "temporal-vs-cold-prior-noisy",
             LabMetadataCondition.ABSENT to "temporal-vs-cold-prior-absent",
         )) {
+            val targetRows = mutableListOf<LabPairedComparison>()
             val report = LabMatrixEvaluator().run(plan) { key ->
                 val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
                 val credits = scenario.catalog.associate { it.recordingId to it.artistId }
@@ -537,8 +538,10 @@ class LabRoomPairedEvaluatorTest {
                         policyMode = LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR,
                         factorModel = trained, metadata = metadata)
                     try {
-                        evaluator.compareSharedCatalog(key, catalog, start, 8,
-                            reference = { reference::rank }, challenger = { challenger::rank })
+                        val (overall, target) = evaluator.compareSharedCatalogWithTarget(key, catalog, start, 8,
+                            targetSubset = withheld, reference = { reference::rank }, challenger = { challenger::rank })
+                        targetRows.add(target)
+                        overall
                     } finally { challenger.close() }
                 } finally { reference.close() }
             }
@@ -548,6 +551,10 @@ class LabRoomPairedEvaluatorTest {
                 assertTrue(report.rows.all { it.reference == it.challenger })
             assertEquals(frozen, trained.itemFactors)
             report.metricLines(label, start, 8).forEach(::println)
+            val targeted = LabMatrixReport(plan, targetRows)
+            if (condition == LabMetadataCondition.ABSENT)
+                assertTrue(targeted.rows.all { it.reference == it.challenger })
+            targeted.metricLines(label.replace("cold-prior", "cold-target"), start, 8).forEach(::println)
         }
     }
 }
