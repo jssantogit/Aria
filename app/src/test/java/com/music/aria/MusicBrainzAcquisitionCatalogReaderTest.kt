@@ -448,6 +448,39 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             active=true
             assertFalse(accepted.received(acceptedAttempt))
             assertNull(accepted.begin())
+
+            // A successful synthetic validation must not survive a revoked
+            // request at the final boundary. This is not a real publication.
+            val ready=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories,
+                requestCurrent={active})
+            val readyAttempt=checkNotNull(ready.begin())
+            assertTrue(ready.accepted(readyAttempt))
+            assertTrue(ready.received(readyAttempt))
+            val bytes=source.claim.sizeBytes
+            val decoded=com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGate.Decoded(
+                A0CanonicalAcquisitionIntent.Codec.MP3,"mp3",180_000L,320,44_100,null,true)
+            val tags=com.music.aria.acquisition.a0.A0V2ReceivedIdentityGate.Tags("Song","Artist","Album")
+            assertTrue(ready.validate(readyAttempt,bytes,bytes,decoded,tags))
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.VALIDATED,ready.state)
+            active=false
+            assertFalse(ready.beginPublication(readyAttempt))
+            active=true
+            assertFalse(ready.beginPublication(readyAttempt))
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,ready.state)
+
+            // A predicate failure is a revoked request, not permission to
+            // continue with an obsolete catalog or settings generation.
+            var throwOnCheck=false
+            val faulty=com.music.aria.acquisition.a0.A0V2AttemptLifecycle.previewCatalog(
+                request,profile,listOf(source),reader,edition(slots),inventories,
+                requestCurrent={if(throwOnCheck)error("synthetic generation read failure") else true})
+            val faultyAttempt=checkNotNull(faulty.begin())
+            throwOnCheck=true
+            assertFalse(faulty.preAcceptanceFailure(faultyAttempt))
+            assertEquals(com.music.aria.acquisition.a0.A0V2AttemptLifecycle.State.STOPPED,faulty.state)
+            assertNull(faulty.begin())
+
             // Exercise the real catalog-backed orchestration, not just scoring
             // an already assembled inventory. All peer data here is synthetic.
             val raw=inventory.map { choice -> A0SoulseekSearchFile(choice.remotePath,
