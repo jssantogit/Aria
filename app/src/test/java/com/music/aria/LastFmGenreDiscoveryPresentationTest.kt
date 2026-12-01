@@ -199,6 +199,32 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(style.items.toSet(), boosted.items.toSet())
     }
 
+    @Test fun styleBoostAvoidsOtherVisibleSongRailsButNotAlbumContainers() {
+        val rows = (1..7).map { candidate(it) }
+        val style = HomeShelf("Músicas", rows.map { it.card },
+            catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
+        val playlistSongs = HomeShelf("Playlist songs", listOf(rows[6].card),
+            catalogRole = CatalogShelfRole.GENRE_PLAYLIST_SONGS)
+        val alternate = candidate(6, "itunes:br:track:606")
+        val albumSongs = HomeShelf("Album songs", listOf(alternate.card),
+            catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS)
+        val albums = HomeShelf("Albums", listOf(rows[4].card),
+            catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val provider = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
+        val proof = NativeGenreRecordingEvidence(provider, alternate.card.browseId!!,
+            alternate.recordingMbid, alternate.card.title, alternate.card.subtitle,
+            "itunes:br:album:456")
+        val others = listOf(playlistSongs, albumSongs, albums)
+        val known = visibleGenreRecordingMbids(others, listOf(proof), emptyList())
+        val boosted = orderGenreStyleSongsWithCommunity(
+            others + style, rows.reversed(), emptySet(), known,
+        )
+        assertEquals(others, boosted.dropLast(1))
+        assertEquals(listOf(rows[4], rows[3], rows[2], rows[1], rows[0], rows[5], rows[6])
+            .map { it.card }, boosted.last().items)
+        assertEquals(style.items.toSet(), boosted.last().items.toSet())
+    }
+
     @Test fun communityNavigationUsesOnlyTheRoleAndNeverTheDisplayedLabel() {
         val song = candidate(1).card
         val album = ShelfItem("Album", "Artist", null, null, "discogs:release:123")
