@@ -491,12 +491,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _canonicalGenrePopular =
         MutableStateFlow<CanonicalGenrePopularSnapshot?>(null)
     internal val canonicalGenrePopular = _canonicalGenrePopular.asStateFlow()
-    private data class MusicBrainzGenreDiscoverySession(
+    internal data class MusicBrainzGenreDiscoverySession(
         val snapshot: LastFmGenreDiscoverySnapshot<CanonicalCatalogSearchRow>,
         val lease: ProviderReadLease,
         val generation: Long,
     )
     private val _musicBrainzGenreDiscovery = MutableStateFlow<MusicBrainzGenreDiscoverySession?>(null)
+    internal val musicBrainzGenreDiscovery = _musicBrainzGenreDiscovery.asStateFlow()
 
     internal fun currentMusicBrainzGenreDiscovery(tag: String): List<CanonicalCatalogSearchRow> {
         val state = _musicBrainzGenreDiscovery.value ?: return emptyList()
