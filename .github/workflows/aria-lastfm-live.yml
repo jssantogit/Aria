@@ -41,11 +41,8 @@ jobs:
           python3 scripts/test_lastfm_live_summary.py
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest \
-            --tests '*LastFmGenre*Test' \
-            --tests '*LastFmNativeGenreDiscoveryProofsTest' \
-            --tests '*LastFmMusicBrainzGenreDiscoveryProofsTest' \
-            --tests '*GenreIdentityDemandTest' \
-            --tests '*AuthorizedLastFmTrackCacheTest'
+            --tests '*LastFm*Test' \
+            --tests '*GenreIdentityDemandTest'
       - name: Observe public tag coverage and canonical membership
         env:
           ARIA_LASTFM_LIVE: '1'
