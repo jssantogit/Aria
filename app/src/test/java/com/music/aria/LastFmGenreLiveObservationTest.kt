@@ -119,8 +119,8 @@ class LastFmGenreLiveObservationTest {
                 put("scenario", index + 1)
                 put("status", status)
                 put("http_status", if (reads == 1) transport.status?.let(::JsonPrimitive) ?: JsonNull else JsonNull)
-                put("raw_rows", if (reads == 1 && transport.status == 200) transport.rawRows?.let(::JsonPrimitive) ?: JsonNull else 0)
-                put("rows_with_mbid", if (reads == 1 && transport.status == 200) transport.rowsWithMbid?.let(::JsonPrimitive) ?: JsonNull else 0)
+                put("raw_rows", if (reads == 1 && transport.status == 200) transport.rawRows?.let(::JsonPrimitive) ?: JsonNull else JsonPrimitive(0))
+                put("rows_with_mbid", if (reads == 1 && transport.status == 200) transport.rowsWithMbid?.let(::JsonPrimitive) ?: JsonNull else JsonPrimitive(0))
                 put("accepted_hints", hints.size)
                 put("editorial_status", when {
                     hints.isEmpty() -> "not_requested"
