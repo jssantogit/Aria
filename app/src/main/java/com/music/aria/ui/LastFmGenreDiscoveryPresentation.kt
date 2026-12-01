@@ -55,7 +55,7 @@ internal fun genreCommunityShelf(
             it.items.map { card -> card.browseId } == cards.map { card -> card.browseId }
     }) return null
     return HomeShelf(
-        if (fromAlbumMembership) "Descobertas dos álbuns" else "Descobertas da comunidade",
+        if (fromAlbumMembership) GENRE_ALBUM_DISCOVERY_HEADING else GENRE_COMMUNITY_DISCOVERY_HEADING,
         cards, catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS,
     )
 }
@@ -117,3 +117,11 @@ internal fun projectGenreCommunityShelf(
     return genreCommunityShelf(candidates, existing, known.toSet(),
         provider == BuiltInProviderKeys.ITUNES || provider == BuiltInProviderKeys.DISCOGS)
 }
+
+internal const val GENRE_ALBUM_DISCOVERY_HEADING = "Descobertas dos álbuns"
+internal const val GENRE_COMMUNITY_DISCOVERY_HEADING = "Descobertas da comunidade"
+internal fun isGenreCommunityHeading(heading: String): Boolean =
+    heading == GENRE_ALBUM_DISCOVERY_HEADING || heading == GENRE_COMMUNITY_DISCOVERY_HEADING
+
+internal fun isVisibleGenreCommunityCard(shelves: List<HomeShelf>, item: ShelfItem): Boolean =
+    shelves.any { it.catalogRole == CatalogShelfRole.GENRE_COMMUNITY_SONGS && item in it.items }
