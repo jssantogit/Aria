@@ -120,8 +120,10 @@ internal fun visibleGenreRecordingMbids(
             it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS
     }.flatMap { it.items }.mapNotNull { it.browseId }.toSet()
     val nativeIds = native.filter { it.nativeTrackId in routes }.map { it.recordingMbid }
-    val discogsIds = discogs.filter { discogsGenreRecordingCard(it)?.browseId in routes }
-        .map { it.recordingMbid }
+    val discogsIds = discogs.mapNotNull { proof ->
+        val route = discogsGenreRecordingCard(proof)?.browseId ?: return@mapNotNull null
+        proof.recordingMbid.takeIf { route in routes }
+    }
     val canonical = routes.filter { it.startsWith("catalog:RECORDING:") }
         .map { it.removePrefix("catalog:RECORDING:") }
     // A canonical MBID already displayed is a duplicate even if its display
