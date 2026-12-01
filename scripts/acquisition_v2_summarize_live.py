@@ -61,6 +61,62 @@ def label_diagnostics(root, cases):
         }
     return result
 
+def canonical_recovery_diagnostics(root, cases):
+    """Separate contextual and cohort decisions from ordinary V1/V2 counts."""
+    from acquisition_v2_validate_recovery import validate
+    result = {}
+    for report in sorted(root.glob("*/acquisition-live-report.tsv")):
+        directory = report.parent
+        recovery_path = directory / "acquisition-live-recovery.tsv"
+        candidate_path = directory / "acquisition-live-recovery-candidates.tsv"
+        if not recovery_path.exists() and not candidate_path.exists():
+            continue
+        if not recovery_path.is_file() or not candidate_path.is_file():
+            raise ValueError("Incomplete canonical recovery audit")
+        def read(path):
+            with path.open(newline="", encoding="utf-8") as stream:
+                return list(csv.DictReader(stream, delimiter="\t"))
+        local = read(report)
+        ids = [row["case"] for row in local]
+        if len(ids) != 1 or ids[0] not in cases or ids[0] in result:
+            raise ValueError("Unexpected canonical recovery scope")
+        case = ids[0]
+        observed = int(cases[case]["observed"])
+        recovery = read(recovery_path)
+        candidates = read(candidate_path)
+        try:
+            checked = validate(ids, observed, recovery, candidates)
+        except (AssertionError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Invalid canonical recovery audit") from exc
+        row = recovery[0]
+        eligible = {}
+        missing = collections.Counter()
+        for stage in ("initial", "final"):
+            eligible[stage] = sum(
+                item[stage+"_identity"] == item[stage+"_quality"] == "ELIGIBLE"
+                for item in candidates)
+        for item in candidates:
+            if item["final_quality"] == "ELIGIBLE" and item["final_conflicts"] == "NONE":
+                if item["final_unknown"] != "NONE":
+                    missing[item["final_unknown"]] += 1
+        result[case] = {
+            "observed": observed,
+            "initial_status": row["initial_status"],
+            "final_status": row["final_status"],
+            "reason": row["reason"],
+            "eligible_initial": eligible["initial"],
+            "eligible_final": eligible["final"],
+            "quality_eligible_missing_evidence": dict(sorted(missing.items())),
+            "planned": int(row["planned"]),
+            "inspected": int(row["inspected"]),
+            "context_changes": checked["context_changes"],
+            "canonical_provisional": int(row["selected_ordinal"]) > 0,
+            "cohort_reason": row["cohort_reason"],
+            "cohort_provisional": checked["cohort_ordinal"] > 0,
+            "correctness": "NOT_INDEPENDENTLY_JUDGED",
+        }
+    return result
+
 def aggregate(root):
     cases = {}
     for report in sorted(root.glob("*/acquisition-live-report.tsv")):
@@ -144,6 +200,9 @@ def aggregate(root):
     diagnostics = label_diagnostics(root, cases)
     if diagnostics is not None:
         result["label_diagnostics_by_case"] = diagnostics
+    canonical = canonical_recovery_diagnostics(root, cases)
+    if canonical:
+        result["canonical_recovery_by_case"] = canonical
     return result
 
 def main():

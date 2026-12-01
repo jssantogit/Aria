@@ -131,6 +131,61 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(0,report["quarantine_combined_provisional"])
         self.assertEqual(1,report["standard_rate_combined_provisional"])
         self.assertEqual(1,report["standard_rate_increment_over_quarantine"])
+    def test_real_canonical_cohort_kept_separate_from_ordinary_coverage(self):
+        # Frozen typed telemetry from live 46530797557, artifacts
+        # 15431337761/15432153203. No filenames, peer IDs, or audio labels.
+        case = "seventeen_very_nice"
+        self.write([[case,"FOUND","ABSTAINED",19,0,"RECOVER_EVIDENCE",
+                     "NO_ELIGIBLE_CANDIDATE","BOTH_ABSTAIN",3]])
+        recovery = self.path / "acquisition-live-recovery.tsv"
+        recovery.write_text(
+            "case\tinitial_status\tfinal_status\treason\tplanned\tinspected\tcorroborated\tcontradictory\tselected_ordinal\tcohort_reason\tcohort_ordinal\n"
+            + case + "\tABSTAIN\tABSTAIN\tAMBIGUOUS_CLAIMS\t0\t0\t0\t0\t0\tCOMPATIBLE_DECLARATIONS\t6\n")
+        candidate = self.path / "acquisition-live-recovery-candidates.tsv"
+        values = [
+            ("NEEDS_EVIDENCE","ELIGIBLE","NONE","ARTIST,RELEASE_CONTEXT,TITLE"),
+            ("NEEDS_EVIDENCE","ELIGIBLE","NONE","ARTIST,RELEASE_CONTEXT,TITLE"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","ARTIST,RELEASE_CONTEXT,TITLE"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","RELEASE_CONTEXT"),
+            ("ELIGIBLE","ELIGIBLE","NONE","NONE"),
+            ("NEEDS_EVIDENCE","ELIGIBLE","NONE","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","ELIGIBLE","NONE","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","RELEASE_CONTEXT"),
+            ("ELIGIBLE","ELIGIBLE","NONE","NONE"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","ELIGIBLE","NONE","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","ARTIST,RELEASE_CONTEXT,TITLE"),
+            ("REJECTED","REJECTED","DURATION,QUALITY","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","ARTIST,RELEASE_CONTEXT,TITLE"),
+            ("NEEDS_EVIDENCE","ELIGIBLE","NONE","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","RELEASE_CONTEXT"),
+            ("NEEDS_EVIDENCE","REJECTED","QUALITY","RELEASE_CONTEXT"),
+        ]
+        with candidate.open("w", newline="") as stream:
+            writer = csv.writer(stream, delimiter="\t")
+            writer.writerow(["case","ordinal"] + [
+                stage+"_"+field for stage in ("initial","final")
+                for field in ("identity","quality","conflicts","unknown")])
+            for i, value in enumerate(values,1):
+                writer.writerow([case,i,*value,*value])
+        result = aggregate(self.root)
+        data = result["canonical_recovery_by_case"][case]
+        self.assertEqual(0,result["all"]["v1_selected"])
+        self.assertEqual(0,result["all"]["v2_provisional"])
+        self.assertTrue(data["cohort_provisional"])
+        self.assertFalse(data["canonical_provisional"])
+        self.assertEqual(2,data["eligible_initial"])
+        self.assertEqual(2,data["eligible_final"])
+        self.assertEqual(0,data["context_changes"])
+        self.assertEqual({"ARTIST,RELEASE_CONTEXT,TITLE":2,"RELEASE_CONTEXT":4},
+                         data["quality_eligible_missing_evidence"])
+        self.assertEqual("NOT_INDEPENDENTLY_JUDGED",data["correctness"])
+        candidate.unlink()
+        with self.assertRaises(ValueError):
+            aggregate(self.root)
+
     def test_duplicate_or_failed_run_rejected(self):
         row=["a","FOUND","SELECTED",1,0,"PROVISIONAL","NONE","SAME_OFFER",0]
         self.write([row,row])
