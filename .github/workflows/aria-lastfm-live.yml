@@ -56,16 +56,36 @@ jobs:
         if: always()
         run: |
           python3 - <<'PY'
-          import json
+          import json, os
           from pathlib import Path
           root = Path('lastfm-live-metrics')
           rows = [json.loads(p.read_text()) for p in root.glob('scenario_*.json')]
           config = root / 'configuration.json'
-          print('Observation status:', 'not_configured' if config.exists() else ('observed' if len(rows) == 12 else 'incomplete'))
-          print('Cases:', len(rows), '/ 12')
+          completed = {row.get('scenario') for row in rows} == set(range(1, 13)) and len(rows) == 12
+          successful = sum(row.get('status') == 'success' for row in rows)
+          selected = sum(row.get('selected') or 0 for row in rows)
+          if config.exists():
+              status = 'not_configured'
+          elif not completed:
+              status = 'incomplete'
+          elif not successful:
+              status = 'no_successful_responses'
+          elif not selected:
+              status = 'observed_without_verified_intersection'
+          else:
+              status = 'observed_with_verified_intersection'
+          summary = ['## Last.fm public genre observation', '', f'Observation status: **{status}**',
+                     f'Cases: {len(rows)}/12', f'Successful responses: {successful}/12',
+                     'This is an observational report, not an automatic acceptance of coverage.', '']
           for key in ('raw_rows', 'rows_with_mbid', 'accepted_hints', 'editorial_verified', 'mbid_intersection', 'selected'):
-              print(key + ':', sum(row.get(key) or 0 for row in rows))
-          print('Successful responses:', sum(row.get('status') == 'success' for row in rows))
+              summary.append(f'- {key}: {sum(row.get(key) or 0 for row in rows)}')
+          print('\n'.join(summary))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+              out.write('\n'.join(summary) + '\n')
+          if status != 'observed_with_verified_intersection':
+              print(f'::warning::Last.fm coverage not homologated: {status}')
+          if status == 'incomplete':
+              raise SystemExit(1)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
