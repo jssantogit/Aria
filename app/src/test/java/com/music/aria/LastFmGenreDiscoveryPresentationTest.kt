@@ -319,4 +319,15 @@ class LastFmGenreDiscoveryPresentationTest {
         assertFalse(genreCommunityCardActionAllowed("jazz", "jazz",
             listOf(section.copy(items = listOf(song.copy(title = "Changed title")))), song))
     }
+
+    @Test fun contradictoryRouteCannotReappearThroughEitherAlternateRecording() {
+        val first = candidate(1)
+        val second = candidate(2, first.card.browseId!!)
+        val firstAlternate = candidate(1, "itunes:br:track:101")
+        val secondAlternate = candidate(2, "itunes:br:track:102")
+        val unrelated = candidate(3)
+        val batch = listOf(first, second, firstAlternate, secondAlternate, unrelated)
+        assertEquals(listOf(unrelated), uniqueGenreDiscoveryCards(batch))
+        assertEquals(listOf(unrelated), uniqueGenreDiscoveryCards(batch.reversed()))
+    }
 }
