@@ -32,6 +32,9 @@ internal fun rememberNativeItunesGenrePopularity(
     val memo = viewModel.itunesGenreVerifiedRecordings
     val revision by memo.revision.collectAsStateWithLifecycle()
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val demandLease = remember(tag, enabled, policy) {
+        if (!enabled || tag == null) null else genreIdentityDemandLease(BuiltInProviderKeys.ITUNES)
+    }
     val lease = remember(tag, enabled, policy) {
         if (!enabled || tag == null) null else ProviderReadLease.acquire(
             ProviderRuntime.gateOrNull(), listOf(
@@ -40,18 +43,10 @@ internal fun rememberNativeItunesGenrePopularity(
             ),
         )
     }
-    val identityLease = remember(tag, enabled, policy) {
-        if (lease?.isCurrent() != true) null else ProviderReadLease.acquire(
-            ProviderRuntime.gateOrNull(), listOf(
-                ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
-            ),
-        )
-    }
     val readyForProbe = (releases as? UiState.Success)?.data?.isNotEmpty() == true
-    LaunchedEffect(tag, lease, identityLease, readyForProbe) {
-        if (tag == null || !readyForProbe || lease?.isCurrent() != true ||
-            identityLease?.isCurrent() != true) return@LaunchedEffect
-        while (lease.isCurrent() && identityLease.isCurrent()) {
+    LaunchedEffect(tag, demandLease, readyForProbe) {
+        if (tag == null || !readyForProbe || demandLease?.isCurrent() != true) return@LaunchedEffect
+        while (demandLease.isCurrent()) {
             viewModel.probeNativeItunesGenreIdentities(tag)
             // The ViewModel budget persists across navigation; an empty or
             // ambiguous batch must not trigger immediate repeat requests.
@@ -66,8 +61,8 @@ internal fun rememberNativeItunesGenrePopularity(
             tick++
         }
     }
-    val evidence = remember(tag, enabled, releases, revision, tick, policy, lease) {
-        if (tag == null || lease?.isCurrent() != true) emptyList()
+    val evidence = remember(tag, enabled, releases, revision, tick, policy, demandLease) {
+        if (tag == null || demandLease?.isCurrent() != true) emptyList()
         else memo.evidenceFor(tag, "br", (releases as? UiState.Success)?.data.orEmpty())
             .filter { nativeItunesGenreAlbumRoute(it) != null }
     }
@@ -84,7 +79,7 @@ internal fun rememberNativeItunesGenrePopularity(
             delay(if (snapshot != null) 6L * 60 * 60 * 1000 else 5L * 60 * 1000)
         }
     }
-    return if (lease?.isCurrent() == true)
-        NativeItunesGenrePopularityUi(snapshot, evidence)
+    return if (demandLease?.isCurrent() == true)
+        NativeItunesGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence)
     else NativeItunesGenrePopularityUi(null, emptyList())
 }
