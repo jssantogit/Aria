@@ -346,7 +346,7 @@ internal class MusicTasteProfileBuilder(
             ?.takeIf { evidence.tempo.coverage == MusicSemanticCoverage.COMPLETE }
             ?: return null
         val center = profile.reportedTempoCenterBpm ?: return null
-        if (profile.tempoConfidence <= 0.0 || !candidate.isFinite() || candidate <= 0.0) return null
+        if (profile.tempoConfidence <= 0.0 || !candidate.isFinite() || candidate <= 0.0 || candidate > 999.0) return null
         return (minOf(candidate, center) / maxOf(candidate, center)).coerceIn(0.0, 1.0)
     }
 
