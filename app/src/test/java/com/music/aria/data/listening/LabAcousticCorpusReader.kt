@@ -41,8 +41,8 @@ internal object LabAcousticCorpusReader {
 
     /** Deliberately accepts canonical 44-byte-header PCM16 WAV only. No arbitrary RIFF chunk scanner. */
     fun decode(clip: LabPcmWavClip): FloatArray {
+        require(clip.wav.size in (HEADER + 2 * MIN_SAMPLES)..(HEADER + 2 * MAX_SAMPLES))
         val bytes = clip.wav.copyOf()
-        require(bytes.size in (HEADER + 2 * MIN_SAMPLES)..(HEADER + 2 * MAX_SAMPLES))
         require(sha256(bytes) == clip.manifest.clipSha256)
         val input = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         fun tag(expected: String) {
