@@ -41,10 +41,26 @@ class LastFmMusicBrainzGenreDiscoveryProofsTest {
     @Test fun refreshThrottleOnlyAppliesWhileThePreviousAuthorizationLeaseIsCurrent() {
         val at = 1000L
         val window = 15L * 60 * 1000
-        assertTrue(musicBrainzGenreRefreshThrottled(4, 4, at + window - 1, at, true))
-        assertFalse(musicBrainzGenreRefreshThrottled(4, 4, at + window, at, true))
-        assertFalse(musicBrainzGenreRefreshThrottled(4, 4, at + 1, at, false))
-        assertFalse(musicBrainzGenreRefreshThrottled(5, 4, at + 1, at, true))
-        assertFalse(musicBrainzGenreRefreshThrottled(4, 4, at - 1, at, true))
+        fun throttled(
+            route: String = "jazz",
+            label: String = "Jazz",
+            previousRoute: String? = "jazz",
+            previousLabel: String? = "Jazz",
+            generation: Long = 4,
+            previousGeneration: Long = 4,
+            now: Long = at + 1,
+            previousAttempt: Long = at,
+            leaseCurrent: Boolean = true,
+        ) = musicBrainzGenreRefreshThrottled(
+            route, label, previousRoute, previousLabel, generation,
+            previousGeneration, now, previousAttempt, leaseCurrent,
+        )
+        assertTrue(throttled(now = at + window - 1))
+        assertFalse(throttled(now = at + window))
+        assertFalse(throttled(leaseCurrent = false))
+        assertFalse(throttled(generation = 5))
+        assertFalse(throttled(route = "rock", label = "Rock"))
+        assertFalse(throttled(label = "Jazz Fusion"))
+        assertFalse(throttled(now = at - 1))
     }
 }
