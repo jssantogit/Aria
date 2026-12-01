@@ -134,6 +134,27 @@ class A0V2ContextCorroborationTest {
                 offer("24 7",directory="Shared/Artist/Album")).identity.releaseContext)
     }
 
+    @Test fun knownEqualDurationLanguageSiblingRequiresExplicitPosition() {
+        val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
+        val alternate=slot(2,"Love Shot (Chinese Version)",seconds=200,medium=1,position=14)
+        val reference=listOf(alternate,slot(3,"Evening"),slot(4,"Sunshine"))
+        assertTrue(A0V2EvidenceExtractor.requiresExplicitPosition(original,reference))
+        assertFalse(A0V2EvidenceExtractor.requiresExplicitPosition(original,
+            listOf(slot(2,"Love Shot (Chinese Version)",seconds=230),slot(3,"Evening"),slot(4,"Sunshine"))))
+        val unknown=offer("Artist - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        val numbered=offer("01 - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        val wrong=offer("14 - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        val intent=checkNotNull(A0V2EvidenceExtractor.intent(original,profile))
+        assertEquals(A0V2SelectionPolicy.Signal.UNKNOWN,
+            A0V2EvidenceExtractor.extract(original,intent,unknown,requireExplicitPosition=true).identity.title)
+        val blocked=A0V2RecoveryRound.evaluate(original,profile,listOf(unknown),reference)
+        assertNull(blocked.final.selectedIndex)
+        assertEquals(0,blocked.planned)
+        val selected=A0V2RecoveryRound.evaluate(original,profile,listOf(unknown,wrong,numbered),reference)
+        assertEquals(2,selected.final.selectedIndex)
+        assertFalse(selected.authorizesTransfer)
+    }
+
     @Test fun explicitLanguageVersionCannotCorroborateUnqualifiedRecording() {
         val original=slot(1,"Love Shot")
         val chinese=slot(5,"Love Shot (Chinese Version)")

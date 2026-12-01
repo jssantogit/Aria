@@ -173,11 +173,11 @@ internal object A0V2EvidenceExtractor {
     // release request, not evidence of a different acoustic recording.
     private val simplePosition=Regex("^([0-9]{1,3})[ ._-]+")
     private val discPosition=Regex("^([0-9]{2})[xX]([0-9]{2})[ ._-]+")
-    private fun positionConflict(target:SoulseekBatchPlan.Entry,
-        intent:A0CanonicalAcquisitionIntent,filename:String):Boolean {
-        val prepared=target.prepared ?:return false
-        val medium=prepared.mediumNumber?.takeIf { it>0 } ?:return false
-        val track=prepared.trackNumber?.takeIf { it>0 } ?:return false
+    private fun positionEvidence(target:SoulseekBatchPlan.Entry,
+        intent:A0CanonicalAcquisitionIntent,filename:String):Signal {
+        val prepared=target.prepared ?:return Signal.UNKNOWN
+        val medium=prepared.mediumNumber?.takeIf { it>0 } ?:return Signal.UNKNOWN
+        val track=prepared.trackNumber?.takeIf { it>0 } ?:return Signal.UNKNOWN
         val stem=filename.substringBeforeLast('.')
         val protected=(listOf(intent.title,intent.requestedAlbum.orEmpty())+intent.artistCredits)
             .flatMap(A0CandidateRank::tokens).filter { it.all(Char::isDigit) }
@@ -186,15 +186,42 @@ internal object A0V2EvidenceExtractor {
             it in 1..999 && value !in protected && it.toString() !in protected
         }
         discPosition.find(stem)?.let { marker ->
-            val disc=safe(marker.groupValues[1]) ?:return false
-            val number=safe(marker.groupValues[2]) ?:return false
-            return disc!=medium || number!=track
+            val disc=safe(marker.groupValues[1]) ?:return Signal.UNKNOWN
+            val number=safe(marker.groupValues[2]) ?:return Signal.UNKNOWN
+            return if(disc!=medium || number!=track)Signal.CONTRADICTED else Signal.SUPPORTED
         }
         val number=simplePosition.find(stem)?.groupValues?.get(1)?.let(::safe)
-            ?:return false
-        // A plain track number does not establish the disc on a multi-disc
-        // edition, but it can still contradict the known track number.
-        return number!=track
+            ?:return Signal.UNKNOWN
+        return if(number!=track)Signal.CONTRADICTED else Signal.SUPPORTED
+    }
+
+    /** Only a known distinct language-version sibling of matching base
+     * title, artist, release and near-identical duration triggers the fence.
+     * No inference of a default recording language. A complete reference
+     * must be supplied by the caller; the manual-query baseline is unchanged.
+     */
+    internal fun requiresExplicitPosition(target:SoulseekBatchPlan.Entry,
+        siblings:List<SoulseekBatchPlan.Entry>):Boolean {
+        val expected=target.prepared?.intent ?:return false
+        val ids=expected.ids ?:return false
+        if(expected.strictExactRelease || ids.releaseMbid==null || ids.releaseGroupMbid==null ||
+            ids.recordingMbid==null || languageVersion(expected.title)!=null ||
+            siblings.size !in 3..63)return false
+        val seconds=expected.expectedDurationSeconds ?:return false
+        val title=A0CandidateRank.tokens(expected.title)
+        return siblings.any { sibling ->
+            val other=sibling.prepared?.intent ?:return@any false
+            val otherIds=other.ids ?:return@any false
+            val duration=other.expectedDurationSeconds ?:return@any false
+            otherIds.recordingMbid!=null && otherIds.recordingMbid!=ids.recordingMbid &&
+                otherIds.releaseMbid==ids.releaseMbid &&
+                otherIds.releaseGroupMbid==ids.releaseGroupMbid &&
+                other.requestedAlbum==expected.requestedAlbum &&
+                other.artistCredits==expected.artistCredits &&
+                languageVersion(other.title)!=null &&
+                A0CandidateRank.tokens(other.title).dropLast(2)==title &&
+                kotlin.math.abs(duration.toLong()-seconds)<=8L
+        }
     }
 
     fun intent(target:SoulseekBatchPlan.Entry,
@@ -211,7 +238,8 @@ internal object A0V2EvidenceExtractor {
 
     fun extract(target:SoulseekBatchPlan.Entry,intent:A0CanonicalAcquisitionIntent,
         choice:A0ObservedCandidateHandoff.Choice,
-        verifiedAlias:A0V2VerifiedTitleAlias?=null):A0V2SelectionPolicy.Candidate {
+        verifiedAlias:A0V2VerifiedTitleAlias?=null,
+        requireExplicitPosition:Boolean=false):A0V2SelectionPolicy.Candidate {
         val claim=choice.claim
         fun rank(query:String)=A0CandidateRank.rank(query,claim.filename,claim.bitrateKbps,
             remotePath=choice.remotePath,format=claim.format,
@@ -237,9 +265,10 @@ internal object A0V2EvidenceExtractor {
             choice.remotePath.any { it.isISOControl() } ||
             A0CandidateRank.safeDisplayName(claim.filename)!=claim.filename ||
             A0CandidateRank.safeDisplayName(choice.remotePath)!=choice.remotePath
+        val position=positionEvidence(target,intent,claim.filename)
         val title=when {
             unsafe || ranked.titleTermsIncomplete -> Signal.CONTRADICTED
-            ambiguous -> Signal.UNKNOWN
+            ambiguous || (requireExplicitPosition && position!=Signal.SUPPORTED) -> Signal.UNKNOWN
             else -> Signal.SUPPORTED
         }
         val artist=when {
@@ -265,7 +294,7 @@ internal object A0V2EvidenceExtractor {
         // A directory is not an explicit album tag; a different folder can
         // be organizational. Keep it UNKNOWN, not a positive match.
         val release=when {
-            positionConflict(target,intent,claim.filename) -> Signal.CONTRADICTED
+            position==Signal.CONTRADICTED -> Signal.CONTRADICTED
             else -> when(context.status) {
             A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED,
             A0CanonicalAlbumPolicy.Status.UNCONSTRAINED -> Signal.SUPPORTED

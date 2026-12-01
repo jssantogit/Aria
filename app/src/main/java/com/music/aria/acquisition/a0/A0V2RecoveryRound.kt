@@ -85,7 +85,7 @@ internal object A0V2RecoveryRound {
         val snapshot=observed.toList()
         val reference=reader.prepareRecoverySiblings(prepared,edition) ?:return stop()
         if(!requestCurrent())return stop()
-        val report=evaluate(target,profile,snapshot)
+        val report=evaluate(target,profile,snapshot,siblings=reference)
         if(report.final.reason!=A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS ||
             report.evaluatedCandidates.size!=snapshot.size || !requestCurrent())return stop()
         val result=A0V2LosslessCohortAudit.evaluateCanonicalPosition(prepared.intent,
@@ -192,7 +192,8 @@ internal object A0V2RecoveryRound {
     ):Report {
         val snapshot=observed.toList()
         val slots=listOf(target)+siblings
-        val baseline=evaluate(target,profile,snapshot,sampleTruncated=sampleTruncated,verifiedAlias=verifiedAlias)
+        val baseline=evaluate(target,profile,snapshot,siblings=siblings,
+            sampleTruncated=sampleTruncated,verifiedAlias=verifiedAlias)
         if(!requestCurrent())return blocked(baseline)
         if(baseline.initial.status!=A0V2SelectionPolicy.Status.RECOVER_EVIDENCE)return baseline
         val intent=A0V2EvidenceExtractor.intent(target,profile) ?:return blocked(baseline)
@@ -257,7 +258,8 @@ internal object A0V2RecoveryRound {
             val stop=A0V2SelectionPolicy.Decision(A0V2SelectionPolicy.Status.ABSTAIN,reason)
             return Report(stop,stop,0,0,0,if(contradictory)1 else 0)
         }
-        val original=observed.map { A0V2EvidenceExtractor.extract(target,intent,it,verifiedAlias) }
+        val requirePosition=A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings)
+        val original=observed.map { A0V2EvidenceExtractor.extract(target,intent,it,verifiedAlias,requirePosition) }
         val initial=A0V2SelectionPolicy.preview(intent,original)
         val steps=A0V2RecoveryPlanner.plan(initial,observed).steps
         val baseline=Report(initial,initial,steps.size,0,0,0,original.toList())
