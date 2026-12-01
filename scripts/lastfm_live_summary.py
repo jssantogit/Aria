@@ -67,7 +67,20 @@ def classify(rows: list[dict[str, Any]], configured: bool, malformed: int = 0) -
             or row["requests"] > 1
         ):
             return False
-        if row["status"] == "success" and row["requests"] != 1:
+        # The transport records the actual response status (or None if no
+        # response was obtained). A local cache/backoff must never count as
+        # live success, and failed HTTP responses cannot contain track rows.
+        http_status = row.get("http_status")
+        if "http_status" not in row or (
+            http_status is not None and
+            (type(http_status) is not int or not 100 <= http_status <= 599)
+        ):
+            return False
+        if row["requests"] == 0 and http_status is not None:
+            return False
+        if row["status"] == "success" and (row["requests"] != 1 or http_status != 200):
+            return False
+        if http_status != 200 and (row["raw_rows"] or row["rows_with_mbid"]):
             return False
         if row["accepted_hints"] == 0 and row["editorial_status"] != "not_requested":
             return False
@@ -182,8 +195,8 @@ def render_summary(root: Path) -> tuple[str, str]:
         summary.append(f"- {key}: {sum(_number(row, key) for row in rows)}")
     summary.extend([
         "",
-        "| Case | Genre | Last.fm | Editorial | Hints | Verified | MBID ∩ | Selected |",
-        "| ---: | --- | --- | --- | ---: | ---: | ---: | ---: |",
+        "| Case | Genre | Last.fm | Editorial | Hints | Verified | MBID ∩ | Selected | HTTP | Requests |",
+        "| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ])
     for row in sorted(
         rows,
@@ -202,10 +215,12 @@ def render_summary(root: Path) -> tuple[str, str]:
         editorial_label = row.get("editorial_status") if row.get("editorial_status") in (
             "not_requested", "success", "unavailable_or_timeout"
         ) else "invalid"
+        http = row.get("http_status")
+        http_label = http if type(http) is int and 100 <= http <= 599 else "-"
         summary.append(
             f"| {scenario_label} | {tag_label} | {lastfm_label} | {editorial_label} | {_number(row, 'accepted_hints')} | "
             f"{_number(row, 'editorial_verified')} | {_number(row, 'mbid_intersection')} | "
-            f"{_number(row, 'selected')} |"
+            f"{_number(row, 'selected')} | {http_label} | {_number(row, 'requests')} |"
         )
     return "\n".join(summary) + "\n", status
 
