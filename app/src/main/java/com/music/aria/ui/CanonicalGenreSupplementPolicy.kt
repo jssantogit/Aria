@@ -1,6 +1,5 @@
 package com.music.aria.ui
 
-import com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -20,8 +19,7 @@ internal fun shouldSupplementAppleGenre(
 ): Boolean =
     ordered.firstOrNull() == BuiltInProviderKeys.ITUNES &&
         BuiltInProviderKeys.MUSICBRAINZ in ordered &&
-        AppleExploreGenrePolicy.supports(tag) &&
-        !editorialPrimaryMiss(appleState)
+        !appleGenreEditorialMiss(tag, appleState)
 
 /** Any earlier editorial source can own releases while MusicBrainz supplies
  * independent genre membership. This is not a cross-provider native route
@@ -40,11 +38,10 @@ internal fun shouldSupplementCanonicalGenre(
     if (mb !in ordered) return false
     return ordered.takeWhile { it != mb }.any { source ->
         when (source) {
-            BuiltInProviderKeys.ITUNES -> AppleExploreGenrePolicy.supports(tag) &&
-                !editorialPrimaryMiss(appleState)
-            BuiltInProviderKeys.DISCOGS -> !editorialPrimaryMiss(discogsState)
+            BuiltInProviderKeys.ITUNES -> !appleGenreEditorialMiss(tag, appleState)
+            BuiltInProviderKeys.DISCOGS -> !editorialPrimaryMiss(genreEditorialShelfState(discogsState))
             BuiltInProviderKeys.APPLE_MUSIC_WEB -> appleMusicWebGenreSupported(tag) &&
-                !editorialPrimaryMiss(amsState)
+                !editorialPrimaryMiss(genreEditorialShelfState(amsState))
             else -> false
         }
     }
