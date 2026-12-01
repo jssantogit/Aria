@@ -139,6 +139,14 @@ class LastFmLiveSummaryTest(unittest.TestCase):
         rows[0]["editorial_raw"] = 0
         self.assertEqual("incomplete", classify(rows, configured=False))
 
+    def test_malformed_metric_file_is_reported_as_incomplete(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "scenario_1.json").write_text("{broken", encoding="utf-8")
+            summary, status = render_summary(root)
+            self.assertEqual("incomplete", status)
+            self.assertIn("Malformed metric files: 1", summary)
+
     def test_rendered_report_is_aggregate_only_and_contains_each_case(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
