@@ -50,4 +50,29 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(discogs, discogsGenreDiscoverySelection(native, listOf(discogs)))
         assertNull(discogsGenreDiscoverySelection(native, listOf(discogs.copy(position = "2"))))
     }
+
+    @Test fun compositorUsesOnlyChosenAuthorizedProviderAndSuppressesStaleRoute() {
+        val provider = com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS
+        val mbid = "11111111-1111-4111-8111-111111111111"
+        val proof = DiscogsGenreRecordingProof(123, "1", mbid, "Song", "Artist")
+        val snapshot = LastFmGenreDiscoverySnapshot("jazz", "Jazz", provider, listOf(proof),
+            listOf(com.music.aria.data.catalog.metadata.LastFmGenreTrackHint(mbid, "Song", "Artist", 1)))
+        val release = HomeShelf("Álbuns", listOf(ShelfItem("Album", "Artist", null, null, "discogs:release:123")),
+            catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        fun project(authorized: Boolean, label: String, evidence: List<DiscogsGenreRecordingProof>) =
+            (projectCanonicalGenreState(
+                tag = "jazz", genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = com.music.aria.data.model.UiState.Loading,
+                ordered = listOf(provider), releasesHeading = "Lançamentos",
+                discogsByTag = mapOf("jazz" to com.music.aria.data.model.UiState.Success(listOf(release))),
+                discogsRecordingEvidence = evidence, discogsCommunity = snapshot,
+                communityLabel = label, communityAuthorized = if (authorized) setOf(provider) else emptySet(),
+            ) as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
+        val cards = project(true, "Jazz", listOf(proof))
+        assertEquals(listOf(discogsGenreRecordingCard(proof)), cards.last().items)
+        assertTrue(isVisibleGenreCommunityCard(cards, cards.last().items.single()))
+        assertFalse(isVisibleGenreCommunityCard(project(false, "Jazz", listOf(proof)), cards.last().items.single()))
+        assertFalse(isVisibleGenreCommunityCard(project(true, "Other", listOf(proof)), cards.last().items.single()))
+        assertFalse(isVisibleGenreCommunityCard(project(true, "Jazz", emptyList()), cards.last().items.single()))
+    }
 }
