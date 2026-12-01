@@ -5017,7 +5017,7 @@ private fun AriaApp(
                                         )) {
                                         if (item.browseId?.startsWith("apple_music_web:") == true)
                                             amsShelfHeld.hold(item, amsHoldScope, fromCommunity = true)
-                                        else providerShelfHeld.hold(item, fromCommunity = true)
+                                        else providerShelfHeld.hold(item, fromCommunity = true, genreRoute = visibleGenre.tag)
                                     }
                                 } else onShelfLongPress(item)
                             },
@@ -7634,6 +7634,7 @@ private fun AriaApp(
             val communityHeldFor: (ShelfItem) -> com.music.aria.ui.screens.GenreCommunityHeldProof? = community@{ card ->
                 val tag = activeGenrePagingTag ?: return@community null
                 if (pageRouteKey != "$TAB_KEY$TAB_EXPLORE" ||
+                    providerShelfHeld.communityGenreRoute != tag ||
                     !com.music.aria.ui.isVisibleGenreCommunityCard(
                         (canonicalGenreState as? UiState.Success)?.data.orEmpty(), card,
                     )) return@community null
