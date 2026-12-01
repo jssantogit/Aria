@@ -312,4 +312,26 @@ class MusicTasteProfilesTest {
         assertEquals(expected.affinity, actual.affinity, 1e-10)
     }
 
+
+    @Test
+    fun corroborationGuardRequiresMultipleFieldsAndRemainingDistinctRecordings() {
+        val builder = MusicTasteProfileBuilder()
+        val own = seed("own", "pop", "dance")
+        val other = seed("other", "pop", "dance")
+        val third = seed("third", "pop", "dance")
+        val guard = MusicTasteMatchGuard(minimumSharedFields = 2, minimumRemainingSupport = 2)
+        val profiles = builder.build(listOf(own, other)).profiles
+        assertNotNull(builder.match(own.evidence, profiles, guard = guard).longTermPositive)
+        assertNull(builder.match(own.evidence, profiles, excludeOwnContribution = true,
+            guard = guard).longTermPositive)
+        val expanded = builder.build(listOf(own, other, third)).profiles
+        assertNotNull(builder.match(own.evidence, expanded, excludeOwnContribution = true,
+            guard = guard).longTermPositive)
+        val genreOnly = semantic("genre-only", "pop")
+        assertNotNull(builder.match(genreOnly, expanded).longTermPositive)
+        assertNull(builder.match(genreOnly, expanded, guard = guard).longTermPositive)
+        val disjoint = semantic("disjoint", "jazz", "fusion")
+        assertNull(builder.match(disjoint, expanded, guard = guard).longTermPositive)
+    }
+
 }
