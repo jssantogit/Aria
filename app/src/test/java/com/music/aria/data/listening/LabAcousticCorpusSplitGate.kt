@@ -64,7 +64,8 @@ internal object LabAcousticCorpusSplitGate {
         require(evidence.all { (id, row) ->
             val entry = calibration[id]?.entry
             entry != null && id == row.recordingId && row.sourceRevisionSha256 == entry.sourceRevisionSha256 &&
-                row.submittedClips == entry.clipSha256.size && row.usableClips in 2..row.submittedClips
+                row.clipSha256 == entry.clipSha256 && row.submittedClips == entry.clipSha256.size &&
+                row.usableClips in 2..row.submittedClips
         })
         require(evidence.keys.all { it in model.itemFactors })
         return LabAcousticFactorProjection.fit(model, evidence.mapValues { it.value.descriptor })
