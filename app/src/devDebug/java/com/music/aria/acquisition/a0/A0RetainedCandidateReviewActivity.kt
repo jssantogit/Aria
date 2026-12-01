@@ -232,7 +232,11 @@ class A0RetainedCandidateReviewActivity:Activity() {
                                         A0ManualRetainedCandidateTransfer.Status.PUBLISHED ->
                                             "Salvo na biblioteca local."
                                         A0ManualRetainedCandidateTransfer.Status.PRECHECK_REJECTED ->
-                                            "A seleção foi recusada antes da transferência: " +
+                                            if(lastStage.get()==A0ManualRetainedCandidateTransfer.Stage.CANONICAL_REJECTED)
+                                                "Não foi possível confirmar a identidade canônica " +
+                                                    "atual da faixa ou o estado da biblioteca. " +
+                                                    "A tentativa foi bloqueada; nenhum arquivo foi publicado."
+                                            else "A seleção foi recusada antes da transferência: " +
                                                 "o candidato não atende aos requisitos da " +
                                                 "solicitação original. Nenhum arquivo baixado."
                                         A0ManualRetainedCandidateTransfer.Status.TECHNICAL_REJECTION ->
