@@ -145,6 +145,32 @@ class LastFmLiveSummaryTest(unittest.TestCase):
         rows[-1]["tag"] = rows[0]["tag"]
         self.assertEqual("incomplete", classify(rows, configured=False))
 
+    def test_swapped_fixed_genre_labels_are_incomplete(self):
+        rows = cases()
+        rows[0]["tag"], rows[1]["tag"] = rows[1]["tag"], rows[0]["tag"]
+        self.assertEqual("incomplete", classify(rows, configured=False))
+
+    def test_configuration_marker_cannot_mask_existing_or_malformed_observations(self):
+        self.assertEqual("incomplete", classify(cases(), configured=True))
+        self.assertEqual("incomplete", classify([], configured=True, malformed=1))
+
+    def test_success_without_a_network_request_is_not_live_evidence(self):
+        rows = cases(selected=1)
+        rows[0]["requests"] = 0
+        self.assertEqual("incomplete", classify(rows, configured=False))
+
+    def test_report_does_not_echo_unrecognized_source_fields(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            row = cases()[0]
+            row.update(tag="private-payload", status="private-status",
+                       editorial_status="private-editorial")
+            (root / "scenario_1.json").write_text(json.dumps(row), encoding="utf-8")
+            summary, status = render_summary(root)
+            self.assertEqual("incomplete", status)
+            self.assertNotIn("private-", summary)
+            self.assertIn("| 1 | invalid | invalid | invalid |", summary)
+
     def test_malformed_metric_file_is_reported_as_incomplete(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
