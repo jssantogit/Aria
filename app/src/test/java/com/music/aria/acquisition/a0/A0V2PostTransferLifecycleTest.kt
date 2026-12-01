@@ -40,6 +40,33 @@ class A0V2PostTransferLifecycleTest {
             A0V2ReceivedIdentityGate.Tags("Other","Artist","Album")).status)
         assertEquals(A0V2PostTransferGate.Status.INCONCLUSIVE,assess(metadata=null).status)
     }
+    @Test fun selectedEncodeMustMatchLocalObservationEvenWhenProfileAllowsBoth() {
+        val selected=A0CandidateClaimClusters.Claim(
+            "Artist - Song.flac","flac",bytes,500,180,32_000,12)
+        fun bound(audio:A0AutoPostTransferTechnicalGate.Decoded?)=
+            A0V2PostTransferGate.assess(intent,"flac",bytes,bytes,audio,tags,selectedClaim=selected)
+        assertEquals(A0V2PostTransferGate.ClaimStatus.CONSISTENT,bound(decoded).claim.status)
+        for((audio,reason) in listOf(
+            decoded.copy(sampleRateHz=44_100) to A0V2PostTransferGate.ClaimReason.SAMPLE_RATE,
+            decoded.copy(bitDepth=16) to A0V2PostTransferGate.ClaimReason.BIT_DEPTH,
+            decoded.copy(durationMillis=183_000) to A0V2PostTransferGate.ClaimReason.DURATION)) {
+            val result=bound(audio)
+            assertEquals(A0AutoPostTransferTechnicalGate.Status.TECHNICALLY_PLAUSIBLE,result.technical.status)
+            assertEquals(A0V2PostTransferGate.Status.REJECT,result.status)
+            assertTrue(reason in result.claim.reasons)
+        }
+        assertEquals(A0V2PostTransferGate.Status.INCONCLUSIVE,
+            bound(decoded.copy(sampleRateHz=null)).status)
+        assertEquals(A0V2PostTransferGate.ClaimStatus.NOT_BOUND,assess().claim.status)
+        val flow=machine()
+        val attempt=checkNotNull(flow.begin())
+        assertTrue(flow.accepted(attempt))
+        assertTrue(flow.received(attempt))
+        assertTrue(flow.validate(attempt,bytes,bytes,decoded.copy(bitDepth=16),tags))
+        assertEquals(A0V2AttemptLifecycle.State.REJECTED,flow.state)
+        assertFalse(flow.beginPublication(attempt))
+        assertNull(flow.begin())
+    }
     @Test fun onlyExplicitPreacceptanceFailureCanAdvance() {
         val flow=machine()
         val first=flow.begin()!!

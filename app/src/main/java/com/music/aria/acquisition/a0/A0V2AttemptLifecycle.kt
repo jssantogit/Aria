@@ -58,7 +58,7 @@ internal class A0V2AttemptLifecycle private constructor(indices:List<Int>,
             return true
         }
         val result=A0V2PostTransferGate.assess(requested,claim.format,
-            receiptBytes,actualBytes,decoded,tags,position)
+            receiptBytes,actualBytes,decoded,tags,position,selectedClaim=claim)
         state=when(result.status) {
             A0V2PostTransferGate.Status.PROVISIONALLY_COMPATIBLE -> State.VALIDATED
             A0V2PostTransferGate.Status.REJECT -> State.REJECTED
