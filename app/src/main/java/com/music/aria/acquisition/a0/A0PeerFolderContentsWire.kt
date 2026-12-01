@@ -108,6 +108,7 @@ internal object A0PeerFolderContentsWire {
                 repeat(attributesCount) {
                     val key=values.u32()
                     val value=values.u32()
+                    if(key<0 || value<0)bad()
                     val previous=attrs.putIfAbsent(key,value)
                     if(previous!=null && previous!=value)bad()
                 }

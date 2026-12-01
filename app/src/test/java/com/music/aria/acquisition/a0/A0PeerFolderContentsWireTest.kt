@@ -100,6 +100,17 @@ class A0PeerFolderContentsWireTest {
         }catch(_:IOException){}
     }
 
+    @Test fun unsignedAttributeFieldsRejectSignedOverflow() {
+        val folder="Music\\ILLIT\\BREAK EVEN"
+        for(attributes in listOf(listOf(-1 to 1),listOf(1 to -1))) {
+            try {
+                A0PeerFolderContentsWire.parse(
+                    response(712,folder,attributes=attributes),712,folder)
+                fail("negative signed attribute accepted")
+            }catch(_:IOException){}
+        }
+    }
+
     @Test fun boundedFramingRejectsMalformedFileCountAndTraversal() {
         val folder="Music\\ILLIT\\BREAK EVEN"
         try {
