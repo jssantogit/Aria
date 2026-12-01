@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 internal data class NativeDiscogsGenrePopularityUi(
     val snapshot: DiscogsGenrePopularitySnapshot?,
     val evidence: List<DiscogsGenreRecordingProof>,
+    val community: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>? = null,
 )
 
 @Composable
@@ -19,6 +20,7 @@ internal fun rememberNativeDiscogsGenrePopularity(
     enabled: Boolean,
     shelves: UiState<List<HomeShelf>>?,
     paging: DiscogsGenrePageSnapshot,
+    genreLabel: String? = null,
 ): NativeDiscogsGenrePopularityUi {
     val session = viewModel.discogsNativeCatalog
     val memo = session.genreRecordingMemo
@@ -68,6 +70,15 @@ internal fun rememberNativeDiscogsGenrePopularity(
             delay(if (snapshot != null) 6L * 60 * 60 * 1000 else 5L * 60 * 1000)
         }
     }
-    return if (demandLease?.isCurrent() == true) NativeDiscogsGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence)
+    val community = rememberLastFmGenreDiscovery(
+        reader = viewModel.lastFmCommunityReader,
+        route = tag,
+        label = genreLabel,
+        provider = BuiltInProviderKeys.DISCOGS,
+        enabled = enabled,
+        evidence = evidence,
+        generation = generation,
+    )
+    return if (demandLease?.isCurrent() == true) NativeDiscogsGenrePopularityUi(snapshot.takeIf { lease?.isCurrent() == true }, evidence, community)
         else NativeDiscogsGenrePopularityUi(null, emptyList())
 }
