@@ -1,0 +1,64 @@
+package com.music.aria.data.listening
+
+/** Temporal fold-in uses the same frozen item space and independently observed windows. */
+internal data class LabTemporalFactorPolicy(
+    val recentWindowMs: Long = 7 * SyntheticListeningScenario.DAY,
+    val recentWeight: Double = 0.65,
+) {
+    init {
+        require(recentWindowMs in SyntheticListeningScenario.DAY..28 * SyntheticListeningScenario.DAY)
+        require(recentWeight.isFinite() && recentWeight in 0.0..1.0)
+    }
+}
+
+internal data class LabTemporalFactorPrediction(
+    val older: Map<String, Double>,
+    val recent: Map<String, Double>,
+    val combined: Map<String, Double>,
+)
+
+internal class LabTemporalFactorPredictor(
+    private val model: LabLatentFactorModel,
+    private val policy: LabTemporalFactorPolicy = LabTemporalFactorPolicy(),
+) {
+    fun predict(
+        catalogKey: LabSharedCatalogKey,
+        cutoff: Long,
+        history: LabCollaborativeHistory,
+        eligible: Set<String>,
+    ): LabTemporalFactorPrediction {
+        require(catalogKey == model.catalogKey && cutoff >= model.trainedBefore)
+        require(cutoff >= policy.recentWindowMs)
+        // Validate the entire history before partitioning. Do not hide future rows in a filter.
+        require(history.observations.all { it.recordingId in eligible && it.endedAt < cutoff })
+        require(history.ratings.all { it.recordingId in eligible && it.at < cutoff })
+        require(history.ratings.zipWithNext().all { (a, b) -> a.at <= b.at })
+        val boundary = cutoff - policy.recentWindowMs
+        // Keep only the latest direct change per ID, including CLEAR. A superseded
+        // older SET is never resurrected by partitioning into two horizons.
+        val latest = history.ratings.associateBy { it.recordingId }.values
+            .sortedWith(compareBy<LabRatingAction> { it.at }.thenBy { it.recordingId })
+        fun samples(recent: Boolean): List<LabFactorSample> {
+            val partition = LabCollaborativeHistory(
+                history.listenerId,
+                history.observations.filter { (it.endedAt >= boundary) == recent },
+                latest.filter { (it.at >= boundary) == recent },
+            )
+            return labFactorSamples(partition, eligible, cutoff)
+        }
+        val older = model.predictSamples(samples(false), eligible)
+        val recent = model.predictSamples(samples(true), eligible)
+        val combined = when {
+            older.isEmpty() -> recent
+            recent.isEmpty() -> older
+            else -> {
+                check(older.keys == recent.keys)
+                older.mapValues { (id, value) ->
+                    ((1.0 - policy.recentWeight) * value + policy.recentWeight * recent.getValue(id))
+                        .coerceIn(-1.0, 1.0)
+                }
+            }
+        }
+        return LabTemporalFactorPrediction(older, recent, combined)
+    }
+}
