@@ -183,12 +183,14 @@ internal fun orderGenreStyleSongsWithCommunity(
     shelves: List<HomeShelf>,
     candidates: List<GenreDiscoveryCard>,
     popularRoutes: Set<String>,
+    popularRecordingMbids: Set<String> = emptySet(),
 ): List<HomeShelf> {
     val style = shelves.filter { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS }
         .singleOrNull() ?: return shelves
     val eligible = uniqueGenreDiscoveryCards(candidates).filter { candidate ->
         val card = candidate.card
-        card.browseId !in popularRoutes &&
+        candidate.recordingMbid !in popularRecordingMbids &&
+            card.browseId !in popularRoutes &&
             style.items.count { it.browseId == card.browseId } == 1 && card in style.items
     }
     val admitted = diverseGenreDiscoveryCards(eligible, 4).map { it.card }
