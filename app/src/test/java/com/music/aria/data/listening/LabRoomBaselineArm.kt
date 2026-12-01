@@ -49,6 +49,8 @@ internal class LabRoomBaselineArm private constructor(
             if (hasSecondaryCopies) setOf(catalogProvider, "opensubsonic:lab-secondary") else setOf(catalogProvider)
         },
     )
+    private val observed = mutableListOf<LabObservation>()
+    private val ratingActions = mutableListOf<LabRatingAction>()
     private val pipeline = LibraryRecommendationPipeline(
         LibraryRecommendationCandidateSource(availability),
         PersonalRanker(events, ratings, nowEpochMs = { now }),
@@ -81,8 +83,6 @@ internal class LabRoomBaselineArm private constructor(
             else -> null
         },
     )
-    private val observed = mutableListOf<LabObservation>()
-    private val ratingActions = mutableListOf<LabRatingAction>()
     private val entityActions = mutableListOf<LabEntityRatingAction>()
     private val entityDao = listening.canonicalEntityRatingDao()
     private var credits = emptyMap<String, String>()
