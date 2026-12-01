@@ -5,6 +5,7 @@ import com.music.aria.ui.components.HERO_CARD_RATIO
 import com.music.aria.ui.components.NativeMediaCardMetrics
 import com.music.aria.ui.components.heroCardWidth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeHomeShelfPresentationTest {
@@ -37,5 +38,25 @@ class NativeHomeShelfPresentationTest {
         assertEquals(0.75f, HERO_CARD_RATIO, 0.00001f)
         assertEquals(223.2f, heroCardWidth(360.dp).value, 0.01f)
         assertEquals(320.dp, heroCardWidth(700.dp))
+    }
+
+    @Test fun discogsRecordingAttributionLinksTheExactEditionNotAnInventedTrackPage() {
+        for (position in listOf("1", "24", "2-3", "8-24", "A1", "P24")) {
+            assertEquals("https://www.discogs.com/release/123",
+                discogsAttributionUrlFor("discogs:genre-recording:123:$position"))
+        }
+        assertEquals("https://www.discogs.com/artist/456", discogsAttributionUrlFor("discogs:artist:456"))
+        assertEquals("https://www.discogs.com/release/123", discogsAttributionUrlFor("discogs:release:123"))
+    }
+
+    @Test fun discogsAttributionRejectsMalformedAndUnverifiedRoutes() {
+        for (route in listOf(null, "", "discogs:master:123", "discogs:genre-recording:0:1",
+            "discogs:genre-recording:0123:1", "discogs:genre-recording:123:25",
+            "discogs:genre-recording:123:9-1", "discogs:genre-recording:123:Q1",
+            "discogs:genre-recording:123:1.1", "discogs:genre-recording:123:1/other",
+            "discogs:genre-recording:123:1?x=y", "discogs:release:123:1",
+            "itunes:br:track:123", "https://www.discogs.com/release/123")) {
+            assertNull(route, discogsAttributionUrlFor(route))
+        }
     }
 }
