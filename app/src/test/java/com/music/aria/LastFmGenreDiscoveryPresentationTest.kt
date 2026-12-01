@@ -119,4 +119,23 @@ class LastFmGenreDiscoveryPresentationTest {
         )?.items)
         assertEquals(listOf(first), uniqueGenreDiscoveryCards(listOf(first, first)))
     }
+
+    @Test fun visibleStyleRecordingSuppressesAnAlternateNativeEditionWithoutSuppressingUnseenSongs() {
+        val provider = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
+        val visible = candidate(1)
+        val alternate = candidate(1, "itunes:br:track:101")
+        val unseen = candidate(2)
+        val evidence = NativeGenreRecordingEvidence(provider, visible.card.browseId!!,
+            visible.recordingMbid, visible.card.title, visible.card.subtitle, "itunes:br:album:456")
+        val unseenEvidence = NativeGenreRecordingEvidence(provider, unseen.card.browseId!!,
+            unseen.recordingMbid, unseen.card.title, unseen.card.subtitle, "itunes:br:album:789")
+        val style = HomeShelf("Músicas", listOf(visible.card), catalogRole = CatalogShelfRole.GENRE_STYLE_SONGS)
+        val albums = HomeShelf("Álbuns", listOf(unseen.card), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val existing = listOf(style, albums)
+        val known = visibleGenreRecordingMbids(existing, listOf(evidence, unseenEvidence), emptyList())
+        assertEquals(setOf(visible.recordingMbid), known)
+        assertEquals(listOf(unseen.card), genreCommunityShelf(listOf(alternate, unseen), existing, known)?.items)
+        assertTrue(visibleGenreRecordingMbids(existing,
+            listOf(evidence, evidence.copy(recordingMbid = unseen.recordingMbid)), emptyList()).isEmpty())
+    }
 }
