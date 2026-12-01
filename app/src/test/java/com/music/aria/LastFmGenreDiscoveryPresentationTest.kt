@@ -33,4 +33,21 @@ class LastFmGenreDiscoveryPresentationTest {
         assertNull(genreCommunityShelf(rows, listOf(native), emptySet()))
         assertNull(genreCommunityShelf(emptyList(), emptyList(), emptySet()))
     }
+
+    @Test fun exactNativeClickRequiresTheCurrentCardAndProof() {
+        val mbid = "11111111-1111-4111-8111-111111111111"
+        val apple = NativeGenreRecordingEvidence(
+            com.music.aria.data.providers.BuiltInProviderKeys.ITUNES,
+            "itunes:br:track:123", mbid, "Song", "Artist", "itunes:br:album:456",
+        )
+        val card = itunesGenreDiscoveryCard(apple)!!
+        assertEquals(apple, itunesGenreDiscoverySelection(card, listOf(apple)))
+        assertNull(itunesGenreDiscoverySelection(card.copy(title = "Other"), listOf(apple)))
+        assertNull(itunesGenreDiscoverySelection(card, emptyList()))
+        assertNull(itunesGenreDiscoverySelection(card, listOf(apple, apple.copy(nativeAlbumId = "itunes:br:album:789"))))
+        val discogs = DiscogsGenreRecordingProof(123, "1", mbid, "Song", "Artist")
+        val native = discogsGenreRecordingCard(discogs)!!
+        assertEquals(discogs, discogsGenreDiscoverySelection(native, listOf(discogs)))
+        assertNull(discogsGenreDiscoverySelection(native, listOf(discogs.copy(position = "2"))))
+    }
 }
