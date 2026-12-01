@@ -96,7 +96,15 @@ internal data class LabLatentFactorModel(
     ): Map<String, Double> {
         require(catalogKey == this.catalogKey)
         require(cutoff >= trainedBefore)
-        val samples = labFactorSamples(history, eligible, cutoff).filter { it.recordingId in itemFactors }
+        return predictSamples(labFactorSamples(history, eligible, cutoff), eligible)
+    }
+
+    /** Shared frozen fold-in for causal temporal experiments; item space never changes. */
+    internal fun predictSamples(input: List<LabFactorSample>, eligible: Set<String>): Map<String, Double> {
+        require(input.map { it.listenerId }.distinct().size <= 1)
+        require(input.map { it.recordingId }.distinct().size == input.size)
+        require(input.all { it.recordingId in eligible })
+        val samples = input.filter { it.recordingId in itemFactors }.sortedBy { it.recordingId }
         if (samples.isEmpty()) return emptyMap()
         val user = DoubleArray(policy.dimensions)
         repeat(policy.foldInEpochs) {
