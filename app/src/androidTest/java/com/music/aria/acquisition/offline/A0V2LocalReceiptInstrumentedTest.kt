@@ -178,7 +178,8 @@ class A0V2LocalReceiptInstrumentedTest {
             A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
             "fixture-collection",release,group,aliasReference.mapIndexed { i,entry ->
                 A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("alias-source-"+i,
-                    checkNotNull(entry.prepared?.intent?.ids?.recordingMbid),1,i+1)
+                    checkNotNull(entry.prepared?.intent?.ids?.recordingMbid),1,i+1,
+                    if(i==0)"VERY NICE" else checkNotNull(entry.prepared?.intent?.title))
             })
         val verifiedAlias=checkNotNull(com.music.aria.acquisition.a0.A0V2VerifiedTitleAlias.fromReconciled(
             aliasTarget,aliasEdition,"alias-source-0","VERY NICE"))

@@ -117,7 +117,10 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
      * that proof; it does not verify provider data or authenticate audio. */
     enum class ReconciledProvider { ITUNES, APPLE_MUSIC, DISCOGS }
     class ReconciledSlot(val sourceTrackKey:String,val recordingMbid:String,
-        val mediumNumber:Int,val trackNumber:Int) {
+        val mediumNumber:Int,val trackNumber:Int,
+        /** Exact title supplied by the verified provider-track crosswalk.
+         * Required for aliasing; never reconstructed from a search query. */
+        val sourceTitle:String?=null) {
         override fun toString()="ReconciledSlot(redacted)"
     }
     class ReconciledEdition(val provider:ReconciledProvider,val sourceReleaseKey:String,

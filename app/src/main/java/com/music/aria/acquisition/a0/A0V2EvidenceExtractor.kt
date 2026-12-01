@@ -46,7 +46,8 @@ internal class A0V2VerifiedTitleAlias private constructor(
         trackNumber.takeIf { mediumNumber==1 &&
             referenceSlots.all { it.medium==1 } && queryFor(target)!=null }
 
-    private data class SlotIdentity(val key:String,val recording:String,val medium:Int,val track:Int)
+    private data class SlotIdentity(val key:String,val recording:String,val medium:Int,val track:Int,
+        val sourceTitle:String)
 
     fun matchesEdition(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition):Boolean {
         val slot=edition.slots.singleOrNull { it.sourceTrackKey==sourceTrackKey } ?:return false
@@ -60,12 +61,16 @@ internal class A0V2VerifiedTitleAlias private constructor(
 
     companion object {
         private fun snapshot(edition:A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition)=
-            edition.slots.map { SlotIdentity(it.sourceTrackKey,it.recordingMbid,it.mediumNumber,it.trackNumber) }
+            edition.slots.map { SlotIdentity(it.sourceTrackKey,it.recordingMbid,it.mediumNumber,
+                it.trackNumber,it.sourceTitle.orEmpty()) }
 
         private fun validSlots(slots:List<SlotIdentity>):Boolean {
-            fun safe(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
-            if(slots.size !in 4..64 || slots.any { !safe(it.key) || !safe(it.recording) ||
-                    it.medium<=0 || it.track<=0 } ||
+            fun safeKey(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
+            fun safeTitle(title:String)=title.isNotBlank() && title.length<=512 &&
+                !title.any(Char::isISOControl) && A0CandidateRank.safeDisplayName(title)==title &&
+                A0CandidateRank.tokens(title).isNotEmpty()
+            if(slots.size !in 4..64 || slots.any { !safeKey(it.key) || !safeKey(it.recording) ||
+                    !safeTitle(it.sourceTitle) || it.medium<=0 || it.track<=0 } ||
                 slots.map { it.key }.distinct().size!=slots.size ||
                 slots.map { it.recording }.distinct().size!=slots.size)return false
             var medium=1
@@ -118,8 +123,14 @@ internal class A0V2VerifiedTitleAlias private constructor(
                 (prepared.trackNumber!=null && prepared.trackNumber!=slot.trackNumber) ||
                 edition.sourceReleaseKey.isBlank() || sourceTrackKey.isBlank() ||
                 intent.expectedDurationSeconds==null || intent.artistCredits.isEmpty())return null
+            // The alias must be carried by the exact reconciled provider slot.
+            // A free-standing caller string is not evidence of provider metadata.
+            val sourceTitle=slot.sourceTitle ?:return null
+            if(sourceTitle!=alternateTitle)return null
+            val alternate=A0CandidateRank.tokens(sourceTitle)
+            if(edition.slots.count { A0CandidateRank.tokens(it.sourceTitle.orEmpty())==alternate }!=1)
+                return null
             val canonical=A0CandidateRank.tokens(intent.title)
-            val alternate=A0CandidateRank.tokens(alternateTitle)
             // Never reorder or remove a version descriptor. A richer
             // catalog version contract is required before aliasing such titles.
             val versionWords=setOf("version","ver","live","remix","acoustic","demo",
@@ -130,7 +141,7 @@ internal class A0V2VerifiedTitleAlias private constructor(
             val query=com.music.aria.download.SoulseekDownloadRouting.automaticQuery(
                 intent.artistCredits.joinToString(" "),alternateTitle,true) ?:return null
             return A0V2VerifiedTitleAlias(target.trackId,recording,release,group,
-                intent.title,alternateTitle,query,edition.sourceReleaseKey,sourceTrackKey,edition.provider,
+                intent.title,sourceTitle,query,edition.sourceReleaseKey,sourceTrackKey,edition.provider,
                 slot.mediumNumber,slot.trackNumber,target.query,intent.requestedAlbum,
                 intent.expectedDurationSeconds,intent.artistCredits.toList(),referenceSlots)
         }
