@@ -14,7 +14,8 @@ class LastFmGenreDiscoveryReadTest {
         )
         assertEquals(expected, lastFmGenreDiscoveryCapabilities(BuiltInProviderKeys.ITUNES).toSet())
         assertEquals(
-            expected,
+            expected - (ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES) +
+                (ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB),
             lastFmGenreDiscoveryCapabilities(BuiltInProviderKeys.APPLE_MUSIC_WEB).toSet(),
         )
         assertEquals(
