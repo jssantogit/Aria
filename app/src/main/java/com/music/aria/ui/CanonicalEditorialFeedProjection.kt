@@ -365,7 +365,10 @@ internal fun projectCanonicalGenreState(
         orderGenreStyleSongsWithCommunity(
             base, amsGenreDiscoveryCards(releases, selected),
             popular?.items.orEmpty().mapNotNull { it.browseId }.toSet(),
-            visibleGenreRecordingMbids(listOfNotNull(popular), amsRecordingEvidence, emptyList()),
+            visibleGenreRecordingMbids(
+                base.filterNot { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS },
+                amsRecordingEvidence, emptyList(),
+            ),
         )
     } else base
     val displayed = enrichedBase + listOfNotNull(community)
