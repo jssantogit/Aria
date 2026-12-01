@@ -36,12 +36,19 @@ internal fun musicBrainzGenreDiscoveryCard(row: CanonicalCatalogSearchRow): Shel
 /** A repeated native route with conflicting identity is not a useful
  * candidate. Preserve the source's rank and reject contradictions before
  * removing duplicate recordings. */
+private fun normalizedGenreDiscoveryCredit(value: String): String =
+    java.text.Normalizer.normalize(value.trim(), java.text.Normalizer.Form.NFKC)
+        .replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+
+private fun normalizedGenreDiscoveryIdentity(card: ShelfItem): Pair<String, String> =
+    normalizedGenreDiscoveryCredit(card.title) to normalizedGenreDiscoveryCredit(card.subtitle)
+
 internal fun uniqueGenreDiscoveryCards(candidates: List<GenreDiscoveryCard>): List<GenreDiscoveryCard> {
     val uniqueRoutes = candidates.filter { !it.card.browseId.isNullOrBlank() }
         .groupBy { it.card.browseId }.values.mapNotNull { it.distinct().singleOrNull() }
     return uniqueRoutes.groupBy { it.recordingMbid }.values.mapNotNull { proofs ->
         proofs.takeIf {
-            it.map { proof -> proof.card.title to proof.card.subtitle }.distinct().size == 1
+            it.map { proof -> normalizedGenreDiscoveryIdentity(proof.card) }.distinct().size == 1
         }?.firstOrNull()
     }
 }
@@ -56,9 +63,7 @@ internal fun diverseGenreDiscoveryCards(
     require(limit in 1..12)
     val leader = ranked.firstOrNull() ?: return emptyList()
     val seen = mutableSetOf<String>()
-    fun credit(candidate: GenreDiscoveryCard) = java.text.Normalizer.normalize(
-        candidate.card.subtitle.trim(), java.text.Normalizer.Form.NFKC,
-    ).replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+    fun credit(candidate: GenreDiscoveryCard) = normalizedGenreDiscoveryCredit(candidate.card.subtitle)
     credit(leader).takeIf { it.isNotBlank() }?.let(seen::add)
     val varied = mutableListOf(leader)
     for (candidate in ranked.drop(1)) {
