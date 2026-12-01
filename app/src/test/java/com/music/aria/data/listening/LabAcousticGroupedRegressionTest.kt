@@ -13,6 +13,15 @@ import org.junit.Test
 class LabAcousticGroupedRegressionTest {
     @Test
     fun groupedRegressionOnTrainedFactorsSeparatesAlignedAndIndependentWaveforms() {
+        runGrouped(false)
+    }
+
+    @Test
+    fun groupedDynamicAblationOnMatchedWaveforms() {
+        runGrouped(true)
+    }
+
+    private fun runGrouped(compareDynamics: Boolean) {
         for (seed in listOf(12345L, 67890L)) {
             val key = LabSharedCatalogKey(seed)
             val cutoff = SyntheticListeningScenario.DRIFT_AT
@@ -50,7 +59,7 @@ class LabAcousticGroupedRegressionTest {
                         track.recordingId, track.artistId, source, clips.map { it.manifest.clipSha256 }.toSet(),
                         "synthetic:aria-lab-waveform-v1"), split)
                     assignments.add(assignment)
-                    val descriptor = requireNotNull(LabAcousticCorpusSplitGate.describe(assignment, clips))
+                    val descriptor = requireNotNull(LabAcousticCorpusSplitGate.describe(assignment, clips, compareDynamics))
                     evidence[track.recordingId] = descriptor
                 }
                 val train = evidence.filterKeys { id -> assignments.any { it.entry.recordingId == id && it.split == LabSplit.CALIBRATION } }
@@ -61,10 +70,21 @@ class LabAcousticGroupedRegressionTest {
                 assertEquals(if (result.predicted > 0) 31 else 0, result.permutationCount)
                 assertTrue(result.permutationsAtLeastAsGood in 0..result.permutationCount)
                 // Only aggregate bounded numeric fixture output, no actual IDs or source bytes.
-                println(listOf("ARIA_ACOUSTIC_REGRESSION_V1", seed, label, known, result.eligible,
+                if (!compareDynamics) println(listOf("ARIA_ACOUSTIC_REGRESSION_V1", seed, label, known, result.eligible,
                     result.predicted, result.meanSquaredError, result.meanControlSquaredError,
                     result.meanPermutedMse, result.bestPermutedMse, result.permutationCount,
                     result.permutationsAtLeastAsGood, result.definedCosinePairs).joinToString(",") { it?.toString() ?: "" })
+                if (compareDynamics) {
+                    val dynamic = LabAcousticRegressionBenchmark.evaluateValidation(model, assignments, train, eval, includeDynamics = true)
+                    assertEquals(result.eligible, dynamic.eligible)
+                    assertEquals(result.predicted, dynamic.predicted)
+                    assertEquals(result.meanControlSquaredError, dynamic.meanControlSquaredError)
+                    assertEquals(result.permutationCount, dynamic.permutationCount)
+                    println(listOf("ARIA_ACOUSTIC_ABLATION_V2", seed, label, result.eligible, result.predicted,
+                        result.meanSquaredError, dynamic.meanSquaredError, dynamic.meanControlSquaredError,
+                        result.meanPermutedMse, dynamic.meanPermutedMse, dynamic.permutationCount,
+                        dynamic.permutationsAtLeastAsGood).joinToString(",") { it?.toString() ?: "" })
+                }
             }
         }
     }
