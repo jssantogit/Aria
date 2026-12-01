@@ -56,3 +56,28 @@ internal fun <T> rememberLastFmGenreDiscovery(
     }
     return snapshot.takeIf { lease?.isCurrent() == true && evidence.isNotEmpty() }
 }
+
+/** Observe both permission changes and MB discovery publication. */
+@Composable
+internal fun rememberGenreCommunityAccess(): Set<ProviderKey> {
+    val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    return remember(policy) {
+        listOf(BuiltInProviderKeys.ITUNES, BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            BuiltInProviderKeys.DISCOGS, BuiltInProviderKeys.MUSICBRAINZ)
+            .filter { provider ->
+                ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+                    lastFmGenreDiscoveryCapabilities(provider))?.isCurrent() == true
+            }.toSet()
+    }
+}
+
+@Composable
+internal fun rememberMusicBrainzCommunityRows(
+    viewModel: MainViewModel, tag: String?,
+): List<com.music.aria.ui.screens.CanonicalCatalogSearchRow> {
+    val session by viewModel.musicBrainzGenreDiscovery.collectAsStateWithLifecycle()
+    val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    return remember(session, policy, tag) {
+        tag?.let(viewModel::currentMusicBrainzGenreDiscovery).orEmpty()
+    }
+}
