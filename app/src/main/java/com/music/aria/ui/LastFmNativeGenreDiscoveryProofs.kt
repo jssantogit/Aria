@@ -11,6 +11,17 @@ private fun <T> conflictingGenreRecordingIds(
 ): Set<String> = proofs.map(identity).groupBy { it.recordingMbid }
     .filterValues { it.distinct().size > 1 }.keys
 
+/** A single native route cannot identify two recordings. Quarantine every
+ * MBID claimed by that route, even if one also has a clean alternate edition.
+ * Other recordings remain eligible; identical duplicate proofs are harmless. */
+internal fun <T, R> ambiguousGenreRouteRecordingIds(
+    proofs: List<T>,
+    route: (T) -> R,
+    recordingId: (T) -> String,
+): Set<String> = proofs.groupBy(route).values.flatMap { claims ->
+    claims.map(recordingId).distinct().takeIf { it.size > 1 }.orEmpty()
+}.toSet()
+
 /** Reuse native track/album and release/position proof contracts. Last.fm
  * does not supply a destination or expand editorial membership. */
 internal fun admittedAppleGenreDiscoveryProofs(
@@ -23,6 +34,8 @@ internal fun admittedAppleGenreDiscoveryProofs(
     val conflicting = conflictingGenreRecordingIds(providerProofs) {
         GenreDiscoveryIdentity(it.recordingMbid, it.title, it.artist)
     }
+    val ambiguousRoutes = ambiguousGenreRouteRecordingIds(providerProofs,
+        { it.nativeTrackId }, { it.recordingMbid })
     val matching = providerProofs.groupBy { it.nativeTrackId }.values.mapNotNull { it.distinct().singleOrNull() }
         .filter {
             if (provider == BuiltInProviderKeys.ITUNES) nativeItunesGenreAlbumRoute(it) != null
@@ -35,7 +48,7 @@ internal fun admittedAppleGenreDiscoveryProofs(
             }
         }
     val ids = nativeGenrePopularityRows(matching, setOf(provider)).map { it.musicBrainzId }.toSet()
-    return matching.filter { it.recordingMbid in ids && it.recordingMbid !in conflicting }
+    return matching.filter { it.recordingMbid in ids && it.recordingMbid !in conflicting && it.recordingMbid !in ambiguousRoutes }
 }
 
 internal fun selectAppleGenreDiscovery(
@@ -59,11 +72,14 @@ internal fun admittedDiscogsGenreDiscoveryProofs(
     val conflicting = conflictingGenreRecordingIds(proofs) {
         GenreDiscoveryIdentity(it.recordingMbid, it.title, it.artist)
     }
+    val ambiguousRoutes = ambiguousGenreRouteRecordingIds(proofs,
+        { it.releaseId to it.position }, { it.recordingMbid })
     val matching = proofs.groupBy { it.releaseId to it.position }.values
         .mapNotNull { it.distinct().singleOrNull() }
     val ids = discogsGenrePopularityIds(matching).toSet()
     return matching.filter {
-        it.recordingMbid in ids && it.recordingMbid !in conflicting && discogsGenreRecordingCard(it) != null
+        it.recordingMbid in ids && it.recordingMbid !in conflicting &&
+            it.recordingMbid !in ambiguousRoutes && discogsGenreRecordingCard(it) != null
     }
 }
 
