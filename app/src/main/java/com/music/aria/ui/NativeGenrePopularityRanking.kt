@@ -47,10 +47,10 @@ internal fun rankNativeGenreRecordings(
         .map { it.musicBrainzId }.toSet()
     val currentIds = nativeGenrePopularityRows(current, admitted)
         .map { it.musicBrainzId }.toSet()
-    val candidates = requested.filter { it.provider == provider && it.recordingMbid in requestedIds }
-        .groupBy { it.nativeTrackId }.values.mapNotNull { it.distinct().singleOrNull() }
-    val currentByTrack = current.filter { it.provider == provider }
-        .groupBy { it.nativeTrackId }.mapValues { (_, rows) -> rows.distinct().singleOrNull() }
+    val candidates = admittedNativeGenreRecordingEvidence(requested, admitted)
+        .filter { it.recordingMbid in requestedIds }
+    val currentByTrack = admittedNativeGenreRecordingEvidence(current, admitted)
+        .associateBy { it.nativeTrackId }
     val stillVerified = candidates.filter {
         it.recordingMbid in currentIds && currentByTrack[it.nativeTrackId] == it
     }.groupBy { it.recordingMbid }
