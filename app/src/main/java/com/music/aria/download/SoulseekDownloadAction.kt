@@ -51,17 +51,8 @@ internal object SoulseekDownloadAction {
         if(explicitTrackMbid!=null && !target.trackMbid.equals(explicitTrackMbid,ignoreCase=true))
             return Result.REFUSED
         val fresh=prepareCatalogRecording(context,mbid,explicitTrackMbid) ?:return Result.REFUSED
-        val entry=SoulseekBatchPlan.fromPrepared(target) ?:return Result.REFUSED
-        if(fresh.trackMbid!=target.trackMbid || fresh.query!=target.query ||
-            fresh.intent.ids?.releaseMbid!=target.intent.ids?.releaseMbid ||
-            fresh.intent.ids?.releaseGroupMbid!=target.intent.ids?.releaseGroupMbid ||
-            fresh.intent.requestedAlbum!=target.intent.requestedAlbum ||
-            fresh.intent.expectedDurationSeconds!=target.intent.expectedDurationSeconds ||
-            fresh.intent.artistCredits!=target.intent.artistCredits || fresh.intent.title!=target.intent.title ||
-            fresh.intent.requestedVersion!=target.intent.requestedVersion ||
-            fresh.compatibilityRecordingIds!=target.compatibilityRecordingIds ||
-            fresh.requiresUniqueRecordingSlot!=target.requiresUniqueRecordingSlot ||
-            !entry.matchesQuality(fresh.intent.quality))return Result.REFUSED
+        if(!target.matchesFresh(fresh))return Result.REFUSED
+        val entry=SoulseekBatchPlan.fromPrepared(fresh) ?:return Result.REFUSED
         // Do not fabricate a source Song or mark the MBID as a verified local asset.
         return if(Downloads.enqueueSoulseekAuto(context,listOf(entry))) Result.QUEUED else Result.REFUSED
     }

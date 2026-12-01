@@ -160,6 +160,23 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
                 reader.preflight(listOf(prepared)))
             val recordingRequest=reader.prepareRecordingFromTrack(release,rec,track,group)!!
+            assertTrue(recordingRequest.matchesFresh(
+                reader.prepareRecordingFromSlot(rec,track)!!))
+            val storedTrack=dao.catalogMusicBrainzTrack(track)!!
+            dao.upsertCatalogMusicBrainzTrack(storedTrack.copy(trackNumber=2))
+            val moved=reader.prepareRecordingFromSlot(rec,track)!!
+            assertFalse(recordingRequest.matchesFresh(moved))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,
+                reader.preflight(listOf(recordingRequest)))
+            dao.upsertCatalogMusicBrainzTrack(storedTrack)
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
+                reader.preflight(listOf(recordingRequest)))
+            val incomplete=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+                recordingRequest.trackMbid,recordingRequest.query,recordingRequest.intent,
+                recordingRequest.catalogRecordingId,recordingRequest.scope)
+            assertFalse(incomplete.matchesFresh(recordingRequest))
+            assertEquals(A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,
+                reader.preflight(listOf(incomplete)))
             // The bridge accepts only a preidentified local Recording entity,
             // not a raw MBID, display title or provider-native key.
             val known=reader.prepareKnownRecording("recording")!!
@@ -170,6 +187,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertNull(reader.prepareKnownRecording("Song"))
             assertNull(reader.prepareKnownRecording("recording",missing))
             val explicitKnown=reader.prepareKnownRecording("recording",track)!!
+            assertFalse(known.matchesFresh(explicitKnown))
             assertEquals(track,explicitKnown.trackMbid)
             assertFalse(explicitKnown.requiresUniqueRecordingSlot)
             val unique=reader.prepareUniqueRecording(rec)!!

@@ -56,6 +56,38 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         ).filter { it.isNotBlank() && it.length<=180 && !it.any(Char::isISOControl) }
             .map { it.trim().lowercase(Locale.ROOT).replace(Regex("\\s+")," ") }.distinct()
         val authorizesTransfer:Boolean get()=false
+
+        /** One comparison contract for menu confirmation and worker preflight.
+         * Positions and the internal owner are part of the snapshot, not
+         * optional display fields. An incomplete old snapshot cannot silently
+         * become a different edition/slot on revalidation.
+         */
+        internal fun matchesFresh(other:PreparedTrack):Boolean {
+            val a=intent
+            val b=other.intent
+            val aq=a.quality
+            val bq=b.quality
+            return scopeMatchesIntent && other.scopeMatchesIntent &&
+                scope==other.scope && requiresUniqueRecordingSlot==other.requiresUniqueRecordingSlot &&
+                trackMbid==other.trackMbid && query==other.query &&
+                catalogRecordingId!=null && catalogRecordingId==other.catalogRecordingId &&
+                mediumNumber!=null && mediumNumber==other.mediumNumber &&
+                trackNumber!=null && trackNumber==other.trackNumber &&
+                a.origin==A0CanonicalAcquisitionIntent.Origin.CANONICAL_CATALOG &&
+                a.origin==b.origin &&
+                a.ids?.recordingMbid!=null && a.ids.recordingMbid==b.ids?.recordingMbid &&
+                a.ids.releaseMbid!=null && a.ids.releaseMbid==b.ids?.releaseMbid &&
+                a.ids.releaseGroupMbid!=null && a.ids.releaseGroupMbid==b.ids?.releaseGroupMbid &&
+                a.title==b.title && a.artistCredits==b.artistCredits &&
+                a.requestedAlbum==b.requestedAlbum && a.requestedVersion==b.requestedVersion &&
+                a.expectedDurationSeconds==b.expectedDurationSeconds &&
+                a.strictExactRelease==b.strictExactRelease &&
+                compatibilityRecordingIds==other.compatibilityRecordingIds &&
+                aq.preset==bq.preset && aq.strict==bq.strict &&
+                aq.allowedCodecs==bq.allowedCodecs && aq.minBitrateKbps==bq.minBitrateKbps &&
+                aq.minSampleRateHz==bq.minSampleRateHz && aq.minBitDepth==bq.minBitDepth
+        }
+
         override fun toString()="PreparedCatalogTrack(redacted)"
     }
 
@@ -327,17 +359,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             val fresh=(if(track.requiresUniqueRecordingSlot) prepareUniqueRecording(recording,intent.quality)
                 else prepare(release,recording,track.trackMbid,group,intent.quality,track.scope))
                 ?:return Preflight.STALE_TARGET
-            if(!fresh.scopeMatchesIntent || fresh.scope!=track.scope || fresh.requiresUniqueRecordingSlot!=track.requiresUniqueRecordingSlot ||
-                fresh.trackMbid!=track.trackMbid || fresh.intent.ids?.releaseMbid!=release ||
-                fresh.intent.ids?.releaseGroupMbid!=group || fresh.query!=track.query ||
-                fresh.intent.title!=intent.title || fresh.intent.artistCredits!=intent.artistCredits ||
-                fresh.intent.requestedAlbum!=intent.requestedAlbum ||
-                fresh.intent.expectedDurationSeconds!=intent.expectedDurationSeconds ||
-                fresh.intent.requestedVersion!=intent.requestedVersion ||
-                fresh.compatibilityRecordingIds!=track.compatibilityRecordingIds ||
-                (track.mediumNumber!=null && track.mediumNumber!=fresh.mediumNumber) ||
-                (track.trackNumber!=null && track.trackNumber!=fresh.trackNumber))
-                return Preflight.STALE_TARGET
+            if(!track.matchesFresh(fresh))return Preflight.STALE_TARGET
             recordings.add(recording.lowercase(Locale.ROOT))
         }
         if(dao.musicBrainzRecordingLocalAssetClaims(recordings.distinct()).isNotEmpty())
