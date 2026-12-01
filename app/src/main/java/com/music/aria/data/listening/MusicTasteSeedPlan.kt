@@ -17,11 +17,14 @@ internal data class MusicTasteSeedPlan(
     val candidateCount: Int,
     val status: MusicTasteSeedPlanStatus,
     val inputs: Map<String, MusicTasteSeedInput>,
+    /** All historical direct changes, including neutral and clear, for stale-base checks. */
+    val directRatings: Map<String, MusicTasteDirectRating> = emptyMap(),
 ) {
     init {
         require(candidateCount >= 0)
         require(inputs.size <= candidateCount)
-        require(status == MusicTasteSeedPlanStatus.COMPLETE || inputs.isEmpty())
+        require(directRatings.size <= candidateCount)
+        require(status == MusicTasteSeedPlanStatus.COMPLETE || (inputs.isEmpty() && directRatings.isEmpty()))
     }
 }
 
@@ -50,12 +53,14 @@ internal class RoomMusicTasteSeedPlanReader(
         require(cutoff >= 28 * day)
         require(recordingIds.none { it.isBlank() })
         val ids = recordingIds.distinct().sorted()
-        fun result(status: MusicTasteSeedPlanStatus, inputs: Map<String, MusicTasteSeedInput> = emptyMap()) =
-            MusicTasteSeedPlan(cutoff, ids.size, status, inputs)
+        fun result(status: MusicTasteSeedPlanStatus, inputs: Map<String, MusicTasteSeedInput> = emptyMap(),
+            ratings: Map<String, MusicTasteDirectRating> = emptyMap()) =
+            MusicTasteSeedPlan(cutoff, ids.size, status, inputs, ratings)
         if (ids.size > scanLimit) return result(MusicTasteSeedPlanStatus.SCAN_LIMIT)
         if (ids.isEmpty()) return result(MusicTasteSeedPlanStatus.COMPLETE)
         return listening.withTransaction {
             val output = linkedMapOf<String, MusicTasteSeedInput>()
+            val allRatings = linkedMapOf<String, MusicTasteDirectRating>()
             val empty = TasteWindowEvidence(0, 0, 0)
             for (chunk in ids.chunked(chunkSize)) {
                 currentCoroutineContext().ensureActive()
@@ -65,6 +70,7 @@ internal class RoomMusicTasteSeedPlanReader(
                     .temporalTasteEvidence(chunk, cutoff - 28 * day, cutoff - 7 * day, cutoff)
                     .associateBy { it.recordingId }
                 require(ratings.keys.all { it in chunk } && temporal.keys.all { it in chunk })
+                allRatings.putAll(ratings)
                 // Cold IDs are not expanded into thousands of synthetic zero-evidence objects.
                 for (id in (ratings.keys + temporal.keys).sorted()) {
                     val row = temporal[id]
@@ -82,7 +88,7 @@ internal class RoomMusicTasteSeedPlanReader(
                     output[id] = MusicTasteSeedInput(history, rating)
                 }
             }
-            result(MusicTasteSeedPlanStatus.COMPLETE, output.toMap())
+            result(MusicTasteSeedPlanStatus.COMPLETE, output.toMap(), allRatings.toMap())
         }
     }
 }
