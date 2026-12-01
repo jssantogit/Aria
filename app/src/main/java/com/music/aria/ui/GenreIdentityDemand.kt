@@ -10,13 +10,19 @@ import com.music.aria.data.providers.ProviderRuntime
  * authorized. Never grant editorial/identity access from a community signal. */
 internal fun genreIdentityDemandLease(provider: ProviderKey): ProviderReadLease? {
     val gate = ProviderRuntime.gateOrNull() ?: return null
-    val required = listOf(
+    val alternatives = genreIdentityDemandCapabilities(provider)
+    return alternatives.firstNotNullOfOrNull { ProviderReadLease.acquire(gate, it) }
+}
+
+/** Ordered alternatives share the exact same mandatory grants. */
+internal fun genreIdentityDemandCapabilities(provider: ProviderKey): List<List<Pair<ProviderCapability, ProviderKey>>> {
+    val required listOf(
         ProviderCapability.EDITORIAL_DISCOGRAPHY to provider,
         ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
     ) + if (provider == BuiltInProviderKeys.DISCOGS)
         listOf(ProviderCapability.CATALOG_SEARCH to provider) else emptyList()
-    return ProviderReadLease.acquire(gate, required +
-        (ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ))
-        ?: ProviderReadLease.acquire(gate, required +
-            (ProviderCapability.COMMUNITY_DISCOVERY to BuiltInProviderKeys.LASTFM))
+    return listOf(
+        required + (ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ),
+        required + (ProviderCapability.COMMUNITY_DISCOVERY to BuiltInProviderKeys.LASTFM),
+    )
 }
