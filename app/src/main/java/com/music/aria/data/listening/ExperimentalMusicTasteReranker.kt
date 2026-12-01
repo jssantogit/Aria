@@ -56,6 +56,7 @@ internal class ExperimentalMusicTasteReranker(
     private val scorePolicy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val excludeOwnContribution: Boolean = false,
     private val maxCandidates: Int = 2_000,
+    private val guard: MusicTasteMatchGuard = MusicTasteMatchGuard(),
 ) : ExperimentalPersonalReranker {
     init { require(maxCandidates in 1..2_000) }
 
@@ -73,7 +74,7 @@ internal class ExperimentalMusicTasteReranker(
         val result = base.map { candidate ->
             currentCoroutineContext().ensureActive()
             val affinity = builder.match(snapshot.semanticEvidence.getValue(candidate.recordingId),
-                snapshot.profiles.profiles, excludeOwnContribution = excludeOwnContribution)
+                snapshot.profiles.profiles, excludeOwnContribution = excludeOwnContribution, guard = guard)
             candidate.withTasteAdjustment(scorer.score(affinity, candidate.features.explicitRating), scorePolicy)
         }
         return result.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }
