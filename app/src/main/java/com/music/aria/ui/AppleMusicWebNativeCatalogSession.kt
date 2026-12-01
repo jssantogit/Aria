@@ -202,6 +202,68 @@ internal fun amsStyleArtistShelf(artists: List<AppleMusicWebItem>, market: Strin
     return cards.take(24).takeIf { it.isNotEmpty() }?.let { HomeShelf("Artistas do estilo",it, catalogRole = CatalogShelfRole.GENRE_STYLE_ARTISTS) }
 }
 
+/** Coverage counts native identities, not repeated cards or arbitrary headings. */
+internal data class AmsStyleCoverage(
+    val albums: Set<String>, val songs: Set<String>, val artists: Set<String>,
+    val releases: Set<String>, val sections: Int,
+) {
+    val needsEnrichment: Boolean get() = albums.size < 12 || songs.size < 12 ||
+        artists.size < 8 || releases.size < 4 || sections < 5
+}
+
+internal fun amsStyleCoverage(shelves: List<HomeShelf>, market: String): AmsStyleCoverage {
+    val albums = linkedSetOf<String>()
+    val songs = linkedSetOf<String>()
+    val artists = linkedSetOf<String>()
+    val releases = linkedSetOf<String>()
+    val releaseRoles = setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_PLAYLIST_RELEASES,
+        CatalogShelfRole.GENRE_ARTIST_RELEASES)
+    var sections = 0
+    for (shelf in shelves) {
+        var valid = false
+        for (card in shelf.items) {
+            if (card.videoId != null || card.title.isBlank()) continue
+            val id = card.browseId ?: continue
+            if (amsSongStorefront(id) == market) {
+                songs += id
+                valid = true
+                continue
+            }
+            val route = AppleMusicWebNativeRoute.parse(id)?.takeIf { it.storefront == market } ?: continue
+            valid = true
+            when (route.kind) {
+                AppleMusicWebKind.ALBUM -> {
+                    albums += id
+                    if ((shelf.catalogRole ?: amsGenreModuleRole(shelf.title)) in releaseRoles) releases += id
+                }
+                AppleMusicWebKind.ARTIST -> artists += id
+                else -> Unit
+            }
+        }
+        if (valid) sections++
+    }
+    return AmsStyleCoverage(albums, songs, artists, releases, sections)
+}
+
+/** At most 25 exact linked album nominations per search page. Dates on songs
+ * prioritize reads only; foreign, conflicting and already-read links never qualify. */
+internal fun amsStyleRecentHydrationIds(
+    songs: List<AppleMusicWebItem>, market: String, tag: String, today: java.time.LocalDate,
+    hydrated: Set<String>, excluded: Set<String>,
+): List<String> {
+    val ids=amsStyleTrackAlbumIds(songs,market,tag).filterNot {
+        it in hydrated || "apple_music_web:$market:album:$it" in excluded
+    }
+    val linked=amsStyleVerifiedSongRows(songs,market).groupBy { amsStyleSongAlbumId(it,market) }
+    val cutoff=today.minusDays(180)
+    val dated=ids.mapNotNull { id ->
+        linked[id].orEmpty().mapNotNull { row ->
+            row.releaseDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        }.filter { it >= cutoff && it <= today }.maxOrNull()?.let { id to it }
+    }.sortedByDescending { it.second }.map { it.first }
+    return (dated + ids).distinct().take(25)
+}
+
 /** Date is independent evidence: a popular or remastered old album is not a new release. */
 internal fun amsStyleRecentReleaseShelf(
     ids: List<String>, market: String, albums: List<AppleMusicWebItem>,
@@ -837,16 +899,7 @@ internal class AppleMusicWebNativeCatalogSession(
             }.distinctBy { it.browseId }.take(24), catalogRole = parts.mapNotNull { it.catalogRole }.distinct().singleOrNull()
                 ?: amsGenreModuleRole(heading))
         }.filter { it.items.isNotEmpty() }
-        val albums = rails.flatMap { it.items }.mapNotNull { AppleMusicWebNativeRoute.parse(it.browseId) }
-            .filter { it.kind == AppleMusicWebKind.ALBUM }.distinct().size
-        val artistCount = rails.filter { it.title.startsWith("Artistas") }.flatMap { it.items }
-            .mapNotNull { it.browseId }.distinct().size
-        val releaseCount = rails.filter { it.title.startsWith("Lançamentos") }.flatMap { it.items }
-            .mapNotNull { it.browseId }.distinct().size
-        val songCount = rails.flatMap { it.items }.mapNotNull { it.browseId }
-            .filter { amsSongStorefront(it)==storefront }.distinct().size
-        if (albums < 12 || artistCount < 8 || releaseCount < 4 || songCount < 12 ||
-            rails.count { it.items.isNotEmpty() } < 5) {
+        if (amsStyleCoverage(rails,storefront).needsEnrichment) {
             val fallback = searchedStylePlaylists(tag,storefront,composition.excludedIds,styleArtistCache)
             if (!editorialCurrent() || !gate.accept(searchTicket) || fallback == ProviderCallResult.Stale)
                 return ProviderCallResult.Stale
@@ -884,10 +937,10 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
         }
-        val knownRecent = rails.filter { it.title.startsWith("Lançamentos") }
-            .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+        val knownRecent = amsStyleCoverage(rails,storefront).releases
         if (knownRecent.size < 4) {
-            val recent = searchedRecentStyleReleases(tag,storefront,knownRecent + composition.rejectedIds)
+            val recent = searchedRecentStyleReleases(tag,storefront,knownRecent + composition.rejectedIds,
+                target = 4 - knownRecent.size)
             if (!editorialCurrent() || !gate.accept(searchTicket) || recent == ProviderCallResult.Stale)
                 return ProviderCallResult.Stale
             if (recent == ProviderCallResult.Denied) return ProviderCallResult.Denied
@@ -997,53 +1050,82 @@ internal class AppleMusicWebNativeCatalogSession(
             )+related)
         }
 
-    private suspend fun searchedRecentStyleReleases(tag: String, market: String, excluded: Set<String>):
+    private suspend fun searchedRecentStyleReleases(tag: String, market: String, excluded: Set<String>, target: Int):
         ProviderCallResult<HomeShelf?> = admitted(editorial) { gateway ->
             val today=java.time.LocalDate.now()
             val rows=mutableListOf<AppleMusicWebItem>()
             val songs=mutableListOf<AppleMusicWebItem>()
             val hydrated=mutableSetOf<String>()
             fun shelf(): HomeShelf? {
-                val ids=amsStyleAlbumLabelIds(rows,market,tag)+amsStyleTrackAlbumIds(songs,market,tag)
-                return amsStyleRecentReleaseShelf(ids,market,rows,today)?.let { rail ->
-                    rail.copy(items=rail.items.filterNot { it.browseId in excluded })
-                        .takeIf { it.items.isNotEmpty() }
+                val ids=(amsStyleAlbumLabelIds(rows,market,tag)+amsStyleTrackAlbumIds(songs,market,tag))
+                    .filterNot { "apple_music_web:$market:album:$it" in excluded }
+                return amsStyleRecentReleaseShelf(ids,market,rows,today)
+            }
+            val needed=target.coerceIn(1,4)
+            val queries=listOf("$tag ${today.year}","$tag new releases","$tag lançamentos").distinct()
+            suspend fun hydrate(): ProviderCallResult<Unit> {
+                // Prefer exact linked tracks with a recent date as nominations,
+                // but require the album's own verified release date for display.
+                val ids=amsStyleRecentHydrationIds(songs,market,tag,today,hydrated,excluded)
+                if (ids.isEmpty()) return ProviderCallResult.Success(Unit)
+                hydrated += ids
+                return when (val result=gateway.linkedAlbumMetadata(ids,market)) {
+                    ProviderCallResult.Denied -> ProviderCallResult.Denied
+                    ProviderCallResult.Stale -> ProviderCallResult.Stale
+                    is ProviderCallResult.Failed -> {
+                        if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) result
+                        else ProviderCallResult.Success(Unit)
+                    }
+                    is ProviderCallResult.Success -> {
+                        val metadata=when (val outcome=result.value.outcome) {
+                            is AppleMusicWebOutcome.Complete -> outcome.value
+                            is AppleMusicWebOutcome.Partial -> outcome.value
+                            else -> emptyList()
+                        }
+                        rows += metadata.filter { it.id in ids }
+                        ProviderCallResult.Success(Unit)
+                    }
                 }
             }
-            val queries=listOf("$tag ${today.year}","$tag new releases","$tag lançamentos").distinct()
+            // Preserve the first-page budget; follow a second source-issued
+            // cursor only when the verified release shortfall remains.
             for (query in queries) {
                 for (kind in listOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.SONG)) {
-                    when (val result=gateway.search(kind,query,market,limit=25)) {
-                        ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
-                        ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
-                        is ProviderCallResult.Failed -> {
-                            if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return@admitted result
-                        }
-                        is ProviderCallResult.Success -> {
-                            val page=when(val outcome=result.value.outcome) {
+                    var cursor: String? = null
+                    val visited=hashSetOf<String>()
+                    for (index in 1..2) {
+                        val page=when (val result=gateway.search(kind,query,market,
+                            page=index,limit=25,continuation=cursor)) {
+                            ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                            ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                            is ProviderCallResult.Failed -> {
+                                if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return@admitted result
+                                break
+                            }
+                            is ProviderCallResult.Success -> when(val outcome=result.value.outcome) {
                                 is AppleMusicWebOutcome.Complete -> outcome.value
                                 is AppleMusicWebOutcome.Partial -> outcome.value
-                                else -> null
+                                else -> break
                             }
-                            if (kind==AppleMusicWebKind.ALBUM) rows += page?.items.orEmpty()
-                            else songs += page?.items.orEmpty()
                         }
-                    }
-                }
-                val ids=amsStyleTrackAlbumIds(songs,market,tag).filterNot { it in hydrated }.take(25)
-                if (ids.isNotEmpty()) {
-                    hydrated += ids
-                    when (val result=gateway.linkedAlbumMetadata(ids,market)) {
-                        ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
-                        ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
-                        is ProviderCallResult.Failed -> {
-                            if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return@admitted result
+                        if (kind==AppleMusicWebKind.ALBUM) rows += page.items
+                        else {
+                            songs += page.items
+                            when (val result=hydrate()) {
+                                ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                                ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                                is ProviderCallResult.Failed -> return@admitted result
+                                is ProviderCallResult.Success -> Unit
+                            }
                         }
-                        is ProviderCallResult.Success -> rows +=
-                            (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty().filter { it.id in ids }
+                        if ((shelf()?.items?.size ?: 0)>=needed) break
+                        val next=page.nextCursor ?: break
+                        if (page.items.isEmpty() || !visited.add(next)) break
+                        cursor=next
                     }
+                    if ((shelf()?.items?.size ?: 0)>=needed) break
                 }
-                if ((shelf()?.items?.size ?: 0)>=4) break
+                if ((shelf()?.items?.size ?: 0)>=needed) break
             }
             val projected=shelf()
             styleAudit?.invoke("recent-search tag=$tag albums=${rows.size} songs=${songs.size} exactAlbums=${amsStyleAlbumLabelIds(rows,market,tag).size} exactSongs=${amsStyleTrackAlbumIds(songs,market,tag).size} accepted=${projected?.items?.size ?: 0}")
