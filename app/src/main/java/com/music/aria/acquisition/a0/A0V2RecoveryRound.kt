@@ -259,7 +259,10 @@ internal object A0V2RecoveryRound {
             return Report(stop,stop,0,0,0,if(contradictory)1 else 0)
         }
         val requirePosition=A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings)
-        val original=observed.map { A0V2EvidenceExtractor.extract(target,intent,it,verifiedAlias,requirePosition) }
+        val requireDisc=A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings)
+        val original=observed.map {
+            A0V2EvidenceExtractor.extract(target,intent,it,verifiedAlias,requirePosition,requireDisc)
+        }
         val initial=A0V2SelectionPolicy.preview(intent,original)
         val steps=A0V2RecoveryPlanner.plan(initial,observed).steps
         val baseline=Report(initial,initial,steps.size,0,0,0,original.toList())

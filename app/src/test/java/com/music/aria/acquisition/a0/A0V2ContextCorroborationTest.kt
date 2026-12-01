@@ -137,7 +137,8 @@ class A0V2ContextCorroborationTest {
     @Test fun knownEqualDurationLanguageSiblingRequiresExplicitPosition() {
         val original=slot(1,"Love Shot",seconds=200,medium=1,position=1)
         val alternate=slot(2,"Love Shot (Chinese Version)",seconds=200,medium=1,position=14)
-        val reference=listOf(alternate,slot(3,"Evening"),slot(4,"Sunshine"))
+        val reference=listOf(alternate,slot(3,"Evening",medium=1,position=3),
+            slot(4,"Sunshine",medium=1,position=4))
         assertTrue(A0V2EvidenceExtractor.requiresExplicitPosition(original,reference))
         assertFalse(A0V2EvidenceExtractor.requiresExplicitPosition(original,
             listOf(slot(2,"Love Shot (Chinese Version)",seconds=230),slot(3,"Evening"),slot(4,"Sunshine"))))
@@ -153,6 +154,18 @@ class A0V2ContextCorroborationTest {
         val selected=A0V2RecoveryRound.evaluate(original,profile,listOf(unknown,wrong,numbered),reference)
         assertEquals(2,selected.final.selectedIndex)
         assertFalse(selected.authorizesTransfer)
+        val multidisc=listOf(slot(2,"Love Shot (Chinese Version)",seconds=200,medium=2,position=1),
+            slot(3,"Evening",medium=1,position=3),slot(4,"Sunshine",medium=1,position=4))
+        assertTrue(A0V2EvidenceExtractor.requiresExplicitDisc(original,multidisc))
+        assertNull(A0V2RecoveryRound.evaluate(original,profile,listOf(numbered),multidisc).final.selectedIndex)
+        val correctDisc=offer("01x01 - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        val otherDisc=offer("02x01 - Love Shot",seconds=200,directory="Shared/Artist/Album")
+        val evidence=A0V2EvidenceExtractor.extract(original,intent,correctDisc,
+            requireExplicitPosition=true,requireExplicitDisc=true)
+        assertEquals(A0V2SelectionPolicy.Signal.SUPPORTED,evidence.identity.title)
+        assertEquals(A0V2SelectionPolicy.Signal.CONTRADICTED,
+            A0V2EvidenceExtractor.extract(original,intent,otherDisc,
+                requireExplicitPosition=true,requireExplicitDisc=true).identity.releaseContext)
     }
 
     @Test fun explicitLanguageVersionCannotCorroborateUnqualifiedRecording() {

@@ -174,7 +174,7 @@ internal object A0V2EvidenceExtractor {
     private val simplePosition=Regex("^([0-9]{1,3})[ ._-]+")
     private val discPosition=Regex("^([0-9]{2})[xX]([0-9]{2})[ ._-]+")
     private fun positionEvidence(target:SoulseekBatchPlan.Entry,
-        intent:A0CanonicalAcquisitionIntent,filename:String):Signal {
+        intent:A0CanonicalAcquisitionIntent,filename:String,requireDisc:Boolean):Signal {
         val prepared=target.prepared ?:return Signal.UNKNOWN
         val medium=prepared.mediumNumber?.takeIf { it>0 } ?:return Signal.UNKNOWN
         val track=prepared.trackNumber?.takeIf { it>0 } ?:return Signal.UNKNOWN
@@ -192,7 +192,11 @@ internal object A0V2EvidenceExtractor {
         }
         val number=simplePosition.find(stem)?.groupValues?.get(1)?.let(::safe)
             ?:return Signal.UNKNOWN
-        return if(number!=track)Signal.CONTRADICTED else Signal.SUPPORTED
+        return when {
+            number!=track -> Signal.CONTRADICTED
+            requireDisc -> Signal.UNKNOWN
+            else -> Signal.SUPPORTED
+        }
     }
 
     /** Only a known distinct language-version sibling of matching base
@@ -224,6 +228,15 @@ internal object A0V2EvidenceExtractor {
         }
     }
 
+    internal fun requiresExplicitDisc(target:SoulseekBatchPlan.Entry,
+        siblings:List<SoulseekBatchPlan.Entry>):Boolean {
+        if(!requiresExplicitPosition(target,siblings))return false
+        val medium=target.prepared?.mediumNumber ?:return true
+        // Unknown or different disc in the reference cannot be resolved
+        // by a track number alone.
+        return siblings.any { it.prepared?.mediumNumber!=medium }
+    }
+
     fun intent(target:SoulseekBatchPlan.Entry,
         profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):A0CanonicalAcquisitionIntent? {
         if(!target.canonicalMetadataMatches() || !target.matchesQuality(profile))return null
@@ -239,7 +252,8 @@ internal object A0V2EvidenceExtractor {
     fun extract(target:SoulseekBatchPlan.Entry,intent:A0CanonicalAcquisitionIntent,
         choice:A0ObservedCandidateHandoff.Choice,
         verifiedAlias:A0V2VerifiedTitleAlias?=null,
-        requireExplicitPosition:Boolean=false):A0V2SelectionPolicy.Candidate {
+        requireExplicitPosition:Boolean=false,
+        requireExplicitDisc:Boolean=false):A0V2SelectionPolicy.Candidate {
         val claim=choice.claim
         fun rank(query:String)=A0CandidateRank.rank(query,claim.filename,claim.bitrateKbps,
             remotePath=choice.remotePath,format=claim.format,
@@ -265,7 +279,7 @@ internal object A0V2EvidenceExtractor {
             choice.remotePath.any { it.isISOControl() } ||
             A0CandidateRank.safeDisplayName(claim.filename)!=claim.filename ||
             A0CandidateRank.safeDisplayName(choice.remotePath)!=choice.remotePath
-        val position=positionEvidence(target,intent,claim.filename)
+        val position=positionEvidence(target,intent,claim.filename,requireExplicitDisc)
         val title=when {
             unsafe || ranked.titleTermsIncomplete -> Signal.CONTRADICTED
             ambiguous || (requireExplicitPosition && position!=Signal.SUPPORTED) -> Signal.UNKNOWN

@@ -40,7 +40,8 @@ internal object A0V2ContextCorroboration {
             inventory.size !in 1..128 || truncated || folder(source).isBlank())
             return Result(Status.INVALID)
         val initial=A0V2EvidenceExtractor.extract(target,intent,source,verifiedAlias,
-            A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings))
+            A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings),
+            A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings))
         val assessed=A0V2SelectionPolicy.assess(intent,initial)
         if(assessed.conflicts.isNotEmpty())return Result(Status.CONTRADICTORY)
         if(assessed.unknown!=setOf(Reason.RELEASE_CONTEXT) ||
@@ -72,11 +73,12 @@ internal object A0V2ContextCorroboration {
         val unique=byPath.values.map { it.first() }.filter { path(it)!=path(source) }
         val matches=siblings.mapIndexed { index,slot ->
             val expected=contexts[index+1]
-            val requirePosition=A0V2EvidenceExtractor.requiresExplicitPosition(slot,
-                entries.filter { it.trackId!=slot.trackId })
+            val otherSlots=entries.filter { it.trackId!=slot.trackId }
+            val requirePosition=A0V2EvidenceExtractor.requiresExplicitPosition(slot,otherSlots)
+            val requireDisc=A0V2EvidenceExtractor.requiresExplicitDisc(slot,otherSlots)
             unique.filter { candidate ->
                 val c=A0V2EvidenceExtractor.extract(slot,expected,candidate,
-                    requireExplicitPosition=requirePosition)
+                    requireExplicitPosition=requirePosition,requireExplicitDisc=requireDisc)
                 // This sibling is not being acquired; its bitrate/peer
                 // readiness cannot prove or disprove musical identity.
                 val duration=c.claim.durationSeconds
