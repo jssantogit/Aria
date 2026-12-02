@@ -14,6 +14,15 @@ internal class ProviderReadLease private constructor(
 ) {
     fun isCurrent(): Boolean = tickets.all(gate::accept)
 
+    /** Atomic, synchronous queue-admission fence across two leases from the same gate. */
+    fun commitIfCurrent(action: () -> Boolean): Boolean =
+        gate.commitIfCurrent(tickets, action)
+
+    fun commitWith(other: ProviderReadLease, action: () -> Boolean): Boolean {
+        if (gate !== other.gate) return false
+        return gate.commitIfCurrent((tickets + other.tickets).distinct(), action)
+    }
+
     fun cancelJobOnRevoke(job: Job): () -> Unit {
         val unregister = tickets.map { ticket ->
             gate.onRevoke(ticket) {

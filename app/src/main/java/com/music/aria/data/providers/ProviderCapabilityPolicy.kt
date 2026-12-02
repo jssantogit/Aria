@@ -251,6 +251,19 @@ class ProviderPolicyGate(initial: ProviderCapabilityPolicy) {
         }
     }
 
+    /**
+     * Executes one synchronous admission commit while every required ticket
+     * remains valid. Policy replacement/revocation from another thread waits
+     * until the commit returns; callers must keep this block short and
+     * non-suspending (queue admission only, never network or file I/O).
+     */
+    @Synchronized
+    fun commitIfCurrent(tickets: List<ProviderRequestTicket>, action: () -> Boolean): Boolean {
+        if (tickets.isEmpty() || tickets.distinct().size != tickets.size ||
+            tickets.any { !accept(it) }) return false
+        return action()
+    }
+
     fun replace(next: ProviderCapabilityPolicy) {
         val toCancel = mutableListOf<() -> Unit>()
         synchronized(this) {
