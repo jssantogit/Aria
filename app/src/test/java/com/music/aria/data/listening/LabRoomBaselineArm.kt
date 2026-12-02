@@ -33,6 +33,7 @@ internal class LabRoomBaselineArm private constructor(
     private val factorModel: LabLatentFactorModel?,
     private val projectedFactors: Map<String, List<Double>>,
     private val rotateExposureArtist: Boolean,
+    private val supplementManualCompletion: Boolean,
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
     private var sequence = 0
@@ -84,7 +85,8 @@ internal class LabRoomBaselineArm private constructor(
                 history = { LabCollaborativeHistory("evaluation", observed.toList(), ratingActions.toList()) },
                 now = { now },
                 temporalPolicy = LabTemporalFactorPolicy(supportWeighted =
-                    policyMode == LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS),
+                    policyMode == LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS,
+                    supplementManualCompletion = supplementManualCompletion),
                 openColdScope = if (policyMode == LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR)
                     ({ MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true) }) else null,
                 projectedFactors = projectedFactors,
@@ -271,6 +273,7 @@ internal class LabRoomBaselineArm private constructor(
             factorModel: LabLatentFactorModel? = null,
             projectedFactors: Map<String, List<Double>> = emptyMap(),
             rotateExposureArtist: Boolean = false,
+            supplementManualCompletion: Boolean = false,
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
             require(releases.all { it.key in credits && it.value.isNotBlank() })
@@ -286,6 +289,8 @@ internal class LabRoomBaselineArm private constructor(
             require(projectedFactors.isEmpty() || (policyMode == LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS &&
                 factorModel != null && projectedFactors.keys.all { it in credits && it !in factorModel.itemFactors }))
             require(!rotateExposureArtist || (policyMode == LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS && projectedFactors.isEmpty()))
+            require(!supplementManualCompletion || (policyMode == LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS &&
+                !rotateExposureArtist && projectedFactors.isEmpty()))
             val provider = if (metadata.isEmpty()) CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER
                 else "opensubsonic:lab"
             val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java)
@@ -294,7 +299,7 @@ internal class LabRoomBaselineArm private constructor(
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
                 val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider, secondaryMetadata.isNotEmpty(), factorModel,
-                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist)
+                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion)
                 try {
                     arm.seed(credits, releases, metadata, secondaryMetadata)
                     return arm
