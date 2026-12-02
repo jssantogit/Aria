@@ -5,6 +5,7 @@ internal data class LabTemporalFactorPolicy(
     val recentWindowMs: Long = 7 * SyntheticListeningScenario.DAY,
     val recentWeight: Double = 0.65,
     val supportWeighted: Boolean = false,
+    val supplementManualCompletion: Boolean = false,
 ) {
     init {
         require(recentWindowMs in SyntheticListeningScenario.DAY..28 * SyntheticListeningScenario.DAY)
@@ -40,13 +41,16 @@ internal class LabTemporalFactorPredictor(
         // older SET is never resurrected by partitioning into two horizons.
         val latest = history.ratings.associateBy { it.recordingId }.values
             .sortedWith(compareBy<LabRatingAction> { it.at }.thenBy { it.recordingId })
+        val currentRatedIds = latest.filter { it.value != null }.mapTo(hashSetOf()) { it.recordingId }
         fun samples(recent: Boolean): List<LabFactorSample> {
             val partition = LabCollaborativeHistory(
                 history.listenerId,
                 history.observations.filter { (it.endedAt >= boundary) == recent },
                 latest.filter { (it.at >= boundary) == recent },
             )
-            return labFactorSamples(partition, eligible, cutoff)
+            val baseline = labFactorSamples(partition, eligible, cutoff)
+            return if (!policy.supplementManualCompletion) baseline else
+                labSupplementManualCompletionSamples(baseline, partition, currentRatedIds, model.itemFactors.keys)
         }
         val olderSamples = samples(false)
         val recentSamples = samples(true)
