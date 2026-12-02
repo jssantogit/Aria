@@ -9,6 +9,10 @@ BEGIN
  IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=3) IS DISTINCT FROM 'no_eligible_release' THEN
   RAISE EXCEPTION 'official status and release type from different paths';
  END IF;
+ IF EXISTS (SELECT 1 FROM observed WHERE tag_name='jazz fusion' AND net_votes IN (6,7)
+ AND eligibility <> 'no_eligible_release') THEN
+  RAISE EXCEPTION 'data track is not evidence of an eligible audio path';
+ END IF;
  IF (SELECT count(DISTINCT eligibility) FROM observed WHERE tag_name='jazz fusion' AND eligibility IN ('missing_recording','missing_artist_credit','video','unknown_video_status')) <> 4 THEN
   RAISE EXCEPTION 'invalid recording states conflated';
  END IF;
