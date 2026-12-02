@@ -46,6 +46,7 @@ internal class LabPersonalContentProfile(
     older: List<LabPersonalEvidenceSeed>,
     recent: List<LabPersonalEvidenceSeed>,
     donorMetadata: Map<String, MusicSemanticEvidence>,
+    context: List<LabPersonalEvidenceSeed> = emptyList(),
 ) {
     private data class Donor(val seed: LabPersonalEvidenceSeed, val evidence: MusicSemanticEvidence)
     private val fields = MusicSemanticField.values()
@@ -55,8 +56,10 @@ internal class LabPersonalContentProfile(
     }
     private val olderDonors = bind(older, donorMetadata)
     private val recentDonors = bind(recent, donorMetadata)
+    private val contextDonors = bind(context, donorMetadata)
     init {
-        require(donorMetadata.keys == (older + recent).mapTo(hashSetOf()) { it.recordingId })
+        require(context.size <= 16 && context.all { !it.explicit && it.target == 1.0 && it.weight <= 0.5 })
+        require(donorMetadata.keys == (older + recent + context).mapTo(hashSetOf()) { it.recordingId })
         require(donorMetadata.all { (id, row) -> id == row.recordingId })
     }
 
@@ -100,12 +103,18 @@ internal class LabPersonalContentProfile(
     fun predict(candidate: MusicSemanticEvidence): LabPersonalContentPrediction? {
         val a = window(candidate, olderDonors)
         val b = window(candidate, recentDonors)
-        if (a == null && b == null) return null
-        val affinity = when {
-            a == null -> requireNotNull(b).affinity
+        val c = window(candidate, contextDonors)
+        if (a == null && b == null && c == null) return null
+        val durable = when {
+            a == null -> b?.affinity
             b == null -> a.affinity
             else -> 0.35 * a.affinity + 0.65 * b.affinity
         }
-        return LabPersonalContentPrediction(affinity, a?.affinity, b?.affinity, a?.support ?: 0, b?.support ?: 0)
+        // The short intent can refine a matching candidate, not erase unrelated
+        // durable preferences. Without corroboration, preserve exact reference.
+        val affinity = if (c == null) requireNotNull(durable) else
+            if (durable == null) c.affinity else 0.35 * durable + 0.65 * c.affinity
+        return LabPersonalContentPrediction(affinity, a?.affinity, b?.affinity, a?.support ?: 0, b?.support ?: 0,
+            c?.affinity, c?.support ?: 0)
     }
 }
