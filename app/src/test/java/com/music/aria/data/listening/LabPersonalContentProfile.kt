@@ -112,8 +112,12 @@ internal class LabPersonalContentProfile(
         }
         // The short intent can refine a matching candidate, not erase unrelated
         // durable preferences. Without corroboration, preserve exact reference.
-        val affinity = if (c == null) requireNotNull(durable) else
-            if (durable == null) c.affinity else 0.35 * durable + 0.65 * c.affinity
+        val affinity = when {
+            c == null -> requireNotNull(durable)
+            durable == null -> c.affinity
+            c.affinity <= durable -> durable
+            else -> durable + 0.65 * (c.affinity - durable)
+        }
         return LabPersonalContentPrediction(affinity, a?.affinity, b?.affinity, a?.support ?: 0, b?.support ?: 0,
             c?.affinity, c?.support ?: 0)
     }
