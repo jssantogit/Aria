@@ -153,6 +153,8 @@ fun BrowseActionsSheet(
      * open an album from a track's Library context menu. */
     onOpenAlbum: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null,
+    /** Transient value for explicit native edition preparation before queue admission. */
+    downloadAllValue: String? = null,
     /**
      * Shares the release's own YouTube Music link — the album/playlist
      * counterpart to a track's own Share row in [SongActionsSheet]. Null for
@@ -298,7 +300,10 @@ fun BrowseActionsSheet(
                 // as downloaded once every one of its tracks is in the saved set,
                 // not from any record of the release itself. Empty for a card whose
                 // page was never opened, which is not an answer either way.
-                val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
+                val requestedIds = target.browseId?.let { requested[it] }.orEmpty()
+                val ids = remember(target.songs,requestedIds) {
+                    target.songs.mapTo(HashSet()) { it.videoId }.ifEmpty { requestedIds }
+                }
                 val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
                 ActionRow(
                     icon = when {
@@ -310,7 +315,7 @@ fun BrowseActionsSheet(
                     value = when {
                         waiting -> stringResource(R.string.downloading)
                         downloaded -> stringResource(R.string.downloaded)
-                        else -> null
+                        else -> downloadAllValue
                     },
                     onClick = download,
                 )
