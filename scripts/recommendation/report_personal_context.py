@@ -16,9 +16,10 @@ MAX_BYTES = 32 * 1024 * 1024
 
 def parse_context(line):
     c = line.strip().split(",")
-    if len(c) != 24 or c[0] != CONTEXT[:-1]:
+    if len(c) != 30 or c[0] != CONTEXT[:-1]:
         raise ValueError("invalid context width")
-    _, w, o, p, m, steps, offset, support, score_changed, order_changed, *values = c
+    (_, w, o, p, m, steps, offset, support, score_changed, order_changed,
+     ref_ndcg, next_ndcg, ndcg_delta, ref_precision, next_precision, precision_delta, *values) = c
     w, o, offset, support, score_changed, order_changed = map(
         int, (w, o, offset, support, score_changed, order_changed))
     if (CONTEXT_KEYS.get((w, o)) != offset or steps != "8" or not 0 <= support <= 8 or
@@ -26,10 +27,30 @@ def parse_context(line):
         raise ValueError("invalid context cell")
     if p not in PROFILES or m not in MODES:
         raise ValueError("unexpected profile or mode")
+    def number(value):
+        return float(value) if value else None
+    ref_ndcg, next_ndcg, ndcg_delta = map(number, (ref_ndcg, next_ndcg, ndcg_delta))
+    ref_precision, next_precision, precision_delta = map(
+        number, (ref_precision, next_precision, precision_delta))
+    if ((ref_ndcg is None) != (next_ndcg is None) or
+            (ref_ndcg is None) != (ndcg_delta is None)):
+        raise ValueError("undefined NDCG does not reconcile")
+    for value in (ref_ndcg, next_ndcg, ref_precision, next_precision):
+        if value is not None and (not math.isfinite(value) or not 0 <= value <= 1):
+            raise ValueError("invalid ranking metric")
+    if ndcg_delta is not None and (not math.isfinite(ndcg_delta) or
+            abs(ndcg_delta - (next_ndcg - ref_ndcg)) > 1e-10):
+        raise ValueError("NDCG delta does not reconcile")
+    if (not math.isfinite(precision_delta) or not -1 <= precision_delta <= 1 or
+            abs(precision_delta - (next_precision - ref_precision)) > 1e-10):
+        raise ValueError("precision delta does not reconcile")
     a, b = validate_arm(values[::2]), validate_arm(values[1::2])
     if order_changed == 0 and a != b:
         raise ValueError("unchanged ranking changed exposure results")
-    return (w, o, p, m), (a, b, support, score_changed, order_changed)
+    return (w, o, p, m), (
+        a, b, support, score_changed, order_changed, ref_ndcg, next_ndcg, ndcg_delta,
+        ref_precision, next_precision, precision_delta,
+    )
 
 
 def parse_lane(line):
@@ -86,12 +107,26 @@ def lane_summary(rows):
 
 
 def context_summary(rows):
-    # Support, score changes and full-order changes are distinct from exposure outcomes.
+    # Support, score changes, full-order changes and ranking quality are distinct measures.
     result = summarize_session([(r[0], r[1], r[2]) for r in rows])
     result["context_supported_decisions"] = result.pop("recovery_promotions")
     result["context_supported_pairs"] = result.pop("recovery_active_pairs")
     result["context_score_changed_decisions"] = sum(r[3] for r in rows)
     result["context_order_changed_decisions"] = sum(r[4] for r in rows)
+    ndcg = [r for r in rows if r[7] is not None]
+    result["ndcg_defined_pairs"] = len(ndcg)
+    result["ndcg_reference"] = sum(r[5] for r in ndcg) / len(ndcg) if ndcg else None
+    result["ndcg_context"] = sum(r[6] for r in ndcg) / len(ndcg) if ndcg else None
+    result["ndcg_delta"] = sum(r[7] for r in ndcg) / len(ndcg) if ndcg else None
+    result["ndcg_wins"] = sum(r[7] > 1e-12 for r in ndcg)
+    result["ndcg_ties"] = sum(abs(r[7]) <= 1e-12 for r in ndcg)
+    result["ndcg_losses"] = sum(r[7] < -1e-12 for r in ndcg)
+    result["precision_reference"] = sum(r[8] for r in rows) / len(rows) if rows else None
+    result["precision_context"] = sum(r[9] for r in rows) / len(rows) if rows else None
+    result["precision_delta"] = sum(r[10] for r in rows) / len(rows) if rows else None
+    result["precision_wins"] = sum(r[10] > 1e-12 for r in rows)
+    result["precision_ties"] = sum(abs(r[10]) <= 1e-12 for r in rows)
+    result["precision_losses"] = sum(r[10] < -1e-12 for r in rows)
     return result
 
 
