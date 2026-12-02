@@ -14,7 +14,7 @@ internal fun labPersonalContextSeeds(
     val window = 2 * 86_400_000L
     require(cutoff >= window)
     val recentHistory = history.filter { it.recordingId in eligible &&
-        it.endedAt >= cutoff - window && it.endedAt < cutoff }
+        it.endedAt > cutoff - window && it.endedAt < cutoff }
     require(recentHistory.all { it.startedAt >= 0 && it.startedAt < it.endedAt })
     require(recentHistory.zipWithNext().all { (a, b) -> a.endedAt < b.startedAt })
     require(ratings.all { (id, row) -> id == row.recordingId &&
