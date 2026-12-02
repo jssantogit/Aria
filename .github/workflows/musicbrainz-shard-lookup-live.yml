@@ -1,0 +1,55 @@
+name: Aria · MusicBrainz exact shard lookup live probe
+on:
+  push:
+    branches: [audit/musicbrainz-shard-lookup-live-20261202]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Fixed 12 genre corpus, two candidates each
+        env:
+          ARIA_MB_SHARD_LOOKUP_LIVE: '1'
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzShardLookupLiveTest'
+      - name: Validate aggregate only
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          files=list(Path('app/build/test-results').rglob('TEST-com.music.aria.MusicBrainzShardLookupLiveTest.xml'))
+          if len(files)!=1: raise SystemExit("missing live test")
+          root=ET.parse(files[0]).getroot()
+          if root.find('.//skipped') is not None: raise SystemExit("live test skipped")
+          rows=[line for out in root.iter('system-out') for line in (out.text or '').splitlines() if line.startswith('MB_SHARD_LOOKUP|')]
+          expected={'indie pop','alternative rock','neo soul','jazz fusion','death metal','baroque','dark ambient','trap','house','black metal','indie folk','post-punk'}
+          data=[dict(i.split('=',1) for i in line.split('|')[1:]) for line in rows]
+          if len(data)!=12 or {r['tag'] for r in data}!=expected: raise SystemExit("incomplete corpus")
+          for r in data:
+              n,a,u,j,c,i=map(int,(r[k] for k in ('candidates','accepted','unavailable','rejected','changed_votes','invalid')))
+              if not(0<=n<=2 and min(a,u,j,c,i)>=0 and a+u+j==n and c<=a and i==0):
+                  raise SystemExit("invalid accounting")
+          Path('musicbrainz-shard-lookup-aggregate.txt').write_text('\n'.join(rows)+'\n')
+          for row in rows: print(row)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: musicbrainz-shard-lookup-aggregate
+          path: musicbrainz-shard-lookup-aggregate.txt
+          if-no-files-found: warn
+          retention-days: 7
