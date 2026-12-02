@@ -397,6 +397,47 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertFalse(reader.revalidateReconciledEditionBatch(preparedBatch))
             dao.upsertCatalogMusicBrainzTrack(beforeMove)
             assertTrue(reader.revalidateReconciledEditionBatch(preparedBatch))
+            val proofKey=com.music.aria.acquisition.a0.A0ProviderEditionProof.Key(
+                com.music.aria.acquisition.a0.A0ProviderEditionProof.Provider.ITUNES,"br","source-album")
+            val canonicalSlots=slots.mapIndexed { index,slot ->
+                com.music.aria.acquisition.a0.A0ProviderEditionProof.CanonicalSlot(
+                    track(index+1),slot.recordingMbid,slot.mediumNumber,slot.trackNumber)
+            }
+            val providerSource=com.music.aria.acquisition.a0.A0ProviderEditionProof.Source(
+                proofKey,"revision-1",true,slots.map {
+                    com.music.aria.acquisition.a0.A0ProviderEditionProof.SourceSlot(
+                        it.sourceTrackKey,it.mediumNumber,it.trackNumber)
+                })
+            val providerCanonical=com.music.aria.acquisition.a0.A0ProviderEditionProof.Canonical(
+                release,group,canonicalSlots)
+            val crosswalk=com.music.aria.acquisition.a0.A0ProviderEditionProof.Crosswalk(
+                proofKey,"revision-1",release,group,slots.zip(canonicalSlots).map { (slot,canonical) ->
+                    com.music.aria.acquisition.a0.A0ProviderEditionProof.Claim(slot.sourceTrackKey,canonical,
+                        com.music.aria.acquisition.a0.A0ProviderEditionProof.Evidence.VERIFIED_EDITION_AND_SLOT)
+                })
+            val proof=checkNotNull(com.music.aria.acquisition.a0.A0ProviderEditionProof.evaluate(
+                providerSource,providerCanonical,crosswalk))
+            val providerBatch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+            assertFalse(providerBatch.authorizesTransfer)
+            assertFalse(reader.revalidateReconciledEditionBatch(providerBatch))
+            assertTrue(reader.revalidateProviderEditionBatch(providerBatch,proof){true})
+            val wrongSlots=canonicalSlots.toMutableList().apply {
+                this[0]=this[0].copy(trackMbid="99999999-9999-4999-8999-999999999999")
+            }
+            val wrongProof=checkNotNull(com.music.aria.acquisition.a0.A0ProviderEditionProof.evaluate(
+                providerSource,providerCanonical.copy(slots=wrongSlots),
+                crosswalk.copy(claims=crosswalk.claims.zip(wrongSlots).map { (claim,slot) ->
+                    claim.copy(slot=slot)
+                })))
+            assertNull(reader.prepareProviderEditionBatch(wrongProof))
+            dao.upsertCatalogMusicBrainzTrack(beforeMove.copy(trackNumber=5))
+            assertFalse(reader.revalidateProviderEditionBatch(providerBatch,proof){true})
+            dao.upsertCatalogMusicBrainzTrack(beforeMove)
+            assertFalse(reader.revalidateProviderEditionBatch(providerBatch,proof){true})
+            val newBatch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+            assertTrue(reader.revalidateProviderEditionBatch(newBatch,proof){true})
+            assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){false})
+            assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){true})
         } finally { db.close() }
     }
 
