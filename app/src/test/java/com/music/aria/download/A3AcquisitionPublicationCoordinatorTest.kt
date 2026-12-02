@@ -29,6 +29,60 @@ class A3AcquisitionPublicationCoordinatorTest {
 
     private fun result()=A2LocalAudioPublisher.Published(uri,128,"a".repeat(64),"audio/x-wav")
 
+    @Test fun exactRequestReceiptAndObservedBytesRemainSeparateAfterRestart() {
+        val store=MemoryStore();val ledger=A3AcquisitionLedger(store)
+        val target=A3AcquisitionLedger.CanonicalTarget(
+            "11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444")
+        ledger.reserveAutomaticBatch(listOf(A3AcquisitionLedger.AutomaticSlot(id,
+            target.recordingIdentity,"Artist - Song","Album",canonicalTarget=target)))
+        assertNull(ledger.publishedCanonicalRequest(target))
+        for(phase in listOf(A3AcquisitionLedger.Phase.SEARCHING,A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+            A3AcquisitionLedger.Phase.SELECTED,A3AcquisitionLedger.Phase.TRANSFERRING,A3AcquisitionLedger.Phase.STAGED))
+            ledger.advance(id,phase)
+        A3AcquisitionPublicationCoordinator(ledger) { false }.publish(id) { result() }
+        val reopened=A3AcquisitionLedger(store)
+        assertEquals(id,reopened.publishedCanonicalRequest(target)?.id)
+        val recordingScope=A3AcquisitionLedger.CanonicalTarget(target.recordingMbid,
+            target.releaseMbid,target.trackMbid,target.groupMbid,strictExactRelease=false)
+        assertNull(reopened.publishedCanonicalRequest(recordingScope))
+        val other=A3AcquisitionLedger.CanonicalTarget(target.recordingMbid,
+            "55555555-5555-4555-8555-555555555555",target.trackMbid,target.groupMbid)
+        assertNull(reopened.publishedCanonicalRequest(other))
+        assertTrue(reopened.matchesPublishedBytes(id,uri,128,"a".repeat(64)))
+        assertFalse(reopened.matchesPublishedBytes(id,uri,128,"b".repeat(64)))
+        assertFalse(reopened.matchesPublishedBytes(id,uri,129,"a".repeat(64)))
+        assertFalse(reopened.matchesPublishedBytes(id,uri+"1",128,"a".repeat(64)))
+        for(value in listOf(target.recordingMbid,target.releaseMbid,target.trackMbid,target.groupMbid,"a".repeat(64)))
+            assertFalse(store.data!!.contains(value))
+    }
+
+    @Test fun recordingRequestReceiptNeverRepresentsExactEdition() {
+        val store=MemoryStore();val ledger=A3AcquisitionLedger(store)
+        val target=A3AcquisitionLedger.CanonicalTarget(
+            "11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444",
+            strictExactRelease=false)
+        ledger.reserveAutomaticBatch(listOf(A3AcquisitionLedger.AutomaticSlot(id,
+            target.recordingIdentity,"Artist - Song","Album",canonicalTarget=target)))
+        for(phase in listOf(A3AcquisitionLedger.Phase.SEARCHING,A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+            A3AcquisitionLedger.Phase.SELECTED,A3AcquisitionLedger.Phase.TRANSFERRING,A3AcquisitionLedger.Phase.STAGED))
+            ledger.advance(id,phase)
+        A3AcquisitionPublicationCoordinator(ledger) { false }.publish(id) { result() }
+        val reopened=A3AcquisitionLedger(store)
+        assertEquals(id,reopened.publishedCanonicalRequest(target)?.id)
+        val exact=A3AcquisitionLedger.CanonicalTarget(target.recordingMbid,target.releaseMbid,
+            target.trackMbid,target.groupMbid)
+        assertNull(reopened.publishedCanonicalRequest(exact))
+    }
+
+    @Test fun legacyAvailableReceiptWithoutDigestIsNotByteProof() {
+        val store=MemoryStore();val ledger=staged(store)
+        ledger.advance(id,A3AcquisitionLedger.Phase.PUBLISHING)
+        ledger.available(id,uri,128)
+        assertFalse(A3AcquisitionLedger(store).matchesPublishedBytes(id,uri,128,"a".repeat(64)))
+    }
+
     @Test fun completedPublisherBecomesDurableLocalUriNotSeparateLibraryKind() {
         val store=MemoryStore();val journal=staged(store)
         val deleted=mutableListOf<String>()
@@ -39,6 +93,7 @@ class A3AcquisitionPublicationCoordinatorTest {
         val reopened=A3AcquisitionLedger(store).get(id)!!
         assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,reopened.phase)
         assertEquals(uri,reopened.contentUri)
+        assertTrue(A3AcquisitionLedger(store).matchesPublishedBytes(id,uri,128,"a".repeat(64)))
         assertTrue(deleted.isEmpty())
     }
 
@@ -81,6 +136,50 @@ class A3AcquisitionPublicationCoordinatorTest {
             assertTrue(e.message.orEmpty().contains("rollback"))
         }
         assertEquals(A3AcquisitionLedger.Phase.PUBLISHING,journal.get(id)?.phase)
+    }
+
+    @Test fun revokedCommitAndFailedRollbackPersistReconciliationUri() {
+        val store=MemoryStore()
+        val ledger=staged(store)
+        val coordinator=A3AcquisitionPublicationCoordinator(ledger) { false }
+        try {
+            coordinator.publish(id,publishAlreadyStaged={result()},commitGuard={
+                throw IOException("Account generation revoked before AVAILABLE")
+            })
+            fail("Reconciliation must be explicit")
+        }catch(error:A3PublicationCommitFailure.ReconciliationRequired) {
+            assertEquals(uri,error.publishedContentUri)
+        }
+        val recovered=A3AcquisitionLedger(store)
+        assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.get(id)?.phase)
+        assertEquals(uri,recovered.get(id)?.contentUri)
+        assertEquals(0,recovered.interruptActiveOnColdStart())
+    }
+
+    @Test fun rollbackFailuresExposePrivateUriOnlyThroughTypedRecoveryContract() {
+        val store=MemoryStore();val journal=staged(store)
+        val port=A3AcquisitionPublicationCoordinator(journal) { false }
+        try {
+            port.publish(id) { store.refuse=true;result() }
+            fail("Expected typed reconciliation")
+        }catch(error:A3PublicationCommitFailure.ReconciliationRequired) {
+            assertEquals(uri,error.publishedContentUri)
+            assertFalse(error.message.orEmpty().contains(uri))
+            assertFalse(error.toString().contains(uri))
+            assertTrue(error.cause is IOException)
+        }
+        assertEquals(A3AcquisitionLedger.Phase.PUBLISHING,
+            journal.get(id)?.phase)
+    }
+
+    @Test fun completedRollbackHasTypedNotPublishedOutcome() {
+        val store=MemoryStore();val journal=staged(store)
+        val port=A3AcquisitionPublicationCoordinator(journal) { true }
+        try {
+            port.publish(id) { store.refuse=true;result() }
+            fail("Expected confirmed rollback")
+        }catch(_:A3PublicationCommitFailure.RolledBack) {}
+        assertNull(journal.get(id)?.contentUri)
     }
 
     @Test fun accountRevocationAfterBytesWrittenDeletesPublishedUriBeforeAvailable() {
@@ -127,5 +226,41 @@ class A3AcquisitionPublicationCoordinatorTest {
             fail("A published file cannot publish again")
         }catch(_:IllegalStateException){}
         assertEquals(0,calls)
+    }
+
+    @Test fun guardThatDoesNotCommitCannotClaimPublication() {
+        val store=MemoryStore();val journal=staged(store)
+        val deleted=mutableListOf<String>()
+        val coordinator=A3AcquisitionPublicationCoordinator(journal) {
+            deleted+=it;true
+        }
+        var deferred:(()->Unit)?=null
+        try {
+            coordinator.publish(id,commitGuard={deferred=it},
+                publishAlreadyStaged={result()})
+            fail("Guard without a durable commit must fail")
+        }catch(_:A3PublicationCommitFailure.RolledBack){}
+        assertEquals(listOf(uri),deleted)
+        assertEquals(A3AcquisitionLedger.Phase.PUBLISHING,journal.get(id)?.phase)
+        try {
+            checkNotNull(deferred).invoke()
+            fail("Late commit cannot claim a deleted artifact")
+        }catch(_:IllegalStateException){}
+        assertNull(journal.get(id)?.contentUri)
+    }
+
+    @Test fun guardFailureAfterDurableCommitCannotDeleteOwnedFile() {
+        val store=MemoryStore();val journal=staged(store)
+        val deleted=mutableListOf<String>()
+        val coordinator=A3AcquisitionPublicationCoordinator(journal) {
+            deleted+=it;true
+        }
+        assertEquals(result(),coordinator.publish(id,commitGuard={commit ->
+            commit()
+            throw IOException("Guard failed after commit")
+        },publishAlreadyStaged={result()}))
+        assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,
+            A3AcquisitionLedger(store).get(id)?.phase)
+        assertTrue(deleted.isEmpty())
     }
 }

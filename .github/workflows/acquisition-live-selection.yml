@@ -1,0 +1,141 @@
+name: Acquisition — Soulseek live selection
+# Only explicitly trusted internal branch pushes or manual dispatch; never fork PRs.
+on:
+  workflow_dispatch:
+    inputs:
+      corpus:
+        description: 'Frozen corpus'
+        type: choice
+        options: [kpop1, mixed2, mixed3, batch123, pending123, controls123, lossless_controls]
+        default: kpop1
+      cases:
+        description: 'Comma-separated frozen corpus IDs; empty means all 30'
+        type: string
+        default: ''
+      recover_context:
+        description: 'Opt-in contextual recovery (kpop1, seventeen_very_nice only)'
+        type: boolean
+        default: false
+  push:
+    branches: [integration/soulseek-publication-20261128]
+    paths:
+      - '.github/workflows/acquisition-live-selection.yml'
+      - 'scripts/acquisition_live_selection.sh'
+      - 'scripts/acquisition_live_install.sh'
+      - 'scripts/acquisition_live_corpora.sh'
+      - 'app/src/main/java/com/music/aria/download/SoulseekDownloadRouting.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekBatchPlan.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekDownloadAction.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekAutoQueueAdmission.kt'
+      - 'app/src/test/java/com/music/aria/download/SoulseekDownloadRoutingTest.kt'
+      - 'app/src/test/java/com/music/aria/download/SoulseekBatchPlanTest.kt'
+      - 'app/src/test/java/com/music/aria/download/SoulseekAutoQueueAdmissionTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoCandidateSelectionPolicy.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoDiscoveryCoordinator.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CandidateRank.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0FreshAutoSearchTransport.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0SoulseekSearchResponseParser.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0IndirectSearchWire.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ProgressiveServerFrameReader.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ServerPolicyNoticeAudit.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0ServerPolicyNoticeAuditTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0SearchTicketRegistry.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalAlbumPolicy.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0CanonicalAlbumPolicyTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0MultiSearchCandidateEvidence.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0MultiSearchCandidateEvidenceTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0SearchTicketRegistryTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0SearchRecoveryPlan.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0SearchRecoveryPlanTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0CandidateRankEditionAliasTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/live/SoulseekLiveSelectionTest.kt'
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-soulseek-ci-account
+  cancel-in-progress: false
+jobs:
+  selection:
+    # Ordinary pushes stay offline. A deliberately marked commit permits one
+    # focused read-only calibration on this trusted branch, without enabling
+    # recurring network jobs or changing the dedicated account credentials.
+    if: github.repository == 'jssantogit/Aria' && (github.event_name == 'workflow_dispatch' || vars.SOULSEEK_LIVE_AUTO == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/integration/soulseek-publication-20261128' && (contains(github.event.head_commit.message, '[acquisition-live-controls]') || contains(github.event.head_commit.message, '[acquisition-live-lossless]') || contains(github.event.head_commit.message, '[acquisition-live-context-very-nice]'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build focused devDebug APKs without account secrets
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDevDebug :app:assembleDevDebugAndroidTest
+      - name: Verify ranking regression contracts
+        run: ./gradlew --no-daemon :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0SearchRecoveryPlanTest' --tests 'com.music.aria.acquisition.a0.A0SoulseekSearchResponseParserTest' --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' --tests 'com.music.aria.acquisition.a0.A0SearchTicketRegistryTest' --tests 'com.music.aria.acquisition.a0.A0MultiSearchCandidateEvidenceTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.acquisition.a0.A0ServerPolicyNoticeAuditTest' --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' --tests 'com.music.aria.download.SoulseekBatchPlanTest' --tests 'com.music.aria.download.SoulseekAutoQueueAdmissionTest' --tests 'com.music.aria.acquisition.a0.A0V2LosslessCohortAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest' --tests 'com.music.aria.acquisition.a0.A0V2ContextCorroborationTest'
+      - name: Verify differential report schema before connecting
+        run: |
+          bash -n scripts/acquisition_live_selection.sh
+          bash -n scripts/acquisition_live_corpora.sh
+          python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*.py'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Read-only live discovery and selection
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          # Explicit lossless marker runs only the six positive controls;
+          # the general controls marker also runs the nine unresolved cases.
+          # All network sessions remain exclusive to the dedicated account.
+          # The contextual marker is a single-case opt-in; it cannot select
+          # the broad controls or pending corpus. Normal pushes stay offline.
+          ARIA_LIVE_CASES: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[acquisition-live-context-very-nice]') && 'seventeen_very_nice' || inputs.cases }}
+          ARIA_LIVE_CORPUS: ${{ github.event_name == 'push' && (contains(github.event.head_commit.message, '[acquisition-live-context-very-nice]') && 'kpop1' || contains(github.event.head_commit.message, '[acquisition-live-lossless]') && 'lossless_controls' || 'controls123') || inputs.corpus }}
+          # Requested calibration audit: sanitized basenames only; explicit false disables.
+          ARIA_LIVE_RECOVERY: ${{ ((github.event_name == 'push' && contains(github.event.head_commit.message, '[acquisition-live-context-very-nice]')) || (github.event_name == 'workflow_dispatch' && inputs.recover_context)) && 'true' || 'false' }}
+          ARIA_LIVE_NAMES: ${{ vars.SOULSEEK_LIVE_EXPORT_FILENAMES != 'false' && 'true' || 'false' }}
+          SLSK_USER: ${{ secrets.SOULSEEK_CI_USERNAME || secrets.SOULSEEK_USERNAME || secrets.SOULSEEK_USER }}
+          SLSK_PASS: ${{ secrets.SOULSEEK_CI_PASSWORD || secrets.SOULSEEK_PASSWORD || secrets.SOULSEEK_PASS }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/acquisition_live_corpora.sh
+      # Keep the per-case quarantine increment distinct from prior strategies.
+      # Also reconcile the standard-rate cohort separately from quarantine.
+      # For controls123, report pending recovery separately from positive controls.
+      - name: Summarize differential selection (not accuracy)
+        if: success()
+        run: python3 scripts/acquisition_v2_summarize_live.py acquisition-live-results
+      - name: Upload aggregate-only report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-live-selection-${{ github.run_id }}
+          path: |
+            acquisition-live-results/*/acquisition-live-report.tsv
+            acquisition-live-results/*/acquisition-live-search.tsv
+            acquisition-live-results/*/acquisition-live-recovery.tsv
+            acquisition-live-results/*/acquisition-live-recovery-candidates.tsv
+            acquisition-live-results/run-status.tsv
+            acquisition-live-results/control-status.tsv
+            acquisition-live-results/v2-comparison.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Upload separate candidate audit (no peer identifiers)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-live-candidates-${{ github.run_id }}
+          path: acquisition-live-results/*/acquisition-live-candidates.jsonl
+          if-no-files-found: ignore
+          retention-days: 3

@@ -1,0 +1,121 @@
+package com.music.aria.download
+
+import android.content.Context
+import com.music.aria.BuildConfig
+import com.music.aria.data.model.Song
+import com.music.aria.data.settings.AppSettings
+import com.music.aria.acquisition.a0.A0AndroidAutoConsent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Shared explicit download action. UI and instrumentation enter the same queue. */
+internal object SoulseekDownloadAction {
+    enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
+
+    /** Read-only menu capability. Does not start discovery or a transfer. */
+    suspend fun prepareCatalogRecording(context:Context,recordingMbid:String,trackMbid:String?=null):
+        A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = withContext(Dispatchers.IO) {
+        val app=context.applicationContext
+        if(!BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" || !A0AndroidAutoConsent.enabled(app))
+            return@withContext null
+        try {
+            withTimeoutOrNull(5_000L) {
+                val quality=A0SoulseekQualityProfiles.snapshot(AppSettings.downloadQualityProfile.value,
+                    AppSettings.downloadCustomOptions.value)
+                val reader=A0MusicBrainzAcquisitionCatalogReader(CanonicalCatalogDatabase.get(app).catalogDao())
+                val target=if(trackMbid==null) reader.prepareUniqueRecording(recordingMbid,quality)
+                    else reader.prepareRecordingFromSlot(recordingMbid,trackMbid,quality)
+                target?.takeIf {
+                    reader.preflight(listOf(it))==A0MusicBrainzAcquisitionCatalogReader.Preflight.READY
+                }
+            }
+        }catch(e:CancellationException) { throw e }
+        catch(_:Exception) { null }
+    }
+
+    /** Called only by an explicit catalog download action. No legacy title
+     * fallback if a once-valid canonical target became ambiguous or stale. */
+    suspend fun submitCatalogRecording(context:Context,
+        target:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack,
+        explicitTrackMbid:String?=null,
+    ):Result {
+        if(target.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT ||
+            !target.scopeMatchesIntent)return Result.UNSUPPORTED
+        if(!AppSettings.downloadsAllowedNow)return Result.NETWORK_RESTRICTED
+        val mbid=target.intent.ids?.recordingMbid ?:return Result.UNSUPPORTED
+        if(explicitTrackMbid!=null && !target.trackMbid.equals(explicitTrackMbid,ignoreCase=true))
+            return Result.REFUSED
+        val fresh=prepareCatalogRecording(context,mbid,explicitTrackMbid) ?:return Result.REFUSED
+        if(!target.matchesFresh(fresh))return Result.REFUSED
+        val entry=SoulseekBatchPlan.fromPrepared(fresh) ?:return Result.REFUSED
+        // Do not fabricate a source Song or mark the MBID as a verified local asset.
+        return if(Downloads.enqueueSoulseekAuto(context,listOf(entry))) Result.QUEUED else Result.REFUSED
+    }
+
+    fun submit(context:Context,requested:List<Song>,from:DownloadTarget?,playing:Song?=null):Result {
+        val pilot = BuildConfig.FLAVOR == "dev" && BuildConfig.DEBUG
+        // This synchronous entry has no canonical edition proof. Do not
+        // discard a logical Recording/Release context to construct a legacy
+        // artist/title request; the explicit catalog action must prepare it.
+        if(SoulseekBatchPlan.requiresCanonicalPreparation(from?.id) ||
+            requested.any { song ->
+                SoulseekBatchPlan.requiresCanonicalPreparation(song.videoId) ||
+                    SoulseekBatchPlan.requiresCanonicalPreparation(song.localUri) ||
+                    SoulseekBatchPlan.requiresCanonicalPreparation(song.albumId)
+            })return Result.REFUSED
+        val validIds = requested.all {
+            it.videoId.isNotBlank() && it.videoId.length <= 180 &&
+                !it.videoId.any(Char::isISOControl)
+        }
+        val plan = if (!validIds || !pilot) null
+        else if (requested.size > 1) {
+            SoulseekBatchPlan.prepare(
+                requested.map { track ->
+                    SoulseekBatchPlan.SourceTrack(
+                        trackId = track.videoId,
+                        artist = track.artist,
+                        title = track.title,
+                        creditedArtists = track.artists.map { it.name },
+                        album = track.albumName,
+                        durationSeconds = SoulseekDownloadRouting.durationSeconds(track.durationText),
+                    )
+                },
+                releaseTitle = from?.title,
+                isRelease = from != null && !from.playlist,
+                pilotAvailable = pilot,
+                automatic = true,
+            )
+        } else requested.singleOrNull()?.let { song ->
+            val query = SoulseekDownloadRouting.automaticQuery(
+                artist = song.artist, title = song.title,
+                pilotAvailable = pilot, creditedArtists = song.artists.map { it.name },
+            )
+            query?.let {
+                listOf(SoulseekBatchPlan.Entry(
+                    trackId = song.videoId,
+                    query = it,
+                    album = SoulseekDownloadRouting.automaticAlbumHint(
+                        songAlbum = song.albumName,
+                        playingAlbum = playing?.albumName,
+                        targetAlbum = from?.title,
+                        samePlayingTrack = playing?.videoId == song.videoId,
+                        fromAlbum = from != null && !from.playlist,
+                    ),
+                    durationSeconds = SoulseekDownloadRouting.durationSeconds(song.durationText),
+                ))
+            }
+        }
+        return when {
+            plan == null -> Result.UNSUPPORTED
+            !AppSettings.downloadsAllowedNow -> Result.NETWORK_RESTRICTED
+            !Downloads.enqueueSoulseekAuto(context, plan, requested) ->
+                Result.REFUSED
+            else -> Result.QUEUED
+        }
+    }
+}

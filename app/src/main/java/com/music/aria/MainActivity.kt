@@ -233,7 +233,7 @@ import com.music.aria.download.DownloadStore
 import com.music.aria.download.MediaTagger
 import com.music.aria.download.DownloadTarget
 import com.music.aria.download.Downloads
-import com.music.aria.download.SoulseekDownloadRouting
+import com.music.aria.download.SoulseekDownloadAction
 import com.music.aria.ui.screens.SoulseekAccountSettingsScreen
 import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
@@ -2897,43 +2897,15 @@ private fun AriaApp(
     // it decomposed into — see [Downloads.rememberCollection]. Null for a single
     // track, which is not a release however many of them are asked for one at a
     // time.
-    // Issue #172: no YT Music acquisition, even for album/playlist actions.
-    // Each supported request opens a manual Soulseek search; the picker alone
-    // can authorize a specific file, and only in devDebug.
-    val startDownload: (List<Song>, DownloadTarget?) -> Unit = { requested, _ ->
-        val song = requested.singleOrNull()
-        val decision = SoulseekDownloadRouting.route(
-            artist = song?.artist.orEmpty(),
-            title = song?.title.orEmpty(),
-            count = requested.size,
-            pilotAvailable = BuildConfig.FLAVOR == "dev" && BuildConfig.DEBUG,
-        )
-        when (decision) {
-            is SoulseekDownloadRouting.Decision.ManualSearch -> {
-                val intent = Intent().setClassName(
-                    context.packageName,
-                    "com.music.aria.acquisition.a0.A0ManualLoginActivity",
-                ).putExtra("bitchord.soulseek.manual.query", decision.query)
-                runCatching { context.startActivity(intent) }.onFailure {
-                    Toast.makeText(
-                        context, "Seletor Soulseek indisponível nesta instalação.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-            SoulseekDownloadRouting.Decision.BulkNotSupported ->
-                Toast.makeText(
-                    context,
-                    "Download em lote indisponível: escolha uma música por vez no Soulseek.",
-                    Toast.LENGTH_LONG,
-                ).show()
-            SoulseekDownloadRouting.Decision.Unavailable ->
-                Toast.makeText(
-                    context,
-                    "Download Soulseek indisponível nesta variante ou música sem artista/título.",
-                    Toast.LENGTH_LONG,
-                ).show()
+    // Explicit download tap; automatic file selection, never a candidate picker.
+    val startDownload: (List<Song>, DownloadTarget?) -> Unit = { requested, from ->
+        val message = when (SoulseekDownloadAction.submit(context, requested, from, player.song)) {
+            SoulseekDownloadAction.Result.UNSUPPORTED -> "Download Soulseek indisponível para esta seleção."
+            SoulseekDownloadAction.Result.NETWORK_RESTRICTED -> "Download bloqueado pela opção Somente Wi-Fi."
+            SoulseekDownloadAction.Result.REFUSED -> "Não foi possível iniciar o download. Confira a conta e as configurações Soulseek."
+            SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
         }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
     /**
      * One track on its own, which is never a release.

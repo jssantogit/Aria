@@ -113,6 +113,90 @@ class A0IndirectSearchWireTest {
         assertEquals(0,observed)
     }
 
+    @Test fun parsedCallbackReceivesValidatedIndirectReplyOnlyOnce() {
+        var observed=0
+        val answer=A0IndirectSearchWire.readIndirectReply(
+            ByteArrayInputStream(searchReply("peer",72,"Ringingsound.wav")),
+            72,"peer",onValidatedParsedReply={ parsed ->
+                observed++
+                assertEquals("peer",parsed.peerUsername)
+                assertEquals(72,parsed.token)
+                assertEquals(1,parsed.files.size)
+            })
+        assertEquals(1,observed)
+        assertEquals(1,answer.untrustedResultCount)
+        observed=0
+        reject {
+            A0IndirectSearchWire.readIndirectReply(
+                ByteArrayInputStream(searchReply("other",72,"Ringingsound.wav")),
+                72,"peer",onValidatedParsedReply={ observed++ })
+        }
+        assertEquals(0,observed)
+    }
+
+    @Test fun indirectReplyFromSecondaryTicketNeedsExplicitRegistration() {
+        val payload=searchReply("peer",73,"Music\\\\Boy In Luv.flac")
+        reject { A0IndirectSearchWire.readIndirectReply(
+            ByteArrayInputStream(payload),72,"peer") }
+        assertEquals(1,A0IndirectSearchWire.readIndirectReply(
+            ByteArrayInputStream(payload),72,"peer",
+            acceptedSearchTokens=setOf(72,73)).untrustedResultCount)
+        reject { A0IndirectSearchWire.readIndirectReply(
+            ByteArrayInputStream(payload),72,"peer",
+            acceptedSearchTokens=setOf(72,74)) }
+    }
+    @Test fun legacyConnectToPeerWithoutExtendedFieldsRemainsDiscoverable() {
+        // Older Soulseek clients advertise only the original five fields.
+        val legacy = frame(18,
+            field("peer") + field("P") + byteArrayOf(4,4,8,8) +
+                le(4815) + le(31415))
+        val event = requireNotNull(
+            A0IndirectSearchWire.readServerEvent(ByteArrayInputStream(legacy))
+        )
+        assertEquals("peer", event.username)
+        assertEquals("8.8.4.4", event.address.hostAddress)
+        assertEquals(4815, event.port)
+        assertEquals(31415, event.token)
+        // Partial optional tail must still fail closed.
+        reject { A0IndirectSearchWire.readServerEvent(
+            ByteArrayInputStream(frame(18,
+                field("peer") + field("P") + byteArrayOf(4,4,8,8) +
+                    le(4815) + le(31415) + byteArrayOf(1,2)))
+        ) }
+    }
+
+    @Test fun delayedPriorAndUnknownRepliesCannotPoisonCurrentCorrelation() {
+        val recent=A0RecentSearchTickets(3)
+        recent.record(71)
+        val active=A0SearchTicketRegistry(72)
+        recent.record(72)
+        assertTrue(active.register(73))
+        recent.record(73)
+        // Each packet represents a separately accepted P connection. No
+        // network, credentials, peer reuse or acceptance of stale tickets.
+        val rejected=mutableListOf<String>()
+        val accepted=mutableListOf<Int>()
+        for(token in listOf(71,999,73,71,72)) {
+            try {
+                A0IndirectSearchWire.readIndirectReply(
+                    ByteArrayInputStream(searchReply("peer",token,"Ringingsound.wav")),
+                    72,"peer",acceptedSearchTokens=active.accepted,
+                    onValidatedParsedReply={ parsed ->
+                        accepted.add(parsed.token)
+                        active.creditValidated(parsed.token,parsed.files.size)
+                    })
+            } catch(error:A0SoulseekSearchResponseParser.RejectedReply) {
+                assertEquals(A0SoulseekSearchResponseParser.FailureKind.UNSOLICITED_TICKET,error.kind)
+                rejected.add(if(error.rejectedToken?.let(recent::wasSent)==true)
+                    "PRIOR_SESSION_TICKET" else "UNSOLICITED_TICKET")
+            }
+        }
+        assertEquals(listOf("PRIOR_SESSION_TICKET","UNSOLICITED_TICKET","PRIOR_SESSION_TICKET"),rejected)
+        assertEquals(listOf(73,72),accepted)
+        assertEquals(listOf(1,1,0),active.responseCounts())
+        assertEquals(listOf(1,1,0),active.publicFileCounts())
+    }
+
     private fun offer(
         username:String="peer", type:String="P", ip:ByteArray=byteArrayOf(4,4,8,8),
         port:Int=4815, token:Int=31415, obfuscation:Int=0,

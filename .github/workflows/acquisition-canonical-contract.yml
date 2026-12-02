@@ -1,0 +1,137 @@
+name: Acquisition — canonical metadata contracts
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/soulseek-publication-20261128]
+    paths:
+      - '.github/workflows/acquisition-canonical-contract.yml'
+      - 'scripts/aria-robolectric-frameworks.py'
+      - 'scripts/acquisition_v2_summarize_live.py'
+      - 'scripts/acquisition_v2_validate_recovery.py'
+      - 'scripts/test_acquisition_v2_validate_recovery.py'
+      - 'scripts/acquisition_v2_reference_preflight.py'
+      - 'scripts/test_acquisition_v2_reference_preflight.py'
+      - 'scripts/test_acquisition_v2_summarize_live.py'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/live/SoulseekLiveSelectionTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/live/A0LiveRecoveryReference.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0V2LocalReceiptInstrumentedTest.kt'
+      - 'scripts/acquisition_v2_offline_receipt.sh'
+      - 'scripts/acquisition_live_selection.sh'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2SelectionPolicy.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AlternativeEncodePolicy.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2AlternativeEncodePolicyTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ClaimEquivalence.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2SourcePlan.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2PostTransferGate.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AttemptLifecycle.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2BoundedLocalWorker.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2PrivateReceiptOwner.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2OwnedLocalSession.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2PrivateReceiptOwnerTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2BoundedLocalWorkerTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoPostTransferTechnicalGate.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2PostTransferLifecycleTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2SourcePlanTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2RecoveryPlanner.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2RecoveryRound.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2FolderInventoryAudit.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0FreshPeerFolderTransport.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0PeerFolderContentsWire.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0PeerFolderContentsWireTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ContextCorroboration.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ReceivedIdentityGate.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AndroidReceivedTagProbe.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2ReceiptIntegrity.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2AndroidReceiptValidation.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0VerifiedByteStager.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2ReceiptIntegrityTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2ReceivedIdentityGateTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2ContextCorroborationTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2ClaimEquivalenceTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2EvidenceExtractor.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2OrderedIdentityAudit.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2LosslessCohortAudit.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2LosslessCohortAuditTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0IndirectSearchWireTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0IndirectSearchWire.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0SearchTicketRegistry.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0SoulseekSearchResponseParser.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2OrderedIdentityAuditTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0V2Replay.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2ReplayTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2FrozenReplayCorpusTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0V2SelectionPolicyTest.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/CanonicalCatalogDao.kt'
+      - 'app/src/main/java/com/music/aria/download/A3AcquisitionLedger.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekDownloadAction.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekBatchPlan.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekAutoQueueAdmission.kt'
+      - 'app/src/test/java/com/music/aria/download/SoulseekAutoQueueAdmissionTest.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/CanonicalSearchHeldMenus.kt'
+      - 'app/src/main/java/com/music/aria/ui/components/BrowseActionsSheet.kt'
+      - 'app/src/main/java/com/music/aria/download/A3AcquisitionPublicationCoordinator.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AndroidAutoAcquisitionEngine.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0RequestValidityFence.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AndroidAutoAcquisitionPort.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ManualRetainedCandidateTransfer.kt'
+      - 'app/src/devDebug/java/com/music/aria/acquisition/a0/A0RetainedCandidateReviewActivity.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoAcquisitionExecutor.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AutoBatchExecutor.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0AutoAcquisitionExecutorTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0AutoBatchExecutorTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0RequestValidityFenceTest.kt'
+      - 'app/src/test/java/com/music/aria/download/A3AcquisitionPublicationCoordinatorTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0MusicBrainzAcquisitionCatalogReader.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ProviderEditionProof.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0ProviderEditionProofTest.kt'
+      - 'app/src/test/java/com/music/aria/MusicBrainzAcquisitionCatalogReaderTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionResolver.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionIntent.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0CanonicalIdentityPolicy.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionResolverTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0CanonicalIdentityPolicyTest.kt'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Cache verified Robolectric frameworks
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/aria-robolectric-frameworks
+          key: aria-robolectric-frameworks-v1-${{ hashFiles('scripts/aria-robolectric-frameworks.py') }}
+      - name: Prepare verified Robolectric frameworks
+        run: python3 scripts/aria-robolectric-frameworks.py "$HOME/.cache/aria-robolectric-frameworks"
+      - name: Run offline canonical contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -PariaRobolectricFrameworkDir="$HOME/.cache/aria-robolectric-frameworks" :app:testDevDebugUnitTest --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionResolverTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntentTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalIdentityPolicyTest' --tests 'com.music.aria.acquisition.a0.A0CanonicalAlbumPolicyTest' --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' --tests 'com.music.aria.download.A3AcquisitionPublicationCoordinatorTest' --tests 'com.music.aria.download.A3AcquisitionLedgerTest' --tests 'com.music.aria.download.A3AutomaticIdentityReservationTest' --tests 'com.music.aria.download.SoulseekAutoAttemptGuardTest' --tests 'com.music.aria.download.SoulseekAutoQueueAdmissionTest' --tests 'com.music.aria.acquisition.a0.A0V2SelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2AlternativeEncodePolicyTest' --tests 'com.music.aria.acquisition.a0.A0V2ReplayTest' --tests 'com.music.aria.acquisition.a0.A0V2OrderedIdentityAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2LosslessCohortAuditTest' --tests 'com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest' --tests 'com.music.aria.acquisition.a0.A0V2ClaimEquivalenceTest' --tests 'com.music.aria.acquisition.a0.A0V2SourcePlanTest' --tests 'com.music.aria.acquisition.a0.A0V2PostTransferLifecycleTest' --tests 'com.music.aria.acquisition.a0.A0V2BoundedLocalWorkerTest' --tests 'com.music.aria.acquisition.a0.A0V2PrivateReceiptOwnerTest' --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' --tests 'com.music.aria.acquisition.a0.A0V2ContextCorroborationTest' --tests 'com.music.aria.acquisition.a0.A0PeerFolderContentsWireTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceivedIdentityGateTest' --tests 'com.music.aria.acquisition.a0.A0V2ReceiptIntegrityTest' --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' --tests 'com.music.aria.acquisition.a0.A0AutoAcquisitionExecutorTest' --tests 'com.music.aria.acquisition.a0.A0AutoBatchExecutorTest' --tests 'com.music.aria.acquisition.a0.A0RequestValidityFenceTest' --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test'
+      - name: Compile Android shadow instrumentation and validate report script
+        run: |
+          bash -n scripts/acquisition_live_selection.sh
+          python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*.py'
+          ./gradlew --no-daemon :app:assembleDevDebugAndroidTest
+      - name: Upload frozen replay test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-v2-frozen-replay-${{ github.run_id }}
+          path: |
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2FrozenReplayCorpusTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2ReplayTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2ContextCorroborationTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2PrivateReceiptOwnerTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.acquisition.a0.A0V2BoundedLocalWorkerTest.xml
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzAcquisitionCatalogReaderTest.xml
+          if-no-files-found: ignore
+          retention-days: 7

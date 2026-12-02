@@ -1,0 +1,101 @@
+package com.music.aria.acquisition.a0
+
+import com.music.aria.data.catalog.metadata.ItunesCatalogResult
+import com.music.aria.data.catalog.metadata.MusicBrainzCatalogReleaseDetail
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Read-only link between the native provider session and the canonical Room
+ * reader. No network calls, storage writes, queue entries or P/F authority.
+ * Fresh observations must be produced by the owner of the native session.
+ */
+internal object A0ItunesRoomEditionPreparation {
+    suspend fun prepare(
+        session: A0ItunesNativeEditionProof,
+        reader: A0MusicBrainzAcquisitionCatalogReader,
+        storefront: String,
+        albumId: Long,
+        lookup: ItunesCatalogResult,
+        candidates: List<MusicBrainzCatalogReleaseDetail>,
+        candidateObservationComplete: Boolean,
+        quality: A0CanonicalAcquisitionIntent.QualityProfileSnapshot =
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ): Preview? = try {
+        withLease(session) {
+            val proof = session.project(storefront, albumId, lookup, candidates,
+                candidateObservationComplete) ?: return@withLease null
+            val batch = reader.prepareProviderEditionBatch(proof, quality, session::isCurrent)
+                ?: return@withLease null
+            if (!session.isCurrent()) return@withLease null
+            Preview(session, reader, batch, storefront, albumId)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    class Preview internal constructor(
+        private val session: A0ItunesNativeEditionProof,
+        private val reader: A0MusicBrainzAcquisitionCatalogReader,
+        private val batch: A0MusicBrainzAcquisitionCatalogReader.PreparedProviderEditionBatch,
+        private val storefront: String,
+        private val albumId: Long,
+    ) {
+        private val revoked = AtomicBoolean(false)
+        private val checkpoint = Mutex()
+        val trackCount: Int get() = batch.trackCount
+        val authorizesTransfer: Boolean get() = false
+        val authorizesPublication: Boolean get() = false
+
+        /** No generic or local-only checkpoint. Retain the original market,
+         * album and native session even if the caller changes its selection. */
+        suspend fun revalidate(
+            lookup: ItunesCatalogResult,
+            candidates: List<MusicBrainzCatalogReleaseDetail>,
+            candidateObservationComplete: Boolean,
+        ): Boolean = try {
+            checkpoint.withLock {
+                if (revoked.get()) return@withLock false
+                val valid = withLease(session) {
+                    val fresh = session.project(storefront, albumId, lookup, candidates,
+                        candidateObservationComplete) ?: return@withLease false
+                    reader.revalidateProviderEditionBatch(batch, fresh, session::isCurrent) &&
+                        session.isCurrent()
+                }
+                if (!valid) revoked.set(true)
+                valid && !revoked.get()
+            }
+        } catch (cancelled: CancellationException) {
+            revoked.set(true)
+            throw cancelled
+        } catch (_: Exception) {
+            revoked.set(true)
+            false
+        }
+
+        override fun toString() = "ItunesRoomEditionPreview(redacted)"
+    }
+
+    // Register the child job only for the lifetime of this local read.
+    // Revocation is allowed to cancel the suspension, not just reject its
+    // eventual result. Unregister even when the native session was stale.
+    private suspend fun <T> withLease(
+        session: A0ItunesNativeEditionProof,
+        block: suspend () -> T,
+    ): T = coroutineScope {
+        val job = checkNotNull(currentCoroutineContext()[Job])
+        val unregister = session.cancelJobOnRevoke(job)
+        try {
+            block()
+        } finally {
+            unregister()
+        }
+    }
+}
