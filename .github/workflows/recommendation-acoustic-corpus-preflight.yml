@@ -36,6 +36,8 @@ jobs:
         run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_discovery_factor.py'
       - name: Test offline FMA feature benchmark contracts
         run: python3 -m unittest discover -s scripts/recommendation -p 'test_benchmark_fma_features.py'
+      - name: Test offline personal session report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sessions.py'
       - name: Fetch pinned public metadata only
         run: |
           mkdir -p "$RUNNER_TEMP/aria-corpus"
