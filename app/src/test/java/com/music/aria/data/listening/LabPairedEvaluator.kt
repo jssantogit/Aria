@@ -82,6 +82,23 @@ internal class LabPairedEvaluator {
             labExposureDiversity(base, credits), labExposureDiversity(next, credits))
     }
 
+    /** Derive adaptation diagnostics from the very same paired runs and causal warmup. */
+    suspend fun compareSharedCatalogWithPersonalDiagnostics(
+        key: LabComparisonKey, catalogKey: LabSharedCatalogKey, start: Long, steps: Int,
+        reference: () -> (suspend (LabDecisionRequest) -> List<String>),
+        challenger: () -> (suspend (LabDecisionRequest) -> List<String>),
+    ): LabPersonalSessionComparison {
+        val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalogKey)
+        val eligible = scenario.catalog.mapTo(hashSetOf()) { it.recordingId }
+        val prior = scenario.observedBefore(start)
+        val loop = LabClosedLoop(scenario)
+        val base = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings, policy = reference())
+        val next = loop.run(start, steps, ratingMode = key.ratingMode, includeEntityRatings = key.includeEntityRatings, policy = challenger())
+        return LabPersonalSessionComparison(LabPairedComparison(key, summarize(base), summarize(next)),
+            labPersonalSessionDiagnostics(base, eligible, prior, scenario::relevantAt),
+            labPersonalSessionDiagnostics(next, eligible, prior, scenario::relevantAt))
+    }
+
     /** Two summaries of the same exposures, not a second counterfactual simulation. */
     suspend fun compareSharedCatalogWithTarget(
         key: LabComparisonKey, catalogKey: LabSharedCatalogKey, start: Long, steps: Int,
