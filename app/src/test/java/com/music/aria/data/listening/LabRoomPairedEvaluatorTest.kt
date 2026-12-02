@@ -307,10 +307,10 @@ class LabRoomPairedEvaluatorTest {
                         val expected = mutableListOf<List<String>>()
                         var index = 0
                         val compared = evaluator.compareSharedCatalog(key, catalog, start, 8,
-                            reference = { request -> reference.rank(request).also(expected::add) },
-                            challenger = { request -> challenger.rank(request).also { ranking ->
+                            reference = { { request -> reference.rank(request).also { expected.add(it) } } },
+                            challenger = { { request -> challenger.rank(request).also { ranking ->
                                 assertEquals(expected[index++], ranking)
-                            } })
+                            } } })
                         assertEquals(8, index)
                         compared
                     } finally { challenger.close() }
