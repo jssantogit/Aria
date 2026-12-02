@@ -309,6 +309,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     "|selected=$probeSelected|votes=$probeVotesValue|multi=$probeMulti" +
                     "|lead_artists=$probeLeadArtists|max_lead_artist_count=$probeMaxLeadCount" +
                     "|invariant=$probeInvariant")
+            }
         }
         println("MB_DEPTH_SUMMARY|complete=$completeObservations|partial=$partialObservations|invalid=$invalidSelections" +
             "|union_complete=$unionComplete|union_partial=$unionPartial|union_invalid=$unionInvalid" +
