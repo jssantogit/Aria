@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+from itertools import combinations_with_replacement
 from pathlib import Path
 
 PREFIX = "ARIA_PERSONAL_SPARSE_LIBRARY_V1,"
@@ -39,8 +40,19 @@ def parse(line):
     ):
         if mrr > discount + 1e-10 or discount > hit + 1e-10:
             raise ValueError("rank metric ordering is invalid")
-    if not (personal_hit > baseline_hit and personal_mrr > baseline_mrr):
-        raise ValueError("positive-control fixture did not improve ranking")
+        # Four choices, top ten: both metrics must arise from the SAME
+        # multiset of integral hit ranks, with misses contributing zero.
+        hits = round(hit * 4)
+        feasible = any(
+            abs(sum(1 / rank for rank in ranks) / 4 - mrr) <= 1e-10
+            and abs(sum(1 / math.log2(rank + 1) for rank in ranks) / 4 - discount) <= 1e-10
+            for ranks in combinations_with_replacement(range(1, 11), hits)
+        )
+        if not feasible:
+            raise ValueError("rank metrics cannot arise from the reported hits")
+    # Match the exact positive-control contract asserted in the Android test.
+    if (both, gained, lost, miss, wins, ties, losses) != (0, 4, 0, 0, 4, 0, 0):
+        raise ValueError("positive-control paired transitions violate the fixture contract")
     return {
         "fixture_version": fixed[0],
         "catalog_recordings": fixed[1],
