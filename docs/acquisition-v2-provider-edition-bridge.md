@@ -31,16 +31,30 @@ erase that distinction.
 - A0MusicBrainzAcquisitionCatalogReader.prepareProviderEditionBatch also
   compares exact Track MBIDs with Room, in addition to Recording IDs,
   positions and existing local-asset preflight.
-- The prepared batch retains the provider proof; provider-backed revalidation
-  cannot use the local-only entry point. Observed source/local rejection
-  permanently invalidates that batch.
+- The provider-specific `PreparedProviderEditionBatch` is an opaque preview
+  that privately retains the local snapshot and proof. Unlike the legacy
+  `PreparedEditionBatch`, it exposes no queue entries or local-only batch.
+  Only the track count and explicit false transfer/publication flags are
+  exposed. Provider revalidation has a distinct parameter type. Observed
+  source/local rejection permanently invalidates the preview; subsequent
+  checkpoints reject it without invoking the freshness callback again.
+  This is a type/API boundary, not a general authorization or atomicity
+  guarantee. Real queue integration remains disabled.
 - Initial provider preparation requires an explicit caller-owned currentness
   callback, before local work and before returning a preview. Revocation
   or ordinary callback failure rejects the preview; coroutine cancellation
   propagates. Subsequent observed invalidation permanently revokes the batch.
 - Every iTunes proof admission, including the generic crosswalk entry point,
   enforces the iTunes album/track namespace, exact storefront and canonical
-  positive numeric IDs. Other provider-specific key contracts remain pending.
+  positive numeric IDs.
+- Apple Music Web admission likewise requires the native
+  `apple_music_web:<storefront>:album:<id>` and
+  `apple_music_web:<storefront>:song:<id>` scopes, with a conservative
+  positive canonical decimal ID of at most 12 digits. The native catalog
+  uses separate song, music_video and playlist resource kinds. A consistent
+  pair of incorrect observations cannot bypass this check. Native keys
+  alone do not prove album membership or the MB crosswalk. The Discogs
+  native slot-key contract remains pending.
 - Source proof validity is caller-owned. No automatic freshness observation
   or atomic transaction across provider and Room exists.
 
