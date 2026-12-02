@@ -2,6 +2,17 @@ package com.music.aria.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.music.aria.BuildConfig
+import com.music.aria.acquisition.a0.A0AndroidAutoConsent
+import com.music.aria.acquisition.a0.A0NativeEditionPreparation
+import com.music.aria.download.SoulseekDownloadAction
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderRuntime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,7 +26,8 @@ import com.music.aria.ui.components.SongActionsPresentation
 /**
  * A catalogue artist/release is an identity and metadata, not an audio asset.
  * Its menu uses the SAME native entity action rows as the Library, but no
- * Play/Play next/Queue/Download callbacks are ever constructed here.
+ * playback is never inferred from identity. Exact native editions may
+ * request the explicit acquisition service; this does not assert availability.
  */
 internal data class CanonicalCatalogEntityMenuSpec(
     val browseType: BrowseType,
@@ -127,6 +139,32 @@ internal fun CanonicalCatalogEntityMenuBody(
     val canPin = (browseId.startsWith("catalog:") || browseId.startsWith("apple_music_web:")) &&
         validCatalogMetadataPin(pin)
     val pinned = pinnedItems.any { it.browseId == browseId }
+    val nativeKey = nativeEditionDownloadKey(browseId,spec)
+    val providerState = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    // Observe policy revisions so a disabled download capability can remove
+    // the action. Checking a ticket here is metadata-only, never discovery.
+    val canRequestNative = remember(nativeKey,providerState,context) {
+        nativeKey!=null && BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" &&
+            A0AndroidAutoConsent.enabled(context.applicationContext) &&
+            ProviderRuntime.gateOrNull()?.open(ProviderCapability.DOWNLOAD,ProviderKey("soulseek"))!=null
+    }
+    var submittingNative by remember(browseId) { mutableStateOf(false) }
+    // The menu's composition owns preparation until service acceptance.
+    // Dismissal/navigation cancels an unfinished preparation, not a queued job.
+    LaunchedEffect(browseId,submittingNative) {
+        if(!submittingNative || nativeKey==null)return@LaunchedEffect
+        try {
+            if(!isCurrent())return@LaunchedEffect
+            val result=SoulseekDownloadAction.submitNativeEdition(context,nativeKey,true)
+            val message=when(result) {
+                SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
+                SoulseekDownloadAction.Result.NETWORK_RESTRICTED -> "Download bloqueado pela opção Somente Wi-Fi."
+                else -> "Não foi possível confirmar esta edição para download."
+            }
+            Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+            if(result==SoulseekDownloadAction.Result.QUEUED)onDismiss()
+        } finally { submittingNative=false }
+    }
 
     BrowseActionsSheet(
         target = BrowseTarget(
@@ -140,6 +178,9 @@ internal fun CanonicalCatalogEntityMenuBody(
         presentation = presentation,
         onOpen = onOpen?.let { open -> { if (isCurrent()) open() } },
         onOpenLabel = onOpenLabel,
+        onDownloadAll = if(canRequestNative && !submittingNative) {
+            { if(isCurrent())submittingNative=true }
+        } else null,
         // Only AMS collections can receive explicitly admitted sample actions.
         onPlay = amsCollectionMenuAction(spec,onAmsPlay,isCurrent,onDismiss),
         onShuffle = amsCollectionMenuAction(spec,onAmsShuffle,isCurrent,onDismiss),
@@ -197,6 +238,14 @@ internal fun CanonicalCatalogEntityMenuBody(
         viewSourceLabel = spec.sourceLabel,
     )
 }
+
+/** Only the literal native edition route may request the download.
+ * Ratings/artist/master/playlist/group keys are not substitutes. */
+internal fun nativeEditionDownloadKey(browseId:String,spec:CanonicalCatalogEntityMenuSpec):String? =
+    browseId.takeIf {
+        spec.browseType==BrowseType.ALBUM && spec.ratingTarget.entityId==it &&
+            A0NativeEditionPreparation.parse(it)!=null
+    }
 
 internal fun amsCollectionMenuAction(spec: CanonicalCatalogEntityMenuSpec, action: (() -> Unit)?,
     isCurrent: () -> Boolean, dismiss: () -> Unit): (() -> Unit)? {
