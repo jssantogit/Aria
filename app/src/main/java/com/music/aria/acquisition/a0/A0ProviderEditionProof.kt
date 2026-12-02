@@ -33,6 +33,7 @@ internal object A0ProviderEditionProof {
                 val x=crosswalk.copy(claims=frozen(crosswalk.claims))
                 if(s.key!=x.key || s.revision!=x.revision ||
                     !safe(s.key.namespace) || !safe(s.key.releaseKey) || !safe(s.revision) ||
+                    (s.key.provider==Provider.ITUNES && !validItunesSource(s)) ||
                     c.releaseMbid!=x.releaseMbid || c.groupMbid!=x.groupMbid ||
                     !mbid.matches(c.releaseMbid) || !mbid.matches(c.groupMbid) ||
                     s.slots.size !in 1..64 || s.slots.size!=c.slots.size ||
@@ -64,6 +65,21 @@ internal object A0ProviderEditionProof {
         value==value.trim() && value.none {
             it.isISOControl() || Character.getType(it)==Character.FORMAT.toInt()
         }
+    private fun scopedItunes(key:String,market:String,kind:String):Boolean {
+        val prefix="itunes:$market:$kind:"
+        if(!key.startsWith(prefix))return false
+        val id=key.removePrefix(prefix)
+        val number=id.toLongOrNull() ?:return false
+        return number>0L && number.toString()==id
+    }
+
+    private fun validItunesSource(source:Source):Boolean {
+        val market=source.key.namespace
+        return Regex("^[a-z]{2}$").matches(market) &&
+            scopedItunes(source.key.releaseKey,market,"album") &&
+            source.slots.all { scopedItunes(it.key,market,"track") }
+    }
+
     private fun <T> frozen(items:List<T>):List<T> = Collections.unmodifiableList(items.toList())
     fun evaluate(source:Source,canonical:Canonical,crosswalk:Crosswalk):Preview? =
         Preview.checked(source,canonical,crosswalk)
@@ -91,16 +107,8 @@ internal object A0ProviderEditionProof {
             source.key.releaseKey!=match.scopedAlbumId ||
             match.releaseMbid!=canonical.releaseMbid || match.groupMbid!=canonical.groupMbid)
             return null
-        fun scoped(key:String,kind:String):Boolean {
-            val prefix="itunes:$market:$kind:"
-            if(!key.startsWith(prefix))return false
-            val id=key.removePrefix(prefix)
-            val number=id.toLongOrNull() ?:return false
-            return number>0L && number.toString()==id
-        }
-        if(!scoped(match.scopedAlbumId,"album") ||
-            source.slots.any { !scoped(it.key,"track") } ||
-            match.links.any { !scoped(it.scopedTrackId,"track") } ||
+        if(!validItunesSource(source) ||
+            match.links.any { !scopedItunes(it.scopedTrackId,market,"track") } ||
             match.links.map { it.scopedTrackId }.distinct().size!=match.links.size)
             return null
         // Verified matcher's links are ordered by disc/track, not a
