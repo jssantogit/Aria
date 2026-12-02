@@ -1,0 +1,58 @@
+name: Aria · MusicBrainz recording rank live sample
+on:
+  push:
+    branches: [audit/musicbrainz-recording-tag-ranking-live-20261201]
+permissions:
+  contents: read
+concurrency:
+  group: idm-catalog-live-full
+  cancel-in-progress: false
+jobs:
+  rank-sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Compare source order and vote order on identical eligible candidates
+        env:
+          ARIA_MB_RECORDING_TAG_RANK_LIVE: '1'
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzRecordingTagRankingLiveTest'
+      - name: Extract aggregate observations even on partial source failure
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          paths = list(Path("app/build/test-results").rglob("TEST-com.music.aria.MusicBrainzRecordingTagRankingLiveTest.xml"))
+          if len(paths) != 1:
+              raise SystemExit("Missing or ambiguous live XML")
+          root = ET.parse(paths[0]).getroot()
+          if any(case.find("skipped") is not None for case in root.iter("testcase")):
+              raise SystemExit("Live audit skipped")
+          lines = [line for out in root.iter("system-out") for line in (out.text or "").splitlines()
+                   if line.startswith("MB_RANK_SAMPLE|")]
+          tags = [line.split("|")[1] for line in lines]
+          if len(lines) != 12 or len(set(tags)) != 12:
+              raise SystemExit("Incomplete fixed corpus report")
+          report = "\n".join(lines) + "\n"
+          Path("musicbrainz-rank-sample.txt").write_text(report)
+          print(report)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: musicbrainz-rank-sample-aggregate
+          path: musicbrainz-rank-sample.txt
+          if-no-files-found: warn
+          retention-days: 7
