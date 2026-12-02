@@ -1400,15 +1400,24 @@ class LabRoomPairedEvaluatorTest {
         // the native full ranking, not penalize unknown recordings.
         val withoutDonors = fixture.metadata.filterKeys { it !in fixture.seedRecordingIds }
         assertEquals(132, withoutDonors.size)
-        for (metadata in listOf(emptyMap<String, MusicSemanticEvidence>(), withoutDonors)) {
+        // One complete donor per horizon is still insufficient; never pool
+        // unrelated windows merely to cross the two-donor threshold.
+        val singlePerHorizon = setOf(fixture.history[0].recordingId, fixture.history[4].recordingId)
+        val splitDonors = withoutDonors + fixture.metadata.filterKeys { it in singlePerHorizon }
+        assertEquals(134, splitDonors.size)
+        for (metadata in listOf(emptyMap<String, MusicSemanticEvidence>(), withoutDonors, splitDonors)) {
+            val reads = mutableListOf<String>()
             val challenger = LabRoomBaselineArm.open(
                 context,
                 fixture.credits,
                 policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES,
                 metadata = metadata,
+                onPersonalMetadataBatch = { reads.addAll(it) },
             )
             try {
                 assertEquals(expected, challenger.rank(request))
+                assertEquals(fixture.seedRecordingIds.size, reads.size)
+                assertEquals(fixture.seedRecordingIds, reads.toSet())
             } finally {
                 challenger.close()
             }
