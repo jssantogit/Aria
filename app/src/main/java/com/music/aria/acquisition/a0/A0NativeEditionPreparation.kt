@@ -20,8 +20,10 @@ internal typealias A0NativeEditionQueueCommit =
  * source, preserving storefront and release identity; never use titles, bare
  * IDs, group/master/playlist keys or another provider as a fallback.
  *
- * The result remains an opaque read-only V2 preview. Even a complete edition
- * does NOT grant an executor, queue admission, P/F or publication authority.
+ * The result remains opaque: track entries never escape the preview. Its
+ * one-shot submit may only enter the existing queue while the original native
+ * evidence and Soulseek DOWNLOAD tickets are atomically current. It grants no
+ * standalone executor, P/F or publication authority.
  */
 internal class A0NativeEditionPreparation(
     private val observe: suspend (Target, String, A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
