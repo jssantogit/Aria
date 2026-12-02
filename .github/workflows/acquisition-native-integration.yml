@@ -1,0 +1,96 @@
+name: Acquisition — native integration candidate
+on:
+  push:
+    branches: [integration/acquisition-idm-candidate-20261202]
+    paths:
+      - '.github/workflows/acquisition-native-integration.yml'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/**'
+      - 'app/src/main/java/com/music/aria/download/**'
+      - 'app/src/main/java/com/music/aria/data/providers/ProviderReadLease.kt'
+      - 'app/src/main/java/com/music/aria/data/providers/ProviderCapabilityPolicy.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/metadata/MusicBrainzCatalogIndex.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/**'
+      - 'app/src/test/java/com/music/aria/download/**'
+      - 'scripts/test_acquisition_v2_*.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-native-integration
+  cancel-in-progress: false
+jobs:
+  offline:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'integration/acquisition-idm-candidate-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reconciled parent commits and clean patch
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor a1d6f541e202ccfda762930bbd70762dd8166076 HEAD
+          git merge-base --is-ancestor 4766f6bcd45f9058ca35f82e6b944ef3e6da8cdc HEAD
+          git diff --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Cache verified Robolectric frameworks
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/aria-robolectric-frameworks
+          key: aria-robolectric-frameworks-v1-${{ hashFiles('scripts/aria-robolectric-frameworks.py') }}
+      - name: Prepare verified Robolectric frameworks
+        run: python3 scripts/aria-robolectric-frameworks.py "$HOME/.cache/aria-robolectric-frameworks"
+      - name: Full canonical, native, queue and publication offline regression suite
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -PariaRobolectricFrameworkDir="$HOME/.cache/aria-robolectric-frameworks" :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0Canonical*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0V2*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0Itunes*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0Discogs*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0NativeEditionPreparationTest' \
+            --tests 'com.music.aria.acquisition.a0.A0VerifiedEditionCacheHydratorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoAcquisitionExecutorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoBatchExecutorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' \
+            --tests 'com.music.aria.acquisition.a0.A0RequestValidityFenceTest' \
+            --tests 'com.music.aria.acquisition.a0.A0PeerFolderContentsWireTest' \
+            --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' \
+            --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test' \
+            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0DirectPeerSearchCollectorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoTransportAdmissionTest' \
+            --tests 'com.music.aria.download.Soulseek*Test' \
+            --tests 'com.music.aria.download.A3*Test' \
+            --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
+            --tests 'com.music.aria.MusicBrainzReleaseGraphIndexTest' \
+            --tests 'com.music.aria.MusicBrainzCatalogIndexTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest' \
+            --tests 'com.music.aria.DiscogsEditionMatcherTest' \
+            --tests 'com.music.aria.DiscogsEditionRepositoryTest' \
+            --tests 'com.music.aria.DiscogsEvidenceContractTest' \
+            --tests 'com.music.aria.DiscogsNativeCatalogPresentationTest' \
+            --tests 'com.music.aria.DiscogsEvidenceBoundaryTest'
+          bash -n scripts/acquisition_live_selection.sh
+          python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*.py'
+          ./gradlew --no-daemon :app:assembleDevDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-integration-results
+          path: |
+            app/build/test-results/testDevDebugUnitTest/
+            app/build/outputs/apk/androidTest/
+          if-no-files-found: ignore
+          retention-days: 7
