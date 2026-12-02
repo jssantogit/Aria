@@ -1,0 +1,60 @@
+name: MusicBrainz · signed global recording eligibility
+on:
+  push:
+    branches: [audit/musicbrainz-tag-eligibility-global-20261202]
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-global-eligibility
+  cancel-in-progress: true
+jobs:
+  global-eligibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SNAPSHOT: '20261128-002205'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Projection contracts before bulk access
+        run: python3 -m unittest discover -s scripts -p test_catalog_recording_tag_global_eligibility.py -v
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11811160064
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --fail --show-error --silent --location --proto '=https' --max-time 2400 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Stream core relations and compute aggregate eligibility
+        run: |
+          python3 scripts/catalog_recording_tag_global_eligibility.py \
+            mbdump-derived.tar.bz2 mbdump.tar.bz2 --database eligibility-scratch.sqlite \
+            --snapshot "$SNAPSHOT" --sql scripts/catalog_recording_tag_eligibility.sql \
+            --output recording-eligibility.json
+      - name: Upload aggregate only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: musicbrainz-recording-global-eligibility-aggregate
+          path: recording-eligibility.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove downloaded data and scratch database
+        if: always()
+        run: rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite*
