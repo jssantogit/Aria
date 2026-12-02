@@ -44,7 +44,7 @@ internal class A0NativeEditionPreparation(
         val refresh:suspend ()->Boolean,
         private val commit:suspend (
             ProviderReadLease,()->Boolean,A0NativeEditionQueueCommit,
-        )->Boolean,
+        )->Boolean = { _,_,_ -> false },
     ) {
         internal suspend fun submit(
             downloadLease:ProviderReadLease,current:()->Boolean,queue:A0NativeEditionQueueCommit,
@@ -149,7 +149,14 @@ internal class A0NativeEditionPreparation(
                 try {
                     val committed=withCancellation(registerCancellation) {
                         current() && observation.submit(lease,current) { entries ->
-                            current() && queue(entries,generation)
+                            entries.size==trackCount && entries.isNotEmpty() &&
+                                entries.all { entry ->
+                                    val prepared=entry.prepared
+                                    prepared!=null && prepared.scope==
+                                        A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION &&
+                                        prepared.scopeMatchesIntent
+                                } && SoulseekBatchPlan.scopesMatchBatch(entries) &&
+                                current() && queue(entries,generation)
                         }
                     }
                     invalidate()

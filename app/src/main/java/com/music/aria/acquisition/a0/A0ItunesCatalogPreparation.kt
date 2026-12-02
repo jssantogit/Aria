@@ -66,9 +66,9 @@ internal class A0ItunesCatalogPreparation(
                         } ?: false
                     },
                     commit = { downloadLease, queueCurrent, queue ->
-                        val fresh = observe(session, storefront, albumId) ?: return@Preview false
-                        local.submit(fresh.lookup, fresh.candidates, true, fresh.verifiedReverseUpc,
-                            downloadLease, queueCurrent, queue)
+                        val fresh = observe(session, storefront, albumId)
+                        fresh != null && local.submit(fresh.lookup, fresh.candidates, true,
+                            fresh.verifiedReverseUpc, downloadLease, queueCurrent, queue)
                     },
                 )
             }
