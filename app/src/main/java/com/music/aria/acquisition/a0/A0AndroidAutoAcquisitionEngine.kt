@@ -13,6 +13,7 @@ import com.music.aria.download.A3AndroidAcquisitionLedger
 import com.music.aria.download.A3AcquisitionLedger
 import com.music.aria.download.A3AutomaticReservationScope
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import java.io.IOException
 import com.music.aria.download.SoulseekBatchPlan
 import com.music.aria.data.model.Song
@@ -27,6 +28,23 @@ internal object A0AndroidAutoConsent {
     private const val ENABLED="explicit_unattended_selection"
     private const val REVISION="explicit_unattended_selection_revision"
 
+    // Even epochs identify stable snapshots. An explicit write retires all
+    // process-local tickets, including when a corrupt revision is repaired.
+    // Readers never acquire the settings writer's monitor (provider/session
+    // gates may already be held when a ticket is checked).
+    private val epoch=AtomicLong(0L)
+    data class Ticket internal constructor(val revision:Long,internal val processEpoch:Long)
+
+    fun capture(context:Context):Ticket? {
+        val before=epoch.get()
+        if((before and 1L)!=0L || !enabled(context))return null
+        val revision=revision(context) ?:return null
+        return Ticket(revision,before).takeIf { epoch.get()==before }
+    }
+
+    fun isCurrent(context:Context,ticket:Ticket?):Boolean =
+        ticket!=null && capture(context)==ticket
+
     fun enabled(context:Context):Boolean = runCatching {
         context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
             .getBoolean(ENABLED,A0AutoConsentPolicy.DEFAULT_ENABLED)
@@ -39,12 +57,19 @@ internal object A0AndroidAutoConsent {
     }.getOrNull()
 
     /** To be called ONLY by the explicit settings control. Every action revokes older previews. */
-    fun updateFromUserAction(context:Context,enabled:Boolean):Boolean = runCatching {
-        val preferences=context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
-        val old=runCatching { preferences.getLong(REVISION,0L) }.getOrDefault(-1L)
-        val next=if(old<0L || old==Long.MAX_VALUE) 0L else old+1L
-        preferences.edit().putBoolean(ENABLED,enabled).putLong(REVISION,next).commit()
-    }.getOrDefault(false)
+    @Synchronized fun updateFromUserAction(context:Context,enabled:Boolean):Boolean {
+        epoch.incrementAndGet()
+        return try {
+            runCatching {
+                val preferences=context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
+                val old=runCatching { preferences.getLong(REVISION,0L) }.getOrDefault(-1L)
+                val next=if(old<0L || old==Long.MAX_VALUE) 0L else old+1L
+                preferences.edit().putBoolean(ENABLED,enabled).putLong(REVISION,next).commit()
+            }.getOrDefault(false)
+        } finally {
+            epoch.incrementAndGet()
+        }
+    }
 }
 
 /**
@@ -92,6 +117,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         onPreReservationRefused:()->Unit={},
         sourceSongs:List<Song> = emptyList(),
         admittedGeneration:Long? = null,
+        admittedConsent:A0AndroidAutoConsent.Ticket? = null,
     ):A0AutoDiscoveryCoordinator.Report {
         val app=context.applicationContext
         val traceScope=A0AcquisitionDiagnostics.newScope()
@@ -105,7 +131,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         // Zero socket, vault and journal calls until the user opts in AND
         // this specific request was initiated with a download tap.
         val pilot=BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev"
-        val optedIn=A0AndroidAutoConsent.enabled(app)
+        val optedIn=A0AndroidAutoConsent.isCurrent(app,admittedConsent)
         if(!userRequested)return gate(EngineGate.REQUEST_NOT_EXPLICIT)
         if(!optedIn)return gate(EngineGate.OPT_IN_OFF)
         if(!pilot)return gate(EngineGate.PILOT_DISABLED)
@@ -127,7 +153,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         val generation=admittedGeneration ?:return gate(EngineGate.SESSION_STOP)
         if(!SoulseekActiveSession.isDownloadSessionCurrent(generation))return gate(EngineGate.SESSION_STOP)
         val requestValidity=A0RequestValidityFence {
-            !isCancelled() && A0AndroidAutoConsent.enabled(app) &&
+            !isCancelled() && A0AndroidAutoConsent.isCurrent(app,admittedConsent) &&
                 AppSettings.downloadsAllowedNow &&
                 SoulseekActiveSession.isDownloadSessionCurrent(generation) &&
                 !Thread.currentThread().isInterrupted
@@ -280,7 +306,7 @@ internal object A0AndroidAutoAcquisitionEngine {
                     isCancelled=::stopped,
                     stillAuthorized={
                         SoulseekActiveSession.isDownloadSessionCurrent(generation) &&
-                            A0AndroidAutoConsent.enabled(app)
+                            A0AndroidAutoConsent.isCurrent(app,admittedConsent)
                     },
                     onSlotResolved=onSlotResolved,
                     onSlotSearching=onSlotSearching,

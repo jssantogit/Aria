@@ -33,7 +33,7 @@ internal object SoulseekDownloadAction {
                 !A0AndroidAutoConsent.enabled(app) || !AppSettings.downloadsAllowedNow ||
                 com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
                 return@withContext null
-            val consentRevision=A0AndroidAutoConsent.revision(app) ?: return@withContext null
+            val consentTicket=A0AndroidAutoConsent.capture(app) ?: return@withContext null
             try {
                 val gate=com.music.aria.data.providers.ProviderRuntime.gateOrNull()
                     ?:return@withContext null
@@ -57,8 +57,7 @@ internal object SoulseekDownloadAction {
                             lease.isCurrent() &&
                                 com.music.aria.data.providers.ProviderRuntime.gateOrNull()===gate &&
                                 com.music.aria.acquisition.a0.SoulseekActiveSession.isCurrent(generation) &&
-                                A0AndroidAutoConsent.enabled(app) &&
-                                A0AndroidAutoConsent.revision(app)==consentRevision &&
+                                A0AndroidAutoConsent.isCurrent(app,consentTicket) &&
                                 AppSettings.downloadsAllowedNow &&
                                 AppSettings.downloadQualityProfile.value==profile &&
                                 AppSettings.downloadCustomOptions.value==custom && current()
@@ -66,6 +65,7 @@ internal object SoulseekDownloadAction {
                         registerCancellation=lease::cancelJobOnRevoke,
                         commitLease=lease,
                         expectedDownloadGeneration=generation,
+                        expectedConsent=consentTicket,
                     )
                 }
             }catch(cancelled:CancellationException) { throw cancelled }
@@ -89,10 +89,12 @@ internal object SoulseekDownloadAction {
             return@withContext Result.UNSUPPORTED
         if(!AppSettings.downloadsAllowedNow)return@withContext Result.NETWORK_RESTRICTED
         try {
+            val consentTicket=preview.expectedConsent ?:return@withContext Result.REFUSED
             val accepted=preview.submit { entries,generation,sourceKey ->
                 Downloads.enqueueSoulseekAuto(app,entries,
                     sourceBrowseId=sourceKey,
-                    expectedDownloadGeneration=generation)
+                    expectedDownloadGeneration=generation,
+                    expectedConsent=consentTicket)
             }
             if(accepted)Result.QUEUED else Result.REFUSED
         }catch(cancelled:CancellationException) { throw cancelled }

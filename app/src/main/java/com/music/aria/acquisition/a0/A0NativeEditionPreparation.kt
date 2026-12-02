@@ -77,6 +77,7 @@ internal class A0NativeEditionPreparation(
         current:()->Boolean,
         commitLease:ProviderReadLease?=null,
         expectedDownloadGeneration:Long?=null,
+        expectedConsent:A0AndroidAutoConsent.Ticket?=null,
         registerCancellation:(Job)->(()->Unit) = { {} },
     ):Preview? {
         if(!userRequested)return null
@@ -93,7 +94,7 @@ internal class A0NativeEditionPreparation(
                     return@withCancellation null
                 }
                 Preview(key,result.trackCount,fence::isCurrent,fence::revoke,
-                    registerCancellation,result,commitLease,expectedDownloadGeneration)
+                    registerCancellation,result,commitLease,expectedDownloadGeneration,expectedConsent)
             }
         }catch(cancelled:CancellationException) {
             fence.revoke()
@@ -113,6 +114,7 @@ internal class A0NativeEditionPreparation(
         private val observation:Observation,
         private val downloadLease:ProviderReadLease?,
         private val expectedDownloadGeneration:Long?,
+        internal val expectedConsent:A0AndroidAutoConsent.Ticket?,
     ) {
         private val lock=Mutex()
         private var revoked=false

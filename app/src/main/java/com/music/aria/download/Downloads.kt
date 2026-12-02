@@ -164,6 +164,7 @@ object Downloads {
         val sourceSongs:List<Song>,
         val sourceBrowseId:String?,
         val downloadGeneration:Long,
+        val consentTicket:A0AndroidAutoConsent.Ticket,
     )
     private val autoRequests=LinkedHashMap<String,AutoRequest>()
     private val _nativeQueueActive=MutableStateFlow<Set<String>>(emptySet())
@@ -418,6 +419,7 @@ object Downloads {
         sourceSongs:List<Song> = emptyList(),
         sourceBrowseId:String? = null,
         expectedDownloadGeneration:Long? = null,
+        expectedConsent:A0AndroidAutoConsent.Ticket? = null,
     ):Boolean {
         val app=context.applicationContext
         val captured=entries.map { it.copy() }
@@ -431,9 +433,15 @@ object Downloads {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ROUTE_MISMATCH")
             return false
         }
+        val consentTicket=expectedConsent ?:if(sourceBrowseId==null)
+            A0AndroidAutoConsent.capture(app) else null
+        if(consentTicket==null || !A0AndroidAutoConsent.isCurrent(app,consentTicket)) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=CONSENT_REVISION_REQUIRED")
+            return false
+        }
         val pilot=BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev"
         val refusal=SoulseekAutoQueueAdmission.refusal(
-            captured,userRequested=true,optedIn=A0AndroidAutoConsent.enabled(app),
+            captured,userRequested=true,optedIn=true,
             devPilot=pilot,downloadsAllowed=AppSettings.downloadsAllowedNow)
         if(refusal!=null) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=${refusal.name}")
@@ -473,6 +481,7 @@ object Downloads {
         )
         var displacedReviews=emptyMap<String,SoulseekAutoReviewPlan>()
         synchronized(lock) {
+            if(!A0AndroidAutoConsent.isCurrent(app,consentTicket))return false
             // Do not overlap a manual recovery P/F with a new automatic batch.
             if(openManualReviews.hasOpen) {
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=MANUAL_REVIEW_ACTIVE")
@@ -500,7 +509,7 @@ object Downloads {
                 _autoReviews.value,captured)
             displacedReviews=change.displaced
             _autoReviews.value=change.current
-            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration)
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration,consentTicket)
             sourceBrowseId?.let { browseId -> _nativeQueueActive.update { it+browseId } }
             _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
                 val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
@@ -1295,6 +1304,7 @@ object Downloads {
                     context,request.entries,request.quality,
                     userRequested=true,isCancelled={job?.isActive!=true},
                     admittedGeneration=request.downloadGeneration,
+                    admittedConsent=request.consentTicket,
                     sourceSongs=request.sourceSongs,
                     onSlotSearching={index ->
                         updateAutoTrack(id,index,AutoTrackStage.SEARCHING)
