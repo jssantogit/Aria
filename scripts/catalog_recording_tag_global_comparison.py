@@ -14,6 +14,7 @@ ARMS = {"standard": (50,100,200,300), "audio_filter": (50,100)}
 BASE_FIELDS = set("tag arm budget status error pages raw total decoded unique exact eligible selected baseline_votes ranked_votes ranked_multi ranked_artists baseline_artists cutoff invariant".split())
 OPTIONAL_NUMERIC = set("diverse_votes diverse_multi diverse_artists diverse_max_artist_count diverse_cutoff lead_diverse_votes lead_diverse_artists lead_diverse_max_artist_count".split())
 STRING_FIELDS = {"tag","arm","status","error","invariant","diverse_invariant","lead_diverse_invariant"}
+OFFSET_FIELDS = set("tag offset status error total raw decoded eligible selected votes multi lead_artists max_lead_artist_count invariant".split())
 UNION_FIELDS = set("tag status standard_pages filtered_pages standard_raw filtered_raw combined_raw combined_decoded merged_unique conflicts standard_error filtered_error eligible selected standard_votes filtered_votes union_votes union_artists union_max_artist_count diverse_votes diverse_artists diverse_max_artist_count lead_diverse_votes lead_diverse_artists lead_diverse_max_artist_count lead_diverse_invariant vote_gain_vs_standard artist_gain_vs_standard invariant".split())
 
 def parse_fields(line, prefix):
@@ -166,7 +167,40 @@ def read_unions(path):
         raise ValueError("incomplete union corpus")
     return rows
 
-def compare(global_report, samples, unions=None):
+def read_offsets(path):
+    rows = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("MB_DEPTH_OFFSET|"):
+            continue
+        row = parse_fields(line,"MB_DEPTH_OFFSET|")
+        if set(row) != OFFSET_FIELDS:
+            raise ValueError("wrong or missing offset fields")
+        numeric = OFFSET_FIELDS - {"tag","status","error","invariant"}
+        for field in numeric:
+            row[field] = as_int(row,field,allow_negative=field=="total")
+        if row["total"] < -1:
+            raise ValueError("invalid offset total")
+        if row["tag"] not in TAGS or row["offset"] not in (500,1000,2000,5000,10000):
+            raise ValueError("unexpected offset probe key")
+        if row["status"] not in ("observed","partial","source_exhausted"):
+            raise ValueError("invalid offset probe status")
+        if row["invariant"] != "true":
+            raise ValueError("offset selector invariant failed")
+        if not (row["raw"] <= 50 and row["decoded"] <= row["raw"] and
+                row["eligible"] <= row["decoded"] and row["selected"] == min(TARGET,row["eligible"]) and
+                row["multi"] <= row["selected"] and row["lead_artists"] <= row["selected"] and
+                row["max_lead_artist_count"] <= row["selected"]):
+            raise ValueError("offset candidate accounting mismatch")
+        key = row["tag"],row["offset"]
+        if key in rows:
+            raise ValueError("duplicate offset probe")
+        rows[key] = row
+    expected = {(tag,offset) for tag in TAGS for offset in (500,1000,2000,5000,10000)}
+    if set(rows) != expected:
+        raise ValueError("incomplete offset probe grid")
+    return rows
+
+def compare(global_report, samples, unions=None, offsets=None):
     global_rows = benchmark(global_report)
     result = []
     for key,row in samples.items():
@@ -208,6 +242,19 @@ def compare(global_report, samples, unions=None):
                        "vote_gain_vs_standard":row["vote_gain_vs_standard"],
                        "artist_gain_vs_standard":row["artist_gain_vs_standard"],
                        "candidate_conflicts_quarantined":row["conflicts"]})
+    for key,row in (offsets or {}).items():
+        base = global_rows[key[0]]
+        usable = (row["status"] == "observed" and row["selected"] == TARGET and
+                  row["invariant"] == "true" and base["global_top12_votes"] is not None)
+        gap = base["global_top12_votes"] - row["votes"] if usable else None
+        result.append({"tag":key[0],"arm":"single_deep_offset_page","budget":row["offset"],
+                       "status":"comparable_observations" if usable else "not_comparable",
+                       "source_status":row["status"],"selected":row["selected"],"sample_raw":row["raw"],
+                       "sample_eligible":row["eligible"],"sample_votes":row["votes"],
+                       "sample_distinct_lead_artists":row["lead_artists"],
+                       "sample_max_lead_artist_count":row["max_lead_artist_count"],
+                       **base,"vote_sum_gap":gap,"cutoff_gap":None,
+                       "sample_exceeds_snapshot":gap < 0 if gap is not None else None})
     return {"scope":"aggregate_vote_strength_comparison_not_identity_recall",
             "snapshot":global_report["snapshot"],
             "attribution":"MusicBrainz contributors",
@@ -227,7 +274,7 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     a=p.parse_args()
     report=compare(json.loads(a.global_report.read_text(encoding="utf-8")),
-                   read_samples(a.sample_report),read_unions(a.sample_report))
+                   read_samples(a.sample_report),read_unions(a.sample_report),read_offsets(a.sample_report))
     with a.output.open("x",encoding="utf-8") as out:
         json.dump(report,out,indent=2,allow_nan=False)
         out.write("\n")

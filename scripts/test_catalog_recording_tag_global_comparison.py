@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from catalog_recording_tag_global_comparison import TAGS, ARMS, benchmark, read_samples, read_unions, compare
+from catalog_recording_tag_global_comparison import TAGS, ARMS, benchmark, read_samples, read_unions, read_offsets, compare
 
 def global_report():
     return {"scope":"complete_fixed_corpus_recording_tag_join_to_core_snapshot","target":12,
@@ -35,6 +35,13 @@ def union_line(t):
        "lead_diverse_max_artist_count":2,"lead_diverse_invariant":"true",
        "vote_gain_vs_standard":4,"artist_gain_vs_standard":2,"invariant":"true"}
     return "MB_DEPTH_UNION|"+"|".join(f"{k}={v}" for k,v in d.items())
+
+
+def offset_line(t,o):
+    d={"tag":t,"offset":o,"status":"observed","error":"none","total":5000,"raw":50,
+       "decoded":48,"eligible":40,"selected":12,"votes":30,"multi":8,
+       "lead_artists":10,"max_lead_artist_count":2,"invariant":"true"}
+    return "MB_DEPTH_OFFSET|"+"|".join(f"{k}={v}" for k,v in d.items())
 
 class ComparisonTest(unittest.TestCase):
     def test_global_tied_cutoff(self):
@@ -110,6 +117,28 @@ class ComparisonTest(unittest.TestCase):
         row=compare(global_report(),{},u)["scenarios"][0]
         self.assertIsNone(row["vote_sum_gap"])
         self.assertEqual("not_comparable",row["status"])
+
+    def test_deep_offset_grid_and_comparison(self):
+        lines=[offset_line(tag,offset) for tag in TAGS for offset in (500,1000,2000,5000,10000)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"sample.txt"
+            path.write_text("\n".join(lines))
+            offsets=read_offsets(path)
+            self.assertEqual(60,len(offsets))
+            report=compare(global_report(),{},offsets=offsets)
+            self.assertEqual(60,len(report["scenarios"]))
+            self.assertEqual(16,report["scenarios"][0]["vote_sum_gap"])
+
+    def test_offset_partial_not_comparable(self):
+        lines=[offset_line(tag,offset) for tag in TAGS for offset in (500,1000,2000,5000,10000)]
+        lines[0]=lines[0].replace("status=observed","status=partial")
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"sample.txt"
+            path.write_text("\n".join(lines))
+            offsets=read_offsets(path)
+            row=compare(global_report(),{},offsets=offsets)["scenarios"][0]
+            self.assertEqual("not_comparable",row["status"])
+            self.assertIsNone(row["vote_sum_gap"])
 
     def test_accounting_rejection(self):
         lines=[sample_line(t,a,b) for t in TAGS for a,budgets in ARMS.items() for b in budgets]
