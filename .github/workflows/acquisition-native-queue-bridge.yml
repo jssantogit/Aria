@@ -12,6 +12,7 @@ on:
       - 'app/src/main/java/com/music/aria/ui/screens/CanonicalCatalogEntityMenu.kt'
       - 'app/src/main/java/com/music/aria/ui/components/BrowseActionsSheet.kt'
       - 'app/src/test/java/com/music/aria/ui/screens/CanonicalNativeEditionMenuTest.kt'
+      - 'app/src/test/java/com/music/aria/ui/components/BrowseActionsSheetOptionalQueueActionsTest.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/**'
       - 'app/src/test/java/com/music/aria/ProviderReadLeaseTest.kt'
       - 'app/src/test/java/com/music/aria/download/**'
