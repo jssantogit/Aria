@@ -365,7 +365,14 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
      */
     suspend fun revalidateProviderEditionBatch(batch:PreparedEditionBatch,
         fresh:A0ProviderEditionProof.Preview,current:()->Boolean):Boolean {
-        fun valid()=try { current() }catch(_:Exception) { false }
+        fun valid()=try {
+            current()
+        }catch(cancelled:kotlinx.coroutines.CancellationException) {
+            batch.revokeProvider()
+            throw cancelled
+        }catch(_:Exception) {
+            false
+        }
         if(!batch.providerCurrent(fresh,valid()))return false
         val local=try {
             revalidateEditionLocally(batch)
