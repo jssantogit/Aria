@@ -2,6 +2,8 @@ package com.music.aria.acquisition.a0
 
 import androidx.room.Room
 import com.music.aria.data.catalog.*
+import com.music.aria.data.catalog.metadata.AppleAlbumEditionEvidence
+import com.music.aria.data.catalog.metadata.AppleAlbumEditionEvidenceSource
 import com.music.aria.data.catalog.metadata.ItunesAlbumLookupObservation
 import com.music.aria.data.catalog.metadata.ItunesCatalogItem
 import com.music.aria.data.catalog.metadata.ItunesCatalogItemType
@@ -133,6 +135,96 @@ class A0ItunesRoomEditionPreparationTest {
     ) = A0ItunesRoomEditionPreparation.prepare(
         session, reader, "br", albumId, lookup, candidates, true,
     )
+
+    @Test fun ownedResolverRequiresCompleteNativeLookupBeforeDiscovery() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            populate(db.catalogDao())
+            val reader = A0MusicBrainzAcquisitionCatalogReader(db.catalogDao())
+            val gate = ProviderPolicyGate(policy(false))
+            var lookups = 0
+            var discoveries = 0
+            var result = lookup().copy(possiblyTruncated = true)
+            var complete = true
+            val resolver = A0ItunesCatalogPreparation(reader,
+                lookupAlbum = { id, market ->
+                    assertEquals(albumId, id)
+                    assertEquals("br", market)
+                    lookups++
+                    result
+                },
+                evidenceSource = AppleAlbumEditionEvidenceSource { album ->
+                    assertEquals(albumId, album.appleCollectionId)
+                    discoveries++
+                    if (complete) AppleAlbumEditionEvidence(listOf(mb()), emptyList()) else null
+                },
+                gate = { gate })
+            assertNull(resolver.prepare("br", albumId, "denied", { true }))
+            assertEquals(0, lookups)
+            assertEquals(0, discoveries)
+            gate.replace(policy())
+            assertNull(resolver.prepare("br", albumId, "truncated", { true }))
+            assertEquals(1, lookups)
+            assertEquals(0, discoveries)
+            result = lookup()
+            complete = false
+            assertNull(resolver.prepare("br", albumId, "incomplete", { true }))
+            assertEquals(2, lookups)
+            assertEquals(1, discoveries)
+            complete = true
+            val preview = checkNotNull(resolver.prepare("br", albumId, "exact", { true }))
+            assertEquals(2, preview.trackCount)
+            assertFalse(preview.authorizesTransfer)
+            assertFalse(preview.authorizesPublication)
+            assertTrue(preview.revalidate())
+            assertEquals(4, lookups)
+            assertEquals(3, discoveries)
+            gate.replace(policy(false))
+            gate.replace(policy())
+            assertFalse(preview.revalidate())
+            assertEquals(4, lookups)
+            assertEquals(3, discoveries)
+        } finally { db.close() }
+    }
+
+    @Test fun independentReverseUpcIsNotAnInferredSourceFieldAndCannotChange() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            populate(db.catalogDao())
+            val reader = A0MusicBrainzAcquisitionCatalogReader(db.catalogDao())
+            val gate = ProviderPolicyGate(policy())
+            val raw = lookup()
+            val noUpc = raw.copy(items = raw.items.map { it.copy(upc = null) })
+            var native = noUpc
+            var verifiedUpc: String? = null
+            var discoveries = 0
+            val resolver = A0ItunesCatalogPreparation(reader,
+                lookupAlbum = { _, _ -> native },
+                evidenceSource = AppleAlbumEditionEvidenceSource { album ->
+                    assertEquals(native.items.first().upc, album.upc)
+                    discoveries++
+                    AppleAlbumEditionEvidence(listOf(mb()), emptyList(), verifiedUpc)
+                },
+                gate = { gate })
+            assertNull(resolver.prepare("br", albumId, "missing", { true }))
+            verifiedUpc = "not-a-upc"
+            assertNull(resolver.prepare("br", albumId, "malformed", { true }))
+            verifiedUpc = "8801234567890"
+            val preview = checkNotNull(resolver.prepare("br", albumId, "reverse", { true }))
+            assertTrue(preview.revalidate())
+            assertNull(noUpc.items.first().upc)
+            verifiedUpc = null
+            assertFalse(preview.revalidate())
+            verifiedUpc = "8801234567890"
+            assertFalse(preview.revalidate())
+            assertEquals(5, discoveries)
+            native = raw
+            // Reverse proof must not silently replace a native UPC field.
+            assertNull(resolver.prepare("br", albumId, "unexpected-reverse", { true }))
+        } finally { db.close() }
+    }
 
     @Test fun exactNativeAndLocalSlotsStayReadOnlyAndRevalidate() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
