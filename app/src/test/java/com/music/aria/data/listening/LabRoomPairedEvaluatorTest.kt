@@ -1301,7 +1301,16 @@ class LabRoomPairedEvaluatorTest {
                     },
                     challenger = { request ->
                         personalCalls++
-                        challenger.rank(request).also { assertEquals(fixture.credits.size, it.size) }
+                        val firstBatch = metadataBatches.size
+                        challenger.rank(request).also { ranking ->
+                            assertEquals(fixture.credits.size, ranking.size)
+                            assertEquals(fixture.credits.keys, ranking.toSet())
+                            val decisionBatches = metadataBatches.drop(firstBatch)
+                            val decisionIds = decisionBatches.flatten()
+                            assertTrue(decisionBatches.all { it.isNotEmpty() && it.size <= 400 })
+                            assertEquals(fixture.credits.size, decisionIds.size)
+                            assertEquals(fixture.credits.keys, decisionIds.toSet())
+                        }
                     },
                 )
             } finally {
@@ -1367,4 +1376,42 @@ class LabRoomPairedEvaluatorTest {
         ).joinToString(",") { it?.toString() ?: "" })
     }
 
+    @Test
+    fun sparsePersonalLibraryAbstainsWithoutDonorEvidence() = runTest {
+        val fixture = labPersonalSparseLibraryFixtureV1()
+        val request = LabDecisionRequest(
+            fixture.replayStart,
+            fixture.credits.keys,
+            fixture.history.take(fixture.seedRecordingIds.size),
+            fixture.ratings,
+        )
+        val context = RuntimeEnvironment.getApplication()
+        val baseline = LabRoomBaselineArm.open(context, fixture.credits, metadata = fixture.metadata)
+        val expected = try {
+            baseline.rank(request)
+        } finally {
+            baseline.close()
+        }
+        assertEquals(fixture.credits.size, expected.size)
+        assertEquals(fixture.credits.keys, expected.toSet())
+
+        // Neither complete metadata absence nor candidate-only metadata supplies
+        // corroborated evidence about this listener's taste. Both must preserve
+        // the native full ranking, not penalize unknown recordings.
+        val withoutDonors = fixture.metadata.filterKeys { it !in fixture.seedRecordingIds }
+        assertEquals(132, withoutDonors.size)
+        for (metadata in listOf(emptyMap<String, MusicSemanticEvidence>(), withoutDonors)) {
+            val challenger = LabRoomBaselineArm.open(
+                context,
+                fixture.credits,
+                policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES,
+                metadata = metadata,
+            )
+            try {
+                assertEquals(expected, challenger.rank(request))
+            } finally {
+                challenger.close()
+            }
+        }
+    }
 }
