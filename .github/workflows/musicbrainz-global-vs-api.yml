@@ -4,12 +4,53 @@ on:
     branches: [audit/musicbrainz-global-vs-api-20261202]
 permissions:
   contents: read
+  actions: read
 jobs:
   comparison:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s scripts -p 'test_catalog_recording_tag_global_*.py' -v
+
+      - name: Verify exact source runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46873689472 | jq -e '.head_sha == "3cd71ccd8a1fffd88f7f5b80439cda066942f01d" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46873980768 | jq -e '.head_sha == "ed33d9d0095e908be0f9b257abaf4416bc53d382" and .status == "completed"'
+      - name: Read global aggregate from the approved audit
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46873689472
+          name: musicbrainz-recording-global-eligibility-aggregate
+          path: evidence/global
+      - name: Read depth observations including explicitly partial rows
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46873980768
+          name: musicbrainz-rank-depth-aggregate
+          path: evidence/sample
+      - name: Compare without treating incomplete rows as comparable
+        run: |
+          python3 scripts/catalog_recording_tag_global_comparison.py evidence/global/recording-eligibility.json evidence/sample/musicbrainz-rank-depth.txt --output vote-comparison.json
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          with open("vote-comparison.json") as f:
+              report=json.load(f)
+          print("MB_COMPARE_STATUS", json.dumps(Counter(r["status"] for r in report["scenarios"])))
+          for row in report["scenarios"]:
+              print("MB_COMPARE", json.dumps(row,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musicbrainz-global-vs-api-aggregate
+          path: vote-comparison.json
+          if-no-files-found: error
+          retention-days: 7
