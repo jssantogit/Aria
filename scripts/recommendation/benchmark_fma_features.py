@@ -60,7 +60,7 @@ def read_features(stream, candidates):
         except ValueError:
             invalid += 1
             continue
-        if not all(math.isfinite(v) and abs(v) <= 1e12 for v in vector):
+        if not all(math.isfinite(v) and abs(v) <= 1e12 for v in vector) or any(v < 0 for v in vector[MEAN_DIMENSIONS:]):
             invalid += 1
             continue
         features[track] = vector
@@ -79,7 +79,8 @@ def evaluate(candidates, features):
     for field in (1, 2):
         if {candidates[i][field] for i in cal} & {candidates[i][field] for i in val}:
             raise ValueError("artist crosses feature benchmark phases")
-    if any(len(v) != len(SELECTED) or not all(math.isfinite(x) and abs(x) <= 1e12 for x in v) for v in features.values()):
+    if any(len(v) != len(SELECTED) or not all(math.isfinite(x) and abs(x) <= 1e12 for x in v)
+           or any(x < 0 for x in v[MEAN_DIMENSIONS:]) for v in features.values()):
         raise ValueError("invalid numeric features")
     donors = [i for i in cal if i in features]
     queries = [i for i in val if i in features]
