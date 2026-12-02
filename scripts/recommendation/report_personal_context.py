@@ -35,6 +35,8 @@ def parse_context(line):
     if ((ref_ndcg is None) != (next_ndcg is None) or
             (ref_ndcg is None) != (ndcg_delta is None)):
         raise ValueError("undefined NDCG does not reconcile")
+    if ref_precision is None or next_precision is None or precision_delta is None:
+        raise ValueError("undefined precision")
     for value in (ref_ndcg, next_ndcg, ref_precision, next_precision):
         if value is not None and (not math.isfinite(value) or not 0 <= value <= 1):
             raise ValueError("invalid ranking metric")
