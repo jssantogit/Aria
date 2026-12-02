@@ -1,6 +1,8 @@
 package com.music.aria.download
 
 import com.music.aria.acquisition.a0.A0SearchQuery
+import com.music.aria.acquisition.a0.A0NativeEditionPreparation
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 
 /**
  * Admission is deliberately independent from the candidate ranking: neither
@@ -37,6 +39,30 @@ internal object SoulseekAutoQueueAdmission {
                 !SoulseekBatchPlan.requiresCanonicalPreparation(song.albumId) &&
                 !SoulseekBatchPlan.requiresCanonicalPreparation(song.localUri)
         }
+    }
+
+    /**
+     * A native edition's UI route is valid only at the explicit bridge's
+     * captured account generation and with exact prepared edition slots.
+     * This is a defensive shape check, not a substitute for the source proof.
+     * A legacy or MusicBrainz-only request has no native route to claim.
+     */
+    fun allowsNativeEditionRoute(
+        sourceBrowseId:String?,
+        expectedDownloadGeneration:Long?,
+        entries:List<SoulseekBatchPlan.Entry>,
+    ):Boolean {
+        if(sourceBrowseId==null)return true
+        if(expectedDownloadGeneration==null ||
+            A0NativeEditionPreparation.parse(sourceBrowseId)==null ||
+            entries.isEmpty())return false
+        return entries.all { entry ->
+            val prepared=entry.prepared
+            prepared!=null &&
+                prepared.scope==A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION &&
+                prepared.scopeMatchesIntent &&
+                entry.canonicalMetadataMatches()
+        } && SoulseekBatchPlan.scopesMatchBatch(entries)
     }
 
     fun refusal(

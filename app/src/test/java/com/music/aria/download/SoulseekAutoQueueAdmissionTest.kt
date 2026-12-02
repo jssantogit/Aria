@@ -1,6 +1,8 @@
 package com.music.aria.download
 
 import org.junit.Assert.*
+import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import org.junit.Test
 
 class SoulseekAutoQueueAdmissionTest {
@@ -100,6 +102,37 @@ class SoulseekAutoQueueAdmissionTest {
         }
         assertTrue(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,
             listOf(song.copy(localUri="bitchord://source?id=local"))))
+    }
+
+    @Test fun nativeRouteRequiresCapturedGenerationAndExactPreparedEditionSlots() {
+        val route="itunes:br:album:123"
+        val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(
+            title="Fixture Song",
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(
+                recordingMbid="11111111-1111-4111-8111-111111111111",
+                releaseMbid="22222222-2222-4222-8222-222222222222",
+                releaseGroupMbid="33333333-3333-4333-8333-333333333333",
+            ),
+            artistCredits=listOf("Fixture Artist"),
+            requestedAlbum="Fixture Album",
+            strictExactRelease=true,
+            expectedDurationSeconds=180,
+        )
+        val prepared=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            "44444444-4444-4444-8444-444444444444","Fixture Artist - Fixture Song",
+            intent,mediumNumber=1,trackNumber=1)
+        val exact=checkNotNull(SoulseekBatchPlan.fromPrepared(prepared))
+        assertTrue(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(route,0L,listOf(exact)))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(route,null,listOf(exact)))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(route,0L,emptyList()))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(route,0L,listOf(entry())))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(route,0L,
+            listOf(exact.copy(query="Fixture Artist - Different Song"))))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(route,0L,
+            listOf(exact,entry())))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute("discogs:master:123",0L,
+            listOf(exact)))
+        assertTrue(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(null,null,listOf(entry())))
     }
 
     @Test fun malformedIntentMetadataNeverEntersTheServiceQueue() {

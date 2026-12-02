@@ -426,15 +426,8 @@ object Downloads {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=SOURCE_IDENTITY_MISMATCH")
             return false
         }
-        if(sourceBrowseId!=null && (
-            com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceBrowseId)==null ||
-                captured.isEmpty() || captured.any { entry ->
-                    val prepared=entry.prepared
-                    prepared==null ||
-                        prepared.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION ||
-                        !prepared.scopeMatchesIntent
-                }
-            )) {
+        if(!SoulseekAutoQueueAdmission.allowsNativeEditionRoute(
+                sourceBrowseId,expectedDownloadGeneration,captured)) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ROUTE_MISMATCH")
             return false
         }
@@ -483,6 +476,13 @@ object Downloads {
             // Do not overlap a manual recovery P/F with a new automatic batch.
             if(openManualReviews.hasOpen) {
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=MANUAL_REVIEW_ACTIVE")
+                return false
+            }
+            // The route itself can be remapped to disjoint canonical slots by
+            // a later observation. Never admit two concurrent jobs for one
+            // native route, even if the recording-level fences do not overlap.
+            if(sourceBrowseId!=null && autoRequests.values.any { it.sourceBrowseId==sourceBrowseId }) {
+                Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ALREADY_ACTIVE")
                 return false
             }
             // Even after the result is cleared, evicted or cancelled, do not
