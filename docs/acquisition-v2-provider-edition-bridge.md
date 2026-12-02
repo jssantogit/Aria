@@ -34,8 +34,51 @@ erase that distinction.
 - The prepared batch retains the provider proof; provider-backed revalidation
   cannot use the local-only entry point. Observed source/local rejection
   permanently invalidates that batch.
+- Initial provider preparation requires an explicit caller-owned currentness
+  callback, before local work and before returning a preview. Revocation
+  or ordinary callback failure rejects the preview; coroutine cancellation
+  propagates. Subsequent observed invalidation permanently revokes the batch.
+- Every iTunes proof admission, including the generic crosswalk entry point,
+  enforces the iTunes album/track namespace, exact storefront and canonical
+  positive numeric IDs. Other provider-specific key contracts remain pending.
 - Source proof validity is caller-owned. No automatic freshness observation
   or atomic transaction across provider and Room exists.
+
+## Native iTunes adapter acceptance checklist
+
+Audited actual MAIN types `AppleMusicBrainzEditionMatch.Verified`,
+`ItunesEditorialRelease`, `MusicBrainzCatalogReleaseDetail` and
+`ProviderReadLease` at 35e7a07e. When these types coexist with Acquisition:
+
+1. Obtain the complete native iTunes album and all candidate MB snapshots
+   under the relevant catalog/identity capability-instance leases. Preserve
+   the exact request generation and observation revision. Never reconstruct
+   a match from an existing Recording alias or a title-only search.
+2. Run `AppleMusicBrainzEditionMatcher.matchWithExplicitAlbumLinks` on those
+   same observations. Reject Candidate, Ambiguous and NoMatch. Resolve the
+   verified Release MBID to exactly one noncontradictory candidate snapshot.
+3. In addition to the matcher's criteria, require `hasCompleteTracklist`
+   and all three MB completeness flags (countsExplicitAndExact, offsetsValid,
+   positionsExplicitUnique). The ordinary UPC matcher does not itself require
+   positionsExplicitUnique. Require exact album membership, positive explicit
+   disc/track positions, distinct source track IDs and a complete audio
+   track count. Sort each original observation by its own disc/track
+   positions; preserve native source keys and exact MB Track/Recording IDs.
+4. Project the verified ordered recording links into `fromItunesVerified`
+   using those snapshots. Supply a currentness callback combining request
+   generation, observation revision and `ProviderReadLease.isCurrent()`;
+   pass that callback to preparation and revalidation. Observe revocation
+   using the native lease cancellation mechanism. Do not grant DOWNLOAD
+   permission from a catalog lease.
+5. Test a real matcher result with missing explicit MB positions, conflicting
+   candidates, wrong storefront, partial membership, modified Track MBID,
+   source generation change and revocation during Room preparation. The
+   auxiliary synthetic fixtures are not evidence that this adapter is wired.
+
+Apple Music's `AppleMusicWebAlbum.possiblyTruncated` and native
+`apple_music_web` song/album keys must be retained; a distinct full slot
+crosswalk is still required. Discogs release-level verification is not a
+Recording/Track crosswalk. Neither provider may borrow the iTunes proof.
 
 ## Merge-time tasks
 
