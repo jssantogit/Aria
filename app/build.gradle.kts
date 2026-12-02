@@ -300,6 +300,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     val labPersonalRecoveryPattern = Regex(
         """ARIA_PERSONAL_RECOVERY_V1,(?:12345,394|67890,395),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),8,(?:[0-8],){7}[0-5]?,[0-5]?,(?:[0-8],){5}[0-8]"""
     )
+    val labPersonalLanePattern = Regex(
+        """ARIA_PERSONAL_LANE_V1,(?:12345,396|67890,397),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){6}(?:[0-9eE+.-]*,){10}(?:[0-9]+,){6}[0-9]+"""
+    )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
         if (descriptor.className in labOutputClasses &&
@@ -318,7 +321,8 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                                 (line.split(',').size == 24 && labDiscoveryPattern.matches(line)) ||
                                 (line.split(',').size == 26 && labPersonalDiscoveryPattern.matches(line)) ||
                                 (line.split(',').size == 20 && labPersonalSessionPattern.matches(line)) ||
-                                (line.split(',').size == 21 && labPersonalRecoveryPattern.matches(line)))) ||
+                                (line.split(',').size == 21 && labPersonalRecoveryPattern.matches(line)) ||
+                                (line.split(',').size == 28 && labPersonalLanePattern.matches(line)))) ||
                         (descriptor.className == "com.music.aria.data.listening.LabDiscoveryFactorProbeTest" &&
                             line.split(',').size == 28 && labDiscoveryFactorPattern.matches(line)))
                 }
