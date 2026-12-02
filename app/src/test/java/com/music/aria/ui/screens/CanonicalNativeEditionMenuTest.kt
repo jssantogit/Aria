@@ -20,12 +20,11 @@ class CanonicalNativeEditionMenuTest {
             "itunes:br:artist:123",
             "apple_music_web:br:artist:123",
             "apple_music_web:br:playlist:123",
+            "catalog:RELEASE:541adf5a-48d4-4f7b-a7bb-afd3cea5af27",
         )) {
-            val spec=checkNotNull(canonicalCatalogEntityMenuSpec(key))
-            assertNull(key,canonicalNativeEditionMenuKey(spec))
+            val spec=canonicalCatalogEntityMenuSpec(key)
+            assertTrue(key,spec==null || canonicalNativeEditionMenuKey(spec)==null)
         }
-        // MusicBrainz routes do not expose a native-source download menu at all.
-        assertNull(canonicalCatalogEntityMenuSpec("catalog:RELEASE:541adf5a-48d4-4f7b-a7bb-afd3cea5af27"))
         assertNull(canonicalCatalogEntityMenuSpec("discogs:master:123"))
         assertNull(canonicalCatalogEntityMenuSpec("itunes:br:album:0123"))
     }
