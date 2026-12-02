@@ -110,6 +110,8 @@ internal class LabRoomBaselineArm private constructor(
     private var releases = emptyMap<String, String>()
     private var eligible = emptySet<String>()
     private var lastCutoff: Long? = null
+    var personalRecoveryPromotions: Int = 0
+        private set
 
     suspend fun rank(request: LabDecisionRequest): List<String> {
         require(request.eligible == eligible)
@@ -188,7 +190,9 @@ internal class LabRoomBaselineArm private constructor(
                         val behavior = base.features.behaviorSummary
                         LabPersonalRecoveryCandidate(base.recordingId, candidate.finalScore, base.features.explicitRating,
                             behavior.earlySkips > behavior.lateSkips + behavior.completions)
-                    }, credits, observed, now)
+                    }, credits, observed, now).also { reordered ->
+                        if (reordered != ranked.map { it.base.base.recordingId }) personalRecoveryPromotions++
+                    }
                     else if (!rotateExposureArtist) ranked.map { it.base.base.recordingId }
                     else LabExposureRotation.reorder(ranked.map { candidate ->
                         val base = candidate.base.base
