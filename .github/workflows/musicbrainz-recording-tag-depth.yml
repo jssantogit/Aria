@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: idm-catalog-live-full
+  group: musicbrainz-recording-tag-depth-audit
   cancel-in-progress: false
 jobs:
   depth:
@@ -57,7 +57,11 @@ jobs:
           keys = {(r["tag"],r["arm"],r["budget"]) for r in rows}
           if keys != expected or len(rows) != len(expected):
               raise SystemExit("Incomplete fixed depth corpus")
-          Path("musicbrainz-rank-depth.txt").write_text("\n".join(lines)+"\n")
+          if any(r["status"] == "invalid_selection" or r["diverse_invariant"] != "true" for r in rows):
+              raise SystemExit("Invalid selector output")
+          if int(summary["complete"]) + int(summary["partial"]) != len(rows):
+              raise SystemExit("Depth summary accounting mismatch")
+          Path("musicbrainz-rank-depth.txt").write_text("\n".join(lines + summaries)+"\n")
           for line in lines:
               print(line)
           PY
