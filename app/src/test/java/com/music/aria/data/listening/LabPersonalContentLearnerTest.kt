@@ -67,6 +67,42 @@ class LabPersonalContentLearnerTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun potentialSupportAgreesWithExhaustiveLabelCoveragePatterns() {
+        val fields = MusicSemanticField.values()
+        val unknown = MusicSemanticLabels(emptySet(), MusicSemanticCoverage.UNKNOWN)
+        val partial = MusicSemanticLabels(setOf("shared"), MusicSemanticCoverage.PARTIAL)
+        val empty = MusicSemanticLabels(emptySet(), MusicSemanticCoverage.COMPLETE)
+        val complete = MusicSemanticLabels(setOf("shared"), MusicSemanticCoverage.COMPLETE)
+        val states = listOf(unknown, partial, empty, complete)
+        val patterns = states.flatMap { genre -> states.flatMap { style -> states.map { mood ->
+            fields.zip(listOf(genre, style, mood)).toMap()
+        } } }
+        val tempo = MusicSemanticTempo(setOf(120.0), MusicSemanticCoverage.COMPLETE)
+        val candidate = MusicSemanticEvidence("candidate", fields.associateWith { complete }, tempo)
+        val a = LabPersonalEvidenceSeed("a", 1.0, 1.0, true)
+        val b = LabPersonalEvidenceSeed("b", 1.0, 1.0, true)
+        val contextA = a.copy(weight = 0.25, explicit = false)
+        val contextB = b.copy(weight = 0.25, explicit = false)
+        var supported = 0
+        for (left in patterns) for (right in patterns) {
+            val metadata = mapOf(
+                "a" to MusicSemanticEvidence("a", left, tempo),
+                "b" to MusicSemanticEvidence("b", right, tempo),
+            )
+            val profile = LabPersonalContentProfile(listOf(a, b), emptyList(), metadata)
+            assertEquals(profile.predict(candidate) != null, profile.hasPotentialSupport)
+            if (profile.hasPotentialSupport) supported++
+            val split = LabPersonalContentProfile(listOf(a), listOf(b), metadata)
+            assertFalse(split.hasPotentialSupport)
+            assertNull(split.predict(candidate))
+            val context = LabPersonalContentProfile(emptyList(), emptyList(), metadata, listOf(contextA, contextB))
+            assertEquals(context.predict(candidate) != null, context.hasPotentialSupport)
+        }
+        assertEquals(64 * 64, patterns.size * patterns.size)
+        // Nine patterns with exactly two complete fields plus one with all three.
+        assertEquals(100, supported)
+    }
+
     @Test fun boundedDistinctSeedsKeepDeterministicSupport() = runTest {
         val metadata = (0 until 140).associate { "s$it" to row("s$it") } + ("new" to row("new"))
         val ratings = (0 until 140).map { LabRatingAction("s$it", cutoff - day + it, 5.0) }
