@@ -403,6 +403,7 @@ object Downloads {
         context:Context,
         entries:List<SoulseekBatchPlan.Entry>,
         sourceSongs:List<Song> = emptyList(),
+        sourceBrowseId:String? = null,
         expectedDownloadGeneration:Long? = null,
     ):Boolean {
         val app=context.applicationContext
@@ -410,6 +411,18 @@ object Downloads {
         val capturedSongs=sourceSongs.toList()
         if(!SoulseekAutoQueueAdmission.allowsSourceSongs(captured,capturedSongs)) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=SOURCE_IDENTITY_MISMATCH")
+            return false
+        }
+        if(sourceBrowseId!=null && (
+            com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceBrowseId)==null ||
+                captured.isEmpty() || captured.any { entry ->
+                    val prepared=entry.prepared
+                    prepared==null ||
+                        prepared.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION ||
+                        !prepared.scopeMatchesIntent
+                }
+            )) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ROUTE_MISMATCH")
             return false
         }
         val pilot=BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev"
@@ -488,6 +501,7 @@ object Downloads {
             })
             // Publish the queued state before a worker can claim the request.
             _active.update { it + (id to DownloadState.Queued) }
+            sourceBrowseId?.let { markRequested(it,captured.map { entry -> entry.trackId }) }
             DownloadSession.queued(song,album)
             pending[id]=song
         }
