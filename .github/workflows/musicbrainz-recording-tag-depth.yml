@@ -58,12 +58,12 @@ jobs:
           keys = {(r["tag"],r["arm"],r["budget"]) for r in rows}
           if keys != expected or len(rows) != len(expected):
               raise SystemExit("Incomplete fixed depth corpus")
-          if any(r["status"] == "invalid_selection" or r["diverse_invariant"] != "true" for r in rows):
+          if any(r["status"] == "invalid_selection" or r["diverse_invariant"] != "true" or r["lead_diverse_invariant"] != "true" for r in rows):
               raise SystemExit("Invalid selector output")
           union_rows = [dict(item.split("=",1) for item in line.split("|")[1:]) for line in union_lines]
           if len(union_rows) != len(tags) or {r["tag"] for r in union_rows} != set(tags):
               raise SystemExit("Incomplete merged candidate corpus")
-          if any(r["invariant"] != "true" or r["status"] == "invalid_selection" for r in union_rows):
+          if any(r["invariant"] != "true" or r["lead_diverse_invariant"] != "true" or r["status"] == "invalid_selection" for r in union_rows):
               raise SystemExit("Merged candidate selector invariant failed")
           if int(summary["complete"]) + int(summary["partial"]) != len(rows):
               raise SystemExit("Depth summary accounting mismatch")
