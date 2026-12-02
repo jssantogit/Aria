@@ -42,14 +42,14 @@ class LabPersonalAggregateReaderTest {
                     LabOutcome.INTERRUPTED -> 35_000L
                 }
                 now = ended - duration
-                store.recordPlaybackStarted(PlaybackStart(id, SelectionIntent.MANUAL, SelectionOrigin.LIBRARY))
+                store.recordPlaybackStarted(PlaybackStart(recordingId = id, selectionIntent = SelectionIntent.MANUAL, selectionOrigin = SelectionOrigin.LIBRARY))
                 now = ended
                 val cause = when (outcome) {
                     LabOutcome.COMPLETED -> PlaybackEndCause.ENDED
                     LabOutcome.EARLY_SKIP, LabOutcome.LATE_SKIP -> PlaybackEndCause.NEXT
                     LabOutcome.INTERRUPTED -> PlaybackEndCause.STOPPED
                 }
-                val terminal = store.recordPlaybackEnded(PlaybackEnd(id, duration, 180_000L, cause))
+                val terminal = store.recordPlaybackEnded(PlaybackEnd(recordingId = id, listenedDurationMs = duration, recordingDurationMs = 180_000L, endCause = cause))
                 val expected = when (outcome) {
                     LabOutcome.COMPLETED -> ListeningEventType.PLAYBACK_COMPLETED
                     LabOutcome.EARLY_SKIP -> ListeningEventType.PLAYBACK_SKIPPED_EARLY
