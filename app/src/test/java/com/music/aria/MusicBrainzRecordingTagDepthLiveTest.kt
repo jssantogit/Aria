@@ -54,7 +54,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 for (checkpoint in checkpoints) {
                     while (pages < checkpoint && offset != null && error == "none") {
                         val start = offset ?: break
-                        val result = withTimeoutOrNull(65_000L) {
+                        val result = withTimeoutOrNull(15_000L) {
                             if (filtered) source.searchRecordingsForTagAudioAudit(tag, 50, start)
                             else source.searchRecordingsForTag(tag, 50, start)
                         }
@@ -249,7 +249,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
             // is not documented as a fixed contract, so measure it rather than
             // assuming that a 300-result sample represents the whole index.
             for (probeOffset in listOf(500, 1000, 2000, 5000, 10000)) {
-                val probeResult = withTimeoutOrNull(65_000L) {
+                val probeResult = withTimeoutOrNull(15_000L) {
                     source.searchRecordingsForTag(tag, limit = 50, offset = probeOffset)
                 }
                 delay(2_500L)
