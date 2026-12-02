@@ -65,12 +65,12 @@ class SoulseekActiveSessionPolicyTest {
     @Test fun queueCommitFenceRequiresTheCurrentBoundDownloadTicket() {
         val gate=ProviderPolicyGate(policy(true))
         val generation=requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
-        assertTrue(SoulseekActiveSession.commitIfCurrent(generation){true})
+        assertTrue(SoulseekActiveSession.commitIfCurrentResult(generation){true})
         var invoked=false
-        assertFalse(SoulseekActiveSession.commitIfCurrent(generation+1){invoked=true;true})
+        assertFalse(SoulseekActiveSession.commitIfCurrentResult(generation+1){invoked=true;true})
         assertFalse(invoked)
         gate.replace(policy(false))
-        assertFalse(SoulseekActiveSession.commitIfCurrent(generation){invoked=true;true})
+        assertFalse(SoulseekActiveSession.commitIfCurrentResult(generation){invoked=true;true})
         assertFalse(invoked)
     }
 
