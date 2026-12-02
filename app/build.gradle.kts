@@ -285,7 +285,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         """ARIA_MANUAL_SIGNAL_V1,360,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}(?:[0-9]+,){8}[0-9]+"""
     )
     val labDiscoveryPattern = Regex(
-        """ARIA_DISCOVERY_REPLAY_V1,(?:12345,(?:350|370|371)|67890,37[23]),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9]+,(?:[0-9eE+.-]*,){8}(?:[0-9]+,){6}[0-9]+"""
+        """ARIA_DISCOVERY_REPLAY_V1,(?:12345,(?:350|370|371)|67890,37[23]),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9]+,[0-9]+,(?:[0-9eE+.-]*,){10}(?:[0-9]+,){6}[0-9]+"""
     )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
@@ -302,7 +302,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                                 (line.split(',').size == 15 && labManualReplayPattern.matches(line)) ||
                                 (line.split(',').size == 22 && labManualStrataPattern.matches(line)) ||
                                 (line.split(',').size == 22 && labManualSignalPattern.matches(line)) ||
-                                (line.split(',').size == 21 && labDiscoveryPattern.matches(line)))))
+                                (line.split(',').size == 24 && labDiscoveryPattern.matches(line)))))
                 }
                 .forEach { labLogger.lifecycle(it) }
         }
