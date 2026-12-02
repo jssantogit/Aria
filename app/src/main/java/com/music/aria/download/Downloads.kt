@@ -162,9 +162,21 @@ object Downloads {
         val entries:List<SoulseekBatchPlan.Entry>,
         val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         val sourceSongs:List<Song>,
+        val sourceBrowseId:String?,
         val downloadGeneration:Long,
     )
     private val autoRequests=LinkedHashMap<String,AutoRequest>()
+    private val _nativeQueueActive=MutableStateFlow<Set<String>>(emptySet())
+    /** Native browse routes whose synthetic batch request is queued or running. */
+    internal val nativeQueueActive:StateFlow<Set<String>>=_nativeQueueActive.asStateFlow()
+
+    /** Must be called under [lock], alongside the authoritative AutoRequest removal. */
+    private fun removeAutoRequest(id:String) {
+        val removed=autoRequests.remove(id) ?: return
+        val browseId=removed.sourceBrowseId ?: return
+        if(autoRequests.values.none { it.sourceBrowseId==browseId })
+            _nativeQueueActive.update { it-browseId }
+    }
 
     /** Visible individual tracks, not the synthetic service-worker album ID. */
     internal enum class AutoTrackStage {
@@ -488,7 +500,8 @@ object Downloads {
                 _autoReviews.value,captured)
             displacedReviews=change.displaced
             _autoReviews.value=change.current
-            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,downloadGeneration)
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration)
+            sourceBrowseId?.let { browseId -> _nativeQueueActive.update { it+browseId } }
             _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
                 val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
                     ?: Song(
@@ -517,7 +530,7 @@ object Downloads {
                 if(SoulseekAutoCancellationPolicy.canRollbackRejectedServiceStart(
                         stillPending=stillPending,alreadyClaimed=claimed)) {
                     pending.remove(id)
-                    autoRequests.remove(id)
+                    removeAutoRequest(id)
                     autoAttemptGuard.rollback(captured)
                     _autoReviews.value=SoulseekAutoReviewSupersession.restore(
                         _autoReviews.value,displacedReviews)
@@ -564,7 +577,7 @@ object Downloads {
                 autoAttemptGuard.rollback(auto.entries)
             }
             pending.remove(videoId)
-            autoRequests.remove(videoId)
+            removeAutoRequest(videoId)
             if(!claimed)_autoReviews.update { it - videoId }
             running.remove(videoId) to claimed
         }
@@ -1147,7 +1160,7 @@ object Downloads {
     internal fun onIdle(videoId: String) {
         synchronized(lock) {
             running.remove(videoId)
-            autoRequests.remove(videoId)
+            removeAutoRequest(videoId)
         }
     }
 
@@ -1189,7 +1202,8 @@ object Downloads {
             running.clear()
             val ids=autoRequests.keys.toList()
             ids.forEach { pending.remove(it) }
-            autoRequests.clear()
+            ids.forEach(::removeAutoRequest)
+            _nativeQueueActive.value=emptySet()
             ids
         }
         (abandoned+openAutoReports).distinct().forEach { id ->
