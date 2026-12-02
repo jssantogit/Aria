@@ -28,7 +28,7 @@ class GlobalEligibilityTest(unittest.TestCase):
                 ["6","2","99",""]],
             "tag": [["1","jazz fusion",""],["2","jazz fusion rock",""]]})
         tables = {
-            "recording": [row("recording",{0:i,3:2 if i in (5,7) else 1,8:"t" if i==3 else "f"}) for i in range(1,9)],
+            "recording": [row("recording",{0:i,3:3 if i==8 else (2 if i in (5,7) else 1),8:"t" if i==3 else "f"}) for i in range(1,9)],
             "track": [row("track",{2:1,3:1,11:"f"}),row("track",{2:1,3:1,11:"f"}),
                       row("track",{2:2,3:1,11:"t"}),row("track",{2:2,3:2,11:"f"}),
                       row("track",{2:3,3:1,11:"f"}),row("track",{2:4,3:1,11:"f"}),
