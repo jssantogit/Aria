@@ -1,0 +1,51 @@
+package com.music.aria.data.listening
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.random.Random
+
+class LabPersonalSeedSelectorTest {
+    @Test fun streamingSelectionMatchesFullSortAcross100SeededInputs() {
+        val order = compareByDescending<LabPersonalEvidenceSeed> { it.explicit }
+            .thenByDescending { abs(it.target) * it.weight }.thenBy { it.recordingId }
+        repeat(100) { seed ->
+            val random = Random(seed)
+            val input = (0 until random.nextInt(1, 1_000)).map { i ->
+                LabPersonalEvidenceSeed("r$i", listOf(-1.0, -0.5, 0.5, 1.0)[random.nextInt(4)],
+                    listOf(0.2, 0.5, 1.0)[random.nextInt(3)], random.nextBoolean())
+            }
+            val capacity = random.nextInt(1, 129)
+            val selector = LabPersonalSeedSelector(capacity)
+            input.shuffled(random).forEach(selector::add)
+            assertEquals(input.size, selector.available)
+            assertEquals(input.sortedWith(order).take(capacity), selector.selected())
+            val reversed = LabPersonalSeedSelector(capacity)
+            input.reversed().forEach(reversed::add)
+            assertEquals(selector.selected(), reversed.selected())
+        }
+    }
+
+    @Test fun windowTargetsMatchNativeStarPrecedenceAndCausalBoundaries() {
+        val cutoff = SyntheticListeningScenario.END
+        val boundary = cutoff - 7 * SyntheticListeningScenario.DAY
+        val history = TasteWindowEvidence(3, 1, 2)
+        val older = labPersonalWindowSeed("a", cutoff, false, history, null)!!
+        assertEquals(1.0 / 8.0, older.target, 0.0)
+        assertEquals(0.6, older.weight, 0.0)
+        val rated = MusicTasteDirectRating("a", 5.0, boundary)
+        assertNull(labPersonalWindowSeed("a", cutoff, false, history, rated))
+        assertEquals(LabPersonalEvidenceSeed("a", 1.0, 1.0, true),
+            labPersonalWindowSeed("a", cutoff, true, history, rated))
+        val neutral = rated.copy(stars = 3.0)
+        assertNull(labPersonalWindowSeed("a", cutoff, true, history, neutral))
+        assertNull(labPersonalWindowSeed("a", cutoff, false, history, neutral))
+        assertEquals(older, labPersonalWindowSeed("a", cutoff, false, history, rated.copy(stars = null)))
+        assertNull(labPersonalWindowSeed("a", cutoff, false, TasteWindowEvidence(1, 0, 0), null))
+        assertNull(labPersonalWindowSeed("a", cutoff, false, TasteWindowEvidence(2, 2, 0), null))
+        try {
+            labPersonalWindowSeed("a", cutoff, true, history, rated.copy(changedAtEpochMs = cutoff))
+            fail("Future rating accepted")
+        } catch (_: IllegalArgumentException) { }
+    }
+}
