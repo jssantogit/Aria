@@ -250,6 +250,33 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     }
 
     /**
+     * Bridge independently checked source evidence to the local MB graph.
+     * Track MBIDs as well as Recording MBIDs and positions must agree;
+     * a Recording-only mapping cannot silently select another occurrence.
+     * The provider's freshness still belongs to its adapter.
+     */
+    suspend fun prepareProviderEditionBatch(proof:A0ProviderEditionProof.Preview,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot()):PreparedEditionBatch? {
+        val canonical=proof.canonical
+        val source=proof.source
+        val provider=when(source.key.provider) {
+            A0ProviderEditionProof.Provider.ITUNES -> ReconciledProvider.ITUNES
+            A0ProviderEditionProof.Provider.APPLE_MUSIC -> ReconciledProvider.APPLE_MUSIC
+            A0ProviderEditionProof.Provider.DISCOGS -> ReconciledProvider.DISCOGS
+        }
+        val edition=ReconciledEdition(provider,source.key.releaseKey,
+            canonical.releaseMbid,canonical.groupMbid,
+            source.slots.zip(canonical.slots).map { (a,b) ->
+                ReconciledSlot(a.key,b.recordingMbid,b.disc,b.track,a.title)
+            })
+        val result=prepareReconciledEditionBatch(edition,source.key.releaseKey,
+            source.slots.map { it.key },quality) ?:return null
+        if(result.entries.map { it.trackId }!=canonical.slots.map { it.trackMbid })return null
+        return result
+    }
+
+    /**
      * Retain the proof with the preview instead of returning a naked list that
      * a future queue integration could mistake for a complete current album.
      * Neither this object nor a successful revalidation grants P/F authority.
