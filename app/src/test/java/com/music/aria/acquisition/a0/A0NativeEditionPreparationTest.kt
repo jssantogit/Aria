@@ -129,7 +129,8 @@ class A0NativeEditionPreparationTest {
         var observations=0
         val resolver=A0NativeEditionPreparation { target,_,_,isCurrent ->
             assertEquals(A0NativeEditionPreparation.Target.Itunes("br",123),target)
-            A0NativeEditionPreparation.Observation(1,{isCurrent()}) { downloadLease,queueCurrent,queue ->
+            A0NativeEditionPreparation.Observation(1,{isCurrent()}) { downloadLease,expectedGeneration,queueCurrent,queue ->
+                assertEquals(73L,expectedGeneration)
                 observations++
                 leases.source.commitWith(downloadLease) {
                     queueCurrent() && queue(listOf(entry))
@@ -164,7 +165,7 @@ class A0NativeEditionPreparationTest {
             val leases=leases()
             var queued=0
             val resolver=A0NativeEditionPreparation { _,_,_,_ ->
-                A0NativeEditionPreparation.Observation(1,{true}) { downloadLease,_,queue ->
+                A0NativeEditionPreparation.Observation(1,{true}) { downloadLease,_,_,queue ->
                     leases.source.commitWith(downloadLease) { queue(emptyList()) }
                 }
             }
