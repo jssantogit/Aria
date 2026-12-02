@@ -241,6 +241,52 @@ class LabRoomPairedEvaluatorTest {
 
 
     @Test
+    fun earlyPersonalDiscoveryUsesOnlyTheFirstWeekOfObservedHistory() = runTest {
+        val start = SyntheticListeningScenario.START + 7 * SyntheticListeningScenario.DAY
+        val end = SyntheticListeningScenario.DRIFT_AT
+        var cells = 0
+        for ((world, ordinal) in listOf(12345L to 391, 67890L to 392)) {
+            val catalog = LabSharedCatalogKey(world)
+            for (key in LabMatrixPlan(LabSplit.CALIBRATION, listOf(ordinal)).keys()) {
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.CLEAN)
+                val observed = scenario.observedBefore(end)
+                val actions = mutableListOf<LabRatingAction>()
+                observed.forEachIndexed { index, event ->
+                    scenario.ratingAfter(event, observed.take(index), actions, key.ratingMode)?.let(actions::add)
+                }
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits, metadata = metadata)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT, metadata = metadata)
+                    try {
+                        val pair = LabManualReplay.compare(observed, actions, credits.keys, start, end,
+                            reference = reference::rank, challenger = challenger::rank)
+                        val d = pair.discovery
+                        val unseen = pair.familiarity.getValue(LabManualChoiceFamiliarity.NO_PRIOR_OBSERVATION)
+                        assertEquals(d.choices, unseen.reference.choices)
+                        assertEquals(d.choices, unseen.challenger.choices)
+                        assertEquals(28, pair.reference.observedChoices + pair.reference.unselectedAutomatic +
+                            pair.reference.unselectedIncomplete)
+                        val t = d.transitions
+                        println(listOf("ARIA_PERSONAL_DISCOVERY_V1", world, ordinal, key.profile, key.ratingMode,
+                            d.choices, d.poolsAtMostK, d.meanPoolSize, d.uniformHitAtK, d.uniformMrrAtK,
+                            d.uniformDiscountedHitAtK, d.referenceHitAtK, d.challengerHitAtK,
+                            d.referenceMrrAtK, d.challengerMrrAtK, d.referenceDiscountedHitAtK,
+                            d.challengerDiscountedHitAtK, t.bothHit, t.gainedHit, t.lostHit, t.bothMiss,
+                            t.rankWins, t.rankTies, t.rankLosses, unseen.reference.hitRateAtK, unseen.challenger.hitRateAtK)
+                            .joinToString(",") { it?.toString() ?: "" })
+                        cells++
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+        }
+        assertEquals(30, cells)
+    }
+
+    @Test
     fun personalContentLearningWorksWithoutOtherListenersAcrossMetadataConditions() = runTest {
         val catalog = LabSharedCatalogKey(12345L)
         val start = SyntheticListeningScenario.DRIFT_AT
