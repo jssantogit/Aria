@@ -57,56 +57,14 @@ internal class LabPersonalContentLearner {
         val older = bounded(false)
         val recent = bounded(true)
         if (older.isEmpty() && recent.isEmpty()) return emptyMap()
-        val fields = MusicSemanticField.values()
-        fun similarity(a: MusicSemanticEvidence, b: MusicSemanticEvidence): Double? {
-            // Match complete channels only. Avoid constructing pairwise maps/sets
-            // in the bounded candidate×seed hot loop.
-            var count = 0
-            var sum = 0.0
-            for (field in fields) {
-                val left = a.labels[field] ?: continue
-                val right = b.labels[field] ?: continue
-                if (left.coverage != MusicSemanticCoverage.COMPLETE ||
-                    right.coverage != MusicSemanticCoverage.COMPLETE ||
-                    left.values.isEmpty() || right.values.isEmpty()) continue
-                val intersection = left.values.count { it in right.values }
-                val overlap = intersection.toDouble() / (left.values.size + right.values.size - intersection)
-                if (overlap >= 0.5) {
-                    count++
-                    sum += overlap
-                }
-            }
-            return if (count < 2) null else sum / count
+        fun seeds(samples: List<LabFactorSample>) = samples.map {
+            LabPersonalEvidenceSeed(it.recordingId, it.target, it.weight, it.recordingId in direct)
         }
-        data class Window(val affinity: Double, val support: Int)
-        fun window(candidate: MusicSemanticEvidence, rows: List<LabFactorSample>): Window? {
-            var numerator = 0.0
-            var mass = 0.0
-            var support = 0
-            for (seed in rows) {
-                // Leave own contribution out; direct preference already enters native scoring.
-                if (seed.recordingId == candidate.recordingId || seed.target == 0.0) continue
-                val match = similarity(candidate, metadata.getValue(seed.recordingId)) ?: continue
-                val weight = match * seed.weight
-                numerator += weight * seed.target
-                mass += weight
-                support++
-            }
-            if (support < 2) return null
-            return Window((numerator / (1.0 + mass)).coerceIn(-1.0, 1.0), support)
-        }
+        val donorIds = (older + recent).mapTo(hashSetOf()) { it.recordingId }
+        val profile = LabPersonalContentProfile(seeds(older), seeds(recent), metadata.filterKeys { it in donorIds })
         return metadata.toSortedMap().mapNotNull { (id, row) ->
             currentCoroutineContext().ensureActive()
-            val a = window(row, older)
-            val b = window(row, recent)
-            if (a == null && b == null) null else {
-                val affinity = when {
-                    a == null -> requireNotNull(b).affinity
-                    b == null -> a.affinity
-                    else -> 0.35 * a.affinity + 0.65 * b.affinity
-                }
-                id to LabPersonalContentPrediction(affinity, a?.affinity, b?.affinity, a?.support ?: 0, b?.support ?: 0)
-            }
+            profile.predict(row)?.let { id to it }
         }.toMap()
     }
 }
