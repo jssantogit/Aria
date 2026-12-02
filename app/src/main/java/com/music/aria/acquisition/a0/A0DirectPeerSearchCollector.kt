@@ -10,6 +10,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * reader. All sockets are tracked for deterministic teardown before P/F.
  */
 internal class A0DirectPeerSearchCollector(
+    private val admit: (Socket) -> Boolean = { true },
+    private val release: (Socket) -> Unit = {},
     private val process: (Socket) -> Unit
 ) {
     private val closed = AtomicBoolean(false)
@@ -24,33 +26,40 @@ internal class A0DirectPeerSearchCollector(
             runCatching { socket.close() }
             return false
         }
+        if (!admit(socket)) {
+            runCatching { socket.close() }
+            return false
+        }
         sockets.add(socket)
         // Teardown may have taken its snapshot between the initial closed
         // check and registration. Reject and close a late socket ourselves.
         if (closed.get()) {
-            sockets.remove(socket)
-            runCatching { socket.close() }
+            finish(socket)
             return false
         }
         val accepted = workers.submit {
             try {
                 if (!closed.get()) process(socket)
             } finally {
-                sockets.remove(socket)
-                runCatching { socket.close() }
+                finish(socket)
             }
         }
         if (!accepted) {
-            sockets.remove(socket)
-            runCatching { socket.close() }
+            finish(socket)
         }
         return accepted
+    }
+
+    /** Close before releasing; cancelled queued work may never execute its finally. */
+    private fun finish(socket: Socket) {
+        runCatching { socket.close() }
+        if (sockets.remove(socket)) release(socket)
     }
 
     /** Interrupt any in-flight reads before joining the P worker pool. */
     fun closeSockets() {
         closed.set(true)
-        sockets.toList().forEach { runCatching { it.close() } }
+        sockets.toList().forEach(::finish)
     }
 
     fun stop(timeoutMillis: Long): Boolean {

@@ -46,7 +46,7 @@ internal object A0AutoAuthenticatedServer {
             throw IOException("Soulseek autonomous login not enabled")
         }
         fun revoked()=isCancelled() ||
-            !SoulseekActiveSession.isCurrent(accountGeneration) ||
+            !SoulseekActiveSession.isDownloadSessionCurrent(accountGeneration) ||
             Thread.currentThread().isInterrupted
         if(revoked()) {
             stage(Stage.CANCELLED)

@@ -64,7 +64,7 @@ internal class A0FreshPeerFolderTransport(
         check(Looper.myLooper()!=Looper.getMainLooper())
         fun stopped()=closed.get() || cancelled() ||
             Thread.currentThread().isInterrupted ||
-            !SoulseekActiveSession.isCurrent(generation)
+            !SoulseekActiveSession.isDownloadSessionCurrent(generation)
         if(stopped() || slots.size !in 2..SoulseekBatchPlan.MAX_TRACKS)
             return A0AutoDiscoveryCoordinator.SearchResult.NoReply
         val raw=source.remotePath

@@ -77,7 +77,7 @@ internal object A0ManualRetainedCandidateTransfer {
         val generation=SoulseekActiveSession.generation()
         val requestValidity=A0RequestValidityFence {
             !isCancelled() && AppSettings.downloadsAllowedNow &&
-                SoulseekActiveSession.isCurrent(generation) &&
+                SoulseekActiveSession.isDownloadSessionCurrent(generation) &&
                 !Thread.currentThread().isInterrupted
         }
         fun revoked()=!requestValidity.isCurrent()

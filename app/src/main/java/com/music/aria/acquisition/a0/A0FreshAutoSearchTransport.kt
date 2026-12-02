@@ -74,7 +74,7 @@ internal class A0FreshAutoSearchTransport(
             "Soulseek automatic discovery cannot block Android main thread"
         }
         fun stopped()=closed.get() || isCancelled() ||
-            !SoulseekActiveSession.isCurrent(generation) ||
+            !SoulseekActiveSession.isDownloadSessionCurrent(generation) ||
             Thread.currentThread().isInterrupted
         val traceScope=A0AcquisitionDiagnostics.newScope()
         val traceStart=android.os.SystemClock.elapsedRealtime()
@@ -166,6 +166,8 @@ internal class A0FreshAutoSearchTransport(
             val connection=checkNotNull(session).socket
             listener=ServerSocket(0,128)
             activeListener=listener
+            if(!SoulseekActiveSession.registerListener(listener,generation))
+                throw IOException("Soulseek discovery listener revoked")
             listener.soTimeout=750
             val token=SecureRandom().nextInt(Int.MAX_VALUE-1)+1
             val tickets=A0SearchTicketRegistry(token)
@@ -209,6 +211,7 @@ internal class A0FreshAutoSearchTransport(
             val maxPublishMillis=AtomicLong()
             val slowPublishCount=AtomicInteger()
             fun publishParsed(reply:A0SoulseekSearchResponse,claimed:String):Boolean {
+                if(stopped())return false
                 val started=System.nanoTime()
                 return try {
                     holder.offerParsed(reply,claimed)
@@ -234,7 +237,10 @@ internal class A0FreshAutoSearchTransport(
             workers=A0PeerSearchWorkers(queueCapacity=128,parallelism=12)
             activeWorkers=workers
             val peerWorkers=checkNotNull(workers)
-            direct=A0DirectPeerSearchCollector { peer ->
+            direct=A0DirectPeerSearchCollector(
+                admit={ peer -> SoulseekActiveSession.register(peer,generation) },
+                release=SoulseekActiveSession::detach,
+            ) { peer ->
                 if(!stopped() && readerGate.isOpen()) {
                     try {
                         peer.soTimeout=3500
@@ -305,6 +311,9 @@ internal class A0FreshAutoSearchTransport(
                                     var connected=false
                                     var initSent=false
                                     try {
+                                        if(!SoulseekActiveSession.register(peer,generation))
+                                            throw IOException("Soulseek indirect peer revoked")
+                                        if(stopped())throw IOException("Soulseek discovery revoked")
                                         workerStages.inStage(
                                             A0PeerWorkStageCounts.Stage.CONNECTING) {
                                             peer.connect(InetSocketAddress(
@@ -374,6 +383,8 @@ internal class A0FreshAutoSearchTransport(
                                         }
                                         // Ignore one peer; retain validated replies.
                                     }finally {
+                                        runCatching {peer.close()}
+                                        SoulseekActiveSession.detach(peer)
                                         activePeers.remove(peer)
                                     }
                                 }
@@ -634,6 +645,7 @@ internal class A0FreshAutoSearchTransport(
             readerGate.stop()
             activePeers.toList().forEach {runCatching{it.close()}}
             runCatching{listener?.close()}
+            listener?.let(SoulseekActiveSession::detachListener)
             runCatching{direct?.cancel()}
             runCatching{workers?.cancel()}
             readers?.shutdownNow()

@@ -10,6 +10,61 @@ import org.junit.Test
 /** A slow inbound P peer must not delay parsing its 11 faster neighbours. */
 class A0DirectPeerSearchCollectorTest {
     @Test(timeout = 5000)
+    fun queuedAndRunningPeersReleaseAuthorizationExactlyOnceWhenClosed() {
+        val admitted = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
+        val releases = java.util.concurrent.ConcurrentHashMap<Socket, AtomicInteger>()
+        val unblock = CountDownLatch(1)
+        val started = CountDownLatch(12)
+        val collector = A0DirectPeerSearchCollector(
+            admit = { admitted.add(it) },
+            release = { socket ->
+                check(socket.isClosed)
+                releases.computeIfAbsent(socket) { AtomicInteger() }.incrementAndGet()
+                admitted.remove(socket)
+            },
+        ) {
+            started.countDown()
+            unblock.await(3, TimeUnit.SECONDS)
+        }
+        val sockets = List(20) { Socket() }
+        try {
+            sockets.forEach { assertTrue(collector.offer(it)) }
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            assertEquals(20, admitted.size)
+            collector.closeSockets()
+            assertTrue(sockets.all { it.isClosed })
+            assertTrue(admitted.isEmpty())
+            assertEquals(20, releases.size)
+            unblock.countDown()
+            assertTrue(collector.stop(2000))
+            assertTrue(releases.values.all { it.get() == 1 })
+        } finally {
+            unblock.countDown()
+            collector.cancel()
+            sockets.forEach { it.close() }
+        }
+    }
+
+    @Test fun deniedPeerNeverEntersTheWorkerQueue() {
+        val processed = AtomicInteger()
+        val released = AtomicInteger()
+        val collector = A0DirectPeerSearchCollector(
+            admit = { false },
+            release = { released.incrementAndGet() },
+        ) { processed.incrementAndGet() }
+        val socket = Socket()
+        try {
+            assertFalse(collector.offer(socket))
+            assertTrue(socket.isClosed)
+            assertEquals(0, processed.get())
+            assertEquals(0, released.get())
+        } finally {
+            collector.cancel()
+            socket.close()
+        }
+    }
+
+    @Test(timeout = 5000)
     fun twelveInboundPeersAreDispatchedBeforeTheFirstOneResponds() {
         val unblock = CountDownLatch(1)
         val started = CountDownLatch(12)

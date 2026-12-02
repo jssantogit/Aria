@@ -54,7 +54,7 @@ internal class A0FreshAuthenticatedAutoTransport(
                 A0AcquisitionDiagnostics.Fault.CANCELLED)
             throw IOException("Soulseek auto transfer cancelled")
         }
-        if(!SoulseekActiveSession.isCurrent(expectedGeneration)) {
+        if(!SoulseekActiveSession.isDownloadSessionCurrent(expectedGeneration)) {
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.TRANSPORT_FAILURE,
                 A0AcquisitionDiagnostics.Fault.STATE)
@@ -126,7 +126,7 @@ internal class A0FreshAuthenticatedAutoTransport(
                 },
                 externalCancelled={
                     cancelled.get() || isCancelled() ||
-                        !SoulseekActiveSession.isCurrent(expectedGeneration)
+                        !SoulseekActiveSession.isDownloadSessionCurrent(expectedGeneration)
                 },
                 onTokenValidated={ fTokenValidated=true },
                 onProgress={ count ->
@@ -138,7 +138,7 @@ internal class A0FreshAuthenticatedAutoTransport(
                 }
             )
             if(cancelled.get() || isCancelled() ||
-                !SoulseekActiveSession.isCurrent(expectedGeneration)) {
+                !SoulseekActiveSession.isDownloadSessionCurrent(expectedGeneration)) {
                 runCatching {receipt.file.delete()}
                 throw IOException("Soulseek auto transfer revoked after receiving bytes")
             }
@@ -156,14 +156,14 @@ internal class A0FreshAuthenticatedAutoTransport(
                 count=error.unrelatedFrames)
             if(error.kind==A0ServerAssociatedTransfer.AddressFailureKind.PEER_UNREACHABLE &&
                 !cancelled.get() && !isCancelled() &&
-                SoulseekActiveSession.isCurrent(expectedGeneration))
+                SoulseekActiveSession.isDownloadSessionCurrent(expectedGeneration))
                 return A0AutoAcquisitionExecutor.FetchResult.RetryableConnectionFailure
             throw IOException("Soulseek auto peer lookup failed",error)
         }catch(error:Exception) {
             val retryable=A0PreByteTransportRetryPolicy.canRetry(
                 lastPhase,error,
                 cancelled=cancelled.get() || isCancelled(),
-                sameGeneration=SoulseekActiveSession.isCurrent(expectedGeneration))
+                sameGeneration=SoulseekActiveSession.isDownloadSessionCurrent(expectedGeneration))
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.TRANSPORT_FAILURE,
                 reason=A0AcquisitionDiagnostics.fault(error),

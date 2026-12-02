@@ -19,6 +19,13 @@ import com.music.aria.acquisition.a0.A0ObservedCandidateHandoff
 import com.music.aria.acquisition.a0.A0VerifiedByteStager
 import com.music.aria.acquisition.a0.SoulseekActiveSession
 import com.music.aria.acquisition.a0.SoulseekCredentialVault
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderCapabilityPolicy
+import com.music.aria.data.providers.ProviderChoice
+import com.music.aria.data.providers.ProviderDescriptor
+import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderReadiness
 import com.music.aria.download.SoulseekBatchPlan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -164,7 +171,12 @@ class SoulseekLiveSelectionTest {
             finally { password.fill('\u0000') }
         } finally { bytes.fill(0) }
         try {
-            val generation=SoulseekActiveSession.generation()
+            val key=ProviderKey("soulseek")
+            val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                listOf(ProviderDescriptor(key,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY)),
+                mapOf(ProviderCapability.DOWNLOAD to listOf(ProviderChoice(key,true,0))),
+            ))
+            val generation=checkNotNull(SoulseekActiveSession.admitAutoSession(gate))
             val profile=A0CanonicalAcquisitionIntent.QualityProfileSnapshot(
                 preset=A0CanonicalAcquisitionIntent.QualityPreset.LOSSLESS,strict=true)
             var completed=0
@@ -242,7 +254,7 @@ class SoulseekLiveSelectionTest {
                     A0AutoDiscoveryCoordinator(observed,executor).run(
                         entries,profile,userRequested=true,optedIn=true,
                         isCancelled={Thread.currentThread().isInterrupted},
-                        stillAuthorized={SoulseekActiveSession.isCurrent(generation)},
+                        stillAuthorized={SoulseekActiveSession.isDownloadSessionCurrent(generation)},
                         onCandidateDecision={_,value -> decision=value},
                         onSlotEvidence={_,offers -> offers.forEach { evidence.putIfAbsent(it,null) }},
                         onCandidateAudit={_,candidate,audit -> evidence[candidate]=audit})
@@ -278,17 +290,17 @@ class SoulseekLiveSelectionTest {
                                         checkNotNull(alias.queryFor(reference.target))))
                                 val recovered=A0V2RecoveryRound.recoverCatalog(reference.target,profile,offers,
                                     reference.reader,reference.edition,folder,
-                                    { SoulseekActiveSession.isCurrent(generation) &&
+                                    { SoulseekActiveSession.isDownloadSessionCurrent(generation) &&
                                         !Thread.currentThread().isInterrupted },verifiedAlias=alias)
                                 if(recovered.final.reason==A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS &&
                                     recovered.evaluatedCandidates.size==offers.size &&
-                                    SoulseekActiveSession.isCurrent(generation)) {
+                                    SoulseekActiveSession.isDownloadSessionCurrent(generation)) {
                                     // Revalidate the full catalog again for this separate
                                     // experiment. It deliberately does not reuse recovered
                                     // scores or any folder-derived support.
                                     canonicalCohort=A0V2RecoveryRound.evaluateCanonicalCohortCatalog(
                                         reference.target,profile,offers,reference.reader,reference.edition,
-                                        { SoulseekActiveSession.isCurrent(generation) &&
+                                        { SoulseekActiveSession.isDownloadSessionCurrent(generation) &&
                                             !Thread.currentThread().isInterrupted },verifiedAlias=alias)
                                 }
                                 recovered
@@ -503,6 +515,9 @@ class SoulseekLiveSelectionTest {
             // and still rejects a whole live with no peer observations.
             assertTrue("No observations and non-terminal discovery",observations>0 || noReplies==cases.size)
             // Success means telemetry collected, NOT proof of selection accuracy.
-        } finally { vault.forget() }
+        } finally {
+            SoulseekActiveSession.bindDownloadPermission(null)
+            vault.forget()
+        }
     }
 }
