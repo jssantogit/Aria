@@ -211,6 +211,7 @@ def compare(global_report, samples, unions=None):
     return {"scope":"aggregate_vote_strength_comparison_not_identity_recall",
             "snapshot":global_report["snapshot"],
             "attribution":"MusicBrainz contributors",
+            "modifications":"Filtered to the fixed genre corpus, complete artist credits, and official non-video audio releases; aggregated by exact-tag net-vote tier.",
             "source_license":global_report.get("source_license"),
             "source_url":global_report.get("source_url"),
             "report_license":"CC BY-NC-SA 3.0",
