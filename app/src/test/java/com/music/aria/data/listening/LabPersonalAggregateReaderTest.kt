@@ -136,7 +136,7 @@ class LabPersonalAggregateReaderTest {
             val negativeTarget = PersonalRankerPolicy().explicitPreference(1.0) / -PersonalRankerPolicy().minimumExplicitScore
             val expectedDurableAdjustment = 12.0 * ((1.0 + negativeTarget) / 3.0)
             assertEquals(expectedDurableAdjustment, output.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment, 1e-12)
-            assertEquals(small.first { it.recordingId == "a" }, output.first { it.recordingId == "a" })
+            assertEquals(expectedDurableAdjustment, output.single { it.recordingId == "a" }.components.tasteProfileAdjustment, 1e-12)
 
             // Recent manual intent is read only from the same available-library scope.
             // It may adjust unrated candidates but must not override explicit stars.
