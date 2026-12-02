@@ -12,7 +12,10 @@ def fixtures():
                 active = offset == 2
                 b = ["4","1","3","5","2","2","1"] if active else a
                 values = ",".join(x for pair in zip(a,b) for x in pair)
-                context.append(f"ARIA_PERSONAL_CONTEXT_V1,{w},{o},{p},{m},8,{offset},{int(active)},{int(active)},{int(active)},{values}")
+                next_ndcg = 0.5 if active else 0.4
+                next_precision = 0.4 if active else 0.3
+                context.append(f"ARIA_PERSONAL_CONTEXT_V1,{w},{o},{p},{m},8,{offset},{int(active)},{int(active)},{int(active)},"
+                               f"0.4,{next_ndcg},{next_ndcg-0.4},0.3,{next_precision},{next_precision-0.3},{values}")
     for w,o in LANE_KEYS:
         for p in PROFILES:
             for m in MODES:
@@ -32,6 +35,13 @@ class PersonalContextReportTest(unittest.TestCase):
         self.assertEqual(result["context"]["context_supported_decisions"], 30)
         self.assertEqual(result["context"]["context_score_changed_decisions"], 30)
         self.assertEqual(result["context"]["context_order_changed_decisions"], 30)
+        self.assertAlmostEqual(result["context"]["ndcg_reference"], 0.4)
+        self.assertAlmostEqual(result["context"]["ndcg_context"], 0.45)
+        self.assertAlmostEqual(result["context"]["ndcg_delta"], 0.05)
+        self.assertEqual((result["context"]["ndcg_wins"], result["context"]["ndcg_ties"], result["context"]["ndcg_losses"]), (30,30,0))
+        self.assertAlmostEqual(result["context"]["precision_delta"], 0.05)
+        self.assertAlmostEqual(result["context_by_start_offset_days"]["2"]["ndcg_delta"], 0.1)
+        self.assertAlmostEqual(result["context_by_start_offset_days"]["0"]["ndcg_delta"], 0.0)
         self.assertEqual(result["context_by_start_offset_days"]["0"]["context_supported_pairs"], 0)
         self.assertEqual(result["context_by_start_offset_days"]["2"]["sustained_gained"], 30)
         self.assertEqual(result["context_drift_by_start_offset_days"]["2"]["pairs"], 6)
@@ -62,6 +72,14 @@ class PersonalContextReportTest(unittest.TestCase):
         invalid_order[active] = invalid_order[active].replace(",8,2,1,1,1,", ",8,2,1,1,0,")
         with self.assertRaises(ValueError):
             aggregate(invalid_order+l)
+        invalid_ndcg = list(c)
+        invalid_ndcg[active] = invalid_ndcg[active].replace(",0.4,0.5,0.1,", ",0.4,0.5,0.2,")
+        with self.assertRaises(ValueError):
+            aggregate(invalid_ndcg+l)
+        invalid_precision = list(c)
+        invalid_precision[active] = invalid_precision[active].replace(",0.3,0.4,0.1,", ",0.3,0.4,0.2,")
+        with self.assertRaises(ValueError):
+            aggregate(invalid_precision+l)
 
     def test_lane_projection_support_and_finite_rates(self):
         c,l = fixtures()
