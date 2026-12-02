@@ -13,6 +13,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ProviderReadLeaseTest {
     private val mb = BuiltInProviderKeys.MUSICBRAINZ
@@ -50,6 +53,75 @@ class ProviderReadLeaseTest {
             assertTrue(job.isCancelled)
             unregister()
         }
+    }
+
+    private fun queuePolicy(sourceEnabled:Boolean=true,downloadEnabled:Boolean=true) : ProviderCapabilityPolicy {
+        val source=ProviderKey("itunes")
+        val download=ProviderKey("soulseek")
+        return ProviderCapabilityPolicy(
+            listOf(
+                com.music.aria.data.providers.ProviderDescriptor(source,
+                    setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
+                com.music.aria.data.providers.ProviderDescriptor(download,
+                    setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
+            ),
+            mapOf(
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(ProviderChoice(source,sourceEnabled,0)),
+                ProviderCapability.DOWNLOAD to listOf(ProviderChoice(download,downloadEnabled,0)),
+            ),
+        )
+    }
+
+    @Test fun compositeCommitHoldsBothTicketsAgainstConcurrentRevocation() {
+        val source=ProviderKey("itunes")
+        val download=ProviderKey("soulseek")
+        val gate=ProviderPolicyGate(queuePolicy())
+        val sourceLease=ProviderReadLease.acquire(gate,listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to source))!!
+        val downloadLease=ProviderReadLease.acquire(gate,listOf(
+            ProviderCapability.DOWNLOAD to download))!!
+        val entered=CountDownLatch(1)
+        val release=CountDownLatch(1)
+        val revoked=CountDownLatch(1)
+        val committed=AtomicBoolean(false)
+        val worker=Thread {
+            committed.set(sourceLease.commitWith(downloadLease) {
+                entered.countDown()
+                release.await(2,TimeUnit.SECONDS)
+                true
+            })
+        }
+        val revoker=Thread {
+            entered.await(2,TimeUnit.SECONDS)
+            gate.replace(queuePolicy(sourceEnabled=false))
+            revoked.countDown()
+        }
+        worker.start()
+        assertTrue(entered.await(2,TimeUnit.SECONDS))
+        revoker.start()
+        // replace() must wait until the synchronous queue-admission block exits.
+        assertFalse(revoked.await(50,TimeUnit.MILLISECONDS))
+        release.countDown()
+        worker.join(2_000)
+        revoker.join(2_000)
+        assertTrue(committed.get())
+        assertTrue(revoked.await(1,TimeUnit.SECONDS))
+        assertFalse(sourceLease.isCurrent())
+        assertTrue(downloadLease.isCurrent())
+    }
+
+    @Test fun compositeCommitRejectsTicketsFromDifferentGates() {
+        val source=ProviderKey("itunes")
+        val download=ProviderKey("soulseek")
+        val sourceGate=ProviderPolicyGate(queuePolicy())
+        val downloadGate=ProviderPolicyGate(queuePolicy())
+        val sourceLease=ProviderReadLease.acquire(sourceGate,listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to source))!!
+        val downloadLease=ProviderReadLease.acquire(downloadGate,listOf(
+            ProviderCapability.DOWNLOAD to download))!!
+        var invoked=false
+        assertFalse(sourceLease.commitWith(downloadLease) { invoked=true; true })
+        assertFalse(invoked)
     }
 
     @Test fun reorderingEligibleSourcesPreservesTheirTickets() {
