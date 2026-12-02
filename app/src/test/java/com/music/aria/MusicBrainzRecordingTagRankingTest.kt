@@ -135,6 +135,37 @@ class MusicBrainzRecordingTagRankingTest {
         assertTrue(leadAppearances.values.all { it <= 2 })
     }
 
+    @Test fun leadArtistTieOnlyDiversityImprovesLeadBreadthWithoutVoteLoss() {
+        val rows = buildList {
+            var recording = 1
+            for (artist in 120..123) repeat(4) {
+                val recordingId = recording++
+                add(row(recordingId, artist, 5).apply {
+                    artistCreditMbids = listOf(id(artist), id(900), id(1000 + recordingId))
+                })
+            }
+            for (artist in 124..131) {
+                val recordingId = recording++
+                add(row(recordingId, artist, 5).apply {
+                    artistCreditMbids = listOf(id(artist), id(900), id(1000 + recordingId))
+                })
+            }
+        }
+        val strict = rankMusicBrainzRecordingTagSample(tag, rows)
+        val tieOnly = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, rows, voteSlack = 0)
+        fun votes(items: List<MusicBrainzRecordingHit>) =
+            items.sumOf { it.recordingTagEvidence!!.netVotes }
+        fun leadArtists(items: List<MusicBrainzRecordingHit>) =
+            items.mapNotNull { it.artistCreditMbids?.firstOrNull() }.toSet().size
+        val leadCounts = tieOnly.mapNotNull { it.artistCreditMbids?.firstOrNull() }.groupingBy { it }.eachCount()
+        assertEquals(12, tieOnly.size)
+        assertEquals(votes(strict), votes(tieOnly))
+        assertEquals(12, leadArtists(tieOnly))
+        assertTrue(leadArtists(tieOnly) > leadArtists(strict))
+        assertTrue(leadCounts.values.all { it <= 2 })
+        assertEquals((120..131).map(::id), tieOnly.map { it.artistCreditMbids!!.first() })
+    }
+
     @Test fun leadArtistDiversitySoftCapRelaxesWhenOnlyOnePrimaryArtistExists() {
         val rows = (1..16).map { row(it, 20, 5 - (it % 3)).apply {
             artistCreditMbids = listOf(id(20), id(100 + it))

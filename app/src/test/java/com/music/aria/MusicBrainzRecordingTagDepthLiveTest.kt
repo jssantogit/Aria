@@ -88,6 +88,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     val ranked = rankMusicBrainzRecordingTagSample(tag, rows)
                     val diversified = rankMusicBrainzRecordingTagSampleWithDiversity(tag, rows)
                     val leadDiversified = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, rows)
+                    val leadTieDiversified = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, rows, voteSlack = 0)
                     val baseline = eligible.take(12)
                     fun votes(items: List<MusicBrainzRecordingHit>) =
                         items.sumOf { it.recordingTagEvidence?.netVotes?.toLong() ?: 0L }
@@ -102,11 +103,18 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     val diverseInvariant = diversified.size == baseline.size &&
                         diversified.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == diversified.size &&
                         diversified.all { r -> eligible.any { it.musicBrainzId == r.musicBrainzId } } &&
-                        votes(diversified) <= votes(ranked)
+                        votes(diversified) <= votes(ranked) && votes(diversified) >= votes(ranked) - 12
                     val leadDiverseInvariant = leadDiversified.size == baseline.size &&
                         leadDiversified.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == leadDiversified.size &&
                         leadDiversified.all { r -> eligible.any { it.musicBrainzId == r.musicBrainzId } } &&
-                        votes(leadDiversified) <= votes(ranked)
+                        votes(leadDiversified) <= votes(ranked) && votes(leadDiversified) >= votes(ranked) - 12
+                    val leadTieInvariant = leadTieDiversified.size == baseline.size &&
+                        leadTieDiversified.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == leadTieDiversified.size &&
+                        leadTieDiversified.all { r -> eligible.any { it.musicBrainzId == r.musicBrainzId } } &&
+                        votes(leadTieDiversified) == votes(ranked) &&
+                        leadTieDiversified.zipWithNext().all { (a,b) ->
+                            a.recordingTagEvidence!!.netVotes >= b.recordingTagEvidence!!.netVotes
+                        }
                     val invariant = ranked.size == baseline.size &&
                         ranked.all { r -> eligible.any { it.musicBrainzId == r.musicBrainzId } } &&
                         ranked.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == ranked.size &&
@@ -115,7 +123,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                             a.recordingTagEvidence!!.netVotes >= b.recordingTagEvidence!!.netVotes
                         }
                     val status = when {
-                        !invariant || !diverseInvariant || !leadDiverseInvariant -> "invalid_selection"
+                        !invariant || !diverseInvariant || !leadDiverseInvariant || !leadTieInvariant -> "invalid_selection"
                         error != "none" -> "partial"
                         pages < checkpoint && offset != null -> "partial"
                         offset == null -> "source_exhausted"
@@ -128,12 +136,15 @@ class MusicBrainzRecordingTagDepthLiveTest {
                         "|eligible=${eligible.size}|selected=${ranked.size}|baseline_votes=${votes(baseline)}" +
                         "|ranked_votes=${votes(ranked)}|ranked_multi=${ranked.count { it.recordingTagEvidence!!.netVotes >= 2 }}" +
                         "|ranked_artists=${distinctArtists(ranked)}|baseline_artists=${distinctArtists(baseline)}" +
+                        "|ranked_lead_artists=${distinctLeadArtists(ranked)}|ranked_max_lead_artist_count=${maxLeadAppearances(ranked)}" +
                         "|diverse_votes=${votes(diversified)}|diverse_multi=${diversified.count { it.recordingTagEvidence!!.netVotes >= 2 }}" +
                         "|diverse_artists=${distinctArtists(diversified)}|diverse_max_artist_count=${maxArtistAppearances(diversified)}" +
                         "|diverse_cutoff=${diversified.lastOrNull()?.recordingTagEvidence?.netVotes ?: 0}" +
                         "|diverse_invariant=$diverseInvariant" +
                         "|lead_diverse_votes=${votes(leadDiversified)}|lead_diverse_artists=${distinctLeadArtists(leadDiversified)}" +
                         "|lead_diverse_max_artist_count=${maxLeadAppearances(leadDiversified)}|lead_diverse_invariant=$leadDiverseInvariant" +
+                        "|lead_tie_votes=${votes(leadTieDiversified)}|lead_tie_artists=${distinctLeadArtists(leadTieDiversified)}" +
+                        "|lead_tie_max_artist_count=${maxLeadAppearances(leadTieDiversified)}|lead_tie_invariant=$leadTieInvariant" +
                         "|cutoff=${ranked.lastOrNull()?.recordingTagEvidence?.netVotes ?: 0}|invariant=$invariant")
                     if (status == "invalid_selection") invalidSelections++
                     else if (status == "partial") partialObservations++
@@ -159,8 +170,10 @@ class MusicBrainzRecordingTagDepthLiveTest {
             val unionRanked = rankMusicBrainzRecordingTagSample(tag, merged)
             val unionDiverse = rankMusicBrainzRecordingTagSampleWithDiversity(tag, merged)
             val unionLeadDiverse = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, merged)
+            val unionLeadTieDiverse = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, merged, voteSlack = 0)
             val standardRanked = rankMusicBrainzRecordingTagSample(tag, standardRows)
             val filteredRanked = rankMusicBrainzRecordingTagSample(tag, filteredRows)
+            val standardLeadDiverse = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, standardRows)
             fun votes(items: List<MusicBrainzRecordingHit>) =
                 items.sumOf { it.recordingTagEvidence?.netVotes?.toLong() ?: 0L }
             fun distinctArtists(items: List<MusicBrainzRecordingHit>) =
@@ -174,7 +187,12 @@ class MusicBrainzRecordingTagDepthLiveTest {
             val unionLeadInvariant = unionLeadDiverse.size == unionRanked.size &&
                 unionLeadDiverse.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionLeadDiverse.size &&
                 unionLeadDiverse.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
-                votes(unionLeadDiverse) <= votes(unionRanked)
+                votes(unionLeadDiverse) <= votes(unionRanked) &&
+                votes(unionLeadDiverse) >= votes(unionRanked) - 12
+            val unionLeadTieInvariant = unionLeadTieDiverse.size == unionRanked.size &&
+                unionLeadTieDiverse.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionLeadTieDiverse.size &&
+                unionLeadTieDiverse.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
+                votes(unionLeadTieDiverse) == votes(unionRanked)
             val unionInvariant = unionRanked.size == minOf(12, unionEligible.size) &&
                 unionRanked.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionRanked.size &&
                 unionRanked.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
@@ -182,7 +200,8 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 unionDiverse.size == unionRanked.size &&
                 unionDiverse.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionDiverse.size &&
                 unionDiverse.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
-                votes(unionDiverse) <= votes(unionRanked) && unionLeadInvariant
+                votes(unionDiverse) <= votes(unionRanked) && unionLeadInvariant && unionLeadTieInvariant &&
+                (unionConflicts > 0 || votes(unionRanked) >= votes(standardRanked))
             val standardError = errorsByArm["standard"] ?: "missing_arm"
             val filteredError = errorsByArm["audio_filter"] ?: "missing_arm"
             val sourcePartial = standardError != "none" || filteredError != "none"
@@ -214,6 +233,15 @@ class MusicBrainzRecordingTagDepthLiveTest {
             val leadDiverseVotes = votes(unionLeadDiverse)
             val leadDiverseArtists = distinctLeadArtists(unionLeadDiverse)
             val leadDiverseMaxArtistCount = maxLeadAppearances(unionLeadDiverse)
+            val leadTieVotes = votes(unionLeadTieDiverse)
+            val leadTieArtists = distinctLeadArtists(unionLeadTieDiverse)
+            val leadTieMaxArtistCount = maxLeadAppearances(unionLeadTieDiverse)
+            val unionRankedLeadArtists = distinctLeadArtists(unionRanked)
+            val unionRankedMaxLeadArtistCount = maxLeadAppearances(unionRanked)
+            val standardLeadVotes = votes(standardLeadDiverse)
+            val standardLeadArtists = distinctLeadArtists(standardLeadDiverse)
+            val leadVoteGain = leadDiverseVotes - standardLeadVotes
+            val leadArtistGain = leadDiverseArtists - standardLeadArtists
             val voteGain = unionVotes - standardVotes
             val artistGain = unionArtists - distinctArtists(standardRanked)
             println("MB_DEPTH_UNION|tag=$tag|status=$unionStatus" +
@@ -225,11 +253,15 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 "|eligible=$eligibleCount|selected=$selectedCount" +
                 "|standard_votes=$standardVotes|filtered_votes=$filteredVotes" +
                 "|union_votes=$unionVotes|union_artists=$unionArtists" +
+                "|union_ranked_lead_artists=$unionRankedLeadArtists|union_ranked_max_lead_artist_count=$unionRankedMaxLeadArtistCount" +
                 "|union_max_artist_count=$unionMaxArtistCount" +
                 "|diverse_votes=$diverseVotes|diverse_artists=$diverseArtists" +
                 "|diverse_max_artist_count=$diverseMaxArtistCount" +
                 "|lead_diverse_votes=$leadDiverseVotes|lead_diverse_artists=$leadDiverseArtists" +
                 "|lead_diverse_max_artist_count=$leadDiverseMaxArtistCount|lead_diverse_invariant=$unionLeadInvariant" +
+                "|lead_tie_votes=$leadTieVotes|lead_tie_artists=$leadTieArtists|lead_tie_max_artist_count=$leadTieMaxArtistCount" +
+                "|lead_tie_invariant=$unionLeadTieInvariant|lead_vote_gain_vs_standard_lead=$leadVoteGain" +
+                "|lead_artist_gain_vs_standard_lead=$leadArtistGain" +
                 "|vote_gain_vs_standard=$voteGain|artist_gain_vs_standard=$artistGain" +
                 "|invariant=$unionInvariant")
 
@@ -265,6 +297,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     rankMusicBrainzRecordingTagSample(tag, listOf(it), 1).singleOrNull()
                 }
                 val probeRanked = rankMusicBrainzRecordingTagSample(tag, probeRows)
+                val probeLeadTie = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, probeRows, voteSlack = 0)
                 val probeBaseline = probeEligible.take(12)
                 fun probeVotes(items: List<MusicBrainzRecordingHit>) =
                     items.sumOf { it.recordingTagEvidence?.netVotes?.toLong() ?: 0L }
@@ -274,7 +307,10 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     probeVotes(probeRanked) >= probeVotes(probeBaseline) &&
                     probeRanked.zipWithNext().all { (a,b) ->
                         a.recordingTagEvidence!!.netVotes >= b.recordingTagEvidence!!.netVotes
-                    }
+                    } && probeLeadTie.size == probeRanked.size &&
+                    probeLeadTie.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == probeLeadTie.size &&
+                    probeLeadTie.all { r -> probeEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
+                    votes(probeLeadTie) == votes(probeRanked)
                 val probeStatus = when {
                     !probeInvariant -> "invalid_selection"
                     probeError != "none" -> "partial"
@@ -294,12 +330,14 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 val probeVotesValue = probeVotes(probeRanked)
                 val probeMulti = probeRanked.count { it.recordingTagEvidence!!.netVotes >= 2 }
                 val probeLeadArtists = probeRanked.mapNotNull { it.artistCreditMbids?.firstOrNull() }.toSet().size
+                val probeLeadTieArtists = probeLeadTie.mapNotNull { it.artistCreditMbids?.firstOrNull() }.toSet().size
                 val probeMaxLeadCount = probeRanked.mapNotNull { it.artistCreditMbids?.firstOrNull() }
                     .groupingBy { it }.eachCount().values.maxOrNull() ?: 0
                 println("MB_DEPTH_OFFSET|tag=$tag|offset=$probeOffset|status=$probeStatus|error=$probeError" +
                     "|total=$probeTotal|raw=$probeRaw|decoded=$probeDecoded|eligible=$probeEligibleCount" +
                     "|selected=$probeSelected|votes=$probeVotesValue|multi=$probeMulti" +
                     "|lead_artists=$probeLeadArtists|max_lead_artist_count=$probeMaxLeadCount" +
+                    "|lead_tie_votes=${votes(probeLeadTie)}|lead_tie_artists=$probeLeadTieArtists|lead_tie_invariant=$probeInvariant" +
                     "|invariant=$probeInvariant")
             }
         }

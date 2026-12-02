@@ -184,10 +184,8 @@ internal fun rankMusicBrainzRecordingTagSampleWithDiversity(
             artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
         }
     }
-    return selected.sortedWith(
-        compareByDescending<MusicBrainzRecordingHit> { it.recordingTagEvidence!!.netVotes }
-            .thenBy { it.musicBrainzId },
-    )
+    // Stable sorting preserves the diversity-aware selection order within vote ties.
+    return selected.sortedByDescending { it.recordingTagEvidence!!.netVotes }
 }
 
 /**
@@ -239,8 +237,6 @@ internal fun rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(
         leadCounts[lead] = (leadCounts[lead] ?: 0) + 1
         seenArtists.addAll(chosen.artistCreditMbids.orEmpty())
     }
-    return selected.sortedWith(
-        compareByDescending<MusicBrainzRecordingHit> { it.recordingTagEvidence!!.netVotes }
-            .thenBy { it.musicBrainzId },
-    )
+    // Stable sorting preserves the diversity-aware selection order within vote ties.
+    return selected.sortedByDescending { it.recordingTagEvidence!!.netVotes }
 }
