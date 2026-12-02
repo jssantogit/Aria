@@ -12,7 +12,7 @@ def fixtures():
                 active = offset == 2
                 b = ["4","1","3","5","2","2","1"] if active else a
                 values = ",".join(x for pair in zip(a,b) for x in pair)
-                context.append(f"ARIA_PERSONAL_CONTEXT_V1,{w},{o},{p},{m},8,{offset},{int(active)},{values}")
+                context.append(f"ARIA_PERSONAL_CONTEXT_V1,{w},{o},{p},{m},8,{offset},{int(active)},{int(active)},{int(active)},{values}")
     for w,o in LANE_KEYS:
         for p in PROFILES:
             for m in MODES:
@@ -30,6 +30,8 @@ class PersonalContextReportTest(unittest.TestCase):
         self.assertEqual(result["context_rows"], 60)
         self.assertEqual(result["lane_rows"], 30)
         self.assertEqual(result["context"]["context_supported_decisions"], 30)
+        self.assertEqual(result["context"]["context_score_changed_decisions"], 30)
+        self.assertEqual(result["context"]["context_order_changed_decisions"], 30)
         self.assertEqual(result["context_by_start_offset_days"]["0"]["context_supported_pairs"], 0)
         self.assertEqual(result["context_by_start_offset_days"]["2"]["sustained_gained"], 30)
         self.assertEqual(result["context_drift_by_start_offset_days"]["2"]["pairs"], 6)
@@ -52,6 +54,15 @@ class PersonalContextReportTest(unittest.TestCase):
         broken[active] = broken[active].replace(",8,2,1,", ",8,2,0,")
         with self.assertRaises(ValueError):
             aggregate(broken+l)
+        invalid_metrics = list(c)
+        invalid_metrics[active] = invalid_metrics[active].replace(",8,2,1,1,1,", ",8,2,1,0,1,")
+        with self.assertRaises(ValueError):
+            aggregate(invalid_metrics+l)
+        invalid_order = list(c)
+        invalid_order[active] = invalid_order[active].replace(",8,2,1,1,1,", ",8,2,1,1,0,")
+        invalid_order[active] = invalid_order[active].replace(",2,4,1,3,5,2,2,1,", ",2,4,1,3,2,2,2,1,")
+        with self.assertRaises(ValueError):
+            aggregate(invalid_order+l)
 
     def test_lane_projection_support_and_finite_rates(self):
         c,l = fixtures()
