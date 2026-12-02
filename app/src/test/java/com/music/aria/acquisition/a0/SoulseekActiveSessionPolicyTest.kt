@@ -62,6 +62,21 @@ class SoulseekActiveSessionPolicyTest {
         }
     }
 
+    @Test fun expectedGenerationCannotBeSilentlyReboundAfterRevocation() {
+        val gate=ProviderPolicyGate(policy(true))
+        val original=requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
+        assertTrue(SoulseekActiveSession.admitAutoSession(gate,original)==original)
+        assertTrue(SoulseekActiveSession.admitAutoSession(gate,original+1)==null)
+        assertTrue(SoulseekActiveSession.isDownloadSessionCurrent(original))
+        gate.replace(policy(false))
+        gate.replace(policy(true))
+        assertTrue(SoulseekActiveSession.admitAutoSession(gate,original)==null)
+        val fresh=requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
+        assertTrue(fresh!=original)
+        assertTrue(SoulseekActiveSession.isDownloadSessionCurrent(fresh))
+        assertFalse(SoulseekActiveSession.isDownloadSessionCurrent(original))
+    }
+
     @Test fun changingSavedCredentialsClosesOldTransportBeforeReadinessRefresh() {
         val gate = ProviderPolicyGate(policy(true))
         assertTrue(SoulseekActiveSession.bindDownloadPermission(gate))
