@@ -256,6 +256,66 @@ def main():
         ("        sockets.toList().forEach { runCatching { it.close() } }",
          "        sockets.toList().forEach(::finish)"),
     ])
+    patch("app/src/test/java/com/music/aria/acquisition/a0/A0DirectPeerSearchCollectorTest.kt", [
+        ("class A0DirectPeerSearchCollectorTest {",
+         """class A0DirectPeerSearchCollectorTest {
+    @Test(timeout = 5000)
+    fun queuedAndRunningPeersReleaseAuthorizationExactlyOnceWhenClosed() {
+        val admitted = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
+        val releases = java.util.concurrent.ConcurrentHashMap<Socket, AtomicInteger>()
+        val unblock = CountDownLatch(1)
+        val started = CountDownLatch(12)
+        val collector = A0DirectPeerSearchCollector(
+            admit = { admitted.add(it) },
+            release = { socket ->
+                check(socket.isClosed)
+                releases.computeIfAbsent(socket) { AtomicInteger() }.incrementAndGet()
+                admitted.remove(socket)
+            },
+        ) {
+            started.countDown()
+            unblock.await(3, TimeUnit.SECONDS)
+        }
+        val sockets = List(20) { Socket() }
+        try {
+            sockets.forEach { assertTrue(collector.offer(it)) }
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            assertEquals(20, admitted.size)
+            collector.closeSockets()
+            assertTrue(sockets.all { it.isClosed })
+            assertTrue(admitted.isEmpty())
+            assertEquals(20, releases.size)
+            unblock.countDown()
+            assertTrue(collector.stop(2000))
+            assertTrue(releases.values.all { it.get() == 1 })
+        } finally {
+            unblock.countDown()
+            collector.cancel()
+            sockets.forEach { it.close() }
+        }
+    }
+
+    @Test fun deniedPeerNeverEntersTheWorkerQueue() {
+        val processed = AtomicInteger()
+        val released = AtomicInteger()
+        val collector = A0DirectPeerSearchCollector(
+            admit = { false },
+            release = { released.incrementAndGet() },
+        ) { processed.incrementAndGet() }
+        val socket = Socket()
+        try {
+            assertFalse(collector.offer(socket))
+            assertTrue(socket.isClosed)
+            assertEquals(0, processed.get())
+            assertEquals(0, released.get())
+        } finally {
+            collector.cancel()
+            socket.close()
+        }
+    }
+"""),
+    ])
+
     # The dedicated live harness may only use the explicitly provisioned test
     # account. Acquire a real ProviderPolicyGate ticket in that isolated test;
     # never grant privileges to a production session or perform a live run here.
