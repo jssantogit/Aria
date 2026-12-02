@@ -4,15 +4,15 @@ on:
     branches: [review/acquisition-apple-music-proof-20261202]
     paths:
       - '.github/workflows/acquisition-native-apple-music-proof.yml'
-      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AppleMusicNativeEditionProof.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AppleMusic*.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/provider/applemusicweb/AppleMusicWebCatalog.kt'
-      - 'app/src/test/java/com/music/aria/acquisition/a0/A0AppleMusicNativeEditionProofTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0AppleMusic*Test.kt'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: acquisition-native-apple-music-proof-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   contracts:
     if: github.repository == 'jssantogit/Aria' && github.ref_name == 'review/acquisition-apple-music-proof-20261202'
@@ -33,6 +33,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:testDevDebugUnitTest \
             --tests 'com.music.aria.acquisition.a0.A0AppleMusicNativeEditionProofTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusicCatalogPreparationTest' \
             --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
             --tests 'com.music.aria.AppleMusicWebNativeProviderTest' \
             --tests 'com.music.aria.AppleMusicWebEditorialGatewayTest' \
