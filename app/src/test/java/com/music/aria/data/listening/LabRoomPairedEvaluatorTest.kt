@@ -287,6 +287,76 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun evidenceQualifiedDiscoveryLaneUsesSameRankWithoutFutureFeedback() = runTest {
+        val start = SyntheticListeningScenario.START + 7 * SyntheticListeningScenario.DAY
+        val end = SyntheticListeningScenario.DRIFT_AT
+        var cells = 0
+        for ((world, ordinal) in listOf(12345L to 396, 67890L to 397)) {
+            val catalog = LabSharedCatalogKey(world)
+            for (key in LabMatrixPlan(LabSplit.CALIBRATION, listOf(ordinal)).keys()) {
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.CLEAN)
+                val observed = scenario.observedBefore(end)
+                val actions = mutableListOf<LabRatingAction>()
+                observed.forEachIndexed { index, event ->
+                    scenario.ratingAfter(event, observed.take(index), actions, key.ratingMode)?.let(actions::add)
+                }
+                val arm = LabRoomBaselineArm.open(RuntimeEnvironment.getApplication(), credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES, metadata = metadata,
+                    captureDiscoveryLane = true)
+                try {
+                    var last: LabDecisionRequest? = null
+                    var decisions = 0
+                    var empty = 0
+                    var offered = 0
+                    val pair = LabManualReplay.compare(observed, actions, credits.keys, start, end,
+                        reference = { request ->
+                            check(last == null)
+                            val ranking = arm.rank(request)
+                            val lane = arm.personalDiscoveryLane
+                            assertEquals(ranking.filter { it in lane.toSet() }, lane)
+                            assertTrue(lane.none { id -> request.observed.any { it.recordingId == id } })
+                            val current = request.ratingActions.associate { it.recordingId to it.value }
+                            assertTrue(lane.all { current[it] == null })
+                            last = request
+                            decisions++
+                            if (lane.isEmpty()) empty++
+                            offered += lane.size
+                            ranking
+                        },
+                        challenger = { request ->
+                            // Pure projection of the same snapshot, not a second
+                            // stateful policy call or counterfactual history.
+                            assertEquals(last, request)
+                            last = null
+                            arm.personalDiscoveryLane.toList()
+                        })
+                    assertNull(last)
+                    assertEquals(pair.reference.observedChoices, decisions)
+                    val unseen = pair.familiarity.getValue(LabManualChoiceFamiliarity.NO_PRIOR_OBSERVATION)
+                    val d = pair.discovery
+                    assertEquals(d.choices, unseen.reference.choices)
+                    assertEquals(d.choices, unseen.challenger.choices)
+                    assertEquals(d.choices, unseen.reference.rankedChoices)
+                    assertTrue(unseen.challenger.rankedChoices in 0..d.choices)
+                    assertEquals(unseen.challenger.rankedChoices, pair.challenger.rankedChoices)
+                    val t = d.transitions
+                    println(listOf("ARIA_PERSONAL_LANE_V1", world, ordinal, key.profile, key.ratingMode,
+                        decisions, empty, offered, d.choices, unseen.challenger.rankedChoices, d.poolsAtMostK,
+                        d.meanPoolSize, d.uniformHitAtK, d.uniformMrrAtK, d.uniformDiscountedHitAtK,
+                        d.referenceHitAtK, d.challengerHitAtK, d.referenceMrrAtK, d.challengerMrrAtK,
+                        d.referenceDiscountedHitAtK, d.challengerDiscountedHitAtK,
+                        t.bothHit, t.gainedHit, t.lostHit, t.bothMiss, t.rankWins, t.rankTies, t.rankLosses)
+                        .joinToString(",") { it?.toString() ?: "" })
+                    cells++
+                } finally { arm.close() }
+            }
+        }
+        assertEquals(30, cells)
+    }
+
+    @Test
     fun boundedPersonalRecoveryUsesOnlyObservedAutomaticSkips() = runTest {
         val start = SyntheticListeningScenario.DRIFT_AT
         val evaluator = LabPairedEvaluator()
