@@ -43,11 +43,12 @@ jobs:
           output = [line for out in root.iter("system-out") for line in (out.text or "").splitlines()]
           lines = [line for line in output if line.startswith("MB_DEPTH|") and "|tag=" in line]
           union_lines = [line for line in output if line.startswith("MB_DEPTH_UNION|")]
+          offset_lines = [line for line in output if line.startswith("MB_DEPTH_OFFSET|")]
           summaries = [line for line in output if line.startswith("MB_DEPTH_SUMMARY|")]
           if len(summaries) != 1:
               raise SystemExit("Missing or duplicate depth summary")
           summary = dict(item.split("=",1) for item in summaries[0].split("|")[1:])
-          if int(summary["invalid"]) != 0 or int(summary["union_invalid"]) != 0:
+          if int(summary["invalid"]) != 0 or int(summary["union_invalid"]) != 0 or int(summary["offset_invalid"]) != 0:
               raise SystemExit("Selector invariant failed")
           tags = ("indie pop", "alternative rock", "trap", "house", "neo soul", "jazz fusion",
                   "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
@@ -69,7 +70,9 @@ jobs:
               raise SystemExit("Depth summary accounting mismatch")
           if int(summary["union_complete"]) + int(summary["union_partial"]) != len(union_rows):
               raise SystemExit("Merged candidate summary accounting mismatch")
-          Path("musicbrainz-rank-depth.txt").write_text("\n".join(lines + union_lines + summaries)+"\n")
+          if int(summary["offset_observed"]) + int(summary["offset_partial"]) + int(summary["offset_exhausted"]) != len(offset_rows):
+              raise SystemExit("Deep-offset summary accounting mismatch")
+          Path("musicbrainz-rank-depth.txt").write_text("\n".join(lines + union_lines + offset_lines + summaries)+"\n")
           for line in lines:
               print(line)
           PY
