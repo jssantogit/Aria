@@ -241,6 +241,60 @@ class LabRoomPairedEvaluatorTest {
 
 
     @Test
+    fun personalContentLearningWorksWithoutOtherListenersAcrossMetadataConditions() = runTest {
+        val catalog = LabSharedCatalogKey(12345L)
+        val start = SyntheticListeningScenario.DRIFT_AT
+        val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(390))
+        val evaluator = LabPairedEvaluator()
+        for (condition in LabMetadataCondition.values()) {
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, condition)
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits, metadata = metadata)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT, metadata = metadata)
+                    try {
+                        evaluator.compareSharedCatalog(key, catalog, start, 8,
+                            reference = { reference::rank }, challenger = { challenger::rank })
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(15, report.rows.size)
+            assertTrue(report.rows.all { it.reference.exposures == 8 && it.challenger.exposures == 8 })
+            if (condition == LabMetadataCondition.ABSENT) assertTrue(report.rows.all { it.reference == it.challenger })
+            val experiment = when (condition) {
+                LabMetadataCondition.CLEAN -> "production-vs-personal-content-clean"
+                LabMetadataCondition.SPARSE -> "production-vs-personal-content-sparse"
+                LabMetadataCondition.NOISY -> "production-vs-personal-content-noisy"
+                LabMetadataCondition.ABSENT -> "production-vs-personal-content-absent"
+            }
+            report.metricLines(experiment, start, 8).forEach(::println)
+        }
+        // Strong existing single-user profile comparator, independent Room stores.
+        val report = LabMatrixEvaluator().run(plan) { key ->
+            val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+            val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+            val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.CLEAN)
+            val context = RuntimeEnvironment.getApplication()
+            val reference = LabRoomBaselineArm.open(context, credits,
+                policyMode = LabRoomPolicy.PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES, metadata = metadata)
+            try {
+                val challenger = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT, metadata = metadata)
+                try {
+                    evaluator.compareSharedCatalog(key, catalog, start, 8,
+                        reference = { reference::rank }, challenger = { challenger::rank })
+                } finally { challenger.close() }
+            } finally { reference.close() }
+        }
+        assertEquals(15, report.rows.size)
+        report.metricLines("taste-vs-personal-content-clean", start, 8).forEach(::println)
+    }
+
+    @Test
     fun fullPipelineTastePriorWithDegradedMetadataUsesMatchedIndependentArms() = runTest {
         val plan = LabMatrixPlan(
             split = LabSplit.CALIBRATION,
