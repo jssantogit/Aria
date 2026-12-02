@@ -170,8 +170,8 @@ class A0AppleMusicCatalogPreparationTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
         try {
-            populate(db.catalogDao(), 1)
             val gate = ProviderPolicyGate(policy())
+            assertNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
             val resolver = A0AppleMusicCatalogPreparation(
                 A0MusicBrainzAcquisitionCatalogReader(db.catalogDao()),
                 catalog = AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ -> body(count=1) }),
@@ -179,8 +179,10 @@ class A0AppleMusicCatalogPreparationTest {
                     MusicBrainzCatalogPage(listOf(hit()),1,offset)) },
                 lookupRelease = { MusicBrainzCatalogGraphResult.Success(mb().copy(tracks=mb().tracks.take(1))) },
                 gate = { gate },
+                hydrateMissing = A0VerifiedEditionCacheHydrator(db),
             )
             val preview = checkNotNull(resolver.prepare("br","101","single",{true}))
+            assertNotNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
             assertEquals(1,preview.trackCount)
             assertFalse(preview.authorizesTransfer)
             assertFalse(preview.authorizesPublication)

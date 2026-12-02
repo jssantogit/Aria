@@ -133,18 +133,23 @@ class A0ItunesRoomEditionPreparationTest {
         session: A0ItunesNativeEditionProof,
         lookup: ItunesCatalogResult = lookup(),
         candidates: List<MusicBrainzCatalogReleaseDetail> = listOf(mb()),
+        hydrateMissing: A0VerifiedEditionCacheHydrator? = null,
     ) = A0ItunesRoomEditionPreparation.prepare(
         session, reader, "br", albumId, lookup, candidates, true,
+        hydrateMissing = hydrateMissing,
     )
 
     @Test fun completeSingleNativeEditionRemainsAnOpaqueExactPreview() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
         try {
-            populate(db.catalogDao(), 1)
             val reader = A0MusicBrainzAcquisitionCatalogReader(db.catalogDao())
             val gate = ProviderPolicyGate(policy())
-            val preview = checkNotNull(prepare(reader,session(gate),lookup(1),listOf(mb(1))))
+            assertNull(prepare(reader,session(gate),lookup(1),listOf(mb(1))))
+            assertNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
+            val preview = checkNotNull(prepare(reader,session(gate),lookup(1),listOf(mb(1)),
+                hydrateMissing = A0VerifiedEditionCacheHydrator(db)))
+            assertNotNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
             assertEquals(1, preview.trackCount)
             assertFalse(preview.authorizesTransfer)
             assertFalse(preview.authorizesPublication)

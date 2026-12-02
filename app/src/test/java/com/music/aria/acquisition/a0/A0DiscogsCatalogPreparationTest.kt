@@ -146,8 +146,8 @@ class A0DiscogsCatalogPreparationTest {
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
         try {
-            populate(db.catalogDao(),1)
             val gate=ProviderPolicyGate(policy())
+            assertNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
             val resolver=A0DiscogsCatalogPreparation(
                 A0MusicBrainzAcquisitionCatalogReader(db.catalogDao()),
                 lookup={DiscogsLookupResult.Found(record(count=1))},
@@ -156,8 +156,10 @@ class A0DiscogsCatalogPreparationTest {
                 lookupRelease={MusicBrainzCatalogGraphResult.Success(mb().copy(tracks=mb().tracks.take(1)))},
                 relation={DiscogsRelationResult.Linked(link)},
                 gate={gate},
+                hydrateMissing=A0VerifiedEditionCacheHydrator(db),
             )
             val preview=checkNotNull(resolver.prepare(123,"single",{true}))
+            assertNotNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
             assertEquals(1,preview.trackCount)
             assertFalse(preview.authorizesTransfer)
             assertFalse(preview.authorizesPublication)
