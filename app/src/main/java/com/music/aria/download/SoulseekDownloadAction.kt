@@ -59,11 +59,39 @@ internal object SoulseekDownloadAction {
                                 AppSettings.downloadCustomOptions.value==custom && current()
                         },
                         registerCancellation=lease::cancelJobOnRevoke,
+                        commitLease=lease,
+                        expectedDownloadGeneration=generation,
                     )
                 }
             }catch(cancelled:CancellationException) { throw cancelled }
             catch(_:Exception) { null }
         }
+
+    /**
+     * Submit an explicitly prepared native edition through the existing
+     * automatic queue. The opaque preview re-observes its original provider,
+     * checks exact Room facts, and atomically admits only while both source
+     * and Soulseek DOWNLOAD tickets plus the captured account generation
+     * remain valid. The queue/engine retain all existing P/F/A3 gates.
+     */
+    suspend fun submitNativeEdition(
+        context:Context,
+        preview:com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview,
+        userRequested:Boolean,
+    ):Result = withContext(Dispatchers.IO) {
+        val app=context.applicationContext
+        if(!userRequested || !BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev")
+            return@withContext Result.UNSUPPORTED
+        if(!AppSettings.downloadsAllowedNow)return@withContext Result.NETWORK_RESTRICTED
+        try {
+            val accepted=preview.submit { entries,generation ->
+                Downloads.enqueueSoulseekAuto(app,entries,
+                    expectedDownloadGeneration=generation)
+            }
+            if(accepted)Result.QUEUED else Result.REFUSED
+        }catch(cancelled:CancellationException) { throw cancelled }
+        catch(_:Exception) { Result.REFUSED }
+    }
 
     /** Read-only menu capability. Does not start discovery or a transfer. */
     suspend fun prepareCatalogRecording(context:Context,recordingMbid:String,trackMbid:String?=null):

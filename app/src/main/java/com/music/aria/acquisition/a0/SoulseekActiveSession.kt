@@ -95,8 +95,13 @@ internal object SoulseekActiveSession {
         if (bindDownloadPermission(gate)) epoch else null
 
     /** Capture permission at the queue boundary, not at a later worker. */
-    @Synchronized fun admitAutoSession(gate: ProviderPolicyGate?): Long? =
-        if (bindDownloadPermission(gate)) epoch else null
+    @Synchronized fun admitAutoSession(
+        gate: ProviderPolicyGate?, expectedGeneration: Long? = null,
+    ): Long? {
+        if (expectedGeneration != null && epoch != expectedGeneration) return null
+        if (!bindDownloadPermission(gate)) return null
+        return epoch.takeIf { expectedGeneration == null || it == expectedGeneration }
+    }
 
     @Synchronized fun isDownloadSessionCurrent(expected: Long): Boolean =
         epoch == expected && downloadAuthorized()

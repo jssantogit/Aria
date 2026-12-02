@@ -403,6 +403,7 @@ object Downloads {
         context:Context,
         entries:List<SoulseekBatchPlan.Entry>,
         sourceSongs:List<Song> = emptyList(),
+        expectedDownloadGeneration:Long? = null,
     ):Boolean {
         val app=context.applicationContext
         val captured=entries.map { it.copy() }
@@ -432,13 +433,13 @@ object Downloads {
             return false
         }
         val downloadGeneration=SoulseekActiveSession.admitAutoSession(
-            ProviderRuntime.gateOrNull()) ?: run {
+            ProviderRuntime.gateOrNull(),expectedDownloadGeneration) ?: run {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=DOWNLOAD_PERMISSION_REQUIRED")
             return false
         }
         val id="soulseek-auto:"+UUID.randomUUID().toString()
-        val album=if(captured.size>1) captured.mapNotNull { it.album }
-            .distinct().singleOrNull() else null
+        val album=if(captured.size>1 || captured.singleOrNull()?.prepared!=null)
+            captured.mapNotNull { it.album }.distinct().singleOrNull() else null
         val firstSong=capturedSongs.firstOrNull()
         val firstQuery=captured.first().query
         val fallbackArtist=firstQuery.substringBefore(" - ", "").ifBlank { "Artista" }
