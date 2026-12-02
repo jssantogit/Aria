@@ -630,6 +630,51 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun discoveryOrderingIsComparedOnUnseenPoolsAcrossTwoCalibrationWorlds() = runTest {
+        val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
+        val specs = (0 until 50).map { index ->
+            LabCollaborativeListenerSpec(LabSplit.CALIBRATION, 200 + index,
+                LabProfile.values()[index % LabProfile.values().size],
+                LabRatingMode.values()[index % LabRatingMode.values().size])
+        }
+        val start = trainingCutoff + 7 * SyntheticListeningScenario.DAY
+        val end = SyntheticListeningScenario.END
+        var cells = 0
+        for ((world, ordinals) in listOf(12345L to listOf(370, 371), 67890L to listOf(372, 373))) {
+            val catalog = LabSharedCatalogKey(world)
+            val model = LabLatentFactorTrainer().train(buildLabCollaborativeTrainingCorpus(catalog, specs, trainingCutoff))
+            val frozen = LabFactorArtifactCodec.encode(model)
+            for (key in LabMatrixPlan(LabSplit.CALIBRATION, ordinals).keys()) {
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val observed = scenario.observedBefore(end)
+                val actions = mutableListOf<LabRatingAction>()
+                observed.forEachIndexed { index, event ->
+                    scenario.ratingAfter(event, observed.take(index), actions, key.ratingMode)?.let(actions::add)
+                }
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS, factorModel = model)
+                    try {
+                        val result = LabManualReplay.compare(observed, actions, credits.keys, start, end,
+                            reference = reference::rank, challenger = challenger::rank)
+                        assertEquals(result.familiarity.getValue(LabManualChoiceFamiliarity.NO_PRIOR_OBSERVATION).reference.choices,
+                            result.discovery.choices)
+                        assertEquals(result.reference.observedChoices, result.reference.rankedChoices)
+                        assertEquals(result.challenger.observedChoices, result.challenger.rankedChoices)
+                        println(result.discovery.metricLine(key, catalog))
+                        cells++
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertArrayEquals(frozen, LabFactorArtifactCodec.encode(model))
+        }
+        assertEquals(60, cells)
+    }
+
+    @Test
     fun nativeAndTemporalRankObservedManualChoicesWithoutCounterfactualFeedback() = runTest {
         val catalog = LabSharedCatalogKey(12345L)
         val trainingCutoff = SyntheticListeningScenario.DRIFT_AT
@@ -671,6 +716,7 @@ class LabRoomPairedEvaluatorTest {
                         a.reciprocalRankAtK, b.reciprocalRankAtK, a.discountedHitAtK, b.discountedHitAtK,
                         a.unselectedAutomatic, a.unselectedIncomplete).joinToString(",") { it?.toString() ?: "" })
                     pair.strataMetricLines(key).forEach(::println)
+                    println(pair.discovery.metricLine(key, catalog))
                 } finally { challenger.close() }
             } finally { reference.close() }
         }
