@@ -9,6 +9,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzTransport
 import com.music.aria.data.catalog.metadata.exactRecordingTagEvidence
 import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSample
 import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSampleWithDiversity
+import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -96,6 +97,40 @@ class MusicBrainzRecordingTagRankingTest {
         val diverse = rankMusicBrainzRecordingTagSampleWithDiversity(tag, rows, limit = 3, voteSlack = 0)
         assertEquals(setOf(id(1), id(2)), diverse.take(2).map { it.musicBrainzId }.toSet())
         assertEquals(2, diverse.last().recordingTagEvidence!!.netVotes)
+    }
+
+    @Test fun leadArtistDiversityUsesFirstCreditAndDoesNotPenalizeFeaturedArtists() {
+        val rows = buildList {
+            var recording = 1
+            for (artist in 20..22) repeat(4) {
+                add(row(recording, artist, 3).apply {
+                    artistCreditMbids = listOf(id(artist), id(1000 + recording))
+                })
+                recording++
+            }
+            for (artist in 30..35) add(row(recording++, artist, 2))
+        }
+        val strict = rankMusicBrainzRecordingTagSample(tag, rows)
+        val leadDiverse = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, rows)
+        fun votes(items: List<MusicBrainzRecordingHit>) =
+            items.sumOf { it.recordingTagEvidence!!.netVotes }
+        fun leadArtists(items: List<MusicBrainzRecordingHit>) =
+            items.mapNotNull { it.artistCreditMbids?.firstOrNull() }.toSet().size
+        val leadAppearances = leadDiverse.mapNotNull { it.artistCreditMbids?.firstOrNull() }
+            .groupingBy { it }.eachCount()
+        assertEquals(12, leadDiverse.size)
+        assertTrue(votes(leadDiverse) < votes(strict))
+        assertTrue(leadArtists(leadDiverse) > leadArtists(strict))
+        assertTrue(leadAppearances.values.all { it <= 2 })
+    }
+
+    @Test fun leadArtistDiversitySoftCapRelaxesWhenOnlyOnePrimaryArtistExists() {
+        val rows = (1..16).map { row(it, 20, 5 - (it % 3)).apply {
+            artistCreditMbids = listOf(id(20), id(100 + it))
+        } }
+        val leadDiverse = rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(tag, rows)
+        assertEquals(12, leadDiverse.size)
+        assertEquals(1, leadDiverse.mapNotNull { it.artistCreditMbids?.firstOrNull() }.toSet().size)
     }
 
     @Test fun contradictionsAndUnprovedAudioNeverAdmitted() {
