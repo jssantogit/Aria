@@ -214,5 +214,6 @@ class MusicBrainzRecordingTagDepthLiveTest {
         println("MB_DEPTH_SUMMARY|complete=$completeObservations|partial=$partialObservations|invalid=$invalidSelections" +
             "|union_complete=$unionComplete|union_partial=$unionPartial|union_invalid=$unionInvalid")
         assertTrue("Invalid selector outcomes: $invalidSelections; partial source observations: $partialObservations", invalidSelections == 0)
+        assertTrue("Invalid union selector outcomes: $unionInvalid; partial union observations: $unionPartial", unionInvalid == 0)
     }
 }
