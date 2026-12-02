@@ -108,7 +108,7 @@ def compatible_license(title, value):
         return False
 
 
-def audit(curated, raw, excluded):
+def audit(curated, raw, excluded, *, candidate_sink=None):
     deny_tracks, deny_artists, deny_names = excluded
     rows, artist_splits, name_splits = {}, defaultdict(set), defaultdict(set)
     source_count = 0
@@ -167,13 +167,20 @@ def audit(curated, raw, excluded):
     # members instead of choosing a purported canonical recording.
     labels = Counter((name, title) for _, _, name, title, _ in accepted.values())
     phases = {}
+    # The optional in-process sink is exclusively for a numeric feature benchmark.
+    # Retain only accepted non-test identities after ALL metadata exclusions.
+    retained_candidates = {track: (phase, artist, name, genre)
+                           for track, (phase, artist, name, title, genre) in accepted.items()
+                           if labels[name, title] == 1}
     for phase in PHASES.values():
-        retained = [r for r in accepted.values() if r[0] == phase and labels[r[2], r[3]] == 1]
+        retained = [r for r in retained_candidates.values() if r[0] == phase]
         phases[phase] = {"candidates": len(retained), "artist_groups": len({r[1] for r in retained}),
-                         "genres": dict(sorted(Counter(r[4] for r in retained).items()))}
+                         "genres": dict(sorted(Counter(r[3] for r in retained).items()))}
     counts["ambiguous_duplicate_label"] = sum(labels[r[2], r[3]] > 1 for r in accepted.values())
     if sum(counts.values()) + sum(p["candidates"] for p in phases.values()) != len(rows):
         raise ValueError("candidate denominator mismatch")
+    if candidate_sink is not None:
+        candidate_sink(retained_candidates.copy())
     return {"status": "METADATA_AUDIT_ONLY", "audio_authorized": False, "rights_review_required": True,
             "source_tracks": source_count, "non_test_tracks": len(rows), "phases": phases,
             "excluded": dict(sorted(counts.items())), "test_sealed": True,
@@ -196,9 +203,9 @@ def archive_digests(path):
     return sha256.hexdigest()
 
 
-def member(archive, name):
+def member(archive, name, max_bytes=MAX_MEMBER):
     matches = [x for x in archive.infolist() if x.filename == name]
-    if len(matches) != 1 or matches[0].is_dir() or not 0 < matches[0].file_size <= MAX_MEMBER:
+    if len(matches) != 1 or matches[0].is_dir() or not 0 < matches[0].file_size <= max_bytes:
         raise ValueError("missing, duplicate or oversized FMA CSV member")
     return io.TextIOWrapper(archive.open(matches[0]), encoding="utf-8-sig", newline="")
 
