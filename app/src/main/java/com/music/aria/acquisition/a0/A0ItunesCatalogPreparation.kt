@@ -7,6 +7,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzBarcodeEditionEvidenceSou
 import com.music.aria.data.catalog.metadata.MusicBrainzCatalogReleaseDetail
 import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.ProviderReadLease
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -57,11 +58,19 @@ internal class A0ItunesCatalogPreparation(
                     hydrateMissing = hydrateMissing,
                 ) ?: return@withLease null
                 if (!session.isCurrent()) return@withLease null
-                Preview(session, local) {
-                    observe(session, storefront, albumId)?.let {
-                        local.revalidate(it.lookup, it.candidates, true, it.verifiedReverseUpc)
-                    } ?: false
-                }
+                Preview(
+                    session, local,
+                    refresh = {
+                        observe(session, storefront, albumId)?.let {
+                            local.revalidate(it.lookup, it.candidates, true, it.verifiedReverseUpc)
+                        } ?: false
+                    },
+                    commit = { downloadLease, queueCurrent, queue ->
+                        val fresh = observe(session, storefront, albumId) ?: return@Preview false
+                        local.submit(fresh.lookup, fresh.candidates, true, fresh.verifiedReverseUpc,
+                            downloadLease, queueCurrent, queue)
+                    },
+                )
             }
         }
     } catch (cancelled: CancellationException) {
@@ -90,6 +99,7 @@ internal class A0ItunesCatalogPreparation(
         private val session: A0ItunesNativeEditionProof,
         private val local: A0ItunesRoomEditionPreparation.Preview,
         private val refresh: suspend () -> Boolean,
+        private val commit: suspend (ProviderReadLease, () -> Boolean, A0NativeEditionQueueCommit) -> Boolean,
     ) {
         private val mutex = Mutex()
         private var revoked = false
@@ -108,6 +118,29 @@ internal class A0ItunesCatalogPreparation(
                     session.isCurrent()
                 if (!result) revoked = true
                 result
+            } catch (cancelled: CancellationException) {
+                revoked = true
+                throw cancelled
+            } catch (_: Exception) {
+                revoked = true
+                false
+            }
+        }
+
+        /** Fresh native observation + exact Room proof + atomic provider/download queue commit. */
+        internal suspend fun submit(
+            downloadLease: ProviderReadLease,
+            current: () -> Boolean,
+            queue: A0NativeEditionQueueCommit,
+        ): Boolean = mutex.withLock {
+            if (revoked) return@withLock false
+            try {
+                val committed = session.isCurrent() && withLease(session) {
+                    session.isCurrent() && commit(downloadLease, current, queue)
+                }
+                // Submission is one-shot; a refused queue requires a new explicit preparation.
+                revoked = true
+                committed
             } catch (cancelled: CancellationException) {
                 revoked = true
                 throw cancelled
