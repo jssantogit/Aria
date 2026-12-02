@@ -81,7 +81,9 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     }
                     val deduplication = deduplicateIdenticalMusicBrainzRecordingHits(rows)
                     val unique = deduplication.candidates
-                    val exact = unique.filter { it.recordingTagEvidence?.netVotes?.let { n -> n > 0 } == true }
+                    val exact = unique.filter { row ->
+                        row.recordingTagEvidence?.let { it.tag == tag.trim().lowercase(Locale.ROOT) && it.netVotes > 0 } == true
+                    }
                     val eligible = unique.mapNotNull {
                         rankMusicBrainzRecordingTagSample(tag, listOf(it), 1).singleOrNull()
                     }
@@ -126,6 +128,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                         !invariant || !diverseInvariant || !leadDiverseInvariant || !leadTieInvariant -> "invalid_selection"
                         error != "none" -> "partial"
                         pages < checkpoint && offset != null -> "partial"
+                        deduplication.conflictingDuplicateGroups > 0 -> "partial"
                         offset == null -> "source_exhausted"
                         else -> "observed"
                     }
@@ -192,7 +195,10 @@ class MusicBrainzRecordingTagDepthLiveTest {
             val unionLeadTieInvariant = unionLeadTieDiverse.size == unionRanked.size &&
                 unionLeadTieDiverse.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionLeadTieDiverse.size &&
                 unionLeadTieDiverse.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
-                votes(unionLeadTieDiverse) == votes(unionRanked)
+                votes(unionLeadTieDiverse) == votes(unionRanked) &&
+                unionLeadTieDiverse.zipWithNext().all { (a,b) ->
+                    a.recordingTagEvidence!!.netVotes >= b.recordingTagEvidence!!.netVotes
+                }
             val unionInvariant = unionRanked.size == minOf(12, unionEligible.size) &&
                 unionRanked.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionRanked.size &&
                 unionRanked.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
@@ -310,11 +316,15 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     } && probeLeadTie.size == probeRanked.size &&
                     probeLeadTie.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == probeLeadTie.size &&
                     probeLeadTie.all { r -> probeEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
-                    votes(probeLeadTie) == votes(probeRanked)
+                    votes(probeLeadTie) == votes(probeRanked) &&
+                    probeLeadTie.zipWithNext().all { (a,b) ->
+                        a.recordingTagEvidence!!.netVotes >= b.recordingTagEvidence!!.netVotes
+                    }
                 val probeStatus = when {
                     !probeInvariant -> "invalid_selection"
                     probeError != "none" -> "partial"
                     probePage == null -> "partial"
+                    probeDeduplication.conflictingDuplicateGroups > 0 -> "partial"
                     probePage.consumedCount == 0 -> "source_exhausted"
                     else -> "observed"
                 }
