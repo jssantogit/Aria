@@ -61,6 +61,7 @@ class ComparisonTest(unittest.TestCase):
         self.assertEqual(18,r["scenarios"][0]["vote_sum_gap"])
         self.assertEqual("CC BY-NC-SA 3.0",r["report_license"])
         self.assertIn("creativecommons.org",r["report_license_url"])
+        self.assertIn("Filtered to",r["modifications"])
 
     def test_partial_not_comparable(self):
         s=sample();s["status"]="partial"
