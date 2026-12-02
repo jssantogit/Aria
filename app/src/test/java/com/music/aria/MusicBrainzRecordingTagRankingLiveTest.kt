@@ -26,6 +26,8 @@ class MusicBrainzRecordingTagRankingLiveTest {
         ))
         val source = MusicBrainzCatalogSearch(MusicBrainzClient(admission = { gate }), capability = cap)
         val incomplete = mutableListOf<String>()
+        val minimumPages = 2
+        val maximumPages = 6
         for (tag in corpus) {
             val rows = mutableListOf<MusicBrainzRecordingHit>()
             var pages = 0
@@ -33,9 +35,16 @@ class MusicBrainzRecordingTagRankingLiveTest {
             var offset: Int? = 0
             var total: Int? = null
             var error = "none"
-            repeat(2) {
-                val start = offset ?: return@repeat
-                if (error != "none") return@repeat
+            fun eligibleRows(): List<MusicBrainzRecordingHit> = rows.groupBy { it.musicBrainzId.lowercase(java.util.Locale.ROOT) }.values.mapNotNull { group ->
+                group.singleOrNull()?.let {
+                    rankMusicBrainzRecordingTagSample(tag, group, limit = 1).singleOrNull()
+                }
+            }
+            var initialEligible = 0
+            var initialRaw = 0
+            while (pages < maximumPages && error == "none") {
+                val start = offset ?: break
+                if (pages >= minimumPages && eligibleRows().size >= 12) break
                 val result = withTimeoutOrNull(65_000L) {
                     source.searchRecordingsForTag(tag, limit = 50, offset = start)
                 }
@@ -43,31 +52,35 @@ class MusicBrainzRecordingTagRankingLiveTest {
                 val page = (result as? MusicBrainzCatalogSearchResult.Success<MusicBrainzRecordingHit>)?.page
                 if (page == null) {
                     error = if (result == null) "timeout" else "source_unavailable"
-                    return@repeat
+                    break
                 }
                 if (total != null && total != page.total) {
                     error = "changed_total"
-                    return@repeat
+                    break
                 }
                 total = page.total
                 if (page.consumedCount > page.total - page.offset ||
                     (page.consumedCount == 0 && page.offset < page.total)) {
                     error = "inconsistent_page"
-                    return@repeat
+                    break
                 }
                 pages++
                 raw += page.consumedCount
                 rows.addAll(page.items)
                 offset = page.nextOffset
+                if (offset != null && offset <= start) {
+                    error = "nonadvancing_cursor"
+                    break
+                }
+                if (pages <= minimumPages) {
+                    initialEligible = eligibleRows().size
+                    initialRaw = raw
+                }
             }
             // Exactly the same unique, eligible candidate set for both arms.
             // Singleton admission uses the real ranker; cross-page duplicates
             // are quarantined before comparing the raw-order baseline.
-            val eligible = rows.groupBy { it.musicBrainzId }.values.mapNotNull { group ->
-                group.singleOrNull()?.let {
-                    rankMusicBrainzRecordingTagSample(tag, group, limit = 1).singleOrNull()
-                }
-            }
+            val eligible = eligibleRows()
             val baseline = eligible.take(12)
             val ranked = rankMusicBrainzRecordingTagSample(tag, rows)
             fun voteSum(items: List<MusicBrainzRecordingHit>) =
@@ -87,10 +100,12 @@ class MusicBrainzRecordingTagRankingLiveTest {
                 !invariant -> "invalid_selection"
                 pages == 0 -> "unavailable"
                 error != "none" -> "partial"
+                ranked.size < 12 && offset != null -> "budget_exhausted"
+                ranked.size < 12 -> "source_exhausted"
                 else -> "observed"
             }
             println("MB_RANK_SAMPLE|tag=$tag|status=$status|error=$error|pages=$pages|raw=$raw" +
-                "|eligible=${eligible.size}|selected=${ranked.size}|baseline_votes=${voteSum(baseline)}" +
+                "|initial_raw=$initialRaw|initial_eligible=$initialEligible|eligible=${eligible.size}|selected=${ranked.size}|baseline_votes=${voteSum(baseline)}" +
                 "|ranked_votes=${voteSum(ranked)}|baseline_multi=${multiple(baseline)}|ranked_multi=${multiple(ranked)}" +
                 "|baseline_credits=${credits(baseline)}|ranked_credits=${credits(ranked)}|invariant=$invariant")
             if (status != "observed" || ranked.size < 12) incomplete += tag
