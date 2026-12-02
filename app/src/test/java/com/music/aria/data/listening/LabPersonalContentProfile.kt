@@ -49,12 +49,12 @@ internal class LabPersonalContentProfile(
 ) {
     private data class Donor(val seed: LabPersonalEvidenceSeed, val evidence: MusicSemanticEvidence)
     private val fields = MusicSemanticField.values()
-    private fun bind(rows: List<LabPersonalEvidenceSeed>): List<Donor> {
+    private fun bind(rows: List<LabPersonalEvidenceSeed>, donorMetadata: Map<String, MusicSemanticEvidence>): List<Donor> {
         require(rows.size <= 128 && rows.map { it.recordingId }.distinct().size == rows.size)
         return rows.sortedBy { it.recordingId }.map { Donor(it, donorMetadata.getValue(it.recordingId)) }
     }
-    private val olderDonors = bind(older)
-    private val recentDonors = bind(recent)
+    private val olderDonors = bind(older, donorMetadata)
+    private val recentDonors = bind(recent, donorMetadata)
     init {
         require(donorMetadata.keys == (older + recent).mapTo(hashSetOf()) { it.recordingId })
         require(donorMetadata.all { (id, row) -> id == row.recordingId })
