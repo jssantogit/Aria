@@ -34,8 +34,8 @@ internal fun labPersonalSessionDiagnostics(
         val relevant = relevantAt(decision.at)
         require(relevant.all { it in eligible })
         val response = decision.response
-        require(response == null || (response.recordingId == decision.ranking.firstOrNull() &&
-            response.startedAt == decision.at))
+        require(if (response == null) decision.ranking.isEmpty() else
+            response.recordingId == decision.ranking.firstOrNull() && response.startedAt == decision.at)
         val hit = response != null && response.recordingId in relevant
         hits.add(hit)
         if (response != null && observed.add(response.recordingId)) {
@@ -57,3 +57,25 @@ internal data class LabPersonalSessionComparison(
     val reference: LabPersonalSessionDiagnostics,
     val challenger: LabPersonalSessionDiagnostics,
 )
+
+/** No identities, rating values or raw listening events cross the CI output boundary. */
+internal fun LabPersonalSessionComparison.metricLine(condition: String): String {
+    val key = relevance.key
+    require(key.split == LabSplit.CALIBRATION && key.ordinal == 390)
+    require(condition in setOf("clean", "sparse", "noisy", "absent", "taste"))
+    require(reference.steps == 8 && challenger.steps == 8)
+    fun cells(d: LabPersonalSessionDiagnostics, summary: LabPolicySummary): List<Int?> {
+        require(d.relevantExposures in 0..summary.exposures)
+        require(d.firstHalfRelevant in 0..4 && d.secondHalfRelevant in 0..4 &&
+            d.firstHalfRelevant + d.secondHalfRelevant == d.relevantExposures)
+        require(d.sustainedRelevantAt == null || (d.sustainedRelevantAt in 0..5 && d.relevantExposures >= 3))
+        require(d.unseenExposures in 0..summary.exposures && d.unseenRelevantExposures in 0..d.unseenExposures &&
+            d.unseenRelevantExposures <= d.relevantExposures &&
+            d.unseenRelevantCompletions in 0..d.unseenRelevantExposures)
+        return listOf(d.relevantExposures, d.firstHalfRelevant, d.secondHalfRelevant, d.sustainedRelevantAt,
+            d.unseenExposures, d.unseenRelevantExposures, d.unseenRelevantCompletions)
+    }
+    return (listOf("ARIA_PERSONAL_SESSION_V1", key.ordinal, key.profile, key.ratingMode, condition, 8) +
+        cells(reference, relevance.reference) + cells(challenger, relevance.challenger))
+        .joinToString(",") { it?.toString() ?: "" }
+}
