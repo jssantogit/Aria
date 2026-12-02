@@ -79,15 +79,88 @@ def aggregate(lines):
     }
 
 
+
+CONTROL_PREFIX = "ARIA_PERSONAL_SPARSE_CONTROL_V1,"
+
+
+def parse_control(line):
+    cells = line.strip().split(",")
+    if len(cells) != 18 or cells[0] != CONTROL_PREFIX[:-1]:
+        raise ValueError("invalid sparse control row")
+    condition = cells[1]
+    expected = {"ABSENT": (4096, 4, 0), "CROWDED": (4096, 4, 128)}
+    if condition not in expected or tuple(map(int, cells[2:5])) != expected[condition]:
+        raise ValueError("unexpected sparse control fixture")
+    rates = list(map(float, cells[5:11]))
+    if any(not math.isfinite(value) or not 0 <= value <= 1 for value in rates):
+        raise ValueError("invalid sparse control metric")
+    counts = list(map(int, cells[11:18]))
+    if any(value < 0 or value > 4 for value in counts):
+        raise ValueError("invalid sparse control transition")
+    both, gained, lost, miss, wins, ties, losses = counts
+    if both + gained + lost + miss != 4 or wins + ties + losses != 4:
+        raise ValueError("control transitions do not reconcile")
+    if gained > wins or lost > losses or miss > ties:
+        raise ValueError("hit and rank transitions contradict")
+    bh, ph, bm, pm, bd, pd = rates
+    if abs(bh - (both + lost) / 4) > 1e-10 or abs(ph - (both + gained) / 4) > 1e-10:
+        raise ValueError("control hit rates do not reconcile")
+    for hit, mrr, discount in ((bh, bm, bd), (ph, pm, pd)):
+        if not (hit / 10 - 1e-10 <= mrr <= discount + 1e-10 <= hit + 2e-10):
+            raise ValueError("invalid control rank metric ordering")
+        if discount < hit / math.log2(11) - 1e-10:
+            raise ValueError("control discounted rank below top-10 bound")
+    if ties == 4 and any(abs(a - b) > 1e-10 for a, b in ((bh, ph), (bm, pm), (bd, pd))):
+        raise ValueError("all rank ties must yield equal metrics")
+    if condition == "ABSENT" and (wins != 0 or ties != 4 or losses != 0):
+        raise ValueError("missing metadata must preserve baseline ranking")
+    return {
+        "condition": condition,
+        "catalog_recordings": 4096,
+        "target_choices": 4,
+        "semantic_competitors": expected[condition][2],
+        "baseline": {"hit_at_10": bh, "mrr_at_10": bm, "discounted_hit_at_10": bd},
+        "personal": {"hit_at_10": ph, "mrr_at_10": pm, "discounted_hit_at_10": pd},
+        "transitions": dict(zip(
+            ("both_hit", "gained_hit", "lost_hit", "both_miss", "rank_wins", "rank_ties", "rank_losses"),
+            counts,
+        )),
+    }
+
+
+def aggregate_controls(lines):
+    # V1 positive control remains an independent required result.
+    lines = list(lines)
+    result = aggregate(lines)
+    controls = {}
+    for line in lines:
+        if CONTROL_PREFIX not in line:
+            continue
+        row = parse_control(line[line.index(CONTROL_PREFIX):])
+        condition = row["condition"]
+        if condition in controls:
+            raise ValueError("duplicate sparse control")
+        controls[condition] = row
+    if set(controls) != {"ABSENT", "CROWDED"}:
+        raise ValueError("missing sparse control condition")
+    result["controls"] = controls
+    result["limitations"].append(
+        "same four choices across conditions; competitors are not negative labels"
+    )
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
+    parser.add_argument("--controls", action="store_true", help="require both V1 stress controls")
     args = parser.parse_args()
     with args.log.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("log too large")
-    print(json.dumps(aggregate(raw.decode("utf-8").splitlines()),
+    report = aggregate_controls if args.controls else aggregate
+    print(json.dumps(report(raw.decode("utf-8").splitlines()),
                      sort_keys=True, indent=2, allow_nan=False))
 
 
