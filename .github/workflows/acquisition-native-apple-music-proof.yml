@@ -1,0 +1,49 @@
+name: Acquisition — native Apple Music edition proof
+on:
+  push:
+    branches: [review/acquisition-apple-music-proof-20261202]
+    paths:
+      - '.github/workflows/acquisition-native-apple-music-proof.yml'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0AppleMusic*.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/provider/applemusicweb/AppleMusicWebCatalog.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0AppleMusic*Test.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-native-apple-music-proof-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'review/acquisition-apple-music-proof-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test native pagination, exact edition proof and existing catalog contracts without live requests
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusicNativeEditionProofTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusicCatalogPreparationTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.AppleMusicWebNativeProviderTest' \
+            --tests 'com.music.aria.AppleMusicWebEditorialGatewayTest' \
+            --tests 'com.music.aria.AppleMusicWebCacheBridgeTest' \
+            --tests 'com.music.aria.AppleMusicWebDiscographyPagingTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-apple-music-proof-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
