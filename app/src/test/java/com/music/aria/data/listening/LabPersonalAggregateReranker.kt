@@ -11,6 +11,7 @@ internal class LabPersonalAggregateReranker(
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val chunkSize: Int = 400,
     private val contextHistory: (() -> List<LabObservation>)? = null,
+    private val onContextSupport: (Int) -> Unit = {},
 ) : ExperimentalPersonalReranker {
     init { require(chunkSize in 1..500) }
 
@@ -45,16 +46,21 @@ internal class LabPersonalAggregateReranker(
         }
         val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context)
         val output = ArrayList<RankedRecordingCandidate>(base.size)
+        var contextSupported = 0
         for (batch in base.chunked(chunkSize)) {
             val missing = batch.map { it.recordingId }.filterNot(donors::containsKey)
             val rows = readBatch(missing) ?: return base
             for (candidate in batch) {
                 currentCoroutineContext().ensureActive()
                 val prediction = profile.predict(donors[candidate.recordingId] ?: rows.getValue(candidate.recordingId))
+                if (prediction != null && prediction.contextSupport >= 2 && candidate.components.explicitPreference == 0.0) {
+                    contextSupported++
+                }
                 output.add(candidate.withPersonalContentPrediction(prediction, policy))
             }
         }
         if (!scope.isCurrent()) return base
+        onContextSupport(contextSupported)
         return output.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
     }
 }
