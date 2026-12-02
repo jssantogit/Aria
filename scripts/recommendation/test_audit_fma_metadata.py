@@ -5,7 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from audit_fma_metadata import audit, archive_digests, denylist, member, RAW_FIELDS, CURATED_FIELDS
+from audit_fma_metadata import audit, archive_digests, denylist, member, compatible_license, RAW_FIELDS, CURATED_FIELDS
 from plan_acoustic_corpus import FIELDS
 
 
@@ -85,6 +85,16 @@ class FmaAuditTest(unittest.TestCase):
             row.update(track_id=str(track), artist_id=str(artist), artist_name=f" Artist {artist} ", split=split)
             rows.append([row[f] for f in fields])
         self.assertEqual(denylist(csv_text(rows)), ({1, 2, 3}, {5, 6, 7}, {"artist 5", "artist 6", "artist 7"}))
+
+    def test_license_url_and_title_must_agree(self):
+        by = "https://creativecommons.org/licenses/by/4.0/"
+        self.assertTrue(compatible_license("Attribution 4.0 International", by))
+        self.assertFalse(compatible_license("Attribution-NonCommercial 4.0 International", by))
+        self.assertFalse(compatible_license("Attribution 3.0 Unported", by))
+        self.assertFalse(compatible_license("Attribution-ShareAlike 4.0 International", by))
+        self.assertTrue(compatible_license("CC0 1.0 Universal", "https://creativecommons.org/publicdomain/zero/1.0/"))
+        self.assertFalse(compatible_license("CC0", by))
+        self.assertFalse(compatible_license("Attribution", "https://example.com/licenses/by/4.0/"))
 
     def test_untrusted_archive_checksum_and_member_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
