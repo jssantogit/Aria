@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import java.util.Locale
 
 /**
@@ -132,6 +133,8 @@ internal data class MusicBrainzRecordingHit(
     @Ignore var searchOfficialAudioReleaseMbids: Set<String> = emptySet()
     /** Complete live source credit; never a name-to-MBID inference. */
     @Ignore var artistCreditMbids: List<String>? = null
+    /** Exact query-scoped community evidence. Never persisted by Room. */
+    @Ignore var recordingTagEvidence: MusicBrainzRecordingTagEvidence? = null
 }
 
 /**
@@ -885,13 +888,15 @@ internal class MusicBrainzCatalogSearch(
     suspend fun searchRecordingsForTag(
         tag: String,
         limit: Int = 40,
+        offset: Int = 0,
     ): MusicBrainzCatalogSearchResult<MusicBrainzRecordingHit> {
         val safe = safeMusicBrainzGenreTag(tag)
             ?: return MusicBrainzCatalogSearchResult.Failure(
                 MusicBrainzCatalogSearchFailure.INVALID_QUERY,
             )
         return searchRecordingsInternal(
-            "tag:\"$safe\" AND status:official", limit, 0, fieldedQuery = true,
+            "tag:\"$safe\" AND status:official", limit, offset, fieldedQuery = true,
+            exactRecordingTag = safe,
         )
     }
 
@@ -907,9 +912,15 @@ internal class MusicBrainzCatalogSearch(
 
     private suspend fun searchRecordingsInternal(
         query: String, limit: Int, offset: Int, fieldedQuery: Boolean = false,
+        exactRecordingTag: String? = null,
     ): MusicBrainzCatalogSearchResult<MusicBrainzRecordingHit> =
         search("recording", query, limit, offset, fieldedQuery) { raw ->
             val result = json.decodeFromString<RecordingSearchEnvelope>(raw)
+            // pageOrNull deduplicates display hits; never let that erase contradictory
+            // recording identity/tag rows before admitting community evidence.
+            val duplicateMbids = if (exactRecordingTag == null) emptySet() else
+                result.recordings.orEmpty().mapNotNull { it.id.validSearchMbidOrNull() }
+                    .groupingBy { it }.eachCount().filterValues { it > 1 }.keys
             result.pageOrNull(result.recordings?.size, MusicBrainzRecordingHit::musicBrainzId) {
                 result.recordings?.mapNotNull { recording ->
                     val mbid = recording.id.validSearchMbidOrNull() ?: return@mapNotNull null
@@ -951,6 +962,9 @@ internal class MusicBrainzCatalogSearch(
                         isVideo = recording.video,
                     ).also { hit ->
                         hit.artistCreditMbids = recording.artistCredit.completeArtistMbids()
+                        if (exactRecordingTag != null && mbid !in duplicateMbids) {
+                            hit.recordingTagEvidence = exactRecordingTagEvidence(recording.tags, exactRecordingTag)
+                        }
                         if (recording.video != true) {
                             hit.searchOfficialAudioReleaseMbids = audioReleases
                                 .mapNotNull { it.id.validSearchMbidOrNull() }.toSet()
@@ -1129,6 +1143,9 @@ private data class SearchRecordingEntry(
     val video: Boolean? = null,
     @SerialName("artist-credit") val artistCredit: List<SearchArtistCredit>? = null,
     val releases: List<SearchRecordingRelease>? = null,
+    // JsonElement keeps malformed/quoted vote counts from becoming positive proof
+    // or failing ordinary search responses unrelated to community discovery.
+    val tags: JsonElement? = null,
 )
 
 @Serializable

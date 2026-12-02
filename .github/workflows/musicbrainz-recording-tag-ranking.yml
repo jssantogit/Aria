@@ -1,0 +1,32 @@
+name: Aria · MusicBrainz recording tag ranking experiment
+on:
+  push:
+    branches: [experiment/musicbrainz-recording-tag-ranking-20261201]
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-recording-tag-ranking
+  cancel-in-progress: true
+jobs:
+  ranking-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Focused search and ranking contracts
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest \
+            --tests '*MusicBrainzCatalogSearchTest' \
+            --tests '*MusicBrainzRecordingTagRankingTest' \
+            --tests '*MusicBrainzCachedSearchRepositoryTest' \
+            --tests '*LastFmMusicBrainzGenreDiscoveryProofsTest'
