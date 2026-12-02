@@ -27,7 +27,8 @@ import kotlinx.coroutines.sync.withLock
  * Explicit native Discogs release preparation; uses the existing metadata
  * client (EDITION_METADATA, not memoized browse or search), existing complete
  * MB barcode pager and typed MB Release URL relation lookup. No Master
- * fallback, source scraping, hydration or transfer authorization.
+ * fallback, source scraping or transfer authorization. Default read-only;
+ * explicit preparation may import a missing, independently verified graph.
  */
 internal class A0DiscogsCatalogPreparation(
     private val reader: A0MusicBrainzAcquisitionCatalogReader,
@@ -40,7 +41,11 @@ internal class A0DiscogsCatalogPreparation(
         MusicBrainzCatalogGraph()::lookupRelease,
     private val relation: suspend (String) -> DiscogsRelationResult = DiscogsMusicBrainzLinks()::findRelease,
     private val gate: () -> ProviderPolicyGate? = ProviderRuntime::gateForCacheReadOrNull,
+    private val hydrateMissing: A0VerifiedEditionCacheHydrator? = null,
 ) {
+    private data class Observation(val proof: A0ProviderEditionProof.Preview,
+        val graph: MusicBrainzCatalogReleaseDetail)
+
     suspend fun prepare(
         releaseId: Long,
         revision: String,
@@ -51,13 +56,15 @@ internal class A0DiscogsCatalogPreparation(
         if (releaseId !in 1..999_999_999_999L) null else {
             val session = A0DiscogsNativeEditionProof.open(gate(), revision, current)
             if (session == null) null else withLease(session) {
-                val proof = observe(session, releaseId) ?: return@withLease null
-                val batch = reader.prepareProviderEditionBatch(proof, quality, session::isCurrent)
-                    ?: return@withLease null
+                val observed = observe(session, releaseId) ?: return@withLease null
+                val batch = if (hydrateMissing == null) {
+                    reader.prepareProviderEditionBatch(observed.proof, quality, session::isCurrent)
+                } else hydrateMissing.prepare(observed.proof, observed.graph, quality, session::isCurrent)
+                val ready = batch ?: return@withLease null
                 if (!session.isCurrent()) return@withLease null
-                Preview(session, batch) {
+                Preview(session, ready) {
                     val fresh = observe(session, releaseId)
-                    fresh != null && reader.revalidateProviderEditionBatch(batch, fresh, session::isCurrent)
+                    fresh != null && reader.revalidateProviderEditionBatch(ready, fresh.proof, session::isCurrent)
                 }
             }
         }
@@ -68,7 +75,7 @@ internal class A0DiscogsCatalogPreparation(
     }
 
     private suspend fun observe(session: A0DiscogsNativeEditionProof,
-        releaseId: Long): A0ProviderEditionProof.Preview? {
+        releaseId: Long): Observation? {
         if (!session.isCurrent()) return null
         val native = (lookup(releaseId) as? DiscogsLookupResult.Found)?.record ?: return null
         if (!session.isCurrent()) return null
@@ -92,7 +99,7 @@ internal class A0DiscogsCatalogPreparation(
         val linked = relation(detail.musicBrainzId)
         if (!session.isCurrent()) return null
         return session.project(releaseId, record, listOf(detail),
-            candidateObservationComplete = true, directReleaseRelation = linked)
+            candidateObservationComplete = true, directReleaseRelation = linked)?.let { Observation(it,detail) }
     }
 
     class Preview internal constructor(

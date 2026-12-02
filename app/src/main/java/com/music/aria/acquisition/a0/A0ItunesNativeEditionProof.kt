@@ -203,8 +203,10 @@ internal class A0ItunesNativeEditionProof private constructor(
                     it.trackMbid.trim().lowercase(Locale.ROOT),
                     it.recordingMbid.trim().lowercase(Locale.ROOT),
                     it.mediumNumber, it.trackNumber,
+                    A0ProviderEditionProof.SlotFacts(it.title,it.artistDisplay,it.durationMs),
                 )
             },
+            releaseTitle = mb.title,
         )
         val proof = A0ProviderEditionProof.fromItunesVerified(
             source, canonical, A0ProviderEditionProof.ItunesVerifiedEdition(

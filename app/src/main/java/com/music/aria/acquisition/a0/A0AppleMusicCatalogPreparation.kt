@@ -26,7 +26,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Explicit Apple Music native read + existing MusicBrainz barcode pager + Room.
- * No iTunes request, inferred barcode, Room hydration or queue authority.
+ * No iTunes request, inferred barcode or queue authority. Default read-only;
+ * explicit preparation may import a missing, independently verified graph.
  * Initial conservative policy accepts exactly one fully enumerated MB Release.
  */
 internal class A0AppleMusicCatalogPreparation(
@@ -37,7 +38,11 @@ internal class A0AppleMusicCatalogPreparation(
     private val lookupRelease: suspend (String) -> MusicBrainzCatalogGraphResult<MusicBrainzCatalogReleaseDetail> =
         MusicBrainzCatalogGraph()::lookupRelease,
     private val gate: () -> ProviderPolicyGate? = ProviderRuntime::gateForCacheReadOrNull,
+    private val hydrateMissing: A0VerifiedEditionCacheHydrator? = null,
 ) {
+    private data class Observation(val proof: A0ProviderEditionProof.Preview,
+        val graph: MusicBrainzCatalogReleaseDetail)
+
     suspend fun prepare(
         storefront: String,
         albumId: String,
@@ -53,13 +58,15 @@ internal class A0AppleMusicCatalogPreparation(
         ) null else {
             val gateway = AppleMusicWebEditorialGateway(catalog, policy)
             withLease(session) {
-                val proof = observe(session, gateway, storefront, albumId) ?: return@withLease null
-                val batch = reader.prepareProviderEditionBatch(proof, quality, session::isCurrent)
-                    ?: return@withLease null
+                val observed = observe(session, gateway, storefront, albumId) ?: return@withLease null
+                val batch = if (hydrateMissing == null) {
+                    reader.prepareProviderEditionBatch(observed.proof, quality, session::isCurrent)
+                } else hydrateMissing.prepare(observed.proof, observed.graph, quality, session::isCurrent)
+                val ready = batch ?: return@withLease null
                 if (!session.isCurrent()) return@withLease null
-                Preview(session, batch) {
+                Preview(session, ready) {
                     val fresh = observe(session, gateway, storefront, albumId)
-                    fresh != null && reader.revalidateProviderEditionBatch(batch, fresh, session::isCurrent)
+                    fresh != null && reader.revalidateProviderEditionBatch(ready, fresh.proof, session::isCurrent)
                 }
             }
         }
@@ -74,7 +81,7 @@ internal class A0AppleMusicCatalogPreparation(
         gateway: AppleMusicWebEditorialGateway,
         storefront: String,
         albumId: String,
-    ): A0ProviderEditionProof.Preview? {
+    ): Observation? {
         if (!session.isCurrent()) return null
         val result: AppleMusicWebEditorialResult<AppleMusicWebAlbum> =
             (gateway.album(albumId, storefront) as? ProviderCallResult.Success)?.value ?: return null
@@ -101,7 +108,7 @@ internal class A0AppleMusicCatalogPreparation(
             hit.releaseGroupMbid?.let { it != detail.groupMbid } == true
         ) return null
         return session.project(storefront, albumId, AppleMusicWebOutcome.Complete(album),
-            listOf(detail), candidateObservationComplete = true)
+            listOf(detail), candidateObservationComplete = true)?.let { Observation(it,detail) }
     }
 
     class Preview internal constructor(

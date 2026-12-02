@@ -274,9 +274,10 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             source.slots.zip(canonical.slots).map { (a,b) ->
                 ReconciledSlot(a.key,b.recordingMbid,b.disc,b.track,a.title)
             })
-        val result=prepareReconciledEditionBatch(edition,source.key.releaseKey,
-            source.slots.map { it.key },quality) ?:return null
+        val result=prepareEditionBatch(edition,source.key.releaseKey,
+            source.slots.map { it.key },quality,allowSingle=canonical.releaseTitle!=null) ?:return null
         if(result.entries.map { it.trackId }!=canonical.slots.map { it.trackMbid } ||
+            !nativeFactsMatchLocal(canonical,result) ||
             !providerObservationCurrent(current))return null
         return PreparedProviderEditionBatch(result,proof)
     }
@@ -288,6 +289,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         sourceTrackKeys:List<String>,
         internal val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         entries:List<com.music.aria.download.SoulseekBatchPlan.Entry>,
+        internal val allowSingle:Boolean=false,
     ) {
         internal val sourceTrackKeys:List<String> =
             java.util.Collections.unmodifiableList(sourceTrackKeys.toList())
@@ -324,7 +326,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             }
             return try {
                 if(!currentProof())false
-                else if(!reader.revalidateEditionLocally(local)) {
+                else if(!reader.revalidateEditionLocally(local) ||
+                    !reader.nativeFactsMatchLocal(fresh.canonical,local)) {
                     revoked.set(true)
                     false
                 }else currentProof()
@@ -351,10 +354,18 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         edition:ReconciledEdition,sourceReleaseKey:String,sourceTrackKeys:List<String>,
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
             A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+    ):PreparedEditionBatch? =
+        prepareEditionBatch(edition,sourceReleaseKey,sourceTrackKeys,quality,allowSingle=false)
+
+    /** A complete one-track edition is allowed only at the independently
+     * verified provider-proof boundary; the legacy album-batch API stays bounded. */
+    private suspend fun prepareEditionBatch(
+        edition:ReconciledEdition,sourceReleaseKey:String,sourceTrackKeys:List<String>,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,allowSingle:Boolean,
     ):PreparedEditionBatch? {
         fun safeKey(key:String)=key.isNotBlank() && key.length<=180 && !key.any(Char::isISOControl)
         if(!safeKey(sourceReleaseKey) || sourceReleaseKey!=edition.sourceReleaseKey ||
-            edition.slots.size !in 2..64 ||
+            edition.slots.size !in (if(allowSingle) 1 else 2)..64 ||
             sourceTrackKeys!=edition.slots.map { it.sourceTrackKey } ||
             sourceTrackKeys.any { !safeKey(it) } ||
             sourceTrackKeys.distinct().size!=sourceTrackKeys.size)return null
@@ -377,7 +388,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         if(!com.music.aria.download.SoulseekBatchPlan.scopesMatchBatch(entries) ||
             preflight(prepared)!=Preflight.READY ||
             dao.acquisitionEditionSlots(release,group)!=cached)return null
-        return PreparedEditionBatch(edition,sourceReleaseKey,sourceTrackKeys,quality,entries)
+        return PreparedEditionBatch(edition,sourceReleaseKey,sourceTrackKeys,quality,entries,allowSingle)
     }
 
     /** Explicit fresh read at a subsequent checkpoint; does not refresh or
@@ -404,9 +415,37 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         false
     }
 
+    /** A matching MBID is necessary but not sufficient: stale Room facts
+     * would otherwise replace the independently observed recording intent.
+     * Compare exact native MB title/credit/duration, NOT a vendor display title.
+     * No writes or inferred credit, and no rounding away contradictory duration. */
+    private suspend fun nativeFactsMatchLocal(canonical:A0ProviderEditionProof.Canonical,
+        batch:PreparedEditionBatch):Boolean {
+        val album=canonical.releaseTitle ?:return canonical.slots.all { it.facts==null }
+        if(batch.entries.size!=canonical.slots.size)return false
+        for((slot,entry) in canonical.slots.zip(batch.entries)) {
+            val facts=slot.facts ?:return false
+            val credit=facts.artistCredit?.takeIf(String::isNotBlank) ?:return false
+            val duration=facts.durationMs?.takeIf { it in 15_000L..7_200_000L } ?:return false
+            val selection=dao.acquisitionTrackSelection(canonical.releaseMbid,
+                slot.recordingMbid,slot.trackMbid) ?:return false
+            if(selection.groupMbid!=canonical.groupMbid ||
+                selection.release.title!=album || selection.track.title!=facts.title ||
+                selection.track.artistDisplay!=credit || selection.track.durationMs!=duration ||
+                selection.track.mediumNumber!=slot.disc || selection.track.trackNumber!=slot.track)
+                return false
+            val target=entry.prepared ?:return false
+            if(target.trackMbid!=slot.trackMbid || target.catalogRecordingId!=selection.track.recordingId ||
+                target.query!=SoulseekDownloadRouting.automaticQuery(credit,facts.title,true) ||
+                target.intent.requestedAlbum!=album ||
+                target.intent.expectedDurationSeconds!=((duration+500L)/1000L).toInt())return false
+        }
+        return true
+    }
+
     private suspend fun revalidateEditionLocally(batch:PreparedEditionBatch):Boolean {
-        val fresh=prepareReconciledEditionBatch(batch.edition,batch.sourceReleaseKey,
-            batch.sourceTrackKeys,batch.quality) ?:return false
+        val fresh=prepareEditionBatch(batch.edition,batch.sourceReleaseKey,
+            batch.sourceTrackKeys,batch.quality,batch.allowSingle) ?:return false
         return fresh.entries.size==batch.entries.size &&
             batch.entries.zip(fresh.entries).all { (before,after) ->
                 val old=before.prepared

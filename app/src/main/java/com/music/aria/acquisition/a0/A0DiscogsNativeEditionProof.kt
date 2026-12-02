@@ -187,11 +187,12 @@ internal class A0DiscogsNativeEditionProof private constructor(
             canonicalSlots += A0ProviderEditionProof.CanonicalSlot(
                 canonicalId(m.trackMbid) ?: return null, canonicalId(m.recordingMbid) ?: return null,
                 disc, track,
+                A0ProviderEditionProof.SlotFacts(m.title,m.artistDisplay,m.durationMs),
             )
         }
         val key = A0ProviderEditionProof.Key(A0ProviderEditionProof.Provider.DISCOGS, "release-position", sourceKey)
         val source = A0ProviderEditionProof.Source(key, revision, true, sourceSlots)
-        val canonical = A0ProviderEditionProof.Canonical(release, group, canonicalSlots)
+        val canonical = A0ProviderEditionProof.Canonical(release, group, canonicalSlots, graph.title)
         val proof = A0ProviderEditionProof.evaluate(source, canonical, A0ProviderEditionProof.Crosswalk(
             key, revision, release, group, sourceSlots.zip(canonicalSlots).map { (s,c) ->
                 A0ProviderEditionProof.Claim(s.key, c, A0ProviderEditionProof.Evidence.VERIFIED_EDITION_AND_SLOT)

@@ -17,7 +17,8 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Explicit native read path, independent of UI and transfer. Reuse IDM's
  * exact album lookup and bounded complete edition discovery, including its
- * independent reverse-UPC verifier. Never hydrate Room or enqueue from here.
+ * independent reverse-UPC verifier. Default read-only; explicit preparation
+ * may import missing verified metadata. Never enqueue from here.
  * No caller-supplied assertion that candidate discovery was complete.
  */
 internal class A0ItunesCatalogPreparation(
@@ -27,6 +28,7 @@ internal class A0ItunesCatalogPreparation(
     private val evidenceSource: AppleAlbumEditionEvidenceSource =
         MusicBrainzBarcodeEditionEvidenceSource(),
     private val gate: () -> ProviderPolicyGate? = ProviderRuntime::gateForCacheReadOrNull,
+    private val hydrateMissing: A0VerifiedEditionCacheHydrator? = null,
 ) {
     private data class Observation(
         val lookup: ItunesCatalogResult.Success,
@@ -52,6 +54,7 @@ internal class A0ItunesCatalogPreparation(
                     session, reader, storefront, albumId, observed.lookup, observed.candidates,
                     candidateObservationComplete = true, quality = quality,
                     verifiedReverseUpc = observed.verifiedReverseUpc,
+                    hydrateMissing = hydrateMissing,
                 ) ?: return@withLease null
                 if (!session.isCurrent()) return@withLease null
                 Preview(session, local) {

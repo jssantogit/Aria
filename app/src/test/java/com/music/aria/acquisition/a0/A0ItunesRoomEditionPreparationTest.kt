@@ -43,15 +43,15 @@ class A0ItunesRoomEditionPreparationTest {
     private val titles = listOf("First", "Second")
     private val albumId = 101L
 
-    private fun lookup(): ItunesCatalogResult.Success {
+    private fun lookup(count: Int = 2): ItunesCatalogResult.Success {
         val album = ItunesCatalogItem(
             type = ItunesCatalogItemType.ALBUM, id = albumId, storefront = "br",
             title = "Fixture Album", artistName = "Fixture Artist", artistId = 99,
             collectionId = null, storeUrl = "https://music.apple.com/br/album/fixture/101",
             releaseDate = "2024-03-25", genre = null, durationMs = null,
-            trackNumber = null, discNumber = null, upc = "8801234567890", trackCount = 2,
+            trackNumber = null, discNumber = null, upc = "8801234567890", trackCount = count,
         )
-        val songs = titles.mapIndexed { index, title ->
+        val songs = titles.take(count).mapIndexed { index, title ->
             ItunesCatalogItem(
                 type = ItunesCatalogItemType.TRACK, id = 201L + index, storefront = "br",
                 title = title, artistName = "Fixture Artist", artistId = 99,
@@ -62,18 +62,19 @@ class A0ItunesRoomEditionPreparationTest {
         return ItunesCatalogResult.Success(
             items = listOf(album) + songs,
             albumLookupObservation = ItunesAlbumLookupObservation(
-                declaredResults = 3, rawRows = 3, matchingSongRows = 2,
+                declaredResults = count + 1, rawRows = count + 1, matchingSongRows = count,
                 matchingNonSongRows = 0, foreignSongRows = 0, rejectedSongRows = 0,
                 removedDuplicateOrDisputedSongs = 0,
             ),
         )
     }
 
-    private fun mb() = MusicBrainzCatalogReleaseDetail(
+    private fun mb(count: Int = 2) = MusicBrainzCatalogReleaseDetail(
         musicBrainzId = release, groupMbid = group, title = "Fixture Album",
         artistDisplay = "Fixture Artist", country = "KR", releaseDate = "2024-03-25",
-        tracks = titles.mapIndexed { index, title ->
-            MusicBrainzCatalogTrack(trackIds[index], recordings[index], title, 1, index + 1, 120_000)
+        tracks = titles.take(count).mapIndexed { index, title ->
+            MusicBrainzCatalogTrack(trackIds[index], recordings[index], title, 1, index + 1,
+                120_000, artistDisplay = "Fixture Artist")
         },
         hasCompleteTracklist = true, status = "Official", barcode = "8801234567890",
         artistCreditNames = listOf("Fixture Artist"),
@@ -102,7 +103,7 @@ class A0ItunesRoomEditionPreparationTest {
     private fun session(gate: ProviderPolicyGate, current: () -> Boolean = { true }) =
         checkNotNull(A0ItunesNativeEditionProof.open(gate, "fixture-generation", current))
 
-    private suspend fun populate(dao: CanonicalCatalogDao) {
+    private suspend fun populate(dao: CanonicalCatalogDao, count: Int = 2) {
         dao.upsertRelease(ReleaseEntity("edition", "Fixture Album", "Fixture Artist", null))
         dao.upsertCatalogReleaseGroup(
             CatalogReleaseGroupEntity("group", "Fixture Album", "Fixture Artist", "Album", null))
@@ -114,7 +115,7 @@ class A0ItunesRoomEditionPreparationTest {
             artistDisplay = "Fixture Artist", releaseDate = null, country = null,
             status = "Official", fetchedAtEpochMs = 1L,
         ))
-        titles.forEachIndexed { index, title ->
+        titles.take(count).forEachIndexed { index, title ->
             val rec = "rec-$index"
             dao.upsertRecording(RecordingEntity(rec, title, "Fixture Artist", 120_000))
             dao.upsertExternalIdentity(ExternalIdentityEntity(
@@ -132,9 +133,58 @@ class A0ItunesRoomEditionPreparationTest {
         session: A0ItunesNativeEditionProof,
         lookup: ItunesCatalogResult = lookup(),
         candidates: List<MusicBrainzCatalogReleaseDetail> = listOf(mb()),
+        hydrateMissing: A0VerifiedEditionCacheHydrator? = null,
     ) = A0ItunesRoomEditionPreparation.prepare(
         session, reader, "br", albumId, lookup, candidates, true,
+        hydrateMissing = hydrateMissing,
     )
+
+    @Test fun completeSingleNativeEditionRemainsAnOpaqueExactPreview() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val reader = A0MusicBrainzAcquisitionCatalogReader(db.catalogDao())
+            val gate = ProviderPolicyGate(policy())
+            assertNull(prepare(reader,session(gate),lookup(1),listOf(mb(1))))
+            assertNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
+            val preview = checkNotNull(prepare(reader,session(gate),lookup(1),listOf(mb(1)),
+                hydrateMissing = A0VerifiedEditionCacheHydrator(db)))
+            assertNotNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
+            assertEquals(1, preview.trackCount)
+            assertFalse(preview.authorizesTransfer)
+            assertFalse(preview.authorizesPublication)
+            assertTrue(preview.revalidate(lookup(1),listOf(mb(1)),true))
+            assertFalse(preview.revalidate(lookup(),listOf(mb()),true))
+            assertFalse(preview.revalidate(lookup(1),listOf(mb(1)),true))
+        } finally { db.close() }
+    }
+
+    @Test fun matchingTrackIdsCannotHideContradictoryLocalMetadata() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.catalogDao()
+            populate(dao)
+            val reader = A0MusicBrainzAcquisitionCatalogReader(dao)
+            val gate = ProviderPolicyGate(policy())
+            val before = checkNotNull(dao.catalogMusicBrainzTrack(trackIds[1]))
+            for (changed in listOf(before.copy(title = "Wrong title"),
+                before.copy(artistDisplay = "Wrong credit"), before.copy(durationMs = 120_001))) {
+                dao.upsertCatalogMusicBrainzTrack(changed)
+                assertNull(prepare(reader,session(gate)))
+                dao.upsertCatalogMusicBrainzTrack(before)
+            }
+            val preview = checkNotNull(prepare(reader,session(gate)))
+            val info = checkNotNull(dao.musicBrainzReleaseEnrichment("edition"))
+            dao.upsertMusicBrainzReleaseEnrichment(info.copy(title = "Wrong edition"))
+            assertFalse(preview.revalidate(lookup(),listOf(mb()),true))
+            dao.upsertMusicBrainzReleaseEnrichment(info)
+            assertFalse(preview.revalidate(lookup(),listOf(mb()),true))
+            val incomplete = mb().copy(tracks = listOf(
+                mb().tracks.first().copy(artistDisplay = null),mb().tracks.last()))
+            assertNull(prepare(reader,session(gate),candidates=listOf(incomplete)))
+        } finally { db.close() }
+    }
 
     @Test fun ownedResolverRequiresCompleteNativeLookupBeforeDiscovery() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
