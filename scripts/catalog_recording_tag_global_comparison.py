@@ -113,7 +113,7 @@ def read_samples(path):
         key = row["tag"],row["arm"],row["budget"]
         if key in rows or row["tag"] not in TAGS or row["budget"] not in ARMS.get(row["arm"],()):
             raise ValueError("unexpected or duplicate sample key")
-        if row["status"] not in ("observed","source_exhausted","partial","invalid_selection"):
+        if row["status"] not in ("observed","source_exhausted","partial","budget_exhausted","unavailable"):
             raise ValueError("unknown sample state")
         if not (row["pages"]*50 >= row["raw"] >= row["decoded"] >= row["unique"] >= row["exact"] >= row["eligible"] >= row["selected"] == min(TARGET,row["eligible"])):
             raise ValueError("sample accounting mismatch")
@@ -146,7 +146,7 @@ def read_unions(path):
             row[field] = as_int(row,field,allow_negative=field in {"vote_gain_vs_standard","artist_gain_vs_standard"})
         if row["tag"] not in TAGS or row["tag"] in rows:
             raise ValueError("unexpected or duplicate union tag")
-        if row["status"] not in ("observed","partial","invalid_selection"):
+        if row["status"] not in ("observed","partial"):
             raise ValueError("unknown union status")
         if row["invariant"] != "true" or row["lead_diverse_invariant"] != "true":
             raise ValueError("union selector invariant failed")
