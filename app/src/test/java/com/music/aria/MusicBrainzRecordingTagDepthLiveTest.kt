@@ -29,7 +29,14 @@ class MusicBrainzRecordingTagDepthLiveTest {
         var invalidSelections = 0
         var partialObservations = 0
         var completeObservations = 0
+        var unionInvalid = 0
+        var unionPartial = 0
+        var unionComplete = 0
         for (tag in corpus) {
+            val rowsByArm = mutableMapOf<String, List<MusicBrainzRecordingHit>>()
+            val errorsByArm = mutableMapOf<String, String>()
+            val pagesByArm = mutableMapOf<String, Int>()
+            val rawByArm = mutableMapOf<String, Int>()
             // Alternate arm order to reduce systematic temporal bias.
             val arms = if (corpus.indexOf(tag) % 2 == 0) listOf(false, true) else listOf(true, false)
             for (filtered in arms) {
@@ -115,9 +122,97 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     else if (status == "partial") partialObservations++
                     else completeObservations++
                 }
+                val arm = if (filtered) "audio_filter" else "standard"
+                rowsByArm[arm] = rows.toList()
+                errorsByArm[arm] = error
+                pagesByArm[arm] = pages
+                rawByArm[arm] = raw
             }
+
+            val standardRows = rowsByArm["standard"].orEmpty()
+            val filteredRows = rowsByArm["audio_filter"].orEmpty()
+            val combined = standardRows + filteredRows
+            fun sameCandidate(a: MusicBrainzRecordingHit, b: MusicBrainzRecordingHit): Boolean =
+                a.musicBrainzId.equals(b.musicBrainzId, ignoreCase = true) &&
+                    a.title == b.title && a.artistDisplay == b.artistDisplay && a.durationMs == b.durationMs &&
+                    a.coverReleaseMbid == b.coverReleaseMbid && a.coverGroupMbid == b.coverGroupMbid &&
+                    a.hasOfficialAudioRelease == b.hasOfficialAudioRelease && a.isVideo == b.isVideo &&
+                    a.artistCreditMbids == b.artistCreditMbids &&
+                    a.searchOfficialAudioReleaseMbids == b.searchOfficialAudioReleaseMbids &&
+                    a.recordingTagEvidence == b.recordingTagEvidence
+            var unionConflicts = 0
+            val merged = combined.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }.values.mapNotNull { group ->
+                val first = group.first()
+                if (group.all { sameCandidate(first, it) }) first
+                else {
+                    unionConflicts++
+                    null
+                }
+            }
+            val unionEligible = merged.mapNotNull {
+                rankMusicBrainzRecordingTagSample(tag, listOf(it), 1).singleOrNull()
+            }
+            val unionBaseline = unionEligible.take(12)
+            val unionRanked = rankMusicBrainzRecordingTagSample(tag, merged)
+            val unionDiverse = rankMusicBrainzRecordingTagSampleWithDiversity(tag, merged)
+            val standardRanked = rankMusicBrainzRecordingTagSample(tag, standardRows)
+            val filteredRanked = rankMusicBrainzRecordingTagSample(tag, filteredRows)
+            fun votes(items: List<MusicBrainzRecordingHit>) =
+                items.sumOf { it.recordingTagEvidence?.netVotes?.toLong() ?: 0L }
+            fun distinctArtists(items: List<MusicBrainzRecordingHit>) =
+                items.flatMap { it.artistCreditMbids.orEmpty() }.toSet().size
+            fun maxArtistAppearances(items: List<MusicBrainzRecordingHit>) =
+                items.flatMap { it.artistCreditMbids.orEmpty() }.groupingBy { it }.eachCount().values.maxOrNull() ?: 0
+            val unionInvariant = unionRanked.size == minOf(12, unionEligible.size) &&
+                unionRanked.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionRanked.size &&
+                unionRanked.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
+                votes(unionRanked) >= votes(unionBaseline) &&
+                unionDiverse.size == unionRanked.size &&
+                unionDiverse.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionDiverse.size &&
+                unionDiverse.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
+                votes(unionDiverse) <= votes(unionRanked)
+            val sourcePartial = errorsByArm.values.any { it != "none" }
+            val unionStatus = when {
+                !unionInvariant -> "invalid_selection"
+                sourcePartial || unionRanked.size < 12 -> "partial"
+                else -> "observed"
+            }
+            if (unionStatus == "invalid_selection") unionInvalid++
+            else if (unionStatus == "partial") unionPartial++
+            else unionComplete++
+            val standardPages = pagesByArm["standard"] ?: 0
+            val filteredPages = pagesByArm["audio_filter"] ?: 0
+            val standardRaw = rawByArm["standard"] ?: 0
+            val filteredRaw = rawByArm["audio_filter"] ?: 0
+            val combinedRaw = combined.size
+            val mergedUnique = merged.size
+            val eligibleCount = unionEligible.size
+            val selectedCount = unionRanked.size
+            val unionVotes = votes(unionRanked)
+            val standardVotes = votes(standardRanked)
+            val filteredVotes = votes(filteredRanked)
+            val unionArtists = distinctArtists(unionRanked)
+            val unionMaxArtistCount = maxArtistAppearances(unionRanked)
+            val diverseVotes = votes(unionDiverse)
+            val diverseArtists = distinctArtists(unionDiverse)
+            val diverseMaxArtistCount = maxArtistAppearances(unionDiverse)
+            val voteGain = unionVotes - standardVotes
+            val artistGain = unionArtists - distinctArtists(standardRanked)
+            println("MB_DEPTH_UNION|tag=$tag|status=$unionStatus" +
+                "|standard_pages=$standardPages|filtered_pages=$filteredPages" +
+                "|standard_raw=$standardRaw|filtered_raw=$filteredRaw" +
+                "|combined_raw=$combinedRaw|merged_unique=$mergedUnique|conflicts=$unionConflicts" +
+                "|eligible=$eligibleCount|selected=$selectedCount" +
+                "|standard_votes=$standardVotes|filtered_votes=$filteredVotes" +
+                "|union_votes=$unionVotes|union_artists=$unionArtists" +
+                "|union_max_artist_count=$unionMaxArtistCount" +
+                "|diverse_votes=$diverseVotes|diverse_artists=$diverseArtists" +
+                "|diverse_max_artist_count=$diverseMaxArtistCount" +
+                "|vote_gain_vs_standard=$voteGain|artist_gain_vs_standard=$artistGain" +
+                "|invariant=$unionInvariant")
         }
-        println("MB_DEPTH_SUMMARY|complete=$completeObservations|partial=$partialObservations|invalid=$invalidSelections")
+        println("MB_DEPTH_SUMMARY|complete=$completeObservations|partial=$partialObservations|invalid=$invalidSelections" +
+            "|union_complete=$unionComplete|union_partial=$unionPartial|union_invalid=$unionInvalid")
         assertTrue("Invalid selector outcomes: $invalidSelections; partial source observations: $partialObservations", invalidSelections == 0)
     }
 }
