@@ -22,16 +22,21 @@ class LabPersonalContextSeedsTest {
             observed("a", day - 3_000_000, outcome = LabOutcome.EARLY_SKIP),
             observed("d", day - 4_000_000, manual = false),
             observed("b", day - 5_000_000, outcome = LabOutcome.INTERRUPTED),
-            observed("e", day - 6_000_000))
+            observed("unavailable", day - 5_500_000),
+            observed("e", day - 6_000_000),
+            observed("f", day - 7_000_000),
+            observed("f", day - 8_000_000, manual = false))
         val ids = history.mapTo(hashSetOf()) { it.recordingId }
+        val eligible = ids - "unavailable"
         val ratings = mapOf("c" to MusicTasteDirectRating("c", 3.0, cutoff - day))
-        val seeds = labPersonalContextSeeds(history, ratings, ids, cutoff)
+        val seeds = labPersonalContextSeeds(history, ratings, eligible, cutoff)
         assertEquals(listOf("e", "b"), seeds.map { it.recordingId })
+        assertFalse(seeds.any { it.recordingId == "f" || it.recordingId == "unavailable" })
         assertTrue(seeds.all { it.target == 1.0 && it.weight in 0.0..0.5 && !it.explicit })
         assertTrue(seeds.first().weight > seeds.last().weight)
-        assertTrue(labPersonalContextSeeds(history, ratings, ids, cutoff + 2 * day).isEmpty())
+        assertTrue(labPersonalContextSeeds(history, ratings, eligible, cutoff + 2 * day).isEmpty())
         val clear = ratings.mapValues { (_, r) -> r.copy(stars = null) }
-        assertEquals(setOf("b", "c", "e"), labPersonalContextSeeds(history, clear, ids, cutoff)
+        assertEquals(setOf("b", "c", "e"), labPersonalContextSeeds(history, clear, eligible, cutoff)
             .map { it.recordingId }.toSet())
     }
 
