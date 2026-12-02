@@ -260,7 +260,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     suspend fun prepareProviderEditionBatch(proof:A0ProviderEditionProof.Preview,
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
             A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
-        current:()->Boolean):PreparedEditionBatch? {
+        current:()->Boolean):PreparedProviderEditionBatch? {
         if(!providerObservationCurrent(current))return null
         val canonical=proof.canonical
         val source=proof.source
@@ -278,38 +278,66 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             source.slots.map { it.key },quality) ?:return null
         if(result.entries.map { it.trackId }!=canonical.slots.map { it.trackMbid } ||
             !providerObservationCurrent(current))return null
-        return PreparedEditionBatch(result.edition,result.sourceReleaseKey,
-            result.sourceTrackKeys,result.quality,result.entries,proof)
+        return PreparedProviderEditionBatch(result,proof)
     }
 
-    /**
-     * Retain the proof with the preview instead of returning a naked list that
-     * a future queue integration could mistake for a complete current album.
-     * Neither this object nor a successful revalidation grants P/F authority.
-     */
+    /** Local-only legacy reconciliation snapshot. No provider lease. */
     class PreparedEditionBatch internal constructor(
         internal val edition:ReconciledEdition,
         internal val sourceReleaseKey:String,
         sourceTrackKeys:List<String>,
         internal val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         entries:List<com.music.aria.download.SoulseekBatchPlan.Entry>,
-        internal val providerProof:A0ProviderEditionProof.Preview?=null,
     ) {
-        private val providerFence=providerProof?.let { A0ProviderEditionProof.Retained(it) }
-        private val providerRevoked=java.util.concurrent.atomic.AtomicBoolean(false)
-        internal fun providerCurrent(fresh:A0ProviderEditionProof.Preview,current:Boolean):Boolean {
-            if(providerRevoked.get())return false
-            val valid=providerFence?.revalidate(fresh.source,fresh.canonical,fresh.crosswalk,current)==true
-            if(!valid)providerRevoked.set(true)
-            return valid && !providerRevoked.get()
-        }
-        internal fun revokeProvider() { providerRevoked.set(true) }
         internal val sourceTrackKeys:List<String> =
             java.util.Collections.unmodifiableList(sourceTrackKeys.toList())
         val entries:List<com.music.aria.download.SoulseekBatchPlan.Entry> =
             java.util.Collections.unmodifiableList(entries.toList())
         val authorizesTransfer:Boolean get()=false
         override fun toString()="PreparedEditionBatch(redacted)"
+    }
+
+    /**
+     * Opaque provider preview: never expose queue entries or the local-only
+     * batch. The adapter must use the provider-specific checkpoint; extracting
+     * a list of PreparedTracks must not bypass proof lifetime.
+     */
+    class PreparedProviderEditionBatch internal constructor(
+        private val local:PreparedEditionBatch,
+        proof:A0ProviderEditionProof.Preview,
+    ) {
+        private val fence=A0ProviderEditionProof.Retained(proof)
+        private val revoked=java.util.concurrent.atomic.AtomicBoolean(false)
+        val trackCount:Int get()=local.entries.size
+        val authorizesTransfer:Boolean get()=false
+        val authorizesPublication:Boolean get()=false
+
+        internal suspend fun revalidate(reader:A0MusicBrainzAcquisitionCatalogReader,
+            fresh:A0ProviderEditionProof.Preview,current:()->Boolean):Boolean {
+            if(revoked.get())return false
+            fun currentProof():Boolean {
+                if(revoked.get())return false
+                val valid=fence.revalidate(fresh.source,fresh.canonical,fresh.crosswalk,
+                    reader.providerObservationCurrent(current))
+                if(!valid)revoked.set(true)
+                return valid && !revoked.get()
+            }
+            return try {
+                if(!currentProof())false
+                else if(!reader.revalidateEditionLocally(local)) {
+                    revoked.set(true)
+                    false
+                }else currentProof()
+            }catch(cancelled:kotlinx.coroutines.CancellationException) {
+                revoked.set(true)
+                throw cancelled
+            }catch(_:Exception) {
+                revoked.set(true)
+                false
+            }
+        }
+
+        override fun toString()="PreparedProviderEditionBatch(redacted)"
     }
 
     /**
@@ -356,36 +384,17 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
      * authenticate the provider's original proof. Its owner must still revoke
      * the snapshot when the provider/source edition changes.
      */
-    suspend fun revalidateReconciledEditionBatch(batch:PreparedEditionBatch):Boolean {
-        // An adapter-backed batch cannot bypass its source proof by using
-        // this older local-only checkpoint.
-        if(batch.providerProof!=null)return false
-        return revalidateEditionLocally(batch)
-    }
+    suspend fun revalidateReconciledEditionBatch(batch:PreparedEditionBatch):Boolean =
+        revalidateEditionLocally(batch)
 
     /**
      * Caller supplies a fresh independently checked provider observation.
      * A failed local or source check permanently invalidates this preview.
      * Checkpoints are not an atomic transaction over the provider and Room.
      */
-    suspend fun revalidateProviderEditionBatch(batch:PreparedEditionBatch,
-        fresh:A0ProviderEditionProof.Preview,current:()->Boolean):Boolean {
-        fun valid()=try {
-            providerObservationCurrent(current)
-        }catch(cancelled:kotlinx.coroutines.CancellationException) {
-            batch.revokeProvider()
-            throw cancelled
-        }
-        if(!batch.providerCurrent(fresh,valid()))return false
-        val local=try {
-            revalidateEditionLocally(batch)
-        }catch(cancelled:kotlinx.coroutines.CancellationException) {
-            batch.revokeProvider()
-            throw cancelled
-        }catch(_:Exception) { false }
-        if(!local) { batch.revokeProvider();return false }
-        return batch.providerCurrent(fresh,valid())
-    }
+    suspend fun revalidateProviderEditionBatch(batch:PreparedProviderEditionBatch,
+        fresh:A0ProviderEditionProof.Preview,current:()->Boolean):Boolean =
+        batch.revalidate(this,fresh,current)
 
     private fun providerObservationCurrent(current:()->Boolean):Boolean = try {
         current()
