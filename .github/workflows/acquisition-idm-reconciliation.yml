@@ -70,7 +70,11 @@ jobs:
             --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' \
             --tests 'com.music.aria.ProviderReadLeaseTest' \
             --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest' \
-            --tests 'com.music.aria.acquisition.a0.A0ItunesRoomEditionPreparationTest'
+            --tests 'com.music.aria.acquisition.a0.A0ItunesRoomEditionPreparationTest' \
+            --tests 'com.music.aria.acquisition.a0.A0DirectPeerSearchCollectorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoTransportAdmissionTest'
+      - name: Compile Android instrumentation (no live provider requests)
+        run: ./gradlew --no-daemon :app:compileDevDebugAndroidTestKotlin
       - uses: actions/upload-artifact@v4
         if: always()
         with:
