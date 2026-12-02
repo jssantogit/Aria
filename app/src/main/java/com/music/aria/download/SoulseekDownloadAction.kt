@@ -33,6 +33,7 @@ internal object SoulseekDownloadAction {
                 !A0AndroidAutoConsent.enabled(app) || !AppSettings.downloadsAllowedNow ||
                 com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
                 return@withContext null
+            val consentRevision=A0AndroidAutoConsent.revision(app) ?: return@withContext null
             try {
                 val gate=com.music.aria.data.providers.ProviderRuntime.gateOrNull()
                     ?:return@withContext null
@@ -54,7 +55,9 @@ internal object SoulseekDownloadAction {
                             lease.isCurrent() &&
                                 com.music.aria.data.providers.ProviderRuntime.gateOrNull()===gate &&
                                 com.music.aria.acquisition.a0.SoulseekActiveSession.isCurrent(generation) &&
-                                A0AndroidAutoConsent.enabled(app) && AppSettings.downloadsAllowedNow &&
+                                A0AndroidAutoConsent.enabled(app) &&
+                                A0AndroidAutoConsent.revision(app)==consentRevision &&
+                                AppSettings.downloadsAllowedNow &&
                                 AppSettings.downloadQualityProfile.value==profile &&
                                 AppSettings.downloadCustomOptions.value==custom && current()
                         },

@@ -25,15 +25,25 @@ import com.music.aria.data.model.Song
 internal object A0AndroidAutoConsent {
     private const val PREFS="bitchord_soulseek_auto_v1"
     private const val ENABLED="explicit_unattended_selection"
+    private const val REVISION="explicit_unattended_selection_revision"
+
     fun enabled(context:Context):Boolean = runCatching {
         context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
             .getBoolean(ENABLED,A0AutoConsentPolicy.DEFAULT_ENABLED)
     }.getOrDefault(false) // Corrupted/incorrect preference type remains OFF.
 
-    /** To be called ONLY by the future explicit settings control. */
-    fun updateFromUserAction(context:Context,enabled:Boolean):Boolean = runCatching {
+    /** Process-independent revocation fence for a preview captured before a consent change. */
+    fun revision(context:Context):Long? = runCatching {
         context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
-            .edit().putBoolean(ENABLED,enabled).commit()
+            .getLong(REVISION,0L).takeIf { it>=0L }
+    }.getOrNull()
+
+    /** To be called ONLY by the explicit settings control. Every action revokes older previews. */
+    fun updateFromUserAction(context:Context,enabled:Boolean):Boolean = runCatching {
+        val preferences=context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
+        val old=runCatching { preferences.getLong(REVISION,0L) }.getOrDefault(-1L)
+        val next=if(old<0L || old==Long.MAX_VALUE) 0L else old+1L
+        preferences.edit().putBoolean(ENABLED,enabled).putLong(REVISION,next).commit()
     }.getOrDefault(false)
 }
 
