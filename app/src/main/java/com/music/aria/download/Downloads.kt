@@ -12,6 +12,7 @@ import com.music.aria.BuildConfig
 import com.music.aria.acquisition.a0.A0AcquisitionDiagnostics
 import com.music.aria.acquisition.a0.A0AutoBatchExecutor
 import com.music.aria.acquisition.a0.A0AndroidAutoAcquisitionEngine
+import com.music.aria.acquisition.a0.A0NativeQueueAdmission
 import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.acquisition.a0.SoulseekActiveSession
 import com.music.aria.data.providers.ProviderRuntime
@@ -162,6 +163,7 @@ object Downloads {
         val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         val sourceSongs:List<Song>,
         val downloadGeneration:Long,
+        val nativeAdmission:A0NativeQueueAdmission?=null,
     )
     private val autoRequests=LinkedHashMap<String,AutoRequest>()
 
@@ -403,10 +405,16 @@ object Downloads {
         context:Context,
         entries:List<SoulseekBatchPlan.Entry>,
         sourceSongs:List<Song> = emptyList(),
+        nativeAdmission:A0NativeQueueAdmission?=null,
     ):Boolean {
         val app=context.applicationContext
         val captured=entries.map { it.copy() }
         val capturedSongs=sourceSongs.toList()
+        if(nativeAdmission!=null &&
+            (capturedSongs.isNotEmpty() || !nativeAdmission.allowsEnqueue(captured))) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_PROOF_INVALID")
+            return false
+        }
         if(!SoulseekAutoQueueAdmission.allowsSourceSongs(captured,capturedSongs)) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=SOURCE_IDENTITY_MISMATCH")
             return false
@@ -436,6 +444,9 @@ object Downloads {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=DOWNLOAD_PERMISSION_REQUIRED")
             return false
         }
+        // Binding DOWNLOAD must not silently rebase the native preparation
+        // to another account/policy generation.
+        if(nativeAdmission?.allowsEnqueue(captured)==false)return false
         val id="soulseek-auto:"+UUID.randomUUID().toString()
         val album=if(captured.size>1) captured.mapNotNull { it.album }
             .distinct().singleOrNull() else null
@@ -453,6 +464,7 @@ object Downloads {
         )
         var displacedReviews=emptyMap<String,SoulseekAutoReviewPlan>()
         synchronized(lock) {
+            if(nativeAdmission?.allowsEnqueue(captured)==false)return false
             // Do not overlap a manual recovery P/F with a new automatic batch.
             if(openManualReviews.hasOpen) {
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=MANUAL_REVIEW_ACTIVE")
@@ -473,7 +485,7 @@ object Downloads {
                 _autoReviews.value,captured)
             displacedReviews=change.displaced
             _autoReviews.value=change.current
-            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,downloadGeneration)
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,downloadGeneration,nativeAdmission)
             _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
                 val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
                     ?: Song(
@@ -537,6 +549,7 @@ object Downloads {
             val claimed=videoId in running
             val queued=videoId in pending
             val auto=autoRequests[videoId]
+            auto?.nativeAdmission?.revoke()
             if(auto!=null)settleAutoTrackRows(videoId,claimed)
             // takeNext() and cancellation both hold this same lock. A request
             // still pending cannot have created an A3 automatic reservation.
@@ -1261,9 +1274,29 @@ object Downloads {
         try {
             autoMutex.withLock {
                 if(job?.isActive!=true)throw CancellationException()
+                val native=request.nativeAdmission
+                if(native!=null) {
+                    val accepted=try {
+                        native.claim(request.entries)
+                    }catch(cancelled:CancellationException) {
+                        // This gate precedes every A3 reservation and all
+                        // sockets. Roll back only these process-local slots.
+                        synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
+                        if(job?.isActive!=true)throw cancelled
+                        false
+                    }
+                    if(!accepted) {
+                        synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
+                        settleAutoTrackRows(id,claimed=false)
+                        fail(id,"Download não iniciado: a edição ou a autorização mudou.")
+                        return@withLock
+                    }
+                }
                 val outcome=A0AndroidAutoAcquisitionEngine.run(
                     context,request.entries,request.quality,
-                    userRequested=true,isCancelled={job?.isActive!=true},
+                    userRequested=true,isCancelled={
+                        job?.isActive!=true || native?.isCurrent()==false
+                    },
                     admittedGeneration=request.downloadGeneration,
                     sourceSongs=request.sourceSongs,
                     onSlotSearching={index ->
@@ -1423,6 +1456,8 @@ object Downloads {
                     "Você pode tocar em Baixar novamente para pesquisar."
             else
                 "Download interrompido; confira a biblioteca antes de tentar novamente.")
+        }finally {
+            request.nativeAdmission?.revoke()
         }
     }
 
