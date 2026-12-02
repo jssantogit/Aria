@@ -140,6 +140,39 @@ class ComparisonTest(unittest.TestCase):
             self.assertEqual("not_comparable",row["status"])
             self.assertIsNone(row["vote_sum_gap"])
 
+    def test_offset_300_extended_schema_and_vote_preservation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"sample.txt"
+            lines=[offset_line(tag,300)+"|lead_tie_votes=30|lead_tie_artists=10|lead_tie_invariant=true" for tag in TAGS]
+            path.write_text("\n".join(lines))
+            self.assertEqual(12,len(read_offsets(path)))
+            path.write_text("\n".join(lines[:-1]))
+            with self.assertRaisesRegex(ValueError,"incomplete"):
+                read_offsets(path)
+            path.write_text("\n".join(lines).replace("lead_tie_votes=30","lead_tie_votes=29",1))
+            with self.assertRaisesRegex(ValueError,"lead tie"):
+                read_offsets(path)
+
+    def test_latest_depth_extension_must_preserve_votes(self):
+        lines=[sample_line(t,a,b)+"|identical_duplicate_groups=0|duplicate_conflicts=0|ranked_lead_artists=9|ranked_max_lead_artist_count=3|lead_tie_votes=28|lead_tie_artists=10|lead_tie_max_artist_count=2|lead_tie_invariant=true" for t in TAGS for a,budgets in ARMS.items() for b in budgets]
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"sample.txt"
+            path.write_text("\n".join(lines))
+            self.assertEqual(72,len(read_samples(path)))
+            path.write_text("\n".join(lines).replace("lead_tie_votes=28","lead_tie_votes=27",1))
+            with self.assertRaisesRegex(ValueError,"lead tie"):
+                read_samples(path)
+
+    def test_latest_union_extension(self):
+        lines=[union_line(t)+"|identical_duplicate_groups=20|union_ranked_lead_artists=9|union_ranked_max_lead_artist_count=3|lead_tie_votes=34|lead_tie_artists=10|lead_tie_max_artist_count=2|lead_tie_invariant=true|lead_vote_gain_vs_standard_lead=4|lead_artist_gain_vs_standard_lead=1" for t in TAGS]
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"sample.txt"
+            path.write_text("\n".join(lines))
+            self.assertEqual(12,len(read_unions(path)))
+            path.write_text("\n".join(lines).replace("lead_tie_votes=34","lead_tie_votes=33",1))
+            with self.assertRaisesRegex(ValueError,"lead tie"):
+                read_unions(path)
+
     def test_accounting_rejection(self):
         lines=[sample_line(t,a,b) for t in TAGS for a,budgets in ARMS.items() for b in budgets]
         with tempfile.TemporaryDirectory() as tmp:

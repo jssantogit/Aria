@@ -13,6 +13,10 @@ TARGET = 12
 ARMS = {"standard": (50,100,200,300), "audio_filter": (50,100)}
 BASE_FIELDS = set("tag arm budget status error pages raw total decoded unique exact eligible selected baseline_votes ranked_votes ranked_multi ranked_artists baseline_artists cutoff invariant".split())
 OPTIONAL_NUMERIC = set("diverse_votes diverse_multi diverse_artists diverse_max_artist_count diverse_cutoff lead_diverse_votes lead_diverse_artists lead_diverse_max_artist_count".split())
+DEPTH_V2_NUMERIC = set("identical_duplicate_groups duplicate_conflicts ranked_lead_artists ranked_max_lead_artist_count lead_tie_votes lead_tie_artists lead_tie_max_artist_count".split())
+UNION_V2_NUMERIC = set("identical_duplicate_groups union_ranked_lead_artists union_ranked_max_lead_artist_count lead_tie_votes lead_tie_artists lead_tie_max_artist_count lead_vote_gain_vs_standard_lead lead_artist_gain_vs_standard_lead".split())
+OFFSET_V2_NUMERIC = {"lead_tie_votes","lead_tie_artists"}
+V2_FLAG = {"lead_tie_invariant"}
 STRING_FIELDS = {"tag","arm","status","error","invariant","diverse_invariant","lead_diverse_invariant"}
 OFFSET_FIELDS = set("tag offset status error total raw decoded eligible selected votes multi lead_artists max_lead_artist_count invariant".split())
 UNION_FIELDS = set("tag status standard_pages filtered_pages standard_raw filtered_raw combined_raw combined_decoded merged_unique conflicts standard_error filtered_error eligible selected standard_votes filtered_votes union_votes union_artists union_max_artist_count diverse_votes diverse_artists diverse_max_artist_count lead_diverse_votes lead_diverse_artists lead_diverse_max_artist_count lead_diverse_invariant vote_gain_vs_standard artist_gain_vs_standard invariant".split())
@@ -98,15 +102,19 @@ def read_samples(path):
         if not line.startswith("MB_DEPTH|"):
             continue
         row = parse_fields(line,"MB_DEPTH|")
-        allowed = BASE_FIELDS | OPTIONAL_NUMERIC | {"diverse_invariant","lead_diverse_invariant"}
+        allowed = BASE_FIELDS | OPTIONAL_NUMERIC | {"diverse_invariant","lead_diverse_invariant"} | DEPTH_V2_NUMERIC | V2_FLAG
         if not BASE_FIELDS.issubset(row) or set(row)-allowed:
             raise ValueError("wrong or missing sample fields")
-        for field in (BASE_FIELDS | OPTIONAL_NUMERIC) - STRING_FIELDS:
+        # Versioned extension fields must appear together, not selectively.
+        extension = DEPTH_V2_NUMERIC | V2_FLAG
+        if set(row) & extension and not extension.issubset(row):
+            raise ValueError("incomplete depth extension")
+        for field in (BASE_FIELDS | OPTIONAL_NUMERIC | DEPTH_V2_NUMERIC) - STRING_FIELDS:
             if field in row:
                 row[field] = as_int(row,field,allow_negative=(field=="total"))
         if row["total"] < -1:
             raise ValueError("invalid source total")
-        for field in ("invariant","diverse_invariant","lead_diverse_invariant"):
+        for field in ("invariant","diverse_invariant","lead_diverse_invariant","lead_tie_invariant"):
             if field in row and row[field] not in ("true","false"):
                 raise ValueError("invalid selector invariant field")
             if field in row and row[field] != "true":
@@ -128,6 +136,9 @@ def read_samples(path):
             raise ValueError("diversity selector exceeded strict vote maximum")
         if "lead_diverse_votes" in row and row["lead_diverse_votes"] > row["ranked_votes"]:
             raise ValueError("lead diversity selector exceeded strict vote maximum")
+        if "lead_tie_votes" in row and (row["lead_tie_votes"] != row["ranked_votes"] or
+                row["lead_tie_artists"] > row["selected"] or row["lead_tie_max_artist_count"] > row["selected"]):
+            raise ValueError("lead tie vote or artist invariant failed")
         rows[key] = row
     expected = {(tag,arm,n) for tag in TAGS for arm,budgets in ARMS.items() for n in budgets}
     if set(rows) != expected:
@@ -140,11 +151,11 @@ def read_unions(path):
         if not line.startswith("MB_DEPTH_UNION|"):
             continue
         row = parse_fields(line,"MB_DEPTH_UNION|")
-        if set(row) != UNION_FIELDS:
+        if set(row) not in (UNION_FIELDS, UNION_FIELDS | UNION_V2_NUMERIC | V2_FLAG):
             raise ValueError("wrong or missing union fields")
-        numeric = UNION_FIELDS - {"tag","status","standard_error","filtered_error","lead_diverse_invariant","invariant"}
+        numeric = set(row) - {"tag","status","standard_error","filtered_error","lead_diverse_invariant","invariant","lead_tie_invariant"}
         for field in numeric:
-            row[field] = as_int(row,field,allow_negative=field in {"vote_gain_vs_standard","artist_gain_vs_standard"})
+            row[field] = as_int(row,field,allow_negative=field in {"vote_gain_vs_standard","artist_gain_vs_standard","lead_vote_gain_vs_standard_lead","lead_artist_gain_vs_standard_lead"})
         if row["tag"] not in TAGS or row["tag"] in rows:
             raise ValueError("unexpected or duplicate union tag")
         if row["status"] not in ("observed","partial"):
@@ -162,6 +173,10 @@ def read_unions(path):
             raise ValueError("union candidate accounting mismatch")
         if row["diverse_votes"] > row["union_votes"] or row["lead_diverse_votes"] > row["union_votes"]:
             raise ValueError("union diversity selector exceeded strict vote maximum")
+        if "lead_tie_votes" in row and (row["lead_tie_invariant"] != "true" or
+                row["lead_tie_votes"] != row["union_votes"] or row["lead_tie_artists"] > row["selected"] or
+                row["lead_tie_max_artist_count"] > row["selected"]):
+            raise ValueError("union lead tie invariant failed")
         rows[row["tag"]] = row
     if set(rows) != set(TAGS):
         raise ValueError("incomplete union corpus")
@@ -173,14 +188,14 @@ def read_offsets(path):
         if not line.startswith("MB_DEPTH_OFFSET|"):
             continue
         row = parse_fields(line,"MB_DEPTH_OFFSET|")
-        if set(row) != OFFSET_FIELDS:
+        if set(row) not in (OFFSET_FIELDS, OFFSET_FIELDS | OFFSET_V2_NUMERIC | V2_FLAG):
             raise ValueError("wrong or missing offset fields")
-        numeric = OFFSET_FIELDS - {"tag","status","error","invariant"}
+        numeric = set(row) - {"tag","status","error","invariant","lead_tie_invariant"}
         for field in numeric:
             row[field] = as_int(row,field,allow_negative=field=="total")
         if row["total"] < -1:
             raise ValueError("invalid offset total")
-        if row["tag"] not in TAGS or row["offset"] not in (500,1000,2000,5000,10000):
+        if row["tag"] not in TAGS or row["offset"] not in (300,500,1000,2000,5000,10000):
             raise ValueError("unexpected offset probe key")
         if row["status"] not in ("observed","partial","source_exhausted"):
             raise ValueError("invalid offset probe status")
@@ -191,12 +206,15 @@ def read_offsets(path):
                 row["multi"] <= row["selected"] and row["lead_artists"] <= row["selected"] and
                 row["max_lead_artist_count"] <= row["selected"]):
             raise ValueError("offset candidate accounting mismatch")
+        if "lead_tie_votes" in row and (row["lead_tie_invariant"] != "true" or
+                row["lead_tie_votes"] != row["votes"] or row["lead_tie_artists"] > row["selected"]):
+            raise ValueError("offset lead tie invariant failed")
         key = row["tag"],row["offset"]
         if key in rows:
             raise ValueError("duplicate offset probe")
         rows[key] = row
     expected = {(tag,offset) for tag in TAGS for offset in (500,1000,2000,5000,10000)}
-    if set(rows) != expected:
+    if set(rows) not in (expected, {(tag,300) for tag in TAGS}):
         raise ValueError("incomplete offset probe grid")
     return rows
 
@@ -220,6 +238,9 @@ def compare(global_report, samples, unions=None, offsets=None):
                        "sample_diverse_artists":row.get("diverse_artists"),
                        "sample_lead_diverse_votes":row.get("lead_diverse_votes"),
                        "sample_lead_diverse_artists":row.get("lead_diverse_artists"),
+                       "sample_lead_tie_votes":row.get("lead_tie_votes"),
+                       "sample_lead_tie_artists":row.get("lead_tie_artists"),
+                       "sample_lead_tie_max_artist_count":row.get("lead_tie_max_artist_count"),
                        **base,"vote_sum_gap":gap,"cutoff_gap":cutoff_gap,
                        "sample_exceeds_snapshot":gap < 0 if gap is not None else None})
     for tag,row in (unions or {}).items():
@@ -235,6 +256,9 @@ def compare(global_report, samples, unions=None, offsets=None):
                        "sample_votes":row["union_votes"],"sample_distinct_artists":row["union_artists"],
                        "sample_lead_diverse_votes":row["lead_diverse_votes"],
                        "sample_lead_diverse_artists":row["lead_diverse_artists"],
+                       "sample_lead_tie_votes":row.get("lead_tie_votes"),
+                       "sample_lead_tie_artists":row.get("lead_tie_artists"),
+                       "sample_lead_tie_max_artist_count":row.get("lead_tie_max_artist_count"),
                        "sample_diverse_votes":row["diverse_votes"],
                        "sample_diverse_artists":row["diverse_artists"],
                        **base,"vote_sum_gap":gap,"cutoff_gap":None,
@@ -252,6 +276,8 @@ def compare(global_report, samples, unions=None, offsets=None):
                        "source_status":row["status"],"selected":row["selected"],"sample_raw":row["raw"],
                        "sample_eligible":row["eligible"],"sample_votes":row["votes"],
                        "sample_distinct_lead_artists":row["lead_artists"],
+                       "sample_lead_tie_votes":row.get("lead_tie_votes"),
+                       "sample_lead_tie_artists":row.get("lead_tie_artists"),
                        "sample_max_lead_artist_count":row["max_lead_artist_count"],
                        **base,"vote_sum_gap":gap,"cutoff_gap":None,
                        "sample_exceeds_snapshot":gap < 0 if gap is not None else None})

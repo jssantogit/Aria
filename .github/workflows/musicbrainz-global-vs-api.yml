@@ -20,20 +20,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46873689472 | jq -e '.head_sha == "3cd71ccd8a1fffd88f7f5b80439cda066942f01d" and .conclusion == "success"'
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46873980768 | jq -e '.head_sha == "ed33d9d0095e908be0f9b257abaf4416bc53d382" and .status == "completed"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46889728285 | jq -e '.head_sha == "2959f4fe10c64a8c735419c8543eddcd53119dba" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46899974069 | jq -e '.head_sha == "9f9dff1cb5e32812a355827a4c2fcfa74f0de393" and .conclusion == "success"'
       - name: Read global aggregate from the approved audit
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46873689472
+          run-id: 46889728285
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence/global
       - name: Read depth observations including explicitly partial rows
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46873980768
+          run-id: 46899974069
           name: musicbrainz-rank-depth-aggregate
           path: evidence/sample
       - name: Compare without treating incomplete rows as comparable
