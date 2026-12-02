@@ -1,0 +1,51 @@
+name: Acquisition — native exact local facts and singles
+on:
+  push:
+    branches: [review/acquisition-native-local-facts-20261202]
+    paths:
+      - '.github/workflows/acquisition-native-local-facts.yml'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0*EditionProof.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0MusicBrainzAcquisitionCatalogReader.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0*CatalogPreparation.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0*PreparationTest.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0*EditionProofTest.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-native-local-facts
+  cancel-in-progress: false
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'review/acquisition-native-local-facts-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check native projections, single editions, exact Room facts and legacy preparation
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0Itunes*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0Discogs*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
+            --tests 'com.music.aria.MusicBrainzReleaseGraphIndexTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest' \
+            --tests 'com.music.aria.download.Soulseek*Test'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-local-facts-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
