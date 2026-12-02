@@ -1,26 +1,22 @@
 name: Recommendation FMA metadata audit
 on:
-  push:
-    branches:
-      - lab/recommendation-discovery-20261202
-    paths:
-      - .github/workflows/recommendation-fma-metadata-audit.yml
-      - scripts/recommendation/audit_fma_metadata.py
-      - scripts/recommendation/test_audit_fma_metadata.py
-  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: recommendation-fma-metadata-audit-${{ github.ref }}
+  group: recommendation-fma-metadata-audit-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   metadata:
-    if: github.repository == 'jssantogit/Aria' && github.ref == 'refs/heads/lab/recommendation-discovery-20261202'
+    if: github.repository == 'jssantogit/Aria' && github.event.pull_request.number == 245 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/recommendation-v2-20261201' && github.event.label.name == 'lab-fma-metadata-audit'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Test offline FMA audit contracts
         run: python3 -m unittest discover -s scripts/recommendation -p 'test_audit_fma_metadata.py'
