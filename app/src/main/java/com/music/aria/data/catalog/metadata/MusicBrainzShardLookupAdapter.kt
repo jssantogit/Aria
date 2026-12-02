@@ -1,0 +1,126 @@
+package com.music.aria.data.catalog.metadata
+
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderRequestDeniedException
+import io.ktor.client.plugins.ResponseException
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import java.io.IOException
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Experimental exact lookup. The shared MusicBrainzClient enforces the
+ * CATALOG_SEARCH ticket and rate limit on every request and retry.
+ * No production consumer or playback grant.
+ */
+internal class MusicBrainzShardLookupAdapter(
+    private val client: MusicBrainzClient = MusicBrainzClient(),
+) {
+    private val json = Json { isLenient = false }
+    private val mbidPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+    private val nil = UUID(0L, 0L)
+
+    suspend fun lookup(recording: UUID, exactTag: String): MusicBrainzShardLookup {
+        require(recording != nil && exactTag.isNotBlank() &&
+            exactTag == exactTag.trim().lowercase(Locale.ROOT))
+        val root = request(
+            "recording/$recording",
+            "artist-credits+tags+releases+release-groups",
+        ) ?: return MusicBrainzShardLookup.Unavailable
+        if (root.mbid("id") != recording) return MusicBrainzShardLookup.Unavailable
+        val credits = root.array("artist-credit")?.takeIf { it.isNotEmpty() }?.map { item ->
+            (item as? JsonObject)?.obj("artist")?.mbid("id")
+        }?.let { ids -> if (ids.any { it == null }) null else ids.filterNotNull() }
+        val tag = exactRecordingTagEvidence(root["tags"], exactTag)
+        val video = root.flag("video")
+        fun observed(release: UUID?) = MusicBrainzShardLookup.Observed(
+            MusicBrainzShardCurrentProof(recording, credits, tag, video, release),
+        )
+        if (credits == null || tag == null || video != false) return observed(null)
+
+        // The recording lookup's release list is only a bounded set of
+        // hints. Confirm status/type and an actual non-data track by exact
+        // release lookup. Never infer track membership from title or group.
+        val releases = root.array("releases") ?: return MusicBrainzShardLookup.Unavailable
+        val ids = releases.mapNotNull { item ->
+            val release = item as? JsonObject ?: return@mapNotNull null
+            if (release.string("status") != "Official") return@mapNotNull null
+            val group = release.obj("release-group")
+            if (group != null && !group.eligibleGroup()) return@mapNotNull null
+            release.mbid("id")
+        }.distinct().sortedBy(UUID::toString)
+        if (ids.isEmpty()) return observed(null)
+        var incomplete = ids.size > MAX_RELEASE_LOOKUPS
+        for (releaseId in ids.take(MAX_RELEASE_LOOKUPS)) {
+            val release = request("release/$releaseId", "recordings+release-groups+media")
+            if (release == null || release.mbid("id") != releaseId) {
+                incomplete = true
+                continue
+            }
+            if (release.string("status") != "Official") continue
+            val group = release.obj("release-group")
+            if (group == null) {
+                incomplete = true
+                continue
+            }
+            if (!group.eligibleGroup()) continue
+            val media = release.array("media")
+            if (media == null) {
+                incomplete = true
+                continue
+            }
+            // MusicBrainz JSON exposes audio tracks in media.tracks and
+            // separates data-tracks. A pregap alone is not sufficient.
+            val tracks = media.mapNotNull { (it as? JsonObject)?.array("tracks") }
+                .flatMap { it }.mapNotNull { it as? JsonObject }
+            if (tracks.any { track ->
+                    track.mbid("id") != null &&
+                        track.obj("recording")?.mbid("id") == recording &&
+                        track.flag("data-track") != true
+                }) return observed(releaseId)
+        }
+        return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)
+    }
+
+    private suspend fun request(path: String, includes: String): JsonObject? {
+        val raw = try {
+            client.getLimited(
+                path, mapOf("fmt" to "json", "inc" to includes),
+                MUSICBRAINZ_BOUNDED_RESPONSE_MAX_BYTES, ProviderCapability.CATALOG_SEARCH,
+            )
+        } catch (denied: ProviderRequestDeniedException) {
+            throw denied
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: ResponseException) {
+            return null
+        } catch (_: IOException) {
+            return null
+        }
+        return try {
+            json.parseToJsonElement(raw) as? JsonObject
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun JsonObject.obj(key: String) = this[key] as? JsonObject
+    private fun JsonObject.array(key: String) = this[key] as? JsonArray
+    private fun JsonObject.string(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    private fun JsonObject.flag(key: String): Boolean? =
+        (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+    private fun JsonObject.mbid(key: String): UUID? = string(key)
+        ?.takeIf(mbidPattern::matches)?.let(UUID::fromString)?.takeUnless { it == nil }
+    private fun JsonObject.eligibleGroup(): Boolean =
+        mbid("id") != null && string("primary-type") in setOf("Album", "EP", "Single")
+
+    private companion object {
+        const val MAX_RELEASE_LOOKUPS = 2
+    }
+}

@@ -1,0 +1,27 @@
+name: Aria · MusicBrainz compact shard exact lookup contracts
+on:
+  push:
+    branches: [experiment/musicbrainz-shard-live-adapter-20261202]
+permissions:
+  contents: read
+jobs:
+  adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Exact lookup and policy regression contracts
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
+            --tests '*MusicBrainzTransportAdmissionTest' --tests '*MusicBrainzXmlTransportLimitTest'

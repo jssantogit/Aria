@@ -1,0 +1,98 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.metadata.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.UUID
+
+class MusicBrainzShardLookupAdapterTest {
+    private fun id(n: Int) = UUID(0x4000L, Long.MIN_VALUE+n.toLong())
+    private val recording = id(1)
+    private val release = id(2)
+    private val group = id(3)
+    private val artist = id(4)
+    private val tag = "jazz fusion"
+    private val groupJson = """{"id":"$group","primary-type":"Album"}"""
+    private fun recordingJson(
+        rec: UUID = recording, video: String = "false",
+        tags: String = """[{"name":"jazz fusion","count":3}]""",
+        credits: String = """[{"artist":{"id":"$artist"}}]""",
+        releases: String = """[{"id":"$release","status":"Official","release-group":$groupJson}]""",
+    ) = """{"id":"$rec","video":$video,"tags":$tags,"artist-credit":$credits,"releases":$releases}"""
+    private fun releaseJson(
+        rec: UUID = recording, rel: UUID = release, status: String = "Official",
+        group: String = groupJson, list: String = "tracks", extra: String = "",
+    ) = """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$extra}]}]}"""
+    private class Fixture(private val responses: Map<String, String>) : MusicBrainzTransport, BoundedMusicBrainzTransport {
+        val calls = mutableListOf<Pair<String,Map<String,String>>>()
+        override suspend fun get(path: String, parameters: Map<String,String>, userAgent: String): String =
+            error("unbounded transport forbidden")
+        override suspend fun getLimited(path: String, parameters: Map<String,String>, userAgent: String, maxResponseBytes: Long): String {
+            assertEquals(MUSICBRAINZ_BOUNDED_RESPONSE_MAX_BYTES,maxResponseBytes)
+            calls += path to parameters
+            return responses[path] ?: error("unexpected request $path")
+        }
+    }
+    private fun adapter(f: Fixture) = MusicBrainzShardLookupAdapter(authorizedMusicBrainzClient(
+        f, rateLimiter=MusicBrainzRateLimiter(delayMillis={}),
+    ))
+    private fun fixture(rec: String = recordingJson(), rel: String = releaseJson()) =
+        Fixture(mapOf("recording/$recording" to rec,"release/$release" to rel))
+
+    @Test fun exactRecordingTagAndAudioTrackAreProvedWithBoundedRequests() = runBlocking {
+        val f=fixture()
+        val proof=(adapter(f).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof
+        assertEquals(recording,proof.recordingMbid)
+        assertEquals(listOf(artist),proof.orderedArtistMbids)
+        assertEquals(MusicBrainzRecordingTagEvidence(tag,3),proof.currentTag)
+        assertEquals(false,proof.isVideo)
+        assertEquals(release,proof.officialAudioRelease)
+        assertEquals(listOf("recording/$recording","release/$release"),f.calls.map{it.first})
+        assertEquals("artist-credits+tags+releases+release-groups",f.calls[0].second["inc"])
+        assertEquals("recordings+release-groups+media",f.calls[1].second["inc"])
+    }
+
+    @Test fun absentAmbiguousOrNonpositiveTagAndInvalidCreditDoNotRequestRelease() = runBlocking {
+        for (rec in listOf(
+            recordingJson(tags="[]"),
+            recordingJson(tags="""[{"name":"jazz fusion rock","count":9}]"""),
+            recordingJson(tags="""[{"name":"jazz fusion","count":0}]"""),
+            recordingJson(tags="""[{"name":"jazz fusion","count":1},{"name":"jazz fusion","count":2}]"""),
+            recordingJson(credits="""[{"artist":{"id":"$artist"}},{"artist":{"id":"invalid"}}]"""),
+            recordingJson(video="null"), recordingJson(video="true"), recordingJson(video="\"false\""),
+        )) {
+            val f=fixture(rec)
+            assertNull((adapter(f).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
+            assertEquals(1,f.calls.size)
+        }
+    }
+
+    @Test fun dataTrackWrongRecordingBootlegAndNonAudioGroupDoNotProveAudio() = runBlocking {
+        for (rel in listOf(
+            releaseJson(list="data-tracks"), releaseJson(rec=id(20)),
+            releaseJson(status="Bootleg"), releaseJson(group="""{"id":"$group","primary-type":"Other"}"""),
+            releaseJson(extra=""","data-track":true"""),
+        )) {
+            assertNull((adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
+        }
+    }
+
+    @Test fun redirectsMalformedPayloadAndMissingMediaAreUnavailable() = runBlocking {
+        for (f in listOf(fixture(rec=recordingJson(rec=id(99))),fixture(rec="not json"),
+            fixture(rel=releaseJson(rel=id(99))),fixture(rel="""{"id":"$release","status":"Official","release-group":$groupJson}"""))) {
+            assertEquals(MusicBrainzShardLookup.Unavailable,adapter(f).lookup(recording,tag))
+        }
+    }
+
+    @Test fun missingProofAtBoundedReleaseLimitIsPartialNotNegative() = runBlocking {
+        val releases=(2..6).joinToString(",","[","]") { n ->
+            """{"id":"${id(n)}","status":"Official","release-group":$groupJson}"""
+        }
+        val f=Fixture(mapOf("recording/$recording" to recordingJson(releases=releases),
+            "release/${id(2)}" to releaseJson(list="data-tracks"),
+            "release/${id(3)}" to releaseJson(rel=id(3),list="data-tracks")))
+        assertEquals(MusicBrainzShardLookup.Unavailable,adapter(f).lookup(recording,tag))
+        assertEquals(3,f.calls.size)
+    }
+}
