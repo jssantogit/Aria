@@ -2,12 +2,19 @@ package com.music.aria.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.aria.BuildConfig
 import com.music.aria.data.model.BrowseType
+import com.music.aria.download.SoulseekDownloadAction
+import kotlinx.coroutines.launch
 import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.SongActionsPresentation
@@ -26,6 +33,13 @@ internal data class CanonicalCatalogEntityMenuSpec(
     val sourceUrl: String? = musicBrainzUrl.takeIf(String::isNotBlank),
     val sourceLabel: String = "Ver no MusicBrainz",
 )
+
+/** Only exact native album routes can request edition preparation; groups and artists cannot. */
+internal fun canonicalNativeEditionMenuKey(spec:CanonicalCatalogEntityMenuSpec):String? =
+    spec.ratingTarget.entityId.takeIf {
+        spec.ratingTarget.entityType=="ALBUM" &&
+            com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(it)!=null
+    }
 
 internal fun canonicalCatalogEntityMenuSpec(
     browseId: String?, sourceStoreUrl: String? = null,
@@ -111,6 +125,10 @@ internal fun CanonicalCatalogEntityMenuBody(
         canonicalCatalogEntityMenuSpec(browseId,sourceStoreUrl)
     } ?: return
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var preparingNativeEdition by remember(browseId) { mutableStateOf(false) }
+    val nativeEditionKey = remember(spec) { canonicalNativeEditionMenuKey(spec) }
+        .takeIf { BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" }
     val repository = remember(context) {
         CatalogMetadataPinRepository.get(context.applicationContext)
     }
@@ -162,6 +180,34 @@ internal fun CanonicalCatalogEntityMenuBody(
                 onRate(spec)
             }
         },
+        onDownloadAll = nativeEditionKey?.let { sourceKey ->
+            {
+                if (isCurrent() && !preparingNativeEdition) {
+                    preparingNativeEdition = true
+                    scope.launch {
+                        try {
+                            val preview = SoulseekDownloadAction.prepareNativeEdition(
+                                context,sourceKey,userRequested=true,
+                            ) { isCurrent() }
+                            val result = preview?.let {
+                                SoulseekDownloadAction.submitNativeEdition(context,it,userRequested=true)
+                            }
+                            val message = when(result) {
+                                SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
+                                SoulseekDownloadAction.Result.NETWORK_RESTRICTED ->
+                                    "Download bloqueado pela opção Somente Wi-Fi."
+                                else -> "Não foi possível preparar esta edição."
+                            }
+                            Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+                            if (result==SoulseekDownloadAction.Result.QUEUED && isCurrent()) onDismiss()
+                        } finally {
+                            preparingNativeEdition = false
+                        }
+                    }
+                }
+            }
+        },
+        downloadAllValue = if(preparingNativeEdition) "Preparando…" else null,
         isPinned = pinned,
         onTogglePin = if (canPin) {
             {
