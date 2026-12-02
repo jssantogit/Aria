@@ -60,7 +60,8 @@ jobs:
             --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
             --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
             --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' \
-            --tests 'com.music.aria.ProviderReadLeaseTest'
+            --tests 'com.music.aria.ProviderReadLeaseTest' \
+            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
