@@ -405,9 +405,15 @@ object Downloads {
         sourceSongs:List<Song> = emptyList(),
     ):Boolean {
         val app=context.applicationContext
+        val captured=entries.map { it.copy() }
+        val capturedSongs=sourceSongs.toList()
+        if(!SoulseekAutoQueueAdmission.allowsSourceSongs(captured,capturedSongs)) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=SOURCE_IDENTITY_MISMATCH")
+            return false
+        }
         val pilot=BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev"
         val refusal=SoulseekAutoQueueAdmission.refusal(
-            entries,userRequested=true,optedIn=A0AndroidAutoConsent.enabled(app),
+            captured,userRequested=true,optedIn=A0AndroidAutoConsent.enabled(app),
             devPilot=pilot,downloadsAllowed=AppSettings.downloadsAllowedNow)
         if(refusal!=null) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=${refusal.name}")
@@ -421,7 +427,7 @@ object Downloads {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=QUALITY_PROFILE_INVALID")
             return false
         }
-        if(entries.any { !it.matchesQuality(quality) }) {
+        if(captured.any { !it.matchesQuality(quality) }) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=CANONICAL_QUALITY_CHANGED")
             return false
         }
@@ -430,11 +436,10 @@ object Downloads {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=DOWNLOAD_PERMISSION_REQUIRED")
             return false
         }
-        val captured=entries.map { it.copy() }
         val id="soulseek-auto:"+UUID.randomUUID().toString()
         val album=if(captured.size>1) captured.mapNotNull { it.album }
             .distinct().singleOrNull() else null
-        val firstSong=sourceSongs.firstOrNull()
+        val firstSong=capturedSongs.firstOrNull()
         val firstQuery=captured.first().query
         val fallbackArtist=firstQuery.substringBefore(" - ", "").ifBlank { "Artista" }
         val song=Song(
@@ -468,9 +473,9 @@ object Downloads {
                 _autoReviews.value,captured)
             displacedReviews=change.displaced
             _autoReviews.value=change.current
-            autoRequests[id]=AutoRequest(captured,quality,sourceSongs.toList(),downloadGeneration)
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,downloadGeneration)
             _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
-                val origin=sourceSongs.firstOrNull { it.videoId==entry.trackId }
+                val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
                     ?: Song(
                         videoId=entry.trackId,
                         title=entry.query.substringAfter(" - ",entry.query),
