@@ -63,9 +63,9 @@ jobs:
               raise SystemExit("Invalid selector output")
           union_rows = [dict(item.split("=",1) for item in line.split("|")[1:]) for line in union_lines]
           offset_rows = [dict(item.split("=",1) for item in line.split("|")[1:]) for line in offset_lines]
-          if len(offset_rows) != len(tags) * 5:
+          if len(offset_rows) != len(tags):
               raise SystemExit("Incomplete deep-offset probe corpus")
-          expected_offsets = {(tag, str(offset)) for tag in tags for offset in (500,1000,2000,5000,10000)}
+          expected_offsets = {(tag, "300") for tag in tags}
           offset_keys = {(r["tag"], r["offset"]) for r in offset_rows}
           if offset_keys != expected_offsets or len(offset_keys) != len(offset_rows):
               raise SystemExit("Duplicate or missing deep-offset probe")

@@ -97,9 +97,9 @@ private fun eligibleMusicBrainzRecordingTagCandidates(
         evidence != null && evidence.tag == key && evidence.netVotes > 0 &&
             row.title.isNotBlank() && !row.artistDisplay.isNullOrBlank() &&
             row.hasOfficialAudioRelease == true && row.isVideo != true &&
-            row.searchOfficialAudioReleaseMbids.any(identityPattern::matches) &&
+            row.searchOfficialAudioReleaseMbids.any(MUSICBRAINZ_RECORDING_MBID_PATTERN::matches) &&
             row.artistCreditMbids?.let { ids ->
-                ids.isNotEmpty() && ids.all(identityPattern::matches)
+                ids.isNotEmpty() && ids.all(MUSICBRAINZ_RECORDING_MBID_PATTERN::matches)
             } == true
     }
 }

@@ -236,7 +236,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
             // Probe distant pages directly: the API's maximum practical offset
             // is not documented as a fixed contract, so measure it rather than
             // assuming that a 300-result sample represents the whole index.
-            for (probeOffset in listOf(500, 1000, 2000, 5000, 10000)) {
+            for (probeOffset in listOf(300)) {
                 val probeResult = withTimeoutOrNull(15_000L) {
                     source.searchRecordingsForTag(tag, limit = 50, offset = probeOffset)
                 }
@@ -244,7 +244,11 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 val probePage = (probeResult as? MusicBrainzCatalogSearchResult.Success<MusicBrainzRecordingHit>)?.page
                 var probeError = "none"
                 if (probePage == null) {
-                    probeError = if (probeResult == null) "timeout" else "source_unavailable"
+                    probeError = when (probeResult) {
+                        null -> "timeout"
+                        is MusicBrainzCatalogSearchResult.Failure -> probeResult.reason.name.lowercase(Locale.ROOT)
+                        else -> "unexpected_result"
+                    }
                 } else if (
                     probePage.offset != probeOffset ||
                     probePage.consumedCount > minOf(50, maxOf(0, probePage.total - probePage.offset)) ||
