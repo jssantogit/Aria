@@ -51,6 +51,10 @@ internal class A0AppleMusicNativeEditionProof private constructor(
 
     fun cancelJobOnRevoke(job: Job): () -> Unit = lease.cancelJobOnRevoke(job)
 
+    /** Hold the exact native evidence and Soulseek DOWNLOAD tickets through one queue commit. */
+    fun commitWith(downloadLease: ProviderReadLease, action: () -> Boolean): Boolean =
+        lease.commitWith(downloadLease, action)
+
     /** Only raw, terminal, audio-only membership may enter barcode discovery. */
     internal fun exactAlbum(
         storefront: String,

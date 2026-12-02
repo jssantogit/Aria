@@ -57,6 +57,10 @@ internal class A0ItunesNativeEditionProof private constructor(
 
     fun cancelJobOnRevoke(job: Job): () -> Unit = lease.cancelJobOnRevoke(job)
 
+    /** Hold the exact native evidence and Soulseek DOWNLOAD tickets through one queue commit. */
+    fun commitWith(downloadLease: ProviderReadLease, action: () -> Boolean): Boolean =
+        lease.commitWith(downloadLease, action)
+
     /**
      * Produce proof using the actual native matcher, not an independently
      * supplied Verified DTO. The caller must supply its entire candidate

@@ -56,6 +56,10 @@ internal class A0DiscogsNativeEditionProof private constructor(
 
     fun cancelJobOnRevoke(job: Job): () -> Unit = lease.cancelJobOnRevoke(job)
 
+    /** Hold the exact native evidence and Soulseek DOWNLOAD tickets through one queue commit. */
+    fun commitWith(downloadLease: ProviderReadLease, action: () -> Boolean): Boolean =
+        lease.commitWith(downloadLease, action)
+
     /** A parser-produced flat audio-only observation; display filtering is
      * never sufficient. This does not claim a globally unique recording ID. */
     internal fun exactRecord(id: Long, record: DiscogsRecord): DiscogsRecord? {
