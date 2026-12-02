@@ -1,0 +1,67 @@
+package com.music.aria.data.listening
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class LabPersonalContextSeedsTest {
+    private val cutoff = SyntheticListeningScenario.DRIFT_AT
+    private val day = SyntheticListeningScenario.DAY
+
+    private fun observed(id: String, offset: Long, manual: Boolean = true,
+        outcome: LabOutcome = LabOutcome.COMPLETED) =
+        LabObservation(id, cutoff - offset - 180_000L, cutoff - offset, manual, outcome)
+
+    private fun row(id: String, group: String = "a") = MusicSemanticEvidence(id, mapOf(
+        MusicSemanticField.GENRE to MusicSemanticLabels(setOf("g-$group"), MusicSemanticCoverage.COMPLETE),
+        MusicSemanticField.STYLE to MusicSemanticLabels(setOf("s-$group"), MusicSemanticCoverage.COMPLETE),
+    ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+
+    @Test fun onlyLatestCorroboratedManualCompletionsCanBecomeContext() {
+        val history = listOf(observed("expired", 2 * day), observed("a", day),
+            observed("b", day - 1_000_000), observed("c", day - 2_000_000),
+            observed("a", day - 3_000_000, outcome = LabOutcome.EARLY_SKIP),
+            observed("d", day - 4_000_000, manual = false),
+            observed("b", day - 5_000_000, outcome = LabOutcome.INTERRUPTED),
+            observed("e", day - 6_000_000))
+        val ids = history.mapTo(hashSetOf()) { it.recordingId }
+        val ratings = mapOf("c" to MusicTasteDirectRating("c", 3.0, cutoff - day))
+        val seeds = labPersonalContextSeeds(history, ratings, ids, cutoff)
+        assertEquals(listOf("e", "b"), seeds.map { it.recordingId })
+        assertTrue(seeds.all { it.target == 1.0 && it.weight in 0.0..0.5 && !it.explicit })
+        assertTrue(seeds.first().weight > seeds.last().weight)
+        assertTrue(labPersonalContextSeeds(history, ratings, ids, cutoff + 2 * day).isEmpty())
+        val clear = ratings.mapValues { (_, r) -> r.copy(stars = null) }
+        assertEquals(setOf("b", "c", "e"), labPersonalContextSeeds(history, clear, ids, cutoff)
+            .map { it.recordingId }.toSet())
+    }
+
+    @Test fun corroborationDoesNotEraseUnrelatedDurablePreferenceOrUseOwnContribution() {
+        val old = listOf(LabPersonalEvidenceSeed("a", 1.0, 1.0, true),
+            LabPersonalEvidenceSeed("b", 1.0, 1.0, true))
+        val context = listOf(LabPersonalEvidenceSeed("c", 1.0, 0.5, false),
+            LabPersonalEvidenceSeed("d", 1.0, 0.5, false))
+        val metadata = mapOf("a" to row("a"), "b" to row("b"), "c" to row("c", "b"), "d" to row("d", "b"))
+        val baseline = LabPersonalContentProfile(old, emptyList(), metadata.filterKeys { it in setOf("a", "b") })
+        val contextual = LabPersonalContentProfile(old, emptyList(), metadata, context)
+        assertEquals(baseline.predict(row("old-match")), contextual.predict(row("old-match")))
+        val result = requireNotNull(contextual.predict(row("new-match", "b")))
+        assertNull(result.olderAffinity)
+        assertNull(result.recentAffinity)
+        assertEquals(0.5, result.affinity, 1e-12)
+        assertEquals(2, result.contextSupport)
+        assertNull(contextual.predict(row("c", "b")))
+        assertNull(contextual.predict(row("unknown", "other")))
+        assertNull(baseline.predict(row("new-match", "b")))
+    }
+
+    @Test fun contextSelectionIsBoundedAndRejectsFutureHistory() {
+        val history = (0 until 30).map { i -> observed("r$i", (30 - i) * 1_000_000L) }
+        val ids = history.mapTo(hashSetOf()) { it.recordingId }
+        val selected = labPersonalContextSeeds(history, emptyMap(), ids, cutoff)
+        assertEquals(history.takeLast(16).asReversed().map { it.recordingId }, selected.map { it.recordingId })
+        try {
+            labPersonalContextSeeds(history + observed("r0", 0), emptyMap(), ids, cutoff)
+            fail("Noncausal history accepted")
+        } catch (_: IllegalArgumentException) { }
+    }
+}
