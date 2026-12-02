@@ -1,0 +1,35 @@
+name: MusicBrainz · compact index capacity research
+on:
+  push:
+    branches: [experiment/musicbrainz-tag-index-export-20261202]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic capacity contracts
+        run: python3 -m unittest discover -s scripts -p test_catalog_recording_tag_index_capacity.py -v
+      - name: Verify source aggregate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46889728285 | jq -e '.head_sha == "2959f4fe10c64a8c735419c8543eddcd53119dba" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46889728285
+          name: musicbrainz-recording-global-eligibility-aggregate
+          path: evidence
+      - name: Estimate tie-complete index size, aggregate only
+        run: python3 scripts/catalog_recording_tag_index_capacity.py evidence/recording-eligibility.json --output index-capacity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musicbrainz-index-capacity-aggregate
+          path: index-capacity.json
+          if-no-files-found: error
+          retention-days: 7
