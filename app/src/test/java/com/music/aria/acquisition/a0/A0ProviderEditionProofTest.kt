@@ -51,4 +51,37 @@ class A0ProviderEditionProofTest {
             assertEquals(4,frozen.source.slots.size)
         }
     }
+    @Test fun itunesVerifiedProjectionRequiresScopedOrderedTrackLinksAndExactEdition() {
+        val slots=(1..3).map { canonical(it) }
+        val key=A0ProviderEditionProof.Key(A0ProviderEditionProof.Provider.ITUNES,
+            "br","itunes:br:album:123")
+        val source=A0ProviderEditionProof.Source(key,"revision-1",true,
+            slots.map { A0ProviderEditionProof.SourceSlot("itunes:br:track:"+it.track,1,it.track) })
+        val canon=A0ProviderEditionProof.Canonical(release,group,slots)
+        val links=source.slots.zip(slots).map { (s,c) ->
+            A0ProviderEditionProof.ItunesVerifiedLink(s.key,c.recordingMbid)
+        }
+        val match=A0ProviderEditionProof.ItunesVerifiedEdition(key.releaseKey,release,group,links)
+        fun check(s:A0ProviderEditionProof.Source=source,
+            m:A0ProviderEditionProof.ItunesVerifiedEdition=match)=
+            A0ProviderEditionProof.fromItunesVerified(s,canon,m)
+        assertNotNull(check())
+        assertNull(check(m=match.copy(links=links.reversed())))
+        assertNull(check(m=match.copy(links=links.dropLast(1))))
+        assertNull(check(m=match.copy(links=listOf(links[0],links[0],links[2]))))
+        assertNull(check(m=match.copy(releaseMbid=group)))
+        assertNull(check(m=match.copy(scopedAlbumId="itunes:us:album:123")))
+        assertNull(check(s=source.copy(key=key.copy(provider=A0ProviderEditionProof.Provider.APPLE_MUSIC))))
+        assertNull(check(s=source.copy(key=key.copy(namespace="us"))))
+        assertNull(check(s=source.copy(complete=false)))
+        assertNull(check(s=source.copy(slots=source.slots.map { it.copy(key="apple_music_web:br:song:"+it.track) })))
+        assertNull(check(m=match.copy(links=links.map { it.copy(recordingMbid=slots[0].recordingMbid) })))
+        val invalid=source.slots.mapIndexed { i,slot ->
+            if(i==0)slot.copy(key="itunes:br:track:01") else slot
+        }
+        assertNull(check(s=source.copy(slots=invalid),m=match.copy(links=links.mapIndexed { i,link ->
+            if(i==0)link.copy(scopedTrackId=invalid[0].key) else link
+        })))
+    }
+
 }

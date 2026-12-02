@@ -68,6 +68,55 @@ internal object A0ProviderEditionProof {
     fun evaluate(source:Source,canonical:Canonical,crosswalk:Crosswalk):Preview? =
         Preview.checked(source,canonical,crosswalk)
 
+    /**
+     * Projection of the existing iTunes edition matcher's Verified output.
+     * The caller must obtain it from that matcher (not construct links from
+     * arbitrary recording matches). The native Apple Music Web namespace
+     * is distinct and is deliberately not accepted here.
+     *
+     * Source positions/collection ownership must have been established by
+     * the adapter's complete album observation. The canonical graph must
+     * provide Track MBIDs, not merely Recording MBIDs.
+     */
+    data class ItunesVerifiedLink(val scopedTrackId:String,val recordingMbid:String)
+    data class ItunesVerifiedEdition(val scopedAlbumId:String,val releaseMbid:String,
+        val groupMbid:String,val links:List<ItunesVerifiedLink>)
+
+    fun fromItunesVerified(source:Source,canonical:Canonical,
+        match:ItunesVerifiedEdition):Preview? {
+        val market=source.key.namespace
+        if(source.key.provider!=Provider.ITUNES || !Regex("^[a-z]{2}$").matches(market) ||
+            source.slots.size !in 1..64 || match.links.size!=source.slots.size ||
+            canonical.slots.size!=source.slots.size ||
+            source.key.releaseKey!=match.scopedAlbumId ||
+            match.releaseMbid!=canonical.releaseMbid || match.groupMbid!=canonical.groupMbid)
+            return null
+        fun scoped(key:String,kind:String):Boolean {
+            val prefix="itunes:$market:$kind:"
+            if(!key.startsWith(prefix))return false
+            val id=key.removePrefix(prefix)
+            val number=id.toLongOrNull() ?:return false
+            return number>0L && number.toString()==id
+        }
+        if(!scoped(match.scopedAlbumId,"album") ||
+            source.slots.any { !scoped(it.key,"track") } ||
+            match.links.any { !scoped(it.scopedTrackId,"track") } ||
+            match.links.map { it.scopedTrackId }.distinct().size!=match.links.size)
+            return null
+        // Verified matcher's links are ordered by disc/track, not a
+        // title-based join. Refuse a reordered or foreign observation.
+        val claims=source.slots.indices.map { i ->
+            val s=source.slots[i]
+            val c=canonical.slots[i]
+            val link=match.links[i]
+            if(link.scopedTrackId!=s.key || link.recordingMbid!=c.recordingMbid)
+                return null
+            Claim(s.key,c,Evidence.VERIFIED_EDITION_AND_SLOT)
+        }
+        return evaluate(source,canonical,Crosswalk(source.key,source.revision,
+            match.releaseMbid,match.groupMbid,claims))
+    }
+
     /** One-way revocation at explicit source observation checkpoints. */
     class Retained(private val original:Preview) {
         private var revoked=false
