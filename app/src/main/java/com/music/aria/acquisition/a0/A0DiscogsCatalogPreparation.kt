@@ -125,6 +125,7 @@ internal class A0DiscogsCatalogPreparation(
         private val lock = Mutex()
         private var revoked = false
         val trackCount: Int get() = batch.trackCount
+        internal val evidenceLease: ProviderReadLease get() = session.evidenceLease
         val authorizesTransfer: Boolean get() = false
         val authorizesPublication: Boolean get() = false
 

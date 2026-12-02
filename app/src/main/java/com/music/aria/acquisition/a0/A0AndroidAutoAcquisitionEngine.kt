@@ -5,6 +5,7 @@ import android.os.Looper
 import com.music.aria.BuildConfig
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.providers.ProviderRuntime
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import com.music.aria.download.A1AndroidDownloadDestination
@@ -88,7 +89,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         CONSENT_POLICY_REJECTED, SESSION_STOP,
         CREDENTIALS_UNAVAILABLE, ACCOUNT_INVALID,
         CANONICAL_TARGET_STALE, CANONICAL_LIBRARY_UNAVAILABLE, LOCAL_ASSET_CLAIM,
-        SCRATCH_CLEANUP_FAILED, READY_TO_RESERVE,
+        SCRATCH_CLEANUP_FAILED, NATIVE_EVIDENCE_REVOKED, READY_TO_RESERVE,
     }
     private fun refused(size:Int):A0AutoDiscoveryCoordinator.Report =
         A0AutoDiscoveryCoordinator.Report(
@@ -118,6 +119,8 @@ internal object A0AndroidAutoAcquisitionEngine {
         sourceSongs:List<Song> = emptyList(),
         admittedGeneration:Long? = null,
         admittedConsent:A0AndroidAutoConsent.Ticket? = null,
+        sourceBrowseId:String? = null,
+        nativeEvidence:A0NativeEditionPreparation.EvidenceTicket? = null,
     ):A0AutoDiscoveryCoordinator.Report {
         val app=context.applicationContext
         val traceScope=A0AcquisitionDiagnostics.newScope()
@@ -152,11 +155,15 @@ internal object A0AndroidAutoAcquisitionEngine {
             return gate(EngineGate.CONSENT_POLICY_REJECTED)
         val generation=admittedGeneration ?:return gate(EngineGate.SESSION_STOP)
         if(!SoulseekActiveSession.isDownloadSessionCurrent(generation))return gate(EngineGate.SESSION_STOP)
+        fun sourceEvidenceCurrent():Boolean =
+            if(sourceBrowseId==null) nativeEvidence==null
+            else nativeEvidence?.isCurrentFor(sourceBrowseId,ProviderRuntime.gateOrNull())==true
+        if(!sourceEvidenceCurrent())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
         val requestValidity=A0RequestValidityFence {
             !isCancelled() && A0AndroidAutoConsent.isCurrent(app,admittedConsent) &&
                 AppSettings.downloadsAllowedNow &&
                 SoulseekActiveSession.isDownloadSessionCurrent(generation) &&
-                !Thread.currentThread().isInterrupted
+                sourceEvidenceCurrent() && !Thread.currentThread().isInterrupted
         }
         fun stopped()=!requestValidity.isCurrent()
         if(stopped())return gate(EngineGate.SESSION_STOP)
@@ -306,7 +313,8 @@ internal object A0AndroidAutoAcquisitionEngine {
                     isCancelled=::stopped,
                     stillAuthorized={
                         SoulseekActiveSession.isDownloadSessionCurrent(generation) &&
-                            A0AndroidAutoConsent.isCurrent(app,admittedConsent)
+                            A0AndroidAutoConsent.isCurrent(app,admittedConsent) &&
+                            sourceEvidenceCurrent()
                     },
                     onSlotResolved=onSlotResolved,
                     onSlotSearching=onSlotSearching,

@@ -165,6 +165,7 @@ object Downloads {
         val sourceBrowseId:String?,
         val downloadGeneration:Long,
         val consentTicket:A0AndroidAutoConsent.Ticket,
+        val nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket?,
     )
     private val autoRequests=LinkedHashMap<String,AutoRequest>()
     private val _nativeQueueActive=MutableStateFlow<Set<String>>(emptySet())
@@ -420,6 +421,7 @@ object Downloads {
         sourceBrowseId:String? = null,
         expectedDownloadGeneration:Long? = null,
         expectedConsent:A0AndroidAutoConsent.Ticket? = null,
+        nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket? = null,
     ):Boolean {
         val app=context.applicationContext
         val captured=entries.map { it.copy() }
@@ -431,6 +433,11 @@ object Downloads {
         if(!SoulseekAutoQueueAdmission.allowsNativeEditionRoute(
                 sourceBrowseId,expectedDownloadGeneration,captured)) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ROUTE_MISMATCH")
+            return false
+        }
+        if(sourceBrowseId==null && nativeEvidence!=null ||
+            sourceBrowseId!=null && nativeEvidence?.isCurrentFor(sourceBrowseId,ProviderRuntime.gateOrNull())!=true) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EVIDENCE_REQUIRED")
             return false
         }
         val consentTicket=expectedConsent ?:if(sourceBrowseId==null)
@@ -509,7 +516,7 @@ object Downloads {
                 _autoReviews.value,captured)
             displacedReviews=change.displaced
             _autoReviews.value=change.current
-            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration,consentTicket)
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration,consentTicket,nativeEvidence)
             sourceBrowseId?.let { browseId -> _nativeQueueActive.update { it+browseId } }
             _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
                 val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
@@ -1305,6 +1312,8 @@ object Downloads {
                     userRequested=true,isCancelled={job?.isActive!=true},
                     admittedGeneration=request.downloadGeneration,
                     admittedConsent=request.consentTicket,
+                    sourceBrowseId=request.sourceBrowseId,
+                    nativeEvidence=request.nativeEvidence,
                     sourceSongs=request.sourceSongs,
                     onSlotSearching={index ->
                         updateAutoTrack(id,index,AutoTrackStage.SEARCHING)

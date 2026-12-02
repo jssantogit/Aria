@@ -14,6 +14,9 @@ internal class ProviderReadLease private constructor(
 ) {
     fun isCurrent(): Boolean = tickets.all(gate::accept)
 
+    /** A detached runtime gate cannot authorize an old queued request. */
+    fun isCurrentFor(currentGate: ProviderPolicyGate?): Boolean = currentGate === gate && isCurrent()
+
     /** Atomic, synchronous queue-admission fence across two leases from the same gate. */
     fun commitIfCurrent(action: () -> Boolean): Boolean =
         gate.commitIfCurrent(tickets, action)

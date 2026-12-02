@@ -55,6 +55,8 @@ internal class A0ItunesNativeEditionProof private constructor(
         return current
     }
 
+    internal val evidenceLease: ProviderReadLease get() = lease
+
     fun cancelJobOnRevoke(job: Job): () -> Unit = lease.cancelJobOnRevoke(job)
 
     /** Hold the exact native evidence and Soulseek DOWNLOAD tickets through one queue commit. */

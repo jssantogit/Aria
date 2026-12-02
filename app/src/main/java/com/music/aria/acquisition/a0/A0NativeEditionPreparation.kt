@@ -7,6 +7,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.download.SoulseekBatchPlan
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -41,9 +42,25 @@ internal class A0NativeEditionPreparation(
         }
     }
 
+    /**
+     * The original source-policy evidence survives menu disposal but cannot
+     * become another route or be reacquired after revocation. This is only
+     * a permission fence; the worker still checks local canonical facts.
+     */
+    class EvidenceTicket internal constructor(
+        private val sourceKey:String,
+        private val lease:ProviderReadLease,
+    ) {
+        fun isCurrentFor(key:String?,gate:ProviderPolicyGate?):Boolean =
+            key==sourceKey && lease.isCurrentFor(gate)
+
+        override fun toString()="NativeEditionEvidenceTicket(redacted)"
+    }
+
     class Observation(
         val trackCount:Int,
         val refresh:suspend ()->Boolean,
+        internal val evidenceLease:ProviderReadLease?=null,
         private val commit:suspend (
             ProviderReadLease,Long,()->Boolean,A0NativeEditionQueueCommit,
         )->Boolean = { _,_,_,_ -> false },
@@ -120,6 +137,8 @@ internal class A0NativeEditionPreparation(
         private var revoked=false
         val authorizesTransfer:Boolean get()=false
         val authorizesPublication:Boolean get()=false
+        internal val evidenceTicket:EvidenceTicket? get() =
+            observation.evidenceLease?.let { EvidenceTicket(sourceKey,it) }
 
         suspend fun revalidate():Boolean = lock.withLock {
             if(revoked)return@withLock false
@@ -201,21 +220,21 @@ internal class A0NativeEditionPreparation(
                     is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate) { lease,expectedGeneration,queueCurrent,queue ->
+                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
                                 preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
                     is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate) { lease,expectedGeneration,queueCurrent,queue ->
+                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
                                 preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate) { lease,expectedGeneration,queueCurrent,queue ->
+                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
                                 preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }

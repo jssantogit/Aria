@@ -160,6 +160,38 @@ class A0NativeEditionPreparationTest {
         assertFalse(preview.revalidate())
     }
 
+    @Test fun retainedEvidenceTicketIsIndependentOfMenuButNotProviderRevisionOrRoute()=runBlocking {
+        val leases=leases()
+        val key="itunes:br:album:123"
+        var routeCurrent=true
+        val resolver=A0NativeEditionPreparation { _,_,_,_ ->
+            A0NativeEditionPreparation.Observation(1,{true},leases.source) { downloadLease,_,current,queue ->
+                leases.source.commitWith(downloadLease) { current() && queue(emptyList()) }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare(key,true,quality,{routeCurrent},
+            commitLease=leases.download,expectedDownloadGeneration=73L))
+        val ticket=checkNotNull(preview.evidenceTicket)
+        assertTrue(preview.submit { _,_,_ -> true })
+        routeCurrent=false
+        assertFalse(preview.revalidate())
+        assertTrue(ticket.isCurrentFor(key,leases.gate))
+        assertFalse(ticket.isCurrentFor("itunes:br:album:456",leases.gate))
+        assertFalse(ticket.isCurrentFor(key,this@A0NativeEditionPreparationTest.leases().gate))
+        val descriptors=listOf(
+            ProviderDescriptor(leases.sourceKey,setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
+            ProviderDescriptor(leases.downloadKey,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
+        )
+        fun policy(enabled:Boolean)=ProviderCapabilityPolicy(descriptors,mapOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(ProviderChoice(leases.sourceKey,enabled,0)),
+            ProviderCapability.DOWNLOAD to listOf(ProviderChoice(leases.downloadKey,true,0)),
+        ))
+        leases.gate.replace(policy(false))
+        assertFalse(ticket.isCurrentFor(key,leases.gate))
+        leases.gate.replace(policy(true))
+        assertFalse(ticket.isCurrentFor(key,leases.gate))
+    }
+
     @Test fun refusedQueueConsumesPreviewWithoutRetryOrSecondObservation()=runBlocking {
         val leases=leases()
         val entry=SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180)

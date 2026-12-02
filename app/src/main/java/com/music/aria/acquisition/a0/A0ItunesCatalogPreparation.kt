@@ -104,6 +104,7 @@ internal class A0ItunesCatalogPreparation(
         private val mutex = Mutex()
         private var revoked = false
         val trackCount: Int get() = local.trackCount
+        internal val evidenceLease: ProviderReadLease get() = session.evidenceLease
         val authorizesTransfer: Boolean get() = false
         val authorizesPublication: Boolean get() = false
 
