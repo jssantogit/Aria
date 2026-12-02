@@ -70,6 +70,26 @@ class MusicBrainzCompactShardContractTest {
     private fun rejected(result: MusicBrainzCompactShardRead, reason: MusicBrainzCompactShardRejection) =
         assertEquals(MusicBrainzCompactShardRead.Rejected(reason), result)
 
+    @Test fun pythonReferenceEncoderAndKotlinReaderAgreeOnFixedBinaryFixture() {
+        val properties = java.util.Properties()
+        requireNotNull(javaClass.getResourceAsStream("/musicbrainz-compact-shard-synthetic.properties"))
+            .use { properties.load(it) }
+        val payload = java.util.Base64.getDecoder().decode(properties.getProperty("payload_base64"))
+        val descriptor = MusicBrainzCompactShardDescriptor(
+            UUID.fromString(properties.getProperty("genre_mbid")),
+            properties.getProperty("exact_tag"),
+            properties.getProperty("snapshot").toLong(),
+            properties.getProperty("target").toInt(),
+            properties.getProperty("sha256"),
+        )
+        assertEquals(877, payload.size)
+        assertArrayEquals(bytes(), payload)
+        val result = (read(payload, descriptor) as MusicBrainzCompactShardRead.Available).shard
+        assertEquals(120, result.eligibleAssociations)
+        assertEquals(15, result.candidates.size)
+        assertEquals(listOf(id(101), id(201)), result.candidates.first().orderedArtistMbids)
+    }
+
     @Test fun completeTierAndOrderedCreditsArePreserved() {
         val result = (read(bytes()) as MusicBrainzCompactShardRead.Available).shard
         assertEquals(15, result.candidates.size)
