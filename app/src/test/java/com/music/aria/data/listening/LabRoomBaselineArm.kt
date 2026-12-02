@@ -2,6 +2,7 @@ package com.music.aria.data.listening
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.music.aria.data.catalog.ArtistEntity
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.CanonicalLibraryAvailabilityRepository
@@ -388,53 +389,55 @@ internal class LabRoomBaselineArm private constructor(
 
     private suspend fun seed(credits: Map<String, String>, releases: Map<String, String>,
         metadata: Map<String, MusicSemanticEvidence>, secondaryMetadata: Map<String, MusicSemanticEvidence>) {
-        for (artist in credits.values.distinct().sorted()) dao.upsertArtist(ArtistEntity(artist, artist))
-        for ((id, artist) in credits.toSortedMap()) {
-            dao.upsertRecording(RecordingEntity(id, id, artist, 180_000L))
-            dao.upsertMediaAsset(MediaAssetEntity(
-                id = "asset:$id", recordingId = id,
-                provider = catalogProvider,
-                sourceKey = if (metadata.isEmpty()) "content://media/external/audio/$id" else id,
-                uri = if (metadata.isEmpty()) "content://media/external/audio/$id" else "opensubsonic://lab/$id",
-                path = null, dateAddedSeconds = null, dateModifiedSeconds = null, artworkUri = null,
-            ))
-            suspend fun writeTags(assetId: String, semantic: MusicSemanticEvidence) {
-                fun tags(field: MusicSemanticField): String? {
-                    val labels = semantic.labels[field] ?: return null
-                    require(labels.coverage != MusicSemanticCoverage.PARTIAL) {
-                        "Lab fixture cannot encode partial evidence as complete asset tags"
-                    }
-                    return if (labels.coverage == MusicSemanticCoverage.UNKNOWN) null
-                    else JSONArray(labels.values.sorted()).toString()
-                }
-                require(semantic.tempo.coverage != MusicSemanticCoverage.PARTIAL)
-                dao.upsertMediaAssetTags(MediaAssetTagsEntity(
-                    mediaAssetId = assetId,
-                    genresJson = tags(MusicSemanticField.GENRE),
-                    moodsJson = tags(MusicSemanticField.MOOD),
-                    stylesJson = tags(MusicSemanticField.STYLE),
-                    bpmsJson = if (semantic.tempo.coverage == MusicSemanticCoverage.COMPLETE)
-                        JSONArray(semantic.tempo.reportedBpms.sorted()).toString() else null,
-                ))
-            }
-            metadata[id]?.let { writeTags("asset:$id", it) }
-            val second = secondaryMetadata[id]
-            if (second != null) {
+        catalog.withTransaction {
+            for (artist in credits.values.distinct().sorted()) dao.upsertArtist(ArtistEntity(artist, artist))
+            for ((id, artist) in credits.toSortedMap()) {
+                dao.upsertRecording(RecordingEntity(id, id, artist, 180_000L))
                 dao.upsertMediaAsset(MediaAssetEntity(
-                    id = "secondary:$id", recordingId = id, provider = "opensubsonic:lab-secondary",
-                    sourceKey = id, uri = "opensubsonic://lab-secondary/$id", path = null,
-                    dateAddedSeconds = null, dateModifiedSeconds = null, artworkUri = null,
+                    id = "asset:$id", recordingId = id,
+                    provider = catalogProvider,
+                    sourceKey = if (metadata.isEmpty()) "content://media/external/audio/$id" else id,
+                    uri = if (metadata.isEmpty()) "content://media/external/audio/$id" else "opensubsonic://lab/$id",
+                    path = null, dateAddedSeconds = null, dateModifiedSeconds = null, artworkUri = null,
                 ))
-                writeTags("secondary:$id", second)
+                suspend fun writeTags(assetId: String, semantic: MusicSemanticEvidence) {
+                    fun tags(field: MusicSemanticField): String? {
+                        val labels = semantic.labels[field] ?: return null
+                        require(labels.coverage != MusicSemanticCoverage.PARTIAL) {
+                            "Lab fixture cannot encode partial evidence as complete asset tags"
+                        }
+                        return if (labels.coverage == MusicSemanticCoverage.UNKNOWN) null
+                        else JSONArray(labels.values.sorted()).toString()
+                    }
+                    require(semantic.tempo.coverage != MusicSemanticCoverage.PARTIAL)
+                    dao.upsertMediaAssetTags(MediaAssetTagsEntity(
+                        mediaAssetId = assetId,
+                        genresJson = tags(MusicSemanticField.GENRE),
+                        moodsJson = tags(MusicSemanticField.MOOD),
+                        stylesJson = tags(MusicSemanticField.STYLE),
+                        bpmsJson = if (semantic.tempo.coverage == MusicSemanticCoverage.COMPLETE)
+                            JSONArray(semantic.tempo.reportedBpms.sorted()).toString() else null,
+                    ))
+                }
+                metadata[id]?.let { writeTags("asset:$id", it) }
+                val second = secondaryMetadata[id]
+                if (second != null) {
+                    dao.upsertMediaAsset(MediaAssetEntity(
+                        id = "secondary:$id", recordingId = id, provider = "opensubsonic:lab-secondary",
+                        sourceKey = id, uri = "opensubsonic://lab-secondary/$id", path = null,
+                        dateAddedSeconds = null, dateModifiedSeconds = null, artworkUri = null,
+                    ))
+                    writeTags("secondary:$id", second)
+                }
             }
+            dao.upsertRecordingArtistCredits(credits.toSortedMap().map { (id, artist) ->
+                RecordingArtistCreditEntity(id, 0, artist)
+            })
+            for (release in releases.values.distinct().sorted()) dao.upsertRelease(ReleaseEntity(release, release, null, null))
+            for ((id, release) in releases.toSortedMap()) dao.upsertReleaseTrack(ReleaseTrackEntity(release, id, null))
+            this.credits = credits.toMap()
+            this.releases = releases.toMap()
+            eligible = credits.keys.toSet()
         }
-        dao.upsertRecordingArtistCredits(credits.toSortedMap().map { (id, artist) ->
-            RecordingArtistCreditEntity(id, 0, artist)
-        })
-        for (release in releases.values.distinct().sorted()) dao.upsertRelease(ReleaseEntity(release, release, null, null))
-        for ((id, release) in releases.toSortedMap()) dao.upsertReleaseTrack(ReleaseTrackEntity(release, id, null))
-        this.credits = credits.toMap()
-        this.releases = releases.toMap()
-        eligible = credits.keys.toSet()
     }
 }
