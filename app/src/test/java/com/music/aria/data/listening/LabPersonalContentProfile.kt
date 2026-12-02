@@ -1,0 +1,111 @@
+package com.music.aria.data.listening
+
+/** Local evidence only: no listener identifier, population vector or inferred stars. */
+internal data class LabPersonalEvidenceSeed(
+    val recordingId: String,
+    val target: Double,
+    val weight: Double,
+    val explicit: Boolean,
+) {
+    init {
+        require(recordingId.isNotBlank())
+        require(target.isFinite() && target in -1.0..1.0 && target != 0.0)
+        require(weight.isFinite() && weight > 0.0 && weight <= 1.0)
+    }
+}
+
+/** Same shrinkage and native star normalization as the raw-history reference. */
+internal fun labPersonalWindowSeed(
+    id: String,
+    cutoff: Long,
+    recent: Boolean,
+    window: TasteWindowEvidence,
+    rating: MusicTasteDirectRating?,
+    policy: PersonalRankerPolicy = PersonalRankerPolicy(),
+): LabPersonalEvidenceSeed? {
+    require(cutoff >= 7 * 86_400_000L)
+    require(rating == null || (rating.recordingId == id && rating.changedAtEpochMs in 0 until cutoff))
+    val stars = rating?.stars
+    if (stars != null) {
+        require(stars.isFinite() && stars in 1.0..5.0)
+        if ((rating.changedAtEpochMs >= cutoff - 7 * 86_400_000L) != recent) return null
+        val score = policy.explicitPreference(stars)
+        val bound = if (score >= 0.0) policy.favoriteExplicitScore else -policy.minimumExplicitScore
+        if (score == 0.0) return null
+        return LabPersonalEvidenceSeed(id, (score / bound).coerceIn(-1.0, 1.0), 1.0, true)
+    }
+    val n = window.observations
+    if (n < 2.0) return null
+    val target = requireNotNull(window.balance)
+    if (target == 0.0) return null
+    return LabPersonalEvidenceSeed(id, target, n / (n + 4.0), false)
+}
+
+/** Shared scoring kernel. The bounded profile keeps only donor semantics. */
+internal class LabPersonalContentProfile(
+    older: List<LabPersonalEvidenceSeed>,
+    recent: List<LabPersonalEvidenceSeed>,
+    donorMetadata: Map<String, MusicSemanticEvidence>,
+) {
+    private data class Donor(val seed: LabPersonalEvidenceSeed, val evidence: MusicSemanticEvidence)
+    private val fields = MusicSemanticField.values()
+    private fun bind(rows: List<LabPersonalEvidenceSeed>): List<Donor> {
+        require(rows.size <= 128 && rows.map { it.recordingId }.distinct().size == rows.size)
+        return rows.map { Donor(it, donorMetadata.getValue(it.recordingId)) }
+    }
+    private val olderDonors = bind(older)
+    private val recentDonors = bind(recent)
+    init {
+        require(donorMetadata.keys == (older + recent).mapTo(hashSetOf()) { it.recordingId })
+        require(donorMetadata.all { (id, row) -> id == row.recordingId })
+    }
+
+    private fun similarity(a: MusicSemanticEvidence, b: MusicSemanticEvidence): Double? {
+        var count = 0
+        var sum = 0.0
+        for (field in fields) {
+            val left = a.labels[field] ?: continue
+            val right = b.labels[field] ?: continue
+            if (left.coverage != MusicSemanticCoverage.COMPLETE ||
+                right.coverage != MusicSemanticCoverage.COMPLETE ||
+                left.values.isEmpty() || right.values.isEmpty()) continue
+            val intersection = left.values.count { it in right.values }
+            val overlap = intersection.toDouble() / (left.values.size + right.values.size - intersection)
+            if (overlap >= 0.5) {
+                count++
+                sum += overlap
+            }
+        }
+        return if (count < 2) null else sum / count
+    }
+
+    private data class Window(val affinity: Double, val support: Int)
+
+    private fun window(candidate: MusicSemanticEvidence, rows: List<Donor>): Window? {
+        var numerator = 0.0
+        var mass = 0.0
+        var support = 0
+        for ((seed, evidence) in rows) {
+            if (seed.recordingId == candidate.recordingId) continue
+            val match = similarity(candidate, evidence) ?: continue
+            val weight = match * seed.weight
+            numerator += weight * seed.target
+            mass += weight
+            support++
+        }
+        if (support < 2) return null
+        return Window((numerator / (1.0 + mass)).coerceIn(-1.0, 1.0), support)
+    }
+
+    fun predict(candidate: MusicSemanticEvidence): LabPersonalContentPrediction? {
+        val a = window(candidate, olderDonors)
+        val b = window(candidate, recentDonors)
+        if (a == null && b == null) return null
+        val affinity = when {
+            a == null -> requireNotNull(b).affinity
+            b == null -> a.affinity
+            else -> 0.35 * a.affinity + 0.65 * b.affinity
+        }
+        return LabPersonalContentPrediction(affinity, a?.affinity, b?.affinity, a?.support ?: 0, b?.support ?: 0)
+    }
+}
