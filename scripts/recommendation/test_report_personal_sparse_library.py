@@ -1,5 +1,5 @@
 import unittest
-from report_personal_sparse_library import aggregate, parse, PREFIX
+from report_personal_sparse_library import aggregate, parse, PREFIX, aggregate_controls, parse_control
 
 
 def row():
@@ -58,6 +58,33 @@ class PersonalSparseLibraryReportTest(unittest.TestCase):
             cells[index] = value
             with self.subTest(index=index), self.assertRaises(ValueError):
                 parse(",".join(cells))
+
+    def test_controls_require_both_conditions_and_accept_no_gain(self):
+        absent = "ARIA_PERSONAL_SPARSE_CONTROL_V1,ABSENT,4096,4,0,0,0,0,0,0,0,0,0,0,4,0,4,0"
+        crowded = absent.replace("ABSENT,4096,4,0", "CROWDED,4096,4,128")
+        result = aggregate_controls([row(), absent, crowded])
+        self.assertEqual(set(result["controls"]), {"ABSENT", "CROWDED"})
+        self.assertEqual(result["controls"]["CROWDED"]["personal"]["hit_at_10"], 0)
+        for rows in ([row(), absent], [row(), crowded], [row(), absent, crowded, crowded]):
+            with self.assertRaises(ValueError):
+                aggregate_controls(rows)
+
+    def test_controls_reject_impossible_rank_transitions(self):
+        valid = "ARIA_PERSONAL_SPARSE_CONTROL_V1,CROWDED,4096,4,128,0,1,0,0.2,0,0.3868528072345416,0,4,0,0,4,0,0"
+        self.assertEqual(parse_control(valid)["transitions"]["gained_hit"], 4)
+        for index, value in ((4, "127"), (8, "0.01"), (9, "NaN"), (10, "0.25"), (15, "3"), (16, "1")):
+            cells = valid.split(",")
+            cells[index] = value
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                parse_control(",".join(cells))
+        with self.assertRaises(ValueError):
+            parse_control(valid.replace("CROWDED,4096,4,128", "ABSENT,4096,4,0"))
+
+    def test_crowded_control_accepts_regression_without_inventing_negative_labels(self):
+        regressed = "ARIA_PERSONAL_SPARSE_CONTROL_V1,CROWDED,4096,4,128,1,0,0.2,0,0.3868528072345416,0,0,0,4,0,0,0,4"
+        result = parse_control(regressed)
+        self.assertEqual(result["transitions"]["lost_hit"], 4)
+        self.assertEqual(result["transitions"]["rank_losses"], 4)
 
 
 if __name__ == "__main__":
