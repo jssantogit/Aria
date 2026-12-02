@@ -37,6 +37,7 @@ internal class LabRoomBaselineArm private constructor(
     private val recoverPersonalSession: Boolean,
     private val captureDiscoveryLane: Boolean,
     private val useManualContext: Boolean,
+    private val onPersonalMetadataBatch: (List<String>) -> Unit,
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
     private var sequence = 0
@@ -74,7 +75,18 @@ internal class LabRoomBaselineArm private constructor(
                     if (metrics.scoreChangedCandidates > 0) personalContextScoreChangedDecisions++
                     if (metrics.rankingChanged) personalContextOrderChangedDecisions++
                 },
-                openScope = { MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true) },
+                openScope = {
+                    MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true)?.let { delegate ->
+                        object : MusicSemanticReadScope {
+                            override fun isCurrent() = delegate.isCurrent()
+                            override suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> {
+                                val rows = delegate.read(recordingIds)
+                                onPersonalMetadataBatch(recordingIds.toList())
+                                return rows
+                            }
+                        }
+                    }
+                },
             )
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT -> LabPersonalContentReranker(
                 history = { observed.toList() to ratingActions.toList() }, now = { now },
@@ -328,6 +340,7 @@ internal class LabRoomBaselineArm private constructor(
             recoverPersonalSession: Boolean = false,
             captureDiscoveryLane: Boolean = false,
             useManualContext: Boolean = false,
+            onPersonalMetadataBatch: (List<String>) -> Unit = {},
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
             require(releases.all { it.key in credits && it.value.isNotBlank() })
@@ -358,7 +371,7 @@ internal class LabRoomBaselineArm private constructor(
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
                 val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider, secondaryMetadata.isNotEmpty(), factorModel,
-                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion, recoverPersonalSession, captureDiscoveryLane, useManualContext)
+                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion, recoverPersonalSession, captureDiscoveryLane, useManualContext, onPersonalMetadataBatch)
                 try {
                     arm.seed(credits, releases, metadata, secondaryMetadata)
                     return arm

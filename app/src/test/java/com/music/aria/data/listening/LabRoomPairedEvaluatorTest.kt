@@ -1258,4 +1258,112 @@ class LabRoomPairedEvaluatorTest {
             LabMatrixReport(plan, targetRows).metricLines(label + "-target", start, 8).forEach(::println)
         }
     }
+
+    @Test
+    fun sparseSingleListenerHistoryScalesAcrossVersioned4096TrackLibrary() = runTest {
+        val fixture = labPersonalSparseLibraryFixtureV1()
+        assertEquals(1, fixture.version)
+        assertEquals(4_096, fixture.tracks.size)
+        assertEquals(4_096, fixture.credits.size)
+        assertEquals(140, fixture.metadata.size)
+        assertEquals(3_956, fixture.credits.size - fixture.metadata.size)
+        assertEquals(8, fixture.seedRecordingIds.size)
+        assertEquals(4, fixture.targetRecordingIds.size)
+        assertEquals(12, fixture.history.size)
+        assertEquals(8, fixture.ratings.size)
+        assertTrue(fixture.targetRecordingIds.none { it in fixture.seedRecordingIds })
+
+        val metadataBatches = mutableListOf<List<String>>()
+        var referenceCalls = 0
+        var personalCalls = 0
+        var measured: LabManualReplayPair? = null
+        val context = RuntimeEnvironment.getApplication()
+        val reference = LabRoomBaselineArm.open(context, fixture.credits, metadata = fixture.metadata)
+        try {
+            val challenger = LabRoomBaselineArm.open(
+                context,
+                fixture.credits,
+                policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES,
+                metadata = fixture.metadata,
+                onPersonalMetadataBatch = { metadataBatches.add(it.toList()) },
+            )
+            try {
+                measured = LabManualReplay.compare(
+                    history = fixture.history,
+                    ratings = fixture.ratings,
+                    eligible = fixture.credits.keys,
+                    start = fixture.replayStart,
+                    endExclusive = fixture.replayEndExclusive,
+                    k = 10,
+                    reference = { request ->
+                        referenceCalls++
+                        reference.rank(request).also { assertEquals(fixture.credits.size, it.size) }
+                    },
+                    challenger = { request ->
+                        personalCalls++
+                        challenger.rank(request).also { assertEquals(fixture.credits.size, it.size) }
+                    },
+                )
+            } finally {
+                challenger.close()
+            }
+        } finally {
+            reference.close()
+        }
+
+        val pair = requireNotNull(measured)
+        assertEquals(4, referenceCalls)
+        assertEquals(4, personalCalls)
+        assertEquals(4, pair.reference.observedChoices)
+        assertEquals(4, pair.reference.rankedChoices)
+        assertEquals(4, pair.challenger.observedChoices)
+        assertEquals(4, pair.challenger.rankedChoices)
+        assertEquals(0.0, requireNotNull(pair.reference.hitRateAtK), 0.0)
+        assertEquals(1.0, requireNotNull(pair.challenger.hitRateAtK), 0.0)
+        assertTrue(requireNotNull(pair.challenger.reciprocalRankAtK) >
+            requireNotNull(pair.reference.reciprocalRankAtK))
+        assertEquals(4, pair.transitions.gainedHit)
+        assertEquals(0, pair.transitions.lostHit)
+        assertEquals(4, pair.transitions.rankWins)
+
+        // Each decision reads all 4096 eligible identities exactly once, with the
+        // native adapter's bounded 400-ID batches; no top-K truncation or omission.
+        assertEquals(48, metadataBatches.size)
+        assertTrue(metadataBatches.all { it.isNotEmpty() && it.size <= 400 })
+        val readIds = metadataBatches.flatten()
+        assertEquals(fixture.credits.size * personalCalls, readIds.size)
+        assertEquals(fixture.credits.keys, readIds.toSet())
+        assertTrue(readIds.groupingBy { it }.eachCount().values.all { it == personalCalls })
+
+        val transitions = pair.transitions
+        println(listOf(
+            "ARIA_PERSONAL_SPARSE_LIBRARY_V1",
+            fixture.version,
+            fixture.credits.size,
+            fixture.history.size,
+            fixture.seedRecordingIds.size,
+            pair.reference.observedChoices,
+            fixture.ratings.size,
+            fixture.metadata.size,
+            fixture.credits.size - fixture.metadata.size,
+            metadataBatches.size,
+            metadataBatches.maxOf { it.size },
+            readIds.size,
+            fixture.history.size.toDouble() / fixture.credits.size,
+            pair.reference.hitRateAtK,
+            pair.challenger.hitRateAtK,
+            pair.reference.reciprocalRankAtK,
+            pair.challenger.reciprocalRankAtK,
+            pair.reference.discountedHitAtK,
+            pair.challenger.discountedHitAtK,
+            transitions.bothHit,
+            transitions.gainedHit,
+            transitions.lostHit,
+            transitions.bothMiss,
+            transitions.rankWins,
+            transitions.rankTies,
+            transitions.rankLosses,
+        ).joinToString(",") { it?.toString() ?: "" })
+    }
+
 }
