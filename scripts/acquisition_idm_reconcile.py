@@ -182,6 +182,114 @@ def main():
             raise RuntimeError("Unexpected generation guard count: " + path)
         stage(path, s.replace(old, new))
 
+    # Auto discovery must use the admitted DOWNLOAD ticket for the complete
+    # lifetime of all server, listener, direct and indirect peer sockets.
+    for filename, count in [
+        ("A0FreshAutoSearchTransport.kt", 1),
+        ("A0FreshPeerFolderTransport.kt", 1),
+        ("A0AutoAuthenticatedServer.kt", 1),
+        ("A0FreshAuthenticatedAutoTransport.kt", 5),
+        ("A0ManualRetainedCandidateTransfer.kt", 1),
+    ]:
+        path = ROOT + "acquisition/a0/" + filename
+        text = Path(path).read_text(encoding="utf-8")
+        old = "SoulseekActiveSession.isCurrent("
+        if text.count(old) != count:
+            raise RuntimeError("Unreviewed transport generation guards: " + path)
+        stage(path, text.replace(old, "SoulseekActiveSession.isDownloadSessionCurrent("))
+
+    patch(ROOT + "acquisition/a0/A0FreshAutoSearchTransport.kt", [
+        ("            activeListener=listener\n            listener.soTimeout=750",
+         """            activeListener=listener
+            if(!SoulseekActiveSession.registerListener(listener,generation))
+                throw IOException("Soulseek discovery listener revoked")
+            listener.soTimeout=750"""),
+        ("            fun publishParsed(reply:A0SoulseekSearchResponse,claimed:String):Boolean {\n",
+         "            fun publishParsed(reply:A0SoulseekSearchResponse,claimed:String):Boolean {\n"
+         "                if(stopped() || !readerGate.isOpen())return false\n"),
+        ("            direct=A0DirectPeerSearchCollector { peer ->",
+         """            direct=A0DirectPeerSearchCollector(
+                admit={ peer -> SoulseekActiveSession.register(peer,generation) },
+                release=SoulseekActiveSession::detach,
+            ) { peer ->"""),
+        ("                                    try {\n                                        workerStages.inStage(",
+         """                                    try {
+                                        if(!SoulseekActiveSession.register(peer,generation))
+                                            throw IOException("Soulseek indirect peer revoked")
+                                        if(stopped())throw IOException("Soulseek discovery revoked")
+                                        workerStages.inStage("""),
+        ("                                        activePeers.remove(peer)\n",
+         "                                        runCatching {peer.close()}\n"
+         "                                        SoulseekActiveSession.detach(peer)\n"
+         "                                        activePeers.remove(peer)\n"),
+        ("            runCatching{listener?.close()}\n            runCatching{direct?.cancel()}",
+         "            runCatching{listener?.close()}\n"
+         "            listener?.let(SoulseekActiveSession::detachListener)\n"
+         "            runCatching{direct?.cancel()}"),
+    ])
+    patch(ROOT + "acquisition/a0/A0DirectPeerSearchCollector.kt", [
+        ("    private val process: (Socket) -> Unit",
+         """    private val admit: (Socket) -> Boolean = { true },
+    private val release: (Socket) -> Unit = {},
+    private val process: (Socket) -> Unit"""),
+        ("        sockets.add(socket)\n",
+         """        if (!admit(socket)) {
+            runCatching { socket.close() }
+            return false
+        }
+        sockets.add(socket)
+"""),
+        ("            sockets.remove(socket)\n            runCatching { socket.close() }\n            return false",
+         "            finish(socket)\n            return false"),
+        ("                sockets.remove(socket)\n                runCatching { socket.close() }",
+         "                finish(socket)"),
+        ("            sockets.remove(socket)\n            runCatching { socket.close() }\n        }\n        return accepted",
+         "            finish(socket)\n        }\n        return accepted"),
+        ("    /** Interrupt any in-flight reads before joining the P worker pool. */",
+         """    /** Close before releasing; cancelled queued work may never execute its finally. */
+    private fun finish(socket: Socket) {
+        runCatching { socket.close() }
+        if (sockets.remove(socket)) release(socket)
+    }
+
+    /** Interrupt any in-flight reads before joining the P worker pool. */"""),
+        ("        sockets.toList().forEach { runCatching { it.close() } }",
+         "        sockets.toList().forEach(::finish)"),
+    ])
+    # The dedicated live harness may only use the explicitly provisioned test
+    # account. Acquire a real ProviderPolicyGate ticket in that isolated test;
+    # never grant privileges to a production session or perform a live run here.
+    patch("app/src/androidTest/java/com/music/aria/acquisition/live/SoulseekLiveSelectionTest.kt", [
+        ("import com.music.aria.acquisition.a0.SoulseekCredentialVault\n",
+         """import com.music.aria.acquisition.a0.SoulseekCredentialVault
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderCapabilityPolicy
+import com.music.aria.data.providers.ProviderChoice
+import com.music.aria.data.providers.ProviderDescriptor
+import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderReadiness
+"""),
+        ("            val generation=SoulseekActiveSession.generation()",
+         """            val key=ProviderKey("soulseek")
+            val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                listOf(ProviderDescriptor(key,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY)),
+                mapOf(ProviderCapability.DOWNLOAD to listOf(ProviderChoice(key,true,0))),
+            ))
+            val generation=checkNotNull(SoulseekActiveSession.admitAutoSession(gate))"""),
+        ("        } finally { vault.forget() }",
+         """        } finally {
+            SoulseekActiveSession.bindDownloadPermission(null)
+            vault.forget()
+        }"""),
+    ])
+    path = "app/src/androidTest/java/com/music/aria/acquisition/live/SoulseekLiveSelectionTest.kt"
+    text = Path(path).read_text(encoding="utf-8")
+    if text.count("SoulseekActiveSession.isCurrent(generation)") != 4:
+        raise RuntimeError("Unreviewed live harness checkpoints")
+    stage(path, text.replace("SoulseekActiveSession.isCurrent(generation)",
+        "SoulseekActiveSession.isDownloadSessionCurrent(generation)"))
+
     # The global gate exposed exactly three inherited trailing-space lines.
     # Correct only those reviewed lines, not arbitrary formatting or literals.
     for path, number, expected in [
