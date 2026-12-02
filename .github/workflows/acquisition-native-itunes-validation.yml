@@ -1,0 +1,88 @@
+name: Acquisition — native iTunes proof validation (isolated)
+on:
+  push:
+    branches: [validation/acquisition-native-itunes-20261202]
+    paths:
+      - '.github/workflows/acquisition-native-itunes-validation.yml'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ProviderEditionProof.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ItunesNativeEditionProof.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0ItunesNativeEditionProofTest.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-native-itunes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-native-itunes-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test real native matcher, lease and Acquisition bridge without provider requests
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0ItunesNativeEditionProofTest' \
+            --tests 'com.music.aria.AppleMusicBrainzEditionMatcherTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-itunes-contracts-${{ github.run_id }}
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+  merge-diagnostics:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-native-itunes-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect merge against pinned Acquisition checkpoint, never push
+        env:
+          ACQUISITION_SHA: a129903b2f390f0105a6aca19184ab92c99895e3
+        run: |
+          set -euo pipefail
+          git cat-file -e "${ACQUISITION_SHA}^{commit}"
+          git config user.name "Acquisition validation"
+          git config user.email "acquisition-validation@users.noreply.github.com"
+          mkdir -p /tmp/acquisition-merge-audit
+          {
+            printf 'Validation SHA: %s\n' "$(git rev-parse HEAD)"
+            printf 'Acquisition SHA: %s\n' "$ACQUISITION_SHA"
+            printf 'Common ancestor: %s\n' "$(git merge-base HEAD "$ACQUISITION_SHA")"
+          } > /tmp/acquisition-merge-audit/summary.txt
+          if git merge --no-commit --no-ff "$ACQUISITION_SHA" > /tmp/acquisition-merge-audit/merge.log 2>&1; then
+            echo 'Status: no textual conflicts (not semantic approval)' >> /tmp/acquisition-merge-audit/summary.txt
+          else
+            git diff --name-only --diff-filter=U > /tmp/acquisition-merge-audit/conflict-paths.txt
+            if ! test -s /tmp/acquisition-merge-audit/conflict-paths.txt; then
+              cat /tmp/acquisition-merge-audit/merge.log
+              exit 1
+            fi
+            echo 'Status: conflicts require explicit reconciliation' >> /tmp/acquisition-merge-audit/summary.txt
+            printf 'Conflicting files: %s\n' "$(wc -l < /tmp/acquisition-merge-audit/conflict-paths.txt)" >> /tmp/acquisition-merge-audit/summary.txt
+            cat /tmp/acquisition-merge-audit/conflict-paths.txt >> /tmp/acquisition-merge-audit/summary.txt
+          fi
+          cat /tmp/acquisition-merge-audit/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          git merge --abort
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-merge-diagnostics-${{ github.run_id }}
+          path: /tmp/acquisition-merge-audit/
+          if-no-files-found: error
+          retention-days: 7
