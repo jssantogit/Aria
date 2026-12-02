@@ -340,7 +340,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
         } finally { db.close() }
     }
 
-    @Test fun recoveryReferenceRequiresCompleteOrderedVerifiedEditionAndFreshTarget()=runBlocking {
+    @Test fun preparedEditionBatchRetainsCompleteOrderedProofAndRevalidates()=runBlocking {
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
         try {
@@ -397,6 +397,40 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertFalse(reader.revalidateReconciledEditionBatch(preparedBatch))
             dao.upsertCatalogMusicBrainzTrack(beforeMove)
             assertTrue(reader.revalidateReconciledEditionBatch(preparedBatch))
+        } finally { db.close() }
+    }
+
+    @Test fun recoveryReferenceRequiresCompleteOrderedVerifiedEditionAndFreshTarget()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao=db.catalogDao()
+            val release="22222222-2222-4222-8222-222222222222"
+            val group="33333333-3333-4333-8333-333333333333"
+            dao.upsertRelease(ReleaseEntity("edition","Album","Artist",null))
+            dao.upsertCatalogReleaseGroup(CatalogReleaseGroupEntity("group","Album","Artist","Album",null))
+            dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","release",release,"edition"))
+            dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","release-group",group,"group"))
+            dao.upsertCatalogReleaseGroupEdition(CatalogReleaseGroupEditionEntity("group","edition"))
+            dao.upsertMusicBrainzReleaseEnrichment(MusicBrainzReleaseEnrichmentEntity(
+                releaseId="edition",mbid=release,title="Album",artistDisplay="Artist",
+                releaseDate=null,country=null,status="Official",fetchedAtEpochMs=1L))
+            fun rec(n:Int)="11111111-1111-4111-8111-"+n.toString().padStart(12,'0')
+            fun track(n:Int)="44444444-4444-4444-8444-"+n.toString().padStart(12,'0')
+            val titles=listOf("Morning","Song","Evening","Sunshine")
+            val slots=(1..4).map { n ->
+                dao.upsertRecording(RecordingEntity("rec"+n,titles[n-1],"Artist",180_000))
+                dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",rec(n),"rec"+n))
+                dao.upsertCatalogMusicBrainzTrack(CatalogMusicBrainzTrackEntity(
+                    trackMbid=track(n),releaseId="edition",recordingId="rec"+n,
+                    mediumNumber=1,trackNumber=n,title=titles[n-1],durationMs=180_000,artistDisplay="Artist"))
+                A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot("source-"+n,rec(n),1,n)
+            }
+            fun edition(s:List<A0MusicBrainzAcquisitionCatalogReader.ReconciledSlot>)=
+                A0MusicBrainzAcquisitionCatalogReader.ReconciledEdition(
+                    A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
+                    "source-album",release,group,s)
+            val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
             val target=reader.prepareRecordingFromTrack(release,rec(2),track(2),group)!!
             val siblings=reader.prepareRecoverySiblings(target,edition(slots))!!
             assertEquals(listOf(track(1),track(3),track(4)),siblings.map { it.trackId })
