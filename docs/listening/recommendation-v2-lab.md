@@ -474,3 +474,14 @@ Android CI [#46914523492](https://github.com/jssantogit/Aria/actions/runs/469145
 - Paired transitions: both hit 54, gained 0, lost 0, both miss 45; rank wins 0, ties 97, losses 2.
 
 The projection retained the entire unseen pool, but did not improve top-10 hit rate or reciprocal rank; it produced two rank losses and no rank wins. Keep it as a discovery-only experiment, not a default ranking or playback-queue change. This result does not justify production activation.
+
+### Sparse-library stress controls — full replay
+
+Keep the V1 positive control frozen. Replay the same four manual choices and eight explicit seeds in two separate conditions, independent native and personal Room arms per condition:
+
+- ABSENT: omit all semantic metadata, require equality of the entire native and personal ordering at every decision, not just equal top-ten metrics.
+- CROWDED: preserve all 4,096 recordings, 140 known semantic identities and observed history, but give the 128 previously unobserved contrasting candidates the same two semantic channels as the positive target group. These candidates are alternatives, not negative labels. Neither policy receives the future choice. Do not assert an improvement.
+- Both conditions: exact candidate-set preservation, four observed and ranked choices per arm, aggregate-only metric rows with a class-bound allowlist. The report's optional `--controls` gate requires the original V1 row and both new conditions, checks count reconciliation and integral top-ten metric feasibility. No frozen-world or holdout changes, no runtime policy or ranking activation.
+
+The added replay is a deliberately adverse calibration diagnostic, not an estimate of human satisfaction or a device benchmark. Results remain pending until Android runs on the integrated HEAD.
+
