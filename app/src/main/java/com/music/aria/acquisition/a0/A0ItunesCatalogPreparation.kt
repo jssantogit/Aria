@@ -65,10 +65,10 @@ internal class A0ItunesCatalogPreparation(
                             local.revalidate(it.lookup, it.candidates, true, it.verifiedReverseUpc)
                         } ?: false
                     },
-                    commit = { downloadLease, queueCurrent, queue ->
+                    commit = { downloadLease, expectedGeneration, queueCurrent, queue ->
                         val fresh = observe(session, storefront, albumId)
                         fresh != null && local.submit(fresh.lookup, fresh.candidates, true,
-                            fresh.verifiedReverseUpc, downloadLease, queueCurrent, queue)
+                            fresh.verifiedReverseUpc, downloadLease, expectedGeneration, queueCurrent, queue)
                     },
                 )
             }
@@ -99,7 +99,7 @@ internal class A0ItunesCatalogPreparation(
         private val session: A0ItunesNativeEditionProof,
         private val local: A0ItunesRoomEditionPreparation.Preview,
         private val refresh: suspend () -> Boolean,
-        private val commit: suspend (ProviderReadLease, () -> Boolean, A0NativeEditionQueueCommit) -> Boolean,
+        private val commit: suspend (ProviderReadLease, Long, () -> Boolean, A0NativeEditionQueueCommit) -> Boolean,
     ) {
         private val mutex = Mutex()
         private var revoked = false
@@ -130,13 +130,14 @@ internal class A0ItunesCatalogPreparation(
         /** Fresh native observation + exact Room proof + atomic provider/download queue commit. */
         internal suspend fun submit(
             downloadLease: ProviderReadLease,
+            expectedDownloadGeneration:Long,
             current: () -> Boolean,
             queue: A0NativeEditionQueueCommit,
         ): Boolean = mutex.withLock {
             if (revoked) return@withLock false
             try {
                 val committed = session.isCurrent() && withLease(session) {
-                    session.isCurrent() && commit(downloadLease, current, queue)
+                    session.isCurrent() && commit(downloadLease, expectedDownloadGeneration, current, queue)
                 }
                 // Submission is one-shot; a refused queue requires a new explicit preparation.
                 revoked = true

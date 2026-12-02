@@ -102,6 +102,7 @@ internal object A0ItunesRoomEditionPreparation {
             candidateObservationComplete: Boolean,
             verifiedReverseUpc: String?,
             downloadLease: ProviderReadLease,
+            expectedDownloadGeneration:Long,
             current: () -> Boolean,
             queue: A0NativeEditionQueueCommit,
         ): Boolean = try {
@@ -111,8 +112,10 @@ internal object A0ItunesRoomEditionPreparation {
                     val fresh = session.project(storefront, albumId, lookup, candidates,
                         candidateObservationComplete, verifiedReverseUpc) ?: return@withLease false
                     batch.withRevalidatedEntries(reader, fresh, session::isCurrent) { entries ->
-                        session.commitWith(downloadLease) {
-                            session.isCurrent() && current() && queue(entries)
+                        SoulseekActiveSession.commitIfCurrent(expectedDownloadGeneration) {
+                            session.commitWith(downloadLease) {
+                                session.isCurrent() && current() && queue(entries)
+                            }
                         }
                     }
                 }

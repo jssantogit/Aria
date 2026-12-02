@@ -106,6 +106,14 @@ internal object SoulseekActiveSession {
     @Synchronized fun isDownloadSessionCurrent(expected: Long): Boolean =
         epoch == expected && downloadAuthorized()
 
+    /**
+     * Keep the account-generation lock before the provider-gate lock during
+     * one synchronous queue commit. This is the same lock order as credential
+     * revocation (session -> gate), preventing a revoke/submit deadlock.
+     */
+    @Synchronized fun commitIfCurrent(expected:Long,action:()->Boolean):Boolean =
+        if(epoch==expected && downloadAuthorized()) action() else false
+
     @Synchronized fun registerAutoTransfer(
         transfer: A0ServerAssociatedTransfer, expectedGeneration: Long,
     ): Boolean {

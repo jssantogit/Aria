@@ -45,12 +45,13 @@ internal class A0NativeEditionPreparation(
         val trackCount:Int,
         val refresh:suspend ()->Boolean,
         private val commit:suspend (
-            ProviderReadLease,()->Boolean,A0NativeEditionQueueCommit,
-        )->Boolean = { _,_,_ -> false },
+            ProviderReadLease,Long,()->Boolean,A0NativeEditionQueueCommit,
+        )->Boolean = { _,_,_,_ -> false },
     ) {
         internal suspend fun submit(
-            downloadLease:ProviderReadLease,current:()->Boolean,queue:A0NativeEditionQueueCommit,
-        ):Boolean = commit(downloadLease,current,queue)
+            downloadLease:ProviderReadLease,expectedGeneration:Long,current:()->Boolean,
+            queue:A0NativeEditionQueueCommit,
+        ):Boolean = commit(downloadLease,expectedGeneration,current,queue)
         override fun toString()="NativeEditionObservation(redacted)"
     }
 
@@ -151,7 +152,7 @@ internal class A0NativeEditionPreparation(
                 }
                 try {
                     val committed=withCancellation(registerCancellation) {
-                        current() && observation.submit(lease,current) { entries ->
+                        current() && observation.submit(lease,generation,current) { entries ->
                             current() && queue(entries,generation,sourceKey)
                         }
                     }
@@ -199,21 +200,21 @@ internal class A0NativeEditionPreparation(
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
                             Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
-                                preview.submit(lease,queueCurrent,queue)
+                                preview.submit(lease,generation,queueCurrent,queue)
                             }
                         }
                     is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
                             Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
-                                preview.submit(lease,queueCurrent,queue)
+                                preview.submit(lease,generation,queueCurrent,queue)
                             }
                         }
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
                             Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
-                                preview.submit(lease,queueCurrent,queue)
+                                preview.submit(lease,generation,queueCurrent,queue)
                             }
                         }
                 }

@@ -71,11 +71,13 @@ internal class A0AppleMusicCatalogPreparation(
                         val fresh = observe(session, gateway, storefront, albumId)
                         fresh != null && reader.revalidateProviderEditionBatch(ready, fresh.proof, session::isCurrent)
                     },
-                    commit = { downloadLease, queueCurrent, queue ->
+                    commit = { downloadLease, expectedGeneration, queueCurrent, queue ->
                         val fresh = observe(session, gateway, storefront, albumId)
                         fresh != null && ready.withRevalidatedEntries(reader,fresh.proof,session::isCurrent) { entries ->
-                            session.commitWith(downloadLease) {
-                                session.isCurrent() && queueCurrent() && queue(entries)
+                            SoulseekActiveSession.commitIfCurrent(expectedGeneration) {
+                                session.commitWith(downloadLease) {
+                                    session.isCurrent() && queueCurrent() && queue(entries)
+                                }
                             }
                         }
                     },
@@ -127,7 +129,7 @@ internal class A0AppleMusicCatalogPreparation(
         private val session: A0AppleMusicNativeEditionProof,
         private val batch: A0MusicBrainzAcquisitionCatalogReader.PreparedProviderEditionBatch,
         private val refresh: suspend () -> Boolean,
-        private val commit: suspend (ProviderReadLease, () -> Boolean, A0NativeEditionQueueCommit) -> Boolean,
+        private val commit: suspend (ProviderReadLease, Long, () -> Boolean, A0NativeEditionQueueCommit) -> Boolean,
     ) {
         private val mutex = Mutex()
         private var revoked = false
@@ -154,13 +156,14 @@ internal class A0AppleMusicCatalogPreparation(
         /** Fresh native observation + exact Room proof + atomic source/download queue commit. */
         internal suspend fun submit(
             downloadLease: ProviderReadLease,
+            expectedDownloadGeneration:Long,
             current: () -> Boolean,
             queue: A0NativeEditionQueueCommit,
         ): Boolean = mutex.withLock {
             if (revoked) return@withLock false
             try {
                 val committed = session.isCurrent() && withLease(session) {
-                    session.isCurrent() && commit(downloadLease,current,queue)
+                    session.isCurrent() && commit(downloadLease,expectedDownloadGeneration,current,queue)
                 }
                 revoked = true
                 committed

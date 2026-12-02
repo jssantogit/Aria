@@ -41,6 +41,8 @@ internal object SoulseekDownloadAction {
                     com.music.aria.data.providers.ProviderCapability.DOWNLOAD to
                         com.music.aria.data.providers.ProviderKey("soulseek")
                 )) ?:return@withContext null
+                if(!com.music.aria.acquisition.a0.SoulseekActiveSession.bindDownloadPermission(gate))
+                    return@withContext null
                 val generation=com.music.aria.acquisition.a0.SoulseekActiveSession.generation()
                 val profile=AppSettings.downloadQualityProfile.value
                 val custom=AppSettings.downloadCustomOptions.value
