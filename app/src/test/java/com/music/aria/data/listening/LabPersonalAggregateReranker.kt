@@ -8,7 +8,10 @@ internal data class LabPersonalContextDiagnostics(
     val scoreChangedCandidates: Int,
     val rankingChanged: Boolean,
 ) {
-    init { require(supportedCandidates >= 0 && scoreChangedCandidates in 0..supportedCandidates) }
+    init {
+        require(supportedCandidates >= 0 && scoreChangedCandidates in 0..supportedCandidates)
+        require(!rankingChanged || scoreChangedCandidates > 0)
+    }
 }
 
 /** Lab-only streaming consumer: hold donor semantics and one candidate batch. */
