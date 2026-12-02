@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compare observed sample vote strength with the eligible snapshot benchmark.
+"""Compare live candidate vote strength with a signed global snapshot.
 
-No recording identifiers are used. These are score comparisons, not identity
-recall, semantic precision, or a proof that a live sample is a snapshot subset.
+No recording identifiers are used. This is not identity recall, semantic
+precision, popularity, or proof that the API sample is a snapshot subset.
 """
 import argparse
 import json
@@ -11,8 +11,30 @@ from catalog_recording_tag_global_eligibility import TAGS
 
 TARGET = 12
 ARMS = {"standard": (50,100,200,300), "audio_filter": (50,100)}
-FIELDS = set("tag arm budget status error pages raw total decoded unique exact eligible selected baseline_votes ranked_votes ranked_multi ranked_artists baseline_artists cutoff invariant".split())
-STATES = {"observed","source_exhausted","partial","invalid_selection"}
+BASE_FIELDS = set("tag arm budget status error pages raw total decoded unique exact eligible selected baseline_votes ranked_votes ranked_multi ranked_artists baseline_artists cutoff invariant".split())
+OPTIONAL_NUMERIC = set("diverse_votes diverse_multi diverse_artists diverse_max_artist_count diverse_cutoff lead_diverse_votes lead_diverse_artists lead_diverse_max_artist_count".split())
+STRING_FIELDS = {"tag","arm","status","error","invariant","diverse_invariant","lead_diverse_invariant"}
+UNION_FIELDS = set("tag status standard_pages filtered_pages standard_raw filtered_raw combined_raw combined_decoded merged_unique conflicts standard_error filtered_error eligible selected standard_votes filtered_votes union_votes union_artists union_max_artist_count diverse_votes diverse_artists diverse_max_artist_count lead_diverse_votes lead_diverse_artists lead_diverse_max_artist_count lead_diverse_invariant vote_gain_vs_standard artist_gain_vs_standard invariant".split())
+
+def parse_fields(line, prefix):
+    if not line.startswith(prefix):
+        raise ValueError("unexpected report row")
+    items = [entry.split("=",1) for entry in line.split("|")[1:]]
+    if any(len(item) != 2 for item in items):
+        raise ValueError("malformed report row")
+    row = dict(items)
+    if len(items) != len(row):
+        raise ValueError("duplicate report field")
+    return row
+
+def as_int(row, field, allow_negative=False):
+    try:
+        value = int(row[field])
+    except (KeyError, ValueError):
+        raise ValueError("invalid numeric field: " + field) from None
+    if not allow_negative:
+        integer(value, field)
+    return value
 
 def integer(value, field):
     if type(value) is not int or value < 0:
@@ -44,13 +66,13 @@ def benchmark(report):
             raise ValueError("empty or duplicate global tier")
         hist[tag][votes] = count
     result = {}
-    for s in scenarios:
-        tag = s["tag"]
+    for scenario in scenarios:
+        tag = scenario["tag"]
         tiers = hist[tag]
         count = sum(tiers.values())
-        if count != integer(s["eligible_positive"],"eligible_positive"):
+        if count != integer(scenario["eligible_positive"],"eligible_positive"):
             raise ValueError("global eligibility accounting mismatch")
-        if sum(n for v,n in tiers.items() if v >= 2) != integer(s["eligible_two_or_more"],"eligible_two_or_more"):
+        if sum(n for v,n in tiers.items() if v >= 2) != integer(scenario["eligible_two_or_more"],"eligible_two_or_more"):
             raise ValueError("global multivote accounting mismatch")
         selected = 0
         vote_sum = 0
@@ -63,7 +85,7 @@ def benchmark(report):
                 cutoff,above,tied = votes,selected,n
                 break
             selected += take
-        if cutoff != s["cutoff_12"] or above != s["strictly_above_cutoff"] or tied != s["tied_at_cutoff"]:
+        if cutoff != scenario["cutoff_12"] or above != scenario["strictly_above_cutoff"] or tied != scenario["tied_at_cutoff"]:
             raise ValueError("global cutoff mismatch")
         result[tag] = {"global_eligible":count,"global_top12_votes":vote_sum if cutoff is not None else None,
                        "global_cutoff":cutoff,"global_above_cutoff":above,"global_tied_at_cutoff":tied}
@@ -73,25 +95,25 @@ def read_samples(path):
     rows = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.startswith("MB_DEPTH|"):
-            raise ValueError("unexpected sample row")
-        items = [entry.split("=",1) for entry in line.split("|")[1:]]
-        if any(len(item)!=2 for item in items):
-            raise ValueError("malformed sample row")
-        row = dict(items)
-        if len(items)!=len(row) or set(row)!=FIELDS:
-            raise ValueError("wrong or duplicate sample fields")
-        for k in FIELDS - {"tag","arm","status","error","invariant"}:
-            try:
-                row[k] = int(row[k])
-            except ValueError:
-                raise ValueError("invalid sample number: "+k) from None
-            if k == "total" and row[k] == -1:
-                continue
-            integer(row[k],k)
+            continue
+        row = parse_fields(line,"MB_DEPTH|")
+        allowed = BASE_FIELDS | OPTIONAL_NUMERIC | {"diverse_invariant","lead_diverse_invariant"}
+        if not BASE_FIELDS.issubset(row) or set(row)-allowed:
+            raise ValueError("wrong or missing sample fields")
+        for field in (BASE_FIELDS | OPTIONAL_NUMERIC) - STRING_FIELDS:
+            if field in row:
+                row[field] = as_int(row,field,allow_negative=(field=="total"))
+        if row["total"] < -1:
+            raise ValueError("invalid source total")
+        for field in ("invariant","diverse_invariant","lead_diverse_invariant"):
+            if field in row and row[field] not in ("true","false"):
+                raise ValueError("invalid selector invariant field")
+            if field in row and row[field] != "true":
+                raise ValueError("selector invariant failed")
         key = row["tag"],row["arm"],row["budget"]
         if key in rows or row["tag"] not in TAGS or row["budget"] not in ARMS.get(row["arm"],()):
             raise ValueError("unexpected or duplicate sample key")
-        if row["status"] not in STATES or row["invariant"] not in ("true","false"):
+        if row["status"] not in ("observed","source_exhausted","partial","invalid_selection"):
             raise ValueError("unknown sample state")
         if not (row["pages"]*50 >= row["raw"] >= row["decoded"] >= row["unique"] >= row["exact"] >= row["eligible"] >= row["selected"] == min(TARGET,row["eligible"])):
             raise ValueError("sample accounting mismatch")
@@ -101,13 +123,50 @@ def read_samples(path):
             raise ValueError("empty selection has vote evidence")
         if row["selected"] > 0 and (row["cutoff"] <= 0 or row["ranked_votes"] < row["selected"]*row["cutoff"]):
             raise ValueError("invalid selected vote totals")
+        if "diverse_votes" in row and row["diverse_votes"] > row["ranked_votes"]:
+            raise ValueError("diversity selector exceeded strict vote maximum")
+        if "lead_diverse_votes" in row and row["lead_diverse_votes"] > row["ranked_votes"]:
+            raise ValueError("lead diversity selector exceeded strict vote maximum")
         rows[key] = row
     expected = {(tag,arm,n) for tag in TAGS for arm,budgets in ARMS.items() for n in budgets}
     if set(rows) != expected:
         raise ValueError("incomplete sample grid")
     return rows
 
-def compare(global_report, samples):
+def read_unions(path):
+    rows = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("MB_DEPTH_UNION|"):
+            continue
+        row = parse_fields(line,"MB_DEPTH_UNION|")
+        if set(row) != UNION_FIELDS:
+            raise ValueError("wrong or missing union fields")
+        numeric = UNION_FIELDS - {"tag","status","standard_error","filtered_error","lead_diverse_invariant","invariant"}
+        for field in numeric:
+            row[field] = as_int(row,field,allow_negative=field in {"vote_gain_vs_standard","artist_gain_vs_standard"})
+        if row["tag"] not in TAGS or row["tag"] in rows:
+            raise ValueError("unexpected or duplicate union tag")
+        if row["status"] not in ("observed","partial","invalid_selection"):
+            raise ValueError("unknown union status")
+        if row["invariant"] != "true" or row["lead_diverse_invariant"] != "true":
+            raise ValueError("union selector invariant failed")
+        if row["combined_raw"] != row["standard_raw"] + row["filtered_raw"]:
+            raise ValueError("union raw accounting mismatch")
+        if not (row["standard_pages"]*50 >= row["standard_raw"] and
+                row["filtered_pages"]*50 >= row["filtered_raw"] and
+                row["combined_decoded"] <= row["combined_raw"] and
+                row["merged_unique"] <= row["combined_decoded"] and
+                row["eligible"] <= row["merged_unique"] and
+                row["selected"] == min(TARGET,row["eligible"])):
+            raise ValueError("union candidate accounting mismatch")
+        if row["diverse_votes"] > row["union_votes"] or row["lead_diverse_votes"] > row["union_votes"]:
+            raise ValueError("union diversity selector exceeded strict vote maximum")
+        rows[row["tag"]] = row
+    if set(rows) != set(TAGS):
+        raise ValueError("incomplete union corpus")
+    return rows
+
+def compare(global_report, samples, unions=None):
     global_rows = benchmark(global_report)
     result = []
     for key,row in samples.items():
@@ -117,21 +176,45 @@ def compare(global_report, samples):
                   row["selected"] == TARGET and row["ranked_votes"] >= row["baseline_votes"] and
                   base["global_top12_votes"] is not None)
         status = "comparable_observations" if usable else "not_comparable"
-        # A negative gap means the API has a greater vote sum than the older
-        # snapshot, potentially from changes or different eligibility evidence.
-        # It is NOT clamped and it is never interpreted as >100% identity recall.
         gap = base["global_top12_votes"] - row["ranked_votes"] if usable else None
         cutoff_gap = base["global_cutoff"] - row["cutoff"] if usable else None
         result.append({"tag":key[0],"arm":key[1],"budget":key[2],"status":status,
                        "source_status":row["status"],"selected":row["selected"],"sample_raw":row["raw"],
                        "sample_eligible":row["eligible"],"sample_votes":row["ranked_votes"],
                        "sample_cutoff":row["cutoff"],"sample_distinct_artists":row["ranked_artists"],
+                       "sample_diverse_votes":row.get("diverse_votes"),
+                       "sample_diverse_artists":row.get("diverse_artists"),
+                       "sample_lead_diverse_votes":row.get("lead_diverse_votes"),
+                       "sample_lead_diverse_artists":row.get("lead_diverse_artists"),
                        **base,"vote_sum_gap":gap,"cutoff_gap":cutoff_gap,
                        "sample_exceeds_snapshot":gap < 0 if gap is not None else None})
+    for tag,row in (unions or {}).items():
+        base = global_rows[tag]
+        usable = (row["status"] == "observed" and row["selected"] == TARGET and
+                  row["invariant"] == "true" and base["global_top12_votes"] is not None)
+        gap = base["global_top12_votes"] - row["union_votes"] if usable else None
+        result.append({"tag":tag,"arm":"standard_plus_audio_filter_union",
+                       "budget":f'{row["standard_raw"]}+{row["filtered_raw"]}',
+                       "status":"comparable_observations" if usable else "not_comparable",
+                       "source_status":row["status"],"selected":row["selected"],
+                       "sample_raw":row["combined_raw"],"sample_eligible":row["eligible"],
+                       "sample_votes":row["union_votes"],"sample_distinct_artists":row["union_artists"],
+                       "sample_lead_diverse_votes":row["lead_diverse_votes"],
+                       "sample_lead_diverse_artists":row["lead_diverse_artists"],
+                       "sample_diverse_votes":row["diverse_votes"],
+                       "sample_diverse_artists":row["diverse_artists"],
+                       **base,"vote_sum_gap":gap,"cutoff_gap":None,
+                       "sample_exceeds_snapshot":gap < 0 if gap is not None else None,
+                       "vote_gain_vs_standard":row["vote_gain_vs_standard"],
+                       "artist_gain_vs_standard":row["artist_gain_vs_standard"],
+                       "candidate_conflicts_quarantined":row["conflicts"]})
     return {"scope":"aggregate_vote_strength_comparison_not_identity_recall",
             "snapshot":global_report["snapshot"],
+            "attribution":"MusicBrainz contributors",
             "source_license":global_report.get("source_license"),
             "source_url":global_report.get("source_url"),
+            "report_license":"CC BY-NC-SA 3.0",
+            "report_license_url":"https://creativecommons.org/licenses/by-nc-sa/3.0/",
             "limitations":["different observation times","SQL and API evidence may differ",
                            "no shared recording IDs","ties do not define a unique global top 12",
                            "no independent semantic precision assessment"],"scenarios":result}
@@ -142,7 +225,8 @@ def main():
     p.add_argument("sample_report",type=Path)
     p.add_argument("--output",type=Path,required=True)
     a=p.parse_args()
-    report=compare(json.loads(a.global_report.read_text(encoding="utf-8")),read_samples(a.sample_report))
+    report=compare(json.loads(a.global_report.read_text(encoding="utf-8")),
+                   read_samples(a.sample_report),read_unions(a.sample_report))
     with a.output.open("x",encoding="utf-8") as out:
         json.dump(report,out,indent=2,allow_nan=False)
         out.write("\n")

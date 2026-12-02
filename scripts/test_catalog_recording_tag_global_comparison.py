@@ -1,8 +1,7 @@
-import copy
 import tempfile
 import unittest
 from pathlib import Path
-from catalog_recording_tag_global_comparison import TAGS, ARMS, benchmark, read_samples, compare
+from catalog_recording_tag_global_comparison import TAGS, ARMS, benchmark, read_samples, read_unions, compare
 
 def global_report():
     return {"scope":"complete_fixed_corpus_recording_tag_join_to_core_snapshot","target":12,
@@ -15,12 +14,27 @@ def sample():
     return {"status":"observed","error":"none","invariant":"true","selected":12,"raw":50,
             "eligible":25,"ranked_votes":28,"baseline_votes":18,"cutoff":2,"ranked_artists":9}
 
-def line(t,a,b):
+def sample_line(t,a,b):
     d={"tag":t,"arm":a,"budget":b,"status":"observed","error":"none","pages":1,
        "raw":50,"total":100,"decoded":48,"unique":45,"exact":40,"eligible":25,"selected":12,
        "baseline_votes":18,"ranked_votes":28,"ranked_multi":12,"ranked_artists":9,
-       "baseline_artists":8,"cutoff":2,"invariant":"true"}
+       "baseline_artists":8,"cutoff":2,"invariant":"true",
+       "diverse_votes":27,"diverse_multi":11,"diverse_artists":14,"diverse_max_artist_count":2,
+       "diverse_cutoff":2,"diverse_invariant":"true",
+       "lead_diverse_votes":26,"lead_diverse_artists":10,"lead_diverse_max_artist_count":2,
+       "lead_diverse_invariant":"true"}
     return "MB_DEPTH|"+"|".join(f"{k}={v}" for k,v in d.items())
+
+def union_line(t):
+    d={"tag":t,"status":"observed","standard_pages":6,"filtered_pages":2,
+       "standard_raw":300,"filtered_raw":100,"combined_raw":400,"combined_decoded":380,
+       "merged_unique":350,"conflicts":2,"standard_error":"none","filtered_error":"none",
+       "eligible":300,"selected":12,"standard_votes":30,"filtered_votes":22,"union_votes":34,
+       "union_artists":9,"union_max_artist_count":3,"diverse_votes":32,"diverse_artists":14,
+       "diverse_max_artist_count":2,"lead_diverse_votes":31,"lead_diverse_artists":11,
+       "lead_diverse_max_artist_count":2,"lead_diverse_invariant":"true",
+       "vote_gain_vs_standard":4,"artist_gain_vs_standard":2,"invariant":"true"}
+    return "MB_DEPTH_UNION|"+"|".join(f"{k}={v}" for k,v in d.items())
 
 class ComparisonTest(unittest.TestCase):
     def test_global_tied_cutoff(self):
@@ -41,10 +55,12 @@ class ComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"cutoff"):
             benchmark(g)
 
-    def test_sample_gap_not_identity_recall(self):
+    def test_sample_gap_not_identity_recall_and_license_is_explicit(self):
         r=compare(global_report(),{(TAGS[0],"standard",100):sample()})
         self.assertEqual("aggregate_vote_strength_comparison_not_identity_recall",r["scope"])
         self.assertEqual(18,r["scenarios"][0]["vote_sum_gap"])
+        self.assertEqual("CC BY-NC-SA 3.0",r["report_license"])
+        self.assertIn("creativecommons.org",r["report_license_url"])
 
     def test_partial_not_comparable(self):
         s=sample();s["status"]="partial"
@@ -58,11 +74,11 @@ class ComparisonTest(unittest.TestCase):
         self.assertEqual(-4,row["vote_sum_gap"])
         self.assertTrue(row["sample_exceeds_snapshot"])
 
-    def test_sample_grid_and_duplicates(self):
-        lines=[line(t,a,b) for t in TAGS for a,budgets in ARMS.items() for b in budgets]
+    def test_sample_grid_ignores_union_and_summary_rows(self):
+        lines=[sample_line(t,a,b) for t in TAGS for a,budgets in ARMS.items() for b in budgets]
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"sample.txt"
-            path.write_text("\n".join(lines))
+            path.write_text("\n".join(lines+[union_line(TAGS[0]),"MB_DEPTH_SUMMARY|complete=72|partial=0|invalid=0|union_complete=12|union_partial=0|union_invalid=0"]))
             self.assertEqual(72,len(read_samples(path)))
             path.write_text("\n".join(lines+[lines[0]]))
             with self.assertRaisesRegex(ValueError,"duplicate"):
@@ -71,10 +87,34 @@ class ComparisonTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"incomplete"):
                 read_samples(path)
 
-    def test_accounting_rejection(self):
+    def test_union_grid_and_comparison(self):
+        lines=[union_line(t) for t in TAGS]
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"sample.txt"
-            path.write_text(line(TAGS[0],"standard",50).replace("eligible=25","eligible=41"))
+            path.write_text("\n".join(lines))
+            unions=read_unions(path)
+            self.assertEqual(12,len(unions))
+            r=compare(global_report(),{(TAGS[0],"standard",100):sample()},unions)
+            union=next(x for x in r["scenarios"] if x["arm"]=="standard_plus_audio_filter_union")
+            self.assertEqual(12,union["selected"])
+            self.assertEqual(12,union["sample_votes"]-22)  # 34 union votes vs fixture's 22 baseline
+            self.assertEqual(12,union["vote_sum_gap"])
+
+    def test_union_partial_is_not_comparable(self):
+        u={t:{"status":"partial","selected":12,"invariant":"true","union_votes":30,
+              "union_artists":9,"lead_diverse_votes":29,"lead_diverse_artists":10,
+              "diverse_votes":28,"diverse_artists":12,"standard_raw":300,"filtered_raw":100,
+              "combined_raw":400,"eligible":20,"conflicts":0,"vote_gain_vs_standard":0,
+              "artist_gain_vs_standard":0} for t in TAGS}
+        row=compare(global_report(),{},u)["scenarios"][0]
+        self.assertIsNone(row["vote_sum_gap"])
+        self.assertEqual("not_comparable",row["status"])
+
+    def test_accounting_rejection(self):
+        lines=[sample_line(t,a,b) for t in TAGS for a,budgets in ARMS.items() for b in budgets]
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"sample.txt"
+            path.write_text(lines[0].replace("eligible=25","eligible=41"))
             with self.assertRaisesRegex(ValueError,"accounting"):
                 read_samples(path)
 
