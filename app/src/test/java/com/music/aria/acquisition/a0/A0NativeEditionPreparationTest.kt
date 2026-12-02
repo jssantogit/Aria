@@ -161,6 +161,14 @@ class A0NativeEditionPreparationTest {
     @Test fun revokingEitherOriginalTicketBeforeSubmitNeverCallsTheQueue()=runBlocking {
         for(revokeSource in listOf(true,false)) {
             val leases=leases()
+            var queued=0
+            val resolver=A0NativeEditionPreparation { _,_,_,_ ->
+                A0NativeEditionPreparation.Observation(1,{true}) { downloadLease,_,queue ->
+                    leases.source.commitWith(downloadLease) { queue(emptyList()) }
+                }
+            }
+            val preview=checkNotNull(resolver.prepare("itunes:br:album:123",true,quality,{true},
+                commitLease=leases.download,expectedDownloadGeneration=9L))
             val sourceChoices=listOf(ProviderChoice(leases.sourceKey,!revokeSource,0))
             val downloadChoices=listOf(ProviderChoice(leases.downloadKey,revokeSource,0))
             leases.gate.replace(ProviderCapabilityPolicy(listOf(
@@ -170,17 +178,9 @@ class A0NativeEditionPreparationTest {
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to sourceChoices,
                 ProviderCapability.DOWNLOAD to downloadChoices,
             )))
-            var queued=0
-            val resolver=A0NativeEditionPreparation { _,_,_,_ ->
-                A0NativeEditionPreparation.Observation(1,{true}) { downloadLease,_,queue ->
-                    leases.source.commitWith(downloadLease) { queue(emptyList()) }
-                }
-            }
-            // The preview cannot be created after revocation; this also proves
-            // the queue path cannot silently reacquire a new provider ticket.
-            assertNull(resolver.prepare("itunes:br:album:123",true,quality,{true},
-                commitLease=leases.download,expectedDownloadGeneration=9L))
+            assertFalse(preview.submit { queued++; true })
             assertEquals(0,queued)
+            assertFalse(preview.revalidate())
         }
     }
 
