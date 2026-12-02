@@ -1,0 +1,141 @@
+name: Acquisition — consolidate Apple Music and MB status
+on:
+  push:
+    branches: [validation/acquisition-idm-reconciliation-20261202]
+    paths: ['.github/workflows/acquisition-apple-mb-consolidation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-apple-mb-consolidation
+  cancel-in-progress: false
+env:
+  BASE: 6975d5d3c5f11aa90de3007addcda4410ed8c5e4
+  APPLE: b9d9e927a8965231ce569e10f2eb8d59959160a4
+  MB: 4965cd6332916b52889c7b38b6ae0aeff6859331
+  APPLE_BASE: d039e7618692797d048c46be8838442045ac056b
+  TARGET: refs/heads/integration/acquisition-idm-candidate-20261202
+jobs:
+  verify:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      candidate: ${{ steps.merge.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify approved predecessor gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in "46871490898:$APPLE" "46872010043:$MB"; do
+            id="${pair%%:*}"; sha="${pair#*:}"
+            gh api "repos/jssantogit/Aria/actions/runs/$id" | jq -e --arg sha "$sha" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          done
+      - name: Merge approved trees without conflict overrides
+        id: merge
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$APPLE_BASE" "$BASE"
+          git merge-base --is-ancestor "$BASE" "$MB"
+          git switch --detach "$BASE"
+          git config user.name "Acquisition validation"
+          git config user.email "acquisition-validation@users.noreply.github.com"
+          git merge --no-ff --no-edit "$APPLE"
+          git merge --no-ff --no-edit "$MB"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$APPLE_BASE" "$APPLE" > /tmp/apple-paths
+          git diff --name-only "$BASE" "$MB" > /tmp/mb-paths
+          while IFS= read -r f; do git diff --exit-code "$APPLE" HEAD -- "$f"; done < /tmp/apple-paths
+          while IFS= read -r f; do git diff --exit-code "$MB" HEAD -- "$f"; done < /tmp/mb-paths
+          cat /tmp/apple-paths /tmp/mb-paths | sort -u > /tmp/expected-paths
+          git diff --name-only "$BASE" HEAD | sort > /tmp/actual-paths
+          diff -u /tmp/expected-paths /tmp/actual-paths
+          git merge-base --is-ancestor "$BASE" HEAD
+          git merge-base --is-ancestor "$APPLE" HEAD
+          git merge-base --is-ancestor "$MB" HEAD
+          git rev-parse HEAD | tee /tmp/candidate.txt
+          echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git bundle create /tmp/candidate.bundle HEAD ^"$BASE" ^"$APPLE" ^"$MB"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Combined native provider and acquisition contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0Itunes*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
+            --tests 'com.music.aria.MusicBrainzReleaseGraphIndexTest' \
+            --tests 'com.music.aria.MusicBrainzCatalogIndexTest' \
+            --tests 'com.music.aria.AppleMusicWebNativeProviderTest' \
+            --tests 'com.music.aria.AppleMusicWebEditorialGatewayTest' \
+            --tests 'com.music.aria.AppleMusicBrainzEditionMatcherTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest' \
+            --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' \
+            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0DirectPeerSearchCollectorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoTransportAdmissionTest' \
+            :app:compileDevDebugAndroidTestKotlin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-apple-mb-approved
+          path: |
+            /tmp/candidate.txt
+            /tmp/candidate.bundle
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-apple-mb-test-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+  promote:
+    needs: verify
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      CANDIDATE: ${{ needs.verify.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: acquisition-apple-mb-approved
+          path: /tmp/approved
+      - name: Promote only exact tested fast-forward to isolated candidate
+        run: |
+          set -euo pipefail
+          test "$TARGET" = refs/heads/integration/acquisition-idm-candidate-20261202
+          test "$(cat /tmp/approved/candidate.txt)" = "$CANDIDATE"
+          git bundle verify /tmp/approved/candidate.bundle
+          git fetch /tmp/approved/candidate.bundle HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
+          git merge-base --is-ancestor "$BASE" "$CANDIDATE"
+          git merge-base --is-ancestor "$APPLE" "$CANDIDATE"
+          git merge-base --is-ancestor "$MB" "$CANDIDATE"
+          old="$(git ls-remote --refs origin "$TARGET" | cut -f1)"
+          if test "$old" != "$CANDIDATE"; then
+            test "$old" = "$BASE"
+            git push --force-with-lease="$TARGET:$BASE" origin "$CANDIDATE:$TARGET"
+          fi
+          test "$(git ls-remote --refs origin "$TARGET" | cut -f1)" = "$CANDIDATE"
+          printf 'Approved integrated HEAD: %s\n' "$CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
