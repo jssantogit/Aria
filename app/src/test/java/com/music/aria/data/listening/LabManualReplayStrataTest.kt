@@ -41,6 +41,13 @@ class LabManualReplayStrataTest {
         assertTrue(requestsA.all { request -> request.observed.all { it.endedAt < request.cutoff } &&
             request.ratingActions.all { it.at < request.cutoff } })
         assertEquals(5, result.reference.observedChoices)
+        val lines = result.strataMetricLines(LabComparisonKey(LabSplit.CALIBRATION, 350, LabProfile.FOCUSED, LabRatingMode.ACTIVE))
+        assertEquals(7, lines.size)
+        assertTrue(lines.all { it.split(',').size == 22 })
+        assertEquals(5, lines.filter { it.contains(",FAMILIARITY,") }.sumOf { it.split(',')[6].toInt() })
+        assertEquals(5, lines.filter { it.contains(",RATING,") }.sumOf { it.split(',')[6].toInt() })
+        assertTrue(lines.none { it.contains(",a,") || it.contains(",b,") || it.contains(",c,") || it.contains(",d,") })
+
         assertEquals(LabManualChoiceTransitions(0, 3, 2, 0, 3, 0, 2), result.transitions)
         val unseen = result.familiarity.getValue(LabManualChoiceFamiliarity.NO_PRIOR_OBSERVATION)
         val incomplete = result.familiarity.getValue(LabManualChoiceFamiliarity.OBSERVED_WITHOUT_COMPLETION)
