@@ -396,8 +396,12 @@ class LabRoomPairedEvaluatorTest {
                         }
                         val a = result.reference
                         val b = result.challenger
+                        val pair = result.relevance
                         println(listOf("ARIA_PERSONAL_CONTEXT_V1", world, ordinal, key.profile, key.ratingMode, 8,
-                            offset, supported, scoreChanged, orderChanged, a.relevantExposures, b.relevantExposures,
+                            offset, supported, scoreChanged, orderChanged,
+                            pair.reference.meanNdcg, pair.challenger.meanNdcg, pair.ndcgDelta,
+                            pair.reference.meanPrecision, pair.challenger.meanPrecision, pair.precisionDelta,
+                            a.relevantExposures, b.relevantExposures,
                             a.firstHalfRelevant, b.firstHalfRelevant, a.secondHalfRelevant, b.secondHalfRelevant,
                             a.sustainedRelevantAt, b.sustainedRelevantAt, a.unseenExposures, b.unseenExposures,
                             a.unseenRelevantExposures, b.unseenRelevantExposures,
