@@ -3,6 +3,14 @@ package com.music.aria.data.listening
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+internal data class LabPersonalContextDiagnostics(
+    val supportedCandidates: Int,
+    val scoreChangedCandidates: Int,
+    val rankingChanged: Boolean,
+) {
+    init { require(supportedCandidates >= 0 && scoreChangedCandidates in 0..supportedCandidates) }
+}
+
 /** Lab-only streaming consumer: hold donor semantics and one candidate batch. */
 internal class LabPersonalAggregateReranker(
     private val readPlan: suspend (List<String>, Long) -> LabPersonalAggregatePlan,
@@ -11,7 +19,7 @@ internal class LabPersonalAggregateReranker(
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val chunkSize: Int = 400,
     private val contextHistory: (() -> List<LabObservation>)? = null,
-    private val onContextSupport: (Int) -> Unit = {},
+    private val onContextDiagnostics: (LabPersonalContextDiagnostics) -> Unit = {},
 ) : ExperimentalPersonalReranker {
     init { require(chunkSize in 1..500) }
 
@@ -44,24 +52,43 @@ internal class LabPersonalAggregateReranker(
         for (batch in donorIds.chunked(chunkSize)) {
             donors.putAll(readBatch(batch) ?: return base)
         }
+        val durableIds = (plan.older + plan.recent).mapTo(hashSetOf()) { it.recordingId }
+        val durableProfile = LabPersonalContentProfile(plan.older, plan.recent, donors.filterKeys { it in durableIds })
         val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context)
         val output = ArrayList<RankedRecordingCandidate>(base.size)
+        val durableOutput = ArrayList<RankedRecordingCandidate>(base.size)
         var contextSupported = 0
+        var contextScoreChanges = 0
         for (batch in base.chunked(chunkSize)) {
             val missing = batch.map { it.recordingId }.filterNot(donors::containsKey)
             val rows = readBatch(missing) ?: return base
             for (candidate in batch) {
                 currentCoroutineContext().ensureActive()
-                val prediction = profile.predict(donors[candidate.recordingId] ?: rows.getValue(candidate.recordingId))
+                val evidence = donors[candidate.recordingId] ?: rows.getValue(candidate.recordingId)
+                val durablePrediction = durableProfile.predict(evidence)
+                val prediction = profile.predict(evidence)
+                val durableCandidate = candidate.withPersonalContentPrediction(durablePrediction, policy)
+                val contextCandidate = candidate.withPersonalContentPrediction(prediction, policy)
                 if (prediction != null && prediction.contextSupport >= 2 && candidate.components.explicitPreference == 0.0) {
                     contextSupported++
+                    if (contextCandidate.score != durableCandidate.score) contextScoreChanges++
                 }
-                output.add(candidate.withPersonalContentPrediction(prediction, policy))
+                durableOutput.add(durableCandidate)
+                output.add(contextCandidate)
             }
         }
         if (!scope.isCurrent()) return base
-        onContextSupport(contextSupported)
-        return output.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
+        val sorted = output.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
+        val durableSorted = durableOutput.sortedWith(
+            compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId },
+        )
+        if (!scope.isCurrent()) return base
+        onContextDiagnostics(LabPersonalContextDiagnostics(
+            supportedCandidates = contextSupported,
+            scoreChangedCandidates = contextScoreChanges,
+            rankingChanged = sorted.map { it.recordingId } != durableSorted.map { it.recordingId },
+        ))
+        return sorted
     }
 }
 
