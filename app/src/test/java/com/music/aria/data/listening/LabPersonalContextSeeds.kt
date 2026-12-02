@@ -13,15 +13,15 @@ internal fun labPersonalContextSeeds(
 ): List<LabPersonalEvidenceSeed> {
     val window = 2 * 86_400_000L
     require(cutoff >= window)
-    require(history.all { it.recordingId in eligible && it.startedAt >= 0 &&
-        it.startedAt < it.endedAt && it.endedAt < cutoff })
+    require(history.all { it.startedAt >= 0 && it.startedAt < it.endedAt && it.endedAt < cutoff })
     require(history.zipWithNext().all { (a, b) -> a.endedAt < b.startedAt })
-    require(ratings.all { (id, row) -> id in eligible && id == row.recordingId &&
+    require(ratings.all { (id, row) -> id == row.recordingId &&
         row.changedAtEpochMs in 0 until cutoff &&
         (row.stars?.let { it.isFinite() && it in 1.0..5.0 } ?: true) })
     val latest = hashSetOf<String>()
     return history.asReversed().asSequence()
         .takeWhile { cutoff - it.endedAt < window }
+        .filter { it.recordingId in eligible }
         .filter { it.outcome != LabOutcome.INTERRUPTED }
         .filter { latest.add(it.recordingId) }
         .filter { it.manual && it.outcome == LabOutcome.COMPLETED &&
