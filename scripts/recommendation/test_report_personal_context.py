@@ -60,7 +60,6 @@ class PersonalContextReportTest(unittest.TestCase):
             aggregate(invalid_metrics+l)
         invalid_order = list(c)
         invalid_order[active] = invalid_order[active].replace(",8,2,1,1,1,", ",8,2,1,1,0,")
-        invalid_order[active] = invalid_order[active].replace(",2,4,1,3,5,2,2,1,", ",2,4,1,3,2,2,2,1,")
         with self.assertRaises(ValueError):
             aggregate(invalid_order+l)
 
