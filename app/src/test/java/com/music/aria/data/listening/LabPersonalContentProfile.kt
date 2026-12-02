@@ -63,6 +63,22 @@ internal class LabPersonalContentProfile(
         require(donorMetadata.all { (id, row) -> id == row.recordingId })
     }
 
+    /**
+     * Necessary (not sufficient) support for any prediction. A donor can match
+     * two channels only if it has two complete, nonempty label fields itself.
+     * Each horizon requires two such donors independently; tempo is not a label.
+     */
+    val hasPotentialSupport: Boolean =
+        listOf(olderDonors, recentDonors, contextDonors).any { rows ->
+            rows.count { (_, evidence) ->
+                fields.count { field ->
+                    evidence.labels[field]?.let {
+                        it.coverage == MusicSemanticCoverage.COMPLETE && it.values.isNotEmpty()
+                    } == true
+                } >= 2
+            } >= 2
+        }
+
     private fun similarity(a: MusicSemanticEvidence, b: MusicSemanticEvidence): Double? {
         var count = 0
         var sum = 0.0
