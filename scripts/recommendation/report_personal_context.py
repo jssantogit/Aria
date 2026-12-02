@@ -47,8 +47,10 @@ def parse_context(line):
             abs(precision_delta - (next_precision - ref_precision)) > 1e-10):
         raise ValueError("precision delta does not reconcile")
     a, b = validate_arm(values[::2]), validate_arm(values[1::2])
-    if order_changed == 0 and a != b:
-        raise ValueError("unchanged ranking changed exposure results")
+    if order_changed == 0 and (a != b or
+            (ndcg_delta is not None and abs(ndcg_delta) > 1e-12) or
+            abs(precision_delta) > 1e-12):
+        raise ValueError("unchanged ranking changed exposure or ranking results")
     return (w, o, p, m), (
         a, b, support, score_changed, order_changed, ref_ndcg, next_ndcg, ndcg_delta,
         ref_precision, next_precision, precision_delta,
