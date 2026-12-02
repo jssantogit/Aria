@@ -417,7 +417,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 })
             val proof=checkNotNull(com.music.aria.acquisition.a0.A0ProviderEditionProof.evaluate(
                 providerSource,providerCanonical,crosswalk))
-            val providerBatch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+            val providerBatch=checkNotNull(reader.prepareProviderEditionBatch(proof){true})
             assertFalse(providerBatch.authorizesTransfer)
             assertFalse(reader.revalidateReconciledEditionBatch(providerBatch))
             assertTrue(reader.revalidateProviderEditionBatch(providerBatch,proof){true})
@@ -429,17 +429,52 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                 crosswalk.copy(claims=crosswalk.claims.zip(wrongSlots).map { (claim,slot) ->
                     claim.copy(slot=slot)
                 })))
-            assertNull(reader.prepareProviderEditionBatch(wrongProof))
+            assertNull(reader.prepareProviderEditionBatch(wrongProof){true})
             dao.upsertCatalogMusicBrainzTrack(beforeMove.copy(trackNumber=5))
             assertFalse(reader.revalidateProviderEditionBatch(providerBatch,proof){true})
             dao.upsertCatalogMusicBrainzTrack(beforeMove)
             assertFalse(reader.revalidateProviderEditionBatch(providerBatch,proof){true})
-            val newBatch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+            val newBatch=checkNotNull(reader.prepareProviderEditionBatch(proof){true})
             assertTrue(reader.revalidateProviderEditionBatch(newBatch,proof){true})
             assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){false})
             assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){true})
             assertProviderFreshnessCancellation(reader,proof)
+            assertInitialProviderFreshness(reader,proof)
         } finally { db.close() }
+    }
+
+    private suspend fun assertInitialProviderFreshness(
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        proof:com.music.aria.acquisition.a0.A0ProviderEditionProof.Preview,
+    ) {
+        for(rejectAt in 1..2) {
+            var checks=0
+            assertNull(reader.prepareProviderEditionBatch(proof){++checks<rejectAt})
+            assertEquals(rejectAt,checks)
+        }
+        for(cancelAt in 1..2) {
+            var checks=0
+            val expected=kotlinx.coroutines.CancellationException("initial fence")
+            try {
+                reader.prepareProviderEditionBatch(proof) {
+                    if(++checks==cancelAt)throw expected
+                    true
+                }
+                org.junit.Assert.fail("Cancellation must propagate")
+            }catch(actual:kotlinx.coroutines.CancellationException) {
+                assertTrue(actual===expected)
+            }
+            assertEquals(cancelAt,checks)
+        }
+        var checks=0
+        assertNull(reader.prepareProviderEditionBatch(proof) {
+            if(++checks==2)throw IllegalStateException("stale observation")
+            true
+        })
+        assertEquals(2,checks)
+        var acceptedChecks=0
+        assertNotNull(reader.prepareProviderEditionBatch(proof){++acceptedChecks>0})
+        assertEquals(2,acceptedChecks)
     }
 
     // Separate helper to avoid expanding the large runBlocking JVM method.
@@ -448,7 +483,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
         proof:com.music.aria.acquisition.a0.A0ProviderEditionProof.Preview,
     ) {
         for(cancelAt in 1..2) {
-            val batch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+            val batch=checkNotNull(reader.prepareProviderEditionBatch(proof){true})
             var checks=0
             val expected=kotlinx.coroutines.CancellationException("fixture cancellation")
             try {
@@ -463,7 +498,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertEquals(cancelAt,checks)
             assertFalse(reader.revalidateProviderEditionBatch(batch,proof){true})
         }
-        val failedBatch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+        val failedBatch=checkNotNull(reader.prepareProviderEditionBatch(proof){true})
         assertFalse(reader.revalidateProviderEditionBatch(failedBatch,proof) {
             throw IllegalStateException("fixture failure")
         })
