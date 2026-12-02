@@ -12,15 +12,17 @@ internal object SoulseekBatchPlan {
     const val MAX_TRACKS = 64
 
     /**
-     * These namespaces explicitly declare canonical context. A missing or
-     * malformed PreparedTrack must not silently become a legacy title query.
-     * Bare UUIDs and opaque provider keys are not identity evidence.
+     * These namespaces identify canonical metadata or a native catalog
+     * resource. None may be silently weakened into an artist/title query.
+     * This is a refusal boundary, NOT an assertion that a key is well formed
+     * or a source has already established a crosswalk.
+     * Bare UUIDs and unrelated opaque playback keys are not identity proof.
      */
     fun requiresCanonicalPreparation(value:String?):Boolean {
         val key=value?.trim() ?:return false
-        return key.startsWith("musicbrainz:recording:",ignoreCase=true) ||
-            key.startsWith("catalog:",ignoreCase=true) ||
-            key.startsWith("bitchord://canonical",ignoreCase=true)
+        return listOf("musicbrainz:", "catalog:", "itunes:", "apple_music_web:",
+            "discogs:", "bitchord://canonical", "aria://canonical")
+            .any { key.startsWith(it,ignoreCase=true) }
     }
 
     /**
@@ -139,10 +141,15 @@ internal object SoulseekBatchPlan {
         isRelease: Boolean,
         pilotAvailable: Boolean,
         automatic:Boolean=false,
+        providerAuthorized:Boolean = if(automatic) false else
+            com.music.aria.acquisition.a0.SoulseekActiveSession.bindDownloadPermission(
+                com.music.aria.data.providers.ProviderRuntime.gateOrNull(),
+            ),
     ): List<Entry>? {
         if(!isRelease || !pilotAvailable || tracks.size !in 2..MAX_TRACKS) return null
         val entries=tracks.map { song ->
-            if(song.trackId.isBlank() || song.trackId.length>180) return null
+            if(song.trackId.isBlank() || song.trackId.length>180 ||
+                requiresCanonicalPreparation(song.trackId)) return null
             val query=if(automatic) SoulseekDownloadRouting.automaticQuery(
                 artist=song.artist,title=song.title,pilotAvailable=true,
                 creditedArtists=song.creditedArtists,
@@ -150,6 +157,7 @@ internal object SoulseekBatchPlan {
                 val routed=SoulseekDownloadRouting.route(
                     artist=song.artist,title=song.title,count=1,
                     pilotAvailable=true,creditedArtists=song.creditedArtists,
+                    providerAuthorized=providerAuthorized,
                 )
                 if(routed !is SoulseekDownloadRouting.Decision.ManualSearch) return null
                 routed.query

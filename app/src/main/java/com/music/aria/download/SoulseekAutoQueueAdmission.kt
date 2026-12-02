@@ -16,6 +16,29 @@ internal object SoulseekAutoQueueAdmission {
         INVALID_TRACK_METADATA,
     }
 
+    /**
+     * Song metadata is a display/publication hint, not a crosswalk. Only an
+     * exact legacy slot may carry one. Canonical requests use the prepared
+     * identity and never an unrelated provider Song. An empty hint list is
+     * valid; missing hints are not substituted from another slot.
+     */
+    fun allowsSourceSongs(
+        entries:List<SoulseekBatchPlan.Entry>,
+        sourceSongs:List<com.music.aria.data.model.Song>,
+    ):Boolean {
+        if(sourceSongs.isEmpty())return true
+        if(entries.any { it.prepared!=null } ||
+            sourceSongs.size>entries.size ||
+            sourceSongs.map { it.videoId }.distinct().size!=sourceSongs.size)return false
+        val ids=entries.mapTo(HashSet()) { it.trackId }
+        return sourceSongs.all { song ->
+            song.videoId in ids &&
+                !SoulseekBatchPlan.requiresCanonicalPreparation(song.videoId) &&
+                !SoulseekBatchPlan.requiresCanonicalPreparation(song.albumId) &&
+                !SoulseekBatchPlan.requiresCanonicalPreparation(song.localUri)
+        }
+    }
+
     fun refusal(
         entries:List<SoulseekBatchPlan.Entry>,
         userRequested:Boolean,

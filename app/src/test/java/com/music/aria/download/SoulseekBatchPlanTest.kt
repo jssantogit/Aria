@@ -10,7 +10,7 @@ class SoulseekBatchPlanTest {
     @Test fun releaseWithFourTracksBecomesOneBoundedManualBatchInDiscOrder() {
         val plan=SoulseekBatchPlan.prepare(listOf(
             song("1","My World"),song("2","Magnetic"),song("3","Midnight Fiction"),song("4","Lucky Girl Syndrome")),
-            "SUPER REAL ME",isRelease=true,pilotAvailable=true)
+            "SUPER REAL ME",isRelease=true,pilotAvailable=true,providerAuthorized=true)
         assertNotNull(plan)
         assertEquals(4,plan!!.size)
         assertEquals(listOf("ILLIT - My World","ILLIT - Magnetic",
@@ -24,7 +24,7 @@ class SoulseekBatchPlanTest {
             song("1","Title", "Single"),
             song("2","Title", "Single"),
             song("3","Instrumental", "Single")
-        ),"Single",true,true)
+        ),"Single",true,true,providerAuthorized=true)
         assertEquals(3,plan!!.size)
         assertEquals(listOf("1","2","3"),plan.map{it.trackId})
     }
@@ -33,14 +33,14 @@ class SoulseekBatchPlanTest {
         val valid=listOf(song("1","Magnetic"),song("2","Midnight Fiction"))
         assertNull(SoulseekBatchPlan.prepare(valid,"playlist",false,true))
         assertNull(SoulseekBatchPlan.prepare(valid,"album",true,false))
-        assertNull(SoulseekBatchPlan.prepare(valid+song("3",""),"album",true,true))
+        assertNull(SoulseekBatchPlan.prepare(valid+song("3",""),"album",true,true,providerAuthorized=true))
         assertNull(SoulseekBatchPlan.prepare((1..65).map{song("$it","Track $it")},"album",true,true))
         assertNull(SoulseekBatchPlan.prepare(listOf(song("1","One")),"album",true,true))
     }
 
     @Test fun batchProgressRequiresOneExplicitDecisionPerTrack() {
         val plan=SoulseekBatchPlan.prepare(listOf(song("1","One"),song("2","Two"),
-            song("3","Three")),"Album",true,true)!!
+            song("3","Three")),"Album",true,true,providerAuthorized=true)!!
         val session=SoulseekBatchSession(plan)
         assertEquals(0,session.index)
         assertEquals(0,session.succeeded)
@@ -128,6 +128,23 @@ class SoulseekBatchPlanTest {
         assertEquals(199,SoulseekBatchPlan.expectedDuration(null,199))
         assertNull(SoulseekBatchPlan.expectedDuration(null,0))
         assertNull(SoulseekBatchPlan.expectedDuration(null,9000))
+    }
+
+    @Test fun nativeKeysRefuseWholeLegacyBatchRegardlessOfSearchMode() {
+        val nativeKeys=listOf("musicbrainz:release:abc","catalog:RELEASE:abc",
+            "itunes:br:track:123","apple_music_web:br:song:123","discogs:release:123",
+            "aria://canonical?recordingId=abc"," BITCHORD://CANONICAL ")
+        for(key in nativeKeys) {
+            val mixed=listOf(song("legacy","First"),song(key,"Second"))
+            assertNull(SoulseekBatchPlan.prepare(mixed,"Album",true,true,
+                automatic=true,providerAuthorized=true))
+            assertNull(SoulseekBatchPlan.prepare(mixed,"Album",true,true,
+                automatic=false,providerAuthorized=true))
+        }
+        val legacy=listOf(song("src:provider::track","First"),song("2","Second"))
+        assertNotNull(SoulseekBatchPlan.prepare(legacy,"Album",true,true,automatic=true))
+        assertNotNull(SoulseekBatchPlan.prepare(legacy,"Album",true,true,providerAuthorized=true))
+        assertNull(SoulseekBatchPlan.prepare(legacy,"Album",true,true,providerAuthorized=false))
     }
 
     @Test fun automaticBatchPreservesIdentityOrRefusesEntireMalformedPlan() {

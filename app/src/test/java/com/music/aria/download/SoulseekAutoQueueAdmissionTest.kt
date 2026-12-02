@@ -52,6 +52,17 @@ class SoulseekAutoQueueAdmissionTest {
             "bitchord://canonical?recordingId=synthetic",
             " BITCHORD://CANONICAL ",
             "catalog:",
+            "musicbrainz:release:11111111-1111-4111-8111-111111111111",
+            "musicbrainz:track:11111111-1111-4111-8111-111111111111",
+            "itunes:br:track:123",
+            "itunes:br:album:456",
+            "apple_music_web:br:song:123",
+            "apple_music_web:br:album:456",
+            "discogs:release:123",
+            " DISCOGS:MASTER:456 ",
+            "Aria://Canonical?recordingId=synthetic",
+            "itunes:",
+            "apple_music_web:",
         )
         for(key in marked) {
             assertTrue(SoulseekBatchPlan.requiresCanonicalPreparation(key))
@@ -65,6 +76,30 @@ class SoulseekAutoQueueAdmissionTest {
             assertTrue(entry(id=key).canonicalMetadataMatches())
         }
         assertFalse(SoulseekBatchPlan.requiresCanonicalPreparation(null))
+    }
+
+    @Test fun displayHintsCannotSmuggleAProviderCatalogIdentityIntoLegacyQueue() {
+        val entries=listOf(entry(),entry("rec-2"))
+        val song=com.music.aria.data.model.Song(
+            videoId="rec-1",title="Magnetic",artist="ILLIT",thumbnailUrl=null,
+            albumName="SUPER REAL ME",
+        )
+        assertTrue(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,emptyList()))
+        assertTrue(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,listOf(song)))
+        assertTrue(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,
+            listOf(song,song.copy(videoId="rec-2"))))
+        assertFalse(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,listOf(song,song)))
+        assertFalse(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,
+            listOf(song.copy(videoId="unrelated"))))
+        for(key in listOf("itunes:br:album:101","apple_music_web:br:song:201",
+            "discogs:release:123","musicbrainz:release:malformed","aria://canonical")) {
+            assertFalse(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,
+                listOf(song.copy(albumId=key))))
+            assertFalse(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,
+                listOf(song.copy(localUri=key))))
+        }
+        assertTrue(SoulseekAutoQueueAdmission.allowsSourceSongs(entries,
+            listOf(song.copy(localUri="bitchord://source?id=local"))))
     }
 
     @Test fun malformedIntentMetadataNeverEntersTheServiceQueue() {
