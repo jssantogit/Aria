@@ -1,0 +1,139 @@
+"""Strict aggregate diagnostics for manual context and the qualified discovery lane."""
+import argparse
+import json
+import math
+from pathlib import Path
+
+from report_discovery_replay import PROFILES, MODES, RATE_NAMES
+from report_personal_sessions import validate_arm, summarize as summarize_session
+
+CONTEXT = "ARIA_PERSONAL_CONTEXT_V1,"
+LANE = "ARIA_PERSONAL_LANE_V1,"
+CONTEXT_KEYS = {(12345, 398): 0, (67890, 399): 0, (12345, 400): 2, (67890, 401): 2}
+LANE_KEYS = {(12345, 396), (67890, 397)}
+MAX_BYTES = 32 * 1024 * 1024
+
+
+def parse_context(line):
+    c = line.strip().split(",")
+    if len(c) != 22 or c[0] != CONTEXT[:-1]:
+        raise ValueError("invalid context width")
+    _, w, o, p, m, steps, offset, support, *values = c
+    w, o, offset, support = map(int, (w, o, offset, support))
+    if CONTEXT_KEYS.get((w, o)) != offset or steps != "8" or not 0 <= support <= 8:
+        raise ValueError("invalid context cell")
+    if p not in PROFILES or m not in MODES:
+        raise ValueError("unexpected profile or mode")
+    a, b = validate_arm(values[::2]), validate_arm(values[1::2])
+    if support == 0 and a != b:
+        raise ValueError("unsupported context changed results")
+    return (w, o, p, m), (a, b, support)
+
+
+def parse_lane(line):
+    c = line.strip().split(",")
+    if len(c) != 28 or c[0] != LANE[:-1]:
+        raise ValueError("invalid lane width")
+    _, w, o, p, m, *v = c
+    w, o = int(w), int(o)
+    if (w, o) not in LANE_KEYS or p not in PROFILES or m not in MODES:
+        raise ValueError("invalid lane key")
+    decisions, empty, offered, n, qualified, saturated = map(int, v[:6])
+    if not (0 <= decisions <= 28 and 0 <= empty <= decisions and
+            decisions-empty <= offered <= 48*(decisions-empty) and
+            0 <= qualified <= min(n, decisions-empty) and 0 <= n <= decisions and 0 <= saturated <= n):
+        raise ValueError("invalid lane support")
+    pool = float(v[6]) if v[6] else None
+    rates = [float(x) if x else None for x in v[7:16]]
+    counts = list(map(int, v[16:]))
+    if any(not 0 <= x <= n for x in counts) or sum(counts[:4]) != n or sum(counts[4:]) != n:
+        raise ValueError("invalid lane transitions")
+    # Retained targets cannot move down in a passive ordered subset.
+    if counts[0]+counts[1] > qualified or counts[2] > n-qualified or counts[6] > n-qualified:
+        raise ValueError("lane is not a passive ordered projection")
+    if n == 0:
+        if pool is not None or any(x is not None for x in rates):
+            raise ValueError("undefined lane metrics")
+    else:
+        if pool is None or not math.isfinite(pool) or not 1 <= pool <= 48:
+            raise ValueError("invalid candidate pool")
+        if any(x is None or not math.isfinite(x) or not 0 <= x <= 1 for x in rates):
+            raise ValueError("invalid lane rate")
+        if abs(rates[3]-(counts[0]+counts[2])/n) > 1e-10 or abs(rates[4]-(counts[0]+counts[1])/n) > 1e-10:
+            raise ValueError("lane hits do not reconcile")
+        if rates[0]+1e-10 < saturated/n or (saturated == n and abs(rates[0]-1) > 1e-10):
+            raise ValueError("invalid uniform control")
+        for hit, mrr, discount in ((rates[0], rates[1], rates[2]),
+                (rates[3], rates[5], rates[7]), (rates[4], rates[6], rates[8])):
+            if mrr > discount+1e-10 or discount > hit+1e-10:
+                raise ValueError("invalid rank metric order")
+    return (w, o, p, m), (decisions, empty, offered, n, qualified, saturated, pool, rates, counts)
+
+
+def lane_summary(rows):
+    decisions, empty, offered, n, qualified, saturated = (sum(r[i] for r in rows) for i in range(6))
+    return {"cells": len(rows), "manual_choices": decisions, "empty_lanes": empty, "offered_items": offered,
+            "nonempty_fraction": (decisions-empty)/decisions if decisions else None,
+            "mean_offered_items": offered/decisions if decisions else None,
+            "unseen_choices": n, "qualified_targets": qualified,
+            "target_coverage": qualified/n if n else None, "pools_at_most_10": saturated,
+            "mean_unseen_pool": sum(r[3]*r[6] for r in rows if r[3])/n if n else None,
+            "all_unseen_metrics": {name: sum(r[3]*r[7][i] for r in rows if r[3])/n if n else None
+                                   for i, name in enumerate(RATE_NAMES)},
+            "paired_transitions": [sum(r[8][i] for r in rows) for i in range(7)]}
+
+
+def context_summary(rows):
+    # Same exposure diagnostics, but support is NOT an intervention count.
+    result = summarize_session(rows)
+    result["context_supported_decisions"] = result.pop("recovery_promotions")
+    result["context_supported_pairs"] = result.pop("recovery_active_pairs")
+    return result
+
+
+def aggregate(lines):
+    context, lane = {}, {}
+    for line in lines:
+        for prefix, parser, table in ((CONTEXT, parse_context, context), (LANE, parse_lane, lane)):
+            if prefix in line:
+                k, value = parser(line[line.index(prefix):])
+                if k in table:
+                    raise ValueError("duplicate cell")
+                table[k] = value
+                break
+    for table, keys in ((context, CONTEXT_KEYS), (lane, LANE_KEYS)):
+        expected = {(w,o,p,m) for w,o in keys for p in PROFILES for m in MODES}
+        if table.keys() != expected:
+            raise ValueError("incomplete context or lane matrix")
+    # Replay target count and unfiltered pool size cannot depend on rating mode.
+    for w,o in LANE_KEYS:
+        for p in PROFILES:
+            rows = [lane[w,o,p,m] for m in MODES]
+            if any((r[0],r[3],r[5],r[6]) != (rows[0][0],rows[0][3],rows[0][5],rows[0][6]) for r in rows):
+                raise ValueError("lane target pool differs across rating modes")
+    return {"status": "SYNTHETIC_CALIBRATION_ONLY",
+            "context_rows": len(context), "lane_rows": len(lane),
+            "context": context_summary(list(context.values())),
+            "context_by_start_offset_days": {str(d): context_summary([v for k,v in context.items() if CONTEXT_KEYS[k[:2]] == d]) for d in (0,2)},
+            "context_drift_by_start_offset_days": {str(d): context_summary([v for k,v in context.items() if CONTEXT_KEYS[k[:2]] == d and k[2] == "DRIFT"]) for d in (0,2)},
+            "context_profiles": {p: context_summary([v for k,v in context.items() if k[2] == p]) for p in PROFILES},
+            "lane": lane_summary(list(lane.values())),
+            "lane_worlds": {str(w): lane_summary([v for k,v in lane.items() if k[0] == w]) for w in (12345,67890)},
+            "lane_profiles": {p: lane_summary([v for k,v in lane.items() if k[2] == p]) for p in PROFILES},
+            "lane_modes": {m: lane_summary([v for k,v in lane.items() if k[3] == m]) for m in MODES},
+            "notes": "Context offsets use separate calibration histories, not a within-person time series. Support is not a changed ranking. Discovery metrics include excluded targets as misses; no satisfaction estimate."}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("log", type=Path)
+    args = p.parse_args()
+    with args.log.open("rb") as f:
+        raw = f.read(MAX_BYTES+1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("log too large")
+    print(json.dumps(aggregate(raw.decode("utf-8").splitlines()), sort_keys=True, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
