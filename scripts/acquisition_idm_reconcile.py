@@ -206,7 +206,7 @@ def main():
             listener.soTimeout=750"""),
         ("            fun publishParsed(reply:A0SoulseekSearchResponse,claimed:String):Boolean {\n",
          "            fun publishParsed(reply:A0SoulseekSearchResponse,claimed:String):Boolean {\n"
-         "                if(stopped() || !readerGate.isOpen())return false\n"),
+         "                if(stopped())return false\n"),
         ("            direct=A0DirectPeerSearchCollector { peer ->",
          """            direct=A0DirectPeerSearchCollector(
                 admit={ peer -> SoulseekActiveSession.register(peer,generation) },
