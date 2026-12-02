@@ -59,6 +59,27 @@ class LabPersonalContextSeedsTest {
         assertNull(baseline.predict(row("new-match", "b")))
     }
 
+    @Test fun contextAbstainsWhenMetadataIsIncompleteOrSupportIsOnlyOneTrack() {
+        val seeds = listOf(LabPersonalEvidenceSeed("c", 1.0, 0.5, false),
+            LabPersonalEvidenceSeed("d", 1.0, 0.5, false))
+        val metadata = mapOf("c" to row("c", "b"), "d" to row("d", "b"))
+        val profile = LabPersonalContentProfile(emptyList(), emptyList(), metadata, seeds)
+        val candidate = row("new", "b")
+        assertEquals(0.5, requireNotNull(profile.predict(candidate)).affinity, 1e-12)
+        val oneField = MusicSemanticEvidence("one-field", mapOf(
+            MusicSemanticField.GENRE to MusicSemanticLabels(setOf("g-b"), MusicSemanticCoverage.COMPLETE),
+            MusicSemanticField.STYLE to MusicSemanticLabels(setOf("s-b"), MusicSemanticCoverage.PARTIAL),
+        ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+        assertNull(profile.predict(oneField))
+        val unknown = MusicSemanticEvidence("unknown", mapOf(
+            MusicSemanticField.GENRE to MusicSemanticLabels(setOf("g-b"), MusicSemanticCoverage.UNKNOWN),
+            MusicSemanticField.STYLE to MusicSemanticLabels(setOf("s-b"), MusicSemanticCoverage.UNKNOWN),
+        ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+        assertNull(profile.predict(unknown))
+        val oneDonor = LabPersonalContentProfile(emptyList(), emptyList(), metadata.filterKeys { it == "c" }, seeds.take(1))
+        assertNull(oneDonor.predict(candidate))
+    }
+
     @Test fun contextSelectionIsBoundedAndRejectsFutureHistory() {
         val history = (0 until 30).map { i -> observed("r$i", (30 - i) * 1_000_000L) }
         val ids = history.mapTo(hashSetOf()) { it.recordingId }
