@@ -106,11 +106,10 @@ class LabPersonalAggregateReaderTest {
             ListeningEventDatabase::class.java).allowMainThreadQueries().build()
         try {
             val store = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { cutoff - day })
-            store.setRecordingRating("a", 5.0)
-            store.setRecordingRating("b", 5.0)
             store.setRecordingRating("c", 1.0)
+            store.setRecordingRating("rated-positive", 5.0)
             val small = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()), store,
-                nowEpochMs = { cutoff }).rank(listOf("a", "b", "c", "empty").map(::RecommendationCandidate))
+                nowEpochMs = { cutoff }).rank(listOf("a", "b", "c", "rated-positive", "empty").map(::RecommendationCandidate))
             val empty = small.single { it.recordingId == "empty" }
             val base = small + (0 until 2_100).map { i ->
                 val id = "new-$i"
@@ -135,7 +134,7 @@ class LabPersonalAggregateReaderTest {
             assertEquals(base.map { it.recordingId }.toSet(), output.map { it.recordingId }.toSet())
             assertEquals(base.size, reads.flatten().size)
             val negativeTarget = PersonalRankerPolicy().explicitPreference(1.0) / -PersonalRankerPolicy().minimumExplicitScore
-            val expectedDurableAdjustment = 12.0 * ((2.0 + negativeTarget) / 4.0)
+            val expectedDurableAdjustment = 12.0 * ((1.0 + negativeTarget) / 3.0)
             assertEquals(expectedDurableAdjustment, output.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment, 1e-12)
             assertEquals(small.first { it.recordingId == "a" }, output.first { it.recordingId == "a" })
 
@@ -159,13 +158,14 @@ class LabPersonalAggregateReaderTest {
             assertEquals(base.size, contextOutput.size)
             assertEquals(2_101, contextMetrics.supportedCandidates)
             assertEquals(2_101, contextMetrics.scoreChangedCandidates)
-            assertFalse(contextMetrics.rankingChanged) // Identical candidate semantics: score changes, no order change.
+            assertTrue(contextMetrics.rankingChanged) // Context separates recent manual donors from unobserved matches.
             assertEquals(base.size, reads.flatten().size)
             assertTrue(reads.all { it.size <= 400 })
-            assertEquals(small.first { it.recordingId == "a" }, contextOutput.first { it.recordingId == "a" })
-            assertEquals(small.first { it.recordingId == "b" }, contextOutput.first { it.recordingId == "b" })
-            assertEquals(small.first { it.recordingId == "c" }, contextOutput.first { it.recordingId == "c" })
-            assertTrue(contextOutput.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment > 0.0)
+            for (id in listOf("a", "b", "c", "rated-positive")) {
+                assertEquals(output.first { it.recordingId == id }, contextOutput.first { it.recordingId == id })
+            }
+            assertTrue(contextOutput.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment >
+                output.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment)
 
             reads.clear()
             current = true
