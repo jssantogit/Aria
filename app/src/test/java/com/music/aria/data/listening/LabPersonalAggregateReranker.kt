@@ -60,6 +60,14 @@ internal class LabPersonalAggregateReranker(
             LabPersonalContentProfile(plan.older, plan.recent, donors.filterKeys { it in durableIds })
         }
         val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context)
+        if (!profile.hasPotentialSupport) {
+            // No candidate can obtain the required two corroborating donors in
+            // any horizon. Keep the native ranking without scanning its metadata.
+            if (contextHistory != null && scope.isCurrent()) {
+                onContextDiagnostics(LabPersonalContextDiagnostics(0, 0, false))
+            }
+            return base
+        }
         val output = ArrayList<RankedRecordingCandidate>(base.size)
         val durableOutput = if (durableProfile == null) null else ArrayList<RankedRecordingCandidate>(base.size)
         var contextSupported = 0
