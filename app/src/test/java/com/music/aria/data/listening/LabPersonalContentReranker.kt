@@ -36,20 +36,7 @@ internal class LabPersonalContentReranker(
         if (predictions.isEmpty() || !scope.isCurrent()) return base
         val ranked = base.map { candidate ->
             currentCoroutineContext().ensureActive()
-            val prediction = predictions[candidate.recordingId]
-            if (prediction == null || candidate.components.explicitPreference != 0.0) candidate else {
-                val older = prediction.olderAffinity ?: 0.0
-                val recent = prediction.recentAffinity ?: 0.0
-                val prior = MusicTasteProfileScore(
-                    adjustment = 12.0 * prediction.affinity,
-                    longTermPositive = older.coerceAtLeast(0.0),
-                    longTermNegative = (-older).coerceAtLeast(0.0),
-                    recentPositive = recent.coerceAtLeast(0.0),
-                    recentNegative = (-recent).coerceAtLeast(0.0),
-                    protectedByDirectRating = false,
-                )
-                candidate.withTasteAdjustment(prior, policy)
-            }
+            candidate.withPersonalContentPrediction(predictions[candidate.recordingId], policy)
         }
         if (!scope.isCurrent()) return base
         return ranked.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
