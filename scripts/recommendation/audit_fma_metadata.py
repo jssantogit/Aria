@@ -92,6 +92,22 @@ def source_reference(value):
         return False
 
 
+def compatible_license(title, value):
+    """Conservative positive title agreement; never infer license from a title alone."""
+    try:
+        if not license_candidate(value):
+            return False
+        path = urlsplit(value.strip()).path.rstrip("/")
+        label = normalized(title)
+        if path.startswith("/licenses/by/"):
+            version = path.rsplit("/", 1)[-1]
+            match = re.fullmatch(r"attribution(?: (2\.0|2\.5|3\.0|4\.0)(?: (?:international|unported|generic))?)?", label)
+            return bool(match and (match[1] is None or match[1] == version))
+        return label in {"cc0", "cc0 1.0", "cc0 1.0 universal", "public domain dedication", "cc0 1.0 universal (cc0 1.0) public domain dedication"}
+    except ValueError:
+        return False
+
+
 def audit(curated, raw, excluded):
     deny_tracks, deny_artists, deny_names = excluded
     rows, artist_splits, name_splits = {}, defaultdict(set), defaultdict(set)
@@ -136,11 +152,7 @@ def audit(curated, raw, excluded):
                 or not normalized(license_title) or normalized(raw_row["license_title"]) != normalized(license_title)):
             counts["raw_curated_disagreement"] += 1
             continue
-        try:
-            allowed = license_candidate(raw_row["license_url"])
-        except ValueError:
-            allowed = False
-        if not allowed:
+        if not compatible_license(license_title, raw_row["license_url"]):
             counts["outside_conservative_license_subset"] += 1
             continue
         if not source_reference(raw_row["track_url"]):
