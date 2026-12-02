@@ -36,6 +36,57 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @RunWith(RobolectricTestRunner::class)
 class MusicBrainzReleaseGraphIndexTest {
+    @Test fun directReleaseGraphStatusRoundTripsAndInvalidatesAcquisitionOnCorrection() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(), CanonicalCatalogDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        try {
+            val release = "541adf5a-48d4-4f7b-a7bb-afd3cea5af27"
+            val group = "529f87a1-1081-48a4-8ee1-3c08de229858"
+            val track = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            val recording = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+            val graph = MusicBrainzCatalogReleaseDetail(
+                release, group, "Fixture Album", "Fixture Artist", "BR", "2024-03-25",
+                listOf(MusicBrainzCatalogTrack(track, recording, "Fixture Song", 1, 1,
+                    120_000, artistDisplay = "Fixture Artist")),
+                completeness = MusicBrainzReleaseJsonCompleteness(true, true, true),
+                hasCompleteTracklist = true,
+                status = "Official",
+                artistCreditNames = listOf("Fixture Artist"),
+            )
+            val index = MusicBrainzCatalogIndex(db,
+                cacheRead = ProviderCachedReadAccess.permissiveForUnitTests())
+            val dao = db.catalogDao()
+            val reader = com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader(dao)
+
+            // No prior search/browse observation is seeded.
+            assertNull(dao.entityIdForExternalIdentity("musicbrainz", "release", release))
+            val local = checkNotNull(index.persistReleaseDetail(graph))
+            assertEquals("Official", dao.musicBrainzReleaseEnrichment(local)?.status)
+            val cached = checkNotNull(index.cachedRelease(release))
+            assertEquals("Official", cached.status)
+            // Cached display metadata must not mint fresh source completeness.
+            assertEquals(MusicBrainzReleaseJsonCompleteness(), cached.completeness)
+            assertTrue(!cached.hasCompleteTracklist)
+            val prepared = checkNotNull(reader.prepareTrack(release, recording, track, group))
+            assertEquals(com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader.Preflight.READY,
+                reader.preflight(listOf(prepared)))
+
+            // A later explicit contradictory status must supersede stale search metadata.
+            assertEquals(local, index.persistReleaseDetail(graph.copy(status = "Bootleg")))
+            assertEquals("Bootleg", index.cachedRelease(release)?.status)
+            assertNull(reader.prepareTrack(release, recording, track, group))
+            assertEquals(com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader.Preflight.STALE_TARGET,
+                reader.preflight(listOf(prepared)))
+
+            // An incomplete later observation cannot synthesize Official.
+            assertEquals(local, index.persistReleaseDetail(graph.copy(status = null)))
+            assertEquals("Bootleg", dao.musicBrainzReleaseEnrichment(local)?.status)
+            assertNull(reader.prepareTrack(release, recording, track, group))
+        } finally { db.close() }
+    }
+
+
     // Synthetic MusicBrainz response: schema-valid zero and positive positions must round-trip.
     @Test fun zeroAndPositivePositionsRoundTripThroughRoomWithoutPartialEdition() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(
