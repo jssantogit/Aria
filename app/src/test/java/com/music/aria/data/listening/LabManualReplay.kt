@@ -57,6 +57,7 @@ internal data class LabManualReplayPair(
     val familiarity: Map<LabManualChoiceFamiliarity, LabManualChoiceSlice>,
     val currentRating: Map<LabManualChoiceRating, LabManualChoiceSlice>,
     val transitions: LabManualChoiceTransitions,
+    val discovery: LabDiscoverySummary,
 )
 
 internal object LabManualReplay {
@@ -90,6 +91,7 @@ internal object LabManualReplay {
             val challengerPosition: Int?,
         )
         val pairs = ArrayList<PairedChoice>(targets.size)
+        val discovery = ArrayList<LabDiscoveryChoice>()
         for ((index, choice) in targets) {
             val prior = history.take(index)
             val priorRatings = ratings.filter { it.at < choice.startedAt }
@@ -116,8 +118,11 @@ internal object LabManualReplay {
                 val position = ranking.indexOf(choice.recordingId)
                 return if (position >= 0) position + 1 else null
             }
-            val referencePosition = position(reference(request()))
-            val challengerPosition = position(challenger(request()))
+            val referenceRanking = reference(request()).toList()
+            val challengerRanking = challenger(request()).toList()
+            val referencePosition = position(referenceRanking)
+            val challengerPosition = position(challengerRanking)
+            labUnobservedChoice(eligible, prior, choice.recordingId, referenceRanking, challengerRanking)?.let(discovery::add)
             pairs.add(PairedChoice(familiarity, rating, referencePosition, challengerPosition))
         }
         fun metrics(positions: List<Int?>): LabManualChoiceMetrics {
@@ -159,6 +164,8 @@ internal object LabManualReplay {
         }
         check(familiarity.values.sumOf { it.reference.choices } == pairs.size)
         check(currentRating.values.sumOf { it.reference.choices } == pairs.size)
-        return LabManualReplayPair(overall(total.reference), overall(total.challenger), familiarity, currentRating, total.transitions)
+        check(discovery.size == familiarity.getValue(LabManualChoiceFamiliarity.NO_PRIOR_OBSERVATION).reference.choices)
+        return LabManualReplayPair(overall(total.reference), overall(total.challenger), familiarity, currentRating,
+            total.transitions, labSummarizeDiscovery(discovery, k))
     }
 }
