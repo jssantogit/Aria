@@ -81,14 +81,17 @@ class LabPersonalContextSeedsTest {
         assertNull(oneDonor.predict(candidate))
     }
 
-    @Test fun contextSelectionIsBoundedAndRejectsFutureHistory() {
+    @Test fun contextSelectionIsBoundedAndIgnoresOutOfWindowHistoryButRejectsEligibleCorruption() {
         val history = (0 until 30).map { i -> observed("r$i", (30 - i) * 1_000_000L) }
         val ids = history.mapTo(hashSetOf()) { it.recordingId }
         val selected = labPersonalContextSeeds(history, emptyMap(), ids, cutoff)
         assertEquals(history.takeLast(16).asReversed().map { it.recordingId }, selected.map { it.recordingId })
+        assertEquals(selected, labPersonalContextSeeds(history + observed("r0", 0), emptyMap(), ids, cutoff))
+        val malformed = history + LabObservation("bad", cutoff - 1_000_000L, cutoff - 2_000_000L,
+            true, LabOutcome.COMPLETED)
         try {
-            labPersonalContextSeeds(history + observed("r0", 0), emptyMap(), ids, cutoff)
-            fail("Noncausal history accepted")
+            labPersonalContextSeeds(malformed, emptyMap(), ids + "bad", cutoff)
+            fail("Eligible malformed recent history accepted")
         } catch (_: IllegalArgumentException) { }
     }
 }
