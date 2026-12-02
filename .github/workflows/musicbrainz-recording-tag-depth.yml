@@ -62,6 +62,15 @@ jobs:
           if any(r["status"] == "invalid_selection" or r["diverse_invariant"] != "true" or r["lead_diverse_invariant"] != "true" for r in rows):
               raise SystemExit("Invalid selector output")
           union_rows = [dict(item.split("=",1) for item in line.split("|")[1:]) for line in union_lines]
+          offset_rows = [dict(item.split("=",1) for item in line.split("|")[1:]) for line in offset_lines]
+          if len(offset_rows) != len(tags) * 5:
+              raise SystemExit("Incomplete deep-offset probe corpus")
+          expected_offsets = {(tag, str(offset)) for tag in tags for offset in (500,1000,2000,5000,10000)}
+          offset_keys = {(r["tag"], r["offset"]) for r in offset_rows}
+          if offset_keys != expected_offsets or len(offset_keys) != len(offset_rows):
+              raise SystemExit("Duplicate or missing deep-offset probe")
+          if any(r["invariant"] != "true" or r["status"] == "invalid_selection" for r in offset_rows):
+              raise SystemExit("Invalid deep-offset selector output")
           if len(union_rows) != len(tags) or {r["tag"] for r in union_rows} != set(tags):
               raise SystemExit("Incomplete merged candidate corpus")
           if any(r["invariant"] != "true" or r["lead_diverse_invariant"] != "true" or r["status"] == "invalid_selection" for r in union_rows):
