@@ -1,6 +1,9 @@
 package com.music.aria.acquisition.a0
 
+import com.music.aria.data.catalog.metadata.ItunesAlbumLookupObservation
+import com.music.aria.data.catalog.metadata.ItunesCatalogFailure
 import com.music.aria.data.catalog.metadata.ItunesCatalogItem
+import com.music.aria.data.catalog.metadata.ItunesCatalogResult
 import com.music.aria.data.catalog.metadata.ItunesCatalogItemType
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.catalog.metadata.ItunesEditorialReleaseFormat
@@ -46,6 +49,31 @@ class A0ItunesNativeEditionProofTest {
         storeUrl = "https://music.apple.com/br/album/fixture/101",
     )
 
+    private fun lookup(album: ItunesEditorialRelease): ItunesCatalogResult.Success {
+        val header = ItunesCatalogItem(
+            type = ItunesCatalogItemType.ALBUM, id = album.appleCollectionId,
+            storefront = album.storefront, title = album.title, artistName = album.artistName,
+            artistId = album.artistId, collectionId = null, storeUrl = album.storeUrl,
+            releaseDate = album.releaseDate, genre = album.genre, durationMs = null,
+            trackNumber = null, discNumber = null, upc = album.upc,
+            trackCount = album.trackCount,
+        )
+        return ItunesCatalogResult.Success(
+            items = listOf(header) + album.tracks,
+            albumLookupObservation = ItunesAlbumLookupObservation(
+                declaredResults = album.tracks.size + 1, rawRows = album.tracks.size + 1,
+                matchingSongRows = album.tracks.size, matchingNonSongRows = 0,
+                foreignSongRows = 0, rejectedSongRows = 0, removedDuplicateOrDisputedSongs = 0,
+            ),
+        )
+    }
+
+    private fun A0ItunesNativeEditionProof.project(
+        album: ItunesEditorialRelease,
+        candidates: List<MusicBrainzCatalogReleaseDetail>,
+        complete: Boolean,
+    ) = project(album.storefront, album.appleCollectionId, lookup(album), candidates, complete)
+
     private fun mb() = MusicBrainzCatalogReleaseDetail(
         musicBrainzId = release, groupMbid = group, title = "Fixture Album",
         artistDisplay = "Fixture Artist", country = "KR", releaseDate = "2024-03-25",
@@ -58,17 +86,20 @@ class A0ItunesNativeEditionProofTest {
         completeness = MusicBrainzReleaseJsonCompleteness(true, true, true),
     )
 
-    private fun policy(apple: Boolean = true, identity: Boolean = true) =
+    private fun policy(apple: Boolean = true, identity: Boolean = true,
+        mbEditorial: Boolean = true) =
         ProviderCapabilityPolicy(
             listOf(
                 ProviderDescriptor(BuiltInProviderKeys.ITUNES,
                     setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY), ProviderReadiness.READY),
                 ProviderDescriptor(BuiltInProviderKeys.MUSICBRAINZ,
-                    setOf(ProviderCapability.IDENTITY), ProviderReadiness.READY),
+                    setOf(ProviderCapability.IDENTITY, ProviderCapability.EDITORIAL_DISCOGRAPHY),
+                    ProviderReadiness.READY),
             ),
             mapOf(
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(
-                    ProviderChoice(BuiltInProviderKeys.ITUNES, apple, 0)),
+                    ProviderChoice(BuiltInProviderKeys.ITUNES, apple, 0),
+                    ProviderChoice(BuiltInProviderKeys.MUSICBRAINZ, mbEditorial, 1)),
                 ProviderCapability.IDENTITY to listOf(
                     ProviderChoice(BuiltInProviderKeys.MUSICBRAINZ, identity, 0)),
             ),
@@ -107,7 +138,7 @@ class A0ItunesNativeEditionProofTest {
             completeness = mb.completeness.copy(offsetsValid = false))), true))
         assertNull(session().project(album, listOf(mb, mb.copy(musicBrainzId = other)), true))
         assertNull(session().project(album, listOf(mb, mb.copy(title = "Conflicting")), true))
-        assertNull(session().project(album.copy(musicBrainzReleaseId = other), listOf(mb), true))
+        assertNull(session().project("br", 999, lookup(album), listOf(mb), true))
         assertNull(session().project(album.copy(tracks = listOf(
             album.tracks.first().copy(storefront = "us"), album.tracks.last())), listOf(mb), true))
         assertNull(session().project(album.copy(tracks = listOf(
@@ -139,7 +170,18 @@ class A0ItunesNativeEditionProofTest {
         }
         assertNull(A0ItunesNativeEditionProof.open(ProviderPolicyGate(policy(apple = false)), "g") { true })
         assertNull(A0ItunesNativeEditionProof.open(ProviderPolicyGate(policy(identity = false)), "g") { true })
+        assertNull(A0ItunesNativeEditionProof.open(
+            ProviderPolicyGate(policy(mbEditorial = false)), "g") { true })
         assertNull(A0ItunesNativeEditionProof.open(null, "g") { true })
+        val mbGate = ProviderPolicyGate(policy())
+        val mbSession = session(mbGate)
+        val mbJob = Job()
+        val unregisterMb = mbSession.cancelJobOnRevoke(mbJob)
+        assertNotNull(mbSession.project(album(), listOf(mb()), true))
+        mbGate.replace(policy(mbEditorial = false))
+        assertTrue(mbJob.isCancelled)
+        assertFalse(mbSession.isCurrent())
+        unregisterMb()
 
         var checks = 0
         val stale = session(current = { ++checks < 3 })
@@ -159,6 +201,45 @@ class A0ItunesNativeEditionProofTest {
         assertNull(session.project(album(), listOf(changed), true))
         assertNull(session.project(album(), listOf(mb), true))
         assertFalse(session.isCurrent())
+    }
+
+    @Test fun nativeLookupCountersCannotHideMissingOrForeignRows() {
+        val result = lookup(album())
+        val counts = checkNotNull(result.albumLookupObservation)
+        fun reject(observation: ItunesCatalogResult) {
+            assertNull(session().project("br", 101, observation, listOf(mb()), true))
+        }
+        reject(result.copy(possiblyTruncated = true))
+        reject(result.copy(albumLookupObservation = null))
+        reject(result.copy(albumLookupObservation = counts.copy(declaredResults = 4)))
+        reject(result.copy(albumLookupObservation = counts.copy(rawRows = 4)))
+        reject(result.copy(albumLookupObservation = counts.copy(matchingSongRows = 3)))
+        reject(result.copy(albumLookupObservation = counts.copy(foreignSongRows = 1)))
+        reject(result.copy(albumLookupObservation = counts.copy(rejectedSongRows = 1)))
+        reject(result.copy(albumLookupObservation = counts.copy(removedDuplicateOrDisputedSongs = 1)))
+        reject(result.copy(albumLookupObservation = counts.copy(matchingNonSongRows = 1)))
+        reject(result.copy(albumLookupObservation = counts.copy(verifiedMusicVideoRows = 1)))
+        reject(result.copy(albumLookupObservation = counts.copy(verifiedBookletRows = 1)))
+        reject(ItunesCatalogResult.Failure(ItunesCatalogFailure.MALFORMED_RESPONSE))
+        assertNotNull(session().project("br", 101, result, listOf(mb()), true))
+    }
+
+    @Test fun unchangedProjectionDoesNotExcuseChangedNativeObservation() {
+        val album = album()
+        val mb = mb()
+        val first = session()
+        assertNotNull(first.project(album, listOf(mb), true))
+        val modified = album.copy(tracks = listOf(
+            album.tracks.first().copy(durationMs = 121_000), album.tracks.last(),
+        ))
+        assertNull(first.project(modified, listOf(mb), true))
+        assertFalse(first.isCurrent())
+
+        val second = session()
+        assertNotNull(second.project(album, listOf(mb), true))
+        assertNull(second.project(album, listOf(mb, mb.copy(
+            musicBrainzId = other, title = "Unrelated")), true))
+        assertFalse(second.isCurrent())
     }
 
     @Test fun cancellationPropagatesAndCannotRestoreTheSession() {
