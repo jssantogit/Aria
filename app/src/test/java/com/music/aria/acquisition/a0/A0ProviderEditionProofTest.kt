@@ -13,16 +13,16 @@ class A0ProviderEditionProofTest {
         for(provider in A0ProviderEditionProof.Provider.values()) {
             val itunes=provider==A0ProviderEditionProof.Provider.ITUNES
             val apple=provider==A0ProviderEditionProof.Provider.APPLE_MUSIC
-            val key=A0ProviderEditionProof.Key(provider,if(itunes||apple)"br" else "fixture-store",
+            val key=A0ProviderEditionProof.Key(provider,if(itunes||apple)"br" else "release-position",
                 when {
                     itunes -> "itunes:br:album:123"
                     apple -> "apple_music_web:br:album:123"
-                    else -> "release"
+                    else -> "discogs:release:123"
                 })
             fun trackKey(n:Int)=when {
                 itunes -> "itunes:br:track:$n"
                 apple -> "apple_music_web:br:song:$n"
-                else -> "source-$n"
+                else -> "discogs:release:123:position:$n"
             }
             val slots=(1..4).map { canonical(it) }
             val source=A0ProviderEditionProof.Source(key,"revision-1",true,
@@ -63,6 +63,22 @@ class A0ProviderEditionProofTest {
                     val wrongClaims=cross.claims.toMutableList().apply { this[0]=this[0].copy(sourceKey=badTrack) }
                     assertNull(check(s=source.copy(slots=wrongSlots),x=cross.copy(claims=wrongClaims)))
                 }
+            }
+            if(!itunes && !apple) {
+                for(badKey in listOf("release","discogs:master:123","discogs:release:0123")) {
+                    val wrong=key.copy(releaseKey=badKey)
+                    assertNull(check(s=source.copy(key=wrong),x=cross.copy(key=wrong)))
+                }
+                for(badTrack in listOf("source-1","discogs:release:456:position:1",
+                    "discogs:release:123:position:A1","discogs:release:123:position:2-1",
+                    "discogs:release:123:position:01","discogs:release:123:position:2")) {
+                    val wrongSlots=source.slots.toMutableList().apply { this[0]=this[0].copy(key=badTrack) }
+                    val wrongClaims=cross.claims.toMutableList().apply { this[0]=this[0].copy(sourceKey=badTrack) }
+                    assertNull(check(s=source.copy(slots=wrongSlots),x=cross.copy(claims=wrongClaims)))
+                }
+                val multiSlots=source.slots.map { it.copy(key="discogs:release:123:position:1-"+it.track) }
+                val multiClaims=cross.claims.zip(multiSlots).map { (claim,slot) -> claim.copy(sourceKey=slot.key) }
+                assertNotNull(check(s=source.copy(slots=multiSlots),x=cross.copy(claims=multiClaims)))
             }
             assertFalse(preview.authorizesTransfer)
             assertFalse(preview.authorizesPublication)
