@@ -164,8 +164,12 @@ class LabPersonalAggregateReaderTest {
             for (id in listOf("a", "b", "c", "rated-positive")) {
                 assertEquals(output.first { it.recordingId == id }, contextOutput.first { it.recordingId == id })
             }
-            assertTrue(contextOutput.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment >
-                output.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment)
+            val contextAWeight = 0.5 * (1.0 - 36.0 / 48.0)
+            val contextBWeight = 0.5 * (1.0 - 24.0 / 48.0)
+            val contextAffinity = (contextAWeight + contextBWeight) / (1.0 + contextAWeight + contextBWeight)
+            val expectedContextAdjustment = 12.0 * (0.35 * (expectedDurableAdjustment / 12.0) + 0.65 * contextAffinity)
+            assertEquals(expectedContextAdjustment,
+                contextOutput.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment, 1e-12)
 
             reads.clear()
             current = true
