@@ -127,6 +127,13 @@ internal data class DiscogsNativeTrack(
     val durationMs: Long? = null,
 )
 
+/** Strict flat raw-track observation for acquisition only. It does not
+ * establish a cross-provider match or a global Discogs recording identity. */
+internal data class DiscogsAcquisitionTrackObservation(
+    val rawRows: Int,
+    val explicitFlatTrackRows: Int,
+)
+
 internal data class DiscogsRecord(
     val link: DiscogsLink,
     val title: String,
@@ -145,6 +152,7 @@ internal data class DiscogsRecord(
     /** null only for older/programmatically constructed records. */
     val nativeTracklist: List<DiscogsNativeTrack>? = null,
     val nativeTracklistIncomplete: Boolean = false,
+    val acquisitionTrackObservation: DiscogsAcquisitionTrackObservation? = null,
 ) {
     val attributionUrl: String get() = link.attributionUrl
     val displayTracks: List<DiscogsNativeTrack> get() =
@@ -297,6 +305,19 @@ internal object DiscogsRecordParser {
                 title = title,
                 nativeTracklist = nativeTracks.tracks,
                 nativeTracklistIncomplete = nativeTracks.incomplete,
+                acquisitionTrackObservation = DiscogsAcquisitionTrackObservation(
+                    rawRows = tracks.size,
+                    explicitFlatTrackRows = tracks.count { row ->
+                        val type = row["type_"] as? JsonPrimitive
+                        val position = row["position"] as? JsonPrimitive
+                        val children = row["sub_tracks"]
+                        type?.isString == true && type.contentOrNull == "track" &&
+                            position?.isString == true &&
+                            Regex("^[1-9][0-9]{0,3}(?:-[1-9][0-9]{0,3})?$")
+                                .matches(position.contentOrNull.orEmpty()) &&
+                            (children == null || (children is JsonArray && children.isEmpty()))
+                    },
+                ),
                 artistNames = names,
                 artistIds = artistIds,
                 country = obj.clean("country", 80),
