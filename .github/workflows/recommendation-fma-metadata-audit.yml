@@ -1,0 +1,33 @@
+name: Recommendation FMA metadata audit
+on:
+  push:
+    branches:
+      - lab/recommendation-discovery-20261202
+    paths:
+      - .github/workflows/recommendation-fma-metadata-audit.yml
+      - scripts/recommendation/audit_fma_metadata.py
+      - scripts/recommendation/test_audit_fma_metadata.py
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: recommendation-fma-metadata-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  metadata:
+    if: github.repository == 'jssantogit/Aria' && github.ref == 'refs/heads/lab/recommendation-discovery-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test offline FMA audit contracts
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_audit_fma_metadata.py'
+      - name: Fetch published metadata archives only
+        run: |
+          mkdir -p "$RUNNER_TEMP/aria-fma"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 360 --max-filesize 419430400 'https://os.unil.cloud.switch.ch/fma/fma_metadata.zip' -o "$RUNNER_TEMP/aria-fma/fma_metadata.zip"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 --max-filesize 4194304 'https://huggingface.co/datasets/gclef-cmu/freetzan/resolve/a272f55063e6ead720fc41656f45c11cb150505c/metadata.csv' -o "$RUNNER_TEMP/aria-fma/freetzan.csv"
+      - name: Aggregate-only candidate audit (no audio or holdout identities)
+        run: python3 scripts/recommendation/audit_fma_metadata.py "$RUNNER_TEMP/aria-fma/fma_metadata.zip" "$RUNNER_TEMP/aria-fma/freetzan.csv"
