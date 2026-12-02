@@ -35,6 +35,7 @@ internal class LabRoomBaselineArm private constructor(
     private val rotateExposureArtist: Boolean,
     private val supplementManualCompletion: Boolean,
     private val recoverPersonalSession: Boolean,
+    private val captureDiscoveryLane: Boolean,
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
     private var sequence = 0
@@ -112,6 +113,8 @@ internal class LabRoomBaselineArm private constructor(
     private var lastCutoff: Long? = null
     var personalRecoveryPromotions: Int = 0
         private set
+    var personalDiscoveryLane: List<String> = emptyList()
+        private set
 
     suspend fun rank(request: LabDecisionRequest): List<String> {
         require(request.eligible == eligible)
@@ -185,6 +188,13 @@ internal class LabRoomBaselineArm private constructor(
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT,
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES ->
                 pipeline.rank().let { ranked ->
+                    if (captureDiscoveryLane) personalDiscoveryLane = labPersonalDiscoveryLane(ranked.map { row ->
+                        val base = row.base.base
+                        val behavior = base.features.behaviorSummary
+                        LabPersonalDiscoveryCandidate(base.recordingId, behavior.starts > 0L ||
+                            behavior.completions > 0L || behavior.earlySkips > 0L || behavior.lateSkips > 0L ||
+                            behavior.interruptions > 0L, base.features.explicitRating, base.components.tasteProfileAdjustment)
+                    })
                     if (recoverPersonalSession) LabPersonalRecovery.reorder(ranked.map { candidate ->
                         val base = candidate.base.base
                         val behavior = base.features.behaviorSummary
@@ -297,6 +307,7 @@ internal class LabRoomBaselineArm private constructor(
             rotateExposureArtist: Boolean = false,
             supplementManualCompletion: Boolean = false,
             recoverPersonalSession: Boolean = false,
+            captureDiscoveryLane: Boolean = false,
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
             require(releases.all { it.key in credits && it.value.isNotBlank() })
@@ -316,6 +327,7 @@ internal class LabRoomBaselineArm private constructor(
                 !rotateExposureArtist && projectedFactors.isEmpty()))
             require(!recoverPersonalSession || (policyMode == LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES &&
                 !rotateExposureArtist && !supplementManualCompletion && projectedFactors.isEmpty()))
+            require(!captureDiscoveryLane || (policyMode == LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES && !recoverPersonalSession))
             val provider = if (metadata.isEmpty()) CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER
                 else "opensubsonic:lab"
             val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java)
@@ -324,7 +336,7 @@ internal class LabRoomBaselineArm private constructor(
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
                 val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider, secondaryMetadata.isNotEmpty(), factorModel,
-                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion, recoverPersonalSession)
+                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion, recoverPersonalSession, captureDiscoveryLane)
                 try {
                     arm.seed(credits, releases, metadata, secondaryMetadata)
                     return arm
