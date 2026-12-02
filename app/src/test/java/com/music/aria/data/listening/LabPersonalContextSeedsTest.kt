@@ -81,6 +81,35 @@ class LabPersonalContextSeedsTest {
         assertNull(oneDonor.predict(candidate))
     }
 
+    @Test fun weakerPositiveContextCannotDiminishDurableAffinity() {
+        fun evidence(id: String, style: String) = MusicSemanticEvidence(id, mapOf(
+            MusicSemanticField.GENRE to MusicSemanticLabels(setOf("shared"), MusicSemanticCoverage.COMPLETE),
+            MusicSemanticField.STYLE to MusicSemanticLabels(setOf(style), MusicSemanticCoverage.COMPLETE),
+        ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+        val durable = listOf(
+            LabPersonalEvidenceSeed("old-1", 1.0, 1.0, true),
+            LabPersonalEvidenceSeed("old-2", 1.0, 1.0, true),
+        )
+        val context = listOf(
+            LabPersonalEvidenceSeed("new-1", 1.0, 0.5, false),
+            LabPersonalEvidenceSeed("new-2", 1.0, 0.5, false),
+        )
+        val metadata = mapOf(
+            "old-1" to evidence("old-1", "old"),
+            "old-2" to evidence("old-2", "old"),
+            "new-1" to evidence("new-1", "new"),
+            "new-2" to evidence("new-2", "new"),
+        )
+        val candidate = evidence("candidate", "old")
+        val durableOnly = LabPersonalContentProfile(durable, emptyList(), metadata.filterKeys { it.startsWith("old-") })
+        val withContext = LabPersonalContentProfile(durable, emptyList(), metadata, context)
+        val baseline = requireNotNull(durableOnly.predict(candidate))
+        val contextual = requireNotNull(withContext.predict(candidate))
+        assertEquals(2, contextual.contextSupport)
+        assertTrue(requireNotNull(contextual.contextAffinity) < baseline.affinity)
+        assertEquals(baseline.affinity, contextual.affinity, 1e-12)
+    }
+
     @Test fun contextSelectionIsBoundedAndIgnoresOutOfWindowHistoryButRejectsEligibleCorruption() {
         val history = (0 until 30).map { i -> observed("r$i", (30 - i) * 1_000_000L) }
         val ids = history.mapTo(hashSetOf()) { it.recordingId }
