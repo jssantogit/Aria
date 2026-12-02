@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Pinned integration candidate, no blanket conflict resolution or network."""
+import re
+import subprocess
+from pathlib import Path
+
+NATIVE = "f49952cc778c7fb17af68a8e9f759754f66fdd20"
+AUX = "a129903b2f390f0105a6aca19184ab92c99895e3"
+ROOT = "app/src/main/java/com/music/aria/"
+SESSION = ROOT + "acquisition/a0/SoulseekActiveSession.kt"
+DAO = ROOT + "data/catalog/CanonicalCatalogDao.kt"
+ROUTE = ROOT + "download/SoulseekDownloadRouting.kt"
+TEST = "app/src/test/java/com/music/aria/download/SoulseekDownloadRoutingTest.kt"
+BLOBS = {
+    SESSION: ("0a48e5f934793d910f8ef5eb3b64656bd220f9ec", "2cd470f39be873f2f2ac7be9d5dceda83e06ae89"),
+    DAO: ("87175029e62b3f18f54db0e8e986631690c231b6", "e6cfabc5d07c12d03078ff7208e30ae34ba488b1"),
+    ROUTE: ("5d970cb869ccf10f1c101917da3699533822a174", "5da5b7406ec2160347c632331c5581b8ffdcd991"),
+    TEST: ("24646ea730e154186b046118dd722311fbec8e55", "12d7d587bf71f5fd6db205a9e1c943e28caf4803"),
+}
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True)
+
+def rep(s, a, b):
+    if s.count(a) != 1:
+        raise RuntimeError("Unexpected anchor: " + a[:100])
+    return s.replace(a, b, 1)
+
+def stage(path, content):
+    Path(path).write_text(content, encoding="utf-8")
+    git("add", "--", path)
+
+def patch(path, changes):
+    s = Path(path).read_text(encoding="utf-8")
+    for a, b in changes:
+        s = rep(s, a, b)
+    stage(path, s)
+
+def source(n, path):
+    return git("show", f":{n}:{path}")
+
+def main():
+    if git("rev-parse", "HEAD").strip() != NATIVE or git("rev-parse", "MERGE_HEAD").strip() != AUX:
+        raise RuntimeError("Unexpected integration parents")
+    actual = set(git("diff", "--name-only", "--diff-filter=U").splitlines())
+    if actual != set(BLOBS):
+        raise RuntimeError(f"Unexpected conflicts: {sorted(actual)}")
+    for path, (ours, theirs) in BLOBS.items():
+        if git("rev-parse", f":2:{path}").strip() != ours or git("rev-parse", f":3:{path}").strip() != theirs:
+            raise RuntimeError(f"Unreviewed source blob: {path}")
+
+    s = source(2, SESSION)
+    s = rep(s, "    private val activeTransfers = mutableSetOf<A0ObservedCandidateHandoff>()",
+        "    private val activeTransfers = mutableSetOf<A0ObservedCandidateHandoff>()\n"
+        "    private val activeAutoTransfers = mutableSetOf<A0ServerAssociatedTransfer>()")
+    s = rep(s, "    @Synchronized fun generation(): Long = epoch",
+        """    /** Capture permission at the queue boundary, not at a later worker. */
+    @Synchronized fun admitAutoSession(gate: ProviderPolicyGate?): Long? =
+        if (bindDownloadPermission(gate)) epoch else null
+
+    @Synchronized fun isDownloadSessionCurrent(expected: Long): Boolean =
+        epoch == expected && downloadAuthorized()
+
+    @Synchronized fun registerAutoTransfer(
+        transfer: A0ServerAssociatedTransfer, expectedGeneration: Long,
+    ): Boolean {
+        if (!isDownloadSessionCurrent(expectedGeneration)) {
+            transfer.cancel()
+            return false
+        }
+        activeAutoTransfers.add(transfer)
+        return true
+    }
+
+    @Synchronized fun detachAutoTransfer(transfer: A0ServerAssociatedTransfer) {
+        activeAutoTransfers.remove(transfer)
+    }
+
+    @Synchronized fun generation(): Long = epoch""")
+    s = rep(s, "        val listeners = searchListeners.toList()",
+        "        val automatic = activeAutoTransfers.toList()\n        val listeners = searchListeners.toList()")
+    s = rep(s, "        activeTransfers.clear()\n        searchListeners.clear()",
+        "        activeTransfers.clear()\n        activeAutoTransfers.clear()\n        searchListeners.clear()")
+    s = rep(s, "        transfers.forEach { runCatching { it.cancel() } }",
+        "        transfers.forEach { runCatching { it.cancel() } }\n"
+        "        automatic.forEach { runCatching { it.cancel() } }")
+    stage(SESSION, s)
+
+    # Both sides add independent DAO methods at the same insertion point.
+    s = Path(DAO).read_text(encoding="utf-8")
+    regions = list(re.finditer(r"(?m)^<<<<<<< [^\n]+\n([\s\S]*?)^=======\n([\s\S]*?)^>>>>>>> [^\n]+\n", s))
+    if len(regions) != 1:
+        raise RuntimeError("Unexpected DAO conflict regions")
+    r = regions[0]
+    a, b = r.group(1), r.group(2)
+    if "fun amsLandingCache(" not in a or "fun acquisitionRecordingSlots(" not in b or "fun acquisitionReleaseEvidence(" not in b:
+        raise RuntimeError("Unreviewed DAO conflict")
+    stage(DAO, s[:r.start()] + a.rstrip() + "\n\n" + b + s[r.end():])
+
+    s = source(3, ROUTE)
+    s = rep(s, "import java.text.Normalizer",
+        "import com.music.aria.data.providers.ProviderRuntime\n"
+        "import com.music.aria.acquisition.a0.SoulseekActiveSession\nimport java.text.Normalizer")
+    s = rep(s, "        creditedArtists:List<String> = emptyList()\n    ):Decision {",
+        """        creditedArtists:List<String> = emptyList(),
+        providerAuthorized:Boolean = SoulseekActiveSession.bindDownloadPermission(
+            ProviderRuntime.gateOrNull(),
+        ),
+    ):Decision {""")
+    s = rep(s, "        if (!pilotAvailable) return Decision.Unavailable",
+        "        if (!pilotAvailable || !providerAuthorized) return Decision.Unavailable")
+    s = rep(s, "    ): PreparedManualSearch? {",
+        """        providerAuthorized:Boolean = SoulseekActiveSession.bindDownloadPermission(
+            ProviderRuntime.gateOrNull(),
+        ),
+    ): PreparedManualSearch? {""")
+    s = rep(s, "val routed = route(artist, title, count, pilotAvailable, creditedArtists)",
+        "val routed = route(artist, title, count, pilotAvailable, creditedArtists, providerAuthorized)")
+    stage(ROUTE, s)
+
+    s = source(3, TEST)
+    s = re.sub(r'(SoulseekDownloadRouting\.route\([^\n]*?, (?:1|count), (?:true|false))(\))',
+        r'\1, providerAuthorized = true\2', s)
+    for a, b in [
+        ('"A".repeat(400), "Song", 1, true\n', '"A".repeat(400), "Song", 1, true, providerAuthorized = true\n'),
+        ('creditedArtists=listOf("ILLIT")\n', 'creditedArtists=listOf("ILLIT"), providerAuthorized = true\n'),
+        ('pilotAvailable = true, creditedArtists = listOf("ILLIT"),', 'pilotAvailable = true, creditedArtists = listOf("ILLIT"), providerAuthorized = true,'),
+        ('count = 5, pilotAvailable = true,\n', 'count = 5, pilotAvailable = true, providerAuthorized = true,\n'),
+        ('count = 1, pilotAvailable = false,\n', 'count = 1, pilotAvailable = false, providerAuthorized = true,\n'),
+    ]:
+        s = rep(s, a, b)
+    s = rep(s, "class SoulseekDownloadRoutingTest {", """class SoulseekDownloadRoutingTest {
+    @Test fun canonicalDownloadOptOutBlocksManualSearchDespiteLegacyPilotAvailability() {
+        assertEquals(SoulseekDownloadRouting.Decision.Unavailable,
+            SoulseekDownloadRouting.route("Artist", "Track", 1, true,
+                providerAuthorized = false))
+        assertNull(SoulseekDownloadRouting.prepareManual(
+            artist = "Artist", title = "Track", count = 1, pilotAvailable = true,
+            providerAuthorized = false))
+    }
+""")
+    stage(TEST, s)
+
+    # Capture the session at enqueue. Worker only validates this generation;
+    # never re-admit a revoked request after the user re-enables the provider.
+    patch(ROOT + "download/Downloads.kt", [
+        ("import com.music.aria.acquisition.a0.A0AndroidAutoConsent\n",
+         "import com.music.aria.acquisition.a0.A0AndroidAutoConsent\n"
+         "import com.music.aria.acquisition.a0.SoulseekActiveSession\n"
+         "import com.music.aria.data.providers.ProviderRuntime\n"),
+        ("        val sourceSongs:List<Song>,\n    )\n    private val autoRequests",
+         "        val sourceSongs:List<Song>,\n        val downloadGeneration:Long,\n    )\n    private val autoRequests"),
+        ("        val captured=entries.map { it.copy() }",
+         """        val downloadGeneration=SoulseekActiveSession.admitAutoSession(
+            ProviderRuntime.gateOrNull()) ?: run {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=DOWNLOAD_PERMISSION_REQUIRED")
+            return false
+        }
+        val captured=entries.map { it.copy() }"""),
+        ("autoRequests[id]=AutoRequest(captured,quality,sourceSongs.toList())",
+         "autoRequests[id]=AutoRequest(captured,quality,sourceSongs.toList(),downloadGeneration)"),
+        ("userRequested=true,isCancelled={job?.isActive!=true},",
+         "userRequested=true,isCancelled={job?.isActive!=true},\n"
+         "                    admittedGeneration=request.downloadGeneration,"),
+    ])
+    patch(ROOT + "acquisition/a0/A0AndroidAutoAcquisitionEngine.kt", [
+        ("        sourceSongs:List<Song> = emptyList(),",
+         "        sourceSongs:List<Song> = emptyList(),\n        admittedGeneration:Long? = null,"),
+        ("        val generation=SoulseekActiveSession.generation()",
+         "        val generation=admittedGeneration ?:return gate(EngineGate.SESSION_STOP)\n"
+         "        if(!SoulseekActiveSession.isDownloadSessionCurrent(generation))return gate(EngineGate.SESSION_STOP)"),
+    ])
+    for path, old, new in [
+        (ROOT + "acquisition/a0/A0AndroidAutoAcquisitionEngine.kt",
+         "SoulseekActiveSession.isCurrent(generation)", "SoulseekActiveSession.isDownloadSessionCurrent(generation)"),
+        (ROOT + "acquisition/a0/A0AndroidAutoAcquisitionPort.kt",
+         "SoulseekActiveSession.isCurrent(expectedGeneration)", "SoulseekActiveSession.isDownloadSessionCurrent(expectedGeneration)"),
+    ]:
+        s = Path(path).read_text(encoding="utf-8")
+        expected = 2 if path.endswith("Engine.kt") else 1
+        if s.count(old) != expected:
+            raise RuntimeError("Unexpected generation guard count: " + path)
+        stage(path, s.replace(old, new))
+
+    if git("diff", "--name-only", "--diff-filter=U").strip():
+        raise RuntimeError("Unresolved files")
+    git("diff", "--cached", "--check")
+    print("Resolved four pinned conflicts and staged queue/session authorization.")
+
+if __name__ == "__main__":
+    main()
