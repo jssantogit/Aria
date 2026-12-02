@@ -96,12 +96,36 @@ internal object A0ProviderEditionProof {
             source.slots.all { scoped(it.key,"song") }
     }
 
+    /** A Discogs slot is scoped to an observed Release and its literal
+     * position. It is NOT a global track or Recording ID. Only the strict
+     * flat numeric and disc-track native position grammars are supported.
+     * Shape validation alone never establishes the direct relation or proof. */
+    private fun validDiscogsSource(source:Source):Boolean {
+        if(source.key.namespace!="release-position")return false
+        val release=source.key.releaseKey
+        if(!Regex("^discogs:release:[1-9][0-9]{0,11}$").matches(release))return false
+        val prefix="$release:position:"
+        val flat=Regex("^[1-9][0-9]{0,3}$")
+        val multi=Regex("^[1-9][0-9]{0,3}-[1-9][0-9]{0,3}$")
+        val positions=source.slots.map {
+            if(!it.key.startsWith(prefix))return false
+            it.key.removePrefix(prefix)
+        }
+        val flatOnly=positions.all(flat::matches)
+        if(!flatOnly && !positions.all(multi::matches))return false
+        return source.slots.zip(positions).all { (slot, position) ->
+            if(flatOnly)slot.disc==1 && slot.track==position.toInt()
+            else {
+                val parts=position.split('-')
+                slot.disc==parts[0].toInt() && slot.track==parts[1].toInt()
+            }
+        }
+    }
+
     private fun validNativeSource(source:Source):Boolean = when(source.key.provider) {
         Provider.ITUNES -> validItunesSource(source)
         Provider.APPLE_MUSIC -> validAppleMusicSource(source)
-        // No native Discogs slot-key contract has been established yet.
-        // This generic read-only evidence contract does not certify one.
-        Provider.DISCOGS -> true
+        Provider.DISCOGS -> validDiscogsSource(source)
     }
 
     private fun <T> frozen(items:List<T>):List<T> = Collections.unmodifiableList(items.toList())
