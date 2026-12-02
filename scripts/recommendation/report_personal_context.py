@@ -125,7 +125,7 @@ def aggregate(lines):
             "lane_worlds": {str(w): lane_summary([v for k,v in lane.items() if k[0] == w]) for w in (12345,67890)},
             "lane_profiles": {p: lane_summary([v for k,v in lane.items() if k[2] == p]) for p in PROFILES},
             "lane_modes": {m: lane_summary([v for k,v in lane.items() if k[3] == m]) for m in MODES},
-            "notes": "Context offsets use separate calibration histories, not a within-person time series. Support is not a changed ranking. Discovery metrics include excluded targets as misses; no satisfaction estimate."}
+            "notes": "Offsets use independent calibration histories, not within-listener longitudinal causal estimates. Support, score changes and full-order changes are separate; none alone proves better choices. Discovery metrics include excluded targets as misses; no satisfaction estimate."}
 
 
 def main():
