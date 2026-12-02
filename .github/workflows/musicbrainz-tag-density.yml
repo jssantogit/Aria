@@ -1,0 +1,54 @@
+name: MusicBrainz · complete recording tag density
+on:
+  push:
+    branches: [audit/musicbrainz-tag-density-20261201]
+permissions:
+  contents: read
+concurrency:
+  group: idm-catalog-live-full
+  cancel-in-progress: false
+jobs:
+  global-density:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      SNAPSHOT: '20261128-002205'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic complete-table contracts
+        run: python3 -m unittest discover -s scripts -p test_catalog_recording_tag_density.py -v
+      - name: Obtain and verify official derived snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" {print}' SHA256SUMS > derived.sha256
+          test "$(wc -l < derived.sha256)" -eq 1
+          curl --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          sha256sum --strict -c derived.sha256
+      - name: Whole-table density observation
+        run: python3 scripts/catalog_recording_tag_density.py mbdump-derived.tar.bz2 --snapshot "$SNAPSHOT" --output recording-tag-density.json
+      - name: Upload aggregate only
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: musicbrainz-recording-tag-density-aggregate
+          path: recording-tag-density.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove downloaded data
+        if: always()
+        run: rm -f mbdump-derived.tar.bz2
