@@ -33,6 +33,7 @@ internal class A0ItunesNativeEditionProof private constructor(
     private data class NativeObservation(
         val album: ItunesEditorialRelease,
         val candidates: Set<MusicBrainzCatalogReleaseDetail>,
+        val verifiedReverseUpc: String?,
     )
     private data class Projection(
         val proof: A0ProviderEditionProof.Preview,
@@ -68,11 +69,15 @@ internal class A0ItunesNativeEditionProof private constructor(
         lookup: ItunesCatalogResult,
         candidates: List<MusicBrainzCatalogReleaseDetail>,
         candidateObservationComplete: Boolean,
+        // Only the existing IDM reverse-UPC verifier may supply this evidence.
+        // It is not written into the original native source observation.
+        verifiedReverseUpc: String? = null,
     ): A0ProviderEditionProof.Preview? {
         if (!isCurrent()) return null
         val projection = try {
             val album = exactAlbum(storefront, albumId, lookup)
-            if (album == null) null else projectNative(album, candidates, candidateObservationComplete)
+            if (album == null) null else projectNative(album, candidates,
+                candidateObservationComplete, verifiedReverseUpc)
         } catch (cancelled: CancellationException) {
             revoked = true
             throw cancelled
@@ -106,7 +111,7 @@ internal class A0ItunesNativeEditionProof private constructor(
      * whose filtering/deduplication may have hidden contradictory rows.
      * Initially accept only complete audio-only responses; mixed media
      * requires a separate independently verified membership contract. */
-    private fun exactAlbum(storefront: String, albumId: Long,
+    internal fun exactAlbum(storefront: String, albumId: Long,
         lookup: ItunesCatalogResult): ItunesEditorialRelease? {
         if (!Regex("^[a-z]{2}$").matches(storefront) || albumId <= 0L) return null
         val success = lookup as? ItunesCatalogResult.Success ?: return null
@@ -137,6 +142,7 @@ internal class A0ItunesNativeEditionProof private constructor(
         observedAlbum: ItunesEditorialRelease,
         observedCandidates: List<MusicBrainzCatalogReleaseDetail>,
         candidateObservationComplete: Boolean,
+        verifiedReverseUpc: String?,
     ): Projection? {
         if (!candidateObservationComplete || observedCandidates.size !in 1..128 ||
             observedCandidates.sumOf { it.tracks.size.toLong() } > 4096L ||
@@ -160,7 +166,11 @@ internal class A0ItunesNativeEditionProof private constructor(
             )
         }
         if (!ItunesEditorialCatalog.hasExactAudioMembership(album)) return null
-        val verified = AppleMusicBrainzEditionMatcher.matchWithExplicitAlbumLinks(album, candidates)
+        if (verifiedReverseUpc != null && (album.upc != null ||
+                !Regex("^[0-9]{8,14}$").matches(verifiedReverseUpc))
+        ) return null
+        val matchingAlbum = if (verifiedReverseUpc != null) album.copy(upc = verifiedReverseUpc) else album
+        val verified = AppleMusicBrainzEditionMatcher.matchWithExplicitAlbumLinks(matchingAlbum, candidates)
             as? AppleMusicBrainzEditionMatch.Verified ?: return null
         val mb = candidates.filter {
             it.musicBrainzId.trim().lowercase(Locale.ROOT) == verified.musicBrainzReleaseId
@@ -205,7 +215,7 @@ internal class A0ItunesNativeEditionProof private constructor(
                 },
             ),
         ) ?: return null
-        return Projection(proof, NativeObservation(album, candidates.toSet()))
+        return Projection(proof, NativeObservation(album, candidates.toSet(), verifiedReverseUpc))
     }
 
     companion object {
