@@ -147,15 +147,17 @@ class LabPersonalAggregateReaderTest {
                 LabObservation("c", cutoff - 12 * 60 * 60 * 1_000L - 180_000L,
                     cutoff - 12 * 60 * 60 * 1_000L, true, LabOutcome.COMPLETED),
             )
-            var contextSupported = 0
+            var contextMetrics = LabPersonalContextDiagnostics(0, 0, false)
             val contextual = LabPersonalAggregateReranker(reader::read, { cutoff }, { scope() },
-                contextHistory = { contextHistory }, onContextSupport = { contextSupported = it })
+                contextHistory = { contextHistory }, onContextDiagnostics = { contextMetrics = it })
             reads.clear()
             current = true
             revokeAfter = Int.MAX_VALUE
             val contextOutput = contextual.rerank(base)
             assertEquals(base.size, contextOutput.size)
-            assertEquals(2_101, contextSupported)
+            assertEquals(2_101, contextMetrics.supportedCandidates)
+            assertEquals(2_101, contextMetrics.scoreChangedCandidates)
+            assertFalse(contextMetrics.rankingChanged) // Identical candidate semantics: score changes, no order change.
             assertEquals(base.size, reads.flatten().size)
             assertTrue(reads.all { it.size <= 400 })
             assertEquals(small.first { it.recordingId == "a" }, contextOutput.first { it.recordingId == "a" })
@@ -166,10 +168,10 @@ class LabPersonalAggregateReaderTest {
             reads.clear()
             current = true
             revokeAfter = 2
-            contextSupported = 0
+            contextMetrics = LabPersonalContextDiagnostics(0, 0, false)
             assertEquals(base, contextual.rerank(base))
             assertEquals(2, reads.size)
-            assertEquals(0, contextSupported)
+            assertEquals(LabPersonalContextDiagnostics(0, 0, false), contextMetrics)
 
             reads.clear()
             current = true
