@@ -24,16 +24,22 @@ class GlobalEligibilityTest(unittest.TestCase):
         derived = root / "derived.tar.bz2"
         core = root / "core.tar.bz2"
         archive(derived, {"recording_tag": [["1","1","3",""], ["2","1","2",""],
-                ["3","1","4",""], ["4","1","1",""], ["5","1","-1",""],
+                ["3","1","4",""], ["4","1","1",""], ["5","1","-1",""], ["7","1","5",""],
                 ["6","2","99",""]],
             "tag": [["1","jazz fusion",""],["2","jazz fusion rock",""]]})
         tables = {
-            "recording": [row("recording",{0:i,3:1,8:"t" if i==3 else "f"}) for i in range(1,7)],
+            "recording": [row("recording",{0:i,3:2 if i in (5,7) else 1,8:"t" if i==3 else "f"}) for i in range(1,8)],
             "track": [row("track",{2:1,3:1,11:"f"}),row("track",{2:1,3:1,11:"f"}),
                       row("track",{2:2,3:1,11:"t"}),row("track",{2:2,3:2,11:"f"}),
                       row("track",{2:3,3:1,11:"f"}),row("track",{2:4,3:1,11:"f"}),
-                      row("track",{2:5,3:1,11:"f"})],
-            "artist_credit_name":[row("artist_credit_name",{0:1}),row("artist_credit_name",{0:1})],
+                      row("track",{2:5,3:1,11:"f"}),row("track",{2:7,3:1,11:"f"})],
+            "artist":[row("artist",{0:10,1:"00000000-0000-4000-8000-000000000010"}),
+                      row("artist",{0:11,1:"00000000-0000-4000-8000-000000000011"}),
+                      row("artist",{0:12,1:"00000000-0000-4000-8000-000000000012"})],
+            "artist_credit":[row("artist_credit",{0:1,2:2}),row("artist_credit",{0:2,2:2})],
+            "artist_credit_name":[row("artist_credit_name",{0:1,1:0,2:10}),
+                                  row("artist_credit_name",{0:1,1:1,2:11}),
+                                  row("artist_credit_name",{0:2,1:0,2:12})],
             "isrc":[row("isrc",{1:1}),row("isrc",{1:1})],
             "medium":[row("medium",{0:1,1:1}),row("medium",{0:2,1:2})],
             "release":[row("release",{0:1,4:1,5:1}),row("release",{0:2,4:1,5:2})],
@@ -51,11 +57,13 @@ class GlobalEligibilityTest(unittest.TestCase):
             query = Path(__file__).with_name("catalog_recording_tag_eligibility.sql").read_text()
             report = audit(derived,core,root/"audit.sqlite",query)
             jazz = next(x for x in report["scenarios"] if x["tag"]=="jazz fusion")
-            self.assertEqual((4,2,1),(jazz["positive"],jazz["eligible_positive"],jazz["eligible_two_or_more"]))
+            self.assertEqual((5,2,1),(jazz["positive"],jazz["eligible_positive"],jazz["eligible_two_or_more"]))
             self.assertIsNone(jazz["cutoff_12"])
             buckets = [b for b in report["histogram"] if b["tag_name"]=="jazz fusion"]
             self.assertEqual(1,sum(b["recordings_with_isrc"] for b in buckets))
-            self.assertEqual(5,sum(b["recording_tag_rows"] for b in buckets))
+            self.assertEqual(6,sum(b["recording_tag_rows"] for b in buckets))
+            incomplete = [b for b in buckets if b["net_votes"] == 5]
+            self.assertEqual(1,sum(b["recording_tag_rows"] for b in incomplete if b["eligibility"] == "incomplete_artist_credit"))
 
     def test_missing_required_table_is_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

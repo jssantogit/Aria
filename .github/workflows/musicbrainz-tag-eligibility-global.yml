@@ -1,7 +1,7 @@
 name: MusicBrainz · signed global recording eligibility
 on:
   push:
-    branches: [audit/musicbrainz-tag-eligibility-global-20261202]
+    branches: [audit/musicbrainz-tag-eligibility-global-20261202, audit/musicbrainz-tag-eligibility-complete-credit-20261202]
 permissions:
   contents: read
 concurrency:
