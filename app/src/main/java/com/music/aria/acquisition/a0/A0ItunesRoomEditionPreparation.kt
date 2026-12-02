@@ -90,6 +90,10 @@ internal object A0ItunesRoomEditionPreparation {
             false
         }
 
+        internal fun evidenceCurrent():Boolean = !revoked.get() && session.isCurrent()
+        internal fun nativeQueueSnapshot():A0NativeQueueAdmission.Snapshot? =
+            if(evidenceCurrent())batch.nativeQueueSnapshot() else null
+
         override fun toString() = "ItunesRoomEditionPreview(redacted)"
     }
 

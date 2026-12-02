@@ -92,7 +92,7 @@ internal class A0ItunesCatalogPreparation(
         private val refresh: suspend () -> Boolean,
     ) {
         private val mutex = Mutex()
-        private var revoked = false
+        @Volatile private var revoked = false
         val trackCount: Int get() = local.trackCount
         val authorizesTransfer: Boolean get() = false
         val authorizesPublication: Boolean get() = false
@@ -116,6 +116,10 @@ internal class A0ItunesCatalogPreparation(
                 false
             }
         }
+
+        internal fun evidenceCurrent():Boolean = !revoked && session.isCurrent() && local.evidenceCurrent()
+        internal fun nativeQueueSnapshot():A0NativeQueueAdmission.Snapshot? =
+            if(evidenceCurrent())local.nativeQueueSnapshot() else null
 
         override fun toString() = "ItunesCatalogPreparationPreview(redacted)"
     }

@@ -108,7 +108,7 @@ internal class A0DiscogsCatalogPreparation(
         private val refresh: suspend () -> Boolean,
     ) {
         private val lock = Mutex()
-        private var revoked = false
+        @Volatile private var revoked = false
         val trackCount: Int get() = batch.trackCount
         val authorizesTransfer: Boolean get() = false
         val authorizesPublication: Boolean get() = false
@@ -127,6 +127,10 @@ internal class A0DiscogsCatalogPreparation(
                 false
             }
         }
+
+        internal fun evidenceCurrent():Boolean = !revoked && session.isCurrent()
+        internal fun nativeQueueSnapshot():A0NativeQueueAdmission.Snapshot? =
+            if(evidenceCurrent())batch.nativeQueueSnapshot() else null
 
         override fun toString() = "DiscogsCatalogPreparationPreview(redacted)"
     }

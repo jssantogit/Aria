@@ -33,7 +33,12 @@ internal class A0NativeEditionPreparation(
         }
     }
 
-    class Observation(val trackCount:Int,val refresh:suspend ()->Boolean) {
+    class Observation(
+        val trackCount:Int,
+        val nativeQueueSnapshot:(()->A0NativeQueueAdmission.Snapshot?)?=null,
+        val evidenceCurrent:()->Boolean={true},
+        val refresh:suspend ()->Boolean,
+    ) {
         override fun toString()="NativeEditionObservation(redacted)"
     }
 
@@ -58,7 +63,26 @@ internal class A0NativeEditionPreparation(
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         current:()->Boolean,
         registerCancellation:(Job)->(()->Unit) = { {} },
-    ):Preview? {
+    ):Preview? = prepareInternal(key,userRequested,quality,current,registerCancellation,false)?.preview
+
+    /** Separate explicit V1 handoff; a generic read-only preview can never
+     * turn itself into a download request. No legacy source fallback. */
+    suspend fun prepareForQueue(
+        key:String,userRequested:Boolean,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        current:()->Boolean,
+        registerCancellation:(Job)->(()->Unit) = { {} },
+    ):A0NativeQueueAdmission? =
+        prepareInternal(key,userRequested,quality,current,registerCancellation,true)?.admission
+
+    private data class Prepared(val preview:Preview,val admission:A0NativeQueueAdmission?)
+    private suspend fun prepareInternal(
+        key:String,userRequested:Boolean,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        current:()->Boolean,
+        registerCancellation:(Job)->(()->Unit),
+        queueRequested:Boolean,
+    ):Prepared? {
         if(!userRequested)return null
         val target=parse(key) ?:return null
         val fence=Fence(current)
@@ -68,12 +92,19 @@ internal class A0NativeEditionPreparation(
                 if(!fence.isCurrent())return@withCancellation null
                 val result=observe(target,UUID.randomUUID().toString(),quality,fence::isCurrent)
                     ?:return@withCancellation null
-                if(result.trackCount !in 1..64 || !fence.isCurrent()) {
+                if(result.trackCount !in 1..64 || !fence.isCurrent() || !result.evidenceCurrent()) {
                     fence.revoke()
                     return@withCancellation null
                 }
-                Preview(result.trackCount,fence::isCurrent,fence::revoke,
+                val evidenceCurrent={fence.isCurrent() && result.evidenceCurrent()}
+                val preview=Preview(result.trackCount,evidenceCurrent,fence::revoke,
                     registerCancellation,result.refresh)
+                val admission=if(queueRequested) {
+                    result.nativeQueueSnapshot?.invoke()?.bind(key,result.trackCount,quality,
+                        evidenceCurrent,preview::revalidate) ?:return@withCancellation null
+                } else null
+                if(!evidenceCurrent())return@withCancellation null
+                Prepared(preview,admission)
             }
         }catch(cancelled:CancellationException) {
             fence.revoke()
@@ -144,13 +175,13 @@ internal class A0NativeEditionPreparation(
                 when(target) {
                     is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
-                        ?.let { Observation(it.trackCount,it::revalidate) }
+                        ?.let { Observation(it.trackCount,it::nativeQueueSnapshot,it::evidenceCurrent,it::revalidate) }
                     is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
-                        ?.let { Observation(it.trackCount,it::revalidate) }
+                        ?.let { Observation(it.trackCount,it::nativeQueueSnapshot,it::evidenceCurrent,it::revalidate) }
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
-                        ?.let { Observation(it.trackCount,it::revalidate) }
+                        ?.let { Observation(it.trackCount,it::nativeQueueSnapshot,it::evidenceCurrent,it::revalidate) }
                 }
             }
 

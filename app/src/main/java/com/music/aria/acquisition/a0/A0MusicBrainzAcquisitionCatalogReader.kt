@@ -306,7 +306,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
      */
     class PreparedProviderEditionBatch internal constructor(
         private val local:PreparedEditionBatch,
-        proof:A0ProviderEditionProof.Preview,
+        private val proof:A0ProviderEditionProof.Preview,
     ) {
         private val fence=A0ProviderEditionProof.Retained(proof)
         private val revoked=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -338,6 +338,14 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
                 revoked.set(true)
                 false
             }
+        }
+
+        // This object carries no list getter or executor. Only an explicit
+        // native request may bind the separate V1 handoff snapshot.
+        internal fun nativeQueueSnapshot():A0NativeQueueAdmission.Snapshot? {
+            if(revoked.get() || proof.canonical.releaseTitle==null ||
+                proof.canonical.slots.any { it.facts==null })return null
+            return A0NativeQueueAdmission.Snapshot(proof.source.key.releaseKey,local.entries)
         }
 
         override fun toString()="PreparedProviderEditionBatch(redacted)"
