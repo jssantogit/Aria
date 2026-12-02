@@ -137,3 +137,58 @@ internal fun rankMusicBrainzRecordingTagSampleWithDiversity(
             .thenBy { it.musicBrainzId },
     )
 }
+
+/**
+ * Alternative diversification measured by the primary artist in the ordered
+ * artist credit. Featured artists still contribute to tie-breaking novelty,
+ * but do not consume the primary-artist repetition budget.
+ */
+internal fun rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity(
+    requestedTag: String,
+    rows: List<MusicBrainzRecordingHit>,
+    limit: Int = 12,
+    maxTracksPerLeadArtist: Int = 2,
+    voteSlack: Int = 1,
+): List<MusicBrainzRecordingHit> {
+    require(limit in 1..24)
+    require(maxTracksPerLeadArtist in 1..limit)
+    require(voteSlack >= 0)
+    val remaining = eligibleMusicBrainzRecordingTagCandidates(requestedTag, rows).toMutableList()
+    val leadCounts = mutableMapOf<String, Int>()
+    val seenArtists = mutableSetOf<String>()
+    val selected = mutableListOf<MusicBrainzRecordingHit>()
+    while (remaining.isNotEmpty() && selected.size < limit) {
+        val highestVotes = remaining.maxOf { it.recordingTagEvidence!!.netVotes }
+        val window = remaining.filter {
+            highestVotes - it.recordingTagEvidence!!.netVotes <= voteSlack
+        }
+        val underCap = window.filter { row ->
+            val lead = row.artistCreditMbids!!.first()
+            (leadCounts[lead] ?: 0) < maxTracksPerLeadArtist
+        }
+        val freshLeads = underCap.filter { row ->
+            (leadCounts[row.artistCreditMbids!!.first()] ?: 0) == 0
+        }
+        val pool = when {
+            freshLeads.isNotEmpty() -> freshLeads
+            underCap.isNotEmpty() -> underCap
+            else -> remaining.filter { it.recordingTagEvidence!!.netVotes == highestVotes }
+        }
+        val chosen = pool.sortedWith(
+            compareByDescending<MusicBrainzRecordingHit> { it.recordingTagEvidence!!.netVotes }
+                .thenByDescending { row ->
+                    row.artistCreditMbids.orEmpty().count { it !in seenArtists }
+                }
+                .thenBy { it.musicBrainzId },
+        ).first()
+        remaining.remove(chosen)
+        selected += chosen
+        val lead = chosen.artistCreditMbids!!.first()
+        leadCounts[lead] = (leadCounts[lead] ?: 0) + 1
+        seenArtists.addAll(chosen.artistCreditMbids.orEmpty())
+    }
+    return selected.sortedWith(
+        compareByDescending<MusicBrainzRecordingHit> { it.recordingTagEvidence!!.netVotes }
+            .thenBy { it.musicBrainzId },
+    )
+}
