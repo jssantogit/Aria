@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.BuildConfig
+import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.data.model.BrowseType
 import com.music.aria.download.SoulseekDownloadAction
 import kotlinx.coroutines.launch
@@ -21,8 +22,8 @@ import com.music.aria.ui.components.SongActionsPresentation
 
 /**
  * A catalogue artist/release is an identity and metadata, not an audio asset.
- * Its menu uses the SAME native entity action rows as the Library, but no
- * Play/Play next/Queue/Download callbacks are ever constructed here.
+ * Only an exact, source-owned native album route may expose explicit verified
+ * edition preparation. No Play/Play next/Queue action is inferred from metadata.
  */
 internal data class CanonicalCatalogEntityMenuSpec(
     val browseType: BrowseType,
@@ -128,7 +129,7 @@ internal fun CanonicalCatalogEntityMenuBody(
     val scope = rememberCoroutineScope()
     var preparingNativeEdition by remember(browseId) { mutableStateOf(false) }
     val nativeEditionKey = remember(spec) { canonicalNativeEditionMenuKey(spec) }
-        .takeIf { BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" }
+        .takeIf { BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" && A0AndroidAutoConsent.enabled(context) }
     val repository = remember(context) {
         CatalogMetadataPinRepository.get(context.applicationContext)
     }

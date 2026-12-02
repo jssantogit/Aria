@@ -10,9 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
 /**
- * Online release/ReleaseGroup and online artist are metadata-only entities.
- * Both reuse CanonicalCatalogEntityMenuBody and the same frosted native menu
- * frame as source-owned Library entries, with no fabricated queue callbacks.
+ * Online release/ReleaseGroup and online artist are metadata identities.
+ * Exact native album routes may expose the verified edition download action;
+ * artists and generic MusicBrainz identities never receive fabricated audio actions.
  */
 @Composable
 internal fun CanonicalCatalogReleaseOverflowMenu(
