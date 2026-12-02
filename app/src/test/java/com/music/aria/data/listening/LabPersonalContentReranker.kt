@@ -9,7 +9,10 @@ internal class LabPersonalContentReranker(
     private val now: () -> Long,
     private val openScope: () -> MusicSemanticReadScope?,
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
+    private val chunkSize: Int = 400,
 ) : ExperimentalPersonalReranker {
+    init { require(chunkSize in 1..500) }
+
     override suspend fun rerank(base: List<RankedRecordingCandidate>): List<RankedRecordingCandidate> {
         if (base.isEmpty()) return base
         val ids = base.validateTasteBase()
@@ -21,7 +24,7 @@ internal class LabPersonalContentReranker(
         val cutoff = now()
         val scope = openScope() ?: return base
         val metadata = linkedMapOf<String, MusicSemanticEvidence>()
-        for (chunk in ids.sorted().chunked(400)) {
+        for (chunk in ids.sorted().chunked(chunkSize)) {
             currentCoroutineContext().ensureActive()
             if (!scope.isCurrent()) return base
             val rows = scope.read(chunk)
