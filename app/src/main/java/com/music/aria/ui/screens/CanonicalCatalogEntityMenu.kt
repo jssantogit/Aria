@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +17,8 @@ import com.music.aria.BuildConfig
 import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.data.model.BrowseType
 import com.music.aria.download.SoulseekDownloadAction
+import com.music.aria.download.Downloads
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.launch
 import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
@@ -95,6 +99,31 @@ internal fun canonicalCatalogEntityMenuSpec(
 }
 
 /**
+ * A menu may stay in the same composition slot while its target changes.
+ * A captured request belongs to the original route, not to the newest
+ * callback. Disposal permanently retires that route's fence, including
+ * A -> B -> A navigation. Read the latest host guard for the same route.
+ */
+@Composable
+internal fun rememberCanonicalNativeEditionRouteCurrent(
+    browseId: String,
+    isCurrent: () -> Boolean,
+): () -> Boolean {
+    val latest = rememberUpdatedState(browseId to isCurrent)
+    val alive = remember(browseId) { AtomicBoolean(true) }
+    DisposableEffect(alive) {
+        onDispose { alive.set(false) }
+    }
+    return remember(browseId, alive) {
+        {
+            alive.get() && latest.value.let { (key, current) ->
+                key == browseId && current()
+            } && alive.get()
+        }
+    }
+}
+
+/**
  * Renders *only* verified metadata operations for online artists/releases.
  *
  * The host owns the frosted card, anchor and dismissal. This keeps the
@@ -127,6 +156,7 @@ internal fun CanonicalCatalogEntityMenuBody(
     } ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val nativeRouteCurrent = rememberCanonicalNativeEditionRouteCurrent(browseId, isCurrent)
     var preparingNativeEdition by remember(browseId) { mutableStateOf(false) }
     val nativeEditionKey = remember(spec) { canonicalNativeEditionMenuKey(spec) }
         .takeIf { BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" && A0AndroidAutoConsent.enabled(context) }
@@ -183,13 +213,14 @@ internal fun CanonicalCatalogEntityMenuBody(
         },
         onDownloadAll = nativeEditionKey?.let { sourceKey ->
             {
-                if (isCurrent() && !preparingNativeEdition) {
+                if (nativeRouteCurrent() && !preparingNativeEdition &&
+                    sourceKey !in Downloads.nativeQueueActive.value) {
                     preparingNativeEdition = true
                     scope.launch {
                         try {
                             val preview = SoulseekDownloadAction.prepareNativeEdition(
                                 context,sourceKey,userRequested=true,
-                            ) { isCurrent() }
+                            ) { nativeRouteCurrent() }
                             val result = preview?.let {
                                 SoulseekDownloadAction.submitNativeEdition(context,it,userRequested=true)
                             }
@@ -199,8 +230,10 @@ internal fun CanonicalCatalogEntityMenuBody(
                                     "Download bloqueado pela opção Somente Wi-Fi."
                                 else -> "Não foi possível preparar esta edição."
                             }
-                            Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
-                            if (result==SoulseekDownloadAction.Result.QUEUED && isCurrent()) onDismiss()
+                            if (nativeRouteCurrent()) {
+                                Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+                                if (result==SoulseekDownloadAction.Result.QUEUED) onDismiss()
+                            }
                         } finally {
                             preparingNativeEdition = false
                         }
