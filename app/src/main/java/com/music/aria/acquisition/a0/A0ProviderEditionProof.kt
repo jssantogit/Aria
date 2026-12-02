@@ -33,7 +33,7 @@ internal object A0ProviderEditionProof {
                 val x=crosswalk.copy(claims=frozen(crosswalk.claims))
                 if(s.key!=x.key || s.revision!=x.revision ||
                     !safe(s.key.namespace) || !safe(s.key.releaseKey) || !safe(s.revision) ||
-                    (s.key.provider==Provider.ITUNES && !validItunesSource(s)) ||
+                    !validNativeSource(s) ||
                     c.releaseMbid!=x.releaseMbid || c.groupMbid!=x.groupMbid ||
                     !mbid.matches(c.releaseMbid) || !mbid.matches(c.groupMbid) ||
                     s.slots.size !in 1..64 || s.slots.size!=c.slots.size ||
@@ -78,6 +78,30 @@ internal object A0ProviderEditionProof {
         return Regex("^[a-z]{2}$").matches(market) &&
             scopedItunes(source.key.releaseKey,market,"album") &&
             source.slots.all { scopedItunes(it.key,market,"track") }
+    }
+
+    /** Apple Music web catalog IDs are independent from iTunes track IDs.
+     * Native audio resources use album/song, never music_video or playlist.
+     * The adapter accepts 1..12 digits; use the conservative canonical
+     * positive form here. This validates scope, not album membership. */
+    private fun validAppleMusicSource(source:Source):Boolean {
+        val market=source.key.namespace
+        if(!Regex("^[a-z]{2}$").matches(market))return false
+        fun scoped(key:String,kind:String):Boolean {
+            val prefix="apple_music_web:$market:$kind:"
+            if(!key.startsWith(prefix))return false
+            return Regex("^[1-9][0-9]{0,11}$").matches(key.removePrefix(prefix))
+        }
+        return scoped(source.key.releaseKey,"album") &&
+            source.slots.all { scoped(it.key,"song") }
+    }
+
+    private fun validNativeSource(source:Source):Boolean = when(source.key.provider) {
+        Provider.ITUNES -> validItunesSource(source)
+        Provider.APPLE_MUSIC -> validAppleMusicSource(source)
+        // No native Discogs slot-key contract has been established yet.
+        // This generic read-only evidence contract does not certify one.
+        Provider.DISCOGS -> true
     }
 
     private fun <T> frozen(items:List<T>):List<T> = Collections.unmodifiableList(items.toList())
