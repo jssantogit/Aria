@@ -438,7 +438,36 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             assertTrue(reader.revalidateProviderEditionBatch(newBatch,proof){true})
             assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){false})
             assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){true})
+            assertProviderFreshnessCancellation(reader,proof)
         } finally { db.close() }
+    }
+
+    // Separate helper to avoid expanding the large runBlocking JVM method.
+    private suspend fun assertProviderFreshnessCancellation(
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        proof:com.music.aria.acquisition.a0.A0ProviderEditionProof.Preview,
+    ) {
+        for(cancelAt in 1..2) {
+            val batch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+            var checks=0
+            val expected=kotlinx.coroutines.CancellationException("fixture cancellation")
+            try {
+                reader.revalidateProviderEditionBatch(batch,proof) {
+                    if(++checks==cancelAt)throw expected
+                    true
+                }
+                org.junit.Assert.fail("Cancellation must propagate")
+            }catch(actual:kotlinx.coroutines.CancellationException) {
+                assertTrue(actual===expected)
+            }
+            assertEquals(cancelAt,checks)
+            assertFalse(reader.revalidateProviderEditionBatch(batch,proof){true})
+        }
+        val failedBatch=checkNotNull(reader.prepareProviderEditionBatch(proof))
+        assertFalse(reader.revalidateProviderEditionBatch(failedBatch,proof) {
+            throw IllegalStateException("fixture failure")
+        })
+        assertFalse(reader.revalidateProviderEditionBatch(failedBatch,proof){true})
     }
 
     @Test fun recoveryReferenceRequiresCompleteOrderedVerifiedEditionAndFreshTarget()=runBlocking {
