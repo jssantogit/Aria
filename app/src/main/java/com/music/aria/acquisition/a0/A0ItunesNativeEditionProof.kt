@@ -2,6 +2,8 @@ package com.music.aria.acquisition.a0
 
 import com.music.aria.data.catalog.metadata.AppleMusicBrainzEditionMatch
 import com.music.aria.data.catalog.metadata.AppleMusicBrainzEditionMatcher
+import com.music.aria.data.catalog.metadata.ItunesCatalogItemType
+import com.music.aria.data.catalog.metadata.ItunesCatalogResult
 import com.music.aria.data.catalog.metadata.ItunesEditorialCatalog
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.catalog.metadata.MusicBrainzCatalogReleaseDetail
@@ -26,6 +28,16 @@ internal class A0ItunesNativeEditionProof private constructor(
 ) {
     private var revoked = false
     private var retained: A0ProviderEditionProof.Retained? = null
+    private var acceptedObservation: NativeObservation? = null
+
+    private data class NativeObservation(
+        val album: ItunesEditorialRelease,
+        val candidates: Set<MusicBrainzCatalogReleaseDetail>,
+    )
+    private data class Projection(
+        val proof: A0ProviderEditionProof.Preview,
+        val observation: NativeObservation,
+    )
 
     @Synchronized
     fun isCurrent(): Boolean {
@@ -51,17 +63,32 @@ internal class A0ItunesNativeEditionProof private constructor(
      */
     @Synchronized
     fun project(
-        album: ItunesEditorialRelease,
+        storefront: String,
+        albumId: Long,
+        lookup: ItunesCatalogResult,
         candidates: List<MusicBrainzCatalogReleaseDetail>,
         candidateObservationComplete: Boolean,
     ): A0ProviderEditionProof.Preview? {
         if (!isCurrent()) return null
-        val proof = projectNative(album, candidates, candidateObservationComplete)
-        if (proof == null) {
+        val projection = try {
+            val album = exactAlbum(storefront, albumId, lookup)
+            if (album == null) null else projectNative(album, candidates, candidateObservationComplete)
+        } catch (cancelled: CancellationException) {
+            revoked = true
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (projection == null || !isCurrent()) {
             revoked = true
             return null
         }
-        if (!isCurrent()) return null
+        val proof = projection.proof
+        val before = acceptedObservation
+        if (before != null && before != projection.observation) {
+            revoked = true
+            return null
+        }
         val previous = retained
         if (previous != null) {
             if (!previous.revalidate(proof.source, proof.canonical, proof.crosswalk, true)) {
@@ -70,27 +97,61 @@ internal class A0ItunesNativeEditionProof private constructor(
             }
         } else {
             retained = A0ProviderEditionProof.Retained(proof)
+            acceptedObservation = projection.observation
         }
         return proof
+    }
+
+    /** Use the native raw-row observation, not an assembled display album
+     * whose filtering/deduplication may have hidden contradictory rows.
+     * Initially accept only complete audio-only responses; mixed media
+     * requires a separate independently verified membership contract. */
+    private fun exactAlbum(storefront: String, albumId: Long,
+        lookup: ItunesCatalogResult): ItunesEditorialRelease? {
+        if (!Regex("^[a-z]{2}$").matches(storefront) || albumId <= 0L) return null
+        val success = lookup as? ItunesCatalogResult.Success ?: return null
+        val counts = success.albumLookupObservation ?: return null
+        val rows = success.items.toList()
+        if (success.possiblyTruncated || rows.size !in 2..65 ||
+            counts.declaredResults != rows.size || counts.rawRows != rows.size ||
+            counts.matchingSongRows != rows.size - 1 ||
+            counts.matchingNonSongRows != 0 || counts.foreignSongRows != 0 ||
+            counts.rejectedSongRows != 0 || counts.removedDuplicateOrDisputedSongs != 0 ||
+            counts.verifiedMusicVideoRows != 0 || counts.verifiedBookletRows != 0 ||
+            rows.map { it.scopedId }.distinct().size != rows.size ||
+            rows.any { it.storefront != storefront ||
+                when (it.type) {
+                    ItunesCatalogItemType.ALBUM -> it.id != albumId
+                    ItunesCatalogItemType.TRACK -> it.collectionId != albumId
+                    else -> true
+                }
+            } ||
+            rows.count { it.type == ItunesCatalogItemType.ALBUM } != 1
+        ) return null
+        return ItunesEditorialCatalog.assemble(storefront, rows).singleOrNull()
+            ?.takeIf { it.appleCollectionId == albumId &&
+                ItunesEditorialCatalog.hasExactAudioMembership(it) }
     }
 
     private fun projectNative(
         observedAlbum: ItunesEditorialRelease,
         observedCandidates: List<MusicBrainzCatalogReleaseDetail>,
         candidateObservationComplete: Boolean,
-    ): A0ProviderEditionProof.Preview? {
+    ): Projection? {
         if (!candidateObservationComplete || observedCandidates.size !in 1..128 ||
+            observedCandidates.sumOf { it.tracks.size.toLong() } > 4096L ||
             observedAlbum.tracks.size !in 1..64
         ) return null
         // Freeze the lists used by both the matcher and the projection.
         val album = observedAlbum.copy(
-            tracks = observedAlbum.tracks.toList(),
+            tracks = observedAlbum.tracks.sortedWith(compareBy({ it.discNumber }, { it.trackNumber })),
+            artworkUrl = null,
             musicBrainzRecordingIds = observedAlbum.musicBrainzRecordingIds.toMap(),
         )
         val candidates = observedCandidates.map { candidate ->
             if (candidate.tracks.size > 500) return null
             candidate.copy(
-                tracks = candidate.tracks.toList(),
+                tracks = candidate.tracks.sortedWith(compareBy({ it.mediumNumber }, { it.trackNumber })),
                 artistCreditNames = candidate.artistCreditNames.toList(),
                 editionLabels = candidate.editionLabels.toList(),
                 editionFormats = candidate.editionFormats.toList(),
@@ -135,7 +196,7 @@ internal class A0ItunesNativeEditionProof private constructor(
                 )
             },
         )
-        return A0ProviderEditionProof.fromItunesVerified(
+        val proof = A0ProviderEditionProof.fromItunesVerified(
             source, canonical, A0ProviderEditionProof.ItunesVerifiedEdition(
                 verified.appleScopedId, verified.musicBrainzReleaseId,
                 verified.musicBrainzReleaseGroupId,
@@ -143,7 +204,8 @@ internal class A0ItunesNativeEditionProof private constructor(
                     A0ProviderEditionProof.ItunesVerifiedLink(it.appleScopedId, it.musicBrainzRecordingId)
                 },
             ),
-        )
+        ) ?: return null
+        return Projection(proof, NativeObservation(album, candidates.toSet()))
     }
 
     companion object {
@@ -157,6 +219,7 @@ internal class A0ItunesNativeEditionProof private constructor(
             ) return null
             val lease = ProviderReadLease.acquire(gate, listOf(
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
                 ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
             )) ?: return null
             return A0ItunesNativeEditionProof(lease, revision, observationCurrent)
