@@ -5,6 +5,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderCapabilityPolicy
+import com.music.aria.data.providers.ProviderChoice
+import com.music.aria.data.providers.ProviderDescriptor
+import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.data.providers.ProviderReadiness
+import com.music.aria.download.SoulseekBatchPlan
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -81,6 +90,98 @@ class A0NativeEditionPreparationTest {
         assertEquals(2,refreshes)
         assertEquals(2,calls)
         assertFalse(second.javaClass.methods.any { java.util.List::class.java.isAssignableFrom(it.returnType) })
+    }
+
+    private data class TestLeases(
+        val gate:ProviderPolicyGate,
+        val source:ProviderReadLease,
+        val download:ProviderReadLease,
+        val sourceKey:ProviderKey,
+        val downloadKey:ProviderKey,
+    )
+
+    private fun leases():TestLeases {
+        val source=ProviderKey("itunes")
+        val download=ProviderKey("soulseek")
+        val descriptors=listOf(
+            ProviderDescriptor(source,setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
+            ProviderDescriptor(download,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
+        )
+        val policy=ProviderCapabilityPolicy(descriptors,mapOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(ProviderChoice(source,true,0)),
+            ProviderCapability.DOWNLOAD to listOf(ProviderChoice(download,true,0)),
+        ))
+        val gate=ProviderPolicyGate(policy)
+        return TestLeases(
+            gate,
+            checkNotNull(ProviderReadLease.acquire(gate,listOf(
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to source))),
+            checkNotNull(ProviderReadLease.acquire(gate,listOf(
+                ProviderCapability.DOWNLOAD to download))),
+            source,download,
+        )
+    }
+
+    @Test fun queueCommitUsesOnlyTheOriginalProviderAndDownloadLeasesAndIsOneShot()=runBlocking {
+        val leases=leases()
+        val entry=SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180)
+        var queued=0
+        var observations=0
+        val resolver=A0NativeEditionPreparation { target,_,_,isCurrent ->
+            assertEquals(A0NativeEditionPreparation.Target.Itunes("br",123),target)
+            A0NativeEditionPreparation.Observation(1,{isCurrent()}) { downloadLease,queueCurrent,queue ->
+                observations++
+                leases.source.commitWith(downloadLease) {
+                    queueCurrent() && queue(listOf(entry))
+                }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare(
+            "itunes:br:album:123",true,quality,
+            {leases.source.isCurrent() && leases.download.isCurrent()},
+            commitLease=leases.download,expectedDownloadGeneration=73L,
+        ))
+        assertFalse(preview.authorizesTransfer)
+        assertFalse(preview.authorizesPublication)
+        assertTrue(preview.submit { entries,generation ->
+            assertEquals(listOf(entry),entries)
+            assertEquals(73L,generation)
+            assertTrue(leases.source.isCurrent())
+            assertTrue(leases.download.isCurrent())
+            queued++
+            true
+        })
+        assertEquals(1,observations)
+        assertEquals(1,queued)
+        assertFalse(preview.submit { _,_ -> queued++; true })
+        assertEquals(1,queued)
+        assertFalse(preview.revalidate())
+    }
+
+    @Test fun revokingEitherOriginalTicketBeforeSubmitNeverCallsTheQueue()=runBlocking {
+        for(revokeSource in listOf(true,false)) {
+            val leases=leases()
+            val sourceChoices=listOf(ProviderChoice(leases.sourceKey,!revokeSource,0))
+            val downloadChoices=listOf(ProviderChoice(leases.downloadKey,revokeSource,0))
+            leases.gate.replace(ProviderCapabilityPolicy(listOf(
+                ProviderDescriptor(leases.sourceKey,setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
+                ProviderDescriptor(leases.downloadKey,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
+            ),mapOf(
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to sourceChoices,
+                ProviderCapability.DOWNLOAD to downloadChoices,
+            )))
+            var queued=0
+            val resolver=A0NativeEditionPreparation { _,_,_,_ ->
+                A0NativeEditionPreparation.Observation(1,{true}) { downloadLease,_,queue ->
+                    leases.source.commitWith(downloadLease) { queue(emptyList()) }
+                }
+            }
+            // The preview cannot be created after revocation; this also proves
+            // the queue path cannot silently reacquire a new provider ticket.
+            assertNull(resolver.prepare("itunes:br:album:123",true,quality,{true},
+                commitLease=leases.download,expectedDownloadGeneration=9L))
+            assertEquals(0,queued)
+        }
     }
 
     @Test fun permissionRevocationCancelsOnlyTheScopedReadAndNeverRestoresPreview()=runBlocking {
