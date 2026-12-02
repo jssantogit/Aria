@@ -168,7 +168,7 @@ object Downloads {
     private val autoRequests=LinkedHashMap<String,AutoRequest>()
     private val _nativeQueueActive=MutableStateFlow<Set<String>>(emptySet())
     /** Native browse routes whose synthetic batch request is queued or running. */
-    internal val nativeQueueActive:StateFlow<Set<String>>=_nativeQueueActive.asStateFlow()
+    internal val nativeQueueActive:StateFlow<Set<String>> = _nativeQueueActive.asStateFlow()
 
     /** Must be called under [lock], alongside the authoritative AutoRequest removal. */
     private fun removeAutoRequest(id:String) {

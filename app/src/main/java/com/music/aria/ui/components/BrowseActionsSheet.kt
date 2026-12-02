@@ -137,7 +137,6 @@ data class BrowseTarget(
  * app whose loss can't be undone by tapping the same row again, and a
  * mis-tapped card in a shelf is exactly how it would happen.
  */
-@Composable
 internal fun browseActionsDownloadWaiting(
     browseId:String?,
     nativeQueueActive:Set<String>,
@@ -151,6 +150,7 @@ internal fun browseActionsDownloadWaiting(
     }
 }
 
+@Composable
 fun BrowseActionsSheet(
     target: BrowseTarget,
     onPlayNext: (() -> Unit)? = null,
