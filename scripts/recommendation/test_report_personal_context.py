@@ -15,7 +15,7 @@ def fixtures():
                 next_ndcg = 0.5 if active else 0.4
                 next_precision = 0.4 if active else 0.3
                 context.append(f"ARIA_PERSONAL_CONTEXT_V1,{w},{o},{p},{m},8,{offset},{int(active)},{int(active)},{int(active)},"
-                               f"0.4,{next_ndcg},{next_ndcg-0.4},0.3,{next_precision},{next_precision-0.3},{values}")
+                               f"0.4,{next_ndcg},{round(next_ndcg-0.4, 6)},0.3,{next_precision},{round(next_precision-0.3, 6)},{values}")
     for w,o in LANE_KEYS:
         for p in PROFILES:
             for m in MODES:
