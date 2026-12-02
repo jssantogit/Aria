@@ -19,6 +19,9 @@ internal data class LabDiscoverySummary(
     val choices: Int,
     val meanPoolSize: Double?,
     val uniformHitAtK: Double?,
+    val uniformMrrAtK: Double?,
+    val uniformDiscountedHitAtK: Double?,
+    val poolsAtMostK: Int,
     val referenceHitAtK: Double?,
     val challengerHitAtK: Double?,
     val referenceMrrAtK: Double?,
@@ -65,12 +68,15 @@ internal fun labSummarizeDiscovery(choices: List<LabDiscoveryChoice>, k: Int): L
         pairs.count { (a, b) -> b == a },
         pairs.count { (a, b) -> b > a },
     )
-    if (n == 0) return LabDiscoverySummary(0, null, null, null, null, null, null, null, null, t)
+    if (n == 0) return LabDiscoverySummary(0, null, null, null, null, 0, null, null, null, null, null, null, t)
     fun metric(reference: Boolean, score: (Int) -> Double): Double =
         pairs.map { (a, b) -> (if (reference) a else b).let { if (it <= k) score(it) else 0.0 } }.average()
     return LabDiscoverySummary(
         n, choices.map { it.poolSize }.average(),
         choices.map { minOf(k, it.poolSize).toDouble() / it.poolSize }.average(),
+        choices.map { row -> (1..minOf(k, row.poolSize)).sumOf { 1.0 / it } / row.poolSize }.average(),
+        choices.map { row -> (1..minOf(k, row.poolSize)).sumOf { ln(2.0) / ln(it + 1.0) } / row.poolSize }.average(),
+        choices.count { it.poolSize <= k },
         metric(true) { 1.0 }, metric(false) { 1.0 },
         metric(true) { 1.0 / it }, metric(false) { 1.0 / it },
         metric(true) { ln(2.0) / ln(it + 1.0) }, metric(false) { ln(2.0) / ln(it + 1.0) }, t,
