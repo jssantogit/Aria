@@ -1329,6 +1329,7 @@ class LabRoomPairedEvaluatorTest {
         // Each decision reads all 4096 eligible identities exactly once, with the
         // native adapter's bounded 400-ID batches; no top-K truncation or omission.
         assertEquals(48, metadataBatches.size)
+        assertEquals(400, metadataBatches.maxOf { it.size })
         assertTrue(metadataBatches.all { it.isNotEmpty() && it.size <= 400 })
         val readIds = metadataBatches.flatten()
         assertEquals(fixture.credits.size * personalCalls, readIds.size)

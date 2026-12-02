@@ -458,3 +458,17 @@ A separate single-listener Room stress fixture is being added without modifying 
 - Ground truth: four fixed positive-control choices sharing two complete semantic channels with the positive donors. This deliberately tests that sparse corroborated evidence can reach a large local catalog; it is not a real-user satisfaction estimate, a population-scale benchmark, or evidence for production activation.
 
 The Android result, ranking metrics, and exact batch accounting remain pending until CI runs on the integrated HEAD.
+
+
+## Full-coverage priority — first Android validation
+
+Android CI [#46914523492](https://github.com/jssantogit/Aria/actions/runs/46914523492) completed Green on `61bae0f635047f5340637dfef25a4c446dde9bf1`; the metadata preflight [#46914523139](https://github.com/jssantogit/Aria/actions/runs/46914523139) also completed Green. The 30-cell calibration matrix emitted all 30 expected rows.
+
+- 303 manual decisions; 62 reordered (20.46%); 99 unseen targets; 6,297 offered items; zero empty views.
+- Mean unseen pool: 22.52; full target coverage: 99/99; no saturated pools.
+- Uniform control: hit@10 0.452884, MRR@10 0.132648.
+- Original full unseen order: hit@10 0.545455, MRR@10 0.202746, discounted hit@10 0.282020.
+- Priority tiers: hit@10 0.545455, MRR@10 0.202381, discounted hit@10 0.281632.
+- Paired transitions: both hit 54, gained 0, lost 0, both miss 45; rank wins 0, ties 97, losses 2.
+
+The projection retained the entire unseen pool, but did not improve top-10 hit rate or reciprocal rank; it produced two rank losses and no rank wins. Keep it as a discovery-only experiment, not a default ranking or playback-queue change. This result does not justify production activation.
