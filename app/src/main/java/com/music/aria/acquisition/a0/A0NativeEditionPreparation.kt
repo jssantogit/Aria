@@ -199,22 +199,22 @@ internal class A0NativeEditionPreparation(
                     is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
-                                preview.submit(lease,generation,queueCurrent,queue)
+                            Observation(preview.trackCount,preview::revalidate) { lease,expectedGeneration,queueCurrent,queue ->
+                                preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
                     is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
-                                preview.submit(lease,generation,queueCurrent,queue)
+                            Observation(preview.trackCount,preview::revalidate) { lease,expectedGeneration,queueCurrent,queue ->
+                                preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
-                                preview.submit(lease,generation,queueCurrent,queue)
+                            Observation(preview.trackCount,preview::revalidate) { lease,expectedGeneration,queueCurrent,queue ->
+                                preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
                 }
