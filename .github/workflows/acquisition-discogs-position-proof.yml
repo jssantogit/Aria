@@ -1,0 +1,51 @@
+name: Acquisition — strict Discogs native positions
+on:
+  push:
+    branches: [review/acquisition-discogs-position-proof-20261202]
+    paths:
+      - '.github/workflows/acquisition-discogs-position-proof.yml'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0Discogs*.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0ProviderEditionProof.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/metadata/discogs/DiscogsEvidence.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0Discogs*Test.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0ProviderEditionProofTest.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-discogs-position-proof
+  cancel-in-progress: true
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'review/acquisition-discogs-position-proof-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate strict raw positions and existing catalog boundaries
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0DiscogsNativeEditionProofTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.DiscogsEditionMatcherTest' \
+            --tests 'com.music.aria.DiscogsEditionRepositoryTest' \
+            --tests 'com.music.aria.DiscogsEvidenceContractTest' \
+            --tests 'com.music.aria.DiscogsNativeCatalogPresentationTest' \
+            --tests 'com.music.aria.DiscogsEvidenceBoundaryTest' \
+            --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-discogs-position-proof-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
