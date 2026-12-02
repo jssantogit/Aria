@@ -18,7 +18,7 @@ import com.music.aria.data.catalog.ReleaseTrackEntity
 import com.music.aria.data.catalog.RoomCanonicalLibraryAvailabilityStore
 import com.music.aria.data.catalog.RoomCanonicalRecordingArtistGroupingStore
 
-internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES, PRODUCTION_WITH_TASTE_PROFILES, PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, PRODUCTION_WITH_STREAMING_TASTE_PROFILES, PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES, PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES, PRODUCTION_WITH_COLLABORATIVE_FACTORS, PRODUCTION_WITH_TEMPORAL_FACTORS, PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS, PRODUCTION_WITH_COLD_ITEM_PRIOR, PRODUCTION_WITH_PERSONAL_CONTENT }
+internal enum class LabRoomPolicy { PRODUCTION_BASELINE, NATIVE_STARS, NATIVE_STARS_WITH_RELATIONSHIPS, NATIVE_STARS_WITH_TASTE_PROFILES, PRODUCTION_WITH_TASTE_PROFILES, PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES, PRODUCTION_WITH_STREAMING_TASTE_PROFILES, PRODUCTION_WITH_CORROBORATED_TASTE_PROFILES, PRODUCTION_WITH_CONSENSUS_TASTE_PROFILES, PRODUCTION_WITH_COLLABORATIVE_FACTORS, PRODUCTION_WITH_TEMPORAL_FACTORS, PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS, PRODUCTION_WITH_COLD_ITEM_PRIOR, PRODUCTION_WITH_PERSONAL_CONTENT, PRODUCTION_WITH_PERSONAL_AGGREGATES }
 
 /**
  * One independent, disposable production baseline arm. Only observable catalog
@@ -62,6 +62,11 @@ internal class LabRoomBaselineArm private constructor(
             CanonicalRecordingArtistGroupingRepository(RoomCanonicalRecordingArtistGroupingStore(dao)),
         ),
         experimentalPersonalReranker = when (policyMode) {
+            LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES -> LabPersonalAggregateReranker(
+                readPlan = { ids, cutoff -> LabPersonalAggregateReader(listening).read(ids, cutoff) },
+                now = { now },
+                openScope = { MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true) },
+            )
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT -> LabPersonalContentReranker(
                 history = { observed.toList() to ratingActions.toList() }, now = { now },
                 openScope = { MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true) },
@@ -174,7 +179,8 @@ internal class LabRoomBaselineArm private constructor(
             LabRoomPolicy.PRODUCTION_WITH_TEMPORAL_FACTORS,
             LabRoomPolicy.PRODUCTION_WITH_SUPPORT_WEIGHTED_TEMPORAL_FACTORS,
             LabRoomPolicy.PRODUCTION_WITH_COLD_ITEM_PRIOR,
-            LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT ->
+            LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT,
+            LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES ->
                 pipeline.rank().let { ranked ->
                     if (!rotateExposureArtist) ranked.map { it.base.base.recordingId }
                     else LabExposureRotation.reorder(ranked.map { candidate ->
