@@ -10,6 +10,7 @@ import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -18,52 +19,80 @@ internal object SoulseekDownloadAction {
     enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
 
     /**
-     * Explicit native edition preparation; may import a missing, verified
-     * MusicBrainz graph, never media. This is not a menu-render prefetch
-     * and must never be reported as QUEUED. It keeps the original
-     * route, consent, quality and account generation throughout the read.
-     * The DOWNLOAD ticket is observed, not bound to any physical socket.
+     * Explicit metadata-only preparation. Does not open sockets or enqueue.
+     * The returned V2 preview cannot be converted into a download request.
      */
     suspend fun prepareNativeEdition(
         context:Context,sourceReleaseKey:String,userRequested:Boolean,current:()->Boolean,
     ):com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview? =
-        withContext(Dispatchers.IO) {
-            val app=context.applicationContext
-            if(!userRequested || !BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" ||
-                !A0AndroidAutoConsent.enabled(app) || !AppSettings.downloadsAllowedNow ||
-                com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
-                return@withContext null
-            try {
-                val gate=com.music.aria.data.providers.ProviderRuntime.gateOrNull()
-                    ?:return@withContext null
-                val lease=com.music.aria.data.providers.ProviderReadLease.acquire(gate,listOf(
-                    com.music.aria.data.providers.ProviderCapability.DOWNLOAD to
-                        com.music.aria.data.providers.ProviderKey("soulseek")
-                )) ?:return@withContext null
-                val generation=com.music.aria.acquisition.a0.SoulseekActiveSession.generation()
-                val profile=AppSettings.downloadQualityProfile.value
-                val custom=AppSettings.downloadCustomOptions.value
-                val quality=A0SoulseekQualityProfiles.snapshot(profile,custom)
-                val database=CanonicalCatalogDatabase.get(app)
-                val reader=A0MusicBrainzAcquisitionCatalogReader(database.catalogDao())
-                val hydrator=com.music.aria.acquisition.a0.A0VerifiedEditionCacheHydrator(database)
-                withTimeoutOrNull(45_000L) {
-                    com.music.aria.acquisition.a0.A0NativeEditionPreparation.forReader(reader,hydrator).prepare(
-                        sourceReleaseKey,userRequested,quality,
-                        current={
-                            lease.isCurrent() &&
-                                com.music.aria.data.providers.ProviderRuntime.gateOrNull()===gate &&
-                                com.music.aria.acquisition.a0.SoulseekActiveSession.isCurrent(generation) &&
-                                A0AndroidAutoConsent.enabled(app) && AppSettings.downloadsAllowedNow &&
-                                AppSettings.downloadQualityProfile.value==profile &&
-                                AppSettings.downloadCustomOptions.value==custom && current()
-                        },
-                        registerCancellation=lease::cancelJobOnRevoke,
-                    )
-                }
-            }catch(cancelled:CancellationException) { throw cancelled }
-            catch(_:Exception) { null }
+        withNativePreparation(context,sourceReleaseKey,userRequested,current) { resolver,quality,valid,register ->
+            resolver.prepare(sourceReleaseKey,userRequested,quality,valid,register)
         }
+
+    /**
+     * Distinct user-initiated V1 entry. Preserve the native release identity
+     * and the original grants; Downloads performs its ordinary devDebug,
+     * account, consent, network, quality and duplicate admission again.
+     * Navigation after acceptance does not cancel the owned service request.
+     */
+    suspend fun submitNativeEdition(
+        context:Context,sourceReleaseKey:String,userRequested:Boolean,
+    ):Result {
+        if(!userRequested || !BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" ||
+            com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
+            return Result.UNSUPPORTED
+        if(!AppSettings.downloadsAllowedNow)return Result.NETWORK_RESTRICTED
+        val admission=withNativePreparation(context,sourceReleaseKey,true,{true}) { resolver,quality,valid,register ->
+            resolver.prepareForQueue(sourceReleaseKey,true,quality,valid,register)
+        } ?:return Result.REFUSED
+        // Do not enqueue after cancellation of the explicit preparation.
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        return if(admission.enqueue(context.applicationContext))Result.QUEUED else Result.REFUSED
+    }
+
+    private suspend fun <T> withNativePreparation(
+        context:Context,sourceReleaseKey:String,userRequested:Boolean,current:()->Boolean,
+        block:suspend (
+            com.music.aria.acquisition.a0.A0NativeEditionPreparation,
+            com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+            ()->Boolean,
+            (kotlinx.coroutines.Job)->(()->Unit),
+        )->T?,
+    ):T? = withContext(Dispatchers.IO) {
+        val app=context.applicationContext
+        if(!userRequested || !BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" ||
+            !A0AndroidAutoConsent.enabled(app) || !AppSettings.downloadsAllowedNow ||
+            com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
+            return@withContext null
+        try {
+            val gate=com.music.aria.data.providers.ProviderRuntime.gateOrNull()
+                ?:return@withContext null
+            val lease=com.music.aria.data.providers.ProviderReadLease.acquire(gate,listOf(
+                com.music.aria.data.providers.ProviderCapability.DOWNLOAD to
+                    com.music.aria.data.providers.ProviderKey("soulseek")
+            )) ?:return@withContext null
+            val generation=com.music.aria.acquisition.a0.SoulseekActiveSession.generation()
+            val profile=AppSettings.downloadQualityProfile.value
+            val custom=AppSettings.downloadCustomOptions.value
+            val quality=A0SoulseekQualityProfiles.snapshot(profile,custom)
+            val database=CanonicalCatalogDatabase.get(app)
+            val reader=A0MusicBrainzAcquisitionCatalogReader(database.catalogDao())
+            val hydrator=com.music.aria.acquisition.a0.A0VerifiedEditionCacheHydrator(database)
+            val resolver=com.music.aria.acquisition.a0.A0NativeEditionPreparation.forReader(reader,hydrator)
+            val valid={
+                lease.isCurrent() &&
+                    com.music.aria.data.providers.ProviderRuntime.gateOrNull()===gate &&
+                    com.music.aria.acquisition.a0.SoulseekActiveSession.isCurrent(generation) &&
+                    A0AndroidAutoConsent.enabled(app) && AppSettings.downloadsAllowedNow &&
+                    AppSettings.downloadQualityProfile.value==profile &&
+                    AppSettings.downloadCustomOptions.value==custom && current()
+            }
+            withTimeoutOrNull(45_000L) {
+                block(resolver,quality,valid,lease::cancelJobOnRevoke)
+            }
+        }catch(cancelled:CancellationException) { throw cancelled }
+        catch(_:Exception) { null }
+    }
 
     /** Read-only menu capability. Does not start discovery or a transfer. */
     suspend fun prepareCatalogRecording(context:Context,recordingMbid:String,trackMbid:String?=null):
