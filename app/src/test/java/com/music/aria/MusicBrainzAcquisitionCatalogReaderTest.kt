@@ -398,7 +398,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             dao.upsertCatalogMusicBrainzTrack(beforeMove)
             assertTrue(reader.revalidateReconciledEditionBatch(preparedBatch))
             val proofKey=com.music.aria.acquisition.a0.A0ProviderEditionProof.Key(
-                com.music.aria.acquisition.a0.A0ProviderEditionProof.Provider.ITUNES,"br","source-album")
+                com.music.aria.acquisition.a0.A0ProviderEditionProof.Provider.ITUNES,"br","itunes:br:album:123")
             val canonicalSlots=slots.mapIndexed { index,slot ->
                 com.music.aria.acquisition.a0.A0ProviderEditionProof.CanonicalSlot(
                     track(index+1),slot.recordingMbid,slot.mediumNumber,slot.trackNumber)
@@ -406,13 +406,13 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             val providerSource=com.music.aria.acquisition.a0.A0ProviderEditionProof.Source(
                 proofKey,"revision-1",true,slots.map {
                     com.music.aria.acquisition.a0.A0ProviderEditionProof.SourceSlot(
-                        it.sourceTrackKey,it.mediumNumber,it.trackNumber)
+                        "itunes:br:track:"+it.trackNumber,it.mediumNumber,it.trackNumber)
                 })
             val providerCanonical=com.music.aria.acquisition.a0.A0ProviderEditionProof.Canonical(
                 release,group,canonicalSlots)
             val crosswalk=com.music.aria.acquisition.a0.A0ProviderEditionProof.Crosswalk(
-                proofKey,"revision-1",release,group,slots.zip(canonicalSlots).map { (slot,canonical) ->
-                    com.music.aria.acquisition.a0.A0ProviderEditionProof.Claim(slot.sourceTrackKey,canonical,
+                proofKey,"revision-1",release,group,providerSource.slots.zip(canonicalSlots).map { (slot,canonical) ->
+                    com.music.aria.acquisition.a0.A0ProviderEditionProof.Claim(slot.key,canonical,
                         com.music.aria.acquisition.a0.A0ProviderEditionProof.Evidence.VERIFIED_EDITION_AND_SLOT)
                 })
             val proof=checkNotNull(com.music.aria.acquisition.a0.A0ProviderEditionProof.evaluate(
