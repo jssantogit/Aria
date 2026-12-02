@@ -134,7 +134,9 @@ class LabPersonalAggregateReaderTest {
             assertEquals(base.size, output.size)
             assertEquals(base.map { it.recordingId }.toSet(), output.map { it.recordingId }.toSet())
             assertEquals(base.size, reads.flatten().size)
-            assertEquals(8.0, output.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment, 1e-12)
+            val negativeTarget = PersonalRankerPolicy().explicitPreference(1.0) / -PersonalRankerPolicy().minimumExplicitScore
+            val expectedDurableAdjustment = 12.0 * ((2.0 + negativeTarget) / 4.0)
+            assertEquals(expectedDurableAdjustment, output.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment, 1e-12)
             assertEquals(small.first { it.recordingId == "a" }, output.first { it.recordingId == "a" })
 
             // Recent manual intent is read only from the same available-library scope.
