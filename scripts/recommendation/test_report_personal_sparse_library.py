@@ -37,7 +37,7 @@ class PersonalSparseLibraryReportTest(unittest.TestCase):
                 parse(",".join(cells))
 
     def test_rejects_nonfinite_metrics_and_inconsistent_transitions(self):
-        for index, value in ((13, "NaN"), (14, "0.5"), (19, "1"), (20, "3"), (24, "0")):
+        for index, value in ((13, "NaN"), (14, "0.5"), (19, "1"), (20, "3"), (24, "1")):
             cells = row().split(",")
             cells[index] = value
             with self.subTest(index=index), self.assertRaises(ValueError):
