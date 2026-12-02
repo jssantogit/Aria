@@ -599,6 +599,7 @@ class LabRoomPairedEvaluatorTest {
                         a.observedChoices, a.rankedChoices, b.rankedChoices, a.hitRateAtK, b.hitRateAtK,
                         a.reciprocalRankAtK, b.reciprocalRankAtK, a.discountedHitAtK, b.discountedHitAtK,
                         a.unselectedAutomatic, a.unselectedIncomplete).joinToString(",") { it?.toString() ?: "" })
+                    pair.strataMetricLines(key).forEach(::println)
                 } finally { challenger.close() }
             } finally { reference.close() }
         }
