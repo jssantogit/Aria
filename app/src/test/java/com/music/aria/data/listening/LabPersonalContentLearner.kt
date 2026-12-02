@@ -1,5 +1,8 @@
 package com.music.aria.data.listening
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 /**
  * Single-listener, memory-based experiment. No fitted item space, external
  * listener corpus, network request, user identity or persistent model.
@@ -14,7 +17,7 @@ internal data class LabPersonalContentPrediction(
 )
 
 internal class LabPersonalContentLearner {
-    fun predict(
+    suspend fun predict(
         cutoff: Long,
         observed: List<LabObservation>,
         ratings: List<LabRatingAction>,
@@ -41,22 +44,39 @@ internal class LabPersonalContentLearner {
         }
         // Bound work by recent distinct evidence, not number of users. Direct
         // ratings precede implicit samples within each horizon, then recency.
-        val newest = observed.groupBy { it.recordingId }.mapValues { (_, rows) -> rows.maxOf { it.endedAt } }
         val ratingTimes = latest.filter { it.value != null }.associate { it.recordingId to it.at }
-        fun bounded(rows: List<LabFactorSample>) = rows.sortedWith(
-            compareByDescending<LabFactorSample> { it.recordingId in direct }
-                .thenByDescending { ratingTimes[it.recordingId] ?: newest[it.recordingId] ?: 0L }
-                .thenBy { it.recordingId },
-        ).take(128)
-        val older = bounded(samples(false))
-        val recent = bounded(samples(true))
+        fun bounded(recent: Boolean): List<LabFactorSample> {
+            val newest = observed.filter { (it.endedAt >= boundary) == recent }
+                .groupBy { it.recordingId }.mapValues { (_, rows) -> rows.maxOf { it.endedAt } }
+            return samples(recent).filter { it.target != 0.0 }.sortedWith(
+                compareByDescending<LabFactorSample> { it.recordingId in direct }
+                    .thenByDescending { ratingTimes[it.recordingId] ?: newest[it.recordingId] ?: 0L }
+                    .thenBy { it.recordingId },
+            ).take(128)
+        }
+        val older = bounded(false)
+        val recent = bounded(true)
         if (older.isEmpty() && recent.isEmpty()) return emptyMap()
+        val fields = MusicSemanticField.values()
         fun similarity(a: MusicSemanticEvidence, b: MusicSemanticEvidence): Double? {
-            val comparable = a.compareTo(b).fields.values.filter { it.complete && it.overlap != null }
-            // Two corroborating channels. Missing metadata never implies dislike.
-            val matching = comparable.mapNotNull { it.overlap }.filter { it >= 0.5 }
-            if (matching.size < 2) return null
-            return matching.average()
+            // Match complete channels only. Avoid constructing pairwise maps/sets
+            // in the bounded candidate×seed hot loop.
+            var count = 0
+            var sum = 0.0
+            for (field in fields) {
+                val left = a.labels[field] ?: continue
+                val right = b.labels[field] ?: continue
+                if (left.coverage != MusicSemanticCoverage.COMPLETE ||
+                    right.coverage != MusicSemanticCoverage.COMPLETE ||
+                    left.values.isEmpty() || right.values.isEmpty()) continue
+                val intersection = left.values.count { it in right.values }
+                val overlap = intersection.toDouble() / (left.values.size + right.values.size - intersection)
+                if (overlap >= 0.5) {
+                    count++
+                    sum += overlap
+                }
+            }
+            return if (count < 2) null else sum / count
         }
         data class Window(val affinity: Double, val support: Int)
         fun window(candidate: MusicSemanticEvidence, rows: List<LabFactorSample>): Window? {
@@ -76,6 +96,7 @@ internal class LabPersonalContentLearner {
             return Window((numerator / (1.0 + mass)).coerceIn(-1.0, 1.0), support)
         }
         return metadata.toSortedMap().mapNotNull { (id, row) ->
+            currentCoroutineContext().ensureActive()
             val a = window(row, older)
             val b = window(row, recent)
             if (a == null && b == null) null else {
