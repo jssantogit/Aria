@@ -241,7 +241,7 @@ class LabRoomPairedEvaluatorTest {
 
 
     @Test
-    fun earlyPersonalDiscoveryUsesOnlyTheFirstWeekOfObservedHistory() = runTest {
+    fun earlyPersonalDiscoveryStartsAfterFirstWeekOfHistory() = runTest {
         val start = SyntheticListeningScenario.START + 7 * SyntheticListeningScenario.DAY
         val end = SyntheticListeningScenario.DRIFT_AT
         var cells = 0
