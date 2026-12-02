@@ -4,13 +4,14 @@ on:
     branches: [validation/acquisition-idm-reconciliation-20261202]
     paths:
       - 'scripts/acquisition_idm_reconcile.py'
+      - 'scripts/acquisition-idm-candidate/**'
       - '.github/workflows/acquisition-idm-reconciliation.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: acquisition-idm-reconciliation-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   candidate:
     if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
@@ -25,6 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           cp scripts/acquisition_idm_reconcile.py /tmp/acquisition_idm_reconcile.py
+          cp -r scripts/acquisition-idm-candidate /tmp/acquisition-idm-candidate
           python3 -m py_compile /tmp/acquisition_idm_reconcile.py
           git config user.name "Acquisition validation"
           git config user.email "acquisition-validation@users.noreply.github.com"
@@ -34,6 +36,12 @@ jobs:
             exit 1
           fi
           python3 /tmp/acquisition_idm_reconcile.py
+          main_file=app/src/main/java/com/music/aria/acquisition/a0/A0ItunesRoomEditionPreparation.kt
+          test_file=app/src/test/java/com/music/aria/acquisition/a0/A0ItunesRoomEditionPreparationTest.kt
+          test ! -e "$main_file" && test ! -e "$test_file"
+          cp /tmp/acquisition-idm-candidate/A0ItunesRoomEditionPreparation.kt "$main_file"
+          cp /tmp/acquisition-idm-candidate/A0ItunesRoomEditionPreparationTest.kt "$test_file"
+          git add -- "$main_file" "$test_file"
           git diff --cached --check
           git commit -m "validation: reconcile IDM and Acquisition with original download authority"
           git show --no-patch --format='candidate=%H parents=%P' HEAD | tee /tmp/acquisition-candidate.txt
@@ -61,7 +69,8 @@ jobs:
             --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
             --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' \
             --tests 'com.music.aria.ProviderReadLeaseTest' \
-            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest'
+            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ItunesRoomEditionPreparationTest'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
