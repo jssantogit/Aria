@@ -338,8 +338,11 @@ class LabRoomPairedEvaluatorTest {
                     val challenger = LabRoomBaselineArm.open(context, credits,
                         policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT, metadata = metadata)
                     try {
-                        evaluator.compareSharedCatalog(key, catalog, start, 8,
-                            reference = { reference::rank }, challenger = { challenger::rank })
+                        evaluator.compareSharedCatalogWithPersonalDiagnostics(key, catalog, start, 8,
+                            reference = { reference::rank }, challenger = { challenger::rank }).let { result ->
+                            println(result.metricLine(condition.name.lowercase(java.util.Locale.ROOT)))
+                            result.relevance
+                        }
                     } finally { challenger.close() }
                 } finally { reference.close() }
             }
@@ -366,8 +369,11 @@ class LabRoomPairedEvaluatorTest {
                 val challenger = LabRoomBaselineArm.open(context, credits,
                     policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT, metadata = metadata)
                 try {
-                    evaluator.compareSharedCatalog(key, catalog, start, 8,
-                        reference = { reference::rank }, challenger = { challenger::rank })
+                    evaluator.compareSharedCatalogWithPersonalDiagnostics(key, catalog, start, 8,
+                        reference = { reference::rank }, challenger = { challenger::rank }).let { result ->
+                        println(result.metricLine("taste"))
+                        result.relevance
+                    }
                 } finally { challenger.close() }
             } finally { reference.close() }
         }
