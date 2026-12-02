@@ -108,8 +108,9 @@ class LabPersonalAggregateReaderTest {
             val store = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { cutoff - day })
             store.setRecordingRating("a", 5.0)
             store.setRecordingRating("b", 5.0)
+            store.setRecordingRating("c", 1.0)
             val small = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()), store,
-                nowEpochMs = { cutoff }).rank(listOf("a", "b", "empty").map(::RecommendationCandidate))
+                nowEpochMs = { cutoff }).rank(listOf("a", "b", "c", "empty").map(::RecommendationCandidate))
             val empty = small.single { it.recordingId == "empty" }
             val base = small + (0 until 2_100).map { i ->
                 val id = "new-$i"
@@ -141,7 +142,9 @@ class LabPersonalAggregateReaderTest {
             val contextHistory = listOf(
                 LabObservation("a", cutoff - 36 * 60 * 60 * 1_000L - 180_000L,
                     cutoff - 36 * 60 * 60 * 1_000L, true, LabOutcome.COMPLETED),
-                LabObservation("b", cutoff - 12 * 60 * 60 * 1_000L - 180_000L,
+                LabObservation("b", cutoff - 24 * 60 * 60 * 1_000L - 180_000L,
+                    cutoff - 24 * 60 * 60 * 1_000L, true, LabOutcome.COMPLETED),
+                LabObservation("c", cutoff - 12 * 60 * 60 * 1_000L - 180_000L,
                     cutoff - 12 * 60 * 60 * 1_000L, true, LabOutcome.COMPLETED),
             )
             var contextSupported = 0
@@ -157,6 +160,7 @@ class LabPersonalAggregateReaderTest {
             assertTrue(reads.all { it.size <= 400 })
             assertEquals(small.first { it.recordingId == "a" }, contextOutput.first { it.recordingId == "a" })
             assertEquals(small.first { it.recordingId == "b" }, contextOutput.first { it.recordingId == "b" })
+            assertEquals(small.first { it.recordingId == "c" }, contextOutput.first { it.recordingId == "c" })
             assertTrue(contextOutput.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment > 0.0)
 
             reads.clear()
