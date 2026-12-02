@@ -26,6 +26,8 @@ jobs:
           persist-credentials: false
       - name: Test offline planner
         run: python3 -m unittest discover -s scripts/recommendation -p 'test_*acoustic*.py'
+      - name: Test offline replay matrix report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_manual_replay.py'
       - name: Fetch pinned public metadata only
         run: |
           mkdir -p "$RUNNER_TEMP/aria-corpus"
