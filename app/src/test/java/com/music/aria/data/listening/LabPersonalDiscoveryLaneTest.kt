@@ -21,6 +21,34 @@ class LabPersonalDiscoveryLaneTest {
         assertEquals(emptyList<String>(), labPersonalDiscoveryLane(emptyList()))
     }
 
+    @Test fun priorityRetainsUnknownAndNegativeCandidatesWithoutOverwritingExplicitPreferences() {
+        val rows = listOf(
+            LabPersonalDiscoveryCandidate("negative-a", false, null, -2.0),
+            LabPersonalDiscoveryCandidate("unknown-a", false, null, 0.0),
+            LabPersonalDiscoveryCandidate("known", true, null, 8.0),
+            LabPersonalDiscoveryCandidate("positive-a", false, null, 1.0),
+            LabPersonalDiscoveryCandidate("rated", false, 5.0, 12.0),
+            LabPersonalDiscoveryCandidate("unknown-b", false, null, -0.0),
+            LabPersonalDiscoveryCandidate("positive-b", false, null, 12.0),
+            LabPersonalDiscoveryCandidate("negative-b", false, null, -1.0),
+        )
+        assertEquals(listOf("positive-a", "positive-b", "unknown-a", "unknown-b", "negative-a", "negative-b"),
+            labPersonalDiscoveryPriority(rows))
+        assertEquals(rows.filter { !it.observed && it.stars == null }.map { it.recordingId },
+            labPersonalDiscoveryPriority(rows.map { it.copy(personalAdjustment = 0.0) }))
+        assertEquals(emptyList<String>(), labPersonalDiscoveryPriority(rows.map { it.copy(observed = true) }))
+        val random = Random(403)
+        repeat(100) {
+            val input = (0 until 80).map { i ->
+                LabPersonalDiscoveryCandidate("id-$i", random.nextBoolean(),
+                    listOf(null, 1.0, 3.0, 5.0).random(random), listOf(-2.0, 0.0, 3.0).random(random))
+            }.shuffled(random)
+            val eligible = input.filter { !it.observed && it.stars == null }
+            val expected = eligible.sortedByDescending { it.personalAdjustment.compareTo(0.0) }.map { it.recordingId }
+            assertEquals(expected, labPersonalDiscoveryPriority(input))
+        }
+    }
+
     @Test fun deterministicProjectionRejectsDuplicateAndNonfiniteEvidence() {
         val random = Random(397)
         repeat(100) {
