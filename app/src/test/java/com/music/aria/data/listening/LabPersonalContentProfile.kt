@@ -53,6 +53,7 @@ internal class LabPersonalContentProfile(
     private fun bind(rows: List<LabPersonalEvidenceSeed>, donorMetadata: Map<String, MusicSemanticEvidence>): List<Donor> {
         require(rows.size <= 128 && rows.map { it.recordingId }.distinct().size == rows.size)
         return rows.sortedBy { it.recordingId }.map { Donor(it, donorMetadata.getValue(it.recordingId)) }
+            .filter { hasUsableFields(it.evidence) }
     }
     private val olderDonors = bind(older, donorMetadata)
     private val recentDonors = bind(recent, donorMetadata)
@@ -69,15 +70,14 @@ internal class LabPersonalContentProfile(
      * Each horizon requires two such donors independently; tempo is not a label.
      */
     val hasPotentialSupport: Boolean =
-        listOf(olderDonors, recentDonors, contextDonors).any { rows ->
-            rows.count { (_, evidence) ->
-                fields.count { field ->
-                    evidence.labels[field]?.let {
-                        it.coverage == MusicSemanticCoverage.COMPLETE && it.values.isNotEmpty()
-                    } == true
-                } >= 2
-            } >= 2
-        }
+        olderDonors.size >= 2 || recentDonors.size >= 2 || contextDonors.size >= 2
+
+    private fun hasUsableFields(evidence: MusicSemanticEvidence): Boolean =
+        fields.count { field ->
+            evidence.labels[field]?.let {
+                it.coverage == MusicSemanticCoverage.COMPLETE && it.values.isNotEmpty()
+            } == true
+        } >= 2
 
     private fun similarity(a: MusicSemanticEvidence, b: MusicSemanticEvidence): Double? {
         var count = 0
@@ -101,6 +101,7 @@ internal class LabPersonalContentProfile(
     private data class Window(val affinity: Double, val support: Int)
 
     private fun window(candidate: MusicSemanticEvidence, rows: List<Donor>): Window? {
+        if (rows.size < 2) return null
         var numerator = 0.0
         var mass = 0.0
         var support = 0
@@ -117,6 +118,7 @@ internal class LabPersonalContentProfile(
     }
 
     fun predict(candidate: MusicSemanticEvidence): LabPersonalContentPrediction? {
+        if (!hasPotentialSupport || !hasUsableFields(candidate)) return null
         val a = window(candidate, olderDonors)
         val b = window(candidate, recentDonors)
         val c = window(candidate, contextDonors)
