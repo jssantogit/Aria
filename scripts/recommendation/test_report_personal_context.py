@@ -59,31 +59,27 @@ class PersonalContextReportTest(unittest.TestCase):
         for broken in (c[:-1]+l, c+l+l[:1]):
             with self.assertRaises(ValueError):
                 aggregate(broken)
-        active = next(i for i,x in enumerate(c) if ",8,2,1," in x)
-        broken = list(c)
-        broken[active] = broken[active].replace(",8,2,1,", ",8,2,0,")
-        with self.assertRaises(ValueError):
-            aggregate(broken+l)
-        invalid_metrics = list(c)
-        invalid_metrics[active] = invalid_metrics[active].replace(",8,2,1,1,1,", ",8,2,1,0,1,")
-        with self.assertRaises(ValueError):
-            aggregate(invalid_metrics+l)
-        invalid_order = list(c)
-        invalid_order[active] = invalid_order[active].replace(",8,2,1,1,1,", ",8,2,1,1,0,")
-        with self.assertRaises(ValueError):
-            aggregate(invalid_order+l)
-        invalid_ndcg = list(c)
-        invalid_ndcg[active] = invalid_ndcg[active].replace(",0.4,0.5,0.1,", ",0.4,0.5,0.2,")
-        with self.assertRaises(ValueError):
-            aggregate(invalid_ndcg+l)
-        invalid_precision = list(c)
-        invalid_precision[active] = invalid_precision[active].replace(",0.3,0.4,0.1,", ",0.3,0.4,0.2,")
-        with self.assertRaises(ValueError):
-            aggregate(invalid_precision+l)
-        missing_precision = list(c)
-        missing_precision[active] = missing_precision[active].replace(",0.3,0.4,0.1,", ",0.3,,0.1,")
-        with self.assertRaises(ValueError):
-            aggregate(missing_precision+l)
+        active = next(i for i, row in enumerate(c) if row.split(",")[6:10] == ["2","1","1","1"])
+        # Mutate typed CSV cells rather than decimal text: 0.5-0.4 is not
+        # serialized as the literal "0.1" in Python.
+        def changed(index, edits):
+            rows = list(c)
+            cells = rows[index].split(",")
+            for field, value in edits.items():
+                self.assertNotEqual(cells[field], value)
+                cells[field] = value
+            rows[index] = ",".join(cells)
+            self.assertNotEqual(rows[index], c[index])
+            return rows+l
+
+        for edits in ({7:"0"}, {8:"0"}, {9:"0"}, {12:"0.2"},
+                      {15:"0.2"}, {14:""}, {12:"NaN"}, {11:""}):
+            with self.subTest(edits=edits), self.assertRaises(ValueError):
+                aggregate(changed(active, edits))
+        inactive = next(i for i, row in enumerate(c) if row.split(",")[6:10] == ["0","0","0","0"])
+        for edits in ({11:"0.5",12:"0.1"}, {14:"0.4",15:"0.1"}):
+            with self.subTest(edits=edits), self.assertRaises(ValueError):
+                aggregate(changed(inactive, edits))
 
     def test_lane_projection_support_and_finite_rates(self):
         c,l = fixtures()
