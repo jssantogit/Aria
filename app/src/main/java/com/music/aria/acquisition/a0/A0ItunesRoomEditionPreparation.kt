@@ -8,6 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.music.aria.data.providers.ProviderReadLease
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -81,6 +82,43 @@ internal object A0ItunesRoomEditionPreparation {
                 }
                 if (!valid) revoked.set(true)
                 valid && !revoked.get()
+            }
+        } catch (cancelled: CancellationException) {
+            revoked.set(true)
+            throw cancelled
+        } catch (_: Exception) {
+            revoked.set(true)
+            false
+        }
+
+        /**
+         * Re-observe the same native iTunes album, revalidate every canonical
+         * slot and Room fact, then commit the existing queue while both source
+         * and DOWNLOAD tickets are still current. No entries escape the callback.
+         */
+        internal suspend fun submit(
+            lookup: ItunesCatalogResult,
+            candidates: List<MusicBrainzCatalogReleaseDetail>,
+            candidateObservationComplete: Boolean,
+            verifiedReverseUpc: String?,
+            downloadLease: ProviderReadLease,
+            current: () -> Boolean,
+            queue: A0NativeEditionQueueCommit,
+        ): Boolean = try {
+            checkpoint.withLock {
+                if (revoked.get()) return@withLock false
+                val committed = withLease(session) {
+                    val fresh = session.project(storefront, albumId, lookup, candidates,
+                        candidateObservationComplete, verifiedReverseUpc) ?: return@withLease false
+                    batch.withRevalidatedEntries(reader, fresh, session::isCurrent) { entries ->
+                        session.commitWith(downloadLease) {
+                            session.isCurrent() && current() && queue(entries)
+                        }
+                    }
+                }
+                // A submit attempt is one-shot even when queue admission refuses.
+                revoked.set(true)
+                committed
             }
         } catch (cancelled: CancellationException) {
             revoked.set(true)
