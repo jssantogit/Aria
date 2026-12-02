@@ -123,11 +123,21 @@ internal data class AppleMusicWebSongCollections(
 
 internal data class AppleMusicWebPlaylist(val identity: AppleMusicWebItem, val tracks: List<AppleMusicWebItem>)
 
+/** Raw native relationship accounting, independent from display completeness. */
+internal data class AppleMusicWebAlbumTrackObservation(
+    val declaredTracks: Int?,
+    val rawRows: Int,
+    val convertedRows: Int,
+    val terminal: Boolean,
+)
+
 internal data class AppleMusicWebAlbum(
     val identity: AppleMusicWebItem,
     val tracks: List<AppleMusicWebItem>,
     val artists: List<AppleMusicWebItem>,
     val possiblyTruncated: Boolean,
+    // Cached/assembled display albums must not claim raw observation evidence.
+    val nativeTrackObservation: AppleMusicWebAlbumTrackObservation? = null,
 )
 
 internal class AppleMusicWebProtocolException(message: String) : IllegalStateException(message)
@@ -976,6 +986,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         val expectedTracks = (raw.obj("attributes")?.get("trackCount")
             as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
         val tracks = ArrayList(items(first, sf))
+        var rawTrackRows = first?.objects("data").orEmpty().size
         val allowedTrackPaths = setOf(
             "/v1/catalog/$sf/albums/$albumId/tracks",
             "/v1/catalog/$sf/albums/$albumId/relationships/tracks",
@@ -1007,6 +1018,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 break
             }
             val additional = items(block, sf)
+            rawTrackRows += block.objects("data").size
             if (additional.isEmpty()) {
                 interrupted = true
                 break
@@ -1022,6 +1034,10 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         val result = AppleMusicWebAlbum(
             identity, tracks.take(500), items(rel?.obj("artists"), sf),
             possiblyTruncated = truncated,
+            nativeTrackObservation = AppleMusicWebAlbumTrackObservation(
+                expectedTracks, rawTrackRows, tracks.size,
+                terminal = cursor == null && !interrupted && !missingTracklist,
+            ),
         )
         return when {
             missingTracklist -> AppleMusicWebOutcome.Partial(
