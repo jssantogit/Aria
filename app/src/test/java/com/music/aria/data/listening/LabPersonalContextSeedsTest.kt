@@ -22,7 +22,8 @@ class LabPersonalContextSeedsTest {
             observed("a", day - 3_000_000, outcome = LabOutcome.EARLY_SKIP),
             observed("d", day - 4_000_000, manual = false),
             observed("b", day - 5_000_000, outcome = LabOutcome.INTERRUPTED),
-            observed("unavailable", day - 5_500_000),
+            LabObservation("unavailable", cutoff - day + 91 * 60_000L, cutoff - day + 90 * 60_000L,
+                true, LabOutcome.COMPLETED),
             observed("e", day - 6_000_000),
             observed("f", day - 7_000_000),
             observed("f", day - 8_000_000, manual = false))
