@@ -288,6 +288,79 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun prioritizedDiscoveryRetainsTheEntireUnratedUnseenPool() = runTest {
+        val start = SyntheticListeningScenario.START + 7 * SyntheticListeningScenario.DAY
+        val end = SyntheticListeningScenario.DRIFT_AT
+        var cells = 0
+        for ((world, ordinal) in listOf(12345L to 402, 67890L to 403)) {
+            val catalog = LabSharedCatalogKey(world)
+            for (key in LabMatrixPlan(LabSplit.CALIBRATION, listOf(ordinal)).keys()) {
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.CLEAN)
+                val observed = scenario.observedBefore(end)
+                val actions = mutableListOf<LabRatingAction>()
+                observed.forEachIndexed { index, event ->
+                    scenario.ratingAfter(event, observed.take(index), actions, key.ratingMode)?.let(actions::add)
+                }
+                val arm = LabRoomBaselineArm.open(RuntimeEnvironment.getApplication(), credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES, metadata = metadata,
+                    captureDiscoveryLane = true)
+                try {
+                    var last: LabDecisionRequest? = null
+                    var decisions = 0
+                    var changed = 0
+                    var empty = 0
+                    var offered = 0
+                    val pair = LabManualReplay.compare(observed, actions, credits.keys, start, end,
+                        reference = { request ->
+                            check(last == null)
+                            val ranking = arm.rank(request)
+                            val seen = request.observed.mapTo(hashSetOf()) { it.recordingId }
+                            val current = request.ratingActions.associate { it.recordingId to it.value }
+                            val full = ranking.filter { it !in seen && current[it] == null }
+                            val priority = arm.personalDiscoveryPriority
+                            assertEquals(full.size, priority.size)
+                            assertEquals(full.toSet(), priority.toSet())
+                            assertEquals(arm.personalDiscoveryLane, priority.take(arm.personalDiscoveryLane.size))
+                            if (priority != full) changed++
+                            if (priority.isEmpty()) empty++
+                            offered += priority.size
+                            decisions++
+                            last = request
+                            ranking
+                        },
+                        challenger = { request ->
+                            assertEquals(last, request)
+                            last = null
+                            arm.personalDiscoveryPriority.toList()
+                        })
+                    assertNull(last)
+                    assertEquals(pair.reference.observedChoices, decisions)
+                    val unseen = pair.familiarity.getValue(LabManualChoiceFamiliarity.NO_PRIOR_OBSERVATION)
+                    val d = pair.discovery
+                    assertEquals(d.choices, unseen.reference.choices)
+                    assertEquals(d.choices, unseen.challenger.choices)
+                    assertEquals(d.choices, unseen.reference.rankedChoices)
+                    // All current ratings in this fixture arise after observations.
+                    assertEquals(d.choices, unseen.challenger.rankedChoices)
+                    assertEquals(d.choices, pair.challenger.rankedChoices)
+                    val t = d.transitions
+                    println(listOf("ARIA_PERSONAL_PRIORITY_V1", world, ordinal, key.profile, key.ratingMode,
+                        decisions, changed, empty, offered, d.choices, d.poolsAtMostK, d.meanPoolSize,
+                        d.uniformHitAtK, d.uniformMrrAtK, d.uniformDiscountedHitAtK,
+                        d.referenceHitAtK, d.challengerHitAtK, d.referenceMrrAtK, d.challengerMrrAtK,
+                        d.referenceDiscountedHitAtK, d.challengerDiscountedHitAtK,
+                        t.bothHit, t.gainedHit, t.lostHit, t.bothMiss, t.rankWins, t.rankTies, t.rankLosses)
+                        .joinToString(",") { it?.toString() ?: "" })
+                    cells++
+                } finally { arm.close() }
+            }
+        }
+        assertEquals(30, cells)
+    }
+
+    @Test
     fun evidenceQualifiedDiscoveryLaneUsesSameRankWithoutFutureFeedback() = runTest {
         val start = SyntheticListeningScenario.START + 7 * SyntheticListeningScenario.DAY
         val end = SyntheticListeningScenario.DRIFT_AT
