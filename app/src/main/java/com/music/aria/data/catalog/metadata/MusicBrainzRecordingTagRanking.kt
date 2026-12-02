@@ -62,6 +62,8 @@ internal fun rankMusicBrainzRecordingTagSample(
         while (remaining.isNotEmpty() && selected.size < limit) {
             val index = remaining.indexOfFirst { row ->
                 row.artistCreditMbids.orEmpty().none { it in seenArtists }
+            }.takeIf { it >= 0 } ?: remaining.indexOfFirst { row ->
+                row.artistCreditMbids.orEmpty().any { it !in seenArtists }
             }.takeIf { it >= 0 } ?: 0
             val chosen = remaining.removeAt(index)
             selected += chosen
