@@ -10,6 +10,7 @@ internal class LabPersonalAggregateReranker(
     private val openScope: () -> MusicSemanticReadScope?,
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val chunkSize: Int = 400,
+    private val contextHistory: (() -> List<LabObservation>)? = null,
 ) : ExperimentalPersonalReranker {
     init { require(chunkSize in 1..500) }
 
@@ -24,7 +25,9 @@ internal class LabPersonalAggregateReranker(
         require(plan.cutoff == cutoff && plan.candidateCount == ids.size)
         if (!plan.complete || !scope.isCurrent() || !base.matchesTasteRatings(plan.directRatings)) return base
         require(plan.directRatings.keys.all { it in eligible })
-        val donorIds = (plan.older + plan.recent).map { it.recordingId }.distinct().sorted()
+        val context = contextHistory?.let { labPersonalContextSeeds(it(), plan.directRatings, eligible, cutoff) }.orEmpty()
+            .takeIf { it.size >= 2 }.orEmpty()
+        val donorIds = (plan.older + plan.recent + context).map { it.recordingId }.distinct().sorted()
         require(donorIds.all { it in eligible })
         if (donorIds.isEmpty()) return base
         val donors = linkedMapOf<String, MusicSemanticEvidence>()
@@ -40,7 +43,7 @@ internal class LabPersonalAggregateReranker(
         for (batch in donorIds.chunked(chunkSize)) {
             donors.putAll(readBatch(batch) ?: return base)
         }
-        val profile = LabPersonalContentProfile(plan.older, plan.recent, donors)
+        val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context)
         val output = ArrayList<RankedRecordingCandidate>(base.size)
         for (batch in base.chunked(chunkSize)) {
             val missing = batch.map { it.recordingId }.filterNot(donors::containsKey)
