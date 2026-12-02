@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/acquisition-native-local-facts.yml'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0*EditionProof.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/A0NativeEditionPreparation.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekDownloadAction.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0MusicBrainzAcquisitionCatalogReader.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/A0*CatalogPreparation.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/A0*PreparationTest.kt'
@@ -38,6 +40,7 @@ jobs:
             --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
             --tests 'com.music.aria.acquisition.a0.A0Discogs*Test' \
             --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.acquisition.a0.A0NativeEditionPreparationTest' \
             --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
             --tests 'com.music.aria.MusicBrainzReleaseGraphIndexTest' \
             --tests 'com.music.aria.ProviderReadLeaseTest' \
