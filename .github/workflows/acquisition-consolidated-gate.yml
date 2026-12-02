@@ -47,7 +47,7 @@ jobs:
           run-id: 46862516456
           github-token: ${{ github.token }}
           path: /tmp/transport
-      - name: Consolidate exact approved trees without resolving new conflicts
+      - name: Consolidate approved trees with exact baseline-only add/add resolution
         id: merge
         run: |
           set -euo pipefail
@@ -59,7 +59,24 @@ jobs:
           git switch --detach "$RESOLVER"
           git config user.name "Acquisition validation"
           git config user.email "acquisition-validation@users.noreply.github.com"
-          git merge --no-ff --no-commit "$TRANSPORT"
+          if ! git merge --no-ff --no-commit "$TRANSPORT"; then
+            # Both ephemeral candidates independently added the Room bridge
+            # to their common parents. The transport copy must match BASE.
+            # Resolve only these two add/add conflicts, never choose an
+            # unreviewed side or discard a changed transport blob.
+            main=app/src/main/java/com/music/aria/acquisition/a0/A0ItunesRoomEditionPreparation.kt
+            test=app/src/test/java/com/music/aria/acquisition/a0/A0ItunesRoomEditionPreparationTest.kt
+            printf '%s\n' "$main" "$test" | sort > /tmp/expected-conflicts
+            git diff --name-only --diff-filter=U | sort > /tmp/actual-conflicts
+            diff -u /tmp/expected-conflicts /tmp/actual-conflicts
+            for file in "$main" "$test"; do
+              test "$(git rev-parse ":3:$file")" = "$(git rev-parse "$BASE:$file")"
+              test "$(git rev-parse ":2:$file")" = "$(git rev-parse "$RESOLVER:$file")"
+              git checkout --ours -- "$file"
+              git add -- "$file"
+            done
+          fi
+          test -z "$(git diff --name-only --diff-filter=U)"
           git diff --cached --check
           git commit -m "Merge validated Soulseek transport and native iTunes discovery"
           # The resolver's five files must remain byte-identical to its approved tree.
