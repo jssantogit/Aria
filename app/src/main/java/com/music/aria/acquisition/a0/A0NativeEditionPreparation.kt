@@ -149,14 +149,7 @@ internal class A0NativeEditionPreparation(
                 try {
                     val committed=withCancellation(registerCancellation) {
                         current() && observation.submit(lease,current) { entries ->
-                            entries.size==trackCount && entries.isNotEmpty() &&
-                                entries.all { entry ->
-                                    val prepared=entry.prepared
-                                    prepared!=null && prepared.scope==
-                                        A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION &&
-                                        prepared.scopeMatchesIntent
-                                } && SoulseekBatchPlan.scopesMatchBatch(entries) &&
-                                current() && queue(entries,generation)
+                            current() && queue(entries,generation)
                         }
                     }
                     invalidate()

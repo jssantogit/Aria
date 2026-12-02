@@ -327,6 +327,14 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             action:(List<com.music.aria.download.SoulseekBatchPlan.Entry>)->Boolean,
         ):Boolean {
             if(!revalidate(reader,fresh,current))return false
+            if(local.entries.size!=trackCount || local.entries.isEmpty() ||
+                local.entries.any { entry ->
+                    val prepared=entry.prepared
+                    prepared==null ||
+                        prepared.scope!=Scope.EXACT_EDITION ||
+                        !prepared.scopeMatchesIntent
+                } || !com.music.aria.download.SoulseekBatchPlan.scopesMatchBatch(local.entries))
+                return false
             return action(local.entries)
         }
 
