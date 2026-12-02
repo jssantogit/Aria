@@ -253,11 +253,15 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
      * Bridge independently checked source evidence to the local MB graph.
      * Track MBIDs as well as Recording MBIDs and positions must agree;
      * a Recording-only mapping cannot silently select another occurrence.
-     * The provider's freshness still belongs to its adapter.
+     * The provider's freshness still belongs to its adapter. The caller
+     * must supply its currentness/permission fence explicitly; check it
+     * before local work and immediately before returning the preview.
      */
     suspend fun prepareProviderEditionBatch(proof:A0ProviderEditionProof.Preview,
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot=
-            A0CanonicalAcquisitionIntent.QualityProfileSnapshot()):PreparedEditionBatch? {
+            A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+        current:()->Boolean):PreparedEditionBatch? {
+        if(!providerObservationCurrent(current))return null
         val canonical=proof.canonical
         val source=proof.source
         val provider=when(source.key.provider) {
@@ -272,7 +276,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             })
         val result=prepareReconciledEditionBatch(edition,source.key.releaseKey,
             source.slots.map { it.key },quality) ?:return null
-        if(result.entries.map { it.trackId }!=canonical.slots.map { it.trackMbid })return null
+        if(result.entries.map { it.trackId }!=canonical.slots.map { it.trackMbid } ||
+            !providerObservationCurrent(current))return null
         return PreparedEditionBatch(result.edition,result.sourceReleaseKey,
             result.sourceTrackKeys,result.quality,result.entries,proof)
     }
@@ -366,12 +371,10 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     suspend fun revalidateProviderEditionBatch(batch:PreparedEditionBatch,
         fresh:A0ProviderEditionProof.Preview,current:()->Boolean):Boolean {
         fun valid()=try {
-            current()
+            providerObservationCurrent(current)
         }catch(cancelled:kotlinx.coroutines.CancellationException) {
             batch.revokeProvider()
             throw cancelled
-        }catch(_:Exception) {
-            false
         }
         if(!batch.providerCurrent(fresh,valid()))return false
         val local=try {
@@ -382,6 +385,14 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         }catch(_:Exception) { false }
         if(!local) { batch.revokeProvider();return false }
         return batch.providerCurrent(fresh,valid())
+    }
+
+    private fun providerObservationCurrent(current:()->Boolean):Boolean = try {
+        current()
+    }catch(cancelled:kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    }catch(_:Exception) {
+        false
     }
 
     private suspend fun revalidateEditionLocally(batch:PreparedEditionBatch):Boolean {
