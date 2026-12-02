@@ -16,18 +16,20 @@ MAX_BYTES = 32 * 1024 * 1024
 
 def parse_context(line):
     c = line.strip().split(",")
-    if len(c) != 22 or c[0] != CONTEXT[:-1]:
+    if len(c) != 24 or c[0] != CONTEXT[:-1]:
         raise ValueError("invalid context width")
-    _, w, o, p, m, steps, offset, support, *values = c
-    w, o, offset, support = map(int, (w, o, offset, support))
-    if CONTEXT_KEYS.get((w, o)) != offset or steps != "8" or not 0 <= support <= 8:
+    _, w, o, p, m, steps, offset, support, score_changed, order_changed, *values = c
+    w, o, offset, support, score_changed, order_changed = map(
+        int, (w, o, offset, support, score_changed, order_changed))
+    if (CONTEXT_KEYS.get((w, o)) != offset or steps != "8" or not 0 <= support <= 8 or
+            not 0 <= score_changed <= support or not 0 <= order_changed <= score_changed):
         raise ValueError("invalid context cell")
     if p not in PROFILES or m not in MODES:
         raise ValueError("unexpected profile or mode")
     a, b = validate_arm(values[::2]), validate_arm(values[1::2])
-    if support == 0 and a != b:
-        raise ValueError("unsupported context changed results")
-    return (w, o, p, m), (a, b, support)
+    if order_changed == 0 and a != b:
+        raise ValueError("unchanged ranking changed exposure results")
+    return (w, o, p, m), (a, b, support, score_changed, order_changed)
 
 
 def parse_lane(line):
@@ -84,10 +86,12 @@ def lane_summary(rows):
 
 
 def context_summary(rows):
-    # Same exposure diagnostics, but support is NOT an intervention count.
-    result = summarize_session(rows)
+    # Support, score changes and full-order changes are distinct from exposure outcomes.
+    result = summarize_session([(r[0], r[1], r[2]) for r in rows])
     result["context_supported_decisions"] = result.pop("recovery_promotions")
     result["context_supported_pairs"] = result.pop("recovery_active_pairs")
+    result["context_score_changed_decisions"] = sum(r[3] for r in rows)
+    result["context_order_changed_decisions"] = sum(r[4] for r in rows)
     return result
 
 
