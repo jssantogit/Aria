@@ -156,6 +156,8 @@ class LabPersonalAggregateReaderTest {
             revokeAfter = Int.MAX_VALUE
             val contextOutput = contextual.rerank(base)
             assertEquals(base.size, contextOutput.size)
+            val durableById = output.associateBy { it.recordingId }
+            assertTrue(contextOutput.all { it.score + 1e-12 >= durableById.getValue(it.recordingId).score })
             assertEquals(2_101, contextMetrics.supportedCandidates)
             assertEquals(2_101, contextMetrics.scoreChangedCandidates)
             assertTrue(contextMetrics.rankingChanged) // Context separates recent manual donors from unobserved matches.
