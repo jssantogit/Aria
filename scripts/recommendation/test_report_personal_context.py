@@ -80,6 +80,10 @@ class PersonalContextReportTest(unittest.TestCase):
         invalid_precision[active] = invalid_precision[active].replace(",0.3,0.4,0.1,", ",0.3,0.4,0.2,")
         with self.assertRaises(ValueError):
             aggregate(invalid_precision+l)
+        missing_precision = list(c)
+        missing_precision[active] = missing_precision[active].replace(",0.3,0.4,0.1,", ",0.3,,0.1,")
+        with self.assertRaises(ValueError):
+            aggregate(missing_precision+l)
 
     def test_lane_projection_support_and_finite_rates(self):
         c,l = fixtures()
