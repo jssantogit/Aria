@@ -1,0 +1,30 @@
+name: Acquisition — public reference snapshots
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/soulseek-publication-20261128]
+    paths:
+      - '.github/workflows/acquisition-reference-snapshot.yml'
+      - 'scripts/acquisition_v2_collect_references.py'
+      - 'scripts/test_acquisition_v2_collect_references.py'
+      - 'scripts/acquisition_v2_reference_preflight.py'
+      - 'scripts/test_acquisition_v2_reference_preflight.py'
+permissions:
+  contents: read
+jobs:
+  snapshots:
+    if: github.repository == 'jssantogit/Aria'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline parser and preflight tests
+        run: python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*reference*.py'
+      - name: Collect public metadata only
+        run: python3 scripts/acquisition_v2_collect_references.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-reference-snapshots
+          path: reference-snapshots/
+          if-no-files-found: error
+          retention-days: 7

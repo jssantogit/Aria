@@ -225,6 +225,29 @@ internal data class CanonicalLocalTagScanRow(
     val parsedFingerprint: String?,
 )
 
+/** Single-snapshot acquisition evidence; never infers aliases from display text. */
+internal data class CanonicalAcquisitionReleaseEvidenceRow(
+    val groupMbid:String?,
+    val recordingLinked:Boolean,
+    val ambiguousRelease:Boolean,
+    val ambiguousRecording:Boolean,
+    val ambiguousGroup:Boolean,
+)
+
+/** Cached context for a recording-only catalog action; never a guessed release. */
+internal data class CanonicalAcquisitionRecordingSlot(val releaseMbid:String,val trackMbid:String)
+
+/** Ordered canonical edition slots for a source-verified crosswalk. */
+internal data class CanonicalAcquisitionEditionSlot(val trackMbid:String,val recordingMbid:String,
+    val mediumNumber:Int,val trackNumber:Int)
+
+/** Exact edition-track metadata, captured under one Room transaction. */
+internal data class CanonicalAcquisitionTrackSelection(
+    val track:CatalogMusicBrainzTrackEntity,
+    val release:MusicBrainzReleaseEnrichmentEntity,
+    val groupMbid:String?,
+)
+
 @Dao
 internal interface CanonicalCatalogDao {
 
@@ -248,6 +271,118 @@ internal interface CanonicalCatalogDao {
         deleteExpiredAmsLandings(entry.fetchedAtMs)
         trimAmsLandings()
     }
+
+    /** A second cached slot is ambiguity, not a ranking tie to break. */
+    @Query("""
+        SELECT DISTINCT releaseIdentity.externalId AS releaseMbid, track.trackMbid AS trackMbid
+        FROM catalog_external_identity AS rec
+        JOIN catalog_musicbrainz_track AS track ON track.recordingId = rec.entityId
+        JOIN catalog_external_identity AS releaseIdentity ON releaseIdentity.entityId = track.releaseId
+          AND releaseIdentity.provider = 'musicbrainz' AND releaseIdentity.entityType = 'release'
+        WHERE rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+          AND rec.externalId = :recordingMbid
+        LIMIT 2
+    """)
+    suspend fun acquisitionRecordingSlots(recordingMbid:String):List<CanonicalAcquisitionRecordingSlot>
+
+    /** Resolve a complete cached edition without accepting titles as identity.
+     * A source match must independently establish completeness and order. */
+    @Transaction
+    suspend fun acquisitionEditionSlots(releaseMbid:String,groupMbid:String):List<CanonicalAcquisitionEditionSlot>? {
+        val releaseId=entityIdForExternalIdentity("musicbrainz","release",releaseMbid) ?:return null
+        val tracks=catalogMusicBrainzTracks(releaseId)
+        if(tracks.size !in 1..64 || tracks.any { it.mediumNumber<=0 || it.trackNumber<=0 } ||
+            tracks.map { it.mediumNumber to it.trackNumber }.distinct().size!=tracks.size)return null
+        val result=ArrayList<CanonicalAcquisitionEditionSlot>(tracks.size)
+        for(track in tracks) {
+            val rec=externalIdentitiesForEntity("musicbrainz","recording",track.recordingId)
+                .singleOrNull()?.externalId ?:return null
+            val selected=acquisitionTrackSelection(releaseMbid,rec,track.trackMbid) ?:return null
+            if(selected.groupMbid!=groupMbid)return null
+            result.add(CanonicalAcquisitionEditionSlot(track.trackMbid,rec,track.mediumNumber,track.trackNumber))
+        }
+        return result
+    }
+
+    @Transaction
+    suspend fun acquisitionTrackSelection(
+        releaseMbid:String,recordingMbid:String,trackMbid:String,
+    ):CanonicalAcquisitionTrackSelection? {
+        val evidence=acquisitionReleaseEvidence(releaseMbid,recordingMbid)
+            .singleOrNull() ?: return null
+        if(!evidence.recordingLinked || evidence.ambiguousRelease ||
+            evidence.ambiguousRecording || evidence.ambiguousGroup)return null
+        val releaseId=entityIdForExternalIdentity("musicbrainz","release",releaseMbid)
+            ?:return null
+        val recordingId=entityIdForExternalIdentity("musicbrainz","recording",recordingMbid)
+            ?:return null
+        val track=catalogMusicBrainzTrack(trackMbid) ?: return null
+        if(track.releaseId!=releaseId || track.recordingId!=recordingId ||
+            track.mediumNumber<=0 || track.trackNumber<=0)return null
+        val release=musicBrainzReleaseEnrichment(releaseId) ?: return null
+        if(release.mbid!=releaseMbid || !release.status.equals("Official",ignoreCase=true) ||
+            release.isVideoOnlyMedia==true || release.isVideoOnlyContent==true)return null
+        return CanonicalAcquisitionTrackSelection(track,release,evidence.groupMbid)
+    }
+
+
+    @Query("""
+        SELECT DISTINCT groupIdentity.externalId AS groupMbid,
+            EXISTS (
+                SELECT 1 FROM catalog_musicbrainz_track AS track
+                JOIN catalog_external_identity AS rec
+                  ON rec.entityId = track.recordingId
+                 AND rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+                WHERE track.releaseId = releaseIdentity.entityId
+                  AND rec.externalId = :recordingMbid
+                  AND NOT EXISTS (
+                      SELECT 1 FROM catalog_external_identity AS other
+                      WHERE other.entityId = rec.entityId
+                        AND other.provider = 'musicbrainz'
+                        AND other.entityType = 'recording'
+                        AND other.externalId != rec.externalId
+                  )
+            ) AS recordingLinked,
+            EXISTS (
+                SELECT 1 FROM catalog_external_identity AS other
+                WHERE other.entityId = releaseIdentity.entityId
+                  AND other.provider = 'musicbrainz' AND other.entityType = 'release'
+                  AND other.externalId != releaseIdentity.externalId
+            ) AS ambiguousRelease,
+            EXISTS (
+                SELECT 1 FROM catalog_external_identity AS rec
+                JOIN catalog_external_identity AS other
+                  ON other.entityId = rec.entityId
+                 AND other.provider = 'musicbrainz' AND other.entityType = 'recording'
+                 AND other.externalId != rec.externalId
+                WHERE rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+                  AND rec.externalId = :recordingMbid
+            ) AS ambiguousRecording,
+            (
+                SELECT COUNT(*) FROM catalog_release_group_edition AS edge
+                WHERE edge.releaseId = releaseIdentity.entityId
+            ) > 1 OR EXISTS (
+                SELECT 1 FROM catalog_external_identity AS other
+                WHERE other.entityId = membership.releaseGroupId
+                  AND other.provider = 'musicbrainz' AND other.entityType = 'release-group'
+                  AND other.externalId != groupIdentity.externalId
+            ) AS ambiguousGroup
+        FROM catalog_external_identity AS releaseIdentity
+        JOIN catalog_release AS edition ON edition.id = releaseIdentity.entityId
+        LEFT JOIN catalog_release_group_edition AS membership
+          ON membership.releaseId = edition.id
+        LEFT JOIN catalog_external_identity AS groupIdentity
+          ON groupIdentity.entityId = membership.releaseGroupId
+         AND groupIdentity.provider = 'musicbrainz' AND groupIdentity.entityType = 'release-group'
+        WHERE releaseIdentity.provider = 'musicbrainz'
+          AND releaseIdentity.entityType = 'release'
+          AND releaseIdentity.externalId = :releaseMbid
+        LIMIT 2
+    """)
+    suspend fun acquisitionReleaseEvidence(
+        releaseMbid:String, recordingMbid:String,
+    ):List<CanonicalAcquisitionReleaseEvidenceRow>
+
 
     @Upsert
     suspend fun upsertMediaAssetTags(tags: MediaAssetTagsEntity)

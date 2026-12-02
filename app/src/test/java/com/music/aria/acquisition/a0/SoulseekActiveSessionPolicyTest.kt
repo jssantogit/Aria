@@ -30,6 +30,38 @@ class SoulseekActiveSessionPolicyTest {
 
     @After fun cleanUp() { SoulseekActiveSession.bindDownloadPermission(null) }
 
+    @Test fun queuedAutomaticGenerationCannotBeRestoredByReenable() {
+        val gate = ProviderPolicyGate(policy(true))
+        val original = requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
+        assertTrue(SoulseekActiveSession.isDownloadSessionCurrent(original))
+        val socket = Socket()
+        val listener = ServerSocket(0)
+        try {
+            assertTrue(SoulseekActiveSession.register(socket, original))
+            assertTrue(SoulseekActiveSession.registerListener(listener, original))
+            val active = A0ServerAssociatedTransfer()
+            assertTrue(SoulseekActiveSession.registerAutoTransfer(active, original))
+            gate.replace(policy(false))
+            assertTrue(socket.isClosed)
+            assertTrue(listener.isClosed)
+            assertFalse(SoulseekActiveSession.isDownloadSessionCurrent(original))
+            assertFalse(SoulseekActiveSession.registerAutoTransfer(A0ServerAssociatedTransfer(), original))
+            gate.replace(policy(true))
+            val fresh = requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
+            assertTrue(fresh != original)
+            assertFalse(SoulseekActiveSession.isDownloadSessionCurrent(original))
+            assertTrue(SoulseekActiveSession.isDownloadSessionCurrent(fresh))
+            var committed = false
+            try {
+                SoulseekActiveSession.commitIfCurrent(original) { committed = true }
+            } catch (_: java.io.IOException) { }
+            assertFalse(committed)
+        } finally {
+            socket.close()
+            listener.close()
+        }
+    }
+
     @Test fun changingSavedCredentialsClosesOldTransportBeforeReadinessRefresh() {
         val gate = ProviderPolicyGate(policy(true))
         assertTrue(SoulseekActiveSession.bindDownloadPermission(gate))
