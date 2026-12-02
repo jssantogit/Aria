@@ -1,0 +1,65 @@
+name: Acquisition — publish exact validated candidate
+on:
+  push:
+    branches: [validation/acquisition-idm-reconciliation-20261202]
+    paths: ['.github/workflows/acquisition-publish-validated-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-publish-validated-candidate-20261202
+  cancel-in-progress: false
+jobs:
+  publish-isolated:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VALIDATED_RUN: '46854182731'
+      VALIDATED_WORKFLOW_SHA: 9bcf1ebb956ede67b25ad3daa4df184552957714
+      EXPECTED_CANDIDATE: d039e7618692797d048c46be8838442045ac056b
+      EXPECTED_PARENTS: 'f49952cc778c7fb17af68a8e9f759754f66fdd20 a129903b2f390f0105a6aca19184ab92c99895e3'
+      TARGET_REF: refs/heads/integration/acquisition-idm-candidate-20261202
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact historical gate result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/jssantogit/Aria/actions/runs/$VALIDATED_RUN" > /tmp/acquisition-gate.json
+          jq -e --arg sha "$VALIDATED_WORKFLOW_SHA" '
+            .status == "completed" and .conclusion == "success" and
+            .head_sha == $sha and
+            .head_branch == "validation/acquisition-idm-reconciliation-20261202"
+          ' /tmp/acquisition-gate.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: acquisition-reconciled-candidate
+          run-id: 46854182731
+          github-token: ${{ github.token }}
+          path: /tmp/acquisition-validated
+      - name: Import the exact tested Git object and create isolated branch only
+        run: |
+          set -euo pipefail
+          test "$TARGET_REF" = refs/heads/integration/acquisition-idm-candidate-20261202
+          test "$(cat /tmp/acquisition-validated/acquisition-candidate.txt)" = "candidate=$EXPECTED_CANDIDATE parents=$EXPECTED_PARENTS"
+          git bundle verify /tmp/acquisition-validated/acquisition-candidate.bundle
+          git fetch /tmp/acquisition-validated/acquisition-candidate.bundle HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_CANDIDATE"
+          test "$(git show -s --format=%P FETCH_HEAD)" = "$EXPECTED_PARENTS"
+          old="$(git ls-remote --refs origin "$TARGET_REF")"
+          if test -n "$old"; then
+            test "$(printf '%s\n' "$old" | cut -f1)" = "$EXPECTED_CANDIDATE"
+            echo "Exact approved candidate already present"
+          else
+            # Empty expected remote SHA: create only, cannot overwrite a branch.
+            git push --force-with-lease="$TARGET_REF:" origin "$EXPECTED_CANDIDATE:$TARGET_REF"
+          fi
+          test "$(git ls-remote --refs origin "$TARGET_REF" | cut -f1)" = "$EXPECTED_CANDIDATE"
+          printf 'Published exact approved commit: %s\nRef: %s\n' "$EXPECTED_CANDIDATE" "$TARGET_REF" >> "$GITHUB_STEP_SUMMARY"
