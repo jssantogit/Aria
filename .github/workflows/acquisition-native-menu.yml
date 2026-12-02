@@ -1,0 +1,39 @@
+name: Acquisition — native edition menu
+on:
+  push:
+    branches: [review/acquisition-native-menu-20261202]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'review/acquisition-native-menu-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Shared menu and native acquisition contracts
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.ui.screens.CanonicalCatalogEntityRatingsTest' \
+            --tests 'com.music.aria.ui.screens.CanonicalCatalogRatingMenuTest' \
+            --tests 'com.music.aria.acquisition.a0.A0NativeEditionPreparationTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ItunesRoomEditionPreparationTest' \
+            --tests 'com.music.aria.download.SoulseekAutoQueueAdmissionTest' \
+            :app:compileDevDebugAndroidTestKotlin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-menu-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
