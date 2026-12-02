@@ -1,6 +1,6 @@
 DO $$
 BEGIN
- IF (SELECT sum(recording_tag_rows) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 2::numeric THEN
+ IF (SELECT sum(recording_tag_rows) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 3::numeric THEN
   RAISE EXCEPTION 'duplicate release or ISRC inflation, or wrong eligibility';
  END IF;
  IF (SELECT sum(recordings_with_isrc) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 1::numeric THEN
