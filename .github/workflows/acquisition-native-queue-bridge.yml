@@ -1,0 +1,63 @@
+name: Acquisition — atomic native edition queue bridge
+on:
+  push:
+    branches: [review/acquisition-native-queue-bridge-20261202]
+    paths:
+      - '.github/workflows/acquisition-native-queue-bridge.yml'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/**'
+      - 'app/src/main/java/com/music/aria/data/providers/ProviderCapabilityPolicy.kt'
+      - 'app/src/main/java/com/music/aria/data/providers/ProviderReadLease.kt'
+      - 'app/src/main/java/com/music/aria/download/Downloads.kt'
+      - 'app/src/main/java/com/music/aria/download/SoulseekDownloadAction.kt'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/**'
+      - 'app/src/test/java/com/music/aria/ProviderReadLeaseTest.kt'
+      - 'app/src/test/java/com/music/aria/download/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-native-queue-bridge
+  cancel-in-progress: false
+jobs:
+  contracts:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'review/acquisition-native-queue-bridge-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run atomic provider, consent, account and queue regressions
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0NativeEditionPreparationTest' \
+            --tests 'com.music.aria.acquisition.a0.A0VerifiedEditionCacheHydratorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AndroidAutoConsentTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoConsentPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0Itunes*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0Discogs*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest' \
+            --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
+            --tests 'com.music.aria.MusicBrainzReleaseGraphIndexTest' \
+            --tests 'com.music.aria.MusicBrainzCatalogIndexTest' \
+            --tests 'com.music.aria.download.Soulseek*Test' \
+            --tests 'com.music.aria.download.A3*Test' \
+            :app:compileDevDebugAndroidTestKotlin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-queue-bridge-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
