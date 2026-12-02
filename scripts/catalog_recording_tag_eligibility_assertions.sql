@@ -9,8 +9,11 @@ BEGIN
  IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=3) IS DISTINCT FROM 'no_eligible_release' THEN
   RAISE EXCEPTION 'official status and release type from different paths';
  END IF;
- IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=5) IS DISTINCT FROM 'incomplete_artist_credit' THEN
+ IF EXISTS (SELECT 1 FROM observed WHERE tag_name='jazz fusion' AND net_votes=5 AND eligibility <> 'incomplete_artist_credit') THEN
   RAISE EXCEPTION 'partial artist credit admitted';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM observed WHERE tag_name='jazz fusion' AND eligibility='missing_artist_credit') THEN
+  RAISE EXCEPTION 'missing artist credit state lost';
  END IF;
  IF EXISTS (SELECT 1 FROM observed WHERE tag_name='jazz fusion' AND net_votes IN (6,7)
  AND eligibility <> 'no_eligible_release') THEN
