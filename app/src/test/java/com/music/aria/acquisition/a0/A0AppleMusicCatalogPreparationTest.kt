@@ -61,7 +61,7 @@ class A0AppleMusicCatalogPreparationTest {
         status = "Official", releaseGroupMbid = group,
     )
 
-    private suspend fun populate(dao: CanonicalCatalogDao) {
+    private suspend fun populate(dao: CanonicalCatalogDao, count: Int = 2) {
         dao.upsertRelease(ReleaseEntity("edition", "Fixture Album", "Fixture Artist", null))
         dao.upsertCatalogReleaseGroup(
             CatalogReleaseGroupEntity("group", "Fixture Album", "Fixture Artist", "Album", null))
@@ -73,7 +73,7 @@ class A0AppleMusicCatalogPreparationTest {
             artistDisplay = "Fixture Artist", releaseDate = null, country = null,
             status = "Official", fetchedAtEpochMs = 1L,
         ))
-        titles.forEachIndexed { i, title ->
+        titles.take(count).forEachIndexed { i, title ->
             val rec = "rec-$i"
             dao.upsertRecording(RecordingEntity(rec, title, "Fixture Artist", 120_000))
             dao.upsertExternalIdentity(ExternalIdentityEntity(
@@ -86,8 +86,8 @@ class A0AppleMusicCatalogPreparationTest {
         }
     }
 
-    private fun body(extra: Boolean = false): String {
-        val rows = titles.mapIndexed { i, title ->
+    private fun body(extra: Boolean = false, count: Int = 2): String {
+        val rows = titles.take(count).mapIndexed { i, title ->
             """{"id":"${801 + i}","type":"songs","attributes":{
                 "name":"$title","artistName":"Fixture Artist","albumId":"101",
                 "discNumber":1,"trackNumber":${i + 1},"durationInMillis":120000}}"""
@@ -95,7 +95,7 @@ class A0AppleMusicCatalogPreparationTest {
         val unknown = if (extra) """,{"id":"999","type":"unknown"}""" else ""
         return """{"data":[{"id":"101","type":"albums","attributes":{
             "name":"Fixture Album","artistName":"Fixture Artist","upc":"$barcode",
-            "releaseDate":"2024-03-25","trackCount":2},
+            "releaseDate":"2024-03-25","trackCount":$count},
             "relationships":{"tracks":{"data":[$rows$unknown]}}}]}"""
     }
 
@@ -157,11 +157,34 @@ class A0AppleMusicCatalogPreparationTest {
             assertTrue(preview.revalidate())
             assertEquals(2, graphCalls)
             val local = checkNotNull(dao.catalogMusicBrainzTrack(tracks[1]))
-            dao.upsertCatalogMusicBrainzTrack(local.copy(trackNumber = 3))
+            // Same MBIDs/positions, conflicting millisecond evidence.
+            dao.upsertCatalogMusicBrainzTrack(local.copy(durationMs = 120_001))
             assertFalse(preview.revalidate())
             dao.upsertCatalogMusicBrainzTrack(local)
             assertFalse(preview.revalidate())
             assertEquals(3, graphCalls)
+        } finally { db.close() }
+    }
+
+    @Test fun completeSingleTrackNativeAlbumCanPrepareWithoutDowngrade() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            populate(db.catalogDao(), 1)
+            val gate = ProviderPolicyGate(policy())
+            val resolver = A0AppleMusicCatalogPreparation(
+                A0MusicBrainzAcquisitionCatalogReader(db.catalogDao()),
+                catalog = AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ -> body(count=1) }),
+                searchPage = { _, _, offset -> MusicBrainzCatalogSearchResult.Success(
+                    MusicBrainzCatalogPage(listOf(hit()),1,offset)) },
+                lookupRelease = { MusicBrainzCatalogGraphResult.Success(mb().copy(tracks=mb().tracks.take(1))) },
+                gate = { gate },
+            )
+            val preview = checkNotNull(resolver.prepare("br","101","single",{true}))
+            assertEquals(1,preview.trackCount)
+            assertFalse(preview.authorizesTransfer)
+            assertFalse(preview.authorizesPublication)
+            assertTrue(preview.revalidate())
         } finally { db.close() }
     }
 

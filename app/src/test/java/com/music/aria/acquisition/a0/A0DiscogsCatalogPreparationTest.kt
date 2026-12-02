@@ -41,8 +41,8 @@ class A0DiscogsCatalogPreparationTest {
         ),
     )
 
-    private fun record(extra: Boolean = false): DiscogsRecord {
-        val rows = titles.mapIndexed { i,title ->
+    private fun record(extra: Boolean = false, count: Int = 2): DiscogsRecord {
+        val rows = titles.take(count).mapIndexed { i,title ->
             """{"type_":"track","position":"${i+1}","title":"$title","duration":"2:00"}"""
         }.joinToString(",")
         val hidden = if(extra) """,{"type_":"heading","title":"CD"}""" else ""
@@ -67,7 +67,7 @@ class A0DiscogsCatalogPreparationTest {
     private fun hit() = MusicBrainzReleaseHit(release,"Fixture Album","BR","2024-03-25",
         "Fixture Artist",status="Official",releaseGroupMbid=group)
 
-    private suspend fun populate(dao: CanonicalCatalogDao) {
+    private suspend fun populate(dao: CanonicalCatalogDao, count: Int = 2) {
         dao.upsertRelease(ReleaseEntity("edition","Fixture Album","Fixture Artist",null))
         dao.upsertCatalogReleaseGroup(CatalogReleaseGroupEntity("group","Fixture Album","Fixture Artist","Album",null))
         dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","release",release,"edition"))
@@ -77,7 +77,7 @@ class A0DiscogsCatalogPreparationTest {
             releaseId="edition",mbid=release,title="Fixture Album",artistDisplay="Fixture Artist",
             releaseDate=null,country=null,status="Official",fetchedAtEpochMs=1L,
         ))
-        titles.forEachIndexed { i,title ->
+        titles.take(count).forEachIndexed { i,title ->
             val rec="rec-$i"
             dao.upsertRecording(RecordingEntity(rec,title,"Fixture Artist",120000))
             dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",recordings[i],rec))
@@ -142,6 +142,29 @@ class A0DiscogsCatalogPreparationTest {
         }finally { db.close() }
     }
 
+    @Test fun singleFlatNativeReleaseRemainsAnExactPreview() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            populate(db.catalogDao(),1)
+            val gate=ProviderPolicyGate(policy())
+            val resolver=A0DiscogsCatalogPreparation(
+                A0MusicBrainzAcquisitionCatalogReader(db.catalogDao()),
+                lookup={DiscogsLookupResult.Found(record(count=1))},
+                searchPage={_,_,offset -> MusicBrainzCatalogSearchResult.Success(
+                    MusicBrainzCatalogPage(listOf(hit()),1,offset))},
+                lookupRelease={MusicBrainzCatalogGraphResult.Success(mb().copy(tracks=mb().tracks.take(1)))},
+                relation={DiscogsRelationResult.Linked(link)},
+                gate={gate},
+            )
+            val preview=checkNotNull(resolver.prepare(123,"single",{true}))
+            assertEquals(1,preview.trackCount)
+            assertFalse(preview.authorizesTransfer)
+            assertFalse(preview.authorizesPublication)
+            assertTrue(preview.revalidate())
+        }finally { db.close() }
+    }
+
     @Test fun localTrackCorrectionAndProviderRevokeDoNotRestorePreview() = runBlocking {
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
@@ -161,7 +184,7 @@ class A0DiscogsCatalogPreparationTest {
             )
             val preview=checkNotNull(resolver.prepare(123,"local",{true}))
             val slot=checkNotNull(dao.catalogMusicBrainzTrack(tracks[1]))
-            dao.upsertCatalogMusicBrainzTrack(slot.copy(trackNumber=3))
+            dao.upsertCatalogMusicBrainzTrack(slot.copy(artistDisplay="Wrong artist"))
             assertFalse(preview.revalidate())
             dao.upsertCatalogMusicBrainzTrack(slot)
             assertFalse(preview.revalidate())
