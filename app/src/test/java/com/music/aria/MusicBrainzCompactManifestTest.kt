@@ -1,0 +1,118 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.metadata.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+import java.util.Properties
+import java.util.UUID
+
+/** Ephemeral test keys; no signing credentials in source or CI. */
+class MusicBrainzCompactManifestTest {
+    private val key=KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    private val fixture=Properties().apply {
+        requireNotNull(javaClass.getResourceAsStream("/musicbrainz-compact-shard-synthetic.properties")).use { load(it) }
+    }
+    private val shard=Base64.getDecoder().decode(fixture.getProperty("payload_base64"))
+    private val genre=UUID.fromString(fixture.getProperty("genre_mbid"))
+    private val tag=fixture.getProperty("exact_tag")
+    private val snapshot=fixture.getProperty("snapshot").toLong()
+    private val now=snapshot+60
+    private val digest=MessageDigest.getInstance("SHA-256").digest(shard)
+    private data class Entry(val id:UUID,val tag:String,val target:Int,val size:Int,val digest:ByteArray)
+    private fun entry(target:Int=12,id:UUID=genre,name:String=tag)=Entry(id,name,target,shard.size,digest)
+    private fun manifest(generation:Long=2,time:Long=snapshot,entries:List<Entry> = listOf(entry())):ByteArray {
+        val output=ByteArrayOutputStream()
+        DataOutputStream(output).use { out ->
+            out.write("ARIAMBMF".toByteArray(Charsets.US_ASCII))
+            out.writeShort(1)
+            out.writeLong(generation)
+            out.writeLong(time)
+            out.writeShort(entries.size)
+            entries.forEach { e ->
+                out.writeLong(e.id.mostSignificantBits)
+                out.writeLong(e.id.leastSignificantBits)
+                val name=e.tag.toByteArray(Charsets.UTF_8)
+                out.writeShort(name.size)
+                out.write(name)
+                out.writeShort(e.target)
+                out.writeInt(e.size)
+                out.write(e.digest)
+            }
+        }
+        return output.toByteArray()
+    }
+    private fun sign(data:ByteArray,k:KeyPair=key)=Signature.getInstance("SHA256withECDSA").run {
+        initSign(k.private);update(data);sign()
+    }
+    private fun read(data:ByteArray,floor:MusicBrainzManifestFloor?=null,
+                     signature:ByteArray=sign(data),allowed:()->Boolean={true}) =
+        MusicBrainzCompactManifestVerifier.verify(data,signature,key.public,floor,now,3600,allowed)
+    private fun accepted(data:ByteArray=manifest())=(read(data) as MusicBrainzManifestRead.Available).manifest
+    private fun reject(actual:MusicBrainzManifestRead,reason:MusicBrainzManifestRejection)=
+        assertEquals(MusicBrainzManifestRead.Rejected(reason),actual)
+
+    @Test fun pinnedSignatureBindsShardBytesScopeAndLength() {
+        val m=accepted()
+        assertEquals(2L,m.floor.generation)
+        val result=MusicBrainzCompactManifestVerifier.readShard(m,genre,tag,12,shard,now,3600){true}
+        assertEquals(15,(result as MusicBrainzCompactShardRead.Available).shard.candidates.size)
+        val changed=shard.copyOf().also { it[it.lastIndex]=(it.last().toInt() xor 1).toByte() }
+        assertEquals(MusicBrainzCompactShardRejection.DIGEST_MISMATCH,
+            (MusicBrainzCompactManifestVerifier.readShard(m,genre,tag,12,changed,now,3600){true}
+                as MusicBrainzCompactShardRead.Rejected).reason)
+        assertEquals(MusicBrainzCompactShardRejection.SCOPE_MISMATCH,
+            (MusicBrainzCompactManifestVerifier.readShard(m,genre,"other",12,shard,now,3600){true}
+                as MusicBrainzCompactShardRead.Rejected).reason)
+    }
+
+    @Test fun replacingBothManifestAndShardChecksumDoesNotAuthenticate() {
+        val original=manifest()
+        val altered=manifest(entries=listOf(entry().copy(digest=ByteArray(32))))
+        reject(read(altered,signature=sign(original)),MusicBrainzManifestRejection.INVALID_SIGNATURE)
+        val other=KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        reject(read(altered,signature=sign(altered,other)),MusicBrainzManifestRejection.INVALID_SIGNATURE)
+    }
+
+    @Test fun rollbackAndSameGenerationEquivocationFailEvenWhenSigned() {
+        val first=manifest()
+        val floor=accepted(first).floor
+        reject(read(manifest(generation=1),floor),MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+        reject(read(manifest(generation=3,time=snapshot-1),floor),MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+        reject(read(manifest(entries=listOf(entry(),entry(24))),floor),MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+        assertTrue(read(first,floor) is MusicBrainzManifestRead.Available)
+        assertTrue(read(manifest(generation=3),floor) is MusicBrainzManifestRead.Available)
+    }
+
+    @Test fun invalidEntryOrderingAliasesAndDuplicatesFailClosed() {
+        val other=UUID(0x4000L,Long.MIN_VALUE+999L)
+        for (entries in listOf(listOf(entry(),entry()),listOf(entry(24),entry()),
+            listOf(entry(),entry(24,name="other")),listOf(entry(),entry(id=other)),
+            listOf(entry(name=tag.uppercase())),listOf(entry(target=13)),listOf(entry().copy(size=0)))) {
+            reject(read(manifest(entries=entries)),MusicBrainzManifestRejection.INVALID_FORMAT)
+        }
+    }
+
+    @Test fun staleFutureAndRevokedManifestNeverReachConsumer() {
+        reject(read(manifest(time=now+1)),MusicBrainzManifestRejection.STALE_OR_FUTURE)
+        reject(read(manifest(time=now-3601)),MusicBrainzManifestRejection.STALE_OR_FUTURE)
+        reject(read(manifest(),allowed={false}),MusicBrainzManifestRejection.NOT_AUTHORIZED)
+        var checks=0
+        reject(read(manifest(),allowed={++checks==1}),MusicBrainzManifestRejection.NOT_AUTHORIZED)
+        assertEquals(2,checks)
+    }
+
+    @Test fun signedMalformedOrOversizedEnvelopeIsNotAccepted() {
+        val data=manifest()
+        reject(read(data+byteArrayOf(0)),MusicBrainzManifestRejection.INVALID_FORMAT)
+        reject(read(data.copyOf(data.size-1)),MusicBrainzManifestRejection.INVALID_FORMAT)
+        reject(read(ByteArray(MusicBrainzCompactManifestVerifier.MAX_BYTES+1)),MusicBrainzManifestRejection.SIZE_LIMIT)
+    }
+}
