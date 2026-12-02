@@ -418,8 +418,7 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             val proof=checkNotNull(com.music.aria.acquisition.a0.A0ProviderEditionProof.evaluate(
                 providerSource,providerCanonical,crosswalk))
             val providerBatch=checkNotNull(reader.prepareProviderEditionBatch(proof){true})
-            assertFalse(providerBatch.authorizesTransfer)
-            assertFalse(reader.revalidateReconciledEditionBatch(providerBatch))
+            assertProviderPreviewBoundary(providerBatch,4)
             assertTrue(reader.revalidateProviderEditionBatch(providerBatch,proof){true})
             val wrongSlots=canonicalSlots.toMutableList().apply {
                 this[0]=this[0].copy(trackMbid="99999999-9999-4999-8999-999999999999")
@@ -437,10 +436,37 @@ class MusicBrainzAcquisitionCatalogReaderTest {
             val newBatch=checkNotNull(reader.prepareProviderEditionBatch(proof){true})
             assertTrue(reader.revalidateProviderEditionBatch(newBatch,proof){true})
             assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){false})
-            assertFalse(reader.revalidateProviderEditionBatch(newBatch,proof){true})
+            assertRevokedPreviewDoesNotConsultProvider(reader,newBatch,proof)
             assertProviderFreshnessCancellation(reader,proof)
             assertInitialProviderFreshness(reader,proof)
         } finally { db.close() }
+    }
+
+    private fun assertProviderPreviewBoundary(
+        batch:A0MusicBrainzAcquisitionCatalogReader.PreparedProviderEditionBatch,
+        expectedCount:Int,
+    ) {
+        assertEquals(expectedCount,batch.trackCount)
+        assertFalse(batch.authorizesTransfer)
+        assertFalse(batch.authorizesPublication)
+        // This is an API boundary as well as a behavioral contract.
+        // No public getter may expose a queue list or the local-only batch.
+        assertFalse(batch.javaClass.methods.any {
+            java.util.List::class.java.isAssignableFrom(it.returnType) ||
+                it.returnType==A0MusicBrainzAcquisitionCatalogReader.PreparedEditionBatch::class.java
+        })
+        assertFalse(A0MusicBrainzAcquisitionCatalogReader.PreparedEditionBatch::class.java
+            .isAssignableFrom(batch.javaClass))
+    }
+
+    private suspend fun assertRevokedPreviewDoesNotConsultProvider(
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        batch:A0MusicBrainzAcquisitionCatalogReader.PreparedProviderEditionBatch,
+        proof:com.music.aria.acquisition.a0.A0ProviderEditionProof.Preview,
+    ) {
+        var checks=0
+        assertFalse(reader.revalidateProviderEditionBatch(batch,proof){checks++;true})
+        assertEquals(0,checks)
     }
 
     private suspend fun assertInitialProviderFreshness(
