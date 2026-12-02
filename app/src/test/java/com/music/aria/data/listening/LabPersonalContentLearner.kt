@@ -14,6 +14,8 @@ internal data class LabPersonalContentPrediction(
     val recentAffinity: Double?,
     val olderSupport: Int,
     val recentSupport: Int,
+    val contextAffinity: Double? = null,
+    val contextSupport: Int = 0,
 )
 
 internal class LabPersonalContentLearner {
