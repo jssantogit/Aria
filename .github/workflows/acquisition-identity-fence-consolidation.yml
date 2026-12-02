@@ -1,0 +1,142 @@
+name: Acquisition — integrate native identity fence
+on:
+  push:
+    branches: [validation/acquisition-idm-reconciliation-20261202]
+    paths: ['.github/workflows/acquisition-identity-fence-consolidation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-identity-fence-consolidation
+  cancel-in-progress: false
+env:
+  BASE: 84a819feb2743257590db79c42e71452e7ec986b
+  FENCE: 061c0d62739209ca2415cafd57ab7096acaa718d
+  FENCE_BASE: 6975d5d3c5f11aa90de3007addcda4410ed8c5e4
+  TARGET: refs/heads/integration/acquisition-idm-candidate-20261202
+jobs:
+  verify:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      candidate: ${{ steps.merge.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact approved fence and merge
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/jssantogit/Aria/actions/runs/46874157735 | jq -e --arg sha "$FENCE" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          git merge-base --is-ancestor "$FENCE_BASE" "$BASE"
+          git switch --detach "$BASE"
+          git config user.name "Acquisition validation"
+          git config user.email "acquisition-validation@users.noreply.github.com"
+          git merge --no-ff --no-edit "$FENCE"
+          git diff --check "$BASE" HEAD
+          git diff --name-only "$FENCE_BASE" "$FENCE" | sort > /tmp/expected-paths
+          git diff --name-only "$BASE" HEAD | sort > /tmp/actual-paths
+          diff -u /tmp/expected-paths /tmp/actual-paths
+          while IFS= read -r f; do git diff --exit-code "$FENCE" HEAD -- "$f"; done < /tmp/expected-paths
+          git rev-parse HEAD | tee /tmp/candidate.txt
+          echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git bundle create /tmp/candidate.bundle HEAD ^"$BASE" ^"$FENCE"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Cache verified Robolectric frameworks
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/aria-robolectric-frameworks
+          key: aria-robolectric-frameworks-v1-${{ hashFiles('scripts/aria-robolectric-frameworks.py') }}
+      - name: Prepare verified Robolectric frameworks
+        run: python3 scripts/aria-robolectric-frameworks.py "$HOME/.cache/aria-robolectric-frameworks"
+      - name: Full offline acquisition contracts and native adapters
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -PariaRobolectricFrameworkDir="$HOME/.cache/aria-robolectric-frameworks" :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0Canonical*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0V2*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0Itunes*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoAcquisitionExecutorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoBatchExecutorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' \
+            --tests 'com.music.aria.acquisition.a0.A0RequestValidityFenceTest' \
+            --tests 'com.music.aria.acquisition.a0.A0PeerFolderContentsWireTest' \
+            --tests 'com.music.aria.acquisition.a0.A0IndirectSearchWireTest' \
+            --tests 'com.music.aria.acquisition.a0.A0CandidateRank*Test' \
+            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0DirectPeerSearchCollectorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoTransportAdmissionTest' \
+            --tests 'com.music.aria.download.Soulseek*Test' \
+            --tests 'com.music.aria.download.A3*Test' \
+            --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
+            --tests 'com.music.aria.MusicBrainzReleaseGraphIndexTest' \
+            --tests 'com.music.aria.MusicBrainzCatalogIndexTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest'
+          bash -n scripts/acquisition_live_selection.sh
+          python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*.py'
+          ./gradlew --no-daemon :app:assembleDevDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-identity-fence-approved
+          path: |
+            /tmp/candidate.txt
+            /tmp/candidate.bundle
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-identity-fence-full-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+  promote:
+    needs: verify
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      CANDIDATE: ${{ needs.verify.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: acquisition-identity-fence-approved
+          path: /tmp/approved
+      - name: Promote exact tested candidate only
+        run: |
+          set -euo pipefail
+          test "$TARGET" = refs/heads/integration/acquisition-idm-candidate-20261202
+          test "$(cat /tmp/approved/candidate.txt)" = "$CANDIDATE"
+          git bundle verify /tmp/approved/candidate.bundle
+          git fetch /tmp/approved/candidate.bundle HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
+          git merge-base --is-ancestor "$BASE" "$CANDIDATE"
+          git merge-base --is-ancestor "$FENCE" "$CANDIDATE"
+          old="$(git ls-remote --refs origin "$TARGET" | cut -f1)"
+          if test "$old" != "$CANDIDATE"; then
+            test "$old" = "$BASE"
+            git push --force-with-lease="$TARGET:$BASE" origin "$CANDIDATE:$TARGET"
+          fi
+          test "$(git ls-remote --refs origin "$TARGET" | cut -f1)" = "$CANDIDATE"
+          printf 'Approved integrated HEAD: %s\n' "$CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
