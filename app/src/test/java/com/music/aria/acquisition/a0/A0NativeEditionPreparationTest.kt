@@ -160,6 +160,90 @@ class A0NativeEditionPreparationTest {
         assertFalse(preview.revalidate())
     }
 
+    @Test fun refusedQueueConsumesPreviewWithoutRetryOrSecondObservation()=runBlocking {
+        val leases=leases()
+        val entry=SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180)
+        var observations=0
+        var attempts=0
+        val resolver=A0NativeEditionPreparation { _,_,_,isCurrent ->
+            A0NativeEditionPreparation.Observation(1,{isCurrent()}) { downloadLease,_,queueCurrent,queue ->
+                observations++
+                leases.source.commitWith(downloadLease) {
+                    queueCurrent() && queue(listOf(entry))
+                }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare("itunes:br:album:123",true,quality,{true},
+            commitLease=leases.download,expectedDownloadGeneration=73L))
+        assertFalse(preview.submit { _,_,_ -> attempts++; false })
+        assertFalse(preview.submit { _,_,_ -> attempts++; true })
+        assertFalse(preview.revalidate())
+        assertEquals(1,observations)
+        assertEquals(1,attempts)
+    }
+
+    @Test fun simultaneousSubmissionsCannotCommitTheSamePreviewTwice()=runBlocking {
+        val leases=leases()
+        val entry=SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180)
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        var observations=0
+        var commits=0
+        val resolver=A0NativeEditionPreparation { _,_,_,isCurrent ->
+            A0NativeEditionPreparation.Observation(1,{isCurrent()}) { downloadLease,_,queueCurrent,queue ->
+                observations++
+                entered.complete(Unit)
+                release.await()
+                leases.source.commitWith(downloadLease) {
+                    queueCurrent() && queue(listOf(entry))
+                }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare("itunes:br:album:123",true,quality,{true},
+            commitLease=leases.download,expectedDownloadGeneration=73L))
+        val first=async { preview.submit { _,_,_ -> commits++; true } }
+        entered.await()
+        val secondStarted=CompletableDeferred<Unit>()
+        val second=async {
+            secondStarted.complete(Unit)
+            preview.submit { _,_,_ -> commits++; true }
+        }
+        secondStarted.await()
+        release.complete(Unit)
+        assertTrue(first.await())
+        assertFalse(second.await())
+        assertEquals(1,observations)
+        assertEquals(1,commits)
+    }
+
+    @Test fun losingCurrentRouteDuringRefreshPreventsCommitAndCannotBeRestored()=runBlocking {
+        val leases=leases()
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        var current=true
+        var commits=0
+        val resolver=A0NativeEditionPreparation { _,_,_,isCurrent ->
+            A0NativeEditionPreparation.Observation(1,{isCurrent()}) { downloadLease,_,queueCurrent,queue ->
+                entered.complete(Unit)
+                release.await()
+                leases.source.commitWith(downloadLease) {
+                    queueCurrent() && queue(emptyList())
+                }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare("itunes:br:album:123",true,quality,{current},
+            commitLease=leases.download,expectedDownloadGeneration=73L))
+        val pending=async { preview.submit { _,_,_ -> commits++; true } }
+        entered.await()
+        current=false
+        release.complete(Unit)
+        assertFalse(pending.await())
+        current=true
+        assertFalse(preview.submit { _,_,_ -> commits++; true })
+        assertFalse(preview.revalidate())
+        assertEquals(0,commits)
+    }
+
     @Test fun revokingEitherOriginalTicketBeforeSubmitNeverCallsTheQueue()=runBlocking {
         for(revokeSource in listOf(true,false)) {
             val leases=leases()
