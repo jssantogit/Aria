@@ -6,8 +6,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.download.SoulseekBatchPlan
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+
+/** Queue entries remain callback-scoped and cannot be retained by a preview. */
+internal typealias A0NativeEditionQueueCommit =
+    (List<SoulseekBatchPlan.Entry>) -> Boolean
 
 /**
  * The explicit acquisition entry for native edition keys. Dispatch exactly one
@@ -33,7 +39,16 @@ internal class A0NativeEditionPreparation(
         }
     }
 
-    class Observation(val trackCount:Int,val refresh:suspend ()->Boolean) {
+    class Observation(
+        val trackCount:Int,
+        val refresh:suspend ()->Boolean,
+        private val commit:suspend (
+            ProviderReadLease,()->Boolean,A0NativeEditionQueueCommit,
+        )->Boolean,
+    ) {
+        internal suspend fun submit(
+            downloadLease:ProviderReadLease,current:()->Boolean,queue:A0NativeEditionQueueCommit,
+        ):Boolean = commit(downloadLease,current,queue)
         override fun toString()="NativeEditionObservation(redacted)"
     }
 
@@ -58,6 +73,8 @@ internal class A0NativeEditionPreparation(
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         current:()->Boolean,
         registerCancellation:(Job)->(()->Unit) = { {} },
+        commitLease:ProviderReadLease?=null,
+        expectedDownloadGeneration:Long?=null,
     ):Preview? {
         if(!userRequested)return null
         val target=parse(key) ?:return null
@@ -73,7 +90,7 @@ internal class A0NativeEditionPreparation(
                     return@withCancellation null
                 }
                 Preview(result.trackCount,fence::isCurrent,fence::revoke,
-                    registerCancellation,result.refresh)
+                    registerCancellation,result,commitLease,expectedDownloadGeneration)
             }
         }catch(cancelled:CancellationException) {
             fence.revoke()
@@ -89,7 +106,9 @@ internal class A0NativeEditionPreparation(
         private val current:()->Boolean,
         private val revoke:()->Unit,
         private val registerCancellation:(Job)->(()->Unit),
-        private val refresh:suspend ()->Boolean,
+        private val observation:Observation,
+        private val downloadLease:ProviderReadLease?,
+        private val expectedDownloadGeneration:Long?,
     ) {
         private val lock=Mutex()
         private var revoked=false
@@ -100,7 +119,7 @@ internal class A0NativeEditionPreparation(
             if(revoked)return@withLock false
             try {
                 val valid=current() && withCancellation(registerCancellation) {
-                    current() && refresh() && current()
+                    current() && observation.refresh() && current()
                 } && current()
                 if(!valid)invalidate()
                 valid
@@ -112,6 +131,37 @@ internal class A0NativeEditionPreparation(
                 false
             }
         }
+
+        /**
+         * One-shot bridge into the existing queue. The exact provider proof,
+         * local Room facts, download ticket, account generation and current
+         * quality/consent are rechecked at the synchronous queue commit.
+         */
+        internal suspend fun submit(queue:(List<SoulseekBatchPlan.Entry>,Long)->Boolean):Boolean =
+            lock.withLock {
+                if(revoked)return@withLock false
+                val lease=downloadLease
+                val generation=expectedDownloadGeneration
+                if(lease==null || generation==null) {
+                    invalidate()
+                    return@withLock false
+                }
+                try {
+                    val committed=withCancellation(registerCancellation) {
+                        current() && observation.submit(lease,current) { entries ->
+                            current() && queue(entries,generation)
+                        }
+                    }
+                    invalidate()
+                    committed
+                }catch(cancelled:CancellationException) {
+                    invalidate()
+                    throw cancelled
+                }catch(_:Exception) {
+                    invalidate()
+                    false
+                }
+            }
 
         private fun invalidate() {
             revoked=true
@@ -144,13 +194,25 @@ internal class A0NativeEditionPreparation(
                 when(target) {
                     is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
-                        ?.let { Observation(it.trackCount,it::revalidate) }
+                        ?.let { preview ->
+                            Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
+                                preview.submit(lease,queueCurrent,queue)
+                            }
+                        }
                     is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
-                        ?.let { Observation(it.trackCount,it::revalidate) }
+                        ?.let { preview ->
+                            Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
+                                preview.submit(lease,queueCurrent,queue)
+                            }
+                        }
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
-                        ?.let { Observation(it.trackCount,it::revalidate) }
+                        ?.let { preview ->
+                            Observation(preview.trackCount,preview::revalidate) { lease,queueCurrent,queue ->
+                                preview.submit(lease,queueCurrent,queue)
+                            }
+                        }
                 }
             }
 
