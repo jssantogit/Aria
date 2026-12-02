@@ -76,7 +76,7 @@ internal class A0AppleMusicNativeEditionProof private constructor(
                     !nativeId.matches(row.id) || row.albumId?.let { it != albumId } == true ||
                     !safeText(row.title) || !safeText(row.artistName) ||
                     (row.discNumber ?: 0) <= 0 || (row.trackNumber ?: 0) <= 0 ||
-                    row.durationMillis !in 1L..86_400_000L
+                    (row.durationMillis ?: 0L) !in 1L..86_400_000L
             }
         ) return null
         // Only evidence-bearing fields participate in retained equality.
