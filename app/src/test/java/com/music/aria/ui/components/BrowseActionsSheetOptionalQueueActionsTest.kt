@@ -13,6 +13,8 @@ import com.music.aria.R
 import com.music.aria.data.model.BrowseType
 import com.music.aria.download.DownloadState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test

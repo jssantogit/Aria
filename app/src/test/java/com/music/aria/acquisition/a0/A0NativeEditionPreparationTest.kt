@@ -65,10 +65,10 @@ class A0NativeEditionPreparationTest {
             assertTrue(isCurrent())
             calls++
             revisions.add(revision)
-            A0NativeEditionPreparation.Observation(1) {
+            A0NativeEditionPreparation.Observation(1, refresh = {
                 refreshes++
                 refreshValid && isCurrent()
-            }
+            })
         }
         val first=checkNotNull(resolver.prepare("apple_music_web:br:album:123",true,quality,{current}))
         assertEquals(1,first.trackCount)
@@ -194,10 +194,10 @@ class A0NativeEditionPreparationTest {
         var registrations=0
         var releases=0
         val resolver=A0NativeEditionPreparation { _,_,_,_ ->
-            A0NativeEditionPreparation.Observation(2) {
+            A0NativeEditionPreparation.Observation(2, refresh = {
                 entered.complete(Unit)
                 waiting.await()
-            }
+            })
         }
         val preview=checkNotNull(resolver.prepare("itunes:br:album:123",true,quality,{current}) { job ->
             registered=job
