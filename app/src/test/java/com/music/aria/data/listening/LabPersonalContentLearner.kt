@@ -7,6 +7,8 @@ package com.music.aria.data.listening
  */
 internal data class LabPersonalContentPrediction(
     val affinity: Double,
+    val olderAffinity: Double?,
+    val recentAffinity: Double?,
     val olderSupport: Int,
     val recentSupport: Int,
 )
@@ -37,8 +39,17 @@ internal class LabPersonalContentLearner {
             // Reuse the fixed native-star/implicit target formula, NOT factor training.
             return labFactorSamples(LabCollaborativeHistory("local", events, actions), eligible, cutoff)
         }
-        val older = samples(false)
-        val recent = samples(true)
+        // Bound work by recent distinct evidence, not number of users. Direct
+        // ratings precede implicit samples within each horizon, then recency.
+        val newest = observed.groupBy { it.recordingId }.mapValues { (_, rows) -> rows.maxOf { it.endedAt } }
+        val ratingTimes = latest.filter { it.value != null }.associate { it.recordingId to it.at }
+        fun bounded(rows: List<LabFactorSample>) = rows.sortedWith(
+            compareByDescending<LabFactorSample> { it.recordingId in direct }
+                .thenByDescending { ratingTimes[it.recordingId] ?: newest[it.recordingId] ?: 0L }
+                .thenBy { it.recordingId },
+        ).take(128)
+        val older = bounded(samples(false))
+        val recent = bounded(samples(true))
         if (older.isEmpty() && recent.isEmpty()) return emptyMap()
         fun similarity(a: MusicSemanticEvidence, b: MusicSemanticEvidence): Double? {
             val comparable = a.compareTo(b).fields.values.filter { it.complete && it.overlap != null }
@@ -73,7 +84,7 @@ internal class LabPersonalContentLearner {
                     b == null -> a.affinity
                     else -> 0.35 * a.affinity + 0.65 * b.affinity
                 }
-                id to LabPersonalContentPrediction(affinity, a?.support ?: 0, b?.support ?: 0)
+                id to LabPersonalContentPrediction(affinity, a?.affinity, b?.affinity, a?.support ?: 0, b?.support ?: 0)
             }
         }.toMap()
     }
