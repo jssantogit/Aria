@@ -143,9 +143,10 @@ class A0NativeEditionPreparationTest {
         ))
         assertFalse(preview.authorizesTransfer)
         assertFalse(preview.authorizesPublication)
-        assertTrue(preview.submit { entries,generation ->
+        assertTrue(preview.submit { entries,generation,sourceKey ->
             assertEquals(listOf(entry),entries)
             assertEquals(73L,generation)
+            assertEquals("itunes:br:album:123",sourceKey)
             assertTrue(leases.source.isCurrent())
             assertTrue(leases.download.isCurrent())
             queued++
@@ -153,7 +154,7 @@ class A0NativeEditionPreparationTest {
         })
         assertEquals(1,observations)
         assertEquals(1,queued)
-        assertFalse(preview.submit { _,_ -> queued++; true })
+        assertFalse(preview.submit { _,_,_ -> queued++; true })
         assertEquals(1,queued)
         assertFalse(preview.revalidate())
     }
@@ -178,7 +179,7 @@ class A0NativeEditionPreparationTest {
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to sourceChoices,
                 ProviderCapability.DOWNLOAD to downloadChoices,
             )))
-            assertFalse(preview.submit { queued++; true })
+            assertFalse(preview.submit { _,_,_ -> queued++; true })
             assertEquals(0,queued)
             assertFalse(preview.revalidate())
         }

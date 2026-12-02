@@ -89,7 +89,7 @@ internal class A0NativeEditionPreparation(
                     fence.revoke()
                     return@withCancellation null
                 }
-                Preview(result.trackCount,fence::isCurrent,fence::revoke,
+                Preview(key,result.trackCount,fence::isCurrent,fence::revoke,
                     registerCancellation,result,commitLease,expectedDownloadGeneration)
             }
         }catch(cancelled:CancellationException) {
@@ -102,6 +102,7 @@ internal class A0NativeEditionPreparation(
     }
 
     class Preview internal constructor(
+        private val sourceKey:String,
         val trackCount:Int,
         private val current:()->Boolean,
         private val revoke:()->Unit,
@@ -137,7 +138,7 @@ internal class A0NativeEditionPreparation(
          * local Room facts, download ticket, account generation and current
          * quality/consent are rechecked at the synchronous queue commit.
          */
-        internal suspend fun submit(queue:(List<SoulseekBatchPlan.Entry>,Long)->Boolean):Boolean =
+        internal suspend fun submit(queue:(List<SoulseekBatchPlan.Entry>,Long,String)->Boolean):Boolean =
             lock.withLock {
                 if(revoked)return@withLock false
                 val lease=downloadLease
@@ -149,7 +150,7 @@ internal class A0NativeEditionPreparation(
                 try {
                     val committed=withCancellation(registerCancellation) {
                         current() && observation.submit(lease,current) { entries ->
-                            current() && queue(entries,generation)
+                            current() && queue(entries,generation,sourceKey)
                         }
                     }
                     invalidate()

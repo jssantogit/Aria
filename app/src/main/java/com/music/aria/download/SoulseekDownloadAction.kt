@@ -89,6 +89,7 @@ internal object SoulseekDownloadAction {
         try {
             val accepted=preview.submit { entries,generation ->
                 Downloads.enqueueSoulseekAuto(app,entries,
+                    sourceBrowseId=sourceKey,
                     expectedDownloadGeneration=generation)
             }
             if(accepted)Result.QUEUED else Result.REFUSED
