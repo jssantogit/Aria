@@ -184,8 +184,9 @@ def main():
 
     if git("diff", "--name-only", "--diff-filter=U").strip():
         raise RuntimeError("Unresolved files")
-    git("diff", "--cached", "--check")
-    print("Resolved four pinned conflicts and staged queue/session authorization.")
+    print("Resolved four pinned conflicts and staged queue/session authorization.", flush=True)
+    # Stream diagnostics even on failure; check_output used to hide stdout.
+    subprocess.run(["git", "diff", "--cached", "--check"], check=True)
 
 if __name__ == "__main__":
     main()
