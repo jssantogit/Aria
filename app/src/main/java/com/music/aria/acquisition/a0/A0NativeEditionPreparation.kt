@@ -138,16 +138,17 @@ internal class A0NativeEditionPreparation(
             return null
         }
 
-        fun forReader(reader:A0MusicBrainzAcquisitionCatalogReader):A0NativeEditionPreparation =
+        fun forReader(reader:A0MusicBrainzAcquisitionCatalogReader,
+            hydrateMissing:A0VerifiedEditionCacheHydrator?=null):A0NativeEditionPreparation =
             A0NativeEditionPreparation { target,revision,quality,current ->
                 when(target) {
-                    is Target.Itunes -> A0ItunesCatalogPreparation(reader)
+                    is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { Observation(it.trackCount,it::revalidate) }
-                    is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader)
+                    is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { Observation(it.trackCount,it::revalidate) }
-                    is Target.Discogs -> A0DiscogsCatalogPreparation(reader)
+                    is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { Observation(it.trackCount,it::revalidate) }
                 }

@@ -18,8 +18,9 @@ internal object SoulseekDownloadAction {
     enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
 
     /**
-     * Explicit native edition preparation. This is not a menu-render
-     * prefetch and must never be reported as QUEUED. It keeps the original
+     * Explicit native edition preparation; may import a missing, verified
+     * MusicBrainz graph, never media. This is not a menu-render prefetch
+     * and must never be reported as QUEUED. It keeps the original
      * route, consent, quality and account generation throughout the read.
      * The DOWNLOAD ticket is observed, not bound to any physical socket.
      */
@@ -43,9 +44,11 @@ internal object SoulseekDownloadAction {
                 val profile=AppSettings.downloadQualityProfile.value
                 val custom=AppSettings.downloadCustomOptions.value
                 val quality=A0SoulseekQualityProfiles.snapshot(profile,custom)
-                val reader=A0MusicBrainzAcquisitionCatalogReader(CanonicalCatalogDatabase.get(app).catalogDao())
+                val database=CanonicalCatalogDatabase.get(app)
+                val reader=A0MusicBrainzAcquisitionCatalogReader(database.catalogDao())
+                val hydrator=com.music.aria.acquisition.a0.A0VerifiedEditionCacheHydrator(database)
                 withTimeoutOrNull(45_000L) {
-                    com.music.aria.acquisition.a0.A0NativeEditionPreparation.forReader(reader).prepare(
+                    com.music.aria.acquisition.a0.A0NativeEditionPreparation.forReader(reader,hydrator).prepare(
                         sourceReleaseKey,userRequested,quality,
                         current={
                             lease.isCurrent() &&

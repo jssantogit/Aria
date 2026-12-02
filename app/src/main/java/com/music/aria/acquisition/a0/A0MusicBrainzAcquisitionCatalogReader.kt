@@ -275,7 +275,7 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
                 ReconciledSlot(a.key,b.recordingMbid,b.disc,b.track,a.title)
             })
         val result=prepareEditionBatch(edition,source.key.releaseKey,
-            source.slots.map { it.key },quality,allowSingle=true) ?:return null
+            source.slots.map { it.key },quality,allowSingle=canonical.releaseTitle!=null) ?:return null
         if(result.entries.map { it.trackId }!=canonical.slots.map { it.trackMbid } ||
             !nativeFactsMatchLocal(canonical,result) ||
             !providerObservationCurrent(current))return null

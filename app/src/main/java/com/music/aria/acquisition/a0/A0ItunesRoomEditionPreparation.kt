@@ -11,9 +11,10 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Read-only link between the native provider session and the canonical Room
- * reader. No network calls, storage writes, queue entries or P/F authority.
- * Fresh observations must be produced by the owner of the native session.
+ * Link between the native provider session and the canonical Room reader.
+ * By default read-only. Explicit preparation may import missing verified
+ * metadata via the supplied hydrator; revalidation never writes. No queue
+ * entries or P/F authority. Fresh observations belong to the native owner.
  */
 internal object A0ItunesRoomEditionPreparation {
     suspend fun prepare(
@@ -27,12 +28,19 @@ internal object A0ItunesRoomEditionPreparation {
         quality: A0CanonicalAcquisitionIntent.QualityProfileSnapshot =
             A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
         verifiedReverseUpc: String? = null,
+        hydrateMissing: A0VerifiedEditionCacheHydrator? = null,
     ): Preview? = try {
         withLease(session) {
             val proof = session.project(storefront, albumId, lookup, candidates,
                 candidateObservationComplete, verifiedReverseUpc) ?: return@withLease null
-            val batch = reader.prepareProviderEditionBatch(proof, quality, session::isCurrent)
-                ?: return@withLease null
+            val batch = if (hydrateMissing == null) {
+                reader.prepareProviderEditionBatch(proof, quality, session::isCurrent)
+            } else {
+                val graph = candidates.filter {
+                    it.musicBrainzId.trim().equals(proof.canonical.releaseMbid, ignoreCase = true)
+                }.distinct().singleOrNull() ?: return@withLease null
+                hydrateMissing.prepare(proof, graph, quality, session::isCurrent)
+            } ?: return@withLease null
             if (!session.isCurrent()) return@withLease null
             Preview(session, reader, batch, storefront, albumId)
         }
