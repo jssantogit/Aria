@@ -3,7 +3,7 @@ package com.music.aria.data.listening
 /**
  * Short-lived intent signal, not a persisted taste or rating.
  * Use actual manual completions, never self-generated automatic positives.
- * The latest audible outcome for a recording must still be a manual completion.
+ * The latest non-interrupted terminal outcome must still be a manual completion.
  */
 internal fun labPersonalContextSeeds(
     history: List<LabObservation>,
