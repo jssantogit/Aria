@@ -69,6 +69,7 @@ internal class LabRoomBaselineArm private constructor(
                 readPlan = { ids, cutoff -> LabPersonalAggregateReader(listening).read(ids, cutoff) },
                 now = { now },
                 contextHistory = if (useManualContext) ({ observed.toList() }) else null,
+                onContextSupport = { count -> if (count > 0) personalContextSupportedDecisions++ },
                 openScope = { MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true) },
             )
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT -> LabPersonalContentReranker(
@@ -113,6 +114,8 @@ internal class LabRoomBaselineArm private constructor(
     private var releases = emptyMap<String, String>()
     private var eligible = emptySet<String>()
     private var lastCutoff: Long? = null
+    var personalContextSupportedDecisions: Int = 0
+        private set
     var personalRecoveryPromotions: Int = 0
         private set
     var personalDiscoveryLane: List<String> = emptyList()
