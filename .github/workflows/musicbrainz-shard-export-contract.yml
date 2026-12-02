@@ -1,0 +1,16 @@
+name: MusicBrainz · compact projection synthetic contracts
+on:
+  push:
+    branches: [experiment/musicbrainz-shard-export-contract-20261202]
+permissions:
+  contents: read
+jobs:
+  projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic projection and shared eligibility contracts
+        run: python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
