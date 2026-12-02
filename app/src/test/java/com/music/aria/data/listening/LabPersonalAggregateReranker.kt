@@ -77,6 +77,9 @@ internal class LabPersonalAggregateReranker(
                     val durableCandidate = candidate.withPersonalContentPrediction(durablePrediction, policy)
                     if (prediction != null && prediction.contextSupport >= 2 && candidate.components.explicitPreference == 0.0) {
                         contextSupported++
+                        require(contextCandidate.score + 1e-12 >= durableCandidate.score) {
+                            "Positive-only context lowered a durable candidate score: ${candidate.recordingId}"
+                        }
                         if (contextCandidate.score != durableCandidate.score) contextScoreChanges++
                     }
                     durableOutput.add(durableCandidate)
