@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.music.aria.R
 import com.music.aria.data.model.BrowseType
+import com.music.aria.download.DownloadState
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
@@ -99,6 +100,17 @@ class BrowseActionsSheetOptionalQueueActionsTest {
         compose.onNodeWithText("Editar avaliação").performClick()
         assertEquals(1, playlistTaps)
         assertEquals(1, ratingTaps)
+    }
+
+    @Test fun nativeBatchWaitingIsScopedToTheExactBrowseRouteNotItsSyntheticQueueId() {
+        val route="itunes:br:album:123"
+        val synthetic="soulseek-auto:fixture"
+        assertTrue(browseActionsDownloadWaiting(route,setOf(route),emptyMap(),
+            mapOf(synthetic to DownloadState.Queued)))
+        assertFalse(browseActionsDownloadWaiting("itunes:br:album:456",setOf(route),emptyMap(),
+            mapOf(synthetic to DownloadState.Running(0.5f))))
+        assertFalse(browseActionsDownloadWaiting(route,emptySet(),emptyMap(),
+            mapOf(synthetic to DownloadState.Queued)))
     }
 
     @Test fun explicitNativeEditionShowsPreparationStateAndQueuesOnlyOnTap() {
