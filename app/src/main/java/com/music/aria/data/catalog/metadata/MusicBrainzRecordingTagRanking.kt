@@ -29,22 +29,18 @@ internal fun exactRecordingTagEvidence(
 }
 
 /**
- * Experimental selection of already retrieved source candidates. A vote tier
- * is meaningful only within this exact tag and sample, never a global chart.
- * Distinct artist credits break ties before a deterministic MBID fallback;
- * neither increases the net-vote evidence. No playback grants are created.
+ * Shared hard gates for both experimental selectors. Search order and artist
+ * diversity never override exact tag, canonical identity, or audio evidence.
  */
-internal fun rankMusicBrainzRecordingTagSample(
+private fun eligibleMusicBrainzRecordingTagCandidates(
     requestedTag: String,
     rows: List<MusicBrainzRecordingHit>,
-    limit: Int = 12,
 ): List<MusicBrainzRecordingHit> {
-    require(limit in 1..24)
     val key = requestedTag.trim().lowercase(Locale.ROOT)
     val identityPattern = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     val unique = rows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
         .filterKeys(identityPattern::matches).values.mapNotNull { it.singleOrNull() }
-    val eligible = unique.filter { row ->
+    return unique.filter { row ->
         val evidence = row.recordingTagEvidence
         evidence != null && evidence.tag == key && evidence.netVotes > 0 &&
             row.title.isNotBlank() && !row.artistDisplay.isNullOrBlank() &&
@@ -54,6 +50,19 @@ internal fun rankMusicBrainzRecordingTagSample(
                 ids.isNotEmpty() && ids.all(identityPattern::matches)
             } == true
     }
+}
+
+/**
+ * Strict vote-first selector. Artist novelty breaks ties only; a lower vote
+ * tier can never displace a higher one. This remains the reference baseline.
+ */
+internal fun rankMusicBrainzRecordingTagSample(
+    requestedTag: String,
+    rows: List<MusicBrainzRecordingHit>,
+    limit: Int = 12,
+): List<MusicBrainzRecordingHit> {
+    require(limit in 1..24)
+    val eligible = eligibleMusicBrainzRecordingTagCandidates(requestedTag, rows)
     val tiers = eligible.groupBy { it.recordingTagEvidence!!.netVotes }.toSortedMap(reverseOrder())
     val selected = mutableListOf<MusicBrainzRecordingHit>()
     val seenArtists = mutableSetOf<String>()
@@ -72,4 +81,59 @@ internal fun rankMusicBrainzRecordingTagSample(
         if (selected.size == limit) break
     }
     return selected
+}
+
+/**
+ * Experimental soft diversification. It may trade at most [voteSlack] net
+ * votes for artist breadth while preferring at most [maxTracksPerArtist]
+ * appearances per credited artist. The cap is soft: if the candidate pool
+ * cannot fill the section under it, the strongest remaining candidates fill
+ * the remainder. This is an experiment, not a production policy.
+ */
+internal fun rankMusicBrainzRecordingTagSampleWithDiversity(
+    requestedTag: String,
+    rows: List<MusicBrainzRecordingHit>,
+    limit: Int = 12,
+    maxTracksPerArtist: Int = 2,
+    voteSlack: Int = 1,
+): List<MusicBrainzRecordingHit> {
+    require(limit in 1..24)
+    require(maxTracksPerArtist in 1..limit)
+    require(voteSlack >= 0)
+    val remaining = eligibleMusicBrainzRecordingTagCandidates(requestedTag, rows).toMutableList()
+    val artistCounts = mutableMapOf<String, Int>()
+    val selected = mutableListOf<MusicBrainzRecordingHit>()
+    while (remaining.isNotEmpty() && selected.size < limit) {
+        val highestVotes = remaining.maxOf { it.recordingTagEvidence!!.netVotes }
+        val window = remaining.filter {
+            highestVotes - it.recordingTagEvidence!!.netVotes <= voteSlack
+        }
+        val underCap = window.filter { row ->
+            row.artistCreditMbids.orEmpty().all { (artistCounts[it] ?: 0) < maxTracksPerArtist }
+        }
+        val freshArtists = underCap.filter { row ->
+            row.artistCreditMbids.orEmpty().all { (artistCounts[it] ?: 0) == 0 }
+        }
+        val pool = when {
+            freshArtists.isNotEmpty() -> freshArtists
+            underCap.isNotEmpty() -> underCap
+            else -> remaining.filter { it.recordingTagEvidence!!.netVotes == highestVotes }
+        }
+        val chosen = pool.sortedWith(
+            compareByDescending<MusicBrainzRecordingHit> { it.recordingTagEvidence!!.netVotes }
+                .thenByDescending { row ->
+                    row.artistCreditMbids.orEmpty().count { (artistCounts[it] ?: 0) == 0 }
+                }
+                .thenBy { it.musicBrainzId },
+        ).first()
+        remaining.remove(chosen)
+        selected += chosen
+        chosen.artistCreditMbids.orEmpty().forEach { artist ->
+            artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
+        }
+    }
+    return selected.sortedWith(
+        compareByDescending<MusicBrainzRecordingHit> { it.recordingTagEvidence!!.netVotes }
+            .thenBy { it.musicBrainzId },
+    )
 }

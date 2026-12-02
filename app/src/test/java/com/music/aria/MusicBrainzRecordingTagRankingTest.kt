@@ -8,6 +8,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzRecordingTagEvidence
 import com.music.aria.data.catalog.metadata.MusicBrainzTransport
 import com.music.aria.data.catalog.metadata.exactRecordingTagEvidence
 import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSample
+import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSampleWithDiversity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -58,6 +59,43 @@ class MusicBrainzRecordingTagRankingTest {
         val expected = listOf(id(1), id(3), id(2), id(4))
         assertEquals(expected, rankMusicBrainzRecordingTagSample(tag, rows.reversed()).map { it.musicBrainzId })
         assertEquals(expected.take(2), rankMusicBrainzRecordingTagSample(tag, rows, 2).map { it.musicBrainzId })
+    }
+
+    @Test fun oneVoteDiversityWindowTradesSmallVoteLossForArtistBreadth() {
+        val rows = buildList {
+            var recording = 1
+            for (artist in 20..22) repeat(4) { add(row(recording++, artist, 3)) }
+            for (artist in 30..35) add(row(recording++, artist, 2))
+            for (artist in 36..45) add(row(recording++, artist, 1))
+        }
+        val strict = rankMusicBrainzRecordingTagSample(tag, rows)
+        val diverse = rankMusicBrainzRecordingTagSampleWithDiversity(tag, rows)
+        fun votes(items: List<MusicBrainzRecordingHit>) =
+            items.sumOf { it.recordingTagEvidence!!.netVotes }
+        fun artists(items: List<MusicBrainzRecordingHit>) =
+            items.flatMap { it.artistCreditMbids.orEmpty() }.toSet().size
+        val appearances = diverse.flatMap { it.artistCreditMbids.orEmpty() }.groupingBy { it }.eachCount()
+        assertEquals(12, diverse.size)
+        assertTrue(votes(diverse) < votes(strict))
+        assertTrue(votes(diverse) >= votes(strict) - 12)
+        assertTrue(artists(diverse) > artists(strict))
+        assertTrue(appearances.values.all { it <= 2 })
+        assertTrue(diverse.all { item -> strict.any { it.musicBrainzId == item.musicBrainzId } ||
+            rows.any { it.musicBrainzId == item.musicBrainzId } })
+    }
+
+    @Test fun diversityCapRelaxesWhenOnlyOneArtistCanFillTheSection() {
+        val rows = (1..16).map { row(it, 20, 5 - (it % 3)) }
+        val diverse = rankMusicBrainzRecordingTagSampleWithDiversity(tag, rows)
+        assertEquals(12, diverse.size)
+        assertEquals(1, diverse.flatMap { it.artistCreditMbids.orEmpty() }.toSet().size)
+    }
+
+    @Test fun zeroVoteSlackNeverSelectsBelowTheHighestRemainingTierBeforeFillingIt() {
+        val rows = listOf(row(1, 20, 3), row(2, 21, 3), row(3, 22, 2), row(4, 23, 1))
+        val diverse = rankMusicBrainzRecordingTagSampleWithDiversity(tag, rows, limit = 3, voteSlack = 0)
+        assertEquals(setOf(id(1), id(2)), diverse.take(2).map { it.musicBrainzId }.toSet())
+        assertEquals(2, diverse.last().recordingTagEvidence!!.netVotes)
     }
 
     @Test fun contradictionsAndUnprovedAudioNeverAdmitted() {

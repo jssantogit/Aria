@@ -22,7 +22,7 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-      - name: Run rank contracts and live depth comparison
+      - name: Run rank contracts and live depth comparison; preserve upstream partials
         env:
           ARIA_MB_RECORDING_TAG_DEPTH_LIVE: '1'
         run: |
@@ -40,8 +40,14 @@ jobs:
           root = ET.parse(paths[0]).getroot()
           if any(c.find("skipped") is not None for c in root.iter("testcase")):
               raise SystemExit("Depth test skipped")
-          lines = [line for out in root.iter("system-out") for line in (out.text or "").splitlines()
-                   if line.startswith("MB_DEPTH|")]
+          output = [line for out in root.iter("system-out") for line in (out.text or "").splitlines()]
+          lines = [line for line in output if line.startswith("MB_DEPTH|") and "|tag=" in line]
+          summaries = [line for line in output if line.startswith("MB_DEPTH_SUMMARY|")]
+          if len(summaries) != 1:
+              raise SystemExit("Missing or duplicate depth summary")
+          summary = dict(item.split("=",1) for item in summaries[0].split("|")[1:])
+          if int(summary["invalid"]) != 0:
+              raise SystemExit("Selector invariant failed")
           tags = ("indie pop", "alternative rock", "trap", "house", "neo soul", "jazz fusion",
                   "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
           expected = {(tag, arm, str(n)) for tag in tags
