@@ -51,7 +51,7 @@ internal class LabPersonalContentProfile(
     private val fields = MusicSemanticField.values()
     private fun bind(rows: List<LabPersonalEvidenceSeed>): List<Donor> {
         require(rows.size <= 128 && rows.map { it.recordingId }.distinct().size == rows.size)
-        return rows.map { Donor(it, donorMetadata.getValue(it.recordingId)) }
+        return rows.sortedBy { it.recordingId }.map { Donor(it, donorMetadata.getValue(it.recordingId)) }
     }
     private val olderDonors = bind(older)
     private val recentDonors = bind(recent)
