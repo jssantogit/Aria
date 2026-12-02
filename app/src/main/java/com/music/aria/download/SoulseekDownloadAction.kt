@@ -87,7 +87,7 @@ internal object SoulseekDownloadAction {
             return@withContext Result.UNSUPPORTED
         if(!AppSettings.downloadsAllowedNow)return@withContext Result.NETWORK_RESTRICTED
         try {
-            val accepted=preview.submit { entries,generation ->
+            val accepted=preview.submit { entries,generation,sourceKey ->
                 Downloads.enqueueSoulseekAuto(app,entries,
                     sourceBrowseId=sourceKey,
                     expectedDownloadGeneration=generation)
