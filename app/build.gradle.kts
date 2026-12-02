@@ -264,7 +264,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "com.music.aria.data.listening.LabAcousticGroupedRegressionTest",
     )
     val labMetricPattern = Regex(
-        """ARIA_LAB_METRIC_V2,(?:stars-vs-production|lexical-vs-rotation|stars-vs-relationships|stars-vs-production-drift|stars-vs-multi-interest|stars-vs-taste-drift|production-vs-taste-(?:clean|sparse|noisy|absent)|taste-inclusive-vs-independent|taste-guard-(?:sparse|noisy)|taste-union-vs-consensus|stars-vs-collaborative-factors|production-vs-collaborative-factors|collaborative-vs-temporal-factors|item-mean-vs-collaborative-factors|temporal-vs-support-weighted-factors|production-vs-temporal-validation-world[12]|temporal-vs-cold-(?:prior|target)-(?:clean|noisy|absent)|(?:temporal|mean|shuffled)-vs-acoustic-cold(?:-target)?|temporal-vs-exposure-rotation),[0-9]+,[0-9]+,10,(?:CALIBRATION|VALIDATION|HOLDOUT),[0-9]+,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9eE+.,-]+"""
+        """ARIA_LAB_METRIC_V2,(?:stars-vs-production|lexical-vs-rotation|stars-vs-relationships|stars-vs-production-drift|stars-vs-multi-interest|stars-vs-taste-drift|production-vs-taste-(?:clean|sparse|noisy|absent)|taste-inclusive-vs-independent|taste-guard-(?:sparse|noisy)|taste-union-vs-consensus|stars-vs-collaborative-factors|production-vs-collaborative-factors|collaborative-vs-temporal-factors|item-mean-vs-collaborative-factors|temporal-vs-support-weighted-factors|production-vs-temporal-validation-world[12]|temporal-vs-cold-(?:prior|target)-(?:clean|noisy|absent)|(?:temporal|mean|shuffled)-vs-acoustic-cold(?:-target)?|temporal-vs-exposure-rotation|temporal-vs-manual-completion),[0-9]+,[0-9]+,10,(?:CALIBRATION|VALIDATION|HOLDOUT),[0-9]+,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9eE+.,-]+"""
     )
     val labAcousticPattern = Regex(
         """ARIA_ACOUSTIC_REGRESSION_V1,(?:12345|67890),(?:aligned|independent),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){4}[0-9]+,[0-9]+,[0-9]+"""
@@ -281,6 +281,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     val labManualStrataPattern = Regex(
         """ARIA_MANUAL_STRATA_V1,350,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:FAMILIARITY,(?:NO_PRIOR_OBSERVATION|OBSERVED_WITHOUT_COMPLETION|PRIOR_COMPLETION)|RATING,(?:UNRATED|NEGATIVE|NEUTRAL|POSITIVE)),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}(?:[0-9]+,){6}[0-9]+"""
     )
+    val labManualSignalPattern = Regex(
+        """ARIA_MANUAL_SIGNAL_V1,360,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}(?:[0-9]+,){8}[0-9]+"""
+    )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
         if (descriptor.className in labOutputClasses &&
@@ -294,7 +297,8 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                         (descriptor.className == "com.music.aria.data.listening.LabRoomPairedEvaluatorTest" &&
                             ((line.split(',').size == 14 && labDiversityPattern.matches(line)) ||
                                 (line.split(',').size == 15 && labManualReplayPattern.matches(line)) ||
-                                (line.split(',').size == 22 && labManualStrataPattern.matches(line)))))
+                                (line.split(',').size == 22 && labManualStrataPattern.matches(line)) ||
+                                (line.split(',').size == 22 && labManualSignalPattern.matches(line)))))
                 }
                 .forEach { labLogger.lifecycle(it) }
         }
