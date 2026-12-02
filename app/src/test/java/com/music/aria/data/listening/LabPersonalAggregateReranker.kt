@@ -52,11 +52,13 @@ internal class LabPersonalAggregateReranker(
         for (batch in donorIds.chunked(chunkSize)) {
             donors.putAll(readBatch(batch) ?: return base)
         }
-        val durableIds = (plan.older + plan.recent).mapTo(hashSetOf()) { it.recordingId }
-        val durableProfile = LabPersonalContentProfile(plan.older, plan.recent, donors.filterKeys { it in durableIds })
+        val durableProfile = if (context.isEmpty()) null else {
+            val durableIds = (plan.older + plan.recent).mapTo(hashSetOf()) { it.recordingId }
+            LabPersonalContentProfile(plan.older, plan.recent, donors.filterKeys { it in durableIds })
+        }
         val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context)
         val output = ArrayList<RankedRecordingCandidate>(base.size)
-        val durableOutput = ArrayList<RankedRecordingCandidate>(base.size)
+        val durableOutput = if (durableProfile == null) null else ArrayList<RankedRecordingCandidate>(base.size)
         var contextSupported = 0
         var contextScoreChanges = 0
         for (batch in base.chunked(chunkSize)) {
@@ -65,20 +67,27 @@ internal class LabPersonalAggregateReranker(
             for (candidate in batch) {
                 currentCoroutineContext().ensureActive()
                 val evidence = donors[candidate.recordingId] ?: rows.getValue(candidate.recordingId)
-                val durablePrediction = durableProfile.predict(evidence)
                 val prediction = profile.predict(evidence)
-                val durableCandidate = candidate.withPersonalContentPrediction(durablePrediction, policy)
                 val contextCandidate = candidate.withPersonalContentPrediction(prediction, policy)
-                if (prediction != null && prediction.contextSupport >= 2 && candidate.components.explicitPreference == 0.0) {
-                    contextSupported++
-                    if (contextCandidate.score != durableCandidate.score) contextScoreChanges++
+                if (durableProfile != null && durableOutput != null) {
+                    val durablePrediction = durableProfile.predict(evidence)
+                    val durableCandidate = candidate.withPersonalContentPrediction(durablePrediction, policy)
+                    if (prediction != null && prediction.contextSupport >= 2 && candidate.components.explicitPreference == 0.0) {
+                        contextSupported++
+                        if (contextCandidate.score != durableCandidate.score) contextScoreChanges++
+                    }
+                    durableOutput.add(durableCandidate)
                 }
-                durableOutput.add(durableCandidate)
                 output.add(contextCandidate)
             }
         }
         if (!scope.isCurrent()) return base
         val sorted = output.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
+        if (!scope.isCurrent()) return base
+        if (durableOutput == null) {
+            if (contextHistory != null) onContextDiagnostics(LabPersonalContextDiagnostics(0, 0, false))
+            return sorted
+        }
         val durableSorted = durableOutput.sortedWith(
             compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId },
         )
