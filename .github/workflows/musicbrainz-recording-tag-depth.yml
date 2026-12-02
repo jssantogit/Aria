@@ -42,11 +42,12 @@ jobs:
               raise SystemExit("Depth test skipped")
           output = [line for out in root.iter("system-out") for line in (out.text or "").splitlines()]
           lines = [line for line in output if line.startswith("MB_DEPTH|") and "|tag=" in line]
+          union_lines = [line for line in output if line.startswith("MB_DEPTH_UNION|")]
           summaries = [line for line in output if line.startswith("MB_DEPTH_SUMMARY|")]
           if len(summaries) != 1:
               raise SystemExit("Missing or duplicate depth summary")
           summary = dict(item.split("=",1) for item in summaries[0].split("|")[1:])
-          if int(summary["invalid"]) != 0:
+          if int(summary["invalid"]) != 0 or int(summary["union_invalid"]) != 0:
               raise SystemExit("Selector invariant failed")
           tags = ("indie pop", "alternative rock", "trap", "house", "neo soul", "jazz fusion",
                   "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
@@ -59,9 +60,16 @@ jobs:
               raise SystemExit("Incomplete fixed depth corpus")
           if any(r["status"] == "invalid_selection" or r["diverse_invariant"] != "true" for r in rows):
               raise SystemExit("Invalid selector output")
+          union_rows = [dict(item.split("=",1) for item in line.split("|")[1:]) for line in union_lines]
+          if len(union_rows) != len(tags) or {r["tag"] for r in union_rows} != set(tags):
+              raise SystemExit("Incomplete merged candidate corpus")
+          if any(r["invariant"] != "true" or r["status"] == "invalid_selection" for r in union_rows):
+              raise SystemExit("Merged candidate selector invariant failed")
           if int(summary["complete"]) + int(summary["partial"]) != len(rows):
               raise SystemExit("Depth summary accounting mismatch")
-          Path("musicbrainz-rank-depth.txt").write_text("\n".join(lines + summaries)+"\n")
+          if int(summary["union_complete"]) + int(summary["union_partial"]) != len(union_rows):
+              raise SystemExit("Merged candidate summary accounting mismatch")
+          Path("musicbrainz-rank-depth.txt").write_text("\n".join(lines + union_lines + summaries)+"\n")
           for line in lines:
               print(line)
           PY
