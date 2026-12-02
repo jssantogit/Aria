@@ -16,6 +16,7 @@ import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.acquisition.a0.SoulseekActiveSession
 import com.music.aria.data.providers.ProviderRuntime
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.settings.DownloadQuality
