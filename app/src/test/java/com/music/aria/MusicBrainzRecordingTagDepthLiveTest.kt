@@ -171,7 +171,9 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 unionDiverse.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == unionDiverse.size &&
                 unionDiverse.all { r -> unionEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
                 votes(unionDiverse) <= votes(unionRanked)
-            val sourcePartial = errorsByArm.values.any { it != "none" }
+            val standardError = errorsByArm["standard"] ?: "missing_arm"
+            val filteredError = errorsByArm["audio_filter"] ?: "missing_arm"
+            val sourcePartial = standardError != "none" || filteredError != "none"
             val unionStatus = when {
                 !unionInvariant -> "invalid_selection"
                 sourcePartial || unionRanked.size < 12 -> "partial"
@@ -184,7 +186,8 @@ class MusicBrainzRecordingTagDepthLiveTest {
             val filteredPages = pagesByArm["audio_filter"] ?: 0
             val standardRaw = rawByArm["standard"] ?: 0
             val filteredRaw = rawByArm["audio_filter"] ?: 0
-            val combinedRaw = combined.size
+            val combinedRaw = standardRaw + filteredRaw
+            val combinedDecoded = combined.size
             val mergedUnique = merged.size
             val eligibleCount = unionEligible.size
             val selectedCount = unionRanked.size
@@ -201,7 +204,8 @@ class MusicBrainzRecordingTagDepthLiveTest {
             println("MB_DEPTH_UNION|tag=$tag|status=$unionStatus" +
                 "|standard_pages=$standardPages|filtered_pages=$filteredPages" +
                 "|standard_raw=$standardRaw|filtered_raw=$filteredRaw" +
-                "|combined_raw=$combinedRaw|merged_unique=$mergedUnique|conflicts=$unionConflicts" +
+                "|combined_raw=$combinedRaw|combined_decoded=$combinedDecoded|merged_unique=$mergedUnique|conflicts=$unionConflicts" +
+                "|standard_error=$standardError|filtered_error=$filteredError" +
                 "|eligible=$eligibleCount|selected=$selectedCount" +
                 "|standard_votes=$standardVotes|filtered_votes=$filteredVotes" +
                 "|union_votes=$unionVotes|union_artists=$unionArtists" +
