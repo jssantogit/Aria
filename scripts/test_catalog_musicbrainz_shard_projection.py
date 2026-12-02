@@ -31,7 +31,7 @@ class ShardProjectionTest(unittest.TestCase):
                 self.assertIn(synthetic_id(4).bytes,r.payload)
                 self.assertNotIn(synthetic_id(2).bytes,r.payload)
                 self.assertNotIn(synthetic_id(3).bytes,r.payload)
-                self.assertIn(synthetic_id(10).bytes+synthetic_id(11).bytes,r.payload)
+                self.assertIn(synthetic_id(0x10).bytes+synthetic_id(0x11).bytes,r.payload)
             db.close()
 
     def test_histogram_mismatch_and_missing_identity_are_hard_failures(self):
