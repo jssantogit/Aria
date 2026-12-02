@@ -111,6 +111,29 @@ class CanonicalCatalogEntityRatingsTest {
         }
     }
 
+    @Test fun downloadRequestPreservesOnlyExactNativeEditionRoute() {
+        val supported=listOf("itunes:br:album:123","itunes:jp:album:123",
+            "apple_music_web:br:album:123","apple_music_web:us:album:123",
+            "discogs:release:123")
+        for(route in supported) {
+            val spec=checkNotNull(canonicalCatalogEntityMenuSpec(route))
+            assertEquals(route,nativeEditionDownloadKey(route,spec))
+            for(other in supported.filter { it!=route })
+                assertNull(nativeEditionDownloadKey(other,spec))
+            assertNull(nativeEditionDownloadKey(route,spec.copy(
+                browseType=com.music.aria.data.model.BrowseType.ARTIST)))
+        }
+        for(route in listOf("catalog:RELEASE:$id","catalog:RELEASE_GROUP:$id",
+            "catalog:ARTIST:$id","itunes:br:artist:123","apple_music_web:br:artist:123",
+            "apple_music_web:br:playlist:pl.abc123","discogs:artist:123")) {
+            assertNull(route,nativeEditionDownloadKey(route,checkNotNull(canonicalCatalogEntityMenuSpec(route))))
+        }
+        for(route in listOf("discogs:master:123","discogs:release:001","itunes:br:track:123",
+            "apple_music_web:br:song:123","itunes:br:album:0")) {
+            assertNull(route,canonicalCatalogEntityMenuSpec(route))
+        }
+    }
+
     @Test fun identicalNativeNumbersNeverShareRatingIdentityAcrossSources() {
         val routes = listOf("itunes:br:album:123","itunes:us:album:123",
             "apple_music_web:br:album:123","apple_music_web:us:album:123","discogs:release:123")
