@@ -1524,6 +1524,20 @@ class LabRoomPairedEvaluatorTest {
                 }
                 val familiar = choices.filter { styleById.getValue(it.recordingId) == 0 }
                 val unseeded = choices.filter { styleById.getValue(it.recordingId) != 0 }
+                val baselineRanks = baselineCache.mapValues { it.value.second }
+                for ((label, targets) in listOf("SEEDED_STYLE" to familiar, "UNSEEDED_STYLE" to unseeded)) {
+                    val depth = labSparseRankDepth(targets, fixture.credits.keys, baselineRanks, personalRanks)
+                    assertEquals(targets.count { hit(it, false) }, depth.referenceTop10)
+                    assertEquals(targets.count { hit(it, true) }, depth.personalTop10)
+                    println(listOf(
+                        "ARIA_PERSONAL_SPARSE_DEPTH_V2", fixture.version, condition.name, label,
+                        fixture.credits.size, depth.choices,
+                        depth.referenceRankSum, depth.personalRankSum,
+                        depth.referenceTop10, depth.personalTop10,
+                        depth.referenceTop100, depth.personalTop100,
+                        depth.wins, depth.ties, depth.losses,
+                    ).joinToString(","))
+                }
                 val transitions = result.transitions
                 println(listOf(
                     "ARIA_PERSONAL_SPARSE_NOISE_V2", fixture.version, condition.name,
