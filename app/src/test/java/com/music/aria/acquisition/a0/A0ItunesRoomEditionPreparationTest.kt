@@ -301,6 +301,101 @@ class A0ItunesRoomEditionPreparationTest {
         } finally { db.close() }
     }
 
+    @Test fun nativeQueueTicketRetainsExactSlotsAndRefreshesBeforeWorkerAdmission() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            populate(db.catalogDao())
+            val reader = A0MusicBrainzAcquisitionCatalogReader(db.catalogDao())
+            val gate = ProviderPolicyGate(policy())
+            val quality = A0CanonicalAcquisitionIntent.QualityProfileSnapshot()
+            val key = "itunes:br:album:101"
+            var reads = 0
+            val source = A0ItunesCatalogPreparation(reader,
+                lookupAlbum = { _, _ -> reads++; lookup() },
+                evidenceSource = AppleAlbumEditionEvidenceSource { AppleAlbumEditionEvidence(listOf(mb()), emptyList()) },
+                gate = { gate })
+            val resolver = A0NativeEditionPreparation { target,revision,profile,current ->
+                assertEquals(A0NativeEditionPreparation.Target.Itunes("br",albumId),target)
+                source.prepare("br",albumId,revision,current,profile)?.let {
+                    A0NativeEditionPreparation.Observation(it.trackCount,it::nativeQueueSnapshot,
+                        it::evidenceCurrent,it::revalidate)
+                }
+            }
+            val preview = checkNotNull(resolver.prepare(key,true,quality,{true}))
+            assertFalse(preview.authorizesTransfer)
+            assertFalse(preview.javaClass.methods.any { it.returnType==A0NativeQueueAdmission::class.java })
+            assertNull(resolver.prepareForQueue(key,false,quality,{true}))
+            val ticket = checkNotNull(resolver.prepareForQueue(key,true,quality,{true}))
+            assertEquals(2,ticket.trackCount)
+            assertFalse(ticket.authorizesTransfer)
+            assertFalse(ticket.authorizesPublication)
+            var entries:List<com.music.aria.download.SoulseekBatchPlan.Entry>?=null
+            assertTrue(ticket.enqueueThrough { slots,owner ->
+                assertSame(ticket,owner)
+                assertEquals(trackIds,slots.map { it.trackId })
+                assertTrue(owner.allowsEnqueue(slots.map { it.copy() }))
+                assertFalse(owner.allowsEnqueue(slots.reversed()))
+                assertFalse(owner.allowsEnqueue(slots.dropLast(1)))
+                assertFalse(owner.allowsEnqueue(slots.map { it.copy(prepared=null) }))
+                entries=slots
+                true
+            })
+            assertFalse(ticket.enqueueThrough { _,_ -> fail("Duplicate handoff"); false })
+            assertFalse(ticket.isCurrent())
+            assertEquals(2,reads)
+            val captured=checkNotNull(entries)
+            assertTrue(ticket.claim(captured.map { it.copy() }))
+            assertEquals(3,reads)
+            assertTrue(ticket.isCurrent())
+            assertFalse(ticket.claim(captured))
+            gate.replace(policy(false))
+            gate.replace(policy())
+            assertFalse(ticket.isCurrent())
+            assertFalse(ticket.isCurrent())
+            assertEquals(3,reads)
+        } finally { db.close() }
+    }
+
+    @Test fun nativeQueueTicketNeverClaimsAChangedEditionOrRestoredPermission() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            populate(db.catalogDao())
+            val reader=A0MusicBrainzAcquisitionCatalogReader(db.catalogDao())
+            val gate=ProviderPolicyGate(policy())
+            val quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot()
+            var observed=lookup()
+            var reads=0
+            val source=A0ItunesCatalogPreparation(reader,
+                lookupAlbum={_,_->reads++;observed},
+                evidenceSource=AppleAlbumEditionEvidenceSource { AppleAlbumEditionEvidence(listOf(mb()),emptyList()) },
+                gate={gate})
+            suspend fun ticket()=checkNotNull(A0NativeEditionPreparation { _,revision,q,current ->
+                source.prepare("br",albumId,revision,current,q)?.let {
+                    A0NativeEditionPreparation.Observation(it.trackCount,it::nativeQueueSnapshot,
+                        it::evidenceCurrent,it::revalidate)
+                }
+            }.prepareForQueue("itunes:br:album:101",true,quality,{true}))
+            var slots=emptyList<com.music.aria.download.SoulseekBatchPlan.Entry>()
+            val changed=ticket()
+            assertTrue(changed.enqueueThrough { entries,_-> slots=entries;true })
+            observed=lookup(1)
+            assertFalse(changed.claim(slots))
+            observed=lookup()
+            assertFalse(changed.claim(slots))
+            assertFalse(changed.isCurrent())
+            val revoked=ticket()
+            assertTrue(revoked.enqueueThrough { entries,_->slots=entries;true })
+            val before=reads
+            gate.replace(policy(false))
+            gate.replace(policy())
+            assertFalse(revoked.claim(slots))
+            assertEquals(before,reads)
+            assertFalse(revoked.isCurrent())
+        } finally { db.close() }
+    }
+
     @Test fun changedNativeTrackMbidCannotSelectAnotherLocalSlot() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
