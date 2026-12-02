@@ -57,7 +57,10 @@ def fixture():
 class FmaAuditTest(unittest.TestCase):
     def test_metadata_audit_excludes_overlap_and_never_outputs_identities(self):
         curated, raw = fixture()
-        result = audit(csv_text(curated), csv_text(raw), ({99}, {4}, {"excluded alias"}))
+        retained = {}
+        result = audit(csv_text(curated), csv_text(raw), ({99}, {4}, {"excluded alias"}), candidate_sink=retained.update)
+        self.assertEqual(retained, {1: ("CALIBRATION", 1, "artist a", "Rock"),
+                                    2: ("VALIDATION", 2, "artist b", "Rock")})
         self.assertEqual(result["source_tracks"], 12)
         self.assertEqual(result["non_test_tracks"], 11)
         self.assertEqual(result["phases"]["CALIBRATION"], {"candidates": 1, "artist_groups": 1, "genres": {"Rock": 1}})
