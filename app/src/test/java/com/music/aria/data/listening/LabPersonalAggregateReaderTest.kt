@@ -135,7 +135,40 @@ class LabPersonalAggregateReaderTest {
             assertEquals(base.size, reads.flatten().size)
             assertEquals(8.0, output.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment, 1e-12)
             assertEquals(small.first { it.recordingId == "a" }, output.first { it.recordingId == "a" })
+
+            // Recent manual intent is read only from the same available-library scope.
+            // It may adjust unrated candidates but must not override explicit stars.
+            val contextHistory = listOf(
+                LabObservation("a", cutoff - 36 * 60 * 60 * 1_000L - 180_000L,
+                    cutoff - 36 * 60 * 60 * 1_000L, true, LabOutcome.COMPLETED),
+                LabObservation("b", cutoff - 12 * 60 * 60 * 1_000L - 180_000L,
+                    cutoff - 12 * 60 * 60 * 1_000L, true, LabOutcome.COMPLETED),
+            )
+            var contextSupported = 0
+            val contextual = LabPersonalAggregateReranker(reader::read, { cutoff }, { scope() },
+                contextHistory = { contextHistory }, onContextSupport = { contextSupported = it })
             reads.clear()
+            current = true
+            revokeAfter = Int.MAX_VALUE
+            val contextOutput = contextual.rerank(base)
+            assertEquals(base.size, contextOutput.size)
+            assertEquals(2_101, contextSupported)
+            assertEquals(base.size, reads.flatten().size)
+            assertTrue(reads.all { it.size <= 400 })
+            assertEquals(small.first { it.recordingId == "a" }, contextOutput.first { it.recordingId == "a" })
+            assertEquals(small.first { it.recordingId == "b" }, contextOutput.first { it.recordingId == "b" })
+            assertTrue(contextOutput.single { it.recordingId == "new-0" }.components.tasteProfileAdjustment > 0.0)
+
+            reads.clear()
+            current = true
+            revokeAfter = 2
+            contextSupported = 0
+            assertEquals(base, contextual.rerank(base))
+            assertEquals(2, reads.size)
+            assertEquals(0, contextSupported)
+
+            reads.clear()
+            current = true
             revokeAfter = 2
             assertEquals(base, adapter.rerank(base))
             assertEquals(2, reads.size)
