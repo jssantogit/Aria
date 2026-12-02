@@ -1414,4 +1414,77 @@ class LabRoomPairedEvaluatorTest {
             }
         }
     }
+
+    @Test
+    fun sparseLibraryControlsSeparateMissingEvidenceFromSemanticCompetition() = runTest {
+        val fixture = labPersonalSparseLibraryFixtureV1()
+        val decoys = fixture.tracks.filter { it.recordingId.startsWith("n-negative-") }
+        assertEquals(128, decoys.size)
+        assertTrue(decoys.none { it.recordingId in fixture.seedRecordingIds ||
+            it.recordingId in fixture.targetRecordingIds })
+        // The same positive-control history and identities, but 128 unobserved
+        // alternatives now share the target's semantic description. Unselected
+        // alternatives are not negative labels or proof of dissatisfaction.
+        val crowded = fixture.metadata + decoys.associate { track ->
+            track.recordingId to labSemanticEvidence(
+                LabTrack(track.recordingId, track.artistId, 0, "release:${track.recordingId}"),
+            )
+        }
+        assertEquals(fixture.metadata.keys, crowded.keys)
+        val context = RuntimeEnvironment.getApplication()
+        for ((condition, metadata) in listOf("ABSENT" to emptyMap(), "CROWDED" to crowded)) {
+            val reference = LabRoomBaselineArm.open(context, fixture.credits, metadata = metadata)
+            try {
+                val challenger = LabRoomBaselineArm.open(
+                    context, fixture.credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES,
+                    metadata = metadata,
+                )
+                try {
+                    var referenceRanking = emptyList<String>()
+                    val pair = LabManualReplay.compare(
+                        history = fixture.history, ratings = fixture.ratings,
+                        eligible = fixture.credits.keys, start = fixture.replayStart,
+                        endExclusive = fixture.replayEndExclusive, k = 10,
+                        reference = { request ->
+                            reference.rank(request).also {
+                                assertEquals(fixture.credits.size, it.size)
+                                assertEquals(fixture.credits.keys, it.toSet())
+                                referenceRanking = it.toList()
+                            }
+                        },
+                        challenger = { request ->
+                            challenger.rank(request).also {
+                                assertEquals(fixture.credits.size, it.size)
+                                assertEquals(fixture.credits.keys, it.toSet())
+                                if (condition == "ABSENT") assertEquals(referenceRanking, it)
+                            }
+                        },
+                    )
+                    assertEquals(4, pair.reference.rankedChoices)
+                    assertEquals(4, pair.challenger.rankedChoices)
+                    assertEquals(4, pair.reference.observedChoices)
+                    assertEquals(4, pair.challenger.observedChoices)
+                    val t = pair.transitions
+                    if (condition == "ABSENT") {
+                        assertEquals(pair.reference, pair.challenger)
+                        assertEquals(4, t.rankTies)
+                    }
+                    // Crowded ranking is a diagnostic: no required win, loss,
+                    // or invented relevance judgment for the unselected tracks.
+                    println(listOf(
+                        "ARIA_PERSONAL_SPARSE_CONTROL_V1", condition,
+                        fixture.credits.size, pair.reference.observedChoices,
+                        if (condition == "CROWDED") decoys.size else 0,
+                        pair.reference.hitRateAtK, pair.challenger.hitRateAtK,
+                        pair.reference.reciprocalRankAtK, pair.challenger.reciprocalRankAtK,
+                        pair.reference.discountedHitAtK, pair.challenger.discountedHitAtK,
+                        t.bothHit, t.gainedHit, t.lostHit, t.bothMiss,
+                        t.rankWins, t.rankTies, t.rankLosses,
+                    ).joinToString(",") { it?.toString() ?: "" })
+                } finally { challenger.close() }
+            } finally { reference.close() }
+        }
+    }
+
 }
