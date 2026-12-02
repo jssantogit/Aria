@@ -1423,4 +1423,123 @@ class LabRoomPairedEvaluatorTest {
             }
         }
     }
+    @Test
+    fun sparseLibraryMixedTasteReplayReportsMetadataRobustnessWithoutAssumingWinner() = runTest {
+        val fixture = labPersonalSparseLibraryFixtureV2()
+        assertEquals(2, fixture.version)
+        assertEquals(1_024, fixture.credits.size)
+        assertEquals(16, fixture.history.size)
+        assertEquals(8, fixture.ratings.size)
+        assertEquals(8, fixture.seedRecordingIds.size)
+        assertEquals(8, fixture.targetRecordingIds.size)
+        assertTrue(fixture.seedRecordingIds.intersect(fixture.targetRecordingIds).isEmpty())
+        assertEquals(listOf(256, 256, 256, 256),
+            fixture.tracks.groupingBy { it.style }.eachCount().toSortedMap().values.toList())
+        val choices = fixture.history.filter { it.manual }
+        val styleById = fixture.tracks.associate { it.recordingId to it.style }
+        assertEquals(listOf(0, 2, 0, 3, 0, 2, 0, 3), choices.map { styleById.getValue(it.recordingId) })
+        val context = RuntimeEnvironment.getApplication()
+        val baseline = LabRoomBaselineArm.open(context, fixture.credits, metadata = fixture.metadata)
+        val baselineCache = linkedMapOf<Long, Pair<LabDecisionRequest, List<String>>>()
+        try {
+            for (condition in LabMetadataCondition.values()) {
+                // The corruption stream is independent of the oracle's history.
+                val metadata = labCatalogMetadata(fixture.tracks, 2026120203L, condition)
+                assertEquals(fixture.credits.keys, metadata.keys)
+                val usable = metadata.values.count { evidence ->
+                    evidence.labels.values.count {
+                        it.coverage == MusicSemanticCoverage.COMPLETE && it.values.isNotEmpty()
+                    } >= 2
+                }
+                val reads = mutableListOf<List<String>>()
+                var donorOnly = 0
+                val personalRanks = linkedMapOf<Long, List<String>>()
+                val personal = LabRoomBaselineArm.open(
+                    context, fixture.credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES,
+                    metadata = metadata,
+                    onPersonalMetadataBatch = { reads.add(it.toList()) },
+                )
+                val result = try {
+                    LabManualReplay.compare(
+                        history = fixture.history, ratings = fixture.ratings,
+                        eligible = fixture.credits.keys, start = fixture.replayStart,
+                        endExclusive = fixture.replayEndExclusive, k = 10,
+                        reference = { request ->
+                            val cached = baselineCache[request.cutoff]
+                            if (cached != null) {
+                                assertEquals(cached.first.eligible, request.eligible)
+                                assertEquals(cached.first.observed, request.observed)
+                                assertEquals(cached.first.ratingActions, request.ratingActions)
+                                cached.second
+                            } else {
+                                baseline.rank(request).also {
+                                    assertEquals(fixture.credits.size, it.size)
+                                    assertEquals(fixture.credits.keys, it.toSet())
+                                    baselineCache[request.cutoff] = request to it
+                                }
+                            }
+                        },
+                        challenger = { request ->
+                            val start = reads.size
+                            personal.rank(request).also { ranking ->
+                                assertEquals(fixture.credits.size, ranking.size)
+                                assertEquals(fixture.credits.keys, ranking.toSet())
+                                val batches = reads.drop(start)
+                                assertTrue(batches.all { it.isNotEmpty() && it.size <= 400 })
+                                val ids = batches.flatten()
+                                when (ids.size) {
+                                    fixture.seedRecordingIds.size -> {
+                                        assertEquals(fixture.seedRecordingIds, ids.toSet())
+                                        donorOnly++
+                                    }
+                                    fixture.credits.size -> assertEquals(fixture.credits.keys, ids.toSet())
+                                    else -> fail("Unexpected per-decision metadata coverage")
+                                }
+                                assertNull(personalRanks.put(request.cutoff, ranking))
+                            }
+                        },
+                    )
+                } finally {
+                    personal.close()
+                }
+                assertEquals(8, result.reference.observedChoices)
+                assertEquals(8, result.challenger.rankedChoices)
+                assertEquals(choices.map { it.startedAt }.toSet(), baselineCache.keys)
+                assertEquals(baselineCache.keys, personalRanks.keys)
+                if (condition == LabMetadataCondition.CLEAN) {
+                    assertEquals(1_024, usable)
+                    assertEquals(0, donorOnly)
+                }
+                if (condition == LabMetadataCondition.ABSENT) {
+                    assertEquals(0, usable)
+                    assertEquals(8, donorOnly)
+                    assertEquals(baselineCache.mapValues { it.value.second }, personalRanks)
+                    assertEquals(result.reference, result.challenger)
+                }
+                fun hit(choice: LabObservation, personalized: Boolean): Boolean {
+                    val rank = if (personalized) personalRanks.getValue(choice.startedAt)
+                        else baselineCache.getValue(choice.startedAt).second
+                    return choice.recordingId in rank.take(10)
+                }
+                val familiar = choices.filter { styleById.getValue(it.recordingId) == 0 }
+                val unseeded = choices.filter { styleById.getValue(it.recordingId) != 0 }
+                val transitions = result.transitions
+                println(listOf(
+                    "ARIA_PERSONAL_SPARSE_NOISE_V2", fixture.version, condition.name,
+                    fixture.credits.size, fixture.history.size, fixture.seedRecordingIds.size,
+                    choices.size, usable, reads.sumOf { it.size }, donorOnly,
+                    result.reference.hitRateAtK, result.challenger.hitRateAtK,
+                    result.reference.reciprocalRankAtK, result.challenger.reciprocalRankAtK,
+                    result.reference.discountedHitAtK, result.challenger.discountedHitAtK,
+                    familiar.size, familiar.count { hit(it, false) }, familiar.count { hit(it, true) },
+                    unseeded.size, unseeded.count { hit(it, false) }, unseeded.count { hit(it, true) },
+                    transitions.bothHit, transitions.gainedHit, transitions.lostHit, transitions.bothMiss,
+                    transitions.rankWins, transitions.rankTies, transitions.rankLosses,
+                ).joinToString(",") { it?.toString() ?: "" })
+            }
+        } finally {
+            baseline.close()
+        }
+    }
 }
