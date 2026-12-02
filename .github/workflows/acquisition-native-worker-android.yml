@@ -1,0 +1,69 @@
+name: Acquisition — Android native worker authorization
+on:
+  push:
+    branches: [validation/acquisition-native-worker-android-20261202]
+    paths:
+      - '.github/workflows/acquisition-native-worker-android.yml'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/**'
+      - 'app/src/main/java/com/music/aria/download/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-native-worker-android-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Empty test credentials and enable KVM
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run exact offline worker test class on Android
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: adb shell svc wifi disable && adb shell svc data disable && ./gradlew --no-daemon --build-cache -Pandroid.testInstrumentationRunnerArguments.class=com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest :app:connectedDevDebugAndroidTest
+      - name: Require both exact test methods to execute successfully
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          klass = "com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest"
+          expected = {"workerCannotUseAnAbsentConsentTicketEvenWhenEnabled", "disabledThenReenabledConsentCannotReviveQueuedWorker"}
+          seen = set()
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  if case.get("classname") != klass:
+                      continue
+                  assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), case.get("name")
+                  seen.add(case.get("name"))
+          assert seen == expected, (seen, expected)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-worker-android-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: ignore
+          retention-days: 7
