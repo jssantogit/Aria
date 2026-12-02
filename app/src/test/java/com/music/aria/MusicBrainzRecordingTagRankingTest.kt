@@ -7,6 +7,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit
 import com.music.aria.data.catalog.metadata.MusicBrainzRecordingTagEvidence
 import com.music.aria.data.catalog.metadata.MusicBrainzTransport
 import com.music.aria.data.catalog.metadata.exactRecordingTagEvidence
+import com.music.aria.data.catalog.metadata.deduplicateIdenticalMusicBrainzRecordingHits
 import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSample
 import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSampleWithDiversity
 import com.music.aria.data.catalog.metadata.rankMusicBrainzRecordingTagSampleWithLeadArtistDiversity
@@ -41,6 +42,16 @@ class MusicBrainzRecordingTagRankingTest {
             """[{"name":"jazz fusion","count":3},{"name":"JAZZ FUSION","count":3}]""",
             """{"name":"jazz fusion","count":3}""",
         )) assertNull(bad, evidence(bad))
+    }
+
+    @Test fun identicalDuplicateRowsCollapseButContradictoryDuplicatesAreRejected() {
+        val duplicate = row(1, 120, 3)
+        val rows = listOf(duplicate, row(1, 120, 3), row(2, 130, 4), row(2, 131, 4), row(3, 140, 2))
+        val result = deduplicateIdenticalMusicBrainzRecordingHits(rows)
+        assertEquals(listOf(id(1), id(3)), result.candidates.map { it.musicBrainzId })
+        assertEquals(1, result.identicalDuplicateGroups)
+        assertEquals(1, result.conflictingDuplicateGroups)
+        assertEquals(listOf(id(1), id(3)), rankMusicBrainzRecordingTagSample(tag, rows).map { it.musicBrainzId })
     }
 
     @Test fun tieBreakDiversityDoesNotOvertakeHigherVotes() {

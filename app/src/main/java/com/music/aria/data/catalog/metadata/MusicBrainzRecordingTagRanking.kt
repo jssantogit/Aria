@@ -28,6 +28,60 @@ internal fun exactRecordingTagEvidence(
     return MusicBrainzRecordingTagEvidence(key, votes)
 }
 
+
+internal data class MusicBrainzRecordingHitDeduplication(
+    val candidates: List<MusicBrainzRecordingHit>,
+    val identicalDuplicateGroups: Int,
+    val conflictingDuplicateGroups: Int,
+)
+
+private val MUSICBRAINZ_RECORDING_MBID_PATTERN =
+    Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+private fun sameMusicBrainzRecordingHit(
+    first: MusicBrainzRecordingHit,
+    other: MusicBrainzRecordingHit,
+): Boolean =
+    first.musicBrainzId.equals(other.musicBrainzId, ignoreCase = true) &&
+        first.title == other.title &&
+        first.artistDisplay == other.artistDisplay &&
+        first.durationMs == other.durationMs &&
+        first.coverReleaseMbid == other.coverReleaseMbid &&
+        first.coverGroupMbid == other.coverGroupMbid &&
+        first.hasOfficialAudioRelease == other.hasOfficialAudioRelease &&
+        first.isVideo == other.isVideo &&
+        first.artistCreditMbids == other.artistCreditMbids &&
+        first.searchOfficialAudioReleaseMbids == other.searchOfficialAudioReleaseMbids &&
+        first.recordingTagEvidence == other.recordingTagEvidence
+
+/**
+ * Collapse only identical evidence for a repeated canonical MBID.
+ * Any metadata disagreement rejects the entire MBID group.
+ */
+internal fun deduplicateIdenticalMusicBrainzRecordingHits(
+    rows: List<MusicBrainzRecordingHit>,
+): MusicBrainzRecordingHitDeduplication {
+    val candidates = mutableListOf<MusicBrainzRecordingHit>()
+    var identicalDuplicateGroups = 0
+    var conflictingDuplicateGroups = 0
+    val groups = rows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
+    for ((mbid, group) in groups) {
+        if (!MUSICBRAINZ_RECORDING_MBID_PATTERN.matches(mbid)) continue
+        val first = group.first()
+        if (group.all { sameMusicBrainzRecordingHit(first, it) }) {
+            candidates += first
+            if (group.size > 1) identicalDuplicateGroups++
+        } else {
+            conflictingDuplicateGroups++
+        }
+    }
+    return MusicBrainzRecordingHitDeduplication(
+        candidates = candidates,
+        identicalDuplicateGroups = identicalDuplicateGroups,
+        conflictingDuplicateGroups = conflictingDuplicateGroups,
+    )
+}
+
 /**
  * Shared hard gates for both experimental selectors. Search order and artist
  * diversity never override exact tag, canonical identity, or audio evidence.
@@ -37,9 +91,7 @@ private fun eligibleMusicBrainzRecordingTagCandidates(
     rows: List<MusicBrainzRecordingHit>,
 ): List<MusicBrainzRecordingHit> {
     val key = requestedTag.trim().lowercase(Locale.ROOT)
-    val identityPattern = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-    val unique = rows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
-        .filterKeys(identityPattern::matches).values.mapNotNull { it.singleOrNull() }
+    val unique = deduplicateIdenticalMusicBrainzRecordingHits(rows).candidates
     return unique.filter { row ->
         val evidence = row.recordingTagEvidence
         evidence != null && evidence.tag == key && evidence.netVotes > 0 &&

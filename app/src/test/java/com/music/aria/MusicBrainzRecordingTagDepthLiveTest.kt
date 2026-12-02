@@ -79,8 +79,8 @@ class MusicBrainzRecordingTagDepthLiveTest {
                         pages++
                         offset = page.nextOffset
                     }
-                    val grouped = rows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
-                    val unique = grouped.values.mapNotNull { it.singleOrNull() }
+                    val deduplication = deduplicateIdenticalMusicBrainzRecordingHits(rows)
+                    val unique = deduplication.candidates
                     val exact = unique.filter { it.recordingTagEvidence?.netVotes?.let { n -> n > 0 } == true }
                     val eligible = unique.mapNotNull {
                         rankMusicBrainzRecordingTagSample(tag, listOf(it), 1).singleOrNull()
@@ -124,6 +124,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     println("MB_DEPTH|tag=$tag|arm=${if (filtered) "audio_filter" else "standard"}" +
                         "|budget=${checkpoint * 50}|status=$status|error=$error|pages=$pages|raw=$raw" +
                         "|total=${total ?: -1}|decoded=${rows.size}|unique=${unique.size}|exact=${exact.size}" +
+                        "|identical_duplicate_groups=${deduplication.identicalDuplicateGroups}|duplicate_conflicts=${deduplication.conflictingDuplicateGroups}" +
                         "|eligible=${eligible.size}|selected=${ranked.size}|baseline_votes=${votes(baseline)}" +
                         "|ranked_votes=${votes(ranked)}|ranked_multi=${ranked.count { it.recordingTagEvidence!!.netVotes >= 2 }}" +
                         "|ranked_artists=${distinctArtists(ranked)}|baseline_artists=${distinctArtists(baseline)}" +
@@ -148,23 +149,9 @@ class MusicBrainzRecordingTagDepthLiveTest {
             val standardRows = rowsByArm["standard"].orEmpty()
             val filteredRows = rowsByArm["audio_filter"].orEmpty()
             val combined = standardRows + filteredRows
-            fun sameCandidate(a: MusicBrainzRecordingHit, b: MusicBrainzRecordingHit): Boolean =
-                a.musicBrainzId.equals(b.musicBrainzId, ignoreCase = true) &&
-                    a.title == b.title && a.artistDisplay == b.artistDisplay && a.durationMs == b.durationMs &&
-                    a.coverReleaseMbid == b.coverReleaseMbid && a.coverGroupMbid == b.coverGroupMbid &&
-                    a.hasOfficialAudioRelease == b.hasOfficialAudioRelease && a.isVideo == b.isVideo &&
-                    a.artistCreditMbids == b.artistCreditMbids &&
-                    a.searchOfficialAudioReleaseMbids == b.searchOfficialAudioReleaseMbids &&
-                    a.recordingTagEvidence == b.recordingTagEvidence
-            var unionConflicts = 0
-            val merged = combined.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }.values.mapNotNull { group ->
-                val first = group.first()
-                if (group.all { sameCandidate(first, it) }) first
-                else {
-                    unionConflicts++
-                    null
-                }
-            }
+            val unionDeduplication = deduplicateIdenticalMusicBrainzRecordingHits(combined)
+            val merged = unionDeduplication.candidates
+            val unionConflicts = unionDeduplication.conflictingDuplicateGroups
             val unionEligible = merged.mapNotNull {
                 rankMusicBrainzRecordingTagSample(tag, listOf(it), 1).singleOrNull()
             }
@@ -201,7 +188,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
             val sourcePartial = standardError != "none" || filteredError != "none"
             val unionStatus = when {
                 !unionInvariant -> "invalid_selection"
-                sourcePartial || unionRanked.size < 12 -> "partial"
+                sourcePartial || unionRanked.size < 12 || unionConflicts > 0 -> "partial"
                 else -> "observed"
             }
             if (unionStatus == "invalid_selection") unionInvalid++
@@ -233,6 +220,7 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 "|standard_pages=$standardPages|filtered_pages=$filteredPages" +
                 "|standard_raw=$standardRaw|filtered_raw=$filteredRaw" +
                 "|combined_raw=$combinedRaw|combined_decoded=$combinedDecoded|merged_unique=$mergedUnique|conflicts=$unionConflicts" +
+                "|identical_duplicate_groups=${unionDeduplication.identicalDuplicateGroups}" +
                 "|standard_error=$standardError|filtered_error=$filteredError" +
                 "|eligible=$eligibleCount|selected=$selectedCount" +
                 "|standard_votes=$standardVotes|filtered_votes=$filteredVotes" +
@@ -267,8 +255,8 @@ class MusicBrainzRecordingTagDepthLiveTest {
                     probeError = "inconsistent_page"
                 }
                 val probeRows = probePage?.items.orEmpty()
-                val probeUnique = probeRows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
-                    .values.mapNotNull { it.singleOrNull() }
+                val probeDeduplication = deduplicateIdenticalMusicBrainzRecordingHits(probeRows)
+                val probeUnique = probeDeduplication.candidates
                 val probeEligible = probeUnique.mapNotNull {
                     rankMusicBrainzRecordingTagSample(tag, listOf(it), 1).singleOrNull()
                 }
