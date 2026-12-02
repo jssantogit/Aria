@@ -11,18 +11,34 @@ class A0ProviderEditionProofTest {
         "11111111-1111-4111-8111-"+n.toString().padStart(12,'0'),1,n)
     @Test fun completeCrosswalkRefusesInsufficientOrChangedEvidenceAcrossProviders() {
         for(provider in A0ProviderEditionProof.Provider.values()) {
-            val key=A0ProviderEditionProof.Key(provider,"fixture-store","release")
+            val itunes=provider==A0ProviderEditionProof.Provider.ITUNES
+            val key=A0ProviderEditionProof.Key(provider,if(itunes)"br" else "fixture-store",
+                if(itunes)"itunes:br:album:123" else "release")
+            fun trackKey(n:Int)=if(itunes)"itunes:br:track:$n" else "source-$n"
             val slots=(1..4).map { canonical(it) }
             val source=A0ProviderEditionProof.Source(key,"revision-1",true,
-                slots.map { A0ProviderEditionProof.SourceSlot("source-"+it.track,it.disc,it.track) })
+                slots.map { A0ProviderEditionProof.SourceSlot(trackKey(it.track),it.disc,it.track) })
             val canon=A0ProviderEditionProof.Canonical(release,group,slots)
             val cross=A0ProviderEditionProof.Crosswalk(key,"revision-1",release,group,
-                slots.map { A0ProviderEditionProof.Claim("source-"+it.track,it,
+                slots.map { A0ProviderEditionProof.Claim(trackKey(it.track),it,
                     A0ProviderEditionProof.Evidence.VERIFIED_EDITION_AND_SLOT) })
             fun check(s:A0ProviderEditionProof.Source=source,
                 c:A0ProviderEditionProof.Canonical=canon,
                 x:A0ProviderEditionProof.Crosswalk=cross)=A0ProviderEditionProof.evaluate(s,c,x)
             val preview=check()!!
+            if(itunes) {
+                // Mutually consistent source and crosswalk must still refuse
+                // foreign storefronts, provider namespaces and malformed IDs.
+                for(badKey in listOf("itunes:us:album:123","apple_music_web:br:album:123","itunes:br:album:0123")) {
+                    val wrong=key.copy(releaseKey=badKey)
+                    assertNull(check(s=source.copy(key=wrong),x=cross.copy(key=wrong)))
+                }
+                for(badTrack in listOf("itunes:us:track:1","apple_music_web:br:song:1","itunes:br:track:01")) {
+                    val wrongSlots=source.slots.toMutableList().apply { this[0]=this[0].copy(key=badTrack) }
+                    val wrongClaims=cross.claims.toMutableList().apply { this[0]=this[0].copy(sourceKey=badTrack) }
+                    assertNull(check(s=source.copy(slots=wrongSlots),x=cross.copy(claims=wrongClaims)))
+                }
+            }
             assertFalse(preview.authorizesTransfer)
             assertFalse(preview.authorizesPublication)
             assertNull(check(s=source.copy(complete=false)))
