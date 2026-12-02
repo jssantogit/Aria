@@ -1,0 +1,43 @@
+name: MusicBrainz · recording eligibility SQL contracts
+on:
+  push:
+    branches: [audit/musicbrainz-tag-eligibility-20261201]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: audit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: audit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PostgreSQL eligibility assertions
+        run: |
+          set -euo pipefail
+          {
+            cat scripts/catalog_recording_tag_eligibility_fixture.sql
+            printf '\nCREATE TEMP VIEW observed AS\n'
+            cat scripts/catalog_recording_tag_eligibility.sql
+            cat scripts/catalog_recording_tag_eligibility_assertions.sql
+          } | psql -X -v ON_ERROR_STOP=1

@@ -1,0 +1,21 @@
+DO $$
+BEGIN
+ IF (SELECT sum(recording_tag_rows) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 3::numeric THEN
+  RAISE EXCEPTION 'duplicate release or ISRC inflation, or wrong eligibility';
+ END IF;
+ IF (SELECT sum(recordings_with_isrc) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 1::numeric THEN
+  RAISE EXCEPTION 'ISRC inflation';
+ END IF;
+ IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=3) IS DISTINCT FROM 'no_eligible_release' THEN
+  RAISE EXCEPTION 'official status and release type from different paths';
+ END IF;
+ IF (SELECT count(DISTINCT eligibility) FROM observed WHERE tag_name='jazz fusion' AND eligibility IN ('missing_recording','missing_artist_credit','video','unknown_video_status')) <> 4 THEN
+  RAISE EXCEPTION 'invalid recording states conflated';
+ END IF;
+ IF (SELECT status FROM observed WHERE tag_name='indie pop') IS DISTINCT FROM 'no_recording_tags'
+ OR (SELECT status FROM observed WHERE tag_name='dark ambient') IS DISTINCT FROM 'tag_absent'
+ OR EXISTS (SELECT 1 FROM observed WHERE tag_name='jazz fusion rock') THEN
+  RAISE EXCEPTION 'exact tag or absence classification failed';
+ END IF;
+END $$;
+ROLLBACK;
