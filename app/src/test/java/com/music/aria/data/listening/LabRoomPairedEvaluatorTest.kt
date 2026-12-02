@@ -382,16 +382,22 @@ class LabRoomPairedEvaluatorTest {
                         val result = evaluator.compareSharedCatalogWithPersonalDiagnostics(key, catalog, start, 8,
                             reference = { reference::rank }, challenger = { challenger::rank })
                         assertEquals(0, reference.personalContextSupportedDecisions)
+                        assertEquals(0, reference.personalContextScoreChangedDecisions)
+                        assertEquals(0, reference.personalContextOrderChangedDecisions)
                         val supported = challenger.personalContextSupportedDecisions
+                        val scoreChanged = challenger.personalContextScoreChangedDecisions
+                        val orderChanged = challenger.personalContextOrderChangedDecisions
                         assertTrue(supported in 0..8)
-                        if (supported == 0) {
+                        assertTrue(scoreChanged in 0..supported)
+                        assertTrue(orderChanged in 0..scoreChanged)
+                        if (orderChanged == 0) {
                             assertEquals(result.relevance.reference, result.relevance.challenger)
                             assertEquals(result.reference, result.challenger)
                         }
                         val a = result.reference
                         val b = result.challenger
                         println(listOf("ARIA_PERSONAL_CONTEXT_V1", world, ordinal, key.profile, key.ratingMode, 8,
-                            offset, supported, a.relevantExposures, b.relevantExposures,
+                            offset, supported, scoreChanged, orderChanged, a.relevantExposures, b.relevantExposures,
                             a.firstHalfRelevant, b.firstHalfRelevant, a.secondHalfRelevant, b.secondHalfRelevant,
                             a.sustainedRelevantAt, b.sustainedRelevantAt, a.unseenExposures, b.unseenExposures,
                             a.unseenRelevantExposures, b.unseenRelevantExposures,
