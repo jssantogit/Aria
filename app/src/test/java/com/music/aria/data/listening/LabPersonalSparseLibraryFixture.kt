@@ -78,3 +78,58 @@ internal fun labPersonalSparseLibraryFixtureV1(): LabPersonalSparseLibraryFixtur
         targetRecordingIds = targets.toSet(),
     )
 }
+
+
+/**
+ * Separate calibration fixture: identity order is independent of style and
+ * target status. The eight manual choices mix familiar taste and unseeded
+ * styles. No metadata condition participates in choosing the oracle history.
+ */
+internal fun labPersonalSparseLibraryFixtureV2(): LabPersonalSparseLibraryFixture {
+    val catalogSize = 1_024
+    val slots = (0 until catalogSize).toMutableList()
+    java.util.Collections.shuffle(slots, java.util.Random(2026120201L))
+    val tracks = slots.mapIndexed { index, slot ->
+        val id = "sparse-v2-${slot.toString().padStart(4, '0')}"
+        LabTrack(id, "artist:$id", index % 4, "release:$id")
+    }
+    val choices = tracks.toMutableList()
+    java.util.Collections.shuffle(choices, java.util.Random(2026120202L))
+    val byStyle = choices.groupBy { it.style }
+    val positive = byStyle.getValue(0).take(4)
+    val negative = byStyle.getValue(1).take(4)
+    val targets = listOf(
+        byStyle.getValue(0)[4], byStyle.getValue(2)[0],
+        byStyle.getValue(0)[5], byStyle.getValue(3)[0],
+        byStyle.getValue(0)[6], byStyle.getValue(2)[1],
+        byStyle.getValue(0)[7], byStyle.getValue(3)[1],
+    )
+    val day = SyntheticListeningScenario.DAY
+    val replayStart = SyntheticListeningScenario.END + 14 * day
+    val seedTracks = listOf(positive[0], positive[1], negative[0], negative[1],
+        positive[2], positive[3], negative[2], negative[3])
+    val offsets = listOf(20 * day, 19 * day, 18 * day, 17 * day,
+        3 * day, 2 * day, day, day / 2)
+    val seedHistory = seedTracks.zip(offsets).map { (track, offset) ->
+        val endedAt = replayStart - offset
+        LabObservation(track.recordingId, endedAt - 180_000L, endedAt, false, LabOutcome.COMPLETED)
+    }
+    val targetHistory = targets.mapIndexed { index, track ->
+        val at = replayStart + index * 6L * 60L * 60L * 1_000L
+        LabObservation(track.recordingId, at, at + 180_000L, true, LabOutcome.COMPLETED)
+    }
+    return LabPersonalSparseLibraryFixture(
+        version = 2,
+        tracks = tracks,
+        credits = tracks.associate { it.recordingId to it.artistId },
+        metadata = tracks.associate { it.recordingId to labSemanticEvidence(it) },
+        history = seedHistory + targetHistory,
+        ratings = seedTracks.zip(seedHistory).map { (track, observation) ->
+            LabRatingAction(track.recordingId, observation.endedAt, if (track.style == 0) 5.0 else 1.0)
+        },
+        replayStart = replayStart,
+        replayEndExclusive = replayStart + 3 * day,
+        seedRecordingIds = seedTracks.mapTo(linkedSetOf()) { it.recordingId },
+        targetRecordingIds = targets.mapTo(linkedSetOf()) { it.recordingId },
+    )
+}
