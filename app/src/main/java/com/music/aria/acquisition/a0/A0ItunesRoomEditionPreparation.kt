@@ -112,7 +112,7 @@ internal object A0ItunesRoomEditionPreparation {
                     val fresh = session.project(storefront, albumId, lookup, candidates,
                         candidateObservationComplete, verifiedReverseUpc) ?: return@withLease false
                     batch.withRevalidatedEntries(reader, fresh, session::isCurrent) { entries ->
-                        SoulseekActiveSession.commitIfCurrent(expectedDownloadGeneration) {
+                        SoulseekActiveSession.commitIfCurrentResult(expectedDownloadGeneration) {
                             session.commitWith(downloadLease) {
                                 session.isCurrent() && current() && queue(entries)
                             }

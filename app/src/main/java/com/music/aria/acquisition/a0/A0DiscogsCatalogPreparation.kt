@@ -72,7 +72,7 @@ internal class A0DiscogsCatalogPreparation(
                     commit = { downloadLease, expectedGeneration, queueCurrent, queue ->
                         val fresh = observe(session, releaseId)
                         fresh != null && ready.withRevalidatedEntries(reader,fresh.proof,session::isCurrent) { entries ->
-                            SoulseekActiveSession.commitIfCurrent(expectedGeneration) {
+                            SoulseekActiveSession.commitIfCurrentResult(expectedGeneration) {
                                 session.commitWith(downloadLease) {
                                     session.isCurrent() && queueCurrent() && queue(entries)
                                 }

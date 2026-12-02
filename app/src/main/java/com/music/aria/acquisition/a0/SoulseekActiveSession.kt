@@ -111,7 +111,7 @@ internal object SoulseekActiveSession {
      * one synchronous queue commit. This is the same lock order as credential
      * revocation (session -> gate), preventing a revoke/submit deadlock.
      */
-    @Synchronized fun commitIfCurrent(expected:Long,action:()->Boolean):Boolean =
+    @Synchronized fun commitIfCurrentResult(expected:Long,action:()->Boolean):Boolean =
         if(epoch==expected && downloadAuthorized()) action() else false
 
     @Synchronized fun registerAutoTransfer(

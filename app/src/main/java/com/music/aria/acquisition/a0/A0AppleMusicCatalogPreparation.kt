@@ -74,7 +74,7 @@ internal class A0AppleMusicCatalogPreparation(
                     commit = { downloadLease, expectedGeneration, queueCurrent, queue ->
                         val fresh = observe(session, gateway, storefront, albumId)
                         fresh != null && ready.withRevalidatedEntries(reader,fresh.proof,session::isCurrent) { entries ->
-                            SoulseekActiveSession.commitIfCurrent(expectedGeneration) {
+                            SoulseekActiveSession.commitIfCurrentResult(expectedGeneration) {
                                 session.commitWith(downloadLease) {
                                     session.isCurrent() && queueCurrent() && queue(entries)
                                 }
