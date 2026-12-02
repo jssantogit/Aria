@@ -287,6 +287,41 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun nativeAggregatePersonalModelMatchesRawReplayBelowSeedCap() = runTest {
+        val catalog = LabSharedCatalogKey(12345L)
+        val start = SyntheticListeningScenario.DRIFT_AT
+        val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(393))
+        val evaluator = LabPairedEvaluator()
+        for (condition in LabMetadataCondition.values()) {
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, condition)
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT, metadata = metadata)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES, metadata = metadata)
+                    try {
+                        val expected = mutableListOf<List<String>>()
+                        var index = 0
+                        val compared = evaluator.compareSharedCatalog(key, catalog, start, 8,
+                            reference = { request -> reference.rank(request).also(expected::add) },
+                            challenger = { request -> challenger.rank(request).also { ranking ->
+                                assertEquals(expected[index++], ranking)
+                            } })
+                        assertEquals(8, index)
+                        compared
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(15, report.rows.size)
+            assertTrue(report.rows.all { it.reference == it.challenger })
+        }
+    }
+
+    @Test
     fun personalContentLearningWorksWithoutOtherListenersAcrossMetadataConditions() = runTest {
         val catalog = LabSharedCatalogKey(12345L)
         val start = SyntheticListeningScenario.DRIFT_AT
