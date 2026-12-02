@@ -12,8 +12,12 @@ internal object A0ProviderEditionProof {
     data class Key(val provider:Provider,val namespace:String,val releaseKey:String)
     data class SourceSlot(val key:String,val disc:Int,val track:Int,val title:String?=null)
     data class Source(val key:Key,val revision:String,val complete:Boolean,val slots:List<SourceSlot>)
-    data class CanonicalSlot(val trackMbid:String,val recordingMbid:String,val disc:Int,val track:Int)
-    data class Canonical(val releaseMbid:String,val groupMbid:String,val slots:List<CanonicalSlot>)
+    /** Exact native MusicBrainz facts; never reconstructed from vendor titles or cached labels. */
+    data class SlotFacts(val title:String,val artistCredit:String?,val durationMs:Long?)
+    data class CanonicalSlot(val trackMbid:String,val recordingMbid:String,val disc:Int,val track:Int,
+        val facts:SlotFacts?=null)
+    data class Canonical(val releaseMbid:String,val groupMbid:String,val slots:List<CanonicalSlot>,
+        val releaseTitle:String?=null)
     enum class Evidence { VERIFIED_EDITION_AND_SLOT, RECORDING_ONLY, METADATA_ONLY, CONFLICTING }
     data class Claim(val sourceKey:String,val slot:CanonicalSlot,val evidence:Evidence)
     data class Crosswalk(val key:Key,val revision:String,val releaseMbid:String,
@@ -48,6 +52,16 @@ internal object A0ProviderEditionProof {
                     c.slots.zipWithNext().any { (a,b) ->
                         b.disc<a.disc || (b.disc==a.disc && b.track<=a.track)
                     })return null
+                // The generic structural contract remains available to synthetic/legacy
+                // callers; native projections attach a complete set of canonical facts.
+                if(c.releaseTitle==null) {
+                    if(c.slots.any { it.facts!=null })return null
+                } else if(!safe(c.releaseTitle) || c.slots.any { slot ->
+                    val facts=slot.facts
+                    facts==null || !safe(facts.title) ||
+                        (facts.artistCredit!=null && !safe(facts.artistCredit)) ||
+                        (facts.durationMs!=null && facts.durationMs<=0L)
+                })return null
                 for(i in s.slots.indices) {
                     val a=s.slots[i]
                     val b=c.slots[i]

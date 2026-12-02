@@ -66,7 +66,7 @@ internal class A0AppleMusicNativeEditionProof private constructor(
         if (identity.kind != AppleMusicWebKind.ALBUM || identity.id != albumId ||
             identity.storefront != storefront || !safeText(identity.title) ||
             !safeText(identity.artistName) || !barcode.matches(identity.upc.orEmpty()) ||
-            album.possiblyTruncated || count !in 2..64 ||
+            album.possiblyTruncated || count !in 1..64 ||
             rows.size != count || raw.declaredTracks != count ||
             raw.rawRows != count || raw.convertedRows != count || !raw.terminal ||
             rows.map { it.scopedId }.distinct().size != count ||
@@ -168,7 +168,8 @@ internal class A0AppleMusicNativeEditionProof private constructor(
                 normalize(a.artistName.orEmpty()) != normalize(m.artistDisplay.orEmpty()) ||
                 duration !in 1L..86_400_000L || abs(nativeDuration - duration) > 2000L
             ) return null
-            A0ProviderEditionProof.CanonicalSlot(track, recording, m.mediumNumber, m.trackNumber)
+            A0ProviderEditionProof.CanonicalSlot(track, recording, m.mediumNumber, m.trackNumber,
+                A0ProviderEditionProof.SlotFacts(m.title,m.artistDisplay,m.durationMs))
         }
         val key = A0ProviderEditionProof.Key(A0ProviderEditionProof.Provider.APPLE_MUSIC,
             identity.storefront, identity.scopedId)
@@ -176,7 +177,7 @@ internal class A0AppleMusicNativeEditionProof private constructor(
             A0ProviderEditionProof.SourceSlot(it.scopedId, checkNotNull(it.discNumber),
                 checkNotNull(it.trackNumber), it.title)
         })
-        val canonical = A0ProviderEditionProof.Canonical(release, group, slots)
+        val canonical = A0ProviderEditionProof.Canonical(release, group, slots, graph.title)
         val crosswalk = A0ProviderEditionProof.Crosswalk(key, revision, release, group,
             source.slots.zip(slots).map { (a, c) ->
                 A0ProviderEditionProof.Claim(a.key, c,
