@@ -12,9 +12,18 @@ class A0ProviderEditionProofTest {
     @Test fun completeCrosswalkRefusesInsufficientOrChangedEvidenceAcrossProviders() {
         for(provider in A0ProviderEditionProof.Provider.values()) {
             val itunes=provider==A0ProviderEditionProof.Provider.ITUNES
-            val key=A0ProviderEditionProof.Key(provider,if(itunes)"br" else "fixture-store",
-                if(itunes)"itunes:br:album:123" else "release")
-            fun trackKey(n:Int)=if(itunes)"itunes:br:track:$n" else "source-$n"
+            val apple=provider==A0ProviderEditionProof.Provider.APPLE_MUSIC
+            val key=A0ProviderEditionProof.Key(provider,if(itunes||apple)"br" else "fixture-store",
+                when {
+                    itunes -> "itunes:br:album:123"
+                    apple -> "apple_music_web:br:album:123"
+                    else -> "release"
+                })
+            fun trackKey(n:Int)=when {
+                itunes -> "itunes:br:track:$n"
+                apple -> "apple_music_web:br:song:$n"
+                else -> "source-$n"
+            }
             val slots=(1..4).map { canonical(it) }
             val source=A0ProviderEditionProof.Source(key,"revision-1",true,
                 slots.map { A0ProviderEditionProof.SourceSlot(trackKey(it.track),it.disc,it.track) })
@@ -34,6 +43,22 @@ class A0ProviderEditionProofTest {
                     assertNull(check(s=source.copy(key=wrong),x=cross.copy(key=wrong)))
                 }
                 for(badTrack in listOf("itunes:us:track:1","apple_music_web:br:song:1","itunes:br:track:01")) {
+                    val wrongSlots=source.slots.toMutableList().apply { this[0]=this[0].copy(key=badTrack) }
+                    val wrongClaims=cross.claims.toMutableList().apply { this[0]=this[0].copy(sourceKey=badTrack) }
+                    assertNull(check(s=source.copy(slots=wrongSlots),x=cross.copy(claims=wrongClaims)))
+                }
+            }
+            if(apple) {
+                for(badKey in listOf("apple_music_web:us:album:123","itunes:br:album:123",
+                    "apple_music_web:br:playlist:123","apple_music_web:br:album:0",
+                    "apple_music_web:br:album:0123","apple_music_web:br:album:1234567890123")) {
+                    val wrong=key.copy(releaseKey=badKey)
+                    assertNull(check(s=source.copy(key=wrong),x=cross.copy(key=wrong)))
+                }
+                for(badTrack in listOf("apple_music_web:us:song:1","itunes:br:track:1",
+                    "apple_music_web:br:music_video:1","apple_music_web:br:track:1",
+                    "apple_music_web:br:song:0","apple_music_web:br:song:01",
+                    "apple_music_web:br:song:1234567890123")) {
                     val wrongSlots=source.slots.toMutableList().apply { this[0]=this[0].copy(key=badTrack) }
                     val wrongClaims=cross.claims.toMutableList().apply { this[0]=this[0].copy(sourceKey=badTrack) }
                     assertNull(check(s=source.copy(slots=wrongSlots),x=cross.copy(claims=wrongClaims)))
