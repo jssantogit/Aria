@@ -1,0 +1,148 @@
+name: Acquisition — consolidate approved transport and native discovery
+on:
+  push:
+    branches: [validation/acquisition-idm-reconciliation-20261202]
+    paths: ['.github/workflows/acquisition-consolidated-gate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: acquisition-consolidated-gate-20261202
+  cancel-in-progress: false
+env:
+  BASE: d039e7618692797d048c46be8838442045ac056b
+  RESOLVER: d1b454fd6b8c1ef9393a3bd2f309bfd10c095dc7
+  TRANSPORT: bf0264003c3eeed51411ab1140ddd21cca8ecc5b
+  TRANSPORT_RUN: '46862516456'
+  TRANSPORT_GATE: 0eb9abbd7c46a8495d6dd79c8fa98b1f258a2890
+  RESOLVER_RUN: '46863002725'
+  TARGET: refs/heads/integration/acquisition-idm-candidate-20261202
+jobs:
+  verify:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      candidate: ${{ steps.merge.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact predecessor gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in "$TRANSPORT_RUN:$TRANSPORT_GATE" "$RESOLVER_RUN:$RESOLVER"; do
+            id="${pair%%:*}"; sha="${pair#*:}"
+            gh api "repos/jssantogit/Aria/actions/runs/$id" | jq -e --arg sha "$sha" '.status == "completed" and .conclusion == "success" and .head_sha == $sha'
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: acquisition-reconciled-candidate
+          run-id: 46862516456
+          github-token: ${{ github.token }}
+          path: /tmp/transport
+      - name: Consolidate exact approved trees without resolving new conflicts
+        id: merge
+        run: |
+          set -euo pipefail
+          test "$(cat /tmp/transport/acquisition-candidate.txt)" = "candidate=$TRANSPORT parents=f49952cc778c7fb17af68a8e9f759754f66fdd20 a129903b2f390f0105a6aca19184ab92c99895e3"
+          git bundle verify /tmp/transport/acquisition-candidate.bundle
+          git fetch /tmp/transport/acquisition-candidate.bundle HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$TRANSPORT"
+          git merge-base --is-ancestor "$BASE" "$RESOLVER"
+          git switch --detach "$RESOLVER"
+          git config user.name "Acquisition validation"
+          git config user.email "acquisition-validation@users.noreply.github.com"
+          git merge --no-ff --no-commit "$TRANSPORT"
+          git diff --cached --check
+          git commit -m "Merge validated Soulseek transport and native iTunes discovery"
+          # The resolver's five files must remain byte-identical to its approved tree.
+          git diff --name-only "$BASE" "$RESOLVER" > /tmp/resolver-paths
+          while IFS= read -r file; do
+            git diff --exit-code "$RESOLVER" HEAD -- "$file"
+          done < /tmp/resolver-paths
+          # The transport delta must remain byte-identical to the approved artifact.
+          git diff --name-only "$BASE" "$TRANSPORT" > /tmp/transport-paths
+          while IFS= read -r file; do
+            git diff --exit-code "$TRANSPORT" HEAD -- "$file"
+          done < /tmp/transport-paths
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git show -s --format=%P HEAD)" = "$RESOLVER $TRANSPORT"
+          git show -s --format='candidate=%H parents=%P' HEAD | tee /tmp/consolidated.txt
+          echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git bundle create /tmp/consolidated.bundle HEAD ^"$RESOLVER" ^"$BASE" ^f49952cc778c7fb17af68a8e9f759754f66fdd20 ^a129903b2f390f0105a6aca19184ab92c99895e3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run the combined contracts and compile Android instrumentation
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.acquisition.a0.A0Itunes*Test' \
+            --tests 'com.music.aria.acquisition.a0.A0ProviderEditionProofTest' \
+            --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
+            --tests 'com.music.aria.AppleMusicBrainzEditionMatcherTest' \
+            --tests 'com.music.aria.ProviderReadLeaseTest' \
+            --tests 'com.music.aria.download.SoulseekDownloadRoutingTest' \
+            --tests 'com.music.aria.acquisition.a0.SoulseekActiveSessionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0DirectPeerSearchCollectorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoTransportAdmissionTest' \
+            :app:compileDevDebugAndroidTestKotlin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acquisition-consolidated-validated
+          path: |
+            /tmp/consolidated.txt
+            /tmp/consolidated.bundle
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-consolidated-test-results
+          path: app/build/test-results/testDevDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+  promote:
+    needs: verify
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-idm-reconciliation-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      CANDIDATE: ${{ needs.verify.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: acquisition-consolidated-validated
+          path: /tmp/approved
+      - name: Fast-forward only the pinned isolated integration branch
+        run: |
+          set -euo pipefail
+          test "$TARGET" = refs/heads/integration/acquisition-idm-candidate-20261202
+          test "$(cat /tmp/approved/consolidated.txt)" = "candidate=$CANDIDATE parents=$RESOLVER $TRANSPORT"
+          git bundle verify /tmp/approved/consolidated.bundle
+          git fetch /tmp/approved/consolidated.bundle HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
+          test "$(git show -s --format=%P FETCH_HEAD)" = "$RESOLVER $TRANSPORT"
+          git merge-base --is-ancestor "$BASE" "$CANDIDATE"
+          current="$(git ls-remote --refs origin "$TARGET" | cut -f1)"
+          if test "$current" != "$CANDIDATE"; then
+            test "$current" = "$BASE"
+            git push --force-with-lease="$TARGET:$BASE" origin "$CANDIDATE:$TARGET"
+          fi
+          test "$(git ls-remote --refs origin "$TARGET" | cut -f1)" = "$CANDIDATE"
+          printf 'Approved integrated HEAD: %s\n' "$CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
