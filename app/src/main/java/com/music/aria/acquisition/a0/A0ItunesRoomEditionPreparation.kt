@@ -26,10 +26,11 @@ internal object A0ItunesRoomEditionPreparation {
         candidateObservationComplete: Boolean,
         quality: A0CanonicalAcquisitionIntent.QualityProfileSnapshot =
             A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+        verifiedReverseUpc: String? = null,
     ): Preview? = try {
         withLease(session) {
             val proof = session.project(storefront, albumId, lookup, candidates,
-                candidateObservationComplete) ?: return@withLease null
+                candidateObservationComplete, verifiedReverseUpc) ?: return@withLease null
             val batch = reader.prepareProviderEditionBatch(proof, quality, session::isCurrent)
                 ?: return@withLease null
             if (!session.isCurrent()) return@withLease null
@@ -60,12 +61,13 @@ internal object A0ItunesRoomEditionPreparation {
             lookup: ItunesCatalogResult,
             candidates: List<MusicBrainzCatalogReleaseDetail>,
             candidateObservationComplete: Boolean,
+            verifiedReverseUpc: String? = null,
         ): Boolean = try {
             checkpoint.withLock {
                 if (revoked.get()) return@withLock false
                 val valid = withLease(session) {
                     val fresh = session.project(storefront, albumId, lookup, candidates,
-                        candidateObservationComplete) ?: return@withLease false
+                        candidateObservationComplete, verifiedReverseUpc) ?: return@withLease false
                     reader.revalidateProviderEditionBatch(batch, fresh, session::isCurrent) &&
                         session.isCurrent()
                 }
