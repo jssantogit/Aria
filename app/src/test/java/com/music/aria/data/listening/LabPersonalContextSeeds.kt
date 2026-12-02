@@ -18,7 +18,7 @@ internal fun labPersonalContextSeeds(
     require(history.zipWithNext().all { (a, b) -> a.endedAt < b.startedAt })
     require(ratings.all { (id, row) -> id in eligible && id == row.recordingId &&
         row.changedAtEpochMs in 0 until cutoff &&
-        (row.stars == null || (row.stars.isFinite() && row.stars in 1.0..5.0)) })
+        (row.stars?.let { it.isFinite() && it in 1.0..5.0 } ?: true) })
     val latest = hashSetOf<String>()
     return history.asReversed().asSequence()
         .takeWhile { cutoff - it.endedAt < window }
