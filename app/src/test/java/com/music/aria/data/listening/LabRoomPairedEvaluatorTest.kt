@@ -1525,6 +1525,23 @@ class LabRoomPairedEvaluatorTest {
                 val familiar = choices.filter { styleById.getValue(it.recordingId) == 0 }
                 val unseeded = choices.filter { styleById.getValue(it.recordingId) != 0 }
                 val baselineRanks = baselineCache.mapValues { it.value.second }
+                val usableIds = metadata.filterValues { evidence ->
+                    evidence.labels.values.count {
+                        it.coverage == MusicSemanticCoverage.COMPLETE && it.values.isNotEmpty()
+                    } >= 2
+                }.keys
+                assertEquals(usable, usableIds.size)
+                val decisionTimes = choices.mapTo(linkedSetOf()) { it.startedAt }
+                val baselineExposure = labSparseExposure(baselineRanks, decisionTimes, fixture.tracks, usableIds)
+                val personalExposure = labSparseExposure(personalRanks, decisionTimes, fixture.tracks, usableIds)
+                assertEquals(80, baselineExposure.styleSlots.sum())
+                assertEquals(80, personalExposure.styleSlots.sum())
+                if (condition == LabMetadataCondition.ABSENT) assertEquals(baselineExposure, personalExposure)
+                println((listOf("ARIA_PERSONAL_SPARSE_EXPOSURE_V2", fixture.version, condition.name,
+                    fixture.credits.size, choices.size, 10) +
+                    listOf(baselineExposure, personalExposure).flatMap {
+                        it.styleSlots + listOf(it.distinctRecordings, it.distinctArtists, it.unknownMetadataSlots)
+                    }).joinToString(","))
                 for ((label, targets) in listOf("SEEDED_STYLE" to familiar, "UNSEEDED_STYLE" to unseeded)) {
                     val depth = labSparseRankDepth(targets, fixture.credits.keys, baselineRanks, personalRanks)
                     assertEquals(targets.count { hit(it, false) }, depth.referenceTop10)
