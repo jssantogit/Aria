@@ -182,6 +182,61 @@ def main():
             raise RuntimeError("Unexpected generation guard count: " + path)
         stage(path, s.replace(old, new))
 
+    # The global gate exposed exactly three inherited trailing-space lines.
+    # Correct only those reviewed lines, not arbitrary formatting or literals.
+    for path, number, expected in [
+        (ROOT + "acquisition/a0/A0AutoAcquisitionExecutor.kt", 82,
+         "        /** In-memory only, never logged or persisted. */ "),
+        ("app/src/test/java/com/music/aria/acquisition/a0/A0CanonicalAcquisitionIntentTest.kt", 25,
+         '            requestedAlbum = "Blue Sky", '),
+        ("app/src/test/java/com/music/aria/acquisition/a0/A0SearchTicketRegistryTest.kt", 47, "    "),
+    ]:
+        text = Path(path).read_text(encoding="utf-8")
+        lines = text.splitlines(keepends=True)
+        if lines[number - 1].rstrip("\n") != expected:
+            raise RuntimeError("Unexpected whitespace line: " + path)
+        lines[number - 1] = expected.rstrip() + "\n"
+        stage(path, "".join(lines))
+
+    # A revoked queued request must not become current even after a new
+    # explicit request binds a newly authorized ticket.
+    patch("app/src/test/java/com/music/aria/acquisition/a0/SoulseekActiveSessionPolicyTest.kt", [
+        ("    @After fun cleanUp() { SoulseekActiveSession.bindDownloadPermission(null) }",
+         """    @After fun cleanUp() { SoulseekActiveSession.bindDownloadPermission(null) }
+
+    @Test fun queuedAutomaticGenerationCannotBeRestoredByReenable() {
+        val gate = ProviderPolicyGate(policy(true))
+        val original = requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
+        assertTrue(SoulseekActiveSession.isDownloadSessionCurrent(original))
+        val socket = Socket()
+        val listener = ServerSocket(0)
+        try {
+            assertTrue(SoulseekActiveSession.register(socket, original))
+            assertTrue(SoulseekActiveSession.registerListener(listener, original))
+            val active = A0ServerAssociatedTransfer()
+            assertTrue(SoulseekActiveSession.registerAutoTransfer(active, original))
+            gate.replace(policy(false))
+            assertTrue(socket.isClosed)
+            assertTrue(listener.isClosed)
+            assertFalse(SoulseekActiveSession.isDownloadSessionCurrent(original))
+            assertFalse(SoulseekActiveSession.registerAutoTransfer(A0ServerAssociatedTransfer(), original))
+            gate.replace(policy(true))
+            val fresh = requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
+            assertTrue(fresh != original)
+            assertFalse(SoulseekActiveSession.isDownloadSessionCurrent(original))
+            assertTrue(SoulseekActiveSession.isDownloadSessionCurrent(fresh))
+            var committed = false
+            try {
+                SoulseekActiveSession.commitIfCurrent(original) { committed = true }
+            } catch (_: java.io.IOException) { }
+            assertFalse(committed)
+        } finally {
+            socket.close()
+            listener.close()
+        }
+    }"""),
+    ])
+
     if git("diff", "--name-only", "--diff-filter=U").strip():
         raise RuntimeError("Unresolved files")
     print("Resolved four pinned conflicts and staged queue/session authorization.", flush=True)
