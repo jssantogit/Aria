@@ -101,6 +101,26 @@ class BrowseActionsSheetOptionalQueueActionsTest {
         assertEquals(1, ratingTaps)
     }
 
+    @Test fun explicitNativeEditionShowsPreparationStateAndQueuesOnlyOnTap() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        var taps=0
+        compose.setContent {
+            MaterialTheme {
+                BrowseActionsSheet(
+                    target=BrowseTarget(
+                        browseId="itunes:br:album:123",
+                        title="Album",subtitle="Artist",type=BrowseType.ALBUM,
+                    ),
+                    onDownloadAll={taps++},
+                    downloadAllValue="Preparando…",
+                )
+            }
+        }
+        compose.onNodeWithText("Preparando…").assertExists()
+        compose.onNodeWithText(context.getString(R.string.download_all)).assertExists().performClick()
+        assertEquals(1,taps)
+    }
+
     @Test fun realQueueCallbacksKeepBothExistingActions() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         var nextTaps = 0
