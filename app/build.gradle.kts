@@ -278,6 +278,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     val labManualReplayPattern = Regex(
         """ARIA_MANUAL_REPLAY_V1,350,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}[0-9]+,[0-9]+"""
     )
+    val labManualStrataPattern = Regex(
+        """ARIA_MANUAL_STRATA_V1,350,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:FAMILIARITY,(?:NO_PRIOR_OBSERVATION|OBSERVED_WITHOUT_COMPLETION|PRIOR_COMPLETION)|RATING,(?:UNRATED|NEGATIVE|NEUTRAL|POSITIVE)),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}(?:[0-9]+,){6}[0-9]+"""
+    )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
         if (descriptor.className in labOutputClasses &&
@@ -290,7 +293,8 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                                 (line.split(',').size == 12 && labAblationPattern.matches(line)))) ||
                         (descriptor.className == "com.music.aria.data.listening.LabRoomPairedEvaluatorTest" &&
                             ((line.split(',').size == 14 && labDiversityPattern.matches(line)) ||
-                                (line.split(',').size == 15 && labManualReplayPattern.matches(line)))))
+                                (line.split(',').size == 15 && labManualReplayPattern.matches(line)) ||
+                                (line.split(',').size == 22 && labManualStrataPattern.matches(line)))))
                 }
                 .forEach { labLogger.lifecycle(it) }
         }
