@@ -287,6 +287,55 @@ class LabRoomPairedEvaluatorTest {
     }
 
     @Test
+    fun boundedPersonalRecoveryUsesOnlyObservedAutomaticSkips() = runTest {
+        val start = SyntheticListeningScenario.DRIFT_AT
+        val evaluator = LabPairedEvaluator()
+        var cells = 0
+        for ((world, ordinal) in listOf(12345L to 394, 67890L to 395)) {
+            val catalog = LabSharedCatalogKey(world)
+            val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(ordinal))
+            val report = LabMatrixEvaluator().run(plan) { key ->
+                val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
+                val credits = scenario.catalog.associate { it.recordingId to it.artistId }
+                val metadata = labCatalogMetadata(scenario.catalog, scenario.seed, LabMetadataCondition.CLEAN)
+                val context = RuntimeEnvironment.getApplication()
+                val reference = LabRoomBaselineArm.open(context, credits,
+                    policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES, metadata = metadata)
+                try {
+                    val challenger = LabRoomBaselineArm.open(context, credits,
+                        policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES, metadata = metadata,
+                        recoverPersonalSession = true)
+                    try {
+                        val result = evaluator.compareSharedCatalogWithPersonalDiagnostics(key, catalog, start, 8,
+                            reference = { reference::rank }, challenger = { challenger::rank })
+                        assertEquals(0, reference.personalRecoveryPromotions)
+                        val promotions = challenger.personalRecoveryPromotions
+                        assertTrue(promotions in 0..8)
+                        if (promotions == 0) {
+                            assertEquals(result.relevance.reference, result.relevance.challenger)
+                            assertEquals(result.reference, result.challenger)
+                        }
+                        val a = result.reference
+                        val b = result.challenger
+                        println(listOf("ARIA_PERSONAL_RECOVERY_V1", world, ordinal, key.profile, key.ratingMode, 8,
+                            promotions, a.relevantExposures, b.relevantExposures,
+                            a.firstHalfRelevant, b.firstHalfRelevant, a.secondHalfRelevant, b.secondHalfRelevant,
+                            a.sustainedRelevantAt, b.sustainedRelevantAt, a.unseenExposures, b.unseenExposures,
+                            a.unseenRelevantExposures, b.unseenRelevantExposures,
+                            a.unseenRelevantCompletions, b.unseenRelevantCompletions)
+                            .joinToString(",") { it?.toString() ?: "" })
+                        cells++
+                        result.relevance
+                    } finally { challenger.close() }
+                } finally { reference.close() }
+            }
+            assertEquals(15, report.rows.size)
+            report.metricLines("personal-aggregate-vs-recovery", start, 8).forEach(::println)
+        }
+        assertEquals(30, cells)
+    }
+
+    @Test
     fun nativeAggregatePersonalModelMatchesRawReplayBelowSeedCap() = runTest {
         val catalog = LabSharedCatalogKey(12345L)
         val start = SyntheticListeningScenario.DRIFT_AT
