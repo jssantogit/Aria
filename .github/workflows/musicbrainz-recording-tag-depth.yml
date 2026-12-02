@@ -1,0 +1,64 @@
+name: Aria · MusicBrainz recording tag depth and filter audit
+on:
+  push:
+    branches: [audit/musicbrainz-recording-tag-depth-20261202]
+permissions:
+  contents: read
+concurrency:
+  group: idm-catalog-live-full
+  cancel-in-progress: false
+jobs:
+  depth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Run rank contracts and live depth comparison
+        env:
+          ARIA_MB_RECORDING_TAG_DEPTH_LIVE: '1'
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzRecordingTagDepthLiveTest' --tests '*MusicBrainzRecordingTagRankingTest'
+      - name: Verify aggregate report
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          paths = list(Path("app/build/test-results").rglob("TEST-com.music.aria.MusicBrainzRecordingTagDepthLiveTest.xml"))
+          if len(paths) != 1:
+              raise SystemExit("Missing or ambiguous depth XML")
+          root = ET.parse(paths[0]).getroot()
+          if any(c.find("skipped") is not None for c in root.iter("testcase")):
+              raise SystemExit("Depth test skipped")
+          lines = [line for out in root.iter("system-out") for line in (out.text or "").splitlines()
+                   if line.startswith("MB_DEPTH|")]
+          tags = ("indie pop", "alternative rock", "trap", "house", "neo soul", "jazz fusion",
+                  "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
+          expected = {(tag, arm, str(n)) for tag in tags
+                      for arm, budgets in (("standard",(50,100,200,300)),("audio_filter",(50,100)))
+                      for n in budgets}
+          rows = [dict(item.split("=",1) for item in line.split("|")[1:]) for line in lines]
+          keys = {(r["tag"],r["arm"],r["budget"]) for r in rows}
+          if keys != expected or len(rows) != len(expected):
+              raise SystemExit("Incomplete fixed depth corpus")
+          Path("musicbrainz-rank-depth.txt").write_text("\n".join(lines)+"\n")
+          for line in lines:
+              print(line)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: musicbrainz-rank-depth-aggregate
+          path: musicbrainz-rank-depth.txt
+          if-no-files-found: warn
+          retention-days: 7

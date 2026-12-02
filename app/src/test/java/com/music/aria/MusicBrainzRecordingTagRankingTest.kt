@@ -48,6 +48,18 @@ class MusicBrainzRecordingTagRankingTest {
         assertEquals(expected.take(2), rankMusicBrainzRecordingTagSample(tag, rows, 2).map { it.musicBrainzId })
     }
 
+    @Test fun partiallyNewArtistCreditWinsOverFullyRepeatedCreditWithinTier() {
+        val rows = listOf(
+            row(1, 20, 4),
+            row(2, 20, 3),
+            row(3, 20, 3).apply { artistCreditMbids = listOf(id(20), id(30)) },
+            row(4, 40, 2),
+        )
+        val expected = listOf(id(1), id(3), id(2), id(4))
+        assertEquals(expected, rankMusicBrainzRecordingTagSample(tag, rows.reversed()).map { it.musicBrainzId })
+        assertEquals(expected.take(2), rankMusicBrainzRecordingTagSample(tag, rows, 2).map { it.musicBrainzId })
+    }
+
     @Test fun contradictionsAndUnprovedAudioNeverAdmitted() {
         val rows = listOf(row(1, 20, 10), row(1, 21, 2), row(2, 20, 4, label="jazz"),
             row(3, 21, 4, official=null), row(4, 20, 4, video=true),

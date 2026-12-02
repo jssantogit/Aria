@@ -900,6 +900,22 @@ internal class MusicBrainzCatalogSearch(
         )
     }
 
+    /** Audit-only comparison; filters are candidate retrieval hints, not eligibility proof. */
+    internal suspend fun searchRecordingsForTagAudioAudit(
+        tag: String,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): MusicBrainzCatalogSearchResult<MusicBrainzRecordingHit> {
+        val safe = safeMusicBrainzGenreTag(tag)
+            ?: return MusicBrainzCatalogSearchResult.Failure(
+                MusicBrainzCatalogSearchFailure.INVALID_QUERY,
+            )
+        return searchRecordingsInternal(
+            "tag:\"$safe\" AND status:official AND video:false AND (primarytype:album OR primarytype:ep OR primarytype:single)",
+            limit, offset, fieldedQuery = true, exactRecordingTag = safe,
+        )
+    }
+
     suspend fun searchRecordingsForArtistMbid(
         artistMbid: String,
         limit: Int = 25,
