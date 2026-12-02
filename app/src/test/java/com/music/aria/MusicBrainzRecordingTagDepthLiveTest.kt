@@ -32,6 +32,10 @@ class MusicBrainzRecordingTagDepthLiveTest {
         var unionInvalid = 0
         var unionPartial = 0
         var unionComplete = 0
+        var offsetInvalid = 0
+        var offsetPartial = 0
+        var offsetObserved = 0
+        var offsetExhausted = 0
         for (tag in corpus) {
             val rowsByArm = mutableMapOf<String, List<MusicBrainzRecordingHit>>()
             val errorsByArm = mutableMapOf<String, String>()
@@ -240,10 +244,77 @@ class MusicBrainzRecordingTagDepthLiveTest {
                 "|lead_diverse_max_artist_count=$leadDiverseMaxArtistCount|lead_diverse_invariant=$unionLeadInvariant" +
                 "|vote_gain_vs_standard=$voteGain|artist_gain_vs_standard=$artistGain" +
                 "|invariant=$unionInvariant")
+
+            // Probe distant pages directly: the API's maximum practical offset
+            // is not documented as a fixed contract, so measure it rather than
+            // assuming that a 300-result sample represents the whole index.
+            for (probeOffset in listOf(500, 1000, 2000, 5000, 10000)) {
+                val probeResult = withTimeoutOrNull(65_000L) {
+                    source.searchRecordingsForTag(tag, limit = 50, offset = probeOffset)
+                }
+                delay(2_500L)
+                val probePage = (probeResult as? MusicBrainzCatalogSearchResult.Success<MusicBrainzRecordingHit>)?.page
+                var probeError = "none"
+                if (probePage == null) {
+                    probeError = if (probeResult == null) "timeout" else "source_unavailable"
+                } else if (
+                    probePage.offset != probeOffset ||
+                    probePage.consumedCount > minOf(50, maxOf(0, probePage.total - probePage.offset)) ||
+                    (probePage.consumedCount == 0 && probePage.offset < probePage.total) ||
+                    (probePage.nextOffset != null && probePage.nextOffset != probePage.offset + probePage.consumedCount) ||
+                    (probePage.nextOffset == null && probePage.offset + probePage.consumedCount < probePage.total)
+                ) {
+                    probeError = "inconsistent_page"
+                }
+                val probeRows = probePage?.items.orEmpty()
+                val probeUnique = probeRows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
+                    .values.mapNotNull { it.singleOrNull() }
+                val probeEligible = probeUnique.mapNotNull {
+                    rankMusicBrainzRecordingTagSample(tag, listOf(it), 1).singleOrNull()
+                }
+                val probeRanked = rankMusicBrainzRecordingTagSample(tag, probeRows)
+                val probeBaseline = probeEligible.take(12)
+                fun probeVotes(items: List<MusicBrainzRecordingHit>) =
+                    items.sumOf { it.recordingTagEvidence?.netVotes?.toLong() ?: 0L }
+                val probeInvariant = probeRanked.size == probeBaseline.size &&
+                    probeRanked.map { it.musicBrainzId.lowercase(Locale.ROOT) }.distinct().size == probeRanked.size &&
+                    probeRanked.all { r -> probeEligible.any { it.musicBrainzId == r.musicBrainzId } } &&
+                    probeVotes(probeRanked) >= probeVotes(probeBaseline) &&
+                    probeRanked.zipWithNext().all { (a,b) ->
+                        a.recordingTagEvidence!!.netVotes >= b.recordingTagEvidence!!.netVotes
+                    }
+                val probeStatus = when {
+                    !probeInvariant -> "invalid_selection"
+                    probeError != "none" -> "partial"
+                    probePage == null -> "partial"
+                    probePage.consumedCount == 0 -> "source_exhausted"
+                    else -> "observed"
+                }
+                if (probeStatus == "invalid_selection") offsetInvalid++
+                else if (probeStatus == "partial") offsetPartial++
+                else if (probeStatus == "source_exhausted") offsetExhausted++
+                else offsetObserved++
+                val probeTotal = probePage?.total ?: -1
+                val probeRaw = probePage?.consumedCount ?: 0
+                val probeDecoded = probeRows.size
+                val probeEligibleCount = probeEligible.size
+                val probeSelected = probeRanked.size
+                val probeVotesValue = probeVotes(probeRanked)
+                val probeMulti = probeRanked.count { it.recordingTagEvidence!!.netVotes >= 2 }
+                val probeLeadArtists = probeRanked.mapNotNull { it.artistCreditMbids?.firstOrNull() }.toSet().size
+                val probeMaxLeadCount = probeRanked.mapNotNull { it.artistCreditMbids?.firstOrNull() }
+                    .groupingBy { it }.eachCount().values.maxOrNull() ?: 0
+                println("MB_DEPTH_OFFSET|tag=$tag|offset=$probeOffset|status=$probeStatus|error=$probeError" +
+                    "|total=$probeTotal|raw=$probeRaw|decoded=$probeDecoded|eligible=$probeEligibleCount" +
+                    "|selected=$probeSelected|votes=$probeVotesValue|multi=$probeMulti" +
+                    "|lead_artists=$probeLeadArtists|max_lead_artist_count=$probeMaxLeadCount" +
+                    "|invariant=$probeInvariant")
         }
         println("MB_DEPTH_SUMMARY|complete=$completeObservations|partial=$partialObservations|invalid=$invalidSelections" +
-            "|union_complete=$unionComplete|union_partial=$unionPartial|union_invalid=$unionInvalid")
+            "|union_complete=$unionComplete|union_partial=$unionPartial|union_invalid=$unionInvalid" +
+            "|offset_observed=$offsetObserved|offset_partial=$offsetPartial|offset_exhausted=$offsetExhausted|offset_invalid=$offsetInvalid")
         assertTrue("Invalid selector outcomes: $invalidSelections; partial source observations: $partialObservations", invalidSelections == 0)
         assertTrue("Invalid union selector outcomes: $unionInvalid; partial union observations: $unionPartial", unionInvalid == 0)
+        assertTrue("Invalid offset probe selector outcomes: $offsetInvalid; partial probes: $offsetPartial", offsetInvalid == 0)
     }
 }
