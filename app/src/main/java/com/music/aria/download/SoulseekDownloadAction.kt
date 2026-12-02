@@ -17,6 +17,51 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal object SoulseekDownloadAction {
     enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
 
+    /**
+     * Explicit native edition preparation. This is not a menu-render
+     * prefetch and must never be reported as QUEUED. It keeps the original
+     * route, consent, quality and account generation throughout the read.
+     * The DOWNLOAD ticket is observed, not bound to any physical socket.
+     */
+    suspend fun prepareNativeEdition(
+        context:Context,sourceReleaseKey:String,userRequested:Boolean,current:()->Boolean,
+    ):com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview? =
+        withContext(Dispatchers.IO) {
+            val app=context.applicationContext
+            if(!userRequested || !BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" ||
+                !A0AndroidAutoConsent.enabled(app) || !AppSettings.downloadsAllowedNow ||
+                com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
+                return@withContext null
+            try {
+                val gate=com.music.aria.data.providers.ProviderRuntime.gateOrNull()
+                    ?:return@withContext null
+                val lease=com.music.aria.data.providers.ProviderReadLease.acquire(gate,listOf(
+                    com.music.aria.data.providers.ProviderCapability.DOWNLOAD to
+                        com.music.aria.data.providers.ProviderKey("soulseek")
+                )) ?:return@withContext null
+                val generation=com.music.aria.acquisition.a0.SoulseekActiveSession.generation()
+                val profile=AppSettings.downloadQualityProfile.value
+                val custom=AppSettings.downloadCustomOptions.value
+                val quality=A0SoulseekQualityProfiles.snapshot(profile,custom)
+                val reader=A0MusicBrainzAcquisitionCatalogReader(CanonicalCatalogDatabase.get(app).catalogDao())
+                withTimeoutOrNull(45_000L) {
+                    com.music.aria.acquisition.a0.A0NativeEditionPreparation.forReader(reader).prepare(
+                        sourceReleaseKey,userRequested,quality,
+                        current={
+                            lease.isCurrent() &&
+                                com.music.aria.data.providers.ProviderRuntime.gateOrNull()===gate &&
+                                com.music.aria.acquisition.a0.SoulseekActiveSession.isCurrent(generation) &&
+                                A0AndroidAutoConsent.enabled(app) && AppSettings.downloadsAllowedNow &&
+                                AppSettings.downloadQualityProfile.value==profile &&
+                                AppSettings.downloadCustomOptions.value==custom && current()
+                        },
+                        registerCancellation=lease::cancelJobOnRevoke,
+                    )
+                }
+            }catch(cancelled:CancellationException) { throw cancelled }
+            catch(_:Exception) { null }
+        }
+
     /** Read-only menu capability. Does not start discovery or a transfer. */
     suspend fun prepareCatalogRecording(context:Context,recordingMbid:String,trackMbid:String?=null):
         A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = withContext(Dispatchers.IO) {
