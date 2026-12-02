@@ -10,6 +10,7 @@ on:
       - 'app/src/main/java/com/music/aria/download/Downloads.kt'
       - 'app/src/main/java/com/music/aria/download/SoulseekDownloadAction.kt'
       - 'app/src/main/java/com/music/aria/ui/screens/CanonicalCatalogEntityMenu.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/CanonicalCatalogReleaseOverflowMenu.kt'
       - 'app/src/main/java/com/music/aria/ui/components/BrowseActionsSheet.kt'
       - 'app/src/test/java/com/music/aria/ui/screens/CanonicalNativeEditionMenuTest.kt'
       - 'app/src/test/java/com/music/aria/ui/components/BrowseActionsSheetOptionalQueueActionsTest.kt'
