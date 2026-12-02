@@ -314,6 +314,22 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
         val authorizesTransfer:Boolean get()=false
         val authorizesPublication:Boolean get()=false
 
+        /**
+         * The only bridge from an opaque provider preview to the existing
+         * automatic queue. Entries are scoped to this callback and supplied
+         * only after a fresh provider proof and exact local Room revalidation.
+         * The callback must perform a short synchronous admission commit.
+         */
+        internal suspend fun withRevalidatedEntries(
+            reader:A0MusicBrainzAcquisitionCatalogReader,
+            fresh:A0ProviderEditionProof.Preview,
+            current:()->Boolean,
+            action:(List<com.music.aria.download.SoulseekBatchPlan.Entry>)->Boolean,
+        ):Boolean {
+            if(!revalidate(reader,fresh,current))return false
+            return action(local.entries)
+        }
+
         internal suspend fun revalidate(reader:A0MusicBrainzAcquisitionCatalogReader,
             fresh:A0ProviderEditionProof.Preview,current:()->Boolean):Boolean {
             if(revoked.get())return false
