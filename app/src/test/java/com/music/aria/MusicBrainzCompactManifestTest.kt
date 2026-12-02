@@ -18,7 +18,7 @@ import java.util.UUID
 class MusicBrainzCompactManifestTest {
     private val key=KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     private val fixture=Properties().apply {
-        requireNotNull(javaClass.getResourceAsStream("/musicbrainz-compact-shard-synthetic.properties")).use { load(it) }
+        requireNotNull(this@MusicBrainzCompactManifestTest.javaClass.getResourceAsStream("/musicbrainz-compact-shard-synthetic.properties")).use { load(it) }
     }
     private val shard=Base64.getDecoder().decode(fixture.getProperty("payload_base64"))
     private val genre=UUID.fromString(fixture.getProperty("genre_mbid"))
