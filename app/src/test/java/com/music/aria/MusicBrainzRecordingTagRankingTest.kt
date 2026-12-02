@@ -60,6 +60,33 @@ class MusicBrainzRecordingTagRankingTest {
         assertEquals(expected.take(2), rankMusicBrainzRecordingTagSample(tag, rows, 2).map { it.musicBrainzId })
     }
 
+    @Test fun identicalCrossPageRowsRetainOneVoteWithoutInflation() {
+        val rows = listOf(row(1, 20, 4), row(1, 20, 4), row(2, 30, 3))
+        val selected = rankMusicBrainzRecordingTagSample(tag, rows)
+        assertEquals(listOf(id(1), id(2)), selected.map { it.musicBrainzId })
+        assertEquals(7, selected.sumOf { it.recordingTagEvidence!!.netVotes })
+        assertEquals(selected.map { it.musicBrainzId },
+            rankMusicBrainzRecordingTagSample(tag, rows.reversed()).map { it.musicBrainzId })
+    }
+
+    @Test fun crossPageTransientEvidenceMustAgreeExactly() {
+        val rows = listOf(
+            row(1, 20, 4), row(1, 20, 4).apply { recordingTagEvidence = null },
+            row(2, 20, 4), row(2, 20, 5),
+            row(3, 20, 4), row(3, 20, 4).apply { artistCreditMbids = listOf(id(21)) },
+            row(4, 20, 4), row(4, 20, 4).apply { searchOfficialAudioReleaseMbids = setOf(id(98)) },
+            row(5, 20, 4), row(5, 20, 4, video = null),
+            row(6, 20, 4), row(6, 20, 4).copy(title = "Conflicting").apply {
+                recordingTagEvidence = MusicBrainzRecordingTagEvidence(tag, 4)
+                artistCreditMbids = listOf(id(20))
+                searchOfficialAudioReleaseMbids = setOf(id(99))
+            },
+            row(7, 30, 1),
+        )
+        assertEquals(listOf(id(7)), rankMusicBrainzRecordingTagSample(tag, rows).map { it.musicBrainzId })
+        assertEquals(listOf(id(7)), rankMusicBrainzRecordingTagSample(tag, rows.reversed()).map { it.musicBrainzId })
+    }
+
     @Test fun contradictionsAndUnprovedAudioNeverAdmitted() {
         val rows = listOf(row(1, 20, 10), row(1, 21, 2), row(2, 20, 4, label="jazz"),
             row(3, 21, 4, official=null), row(4, 20, 4, video=true),

@@ -28,6 +28,46 @@ internal fun exactRecordingTagEvidence(
     return MusicBrainzRecordingTagEvidence(key, votes)
 }
 
+private val recordingTagIdentityPattern =
+    Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+/** Duplicate pages can repeat the exact same hit. Retain one only when every
+ * value and all transient evidence agree; do not merge or sum votes. A missing
+ * or conflicting observation quarantines the entire identity in this sample. */
+internal fun reconcileMusicBrainzRecordingTagRows(
+    rows: List<MusicBrainzRecordingHit>,
+): List<MusicBrainzRecordingHit> =
+    rows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
+        .filterKeys(recordingTagIdentityPattern::matches)
+        .values.mapNotNull { group ->
+            val first = group.first()
+            first.takeIf {
+                first.recordingTagEvidence != null && group.all { other ->
+                    other == first &&
+                        other.recordingTagEvidence == first.recordingTagEvidence &&
+                        other.artistCreditMbids == first.artistCreditMbids &&
+                        other.searchOfficialAudioReleaseMbids == first.searchOfficialAudioReleaseMbids
+                }
+            }
+        }
+
+internal fun eligibleMusicBrainzRecordingTagSample(
+    requestedTag: String,
+    rows: List<MusicBrainzRecordingHit>,
+): List<MusicBrainzRecordingHit> {
+    val key = requestedTag.trim().lowercase(Locale.ROOT)
+    return reconcileMusicBrainzRecordingTagRows(rows).filter { row ->
+        val evidence = row.recordingTagEvidence
+        evidence != null && evidence.tag == key && evidence.netVotes > 0 &&
+            row.title.isNotBlank() && !row.artistDisplay.isNullOrBlank() &&
+            row.hasOfficialAudioRelease == true && row.isVideo != true &&
+            row.searchOfficialAudioReleaseMbids.any(recordingTagIdentityPattern::matches) &&
+            row.artistCreditMbids?.let { ids ->
+                ids.isNotEmpty() && ids.all(recordingTagIdentityPattern::matches)
+            } == true
+    }
+}
+
 /**
  * Experimental selection of already retrieved source candidates. A vote tier
  * is meaningful only within this exact tag and sample, never a global chart.
@@ -40,20 +80,7 @@ internal fun rankMusicBrainzRecordingTagSample(
     limit: Int = 12,
 ): List<MusicBrainzRecordingHit> {
     require(limit in 1..24)
-    val key = requestedTag.trim().lowercase(Locale.ROOT)
-    val identityPattern = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-    val unique = rows.groupBy { it.musicBrainzId.lowercase(Locale.ROOT) }
-        .filterKeys(identityPattern::matches).values.mapNotNull { it.singleOrNull() }
-    val eligible = unique.filter { row ->
-        val evidence = row.recordingTagEvidence
-        evidence != null && evidence.tag == key && evidence.netVotes > 0 &&
-            row.title.isNotBlank() && !row.artistDisplay.isNullOrBlank() &&
-            row.hasOfficialAudioRelease == true && row.isVideo != true &&
-            row.searchOfficialAudioReleaseMbids.any(identityPattern::matches) &&
-            row.artistCreditMbids?.let { ids ->
-                ids.isNotEmpty() && ids.all(identityPattern::matches)
-            } == true
-    }
+    val eligible = eligibleMusicBrainzRecordingTagSample(requestedTag, rows)
     val tiers = eligible.groupBy { it.recordingTagEvidence!!.netVotes }.toSortedMap(reverseOrder())
     val selected = mutableListOf<MusicBrainzRecordingHit>()
     val seenArtists = mutableSetOf<String>()
