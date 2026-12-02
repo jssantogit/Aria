@@ -10,7 +10,7 @@ concurrency:
 jobs:
   global-eligibility:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       SNAPSHOT: '20261128-002205'
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
@@ -39,7 +39,7 @@ jobs:
           awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
           test "$(wc -l < snapshots.sha256)" -eq 2
           curl --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
-          curl --fail --show-error --silent --location --proto '=https' --max-time 2400 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
           sha256sum --strict -c snapshots.sha256
       - name: Stream core relations and compute aggregate eligibility
         run: |
