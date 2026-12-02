@@ -75,9 +75,9 @@ internal class A0NativeEditionPreparation(
         key:String,userRequested:Boolean,
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
         current:()->Boolean,
-        registerCancellation:(Job)->(()->Unit) = { {} },
         commitLease:ProviderReadLease?=null,
         expectedDownloadGeneration:Long?=null,
+        registerCancellation:(Job)->(()->Unit) = { {} },
     ):Preview? {
         if(!userRequested)return null
         val target=parse(key) ?:return null
