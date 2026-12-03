@@ -48,9 +48,9 @@ internal object A2LocalAudioPublisher {
         expectedBytes:Long,
         observedSha256Hex:String,
         destination:DestinationFactory,
-        isCancelled:()->Boolean={false},
         onDestinationReserved:(String)->Unit={},
         onDestinationAborted:(String)->Unit={},
+        isCancelled:()->Boolean={false},
     ):Published {
         require(fileName.length in 1..180 && fileName.trim()==fileName &&
             fileName !in setOf(".","..") && !BAD_NAME.containsMatchIn(fileName) &&
