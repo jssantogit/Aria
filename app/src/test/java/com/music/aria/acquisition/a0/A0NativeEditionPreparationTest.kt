@@ -198,10 +198,13 @@ class A0NativeEditionPreparationTest {
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries+entries,73L,consent))
         assertFalse(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))
         assertTrue(ticket.claim(key,leases.gate,entries,73L,consent) { true })
+        assertNull(ticket.claimRefusal)
         assertEquals(1,workerRefreshes)
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
         assertTrue(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))
         assertFalse(ticket.claim(key,leases.gate,entries,73L,consent) { true })
+        assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.ALREADY_CLAIMED_OR_REVOKED,
+            ticket.claimRefusal)
         assertEquals(1,workerRefreshes)
         val descriptors=listOf(
             ProviderDescriptor(leases.sourceKey,setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
@@ -237,6 +240,8 @@ class A0NativeEditionPreparationTest {
         assertTrue(preview.submitBound { _,_,_,evidence -> ticket=evidence; true })
         val admitted=checkNotNull(ticket)
         assertFalse(admitted.claim(key,leases.gate,entries,73L,consent) { true })
+        assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.SOURCE_REFRESH_REJECTED,
+            admitted.claimRefusal)
         assertEquals(1,refreshes)
         assertFalse(admitted.isCurrentFor(key,leases.gate,entries,73L,consent))
         assertFalse(admitted.claim(key,leases.gate,entries,73L,consent) { true })
