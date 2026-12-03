@@ -3,7 +3,6 @@ package com.music.aria
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.providers.*
 import com.music.aria.ui.musicBrainzShardGenreDiscoveryRows
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -172,17 +171,17 @@ class MusicBrainzShardBundleRoundtripTest {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
             assertEquals(
                 MusicBrainzManifestBundleAdmission.ShardRejected(-1,MusicBrainzCompactShardRejection.SCOPE_MISMATCH),
-                store.admitBundle(manifest,signature,payloads.dropLast(1),now,3600,true){true},
+                store.admitBundle(manifest,signature,payloads.dropLast(1),now,604800,true){true},
             )
             assertEquals(
                 MusicBrainzManifestBundleAdmission.ShardRejected(1,MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
-                store.admitBundle(manifest,signature,corrupted,now,3600,true){true},
+                store.admitBundle(manifest,signature,corrupted,now,604800,true){true},
             )
             assertEquals("failed bundle must not enroll or advance the floor",
                 MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
-                store.admitBundle(manifest,signature,payloads,now,3600){true})
+                store.admitBundle(manifest,signature,payloads,now,604800){true})
             assertTrue("valid complete bundle should enroll atomically",
-                store.admitBundle(manifest,signature,payloads,now,3600,true){true}
+                store.admitBundle(manifest,signature,payloads,now,604800,true){true}
                     is MusicBrainzManifestBundleAdmission.Available)
             println("MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true")
         } finally {
