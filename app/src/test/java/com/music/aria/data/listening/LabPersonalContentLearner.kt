@@ -24,7 +24,7 @@ internal class LabPersonalContentLearner {
         observed: List<LabObservation>,
         ratings: List<LabRatingAction>,
         metadata: Map<String, MusicSemanticEvidence>,
-        artistIds: Map<String, String> = emptyMap(),
+        artistIds: Map<String, String>? = null,
     ): Map<String, LabPersonalContentPrediction> {
         require(cutoff >= 7 * SyntheticListeningScenario.DAY)
         require(metadata.size <= 2_000 && observed.size <= 10_000 && ratings.size <= 10_000)
@@ -64,7 +64,7 @@ internal class LabPersonalContentLearner {
             LabPersonalEvidenceSeed(it.recordingId, it.target, it.weight, it.recordingId in direct)
         }
         val donorIds = (older + recent).mapTo(hashSetOf()) { it.recordingId }
-        val donorArtistIds = if (artistIds.isEmpty()) emptyMap() else {
+        val donorArtistIds = if (artistIds == null) emptyMap() else {
             require(donorIds.all { id -> artistIds[id]?.isNotBlank() == true })
             donorIds.associateWith { artistIds.getValue(it) }
         }
