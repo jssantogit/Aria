@@ -13,6 +13,7 @@ import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import java.util.Properties
 import java.util.UUID
+import java.io.IOException
 
 /** Ephemeral test keys; no signing credentials in source or CI. */
 class MusicBrainzCompactManifestTest {
@@ -453,6 +454,57 @@ class MusicBrainzCompactManifestTest {
             assertFalse(java.nio.file.Files.exists(shardDirectory.resolve("musicbrainz-manifest.floor")))
         } finally {
             shardDirectory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun directorySyncFailureAfterAtomicReplaceRollsBackPreviousFloor() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-floor-sync-rollback")
+        try {
+            val initial=MusicBrainzManifestFloorStore(directory,key.public)
+            val first=manifest(generation=1)
+            assertTrue(initial.admitShard(first,sign(first),shard,genre,tag,12,now,3600,true){true}
+                is MusicBrainzManifestShardAdmission.Available)
+            val previous=initial.currentFloor()
+            assertEquals(1L,previous?.generation)
+
+            var syncCalls=0
+            val faulted=MusicBrainzManifestFloorStore(directory,key.public) { path ->
+                if (++syncCalls==1) throw IOException("injected post-replace directory sync failure")
+                java.nio.channels.FileChannel.open(path,java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+            }
+            val next=manifest(generation=2)
+            assertEquals(MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled,
+                faulted.admitShard(next,sign(next),shard,genre,tag,12,now,3600,true){true})
+            assertEquals("rollback must restore the exact prior generation",previous,faulted.currentFloor())
+            assertEquals("the failed next generation must not remain the current floor",1L,
+                faulted.currentFloor()?.generation)
+            assertEquals("the post-replace failure and rollback each require a directory sync",2,syncCalls)
+            val names=java.nio.file.Files.list(directory).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            assertFalse("temporary floor files must be cleaned",names.any { it.startsWith(".manifest-floor-") })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun firstEnrollmentSyncFailureRemovesUncommittedFloor() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-floor-first-sync-rollback")
+        try {
+            var syncCalls=0
+            val faulted=MusicBrainzManifestFloorStore(directory,key.public) { path ->
+                if (++syncCalls==1) throw IOException("injected first-enrollment directory sync failure")
+                java.nio.channels.FileChannel.open(path,java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+            }
+            val data=manifest(generation=1)
+            assertEquals(MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled,
+                faulted.admitShard(data,sign(data),shard,genre,tag,12,now,3600,true){true})
+            assertNull("failed first enrollment must leave no readable floor",faulted.currentFloor())
+            assertFalse("failed first enrollment must remove the replaced floor file",
+                java.nio.file.Files.exists(directory.resolve("musicbrainz-manifest.floor")))
+            assertEquals(2,syncCalls)
+            val names=java.nio.file.Files.list(directory).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            assertFalse(names.any { it.startsWith(".manifest-floor-") })
+        } finally {
+            directory.toFile().deleteRecursively()
         }
     }
 }
