@@ -93,10 +93,13 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertAlmostEqual(0.9390243902439024, contrast["conditions"]["NOISY"]["precision"])
         self.assertEqual(0.55, contrast["conditions"]["NOISY"]["recall"])
         randomized = contrast["conditions"]["RANDOMIZED_NOISY"]
-        self.assertAlmostEqual(271 / 326, randomized["precision"])
-        self.assertAlmostEqual(271 / 700, randomized["recall"])
-        self.assertEqual(55 / 400, randomized["false_positive_rate"])
+        self.assertEqual(352, randomized["supported"])
+        self.assertEqual(569, randomized["familiar"])
         self.assertEqual(179, randomized["unknown"])
+        self.assertAlmostEqual(287 / 352, randomized["precision"])
+        self.assertAlmostEqual(287 / 700, randomized["recall"])
+        self.assertEqual(65 / 400, randomized["false_positive_rate"])
+        self.assertEqual(413 / 700, randomized["false_negative_rate"])
         self.assertIsNone(contrast["conditions"]["ABSENT"]["precision"])
         self.assertEqual(1.0, contrast["conditions"]["ABSENT"]["unknown_rate"])
         clean = result["independent_opportunity_calibration"]["first_clean_displacement"]
