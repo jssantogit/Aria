@@ -113,7 +113,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
                     val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
-                        session,store.currentFloor(),now,3600,true,
+                        session,store.currentFloor(),now,3600,store.isCurrent(verified.floor),
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
 
