@@ -117,6 +117,8 @@ class MusicBrainzShardBundleRoundtripTest {
                         session,store.currentFloor(),now,3600,store.isCurrent(verified.floor),
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
+                    assertEquals(resolution.candidates.single().candidate.recordingMbid.toString(),
+                        currentRows.single().musicBrainzId)
 
                     liveAttempts+=resolution.attemptedLookups
                     liveUnavailable+=resolution.unavailableLookups
