@@ -70,7 +70,8 @@ internal class LabRoomBaselineArm private constructor(
         experimentalPersonalReranker = when (policyMode) {
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES -> LabPersonalAggregateReranker(
                 readPlan = { ids, cutoff -> LabPersonalAggregateReader(listening,
-                    reservePerPolarity = personalReservePerPolarity).read(ids, cutoff) },
+                    reservePerPolarity = personalReservePerPolarity,
+                    artistIds = { credits.toMap() }).read(ids, cutoff) },
                 now = { now },
                 contextHistory = if (useManualContext) ({ observed.toList() }) else null,
                 onContextDiagnostics = { metrics ->
