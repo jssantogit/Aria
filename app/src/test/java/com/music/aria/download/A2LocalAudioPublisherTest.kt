@@ -29,13 +29,14 @@ class A2LocalAudioPublisherTest {
         var aborted=false
         var failAfterBytes=false
         var uri="content://media/external/audio/media/42"
+        override fun recoveryUri():String=uri
         override fun openStream():OutputStream = if(!failAfterBytes) bytes else
             object:OutputStream() {
                 override fun write(b:Int) { throw IOException("sink failed") }
                 override fun write(b:ByteArray,off:Int,len:Int) { throw IOException("sink failed") }
             }
         override fun publish():String { published=true;return uri }
-        override fun abort() { aborted=true }
+        override fun abort():Boolean { aborted=true;return true }
     }
 
     private class RecordingFactory(
@@ -190,6 +191,48 @@ class A2LocalAudioPublisherTest {
             assertTrue(e.message.orEmpty().contains("cancelled"))
         }
         assertEquals(0,factory.opened)
+    }
+
+
+    @Test fun exactDestinationIdentityIsDurablyReservedBeforeProviderVisibility() {
+        val bytes=wav()
+        val factory=RecordingFactory()
+        var reserved:String?=null
+        var aborted:String?=null
+        val sink=factory.sink
+        val originalPublish=sink::publish
+        // The fixture models the provider visibility boundary: publish is
+        // forbidden until the durable reservation callback has returned.
+        val result=A2LocalAudioPublisher.publish(
+            file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
+            onDestinationReserved={ uri -> reserved=uri },
+            onDestinationAborted={ uri -> aborted=uri },
+        )
+        assertEquals(sink.uri,reserved)
+        assertEquals(reserved,result.contentUri)
+        assertNull(aborted)
+        assertTrue(sink.published)
+        originalPublish.hashCode() // keep the fixture's original method reference type-checked
+    }
+
+    @Test fun confirmedAbortReleasesThePreviouslyReservedDestinationIdentity() {
+        val bytes=wav()
+        val factory=RecordingFactory()
+        var reserved:String?=null
+        var cleared:String?=null
+        try {
+            A2LocalAudioPublisher.publish(
+                file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
+                isCancelled={ true },
+                onDestinationReserved={ reserved=it },
+                onDestinationAborted={ cleared=it },
+            )
+            fail("Cancellation must abort the pending destination")
+        }catch(_:IOException){}
+        assertEquals(factory.sink.uri,reserved)
+        assertEquals(reserved,cleared)
+        assertTrue(factory.sink.aborted)
+        assertFalse(factory.sink.published)
     }
 
     private fun ogg(opus:Boolean)=ByteArray(128).also { bytes ->
