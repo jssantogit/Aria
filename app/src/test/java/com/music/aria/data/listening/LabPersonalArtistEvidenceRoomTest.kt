@@ -189,12 +189,14 @@ class LabPersonalArtistEvidenceRoomTest {
                 metadata.filterKeys { it in rawIds }).predict(metadata.getValue(candidate))
             val balanced = LabPersonalContentProfile(withArtistIdentity.older, emptyList(),
                 metadata.filterKeys { it in balancedIds },
-                artistIds = balancedIds.associateWith(artistIds::getValue))
+                artistIds = balancedIds.associateWith { artistIds.getValue(it) })
                 .predict(metadata.getValue(candidate))
-            assertEquals(128, requireNotNull(raw).olderSupport)
-            assertTrue(raw.affinity > 0.99)
-            assertEquals(3, requireNotNull(balanced).olderSupport)
-            assertEquals(-0.25, balanced.affinity, 1e-12)
+            val rawPrediction = requireNotNull(raw)
+            val balancedPrediction = requireNotNull(balanced)
+            assertEquals(128, rawPrediction.olderSupport)
+            assertTrue(rawPrediction.affinity > 0.99)
+            assertEquals(3, balancedPrediction.olderSupport)
+            assertEquals(-0.25, balancedPrediction.affinity, 1e-12)
         } finally {
             db.close()
         }
