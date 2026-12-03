@@ -6,10 +6,11 @@ import sqlite3
 import tarfile
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
+from uuid import UUID
 
 TAGS = ("indie pop", "alternative rock", "trap", "house", "neo soul", "jazz fusion",
         "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
-WIDTHS = {"tag": 3, "recording_tag": 4, "recording": 9, "artist_credit_name": 5,
+WIDTHS = {"tag": 3, "recording_tag": 4, "recording": 9, "artist": 19, "artist_credit": 7, "artist_credit_name": 5,
           "track": 12, "medium": 9, "release": 14, "release_status": 6,
           "release_group": 8, "release_group_primary_type": 6, "isrc": 5}
 CORE = set(WIDTHS) - {"tag", "recording_tag"}
@@ -18,7 +19,9 @@ SCHEMA = '''
 CREATE TABLE tag(id INTEGER PRIMARY KEY, name TEXT UNIQUE);
 CREATE TABLE recording_tag(recording INTEGER,tag INTEGER,count INTEGER,PRIMARY KEY(recording,tag)) WITHOUT ROWID;
 CREATE TABLE recording(id INTEGER PRIMARY KEY,artist_credit INTEGER,video INTEGER);
-CREATE TABLE artist_credit_name(artist_credit INTEGER PRIMARY KEY);
+CREATE TABLE artist(id INTEGER PRIMARY KEY,gid TEXT NOT NULL);
+CREATE TABLE artist_credit(id INTEGER PRIMARY KEY,artist_count INTEGER NOT NULL);
+CREATE TABLE artist_credit_name(artist_credit INTEGER,position INTEGER,artist INTEGER,PRIMARY KEY(artist_credit,position)) WITHOUT ROWID;
 CREATE TABLE track(recording INTEGER,medium INTEGER,is_data_track INTEGER,PRIMARY KEY(recording,medium,is_data_track)) WITHOUT ROWID;
 CREATE TABLE medium(id INTEGER PRIMARY KEY,release INTEGER);
 CREATE TABLE "release"(id INTEGER PRIMARY KEY,status INTEGER,release_group INTEGER);
@@ -31,7 +34,9 @@ INSERTS = {
     "tag": "INSERT INTO tag VALUES (?,?)",
     "recording_tag": "INSERT INTO recording_tag VALUES (?,?,?)",
     "recording": "INSERT INTO recording VALUES (?,?,?)",
-    "artist_credit_name": "INSERT OR IGNORE INTO artist_credit_name VALUES (?)",
+    "artist": "INSERT OR IGNORE INTO artist VALUES (?,?)",
+    "artist_credit": "INSERT INTO artist_credit VALUES (?,?)",
+    "artist_credit_name": "INSERT OR IGNORE INTO artist_credit_name VALUES (?,?,?)",
     "track": "INSERT OR IGNORE INTO track VALUES (?,?,?)",
     "medium": "INSERT INTO medium VALUES (?,?)",
     "release": 'INSERT INTO "release" VALUES (?,?,?)',
@@ -82,9 +87,25 @@ def fields(stream, name):
             raise ValueError(f"schema mismatch in {name}, row {number}")
         yield parts
 
-def projected(name, p, candidates):
-    if name == "recording":
-        return (ident(p[0]), ident(p[3]), boolean(p[8])) if ident(p[0]) in candidates else None
+def projected(name, p, candidates, credit_candidates):
+    if name == "artist":
+        return ident(p[0]), str(UUID(p[1].decode("ascii")))
+    if name == "artist_credit":
+        credit = ident(p[0])
+        if credit not in credit_candidates:
+            return None
+        count = int(p[2])
+        if count < 0:
+            raise ValueError("negative artist credit count")
+        return credit, count
+    if name == "artist_credit_name":
+        credit = ident(p[0])
+        if credit not in credit_candidates:
+            return None
+        position = int(p[1])
+        if position < 0:
+            raise ValueError("negative artist credit position")
+        return credit, position, ident(p[2])
     if name == "track":
         if ident(p[2]) not in candidates:
             return None
@@ -94,8 +115,6 @@ def projected(name, p, candidates):
         return ident(p[2]), ident(p[3]), data
     if name == "isrc":
         return (ident(p[1]),) if ident(p[1]) in candidates else None
-    if name == "artist_credit_name":
-        return (ident(p[0]),)
     if name == "medium":
         return ident(p[0]), ident(p[1])
     if name == "release":
@@ -106,13 +125,42 @@ def projected(name, p, candidates):
         return ident(p[0]), p[1].decode("utf-8")
     raise ValueError("unexpected table")
 
-def load_core(db, core, candidates):
-    for name, stream in tables(core, CORE):
+def load_core(db, core, candidates, include_recording_identity=False):
+    # Opt-in, ephemeral projection for the compact shard experiment only.
+    # The existing aggregate audit continues to omit recording UUIDs.
+    if include_recording_identity:
+        db.execute("CREATE TABLE recording_identity(id INTEGER PRIMARY KEY,gid TEXT NOT NULL UNIQUE)")
+    credit_candidates = set()
+    scanned = kept = 0
+    for name, stream in tables(core, {"recording"}):
+        for p in fields(stream, name):
+            scanned += 1
+            recording = ident(p[0])
+            if recording not in candidates:
+                continue
+            credit = ident(p[3])
+            db.execute(INSERTS["recording"], (recording, credit, boolean(p[8])))
+            if include_recording_identity:
+                gid = p[1].decode("ascii")
+                try:
+                    parsed = UUID(gid)
+                except ValueError:
+                    raise ValueError("invalid recording identity in core projection") from None
+                if parsed.int == 0 or str(parsed) != gid:
+                    raise ValueError("noncanonical recording identity in core projection")
+                db.execute("INSERT INTO recording_identity VALUES (?,?)", (recording, gid))
+            credit_candidates.add(credit)
+            kept += 1
+        db.commit()
+    print(f"MB_ELIGIBILITY_TABLE recording scanned={scanned} projected={kept}", flush=True)
+
+    wanted = CORE - {"recording"}
+    for name, stream in tables(core, wanted):
         batch = []
         scanned = kept = 0
         for p in fields(stream, name):
             scanned += 1
-            row = projected(name, p, candidates)
+            row = projected(name, p, candidates, credit_candidates)
             if row is None:
                 continue
             kept += 1
@@ -180,14 +228,14 @@ def summarize(rows):
                        "cutoff_needs_tiebreaker": above+tied > 12 if cutoff is not None else None})
     return result
 
-def audit(derived, core, database, query):
+def audit(derived, core, database, query, include_recording_identity=False):
     with sqlite3.connect(database) as db:
         db.execute("PRAGMA journal_mode=OFF")
         db.execute("PRAGMA synchronous=OFF")
         db.execute("PRAGMA temp_store=FILE")
         db.executescript(SCHEMA)
         candidates = load_derived(db, derived)
-        load_core(db, core, candidates)
+        load_core(db, core, candidates, include_recording_identity=include_recording_identity)
         db.row_factory = sqlite3.Row
         rows = [dict(r) for r in db.execute(query)]
         count = db.execute("SELECT count(*) FROM recording_tag").fetchone()[0]
@@ -198,7 +246,7 @@ def audit(derived, core, database, query):
                 "source_license": "Core CC0; supplementary and derived report CC BY-NC-SA 3.0",
                 "source_url": "https://musicbrainz.org/doc/MusicBrainz_Database/Download",
                 "target": 12, "not_measured": ["semantic_precision", "runtime_search_recall",
-                    "complete_artist_mbid_identity", "playback_availability", "popularity"],
+                    "live_api_identity_recall", "semantic_precision", "playback_availability", "popularity"],
                 "scenarios": summarize(rows), "histogram": rows}
 
 def main():
