@@ -52,6 +52,8 @@ class MusicBrainzCompactShardResolutionTest {
     @Test fun identityCreditTagAndAudioEvidenceAreHardGates() = runBlocking {
         for (alter in listOf<(MusicBrainzShardCurrentProof) -> MusicBrainzShardCurrentProof>(
             { it.copy(recordingMbid=id(999)) },
+            { it.copy(title=" ") },
+            { it.copy(artistDisplay="") },
             { it.copy(orderedArtistMbids=null) },
             { it.copy(orderedArtistMbids=listOf(id(999))) },
             { it.copy(currentTag=null) },
