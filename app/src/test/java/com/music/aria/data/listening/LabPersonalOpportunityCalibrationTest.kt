@@ -112,6 +112,7 @@ class LabPersonalOpportunityCalibrationTest {
                     val opportunity = opportunities.getValue(choice.startedAt)
                     assertEquals(1008 - index, baselinePool.size)
                     assertEquals(baselinePool.size, opportunity.original.size)
+                    assertEquals(baselinePool.toSet(), opportunity.original.toSet())
                     val personalRank = opportunity.original.indexOf(choice.recordingId) + 1
                     val projectedRank = opportunity.projected.indexOf(choice.recordingId) + 1
                     assertTrue(baselineRank in 1..ids.size)
