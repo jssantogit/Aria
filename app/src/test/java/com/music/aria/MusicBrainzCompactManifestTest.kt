@@ -401,4 +401,22 @@ class MusicBrainzCompactManifestTest {
         }
     }
 
+
+    @Test fun oversizedBundleIsRejectedBeforeAnyFloorCommit() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-bundle-size")
+        try {
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            val data=manifest()
+            val oversized=ByteArray(32_000_001)
+            assertEquals(
+                MusicBrainzManifestBundleAdmission.ShardRejected(-1,MusicBrainzCompactShardRejection.SIZE_LIMIT),
+                store.admitBundle(data,sign(data),listOf(oversized),now,3600,true){true},
+            )
+            assertEquals(MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
+                store.admitBundle(data,sign(data),listOf(shard),now,3600){true})
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
 }
