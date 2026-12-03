@@ -6,11 +6,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.aria.data.providers.ProviderReadLease
 import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.download.SoulseekBatchPlan
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Queue entries remain callback-scoped and cannot be retained by a preview. */
 internal typealias A0NativeEditionQueueCommit =
@@ -53,18 +55,64 @@ internal class A0NativeEditionPreparation(
         entries:List<SoulseekBatchPlan.Entry>,
         private val generation:Long,
         private val consent:A0AndroidAutoConsent.Ticket?,
+        private val workerRefresh:suspend ()->Boolean,
+        private val revokeSource:()->Unit,
     ) {
+        private enum class State { ARMED, CLAIMING, CLAIMED, REVOKED }
+        private val state=AtomicReference(State.ARMED)
+        private val sourceClosed=AtomicBoolean(false)
         // The same prepared objects are retained by Downloads' defensive
         // Entry.copy(); an independently rebuilt or reordered batch is not
         // the batch actually observed at this admission boundary.
         private val slots=entries.toList()
-        fun isCurrentFor(
+
+        private fun matches(
             key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
             expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
         ):Boolean = key==sourceKey && slots.isNotEmpty() && slots==entries &&
-            generation==expectedGeneration && consent==expectedConsent &&
-            lease.isCurrentFor(gate)
+            generation==expectedGeneration && expectedGeneration!=null &&
+            consent!=null && consent==expectedConsent && lease.isCurrentFor(gate)
 
+        fun isCurrentFor(
+            key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
+            expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
+        ):Boolean = (state.get()==State.ARMED || state.get()==State.CLAIMED) &&
+            matches(key,gate,entries,expectedGeneration,expectedConsent)
+
+        /** Fresh native-provider and exact Room checkpoint before A3 or sockets. */
+        suspend fun claim(
+            key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
+            expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
+            current:()->Boolean,
+        ):Boolean {
+            if(!state.compareAndSet(State.ARMED,State.CLAIMING))return false
+            return try {
+                val valid=matches(key,gate,entries,expectedGeneration,expectedConsent) &&
+                    current() && withTimeoutOrNull(45_000L) { workerRefresh() }==true &&
+                    current() && matches(key,gate,entries,expectedGeneration,expectedConsent)
+                if(!valid || !state.compareAndSet(State.CLAIMING,State.CLAIMED)) {
+                    revoke()
+                    false
+                } else {
+                    closeSource()
+                    true
+                }
+            }catch(cancelled:CancellationException) {
+                revoke()
+                throw cancelled
+            }catch(_:Exception) {
+                revoke()
+                false
+            }
+        }
+
+        private fun closeSource() {
+            if(sourceClosed.compareAndSet(false,true))revokeSource()
+        }
+        fun revoke() {
+            state.set(State.REVOKED)
+            closeSource()
+        }
         override fun toString()="NativeEditionEvidenceTicket(redacted)"
     }
 
@@ -72,6 +120,7 @@ internal class A0NativeEditionPreparation(
         val trackCount:Int,
         val refresh:suspend ()->Boolean,
         internal val evidenceLease:ProviderReadLease?=null,
+        internal val workerRefresh:suspend ()->Boolean=refresh,
         private val commit:suspend (
             ProviderReadLease,Long,()->Boolean,A0NativeEditionQueueCommit,
         )->Boolean = { _,_,_,_ -> false },
@@ -85,10 +134,13 @@ internal class A0NativeEditionPreparation(
 
     private class Fence(private val current:()->Boolean) {
         private val revoked=AtomicBoolean(false)
+        private val routeDetached=AtomicBoolean(false)
         fun revoke() { revoked.set(true) }
+        /** A queued request outlives its menu; its provider lease remains the authority. */
+        fun detachRoute() { if(!revoked.get())routeDetached.set(true) }
         fun isCurrent():Boolean {
             if(revoked.get())return false
-            val result=try {
+            val result=if(routeDetached.get())true else try {
                 current()
             }catch(cancelled:CancellationException) {
                 revoke()
@@ -121,7 +173,7 @@ internal class A0NativeEditionPreparation(
                     fence.revoke()
                     return@withCancellation null
                 }
-                Preview(key,result.trackCount,fence::isCurrent,fence::revoke,
+                Preview(key,result.trackCount,fence::isCurrent,fence::revoke,fence::detachRoute,
                     registerCancellation,result,commitLease,expectedDownloadGeneration,expectedConsent)
             }
         }catch(cancelled:CancellationException) {
@@ -138,6 +190,7 @@ internal class A0NativeEditionPreparation(
         val trackCount:Int,
         private val current:()->Boolean,
         private val revoke:()->Unit,
+        private val detachRoute:()->Unit,
         private val registerCancellation:(Job)->(()->Unit),
         private val observation:Observation,
         private val downloadLease:ProviderReadLease?,
@@ -172,7 +225,9 @@ internal class A0NativeEditionPreparation(
          * quality/consent are rechecked at the synchronous queue commit.
          */
         internal suspend fun submit(queue:(List<SoulseekBatchPlan.Entry>,Long,String)->Boolean):Boolean =
-            submitBound { entries,generation,key,_ -> queue(entries,generation,key) }
+            submitBound { entries,generation,key,ticket ->
+                try { queue(entries,generation,key) } finally { ticket?.revoke() }
+            }
 
         /** Evidence may only be emitted with the exact freshly observed batch. */
         internal suspend fun submitBound(
@@ -186,9 +241,9 @@ internal class A0NativeEditionPreparation(
                     invalidate()
                     return@withLock false
                 }
+                val callbackUsed=AtomicBoolean(false)
+                val queueAccepted=AtomicBoolean(false)
                 try {
-                    val callbackUsed=AtomicBoolean(false)
-                    val queueAccepted=AtomicBoolean(false)
                     withCancellation(registerCancellation) {
                         current() && observation.submit(lease,generation,current) { entries ->
                             // A provider adapter may not call the admission
@@ -197,25 +252,44 @@ internal class A0NativeEditionPreparation(
                                 (observation.evidenceLease!=null && entries.size!=trackCount))
                                 false
                             else {
-                                val accepted=queue(entries,generation,sourceKey,
-                                    observation.evidenceLease?.let {
-                                        EvidenceTicket(sourceKey,it,entries,generation,expectedConsent)
-                                    })
-                                if(accepted)queueAccepted.set(true)
+                                val ticket=observation.evidenceLease?.let {
+                                    EvidenceTicket(sourceKey,it,entries,generation,expectedConsent,
+                                        observation.workerRefresh,revoke)
+                                }
+                                // Detach only after the provider adapter has refreshed
+                                // and revalidated the exact Room batch at queue commit.
+                                if(ticket!=null)detachRoute() else revoke()
+                                val accepted=try {
+                                    queue(entries,generation,sourceKey,ticket)
+                                }catch(error:Exception) {
+                                    ticket?.revoke()
+                                    throw error
+                                }
+                                if(accepted)queueAccepted.set(true) else ticket?.revoke()
                                 accepted
                             }
                         }
                     }
-                    invalidate()
-                    // Report only the actual queue admission, not an
-                    // adapter's Boolean claim without invoking the callback.
+                    revoked=true
+                    if(!queueAccepted.get())invalidate()
+                    // The queue callback, not the adapter's Boolean, is the
+                    // authority for whether a worker request was actually admitted.
                     queueAccepted.get()
                 }catch(cancelled:CancellationException) {
-                    invalidate()
+                    if(queueAccepted.get()) {
+                        revoked=true
+                        detachRoute()
+                    } else invalidate()
                     throw cancelled
                 }catch(_:Exception) {
-                    invalidate()
-                    false
+                    if(queueAccepted.get()) {
+                        revoked=true
+                        detachRoute()
+                        true
+                    } else {
+                        invalidate()
+                        false
+                    }
                 }
             }
 
@@ -251,23 +325,26 @@ internal class A0NativeEditionPreparation(
                     is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
-                                preview.submit(lease,expectedGeneration,queueCurrent,queue)
-                            }
+                            Observation(trackCount=preview.trackCount,refresh=preview::revalidate,
+                                evidenceLease=preview.evidenceLease,workerRefresh=preview::refreshForWorker) { lease,expectedGeneration,queueCurrent,queue ->
+                                    preview.submit(lease,expectedGeneration,queueCurrent,queue)
+                                }
                         }
                     is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
-                                preview.submit(lease,expectedGeneration,queueCurrent,queue)
-                            }
+                            Observation(trackCount=preview.trackCount,refresh=preview::revalidate,
+                                evidenceLease=preview.evidenceLease,workerRefresh=preview::refreshForWorker) { lease,expectedGeneration,queueCurrent,queue ->
+                                    preview.submit(lease,expectedGeneration,queueCurrent,queue)
+                                }
                         }
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
-                                preview.submit(lease,expectedGeneration,queueCurrent,queue)
-                            }
+                            Observation(trackCount=preview.trackCount,refresh=preview::revalidate,
+                                evidenceLease=preview.evidenceLease,workerRefresh=preview::refreshForWorker) { lease,expectedGeneration,queueCurrent,queue ->
+                                    preview.submit(lease,expectedGeneration,queueCurrent,queue)
+                                }
                         }
                 }
             }
