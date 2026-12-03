@@ -286,8 +286,8 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
                 fixture.resolver,fixture.tree,"Fixture Track.wav","audio/x-wav")
             fail("Existing renamed document must prevent a duplicate")
         }catch(_:java.io.IOException){}
-        assertEquals(1,fixture.provider.creates)
-        assertEquals(listOf("Fixture Track.wav"),fixture.provider.visibleNames())
+        assertEquals(1,A2FixtureDocumentsProvider.creates())
+        assertEquals(listOf("Fixture Track.wav"),A2FixtureDocumentsProvider.visibleNames())
     }
 
     @Test fun safRenameIdentityRecordedFailureStillLeavesOriginalFenceAndNoDuplicate() {
@@ -327,9 +327,9 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
             source.delete()
             refuseAliasCommit=false
         }
-        assertEquals(1,fixture.provider.creates)
-        assertEquals(1,fixture.provider.renames)
-        assertEquals(listOf("Fixture Track.wav"),fixture.provider.visibleNames())
+        assertEquals(1,A2FixtureDocumentsProvider.creates())
+        assertEquals(1,A2FixtureDocumentsProvider.renames())
+        assertEquals(listOf("Fixture Track.wav"),A2FixtureDocumentsProvider.visibleNames())
         val restarted=A3AcquisitionLedger(store)
         assertEquals(1,restarted.interruptActiveOnColdStart())
         val recovered=A3AcquisitionLedger(store).get(id)!!
@@ -345,8 +345,8 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
                 fixture.resolver,fixture.tree,"Fixture Track.wav","audio/x-wav")
             fail("Provider-visible renamed document must prevent duplicate creation")
         }catch(_:java.io.IOException){}
-        assertEquals(1,fixture.provider.creates)
-        assertEquals(listOf("Fixture Track.wav"),fixture.provider.visibleNames())
+        assertEquals(1,A2FixtureDocumentsProvider.creates())
+        assertEquals(listOf("Fixture Track.wav"),A2FixtureDocumentsProvider.visibleNames())
     }
 
 }
