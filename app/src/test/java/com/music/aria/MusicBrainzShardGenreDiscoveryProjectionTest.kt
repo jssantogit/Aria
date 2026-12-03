@@ -90,17 +90,19 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         val result=MusicBrainzShardResolution(
             MusicBrainzShardResolutionStatus.TARGET_REACHED,listOf(verified(1)),1,0,0,
         )
+        val proofStarted=floor.snapshotEpochSeconds+50
         val completed=floor.snapshotEpochSeconds+60
-        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result,completed)
+        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result,proofStarted,completed)
         fun rows(
             current:MusicBrainzManifestFloor?=floor,
             now:Long=completed,
+            proofStartedAt:Long=proofStarted,
             resolvedAt:Long=completed,
             maxSnapshotAge:Long=3600,
             maxLiveAge:Long=300,
             authorized:Boolean=true,
         )=musicBrainzShardGenreDiscoveryRows(
-            session.copy(resolvedAtEpochSeconds=resolvedAt),
+            session.copy(proofStartedAtEpochSeconds=proofStartedAt,resolvedAtEpochSeconds=resolvedAt),
             current,now,maxSnapshotAge,maxLiveAge,authorized,
         )
         assertEquals(1,rows().size)
@@ -110,6 +112,10 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         assertTrue(rows(now=floor.snapshotEpochSeconds+3601,maxLiveAge=5000).isEmpty())
         assertTrue(rows(resolvedAt=completed+1).isEmpty())
         assertTrue(rows(resolvedAt=floor.snapshotEpochSeconds-1).isEmpty())
+        assertTrue(rows(now=floor.snapshotEpochSeconds+400,
+            proofStartedAt=floor.snapshotEpochSeconds+99,
+            resolvedAt=floor.snapshotEpochSeconds+400).isEmpty())
+        assertTrue(rows(proofStartedAt=floor.snapshotEpochSeconds-1).isEmpty())
         assertTrue(musicBrainzShardGenreDiscoveryRows(
             MusicBrainzSignedShardSessionResult.StorageUnavailableOrNotEnrolled,
             floor,completed,3600,300,true,
