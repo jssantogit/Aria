@@ -34,6 +34,8 @@ internal object A2LocalAudioPublisher {
     interface PendingDestination {
         /** Stable provider URI for this exact pending item, available before visibility. */
         fun recoveryUri():String
+        /** Best-known identity after a provider operation, even if it throws. */
+        fun currentUri():String=recoveryUri()
         fun openStream():OutputStream
         /** Make file visible only when the copy has been checked and closed. */
         fun publish():String
@@ -49,6 +51,7 @@ internal object A2LocalAudioPublisher {
         observedSha256Hex:String,
         destination:DestinationFactory,
         onDestinationReserved:(String)->Unit={},
+        onDestinationIdentityChanged:(String,String)->Unit={_,_->},
         onDestinationAborted:(String)->Unit={},
         isCancelled:()->Boolean={false},
     ):Published {
@@ -116,11 +119,23 @@ internal object A2LocalAudioPublisher {
             }
             if(!observedDigest.equals(observedSha256Hex,ignoreCase=true))
                 throw IOException("A2 private receipt SHA-256 mismatch")
-            val uri=pending.publish()
+            val uri=try {
+                pending.publish()
+            }catch(error:Exception) {
+                val observed=runCatching { pending.currentUri() }.getOrNull()
+                if(observed!=null && observed!=recoveryUri && observed.startsWith("content://"))
+                    onDestinationIdentityChanged(recoveryUri,observed)
+                throw error
+            }
             if(!uri.startsWith("content://"))
                 throw IOException("A2 published destination did not return a content URI")
-            if(uri!=recoveryUri)
+            if(uri!=recoveryUri) {
+                // SAF providers may replace the document ID on rename. Record
+                // the returned identity before refusing AVAILABLE; if this
+                // write fails, the original reservation still fences retries.
+                onDestinationIdentityChanged(recoveryUri,uri)
                 throw IOException("A2 provider changed the reserved destination identity during publication")
+            }
             published=true
             return Published(uri,total,observedDigest,mime)
         }finally{
