@@ -78,6 +78,14 @@ internal class MusicBrainzManifestFloorStore(
             return@locked MusicBrainzManifestBundleAdmission.ShardRejected(
                 -1, MusicBrainzCompactShardRejection.SCOPE_MISMATCH,
             )
+        var aggregateBytes = 0L
+        for (payload in shardPayloads) {
+            aggregateBytes += payload.size.toLong()
+            if (aggregateBytes > MAX_BUNDLE_BYTES)
+                return@locked MusicBrainzManifestBundleAdmission.ShardRejected(
+                    -1, MusicBrainzCompactShardRejection.SIZE_LIMIT,
+                )
+        }
         val shards = ArrayList<MusicBrainzCompactShardRead.Available>(verified.entries.size)
         for ((index, entry) in verified.entries.withIndex()) {
             when (val result = MusicBrainzCompactManifestVerifier.readShard(
@@ -236,5 +244,6 @@ internal class MusicBrainzManifestFloorStore(
         val processLock = Any()
         const val MAGIC = 0x4d424631 // MBF1
         val digestPattern = Regex("[0-9a-f]{64}")
+        const val MAX_BUNDLE_BYTES = 32_000_000
     }
 }
