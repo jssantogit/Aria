@@ -63,6 +63,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val publishedByteDigest:String?=null,
         /** Exact provider identity durably reserved before A2 makes the destination visible. */
         val pendingContentUri:String?=null,
+        /** Other provider identities observed for the same uncertain SAF destination. */
+        val destinationUriAliases:List<String> = emptyList(),
     )
 
     /** Input exists only during explicit admission, never in A3 persistence. */
@@ -381,13 +383,34 @@ internal class A3AcquisitionLedger(private val store:Store) {
         next
     }
 
-    /** Clear a reservation only after A2 positively confirms that its pending
-     * destination was removed. Failure leaves a recoverable conservative fence. */
+    /** Persist a provider-returned URI when SAF rename changes document identity. */
+    fun recordDestinationUriAlias(id:String,reservedUri:String,observedUri:String):Entry =
+        synchronized(lock) {
+            require(validUri(reservedUri) && validUri(observedUri)) {
+                "A3 destination alias requires content URIs"
+            }
+            val old=items[id] ?: error("A3 unknown acquisition ID")
+            check(old.phase==Phase.PUBLISHING && old.pendingContentUri==reservedUri) {
+                "A3 destination alias requires its original PUBLISHING reservation"
+            }
+            if(observedUri==reservedUri || observedUri in old.destinationUriAliases)
+                return@synchronized old
+            check(items.values.none { row -> row.id!=id &&
+                (row.contentUri==observedUri || row.pendingContentUri==observedUri ||
+                    observedUri in row.destinationUriAliases)
+            }) { "A3 observed destination URI already reserved or owned" }
+            check(old.destinationUriAliases.size<4) { "A3 destination alias limit exceeded" }
+            val next=old.copy(destinationUriAliases=old.destinationUriAliases+observedUri)
+            commit(items + (id to next))
+            next
+        }
+
+    /** Clear every identity only after A2 positively confirms exact-item deletion. */
     fun clearDestinationReservation(id:String,contentUri:String):Boolean=synchronized(lock) {
         val old=items[id] ?: return@synchronized false
         if(old.phase!=Phase.PUBLISHING || old.pendingContentUri!=contentUri)
             return@synchronized false
-        commit(items + (id to old.copy(pendingContentUri=null)))
+        commit(items + (id to old.copy(pendingContentUri=null,destinationUriAliases=emptyList())))
         true
     }
 
@@ -404,6 +427,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
             check(old.phase==Phase.PUBLISHING){"A3 cannot claim uncompleted transfer"}
             check(old.pendingContentUri==null || old.pendingContentUri==contentUri) {
                 "A3 published URI differs from its reserved destination"
+            }
+            check(old.destinationUriAliases.isEmpty()) {
+                "A3 cannot commit AVAILABLE while provider destination identity is ambiguous"
             }
             check(items.values.none { it.id!=id &&
                 (it.contentUri==contentUri || it.pendingContentUri==contentUri)
@@ -435,14 +461,16 @@ internal class A3AcquisitionLedger(private val store:Store) {
             check(old.phase==Phase.PUBLISHING) {
                 "A3 may only reconcile a previously publishing artifact"
             }
-            check(old.pendingContentUri==null || old.pendingContentUri==contentUri) {
-                "A3 reconciliation URI differs from its reserved destination"
+            check(contentUri in (listOfNotNull(old.pendingContentUri)+old.destinationUriAliases)) {
+                "A3 reconciliation URI was not observed for this destination"
             }
             check(items.values.none { it.id!=id &&
                 (it.contentUri==contentUri || it.pendingContentUri==contentUri)
             }){"A3 reconciliation URI already reserved or owned"}
+            val candidates=(listOfNotNull(old.pendingContentUri)+old.destinationUriAliases).distinct()
             val next=old.copy(phase=Phase.RECONCILE,
-                contentUri=contentUri,byteCount=byteCount,pendingContentUri=null)
+                contentUri=contentUri,byteCount=byteCount,pendingContentUri=null,
+                destinationUriAliases=candidates.filterNot { it==contentUri })
             commit(items + (id to next))
             next
         }
@@ -532,13 +560,20 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 (it.phase !in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
                     (it.contentUri!=null || it.byteCount!=null)) ||
                 (it.pendingContentUri!=null &&
-                    (it.phase!=Phase.PUBLISHING || !validUri(it.pendingContentUri)))
+                    (it.phase!=Phase.PUBLISHING || !validUri(it.pendingContentUri))) ||
+                it.destinationUriAliases.size>4 ||
+                it.destinationUriAliases.distinct().size!=it.destinationUriAliases.size ||
+                it.destinationUriAliases.any { uri -> !validUri(uri) ||
+                    uri==it.contentUri || uri==it.pendingContentUri } ||
+                (it.destinationUriAliases.isNotEmpty() &&
+                    it.phase !in setOf(Phase.PUBLISHING,Phase.RECONCILE))
             } || decoded.jobs.map{it.id}.toSet().size!=decoded.jobs.size ||
             decoded.jobs.flatMap(::recordingDigests).let { it.distinct().size!=it.size } ||
             decoded.jobs.mapNotNull{it.autoReleaseDigest}.distinct().size !=
                 decoded.jobs.count { it.autoReleaseDigest!=null } ||
-            (decoded.jobs.mapNotNull { it.contentUri } + decoded.jobs.mapNotNull { it.pendingContentUri })
-                .let { it.distinct().size!=it.size }) {
+            (decoded.jobs.flatMap { row ->
+                listOfNotNull(row.contentUri,row.pendingContentUri)+row.destinationUriAliases
+            }).let { it.distinct().size!=it.size }) {
             throw IOException("A3 acquisition journal consistency violation")
         }
         autoSalt=decoded.autoSalt
