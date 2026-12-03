@@ -71,7 +71,7 @@ class OpportunityCalibrationReportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse(row(signed))
         reversed_exposure = values.copy()
-        reversed_exposure[25] = 1
+        reversed_exposure[24] = 1
         with self.assertRaises(ValueError):
             parse(row(reversed_exposure))
 
