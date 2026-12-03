@@ -57,17 +57,17 @@ internal class LabPersonalContentLearner {
                     .thenBy { it.recordingId },
             ).take(128)
         }
-        val older = bounded(false)
-        val recent = bounded(true)
+        fun hasCanonicalArtist(id: String): Boolean =
+            artistIds == null || artistIds[id]?.isNotBlank() == true
+        val older = bounded(false).filter { hasCanonicalArtist(it.recordingId) }
+        val recent = bounded(true).filter { hasCanonicalArtist(it.recordingId) }
         if (older.isEmpty() && recent.isEmpty()) return emptyMap()
         fun seeds(samples: List<LabFactorSample>) = samples.map {
             LabPersonalEvidenceSeed(it.recordingId, it.target, it.weight, it.recordingId in direct)
         }
         val donorIds = (older + recent).mapTo(hashSetOf()) { it.recordingId }
-        val donorArtistIds = if (artistIds == null) emptyMap() else {
-            require(donorIds.all { id -> artistIds[id]?.isNotBlank() == true })
+        val donorArtistIds = if (artistIds == null) emptyMap() else
             donorIds.associateWith { artistIds.getValue(it) }
-        }
         val profile = LabPersonalContentProfile(seeds(older), seeds(recent),
             metadata.filterKeys { it in donorIds }, artistIds = donorArtistIds)
         return metadata.toSortedMap().mapNotNull { (id, row) ->
