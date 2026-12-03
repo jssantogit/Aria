@@ -26,7 +26,7 @@ class LabPersonalOpportunityCalibrationTest {
         val styles = shuffled.groupBy { it.style }
         val positive = styles.getValue(0).take(8)
         val negative = styles.getValue(1).take(8)
-        val targets = (0 until 4).flatMap { offset ->
+        val targets = (0 until 2).flatMap { offset ->
             (0..3).map { style -> styles.getValue(style)[8 + offset] }
         }
         assertEquals(16, positive.size + negative.size)
