@@ -14,7 +14,7 @@ SCOPE = "complete_fixed_corpus_recording_tag_join_to_core_snapshot"
 TARGET = 12
 CAP = 1024
 
-def prove(core, derived, database, query, snapshot, reference):
+def prove(core, derived, database, query, snapshot, reference, *, on_encoded=None):
     if reference.get("snapshot") != snapshot or reference.get("scope") != SCOPE:
         raise ValueError("reference snapshot/scope mismatch")
     if database.exists():
@@ -43,6 +43,10 @@ def prove(core, derived, database, query, snapshot, reference):
                     tiers[votes] = count
             result = from_projection(db, query, UUID(names[tag][1]), tag,
                                      int(stamp.timestamp()), TARGET, tiers, CAP)
+            # An optional research-only consumer receives the exact in-memory
+            # bytes; the default audit never materializes payloads.
+            if on_encoded is not None:
+                on_encoded(UUID(names[tag][1]), tag, result)
             scenarios.append({"tag": tag, "status": result.status, "eligible": result.eligible,
                 "cutoff": result.cutoff, "above": result.above, "tied": result.tied,
                 "complete_rows": result.complete_rows,
@@ -56,6 +60,7 @@ def prove(core, derived, database, query, snapshot, reference):
             "report_license_url": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
             "modifications": "Exact genre/recording identity projection, eligibility and compact encoding; aggregate counts only.",
             "independent_histogram_verified": True, "real_payloads_retained": False,
+            "ephemeral_payload_consumer": on_encoded is not None,
             "not_measured": ["android_decode", "live_lookup_of_dump_candidates", "semantic_precision", "playback"],
             "scenarios": scenarios}
 
