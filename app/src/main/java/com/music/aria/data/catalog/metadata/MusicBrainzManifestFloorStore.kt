@@ -47,34 +47,6 @@ internal class MusicBrainzManifestFloorStore(
     private val floorPath = directory.resolve("musicbrainz-manifest.floor")
     private val lockPath = directory.resolve("musicbrainz-manifest.lock")
 
-    fun admit(
-        bytes: ByteArray,
-        signature: ByteArray,
-        nowEpochSeconds: Long,
-        maxAgeSeconds: Long,
-        allowInitialEnrollment: Boolean = false,
-        isAuthorized: () -> Boolean,
-    ): MusicBrainzManifestRead? = locked {
-        val floor = readFloor()
-        if (floor == null && !allowInitialEnrollment) return@locked null
-        val result = MusicBrainzCompactManifestVerifier.verify(
-            bytes, signature, pinnedKey, floor, nowEpochSeconds, maxAgeSeconds, isAuthorized,
-        )
-        if (result is MusicBrainzManifestRead.Available) {
-            if (!isAuthorized()) return@locked MusicBrainzManifestRead.Rejected(
-                MusicBrainzManifestRejection.NOT_AUTHORIZED,
-            )
-            if (result.manifest.floor != floor) writeFloor(result.manifest.floor)
-            // Also sync on an idempotent retry after an earlier directory-sync failure.
-            FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
-            // A revocation after committing the floor must not expose the manifest.
-            if (!isAuthorized()) return@locked MusicBrainzManifestRead.Rejected(
-                MusicBrainzManifestRejection.NOT_AUTHORIZED,
-            )
-        }
-        result
-    }
-
     /**
      * Atomic whole-bundle admission for an installer or complete snapshot
      * consumer. Every manifest entry must have exactly one corresponding
