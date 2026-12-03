@@ -48,12 +48,13 @@ internal class MusicBrainzManifestFloorStore(
     private val lockPath = directory.resolve("musicbrainz-manifest.lock")
 
     /**
-     * Atomic in-memory whole-bundle admission for a future installer or
-     * complete snapshot consumer. Every manifest entry must have exactly one
-     * corresponding payload and pass digest, scope, format and freshness
-     * checks before the generation floor is advanced. This does not persist
-     * payloads; crash-safe file installation must precede floor commit in a
-     * future storage transaction.
+     * Whole-bundle admission for a future installer or complete snapshot
+     * consumer. Every manifest entry must have exactly one corresponding
+     * payload and pass digest, scope, format and freshness checks before the
+     * generation floor is advanced. The caller must durably install all
+     * payloads before invoking this method; this store validates supplied
+     * bytes but does not persist them. The installer must coordinate payload
+     * publication and this floor commit as one storage transaction.
      */
     fun admitBundle(
         manifestBytes: ByteArray,
@@ -114,10 +115,12 @@ internal class MusicBrainzManifestFloorStore(
     } ?: MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled
 
     /**
-     * Verify the manifest AND the requested shard before advancing the durable
-     * floor. A corrupt/missing shard must not strand the installation on a
-     * generation whose first requested payload cannot be consumed.
-     * The lock covers only bounded in-memory verification and local disk I/O.
+     * Verify the manifest AND requested shard before advancing the durable
+     * floor. The caller must durably install the supplied shard bytes before
+     * this call; this store does not persist payloads. A corrupt/missing shard
+     * must not strand the installation on a generation whose first requested
+     * payload cannot be consumed. The lock covers bounded verification and
+     * local floor I/O only.
      */
     fun admitShard(
         manifestBytes: ByteArray,
