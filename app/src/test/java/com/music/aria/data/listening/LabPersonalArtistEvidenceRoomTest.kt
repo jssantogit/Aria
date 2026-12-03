@@ -68,7 +68,10 @@ class LabPersonalArtistEvidenceRoomTest {
             assertEquals(setOf("artist-a-1", "artist-a-2", "artist-b-1"), sameArtistReads.flatten().toSet())
 
             val (independentArtists, independentReads) = rerank(artistCredits)
-            assertEquals(0.0, independentArtists.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
+            val positive = labNativeStarTarget(5.0)
+            val negative = labNativeStarTarget(1.0)
+            assertEquals(12.0 * (positive + negative) / 3.0,
+                independentArtists.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
             assertEquals(base.single { it.recordingId == "artist-a-1" },
                 independentArtists.getValue("artist-a-1"))
             assertEquals(base.single { it.recordingId == "artist-a-2" },
@@ -187,8 +190,10 @@ class LabPersonalArtistEvidenceRoomTest {
             val balancedPrediction = requireNotNull(balanced)
             assertEquals(128, rawPrediction.olderSupport)
             assertTrue(rawPrediction.affinity > 0.99)
+            val positive = labNativeStarTarget(5.0)
+            val negative = labNativeStarTarget(1.0)
             assertEquals(3, balancedPrediction.olderSupport)
-            assertEquals(-0.25, balancedPrediction.affinity, 1e-12)
+            assertEquals((positive + 2.0 * negative) / 4.0, balancedPrediction.affinity, 1e-12)
         } finally {
             db.close()
         }
@@ -230,8 +235,11 @@ class LabPersonalArtistEvidenceRoomTest {
                 plan.older, emptyList(), metadata.filterKeys { it in donorIds },
                 artistIds = donorIds.associateWith { artistIds.getValue(it) },
             ).predict(metadata.getValue(candidate)))
-            assertEquals(2, prediction.olderSupport)
-            assertEquals(2.0 / 3.0, prediction.affinity, 1e-12)
+            val positive = labNativeStarTarget(5.0)
+            val negative = labNativeStarTarget(1.0)
+            val artistAMean = (2.0 * positive + 2.0 * negative) / 4.0
+            assertEquals(3, prediction.olderSupport)
+            assertEquals((artistAMean + 2.0 * positive) / 4.0, prediction.affinity, 1e-12)
         } finally {
             db.close()
         }
