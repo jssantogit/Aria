@@ -10,6 +10,7 @@ internal class LabPersonalContentReranker(
     private val openScope: () -> MusicSemanticReadScope?,
     private val policy: PersonalRankerPolicy = PersonalRankerPolicy(),
     private val chunkSize: Int = 400,
+    private val artistIds: () -> Map<String, String> = { emptyMap() },
 ) : ExperimentalPersonalReranker {
     init { require(chunkSize in 1..500) }
 
@@ -32,7 +33,7 @@ internal class LabPersonalContentReranker(
             require(rows.keys == chunk.toSet() && rows.all { (id, row) -> id == row.recordingId })
             metadata.putAll(rows)
         }
-        val predictions = LabPersonalContentLearner().predict(cutoff, events, ratings, metadata)
+        val predictions = LabPersonalContentLearner().predict(cutoff, events, ratings, metadata, artistIds())
         if (predictions.isEmpty() || !scope.isCurrent()) return base
         val ranked = base.map { candidate ->
             currentCoroutineContext().ensureActive()
