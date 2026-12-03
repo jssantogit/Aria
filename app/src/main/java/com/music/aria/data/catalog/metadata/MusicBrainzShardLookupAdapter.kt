@@ -46,8 +46,8 @@ internal class MusicBrainzShardLookupAdapter(
         val artistDisplay = artistDisplayParts
             ?.takeIf { parts -> parts.all { !it.isNullOrBlank() } }
             ?.joinToString("") { it.orEmpty() }?.trim()
-            ?.takeIf { it.isNotBlank() && it.length <= 512 }
-        val title = root.string("title")?.trim()?.takeIf { it.isNotBlank() && it.length <= 240 }
+            ?.takeIf { it.isNotBlank() && it.length <= 512 && it.none(Char::isISOControl) }
+        val title = root.string("title")?.trim()?.takeIf { it.isNotBlank() && it.length <= 240 && it.none(Char::isISOControl) }
         val tag = exactRecordingTagEvidence(root["tags"], exactTag)
         val video = root.flag("video")
         fun observed(release: UUID?) = MusicBrainzShardLookup.Observed(
