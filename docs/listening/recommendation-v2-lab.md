@@ -567,3 +567,6 @@ A Room regression uses 160 positive ratings from artist A and one negative ratin
 
 
 A further directional-support check prevents a mixed artist from counting as independent corroboration when that artist's matching positive and negative recordings cancel to zero. The saturated selector preserves up to two recordings per artist per polarity, rather than allowing the positive side to evict the negative side. A neutral net artist contributes neither positive nor negative support; a candidate needs two distinct artists with nonzero matching direction in the same horizon. A pure regression covers one positive artist plus one internally balanced artist (abstains), then adds a second independent positive artist (predicts with two-source support). This is deliberately stricter than merely counting artists with metadata overlap.
+
+
+The independent opportunity replay now carries a session-local set of already offered RecordingIds into the next decision. Previously offered items remain in the unchanged baseline candidate pool but cannot be promoted again, so the eight measured promotions must be eight distinct recordings rather than repeated exposure to one unsigned item. This is diagnostic state only; it does not mutate Listening history or the production queue.
