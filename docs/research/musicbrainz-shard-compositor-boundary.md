@@ -13,7 +13,7 @@ Research-only integration contract for the dynamic-catalog work in PR #244. This
 
 PR #244 already composes GENRE_COMMUNITY_SONGS from GenreDiscoveryCard / CanonicalCatalogSearchRow and preserves the canonical catalog:RECORDING:<MBID> route. musicBrainzShardGenreDiscoveryRows is a pure projection bridge from MusicBrainzShardResolution to canonical recording rows. It preserves resolver order, drops unauthorized/stale results and grants neither artwork nor playback.
 
-The projection helper has no production caller. It is intended to feed the existing projectGenreCommunityShelf(..., provider = MUSICBRAINZ, mb = rows) path only after the session and permission contract are implemented.
+The pure musicBrainzShardCommunityShelf adapter now maps those rows into the existing GENRE_COMMUNITY_SONGS role, filters already-visible recording MBIDs/routes and caps at 12 while preserving the signed resolver order. It deliberately skips the generic text-credit diversity pass: the shard resolver already performs identity-based diversity within vote tiers, and a second presentation pass could reorder those tiers. Both helpers have deterministic tests but no production caller. The adapter is intended to replace only the MusicBrainz candidate input after the session and permission contract are implemented.
 
 ## Required runtime integration gates
 
