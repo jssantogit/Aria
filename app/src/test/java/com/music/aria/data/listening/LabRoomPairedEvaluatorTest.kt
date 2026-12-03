@@ -1454,10 +1454,12 @@ class LabRoomPairedEvaluatorTest {
                 val reads = mutableListOf<List<String>>()
                 var donorOnly = 0
                 val personalRanks = linkedMapOf<Long, List<String>>()
+                val opportunities = linkedMapOf<Long, LabPersonalOpportunity>()
                 val personal = LabRoomBaselineArm.open(
                     context, fixture.credits,
                     policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES,
                     metadata = metadata,
+                    captureDiscoveryLane = true,
                     onPersonalMetadataBatch = { reads.add(it.toList()) },
                 )
                 val result = try {
@@ -1497,6 +1499,12 @@ class LabRoomPairedEvaluatorTest {
                                     else -> fail("Unexpected per-decision metadata coverage")
                                 }
                                 assertNull(personalRanks.put(request.cutoff, ranking))
+                                val opportunity = requireNotNull(personal.personalDiscoveryOpportunity)
+                                val observed = request.observed.mapTo(hashSetOf()) { it.recordingId }
+                                val rated = request.ratingActions.associate { it.recordingId to it.value }
+                                    .filterValues { it != null }.keys
+                                assertEquals(ranking.filterNot { it in observed || it in rated }, opportunity.original)
+                                assertNull(opportunities.put(request.cutoff, opportunity))
                             }
                         },
                     )
@@ -1555,6 +1563,23 @@ class LabRoomPairedEvaluatorTest {
                         depth.wins, depth.ties, depth.losses,
                     ).joinToString(","))
                 }
+                assertEquals(baselineCache.keys, opportunities.keys)
+                val opportunityPairs = choices.mapIndexed { index, choice ->
+                    val opportunity = opportunities.getValue(choice.startedAt)
+                    assertEquals(1016 - index, opportunity.original.size)
+                    val before = opportunity.original.indexOf(choice.recordingId) + 1
+                    val after = opportunity.projected.indexOf(choice.recordingId) + 1
+                    assertTrue(before > 0 && after > 0)
+                    before to after
+                }
+                val promoted = opportunities.values.mapNotNull { it.promotedFromRank }
+                if (condition == LabMetadataCondition.ABSENT) assertTrue(promoted.isEmpty())
+                println(listOf("ARIA_PERSONAL_OPPORTUNITY_V1", 1, condition.name, 1024, 8,
+                    promoted.size, promoted.sum(),
+                    opportunityPairs.sumOf { it.first }, opportunityPairs.sumOf { it.second },
+                    opportunityPairs.count { it.first <= 10 }, opportunityPairs.count { it.second <= 10 },
+                    opportunityPairs.count { it.second < it.first }, opportunityPairs.count { it.second == it.first },
+                    opportunityPairs.count { it.second > it.first }).joinToString(","))
                 val transitions = result.transitions
                 println(listOf(
                     "ARIA_PERSONAL_SPARSE_NOISE_V2", fixture.version, condition.name,
