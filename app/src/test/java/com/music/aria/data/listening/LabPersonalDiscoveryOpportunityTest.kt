@@ -72,6 +72,17 @@ class LabPersonalDiscoveryOpportunityTest {
         }
     }
 
+    @Test fun currentRatingEligibilityHonorsLatestSetAndClearActions() {
+        val actions = listOf(
+            LabRatingAction("kept", 10L, 5.0),
+            LabRatingAction("cleared", 11L, 4.0),
+            LabRatingAction("other", 12L, 1.0),
+            LabRatingAction("cleared", 13L, null),
+            LabRatingAction("kept", 14L, 4.5),
+        )
+        assertEquals(setOf("kept", "other"), labCurrentlyRatedRecordingIds(actions))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun duplicateIdentityFailsClosed() {
         labPersonalDiscoveryOpportunity(listOf(row("same"), row("same", 0.0)))
