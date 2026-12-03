@@ -14,7 +14,7 @@ SCOPE = "complete_fixed_corpus_recording_tag_join_to_core_snapshot"
 TARGET = 12
 CAP = 1024
 
-def prove(core, derived, database, query, snapshot, reference):
+def prove(core, derived, database, query, snapshot, reference, on_encoded=None):
     if reference.get("snapshot") != snapshot or reference.get("scope") != SCOPE:
         raise ValueError("reference snapshot/scope mismatch")
     if database.exists():
@@ -47,6 +47,8 @@ def prove(core, derived, database, query, snapshot, reference):
                 "cutoff": result.cutoff, "above": result.above, "tied": result.tied,
                 "complete_rows": result.complete_rows,
                 "encoded_bytes": len(result.payload) if result.payload is not None else 0})
+            if on_encoded is not None:
+                on_encoded(UUID(names[tag][1]), tag, result)
     return {"scope": "ephemeral_fixed_corpus_compact_export_aggregate",
             "snapshot": snapshot, "target": TARGET, "cap": CAP,
             "attribution": "MusicBrainz contributors",
