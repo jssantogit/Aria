@@ -41,16 +41,15 @@ internal fun labPersonalDiscoveryOpportunity(
     require(rows.map { it.recordingId }.distinct().size == rows.size)
     require(rows.all { it.recordingId.isNotBlank() && it.personalAdjustment.isFinite() && it.finalScore.isFinite() &&
         (it.stars == null || (it.stars.isFinite() && it.stars in 1.0..5.0)) })
-    val pool = rows.filter {
-        !it.observed && it.stars == null && it.recordingId !in excludedRecordingIds
-    }
+    val pool = rows.filter { !it.observed && it.stars == null }
     val original = pool.map { it.recordingId }
     fun unchanged() = LabPersonalOpportunity(original, original, null)
     if (pool.size <= 10 || pool.take(10).any { it.personalAdjustment <= 0.0 }) return unchanged()
     val displaced = pool[4]
     val index = (10 until pool.size).firstOrNull { i ->
         val candidate = pool[i]
-        candidate.personalAdjustment == 0.0 && displaced.finalScore - candidate.finalScore <= 10.0
+        candidate.recordingId !in excludedRecordingIds && candidate.personalAdjustment == 0.0 &&
+            displaced.finalScore - candidate.finalScore <= 10.0
     } ?: return unchanged()
     val projected = original.toMutableList()
     projected.add(4, projected.removeAt(index))
