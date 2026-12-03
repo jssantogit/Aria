@@ -51,6 +51,12 @@ class MusicBrainzShardBundleRoundtripTest {
             assertEquals(count,verified.entries.size)
             var total=0
             val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
+            if(live) {
+                assertEquals(setOf("indie pop","alternative rock","neo soul","jazz fusion",
+                    "death metal","baroque","dark ambient","trap","house","black metal",
+                    "indie folk","post-punk"),verified.entries.map { it.descriptor.exactTag }.toSet())
+                assertEquals(12,count)
+            }"
             val adapter=if(live) {
                 val capability=ProviderCapability.CATALOG_SEARCH
                 val provider=BuiltInProviderKeys.MUSICBRAINZ
@@ -116,6 +122,7 @@ class MusicBrainzShardBundleRoundtripTest {
             println("MB_ROUNDTRIP_READER entries=$count rows=$total")
             if(live) {
                 assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
+                assertEquals("two live candidates per genre",count*2,liveAttempts)
                 assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
                 assertEquals("no identity corruption",0,liveInvalid)
                 println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes invalid=$liveInvalid")
