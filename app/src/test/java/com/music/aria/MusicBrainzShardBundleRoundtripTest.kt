@@ -49,6 +49,12 @@ class MusicBrainzShardBundleRoundtripTest {
         val storage=Files.createTempDirectory(directory,"floor-")
         try {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
+            val denied=store.admitBundle(manifest,signature,payloads,now,604800,true){false}
+            assertEquals("authorization denial must fail before integrity admission",
+                MusicBrainzManifestBundleAdmission.ManifestRejected(MusicBrainzManifestRejection.NOT_AUTHORIZED),
+                denied)
+            var authorizationChecks=0
+            var authorizationDenied=0
             val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
             assertTrue("manifest bundle admission failed",admitted is MusicBrainzManifestBundleAdmission.Available)
             val bundle=(admitted as MusicBrainzManifestBundleAdmission.Available)
@@ -62,6 +68,7 @@ class MusicBrainzShardBundleRoundtripTest {
             assertEquals("producer snapshot must bind the signed manifest",snapshot,verified.floor.snapshotEpochSeconds)
             assertTrue("every shard must carry the manifest snapshot",
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
+            println("MB_ROUNDTRIP_INTEGRITY entries=$count shards=${bundle.shards.size} signature_verified=true digests_verified=true")
             var total=0
             if(live) {
                 assertEquals(setOf("indie pop","alternative rock","neo soul","jazz fusion",
@@ -87,7 +94,8 @@ class MusicBrainzShardBundleRoundtripTest {
             var liveUnavailable=0
             var liveRejected=0
             var liveChangedVotes=0
-            var liveIdentityMismatch=0
+            var liveIdentityRejected=0
+            var liveIntegrityRejected=0
             var genresLiveVerified=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
@@ -103,11 +111,17 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals(number(prefix+"tied"),shard.tiedAtCutoff)
                 total+=shard.candidates.size
                 if(live) {
+                    val authorizedNow = {
+                        authorizationChecks++
+                        val allowed=store.isCurrent(verified.floor) && liveProviderAuthorized()
+                        if(!allowed) authorizationDenied++
+                        allowed
+                    }
                     val session=resolveMusicBrainzSignedShard(
                         store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
                         limit=1,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
                         allowInitialEnrollment=false,
-                        isAuthorized={store.isCurrent(verified.floor) && liveProviderAuthorized()},
+                        isAuthorized=authorizedNow,
                     ) { mbid ->
                         val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
                         val observation=withTimeoutOrNull(45_000L) {
@@ -115,9 +129,13 @@ class MusicBrainzShardBundleRoundtripTest {
                         } ?: MusicBrainzShardLookup.Unavailable
                         if(observation is MusicBrainzShardLookup.Observed) {
                             val proof=observation.proof
-                            if(proof.recordingMbid!=mbid ||
-                                proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids)
-                                liveIdentityMismatch++
+                            val identityInvalid=proof.recordingMbid!=mbid ||
+                                proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids
+                            val evidenceInvalid=proof.currentTag?.let {
+                                it.tag==d.exactTag && it.netVotes>0
+                            } != true || proof.isVideo!=false || proof.officialAudioRelease==null
+                            if(identityInvalid) liveIdentityRejected++
+                            else if(evidenceInvalid) liveIntegrityRejected++
                         }
                         observation
                     }
@@ -125,7 +143,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
                         session,store.currentFloor(),System.currentTimeMillis()/1000L,604800,300,
-                        store.isCurrent(verified.floor) && liveProviderAuthorized(),
+                        authorizedNow(),
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
                     assertTrue("current-floor projection must preserve exact recording identity",
@@ -148,9 +166,13 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
                 assertTrue("bounded resolver attempts",liveAttempts in count..(count*24))
                 assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
-                assertEquals("identity mismatches are rejected evidence",true,liveIdentityMismatch<=liveRejected)
+                assertTrue("identity mismatches are rejected evidence",liveIdentityRejected<=liveRejected)
+                assertTrue("invalid current evidence is rejected",liveIntegrityRejected<=liveRejected)
                 assertEquals("one accepted candidate for every genre",count,liveAccepted)
-                println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_mismatch=$liveIdentityMismatch")
+                assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
+                assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)
+                println("MB_ROUNDTRIP_AUTHORIZATION preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
+                println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected integrity_rejected=$liveIntegrityRejected")
             }
         } finally {
             storage.toFile().deleteRecursively()
