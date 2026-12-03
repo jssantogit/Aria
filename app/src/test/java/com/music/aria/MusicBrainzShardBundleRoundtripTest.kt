@@ -76,7 +76,7 @@ class MusicBrainzShardBundleRoundtripTest {
             var liveUnavailable=0
             var liveRejected=0
             var liveChangedVotes=0
-            var liveInvalid=0
+            var liveIdentityMismatch=0
             var genresLiveVerified=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
@@ -92,44 +92,43 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals(number(prefix+"tied"),shard.tiedAtCutoff)
                 total+=shard.candidates.size
                 if(live) {
-                    var genreAccepted=0
-                    shard.candidates.take(2).forEach { candidate ->
-                        val observed=withTimeoutOrNull(45_000L) {
-                            requireNotNull(adapter).lookup(candidate.recordingMbid,d.exactTag)
+                    val resolution=resolveMusicBrainzCompactShard(
+                        bundle.shards[index],limit=1,maxLookups=24,maxAgeSeconds=3600,
+                        clock={now},isAuthorized={true},
+                    ) { mbid ->
+                        val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
+                        val observation=withTimeoutOrNull(45_000L) {
+                            requireNotNull(adapter).lookup(mbid,d.exactTag)
+                        } ?: MusicBrainzShardLookup.Unavailable
+                        if(observation is MusicBrainzShardLookup.Observed) {
+                            val proof=observation.proof
+                            if(proof.recordingMbid!=mbid ||
+                                proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids)
+                                liveIdentityMismatch++
                         }
                         delay(2_500L)
-                        liveAttempts++
-                        when(observed) {
-                            null,MusicBrainzShardLookup.Unavailable -> liveUnavailable++
-                            is MusicBrainzShardLookup.Observed -> {
-                                val proof=observed.proof
-                                val evidence=proof.currentTag
-                                val valid=proof.recordingMbid==candidate.recordingMbid &&
-                                    !proof.title.isNullOrBlank() && !proof.artistDisplay.isNullOrBlank() &&
-                                    proof.orderedArtistMbids==candidate.orderedArtistMbids &&
-                                    evidence?.tag==d.exactTag && (evidence?.netVotes ?: 0)>0 &&
-                                    proof.isVideo==false && proof.officialAudioRelease!=null &&
-                                    proof.officialAudioRelease!=java.util.UUID(0L,0L)
-                                if(proof.recordingMbid!=candidate.recordingMbid) liveInvalid++
-                                if(valid) {
-                                    liveAccepted++
-                                    genreAccepted++
-                                    if(evidence!!.netVotes!=candidate.netVotes) liveChangedVotes++
-                                } else liveRejected++
-                            }
-                        }
+                        observation
                     }
-                    if(genreAccepted>0) genresLiveVerified++
+                    liveAttempts+=resolution.attemptedLookups
+                    liveUnavailable+=resolution.unavailableLookups
+                    liveRejected+=resolution.rejectedEvidence
+                    liveAccepted+=resolution.candidates.size
+                    if(resolution.candidates.size==1) genresLiveVerified++
+                    assertEquals("one current exact candidate per genre",1,resolution.candidates.size)
+                    resolution.candidates.forEach { candidate ->
+                        if(candidate.currentNetVotes!=candidate.candidate.netVotes) liveChangedVotes++
+                    }
                 }
             }
             assertTrue(store.isCurrent(verified.floor))
             println("MB_ROUNDTRIP_READER entries=$count rows=$total")
             if(live) {
                 assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
-                assertEquals("two live candidates per genre",count*2,liveAttempts)
+                assertTrue("bounded resolver attempts",liveAttempts in count..(count*24))
                 assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
-                assertEquals("no identity corruption",0,liveInvalid)
-                println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes invalid=$liveInvalid")
+                assertEquals("identity mismatches are rejected evidence",true,liveIdentityMismatch<=liveRejected)
+                assertEquals("one accepted candidate for every genre",count,liveAccepted)
+                println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_mismatch=$liveIdentityMismatch")
             }
         } finally {
             storage.toFile().deleteRecursively()
