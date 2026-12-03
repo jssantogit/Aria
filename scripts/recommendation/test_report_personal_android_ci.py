@@ -73,6 +73,28 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertEqual(8, len(clean["choices"]))
         self.assertNotIn("private diagnostic", str(result))
 
+    def test_clean_detail_rejects_unrelated_rank_change(self):
+        self.complete()
+        mutated = list(self.calibration_rows)
+        index = next(i for i, row in enumerate(mutated) if row.startswith(
+            "ARIA_PERSONAL_CLEAN_CASE_V1,1,2,"))
+        cells = mutated[index].split(",")
+        cells[8] = "3"  # Choice 2 should remain at rank 2; no insertion crosses it.
+        mutated[index] = ",".join(cells)
+        self.write(CALIBRATION_SUITE, mutated, per_case=True)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
+    def test_clean_first_loss_marker_must_match_earliest_displacement(self):
+        self.complete()
+        mutated = list(self.calibration_rows)
+        index = next(i for i, row in enumerate(mutated) if row.startswith(
+            "ARIA_PERSONAL_CLEAN_FIRST_LOSS_V1,"))
+        mutated[index] = mutated[index].replace("opportunity-v1-0001", "opportunity-v1-0004")
+        self.write(CALIBRATION_SUITE, mutated, per_case=True)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
     def test_missing_or_duplicate_metric_cannot_pass(self):
         self.complete()
         for rows in (self.sparse_rows[1:], self.sparse_rows + [V1_ROW]):
