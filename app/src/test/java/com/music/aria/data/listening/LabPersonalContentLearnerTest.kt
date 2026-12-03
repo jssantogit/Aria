@@ -103,6 +103,22 @@ class LabPersonalContentLearnerTest {
         assertEquals(100, supported)
     }
 
+    @Test fun learnerAndRoomSeedAdaptersUseTheNativeNonlinearStarScale() {
+        val cutoff = SyntheticListeningScenario.END
+        for (stars in listOf(1.0, 2.0, 3.0, 4.0, 4.5, 5.0)) {
+            val at = cutoff - 20 * day
+            val action = LabRatingAction("rated", at, stars)
+            val sample = labFactorSamples(LabCollaborativeHistory("local", emptyList(), listOf(action)),
+                setOf("rated"), cutoff).single()
+            val expected = labNativeStarTarget(stars)
+            assertEquals(expected, sample.target, 1e-12)
+            val roomSeed = labPersonalWindowSeed("rated", cutoff, false, TasteWindowEvidence(0, 0, 0),
+                MusicTasteDirectRating("rated", stars, at))
+            if (expected == 0.0) assertNull(roomSeed)
+            else assertEquals(expected, requireNotNull(roomSeed).target, 1e-12)
+        }
+    }
+
     @Test fun boundedDistinctSeedsKeepDeterministicSupport() = runTest {
         val metadata = (0 until 140).associate { "s$it" to row("s$it") } + ("new" to row("new"))
         val ratings = (0 until 140).map { LabRatingAction("s$it", cutoff - day + it, 5.0) }
@@ -161,8 +177,11 @@ class LabPersonalContentLearnerTest {
         val learner = LabPersonalContentLearner()
         val grouped = learner.predict(cutoff, emptyList(), ratings, metadata,
             mapOf("a1" to "artist-a", "a2" to "artist-a", "b1" to "artist-b"))
+        val positive = labNativeStarTarget(5.0)
+        val negative = labNativeStarTarget(1.0)
         assertEquals(2, grouped.getValue("candidate").olderSupport)
-        assertEquals(0.0, grouped.getValue("candidate").affinity, 1e-12)
+        // Native 1-star preference is -42.6667/55, not a symmetric -1.
+        assertEquals((positive + negative) / 3.0, grouped.getValue("candidate").affinity, 1e-12)
         val ungrouped = learner.predict(cutoff, emptyList(), ratings, metadata)
         assertEquals(3, ungrouped.getValue("candidate").olderSupport)
         assertTrue(ungrouped.getValue("candidate").affinity > grouped.getValue("candidate").affinity)
@@ -186,8 +205,11 @@ class LabPersonalContentLearnerTest {
         val balanced = learner.predict(cutoff, emptyList(), ratings, metadata, artistIds)
         assertEquals(128, raw.getValue(candidate).olderSupport)
         assertTrue(raw.getValue(candidate).affinity > 0.99)
+        val positive = labNativeStarTarget(5.0)
+        val negative = labNativeStarTarget(1.0)
         assertEquals(3, balanced.getValue(candidate).olderSupport)
-        assertEquals(-0.25, balanced.getValue(candidate).affinity, 1e-12)
+        assertEquals((positive + 2.0 * negative) / 4.0,
+            balanced.getValue(candidate).affinity, 1e-12)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -243,7 +265,11 @@ class LabPersonalContentLearnerTest {
         val raw = learner.predict(cutoff, emptyList(), ratings, metadata)
         val balanced = learner.predict(cutoff, emptyList(), ratings, metadata, artistIds)
         assertTrue(raw.getValue(candidate).affinity > 0.99)
-        assertEquals(2, balanced.getValue(candidate).olderSupport)
-        assertEquals(2.0 / 3.0, balanced.getValue(candidate).affinity, 1e-12)
+        val positive = labNativeStarTarget(5.0)
+        val negative = labNativeStarTarget(1.0)
+        val artistAMean = (2.0 * positive + 2.0 * negative) / 4.0
+        assertEquals(3, balanced.getValue(candidate).olderSupport)
+        assertEquals((artistAMean + 2.0 * positive) / 4.0,
+            balanced.getValue(candidate).affinity, 1e-12)
     }
 }
