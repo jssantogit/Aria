@@ -32,7 +32,7 @@ internal class MusicBrainzShardLookupAdapter(
             "recording/$recording",
             "artist-credits+tags+releases+release-groups",
         ) ?: return MusicBrainzShardLookup.Unavailable
-        if (root.mbid("id") != recording) return MusicBrainzShardLookup.Unavailable
+        val responseRecording = root.mbid("id") ?: return MusicBrainzShardLookup.Unavailable
         val artistCredit = root.array("artist-credit")?.takeIf { it.isNotEmpty() }
         val credits = artistCredit?.map { item ->
             (item as? JsonObject)?.obj("artist")?.mbid("id")
@@ -51,8 +51,11 @@ internal class MusicBrainzShardLookupAdapter(
         val tag = exactRecordingTagEvidence(root["tags"], exactTag)
         val video = root.flag("video")
         fun observed(release: UUID?) = MusicBrainzShardLookup.Observed(
-            MusicBrainzShardCurrentProof(recording, title, artistDisplay, credits, tag, video, release),
+            MusicBrainzShardCurrentProof(responseRecording, title, artistDisplay, credits, tag, video, release),
         )
+        // Preserve a valid but mismatched response MBID as observed identity evidence.
+        // The resolver will reject it explicitly instead of misreporting it as unavailable.
+        if (responseRecording != recording) return observed(null)
         if (credits == null || title == null || !canonicalStreamingTitleIsSafe(title) ||
             artistDisplay == null || tag == null || video != false)
             return observed(null)
