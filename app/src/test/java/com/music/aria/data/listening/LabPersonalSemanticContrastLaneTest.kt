@@ -291,7 +291,7 @@ class LabPersonalSemanticContrastLaneTest {
             row("heard", observed = true),
         )
         val metadata = rows.associate { it.recordingId to evidence(it.recordingId,
-            if (it.recordingId == "heard-a" || it.recordingId == "heard-b") 0 else 2) }
+            if (it.recordingId == "heard-a" || it.recordingId == "heard-b" || it.recordingId == "heard") 0 else 2) }
         val artists = rows.associate { row -> row.recordingId to when (row.recordingId) {
             "heard-a" -> "artist-a"
             "heard-b" -> "artist-b"
