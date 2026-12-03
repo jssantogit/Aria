@@ -80,8 +80,8 @@ class LabPersonalOpportunityCalibrationTest {
                             assertEquals(ids, ranking.toSet())
                             assertNull(baselineRanks.put(request.cutoff, ranking))
                             val observed = request.observed.mapTo(hashSetOf()) { it.recordingId }
-                            val rated = request.ratingActions.filter { it.value != null }
-                                .mapTo(hashSetOf()) { it.recordingId }
+                            val rated = request.ratingActions.associate { it.recordingId to it.value }
+                                .filterValues { it != null }.keys
                             assertNull(baselineOpportunityPools.put(request.cutoff,
                                 ranking.filterNot { it in observed || it in rated }))
                         }
@@ -91,8 +91,8 @@ class LabPersonalOpportunityCalibrationTest {
                             assertEquals(ids.size, ranking.size)
                             assertEquals(ids, ranking.toSet())
                             val observed = request.observed.mapTo(hashSetOf()) { it.recordingId }
-                            val rated = request.ratingActions.filter { it.value != null }
-                                .mapTo(hashSetOf()) { it.recordingId }
+                            val rated = request.ratingActions.associate { it.recordingId to it.value }
+                                .filterValues { it != null }.keys
                             val opportunity = requireNotNull(personal.personalDiscoveryOpportunity)
                             assertEquals(ranking.filterNot { it in observed || it in rated }, opportunity.original)
                             assertNull(opportunities.put(request.cutoff, opportunity))
