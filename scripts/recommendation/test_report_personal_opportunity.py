@@ -4,10 +4,10 @@ from report_personal_opportunity import aggregate, parse, CONDITIONS
 
 
 def row(condition, values=None):
-    # Two promotions: a target at 120 moves to 5, another target at
-    # 10 moves to 11, and six targets remain at 100.
+    # One target at 120 moves to 5; a second target at rank 9
+    # moves to 10, and six targets remain at 100.
     if values is None:
-        values = [1, 120, 0, 0, 1, 0, 730, 616, 1, 1, 1, 6, 1]
+        values = [1, 120, 0, 0, 1, 0, 730, 616, 1, 2, 1, 6, 1]
     return ",".join(map(str, ["ARIA_PERSONAL_OPPORTUNITY_V1", 1, condition, 1024, 8, *values]))
 
 
@@ -44,6 +44,10 @@ class OpportunityReportTest(unittest.TestCase):
         self.assertEqual(1, parsed["promotions"])
         self.assertEqual(1, parsed["wins"])
         self.assertEqual(1, parsed["losses"])
+        # If the displaced target was at rank 10 it falls out of top ten;
+        # at rank 9 it moves to 10 and remains a top-ten hit.
+        unchanged_hits = parse(row("CLEAN", [1, 120, 0, 0, 1, 0, 730, 616, 1, 1, 1, 6, 1]))
+        self.assertEqual(0, unchanged_hits["projected_top10_hits"] - unchanged_hits["reference_top10_hits"])
 
     def test_absent_requires_no_promotion(self):
         with self.assertRaises(ValueError):
