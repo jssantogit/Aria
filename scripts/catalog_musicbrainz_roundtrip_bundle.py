@@ -47,6 +47,15 @@ def synthetic(directory):
         (genre, tag, 24, expanded),
     ])
 
+def validate_real_results(results, expected_tags):
+    tags = [tag for _, tag, _, _ in results]
+    genres = [genre for genre, _, _, _ in results]
+    if (len(results) != 12 or set(tags) != set(expected_tags) or len(set(tags)) != 12
+            or len(set(genres)) != 12
+            or any(result.status != "fits" for _,_,_,result in results)):
+        raise ValueError("real fixed-corpus proof did not fill all 12 unique canonical tag tiers")
+    return len(results)
+
 def real(args):
     # The bulk export branch is checked out at a pinned commit by the caller.
     # No dynamic repository access or raw data publication occurs in this script.
@@ -60,12 +69,7 @@ def real(args):
                    on_encoded=lambda genre, tag, result: results.append((genre, tag, 12, result)))
     # This fixed corpus is an explicit positive-control gate, not a claim about
     # all genres. If the expected coverage is not achieved, fail without output.
-    tags = [tag for _, tag, _, _ in results]
-    genres = [genre for genre, _, _, _ in results]
-    if (len(results) != 12 or set(tags) != set(TAGS) or len(set(tags)) != 12
-            or len(set(genres)) != 12
-            or any(result.status != "fits" for _,_,_,result in results)):
-        raise ValueError("real fixed-corpus proof did not fill all 12 unique canonical tag tiers")
+    validate_real_results(results, TAGS)
     timestamp = int(datetime.strptime(args.snapshot,"%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc).timestamp())
     count = write_bundle(args.output,timestamp,results)
     if count != 12:
