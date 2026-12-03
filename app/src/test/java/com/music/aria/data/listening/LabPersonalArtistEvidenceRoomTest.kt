@@ -235,11 +235,9 @@ class LabPersonalArtistEvidenceRoomTest {
                 plan.older, emptyList(), metadata.filterKeys { it in donorIds },
                 artistIds = donorIds.associateWith { artistIds.getValue(it) },
             ).predict(metadata.getValue(candidate)))
-            val positive = labNativeStarTarget(5.0)
-            val negative = labNativeStarTarget(1.0)
-            val artistAMean = (2.0 * positive + 2.0 * negative) / 4.0
-            assertEquals(3, prediction.olderSupport)
-            assertEquals((artistAMean + 2.0 * positive) / 4.0, prediction.affinity, 1e-12)
+            assertEquals(2, prediction.olderSupport)
+            // Artist A has both matched polarities, so it abstains as a directional vote.
+            assertEquals(2.0 / 3.0, prediction.affinity, 1e-12)
         } finally {
             db.close()
         }
