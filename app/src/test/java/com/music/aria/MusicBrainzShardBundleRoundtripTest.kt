@@ -188,10 +188,14 @@ class MusicBrainzShardBundleRoundtripTest {
                 store.admitBundle(manifest,signature,corrupted,now,604800,true){true},
             )
             assertNull("missing and corrupt bundles must leave the durable floor absent",store.currentFloor())
+            assertFalse("failed admission must not leave a corrupt floor file",
+                Files.exists(storage.resolve("musicbrainz-manifest.floor")))
             assertEquals("failed bundle must not enroll or advance the floor",
                 MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
                 store.admitBundle(manifest,signature,payloads,now,604800){true})
             assertNull("a non-enrolled valid bundle must also leave the floor absent",store.currentFloor())
+            assertFalse("non-enrolled admission must not create a floor file",
+                Files.exists(storage.resolve("musicbrainz-manifest.floor")))
             val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
             assertTrue("valid complete bundle should enroll atomically",
                 admitted is MusicBrainzManifestBundleAdmission.Available)
