@@ -154,6 +154,21 @@ class A3AcquisitionLedgerTest {
         assertNull(ledger.get(id2)?.pendingContentUri)
     }
 
+
+    @Test fun reservedDestinationCannotBeDroppedByFailureOrCancellationTransition() {
+        val ledger=A3AcquisitionLedger(MemoryStore())
+        ready(ledger,id1)
+        val uri="content://media/external/audio/media/must-remain-fenced"
+        ledger.reserveDestination(id1,uri)
+        for(target in listOf(A3AcquisitionLedger.Phase.FAILED,A3AcquisitionLedger.Phase.CANCELLED)) {
+            try {
+                ledger.advance(id1,target)
+                fail("A reserved provider destination cannot be forgotten")
+            }catch(_:IllegalStateException){}
+        }
+        assertEquals(uri,ledger.get(id1)?.pendingContentUri)
+    }
+
     @Test fun failedDestinationReservationCommitNeverAdvancesToProviderPublish() {
         val store=MemoryStore()
         val ledger=A3AcquisitionLedger(store)
