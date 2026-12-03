@@ -103,9 +103,11 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val p = observation.proof
                 val tag = p.currentTag
                 val release = p.officialAudioRelease
+                val title = p.title
+                val artistDisplay = p.artistDisplay
                 if (p.recordingMbid != chosen.recordingMbid ||
-                    p.title.isNullOrBlank() || !canonicalStreamingTitleIsSafe(p.title) ||
-                    p.artistDisplay.isNullOrBlank() ||
+                    title.isNullOrBlank() || !canonicalStreamingTitleIsSafe(title) ||
+                    artistDisplay.isNullOrBlank() ||
                     p.orderedArtistMbids != chosen.orderedArtistMbids ||
                     tag == null || tag.tag != shard.descriptor.exactTag || tag.netVotes <= 0 ||
                     p.isVideo != false || release == null || release == nilUuid
@@ -116,7 +118,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 // Snapshot vote and current vote are distinct observations.
                 // A changed positive count does not rewrite the signed tier.
                 accepted += MusicBrainzShardRevalidatedCandidate(
-                    chosen, p.title.trim(), p.artistDisplay.trim(), tag.netVotes, release,
+                    chosen, title.trim(), artistDisplay.trim(), tag.netVotes, release,
                 )
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1
