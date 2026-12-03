@@ -36,10 +36,20 @@ jobs:
           cp "$scratch/fixture.properties" "$fixture"
           printf 'public_key_base64=%s\n' "$(base64 -w0 "$scratch/public.der")" >> "$fixture"
           printf 'signature_base64=%s\n' "$(base64 -w0 "$scratch/signature.der")" >> "$fixture"
+          bundle="$RUNNER_TEMP/mb-roundtrip-synthetic"
+          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py synthetic --output "$bundle"
+          cp "$scratch/public.der" "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
       - name: Signature, rollback and reader contracts
         env:
           ARIA_MB_MANIFEST_CROSS_LANGUAGE: '1'
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-roundtrip-synthetic
+          ARIA_MB_SHARD_BUNDLE_COUNT: '2'
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
-            --tests '*MusicBrainzCompactShardContractTest' --tests '*MusicBrainzCompactShardResolutionTest'
+            --tests '*MusicBrainzCompactShardContractTest' --tests '*MusicBrainzCompactShardResolutionTest' \
+            --tests '*MusicBrainzShardBundleRoundtripTest' --tests '*MusicBrainzShardLookupAdapterTest'
+      - name: Remove ephemeral bundle and generated fixture
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-roundtrip-synthetic" app/src/test/resources/musicbrainz-manifest-cross-language.properties
