@@ -435,6 +435,7 @@ class MusicBrainzCompactManifestTest {
             ),result)
             assertEquals(6,checks)
             assertNull(store.currentFloor())
+            assertFalse(java.nio.file.Files.exists(bundleDirectory.resolve("musicbrainz-manifest.floor")))
         } finally {
             bundleDirectory.toFile().deleteRecursively()
         }
@@ -449,6 +450,7 @@ class MusicBrainzCompactManifestTest {
             ),result)
             assertEquals(6,checks)
             assertNull(store.currentFloor())
+            assertFalse(java.nio.file.Files.exists(shardDirectory.resolve("musicbrainz-manifest.floor")))
         } finally {
             shardDirectory.toFile().deleteRecursively()
         }
