@@ -50,6 +50,8 @@ jobs:
         run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sparse_depth.py'
       - name: Verify sparse V2 offered exposure report
         run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sparse_exposure.py'
+      - name: Verify capped polarity replay report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_polarity.py'
       - name: Fetch pinned public metadata only
         run: |
           mkdir -p "$RUNNER_TEMP/aria-corpus"
