@@ -84,4 +84,25 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
             shelf!!.items.map { it.browseId!!.removePrefix("catalog:RECORDING:") })
     }
 
+
+    @Test fun signedSessionProjectionRequiresCurrentFloorAuthorizationAndFreshness() {
+        val floor=MusicBrainzManifestFloor(2,1_800_000_000L,"a".repeat(64))
+        val result=MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED,listOf(verified(1)),1,0,0,
+        )
+        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result)
+        fun rows(current:MusicBrainzManifestFloor?=floor,now:Long= floor.snapshotEpochSeconds+60,
+                 authorized:Boolean=true)=musicBrainzShardGenreDiscoveryRows(
+            session,current,now,3600,authorized,
+        )
+        assertEquals(1,rows().size)
+        assertTrue(rows(current=floor.copy(generation=3)).isEmpty())
+        assertTrue(rows(authorized=false).isEmpty())
+        assertTrue(rows(now=floor.snapshotEpochSeconds+3601).isEmpty())
+        assertTrue(musicBrainzShardGenreDiscoveryRows(
+            MusicBrainzSignedShardSessionResult.StorageUnavailableOrNotEnrolled,
+            floor,floor.snapshotEpochSeconds+60,3600,true,
+        ).isEmpty())
+    }
+
 }
