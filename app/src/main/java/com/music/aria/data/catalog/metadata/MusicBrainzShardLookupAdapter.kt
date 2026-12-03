@@ -53,7 +53,8 @@ internal class MusicBrainzShardLookupAdapter(
         fun observed(release: UUID?) = MusicBrainzShardLookup.Observed(
             MusicBrainzShardCurrentProof(recording, title, artistDisplay, credits, tag, video, release),
         )
-        if (credits == null || title == null || artistDisplay == null || tag == null || video != false)
+        if (credits == null || title == null || !canonicalStreamingTitleIsSafe(title) ||
+            artistDisplay == null || tag == null || video != false)
             return observed(null)
 
         // The recording lookup's release list is only a bounded set of
