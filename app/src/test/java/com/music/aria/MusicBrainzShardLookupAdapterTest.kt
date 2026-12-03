@@ -110,4 +110,14 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals("Artist One & Artist Two",proof.artistDisplay)
     }
 
+
+    @Test fun blankCreditedNameFallsBackToCanonicalArtistName() = runBlocking {
+        val credits="""[{"name":"","artist":{"id":"$artist","name":"Artist"}}]"""
+        val f=fixture(rec=recordingJson(credits=credits))
+        val proof=(adapter(f).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof
+        assertEquals(listOf(artist),proof.orderedArtistMbids)
+        assertEquals("Artist",proof.artistDisplay)
+        assertEquals(release,proof.officialAudioRelease)
+    }
+
 }
