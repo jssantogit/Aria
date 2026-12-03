@@ -84,6 +84,12 @@ class MusicBrainzShardBundleRoundtripTest {
                     choices=mapOf(capability to listOf(ProviderChoice(provider,true,0))),
                 ))
                 val ticket=requireNotNull(gate.open(capability,provider))
+                val deniedGate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                    descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
+                    choices=mapOf(capability to listOf(ProviderChoice(provider,false,0))),
+                ))
+                assertNull("disabled provider choice must deny before dispatch",
+                    deniedGate.open(capability,provider))
                 MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate})) to
                     { gate.accept(ticket) }
             } else null
@@ -171,7 +177,7 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals("one accepted candidate for every genre",count,liveAccepted)
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)
-                println("MB_ROUNDTRIP_AUTHORIZATION preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
+                println("MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
                 println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected integrity_rejected=$liveIntegrityRejected")
             }
         } finally {
