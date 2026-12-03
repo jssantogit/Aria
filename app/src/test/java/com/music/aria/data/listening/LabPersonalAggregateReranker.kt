@@ -23,7 +23,7 @@ internal class LabPersonalAggregateReranker(
     private val chunkSize: Int = 400,
     private val contextHistory: (() -> List<LabObservation>)? = null,
     private val onContextDiagnostics: (LabPersonalContextDiagnostics) -> Unit = {},
-    private val artistIds: () -> Map<String, String> = { emptyMap() },
+    private val artistIds: (() -> Map<String, String>)? = null,
 ) : ExperimentalPersonalReranker {
     init { require(chunkSize in 1..500) }
 
@@ -43,8 +43,8 @@ internal class LabPersonalAggregateReranker(
         val donorIds = (plan.older + plan.recent + context).map { it.recordingId }.distinct().sorted()
         require(donorIds.all { it in eligible })
         if (donorIds.isEmpty()) return base
-        val suppliedArtistIds = artistIds()
-        val donorArtistIds = if (suppliedArtistIds.isEmpty()) emptyMap() else {
+        val suppliedArtistIds = artistIds?.invoke()
+        val donorArtistIds = if (suppliedArtistIds == null) emptyMap() else {
             require(donorIds.all { id -> suppliedArtistIds[id]?.isNotBlank() == true })
             donorIds.associateWith { suppliedArtistIds.getValue(it) }
         }
