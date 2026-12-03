@@ -193,4 +193,47 @@ class LabPersonalArtistEvidenceRoomTest {
             db.close()
         }
     }
+
+    @Test fun saturatedRoomSelectionPreservesBothPolaritiesFromTheSameArtist() = runTest {
+        val cutoff = SyntheticListeningScenario.END
+        val ratingAt = cutoff - 20 * SyntheticListeningScenario.DAY
+        val positive = (0 until 160).map { "a-positive-${it.toString().padStart(3, '0')}" }
+        val negative = (0 until 160).map { "z-negative-${it.toString().padStart(3, '0')}" }
+        val candidate = "zz-candidate"
+        val ids = positive + negative + listOf("b-positive", "c-positive", candidate)
+        val artistIds = positive.associateWith { "artist-a" } +
+            negative.associateWith { "artist-a" } +
+            mapOf("b-positive" to "artist-b", "c-positive" to "artist-c", candidate to "artist-new")
+        val metadata = ids.associateWith { id ->
+            MusicSemanticEvidence(id, mapOf(
+                MusicSemanticField.GENRE to MusicSemanticLabels(setOf("shared-genre"), MusicSemanticCoverage.COMPLETE),
+                MusicSemanticField.STYLE to MusicSemanticLabels(setOf("shared-style"), MusicSemanticCoverage.COMPLETE),
+            ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+        }
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val store = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { ratingAt })
+            positive.forEach { store.setRecordingRating(it, 5.0) }
+            negative.forEach { store.setRecordingRating(it, 1.0) }
+            store.setRecordingRating("b-positive", 5.0)
+            store.setRecordingRating("c-positive", 5.0)
+            val plan = LabPersonalAggregateReader(db, artistIds = { artistIds }).read(ids, cutoff)
+            assertEquals(322, plan.olderAvailable)
+            assertEquals(6, plan.older.size)
+            assertEquals(2, plan.older.count { it.recordingId in positive })
+            assertEquals(2, plan.older.count { it.recordingId in negative })
+            assertTrue(plan.older.any { it.recordingId == "b-positive" })
+            assertTrue(plan.older.any { it.recordingId == "c-positive" })
+            val donorIds = plan.older.mapTo(hashSetOf()) { it.recordingId }
+            val prediction = requireNotNull(LabPersonalContentProfile(
+                plan.older, emptyList(), metadata.filterKeys { it in donorIds },
+                artistIds = donorIds.associateWith { artistIds.getValue(it) },
+            ).predict(metadata.getValue(candidate)))
+            assertEquals(2, prediction.olderSupport)
+            assertEquals(2.0 / 3.0, prediction.affinity, 1e-12)
+        } finally {
+            db.close()
+        }
+    }
 }
