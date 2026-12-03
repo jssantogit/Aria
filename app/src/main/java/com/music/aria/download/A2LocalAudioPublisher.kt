@@ -32,11 +32,13 @@ internal object A2LocalAudioPublisher {
         fun createPending(name:String,mime:String):PendingDestination
     }
     interface PendingDestination {
+        /** Stable provider URI for this exact pending item, available before visibility. */
+        fun recoveryUri():String
         fun openStream():OutputStream
         /** Make file visible only when the copy has been checked and closed. */
         fun publish():String
-        /** Idempotent best-effort removal, even after a failed publish. */
-        fun abort()
+        /** True only when the exact pending item was positively removed. */
+        fun abort():Boolean
     }
 
     /** Deliberate flat layout; any hierarchical path is rejected before writing. */
@@ -46,7 +48,9 @@ internal object A2LocalAudioPublisher {
         expectedBytes:Long,
         observedSha256Hex:String,
         destination:DestinationFactory,
-        isCancelled:()->Boolean={false}
+        isCancelled:()->Boolean={false},
+        onDestinationReserved:(String)->Unit={},
+        onDestinationAborted:(String)->Unit={},
     ):Published {
         require(fileName.length in 1..180 && fileName.trim()==fileName &&
             fileName !in setOf(".","..") && !BAD_NAME.containsMatchIn(fileName) &&
@@ -75,7 +79,16 @@ internal object A2LocalAudioPublisher {
             ?: throw IOException("A2 unsupported audio signature or extension")
         val pending=destination.createPending(fileName,mime)
         var published=false
+        var reservedUri:String?=null
         try {
+            val recoveryUri=pending.recoveryUri()
+            if(!recoveryUri.startsWith("content://"))
+                throw IOException("A2 pending destination did not expose a recoverable content URI")
+            // This durable callback must finish BEFORE any provider-visible
+            // publication. A process death after rename/IS_PENDING=0 can then
+            // be reconciled by exact URI rather than by guessing a filename.
+            onDestinationReserved(recoveryUri)
+            reservedUri=recoveryUri
             val digest=MessageDigest.getInstance("SHA-256")
             var total=0L
             source.inputStream().buffered().use { input ->
@@ -106,10 +119,17 @@ internal object A2LocalAudioPublisher {
             val uri=pending.publish()
             if(!uri.startsWith("content://"))
                 throw IOException("A2 published destination did not return a content URI")
+            if(uri!=recoveryUri)
+                throw IOException("A2 provider changed the reserved destination identity during publication")
             published=true
             return Published(uri,total,observedDigest,mime)
         }finally{
-            if(!published)runCatching { pending.abort() }
+            if(!published) {
+                val removed=runCatching { pending.abort() }.getOrDefault(false)
+                if(removed)reservedUri?.let { uri ->
+                    runCatching { onDestinationAborted(uri) }
+                }
+            }
         }
     }
 
