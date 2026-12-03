@@ -22,6 +22,47 @@ internal fun labSemanticEvidence(track: LabTrack): MusicSemanticEvidence {
     )
 }
 
+
+/**
+ * Synthetic overlapping taxonomy: a darkwave-like bridge shares style and mood
+ * channels with observed ambient music while remaining a distinct latent style.
+ */
+internal fun labOverlappingSemanticEvidence(track: LabTrack): MusicSemanticEvidence {
+    val (genre, style, mood) = when (track.style) {
+        0 -> Triple(
+            setOf("pop", "electronic", "dance"),
+            setOf("dance-pop", "synth-pop", "indie-pop"),
+            setOf("upbeat", "energetic", "optimistic"),
+        )
+        1 -> Triple(
+            setOf("ambient", "electronic", "experimental"),
+            setOf("dark-ambient", "drone", "post-rock"),
+            setOf("introspective", "calm", "melancholic"),
+        )
+        2 -> Triple(
+            setOf("jazz", "experimental", "instrumental"),
+            setOf("jazz-fusion", "nu-jazz", "post-rock"),
+            setOf("relaxed", "complex", "calm"),
+        )
+        else -> Triple(
+            setOf("rock", "alternative", "electronic"),
+            setOf("dark-ambient", "post-punk", "post-rock"),
+            setOf("introspective", "calm", "melancholic"),
+        )
+    }
+    fun channel(values: Set<String>) =
+        MusicSemanticLabels(values, MusicSemanticCoverage.COMPLETE)
+    return MusicSemanticEvidence(
+        recordingId = track.recordingId,
+        labels = mapOf(
+            MusicSemanticField.GENRE to channel(genre),
+            MusicSemanticField.STYLE to channel(style),
+            MusicSemanticField.MOOD to channel(mood),
+        ),
+        tempo = MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN),
+    )
+}
+
 internal enum class LabMetadataCondition { CLEAN, SPARSE, NOISY, RANDOMIZED_NOISY, ABSENT }
 
 /** Fixture-only corruption; independent of the user's preference, ratings and outcomes. */
@@ -30,9 +71,11 @@ internal fun labCatalogMetadata(
     seed: Long,
     condition: LabMetadataCondition,
     copyOrdinal: Int = 0,
+    overlappingTaxonomy: Boolean = false,
 ): Map<String, MusicSemanticEvidence> {
     require(tracks.map { it.recordingId }.distinct().size == tracks.size)
     require(copyOrdinal in 0..1)
+    require(!overlappingTaxonomy || condition == LabMetadataCondition.RANDOMIZED_NOISY)
     fun draw(id: String, field: MusicSemanticField): Int {
         // Domain-separated hash avoids correlated adjacent Java Random seeds.
         // Keep the existing simulator's streams frozen for historical comparisons.
@@ -53,8 +96,12 @@ internal fun labCatalogMetadata(
         return (draw % 3L).toInt() + 1
     }
     return tracks.associate { track ->
-        val clean = labSemanticEvidence(track)
-        val wrong = labSemanticEvidence(track.copy(style = (track.style + 1) % 4))
+        val clean = if (overlappingTaxonomy) labOverlappingSemanticEvidence(track) else labSemanticEvidence(track)
+        val wrong = if (overlappingTaxonomy) {
+            labOverlappingSemanticEvidence(track.copy(style = (track.style + 1) % 4))
+        } else {
+            labSemanticEvidence(track.copy(style = (track.style + 1) % 4))
+        }
         val fields = MusicSemanticField.values().associateWith { field ->
             val value = clean.labels.getValue(field)
             val other = wrong.labels.getValue(field)
@@ -72,9 +119,11 @@ internal fun labCatalogMetadata(
                 }
                 LabMetadataCondition.RANDOMIZED_NOISY -> {
                     val offset = drawWrongStyle(track.recordingId, field)
-                    val randomOther = labSemanticEvidence(
-                        track.copy(style = (track.style + offset) % 4),
-                    ).labels.getValue(field)
+                    val randomOther = (if (overlappingTaxonomy) {
+                        labOverlappingSemanticEvidence(track.copy(style = (track.style + offset) % 4))
+                    } else {
+                        labSemanticEvidence(track.copy(style = (track.style + offset) % 4))
+                    }).labels.getValue(field)
                     when {
                         observed < 25 -> unknown
                         observed < 45 -> randomOther

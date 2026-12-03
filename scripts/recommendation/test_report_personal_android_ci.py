@@ -36,6 +36,7 @@ SEMANTIC_CONTRAST_ROWS = [
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,NOISY,100,1100,700,400,410,511,179,385,25,315,375",
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,RANDOMIZED_NOISY,100,1100,700,400,352,569,179,287,65,413,335",
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,ABSENT,100,1100,700,400,0,0,1100,0,0,700,400",
+    "ARIA_PERSONAL_SEMANTIC_OVERLAP_V1,1,BRIDGED_DARKWAVE_RANDOMIZED_NOISY,100,1100,300,800,204,717,179,96,108,204,692",
 ]
 
 
@@ -102,6 +103,14 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertEqual(413 / 700, randomized["false_negative_rate"])
         self.assertIsNone(contrast["conditions"]["ABSENT"]["precision"])
         self.assertEqual(1.0, contrast["conditions"]["ABSENT"]["unknown_rate"])
+        overlap = contrast["overlapping_taxonomy"]
+        self.assertEqual("BRIDGED_DARKWAVE_RANDOMIZED_NOISY", overlap["condition"])
+        self.assertEqual((300, 800), (overlap["clean_oracle_contrastive"], overlap["clean_oracle_familiar"]))
+        self.assertEqual((204, 717, 179), (overlap["supported"], overlap["familiar"], overlap["unknown"]))
+        self.assertAlmostEqual(96 / 204, overlap["precision"])
+        self.assertAlmostEqual(96 / 300, overlap["recall"])
+        self.assertAlmostEqual(108 / 800, overlap["false_positive_rate"])
+        self.assertAlmostEqual(179 / 1100, overlap["unknown_rate"])
         clean = result["independent_opportunity_calibration"]["first_clean_displacement"]
         first = clean["first_displaced_choice"]
         self.assertEqual("opportunity-v1-0001", first["recording_id"])
@@ -177,6 +186,21 @@ class AndroidLabReportTest(unittest.TestCase):
         self.complete()
         bad = list(SEMANTIC_CONTRAST_ROWS)
         bad[1] = bad[1].replace(",204,95,801,", ",205,95,800,")
+        self.write(SEMANTIC_CONTRAST_SUITE, bad, per_case=True)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
+
+    def test_missing_overlapping_taxonomy_row_cannot_pass(self):
+        self.complete()
+        self.write(SEMANTIC_CONTRAST_SUITE, SEMANTIC_CONTRAST_ROWS[:-1], per_case=True)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
+    def test_overlapping_taxonomy_rejects_inconsistent_counts(self):
+        self.complete()
+        bad = list(SEMANTIC_CONTRAST_ROWS)
+        bad[-1] = bad[-1].replace(",204,717,179,96,108,204,692", ",205,717,179,96,108,204,692")
         self.write(SEMANTIC_CONTRAST_SUITE, bad, per_case=True)
         with self.assertRaises(ValueError):
             report(self.directory)

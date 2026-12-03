@@ -2,6 +2,9 @@
 
 PREFIX = "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,"
 CONDITIONS = ("CLEAN", "SPARSE", "NOISY", "RANDOMIZED_NOISY", "ABSENT")
+OVERLAP_PREFIX = "ARIA_PERSONAL_SEMANTIC_OVERLAP_V1,"
+OVERLAP_CONDITION = "BRIDGED_DARKWAVE_RANDOMIZED_NOISY"
+OVERLAP_EXPECTED = (100, 1100, 300, 800, 204, 717, 179, 96, 108, 204, 692)
 
 # Exact aggregate contract for 100 deterministic seeds and 11 eligible choices/seed.
 EXPECTED = {
@@ -61,11 +64,64 @@ def parse(line):
     }
 
 
+
+def parse_overlap(line):
+    cells = line.strip().split(",")
+    if len(cells) != 14 or cells[:2] != [OVERLAP_PREFIX[:-1], "1"]:
+        raise ValueError("invalid overlapping-taxonomy aggregate row")
+    if cells[2] != OVERLAP_CONDITION:
+        raise ValueError("unknown overlapping-taxonomy fixture")
+    values = tuple(map(int, cells[3:]))
+    if values != OVERLAP_EXPECTED:
+        raise ValueError("overlapping-taxonomy counts differ from the clean-oracle contract")
+
+    (seeds, candidate_cases, oracle_contrastive, oracle_familiar,
+     supported, familiar, unknown, true_positive, false_positive,
+     false_negative, true_negative) = values
+    if candidate_cases != oracle_contrastive + oracle_familiar:
+        raise ValueError("overlap clean-oracle classes do not reconcile")
+    if supported + familiar + unknown != candidate_cases:
+        raise ValueError("overlap prediction statuses do not reconcile")
+    if true_positive + false_positive != supported:
+        raise ValueError("overlap supported predictions do not reconcile")
+    if false_negative + true_negative != familiar + unknown:
+        raise ValueError("overlap rejected predictions do not reconcile")
+    if true_positive + false_negative != oracle_contrastive:
+        raise ValueError("overlap clean-oracle contrastive labels do not reconcile")
+    if false_positive + true_negative != oracle_familiar:
+        raise ValueError("overlap clean-oracle familiar labels do not reconcile")
+
+    return {
+        "condition": OVERLAP_CONDITION,
+        "seeds": seeds,
+        "candidate_cases": candidate_cases,
+        "clean_oracle_contrastive": oracle_contrastive,
+        "clean_oracle_familiar": oracle_familiar,
+        "supported": supported,
+        "familiar": familiar,
+        "unknown": unknown,
+        "true_positive": true_positive,
+        "false_positive": false_positive,
+        "false_negative": false_negative,
+        "true_negative": true_negative,
+        "precision": true_positive / supported if supported else None,
+        "recall": true_positive / oracle_contrastive if oracle_contrastive else None,
+        "unknown_rate": unknown / candidate_cases,
+        "false_positive_rate": false_positive / oracle_familiar if oracle_familiar else None,
+        "false_negative_rate": false_negative / oracle_contrastive if oracle_contrastive else None,
+        "oracle_scope": "clean synthetic overlapping metadata; not human relevance or acoustic truth",
+    }
+
+
 def aggregate(lines):
     rows = [parse(line[line.index(PREFIX):]) for line in lines if PREFIX in line]
     if len(rows) != len(CONDITIONS) or {row["condition"] for row in rows} != set(CONDITIONS):
         raise ValueError("expected exactly one row for each semantic-contrast condition")
     by_condition = {row["condition"]: row for row in rows}
+    overlap_rows = [parse_overlap(line[line.index(OVERLAP_PREFIX):])
+                    for line in lines if OVERLAP_PREFIX in line]
+    if len(overlap_rows) != 1:
+        raise ValueError("expected exactly one overlapping-taxonomy semantic-contrast row")
     clean = by_condition["CLEAN"]
     candidate_cases = clean["candidate_cases"]
     unseeded_cases = clean["latent_unseeded_style_cases"]
@@ -81,11 +137,13 @@ def aggregate(lines):
             "recall": 1.0,
         },
         "conditions": {condition: by_condition[condition] for condition in CONDITIONS},
+        "overlapping_taxonomy": overlap_rows[0],
         "limitations": [
             "fixed synthetic four-style catalog; 100 deterministic metadata seeds per condition",
             "latent unseeded-style labels are evaluation-only and never enter lane selection",
             "semantic metadata contrast is not acoustic novelty, positive preference or human relevance",
             "SUPPORTED means only evidence-backed semantic contrast from complete labels and independent canonical artists",
             "no real listening history, user satisfaction estimate or production activation",
+            "overlapping-taxonomy oracle uses clean synthetic labels and is not human or acoustic ground truth",
         ],
     }

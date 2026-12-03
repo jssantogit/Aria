@@ -13,7 +13,11 @@ from report_personal_polarity import aggregate as aggregate_polarity, PREFIX as 
 from report_personal_opportunity import aggregate as aggregate_opportunity, PREFIX as OPPORTUNITY
 from report_personal_opportunity_calibration import aggregate as aggregate_calibration, PREFIX as CALIBRATION
 from report_personal_artist_room import aggregate as aggregate_artist_room, PREFIXES as ARTIST_ROOM
-from report_personal_semantic_contrast import aggregate as aggregate_semantic_contrast, PREFIX as SEMANTIC_CONTRAST
+from report_personal_semantic_contrast import (
+    aggregate as aggregate_semantic_contrast,
+    PREFIX as SEMANTIC_CONTRAST,
+    OVERLAP_PREFIX as SEMANTIC_OVERLAP,
+)
 
 PACKAGE = "com.music.aria.data.listening."
 SPARSE_SUITE = PACKAGE + "LabRoomPairedEvaluatorTest"
@@ -164,7 +168,9 @@ def report(directory):
     polarity = extract(directory, POLARITY_SUITE, (POLARITY,))
     calibration = extract(directory, CALIBRATION_SUITE, (CALIBRATION, CLEAN_CASE, CLEAN_FIRST_LOSS))
     artist_room = extract(directory, ARTIST_ROOM_SUITE, ARTIST_ROOM)
-    semantic_contrast = extract(directory, SEMANTIC_CONTRAST_SUITE, (SEMANTIC_CONTRAST,))
+    semantic_contrast = extract(
+        directory, SEMANTIC_CONTRAST_SUITE, (SEMANTIC_CONTRAST, SEMANTIC_OVERLAP),
+    )
     calibration_metrics = [row for row in calibration if row.startswith(CALIBRATION)]
     calibration_result = aggregate_calibration(calibration_metrics)["result"]
     clean_displacement = _clean_displacement(calibration, calibration_result)
