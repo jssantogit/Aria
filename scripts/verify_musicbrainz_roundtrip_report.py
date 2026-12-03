@@ -51,7 +51,7 @@ def validate(expected_path, result_path, required, require_live=False):
         )
         if (genres != count or not count <= attempts <= count * 24
                 or accepted != count or accepted + unavailable + rejected != attempts
-                or identity_mismatch > rejected):
+                or changed_votes > accepted or identity_mismatch > rejected):
             raise ValueError("live exact lookup aggregate incomplete or inconsistent")
         live_result = {
             "genres": genres,
