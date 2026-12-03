@@ -28,6 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_compact_manifest.py' -v
+          python3 -m unittest discover -s scripts -p 'test_verify_musicbrainz_roundtrip_report.py' -v
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           python3 scripts/catalog_musicbrainz_compact_manifest.py --synthetic-output "$scratch/fixture.properties"
