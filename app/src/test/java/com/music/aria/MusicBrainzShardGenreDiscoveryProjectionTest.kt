@@ -85,23 +85,34 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
     }
 
 
-    @Test fun signedSessionProjectionRequiresCurrentFloorAuthorizationAndFreshness() {
+    @Test fun signedSessionProjectionRequiresCurrentFloorAuthorizationAndTwoFreshnessClocks() {
         val floor=MusicBrainzManifestFloor(2,1_800_000_000L,"a".repeat(64))
         val result=MusicBrainzShardResolution(
             MusicBrainzShardResolutionStatus.TARGET_REACHED,listOf(verified(1)),1,0,0,
         )
-        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result)
-        fun rows(current:MusicBrainzManifestFloor?=floor,now:Long= floor.snapshotEpochSeconds+60,
-                 authorized:Boolean=true)=musicBrainzShardGenreDiscoveryRows(
-            session,current,now,3600,authorized,
+        val completed=floor.snapshotEpochSeconds+60
+        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result,completed)
+        fun rows(
+            current:MusicBrainzManifestFloor?=floor,
+            now:Long=completed,
+            resolvedAt:Long=completed,
+            maxSnapshotAge:Long=3600,
+            maxLiveAge:Long=300,
+            authorized:Boolean=true,
+        )=musicBrainzShardGenreDiscoveryRows(
+            session.copy(resolvedAtEpochSeconds=resolvedAt),
+            current,now,maxSnapshotAge,maxLiveAge,authorized,
         )
         assertEquals(1,rows().size)
         assertTrue(rows(current=floor.copy(generation=3)).isEmpty())
         assertTrue(rows(authorized=false).isEmpty())
-        assertTrue(rows(now=floor.snapshotEpochSeconds+3601).isEmpty())
+        assertTrue(rows(now=completed+301).isEmpty())
+        assertTrue(rows(now=floor.snapshotEpochSeconds+3601,maxLiveAge=5000).isEmpty())
+        assertTrue(rows(resolvedAt=completed+1).isEmpty())
+        assertTrue(rows(resolvedAt=floor.snapshotEpochSeconds-1).isEmpty())
         assertTrue(musicBrainzShardGenreDiscoveryRows(
             MusicBrainzSignedShardSessionResult.StorageUnavailableOrNotEnrolled,
-            floor,floor.snapshotEpochSeconds+60,3600,true,
+            floor,completed,3600,300,true,
         ).isEmpty())
     }
 
