@@ -26,7 +26,7 @@ class MusicBrainzShardLookupAdapterTest {
         extra: String = "",
     ): String {
         val dataFlag = dataTrack?.let { ",\"isDataTrack\":$it" }.orEmpty()
-        return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"\${id(5)}","recording":{"id":"$rec"}$dataFlag$extra}]}]}"""
+        return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$dataFlag$extra}]}]}"""
     }
     private class Fixture(private val responses: Map<String, String>) : MusicBrainzTransport, BoundedMusicBrainzTransport {
         val calls = mutableListOf<Pair<String,Map<String,String>>>()
