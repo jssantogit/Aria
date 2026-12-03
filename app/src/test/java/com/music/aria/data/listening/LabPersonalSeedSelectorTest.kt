@@ -162,4 +162,21 @@ class LabPersonalSeedSelectorTest {
             }
         }
     }
+
+    @Test fun polarityReserveKeepsDistinctArtistsRatherThanMultipleTracksFromOneArtist() {
+        val selector = LabPersonalSeedSelector(capacity = 128, reservePerPolarity = 2)
+        repeat(160) { index ->
+            selector.add(LabPersonalEvidenceSeed("a-positive-${index.toString().padStart(3, '0')}",
+                1.0, 1.0, true), "artist-a")
+        }
+        selector.add(LabPersonalEvidenceSeed("b-positive", 0.8, 1.0, true), "artist-b")
+        selector.add(LabPersonalEvidenceSeed("c-negative", -0.8, 1.0, true), "artist-c")
+        selector.add(LabPersonalEvidenceSeed("d-negative", -0.7, 1.0, true), "artist-d")
+        val selected = selector.selected()
+        assertEquals(5, selected.size)
+        assertEquals(2, selected.count { it.recordingId.startsWith("a-positive-") })
+        assertTrue("b-positive" in selected.map { it.recordingId })
+        assertEquals(setOf("c-negative", "d-negative"),
+            selected.filter { it.target < 0.0 }.map { it.recordingId }.toSet())
+    }
 }
