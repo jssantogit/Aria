@@ -106,7 +106,7 @@ jobs:
       - name: Decode, re-query and revalidate exact live MusicBrainz evidence
         id: jvm_roundtrip
         env:
-          ARIA_MB_SHARD_BUNDLE_DIR: \${{ runner.temp }}/mb-roundtrip-authorized
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-roundtrip-authorized
           ARIA_MB_SHARD_BUNDLE_COUNT: '12'
           ARIA_MB_SHARD_LOOKUP_LIVE: '1'
         run: |
