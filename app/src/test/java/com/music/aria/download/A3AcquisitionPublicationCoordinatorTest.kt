@@ -209,12 +209,14 @@ class A3AcquisitionPublicationCoordinatorTest {
         val store=MemoryStore()
         val journal=staged(store)
         val deleted=mutableListOf<String>()
+        var publishAttempts=0
         val coordinator=A3AcquisitionPublicationCoordinator(journal) {
             deleted+=it
             false
         }
         try {
             coordinator.publish(id,publishAlreadyStaged={
+                publishAttempts++
                 // A2 persists this identity before making the provider row visible.
                 journal.reserveDestination(id,uri)
                 result()
@@ -225,12 +227,19 @@ class A3AcquisitionPublicationCoordinatorTest {
         }catch(error:A3PublicationCommitFailure.ReconciliationRequired) {
             assertEquals(uri,error.publishedContentUri)
         }
+        assertEquals(1,publishAttempts)
         assertEquals(listOf(uri),deleted)
         val restarted=A3AcquisitionLedger(store)
         assertEquals(A3AcquisitionLedger.Phase.RECONCILE,restarted.get(id)?.phase)
         assertEquals(uri,restarted.get(id)?.contentUri)
         assertNull(restarted.get(id)?.pendingContentUri)
         assertEquals(0,restarted.interruptActiveOnColdStart())
+        try {
+            restarted.retry(id)
+            fail("RECONCILE must never retransfer after revocation")
+        }catch(_:IllegalStateException){}
+        assertEquals(1,publishAttempts)
+        assertEquals(uri,A3AcquisitionLedger(store).get(id)?.contentUri)
     }
 
     @Test fun revocationWithConfirmedRollbackClearsOnlyTheExactReservedUri() {
