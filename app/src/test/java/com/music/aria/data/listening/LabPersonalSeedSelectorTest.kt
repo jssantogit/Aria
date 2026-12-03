@@ -102,4 +102,28 @@ class LabPersonalSeedSelectorTest {
             fail("Future rating accepted")
         } catch (_: IllegalArgumentException) { }
     }
+
+    @Test fun saturatedSelectionCapsPerArtistWithoutLosingIndependentNegativeArtists() {
+        val selector = LabPersonalSeedSelector(capacity = 128)
+        repeat(160) { index ->
+            val id = "a-positive-${index.toString().padStart(3, '0')}"
+            selector.add(LabPersonalEvidenceSeed(id, 1.0, 1.0, true), "artist-a")
+        }
+        selector.add(LabPersonalEvidenceSeed("z-negative-b", -1.0, 1.0, true), "artist-b")
+        selector.add(LabPersonalEvidenceSeed("z-negative-c", -1.0, 1.0, true), "artist-c")
+        val selected = selector.selected()
+        assertEquals(162, selector.available)
+        assertEquals(4, selected.size)
+        assertEquals(2, selected.count { it.recordingId.startsWith("a-positive-") })
+        assertEquals(setOf("z-negative-b", "z-negative-c"),
+            selected.filter { it.target < 0.0 }.map { it.recordingId }.toSet())
+    }
+
+    @Test fun missingArtistIdentityIsCountedButNeverPromotedToIndependentEvidence() {
+        val selector = LabPersonalSeedSelector(capacity = 8)
+        selector.add(LabPersonalEvidenceSeed("unknown-a", 1.0, 1.0, true), null)
+        selector.add(LabPersonalEvidenceSeed("known-b", 1.0, 1.0, true), "artist-b")
+        assertEquals(2, selector.available)
+        assertEquals(listOf("known-b"), selector.selected().map { it.recordingId })
+    }
 }
