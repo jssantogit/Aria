@@ -61,7 +61,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     "death metal","baroque","dark ambient","trap","house","black metal",
                     "indie folk","post-punk"),verified.entries.map { it.descriptor.exactTag }.toSet())
                 assertEquals(12,count)
-            }"
+            }
             val adapter=if(live) {
                 val capability=ProviderCapability.CATALOG_SEARCH
                 val provider=BuiltInProviderKeys.MUSICBRAINZ
