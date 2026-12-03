@@ -30,6 +30,29 @@ class A0AutoDiscoveryCoordinatorTest {
             "ready-peer",177,files,emptyList(),true,128_000,0),"ready-peer")
         return handoff.releaseShadowChoices()
     }
+    private fun shadowChoices(
+        target:SoulseekBatchPlan.Entry,
+        offers:List<Triple<String,Long,Int>>,
+    ):List<A0ObservedCandidateHandoff.Choice> {
+        val handoff=A0ObservedCandidateHandoff(Socket(),"local",177,true,
+            searchPhrase=target.query,requestedAlbum=target.album,
+            expectedDurationSeconds=target.durationSeconds,qualityProfile=quality,
+            collectReleaseShadow=true)
+        val artist=target.query.substringBefore(" - ")
+        offers.forEach { (peer,size,bitrate) ->
+            val file=A0SoulseekSearchFile(
+                "Shared\\$artist\\${target.album}\\${target.query}.mp3",
+                size,"mp3",mapOf(0 to bitrate,1 to checkNotNull(target.durationSeconds)))
+            handoff.offerParsed(A0SoulseekSearchResponse(
+                peer,177,listOf(file),emptyList(),true,128_000,0),peer)
+        }
+        return handoff.releaseShadowChoices()
+    }
+    private fun v1ShadowDecision(offers:List<A0ObservedCandidateHandoff.Choice>) =
+        A0AutoCandidateSelectionPolicy.Decision(
+            A0AutoCandidateSelectionPolicy.Status.PROVISIONAL,null,
+            offers,offers.size,offers.size)
+
     private class FakeSearch(
         private val sources:(SoulseekBatchPlan.Entry)->A0AutoDiscoveryCoordinator.SearchResult,
     ):A0AutoDiscoveryCoordinator.SearchPort {
@@ -359,6 +382,71 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(0,shadow.v2SelectedIndex)
         assertEquals(1,shadow.offerCount)
         assertEquals(1,shadow.eligibleCount)
+    }
+
+    @Test fun v2ShadowAbstainsWhenTheRetainedInventoryIsTruncated() {
+        val target=entries.first()
+        val offers=shadowChoices(target,listOf(Triple("peer-a",4_800_000L,320)))
+        assertEquals(1,offers.size)
+        val report=A0V2ShadowComparison.compare(
+            target,listOf(target),quality,offers,sampleTruncated=true,
+            v1=v1ShadowDecision(offers))
+
+        assertEquals(A0V2SelectionPolicy.Status.ABSTAIN,report.status)
+        assertEquals(A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE,report.reason)
+        assertEquals(A0V2ShadowComparison.Agreement.V2_ABSTAINED,report.agreement)
+        assertEquals(0,report.v1PreferredIndex)
+        assertNull(report.v2SelectedIndex)
+        assertTrue(report.sampleIncomplete)
+        assertEquals(0,report.candidateCount)
+    }
+
+    @Test fun v2ShadowRejectsDifferentByteClaimsInsteadOfBreakingTheTieByAvailability() {
+        val target=entries.first()
+        val offers=shadowChoices(target,listOf(
+            Triple("peer-a",4_800_000L,320),
+            Triple("peer-b",5_200_000L,320),
+        ))
+        assertEquals(2,offers.size)
+        val report=A0V2ShadowComparison.compare(
+            target,listOf(target),quality,offers,sampleTruncated=false,
+            v1=v1ShadowDecision(offers))
+
+        assertEquals(A0V2SelectionPolicy.Status.ABSTAIN,report.status)
+        assertEquals(A0V2SelectionPolicy.Reason.AMBIGUOUS_CLAIMS,report.reason)
+        assertEquals(A0V2ShadowComparison.Agreement.V2_ABSTAINED,report.agreement)
+        assertEquals(2,report.eligibleCount)
+        assertEquals(0,report.v1PreferredIndex)
+        assertEquals(2,report.v1AlternativeCount)
+        assertNull(report.v2SelectedIndex)
+    }
+
+    @Test fun v2ShadowDoesNotTreatAnExactAlbumDirectoryAsExactEditionProof() {
+        val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(
+            title="My World",
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(
+                recordingMbid="11111111-1111-4111-8111-111111111111",
+                releaseMbid="22222222-2222-4222-8222-222222222222",
+                releaseGroupMbid="33333333-3333-4333-8333-333333333333"),
+            artistCredits=listOf("ILLIT"),requestedAlbum="SUPER REAL ME",
+            strictExactRelease=true,expectedDurationSeconds=120,quality=quality)
+        val prepared=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            trackMbid="44444444-4444-4444-8444-444444444444",
+            query="ILLIT - My World",intent=intent,catalogRecordingId="recording-node-1",
+            scope=A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION,
+            mediumNumber=1,trackNumber=1)
+        val target=checkNotNull(SoulseekBatchPlan.fromPrepared(prepared))
+        val offers=shadowChoices(target,listOf(Triple("peer-a",4_800_000L,320)))
+        val report=A0V2ShadowComparison.compare(
+            target,listOf(target),quality,offers,sampleTruncated=false,
+            v1=v1ShadowDecision(offers))
+
+        assertEquals(A0V2SelectionPolicy.Status.ABSTAIN,report.status)
+        assertEquals(A0V2SelectionPolicy.Reason.NO_ELIGIBLE_CANDIDATE,report.reason)
+        assertEquals(A0V2ShadowComparison.Agreement.V2_ABSTAINED,report.agreement)
+        assertEquals(0,report.eligibleCount)
+        assertTrue(report.unknownCount>0)
+        assertNull(report.v2SelectedIndex)
     }
 
     @Test fun v2ShadowCallbackFailureCannotBlockV1Acquisition() {
