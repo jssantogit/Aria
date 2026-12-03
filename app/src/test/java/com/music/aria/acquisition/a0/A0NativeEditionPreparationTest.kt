@@ -538,4 +538,53 @@ class A0NativeEditionPreparationTest {
             admitted.claimRefusal)
         assertFalse(admitted.isClaimedFor(key,leases.gate,entries,73L,consent))
     }
+
+    @Test fun consentRevocationAndReenableDuringWorkerRefreshPreventsTheClaim()=runBlocking {
+        val leases=leases()
+        val key="itunes:br:album:123"
+        val consent=A0AndroidAutoConsent.Ticket(11L,0L)
+        val entries=listOf(SoulseekBatchPlan.Entry(
+            "fixture-track","Fixture Artist - Fixture Song",null,180))
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        var refreshes=0
+        var activeConsent=consent
+        val resolver=A0NativeEditionPreparation { _,_,_,_ ->
+            A0NativeEditionPreparation.Observation(
+                trackCount=1,refresh={true},evidenceLease=leases.source,
+                workerRefresh={
+                    refreshes++
+                    entered.complete(Unit)
+                    release.await()
+                    true
+                },
+            ) { downloadLease,_,isCurrent,queue ->
+                leases.source.commitWith(downloadLease) { isCurrent() && queue(entries) }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare(key,true,quality,{activeConsent==consent},
+            commitLease=leases.download,expectedDownloadGeneration=73L,expectedConsent=consent))
+        var ticket:A0NativeEditionPreparation.EvidenceTicket?=null
+        assertTrue(preview.submitBound { _,_,_,evidence -> ticket=evidence; true })
+        val admitted=checkNotNull(ticket)
+        val pending=async {
+            admitted.claim(key,leases.gate,entries,73L,consent) { activeConsent==consent }
+        }
+        entered.await()
+        // Model the real consent revision/epoch fence: OFF then ON creates
+        // a new snapshot; re-enabling must not revive the ticket captured
+        // before either explicit settings action.
+        activeConsent=A0AndroidAutoConsent.Ticket(12L,2L)
+        activeConsent=A0AndroidAutoConsent.Ticket(13L,4L)
+        release.complete(Unit)
+        assertFalse(pending.await())
+        assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.REQUEST_INVALIDATED,
+            admitted.claimRefusal)
+        assertFalse(admitted.isClaimedFor(key,leases.gate,entries,73L,consent))
+        assertFalse(admitted.claim(key,leases.gate,entries,73L,consent) { activeConsent==consent })
+        assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.ALREADY_CLAIMED_OR_REVOKED,
+            admitted.claimRefusal)
+        assertEquals(1,refreshes)
+    }
+
 }
