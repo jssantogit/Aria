@@ -125,7 +125,11 @@ def projected(name, p, candidates, credit_candidates):
         return ident(p[0]), p[1].decode("utf-8")
     raise ValueError("unexpected table")
 
-def load_core(db, core, candidates):
+def load_core(db, core, candidates, include_recording_identity=False):
+    # Opt-in, ephemeral projection for the compact shard experiment only.
+    # The existing aggregate audit continues to omit recording UUIDs.
+    if include_recording_identity:
+        db.execute("CREATE TABLE recording_identity(id INTEGER PRIMARY KEY,gid TEXT NOT NULL UNIQUE)")
     credit_candidates = set()
     scanned = kept = 0
     for name, stream in tables(core, {"recording"}):
@@ -136,6 +140,15 @@ def load_core(db, core, candidates):
                 continue
             credit = ident(p[3])
             db.execute(INSERTS["recording"], (recording, credit, boolean(p[8])))
+            if include_recording_identity:
+                gid = p[1].decode("ascii")
+                try:
+                    parsed = UUID(gid)
+                except ValueError:
+                    raise ValueError("invalid recording identity in core projection") from None
+                if parsed.int == 0 or str(parsed) != gid:
+                    raise ValueError("noncanonical recording identity in core projection")
+                db.execute("INSERT INTO recording_identity VALUES (?,?)", (recording, gid))
             credit_candidates.add(credit)
             kept += 1
         db.commit()
@@ -215,14 +228,14 @@ def summarize(rows):
                        "cutoff_needs_tiebreaker": above+tied > 12 if cutoff is not None else None})
     return result
 
-def audit(derived, core, database, query):
+def audit(derived, core, database, query, include_recording_identity=False):
     with sqlite3.connect(database) as db:
         db.execute("PRAGMA journal_mode=OFF")
         db.execute("PRAGMA synchronous=OFF")
         db.execute("PRAGMA temp_store=FILE")
         db.executescript(SCHEMA)
         candidates = load_derived(db, derived)
-        load_core(db, core, candidates)
+        load_core(db, core, candidates, include_recording_identity=include_recording_identity)
         db.row_factory = sqlite3.Row
         rows = [dict(r) for r in db.execute(query)]
         count = db.execute("SELECT count(*) FROM recording_tag").fetchone()[0]
