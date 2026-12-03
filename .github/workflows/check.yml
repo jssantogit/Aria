@@ -89,7 +89,7 @@ jobs:
           python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_android_ci.py'
           mkdir -p app/build/reports/recommendation-lab-evidence
           python3 scripts/recommendation/report_personal_android_ci.py app/build/test-results/testDevDebugUnitTest > app/build/reports/recommendation-lab-evidence/report.json
-          echo 'Recommendation V1/V2, Room artist concentration/mixed-polarity, capped-polarity, independent opportunity and semantic contrast calibration (100 seeds across CLEAN/SPARSE/NOISY/ABSENT) validated; no production activation.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Recommendation V1/V2, Room artist concentration/mixed-polarity, capped-polarity, independent opportunity and semantic contrast calibration (100 seeds across CLEAN/SPARSE/NOISY/RANDOMIZED_NOISY/ABSENT) validated; no production activation.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload recommendation lab aggregate evidence
         if: github.event_name == 'pull_request' && github.head_ref == 'feature/recommendation-v2-20261201'
