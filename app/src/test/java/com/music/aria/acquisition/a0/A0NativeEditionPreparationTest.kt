@@ -464,4 +464,78 @@ class A0NativeEditionPreparationTest {
         assertEquals(2,registrations)
         assertEquals(2,releases)
     }
+
+    @Test fun concurrentWorkerClaimsCannotRunTwoProviderRefreshes()=runBlocking {
+        val leases=leases()
+        val key="itunes:br:album:123"
+        val consent=A0AndroidAutoConsent.Ticket(73L,11L)
+        val entries=listOf(SoulseekBatchPlan.Entry(
+            "fixture-track","Fixture Artist - Fixture Song",null,180))
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        var refreshes=0
+        val resolver=A0NativeEditionPreparation { _,_,_,_ ->
+            A0NativeEditionPreparation.Observation(
+                trackCount=1,refresh={true},evidenceLease=leases.source,
+                workerRefresh={
+                    refreshes++
+                    entered.complete(Unit)
+                    release.await()
+                    true
+                },
+            ) { downloadLease,_,isCurrent,queue ->
+                leases.source.commitWith(downloadLease) { isCurrent() && queue(entries) }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare(key,true,quality,{true},
+            commitLease=leases.download,expectedDownloadGeneration=73L,expectedConsent=consent))
+        var ticket:A0NativeEditionPreparation.EvidenceTicket?=null
+        assertTrue(preview.submitBound { _,_,_,evidence -> ticket=evidence; true })
+        val admitted=checkNotNull(ticket)
+        val first=async { admitted.claim(key,leases.gate,entries,73L,consent) { true } }
+        entered.await()
+        assertFalse(admitted.claim(key,leases.gate,entries,73L,consent) { true })
+        release.complete(Unit)
+        assertTrue(first.await())
+        assertEquals(1,refreshes)
+        assertTrue(admitted.isClaimedFor(key,leases.gate,entries,73L,consent))
+    }
+
+    @Test fun revokingProviderDuringWorkerRefreshPreventsTheClaim()=runBlocking {
+        val leases=leases()
+        val key="itunes:br:album:123"
+        val consent=A0AndroidAutoConsent.Ticket(73L,11L)
+        val entries=listOf(SoulseekBatchPlan.Entry(
+            "fixture-track","Fixture Artist - Fixture Song",null,180))
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val resolver=A0NativeEditionPreparation { _,_,_,_ ->
+            A0NativeEditionPreparation.Observation(
+                trackCount=1,refresh={true},evidenceLease=leases.source,
+                workerRefresh={ entered.complete(Unit); release.await(); true },
+            ) { downloadLease,_,isCurrent,queue ->
+                leases.source.commitWith(downloadLease) { isCurrent() && queue(entries) }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare(key,true,quality,{true},
+            commitLease=leases.download,expectedDownloadGeneration=73L,expectedConsent=consent))
+        var ticket:A0NativeEditionPreparation.EvidenceTicket?=null
+        assertTrue(preview.submitBound { _,_,_,evidence -> ticket=evidence; true })
+        val admitted=checkNotNull(ticket)
+        val pending=async { admitted.claim(key,leases.gate,entries,73L,consent) { true } }
+        entered.await()
+        val descriptors=listOf(
+            ProviderDescriptor(leases.sourceKey,setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
+            ProviderDescriptor(leases.downloadKey,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
+        )
+        leases.gate.replace(ProviderCapabilityPolicy(descriptors,mapOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(ProviderChoice(leases.sourceKey,false,0)),
+            ProviderCapability.DOWNLOAD to listOf(ProviderChoice(leases.downloadKey,true,0)),
+        )))
+        release.complete(Unit)
+        assertFalse(pending.await())
+        assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.INVALID_TICKET,
+            admitted.claimRefusal)
+        assertFalse(admitted.isClaimedFor(key,leases.gate,entries,73L,consent))
+    }
 }
