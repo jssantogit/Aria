@@ -13,6 +13,8 @@ WITH corpus(tag_name) AS (
  WHEN NOT EXISTS (
    SELECT 1 FROM artist_credit ac WHERE ac.id=r.artist_credit AND ac.artist_count>0
    AND (SELECT COUNT(*) FROM artist_credit_name acn WHERE acn.artist_credit=ac.id)=ac.artist_count
+   AND (SELECT MIN(position) FROM artist_credit_name acn WHERE acn.artist_credit=ac.id)=0
+   AND (SELECT MAX(position) FROM artist_credit_name acn WHERE acn.artist_credit=ac.id)=ac.artist_count-1
    AND NOT EXISTS (
      SELECT 1 FROM artist_credit_name acn LEFT JOIN artist a ON a.id=acn.artist
      WHERE acn.artist_credit=ac.id AND a.gid IS NULL
