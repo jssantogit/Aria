@@ -189,8 +189,9 @@ class MusicBrainzShardBundleRoundtripTest {
             val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
             assertTrue("valid complete bundle should enroll atomically",
                 admitted is MusicBrainzManifestBundleAdmission.Available)
-            assertEquals("successful bundle must commit its exact floor",
-                (admitted as MusicBrainzManifestBundleAdmission.Available).manifest.floor,store.currentFloor())
+            val committed=(admitted as MusicBrainzManifestBundleAdmission.Available).manifest.floor
+            assertEquals("successful bundle must commit its exact floor",committed,store.currentFloor())
+            assertEquals("committed floor must retain producer snapshot",snapshot,committed.snapshotEpochSeconds)
             println("MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true")
         } finally {
             storage.toFile().deleteRecursively()
