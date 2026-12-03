@@ -33,15 +33,27 @@ internal class MusicBrainzShardLookupAdapter(
             "artist-credits+tags+releases+release-groups",
         ) ?: return MusicBrainzShardLookup.Unavailable
         if (root.mbid("id") != recording) return MusicBrainzShardLookup.Unavailable
-        val credits = root.array("artist-credit")?.takeIf { it.isNotEmpty() }?.map { item ->
+        val artistCredit = root.array("artist-credit")?.takeIf { it.isNotEmpty() }
+        val credits = artistCredit?.map { item ->
             (item as? JsonObject)?.obj("artist")?.mbid("id")
         }?.let { ids -> if (ids.any { it == null }) null else ids.filterNotNull() }
+        val artistDisplayParts = artistCredit?.map { item ->
+            val credit = item as? JsonObject
+            val name = credit?.string("name") ?: credit?.obj("artist")?.string("name")
+            if (name.isNullOrBlank()) null else name + credit?.string("joinphrase").orEmpty()
+        }
+        val artistDisplay = artistDisplayParts
+            ?.takeIf { parts -> parts.all { !it.isNullOrBlank() } }
+            ?.joinToString("") { it.orEmpty() }?.trim()
+            ?.takeIf { it.isNotBlank() && it.length <= 512 }
+        val title = root.string("title")?.trim()?.takeIf { it.isNotBlank() && it.length <= 240 }
         val tag = exactRecordingTagEvidence(root["tags"], exactTag)
         val video = root.flag("video")
         fun observed(release: UUID?) = MusicBrainzShardLookup.Observed(
-            MusicBrainzShardCurrentProof(recording, credits, tag, video, release),
+            MusicBrainzShardCurrentProof(recording, title, artistDisplay, credits, tag, video, release),
         )
-        if (credits == null || tag == null || video != false) return observed(null)
+        if (credits == null || title == null || artistDisplay == null || tag == null || video != false)
+            return observed(null)
 
         // The recording lookup's release list is only a bounded set of
         // hints. Confirm status/type and an actual non-data track by exact
