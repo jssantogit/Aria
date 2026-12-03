@@ -14,6 +14,17 @@ import java.security.PublicKey
 import java.util.UUID
 
 
+
+internal sealed interface MusicBrainzManifestBundleAdmission {
+    data object StorageUnavailableOrNotEnrolled : MusicBrainzManifestBundleAdmission
+    data class ManifestRejected(val reason: MusicBrainzManifestRejection) : MusicBrainzManifestBundleAdmission
+    data class ShardRejected(val index: Int, val reason: MusicBrainzCompactShardRejection) : MusicBrainzManifestBundleAdmission
+    data class Available(
+        val manifest: MusicBrainzVerifiedManifest,
+        val shards: List<MusicBrainzCompactShardRead.Available>,
+    ) : MusicBrainzManifestBundleAdmission
+}
+
 internal sealed interface MusicBrainzManifestShardAdmission {
     data object StorageUnavailableOrNotEnrolled : MusicBrainzManifestShardAdmission
     data class ManifestRejected(val reason: MusicBrainzManifestRejection) : MusicBrainzManifestShardAdmission
@@ -63,6 +74,59 @@ internal class MusicBrainzManifestFloorStore(
         }
         result
     }
+
+    /**
+     * Atomic whole-bundle admission for an installer or complete snapshot
+     * consumer. Every manifest entry must have exactly one corresponding
+     * payload and pass digest, scope, format and freshness checks before the
+     * generation floor is advanced.
+     */
+    fun admitBundle(
+        manifestBytes: ByteArray,
+        signature: ByteArray,
+        shardPayloads: List<ByteArray>,
+        nowEpochSeconds: Long,
+        maxAgeSeconds: Long,
+        allowInitialEnrollment: Boolean = false,
+        isAuthorized: () -> Boolean,
+    ): MusicBrainzManifestBundleAdmission = locked {
+        val floor = readFloor()
+        if (floor == null && !allowInitialEnrollment)
+            return@locked MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled
+        val verified = when (val result = MusicBrainzCompactManifestVerifier.verify(
+            manifestBytes, signature, pinnedKey, floor, nowEpochSeconds, maxAgeSeconds, isAuthorized,
+        )) {
+            is MusicBrainzManifestRead.Rejected ->
+                return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(result.reason)
+            is MusicBrainzManifestRead.Available -> result.manifest
+        }
+        if (shardPayloads.size != verified.entries.size)
+            return@locked MusicBrainzManifestBundleAdmission.ShardRejected(
+                -1, MusicBrainzCompactShardRejection.SCOPE_MISMATCH,
+            )
+        val shards = ArrayList<MusicBrainzCompactShardRead.Available>(verified.entries.size)
+        for ((index, entry) in verified.entries.withIndex()) {
+            when (val result = MusicBrainzCompactManifestVerifier.readShard(
+                verified, entry.descriptor.genreMbid, entry.descriptor.exactTag,
+                entry.descriptor.target, shardPayloads[index], nowEpochSeconds, maxAgeSeconds, isAuthorized,
+            )) {
+                is MusicBrainzCompactShardRead.Rejected ->
+                    return@locked MusicBrainzManifestBundleAdmission.ShardRejected(index, result.reason)
+                is MusicBrainzCompactShardRead.Available -> shards += result
+            }
+        }
+        if (!isAuthorized())
+            return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED,
+            )
+        if (verified.floor != floor) writeFloor(verified.floor)
+        FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
+        if (!isAuthorized())
+            return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED,
+            )
+        MusicBrainzManifestBundleAdmission.Available(verified, shards.toList())
+    } ?: MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled
 
     /**
      * Verify the manifest AND the requested shard before advancing the durable
