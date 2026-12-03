@@ -35,7 +35,7 @@ class LabPersonalSemanticContrastRoomTest {
     )
 
     private data class TrackFixture(
-        val artistId: String?,
+        val artistIds: Set<String>,
         val tags: Tags,
     )
 
@@ -51,30 +51,36 @@ class LabPersonalSemanticContrastRoomTest {
             val other = "opensubsonic:other"
             var configuredProviders = setOf(home, other)
             val fixtures = linkedMapOf(
-                "heard-a" to TrackFixture("artist:a", Tags("pop", "dance-pop", "upbeat")),
-                "heard-b" to TrackFixture("artist:b", Tags("ambient", "dark-ambient", "introspective")),
-                "contrast" to TrackFixture("artist:contrast", Tags("jazz", "jazz-fusion", "relaxed")),
-                "primary" to TrackFixture("artist:primary", Tags(
+                "heard-a" to TrackFixture(setOf("artist:a"), Tags("pop", "dance-pop", "upbeat")),
+                "heard-b" to TrackFixture(setOf("artist:b"), Tags("ambient", "dark-ambient", "introspective")),
+                "contrast" to TrackFixture(setOf("artist:contrast"), Tags("jazz", "jazz-fusion", "relaxed")),
+                "primary" to TrackFixture(setOf("artist:primary"), Tags(
                     "alternative-rock", "post-punk", "melancholic",
                 )),
-                "primary-duplicate" to TrackFixture("artist:primary", Tags(
+                "primary-duplicate" to TrackFixture(setOf("artist:primary"), Tags(
                     "alternative-rock", "post-punk", "melancholic",
                 )),
-                "no-artist" to TrackFixture(null, Tags("jazz", "jazz-fusion", "relaxed")),
-                "uncertain" to TrackFixture("artist:uncertain", Tags(
+                "no-artist" to TrackFixture(emptySet(), Tags("jazz", "jazz-fusion", "relaxed")),
+                "uncertain" to TrackFixture(setOf("artist:uncertain"), Tags(
                     "jazz", "jazz-fusion", "relaxed",
                     otherStyle = "post-rock",
                     otherMood = "melancholic",
                 )),
+                "collab" to TrackFixture(
+                    setOf("artist:collab-a", "artist:collab-b"),
+                    Tags("jazz", "jazz-fusion", "relaxed"),
+                ),
             )
             fixtures.keys.forEach { id ->
                 dao.upsertRecording(RecordingEntity(id, id, "Same display artist", 180_000L))
             }
-            fixtures.values.mapNotNull { it.artistId }.distinct().forEach { artistId ->
+            fixtures.values.flatMap { it.artistIds }.distinct().forEach { artistId ->
                 dao.upsertArtist(ArtistEntity(artistId, "Same display name"))
             }
-            dao.upsertRecordingArtistCredits(fixtures.mapNotNull { (recordingId, fixture) ->
-                fixture.artistId?.let { RecordingArtistCreditEntity(recordingId, 0, it) }
+            dao.upsertRecordingArtistCredits(fixtures.flatMap { (recordingId, fixture) ->
+                fixture.artistIds.mapIndexed { position, artistId ->
+                    RecordingArtistCreditEntity(recordingId, position, artistId)
+                }
             })
 
             for ((recordingId, fixture) in fixtures) {
@@ -106,7 +112,10 @@ class LabPersonalSemanticContrastRoomTest {
             val canonicalArtistIds = identitySnapshot.mapNotNull { (id, identity) ->
                 identity.artistIds.singleOrNull()?.let { id to it }
             }.toMap()
-            assertEquals(setOf("no-artist"), fixtures.keys - canonicalArtistIds.keys)
+            assertEquals(setOf("no-artist", "collab"), fixtures.keys - canonicalArtistIds.keys)
+            assertTrue(identitySnapshot.getValue("no-artist").artistIds.isEmpty())
+            assertEquals(setOf("artist:collab-a", "artist:collab-b"),
+                identitySnapshot.getValue("collab").artistIds)
             assertEquals("artist:a", canonicalArtistIds.getValue("heard-a"))
             assertEquals("artist:b", canonicalArtistIds.getValue("heard-b"))
 
@@ -139,11 +148,23 @@ class LabPersonalSemanticContrastRoomTest {
             assertEquals(2, results.getValue("contrast").comparableArtists)
             assertEquals(0, results.getValue("contrast").similarArtists)
             assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, results.getValue("no-artist").status)
+            assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, results.getValue("collab").status)
             assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, results.getValue("uncertain").status)
             assertFalse("primary" in results)
             assertFalse("primary-duplicate" in results)
             assertEquals(listOf("contrast"),
                 labPersonalSemanticContrastLane(rows, metadata, canonicalArtistIds, primarySurfaceIds))
+
+            // One collaboration with two credits is still one recording, not two independent votes.
+            val singleReferenceRows = rows.map { row ->
+                row.copy(observed = row.recordingId == "heard-a" || row.recordingId == "collab")
+            }
+            val singleReferenceResults = labPersonalSemanticContrastResults(
+                singleReferenceRows, metadata, canonicalArtistIds, primarySurfaceIds,
+            ).associateBy { it.recordingId }
+            assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN,
+                singleReferenceResults.getValue("contrast").status)
+            assertEquals(1, singleReferenceResults.getValue("contrast").comparableArtists)
 
             // A captured metadata scope is permanently invalid after provider revocation.
             configuredProviders = setOf(home)

@@ -182,6 +182,72 @@ class LabPersonalSemanticContrastLaneTest {
         return MusicSemanticEvidence(id, labels, MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
     }
 
+    private fun evidenceWithLabels(
+        id: String,
+        genre: Set<String>,
+        style: Set<String>,
+        mood: Set<String>,
+    ) = MusicSemanticEvidence(
+        id,
+        mapOf(
+            MusicSemanticField.GENRE to MusicSemanticLabels(genre, MusicSemanticCoverage.COMPLETE),
+            MusicSemanticField.STYLE to MusicSemanticLabels(style, MusicSemanticCoverage.COMPLETE),
+            MusicSemanticField.MOOD to MusicSemanticLabels(mood, MusicSemanticCoverage.COMPLETE),
+        ),
+        MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN),
+    )
+
+    @Test fun familiarityRequiresTwoCompleteChannelsAtOrAboveJaccardHalf() {
+        val rows = listOf(
+            row("heard-a", observed = true),
+            row("heard-b", observed = true),
+            row("at-boundary"),
+            row("below-boundary"),
+            row("single-channel"),
+        )
+        val metadata = mapOf(
+            "heard-a" to evidenceWithLabels(
+                "heard-a", setOf("g1", "g2", "g3", "g4"),
+                setOf("s1", "s2", "s3", "s4"), setOf("m1"),
+            ),
+            "heard-b" to evidenceWithLabels(
+                "heard-b", setOf("x1", "x2"), setOf("y1", "y2"), setOf("z1"),
+            ),
+            "at-boundary" to evidenceWithLabels(
+                "at-boundary", setOf("g1", "g2"), setOf("s1", "s2"), setOf("other-mood"),
+            ),
+            "below-boundary" to evidenceWithLabels(
+                "below-boundary", setOf("g1", "gx"), setOf("s1", "sx"), setOf("other-mood"),
+            ),
+            "single-channel" to evidenceWithLabels(
+                "single-channel", setOf("g1", "g2", "g3", "g4"),
+                setOf("other-style"), setOf("other-mood"),
+            ),
+        )
+        val artists = mapOf(
+            "heard-a" to "artist-a", "heard-b" to "artist-b",
+            "at-boundary" to "artist-c", "below-boundary" to "artist-d",
+            "single-channel" to "artist-e",
+        )
+        val results = labPersonalSemanticContrastResults(rows, metadata, artists)
+            .associateBy { it.recordingId }
+
+        val boundary = results.getValue("at-boundary")
+        assertEquals(LabPersonalSemanticContrastStatus.FAMILIAR, boundary.status)
+        assertEquals(2, boundary.comparableArtists)
+        assertEquals(1, boundary.similarArtists)
+
+        val below = results.getValue("below-boundary")
+        assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, below.status)
+        assertEquals(2, below.comparableArtists)
+        assertEquals(0, below.similarArtists)
+
+        val single = results.getValue("single-channel")
+        assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, single.status)
+        assertEquals(2, single.comparableArtists)
+        assertEquals(0, single.similarArtists)
+    }
+
     @Test fun zeroAdjustmentNeedsIndependentCompleteSemanticContrast() {
         val rows = listOf(row("heard-a", observed = true), row("heard-b", observed = true),
             row("contrast"), row("familiar"), row("no-metadata"))
