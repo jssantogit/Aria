@@ -90,8 +90,7 @@ class LabPersonalOpportunityCalibrationTest {
                             val rated = request.ratingActions.filter { it.value != null }
                                 .mapTo(hashSetOf()) { it.recordingId }
                             val opportunity = requireNotNull(personal.personalDiscoveryOpportunity)
-                            assertEquals(ranking.filterNot { it in observed || it in rated || it in previouslyProjected },
-                                opportunity.original)
+                            assertEquals(ranking.filterNot { it in observed || it in rated }, opportunity.original)
                             assertNull(opportunities.put(request.cutoff, opportunity))
                             opportunity.promotedFromRank?.let { sourceRank ->
                                 assertTrue(previouslyProjected.add(opportunity.original[sourceRank - 1]))
