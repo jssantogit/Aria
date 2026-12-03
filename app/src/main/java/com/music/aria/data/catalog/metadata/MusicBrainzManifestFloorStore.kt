@@ -185,6 +185,9 @@ internal class MusicBrainzManifestFloorStore(
         )
     }
 
+    /** Null means no enrolled floor or unavailable/corrupt storage; never infer first install. */
+    fun currentFloor(): MusicBrainzManifestFloor? = locked { readFloor() }
+
     /** A network lookup may suspend while a newer generation is admitted. */
     fun isCurrent(floor: MusicBrainzManifestFloor): Boolean =
         locked { readFloor() == floor } == true
