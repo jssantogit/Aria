@@ -32,7 +32,7 @@ internal object A2LocalAudioPublisher {
         fun createPending(name:String,mime:String):PendingDestination
     }
     interface PendingDestination {
-        /** Stable provider URI for this exact pending item, available before visibility. */
+        /** Initial provider URI for this pending item, available before visibility. */
         fun recoveryUri():String
         /** Best-known identity after a provider operation, even if it throws. */
         fun currentUri():String=recoveryUri()
@@ -88,8 +88,10 @@ internal object A2LocalAudioPublisher {
             if(!recoveryUri.startsWith("content://"))
                 throw IOException("A2 pending destination did not expose a recoverable content URI")
             // This durable callback must finish BEFORE any provider-visible
-            // publication. A process death after rename/IS_PENDING=0 can then
-            // be reconciled by exact URI rather than by guessing a filename.
+            // publication. MediaStore retains this identity. SAF providers may
+            // replace the document ID on rename; if that new URI is observed it
+            // is persisted as an alias. A crash before alias persistence remains
+            // uncertain and is fenced from retry, never treated as absent.
             onDestinationReserved(recoveryUri)
             reservedUri=recoveryUri
             val digest=MessageDigest.getInstance("SHA-256")
