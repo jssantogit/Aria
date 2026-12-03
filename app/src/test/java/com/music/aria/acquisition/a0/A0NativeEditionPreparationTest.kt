@@ -203,6 +203,44 @@ class A0NativeEditionPreparationTest {
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,null))
     }
 
+    @Test fun adapterCannotClaimAdmissionWithoutQueueOrInvokeQueueTwice()=runBlocking {
+        val leases=leases()
+        val entry=SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180)
+        val key="itunes:br:album:123"
+        var calls=0
+        suspend fun prepare(
+            commit:suspend (A0NativeEditionQueueCommit)->Boolean,
+        ):A0NativeEditionPreparation.Preview {
+            val resolver=A0NativeEditionPreparation { _,_,_,_ ->
+                A0NativeEditionPreparation.Observation(1,{true},leases.source) { _,_,_,queue ->
+                    commit(queue)
+                }
+            }
+            return checkNotNull(resolver.prepare(key,true,quality,{true},
+                commitLease=leases.download,expectedDownloadGeneration=73L))
+        }
+        val fabricated=prepare { true }
+        assertFalse(fabricated.submitBound { _,_,_,_ -> calls++; true })
+        assertEquals(0,calls)
+        val wrongCount=prepare { queue -> queue(emptyList()) }
+        assertFalse(wrongCount.submitBound { _,_,_,_ -> calls++; true })
+        assertEquals(0,calls)
+        val double=prepare { queue ->
+            assertTrue(queue(listOf(entry)))
+            assertFalse(queue(listOf(entry)))
+            false
+        }
+        assertTrue(double.submitBound { _,_,_,_ -> calls++; true })
+        assertEquals(1,calls)
+        val rejected=prepare { queue ->
+            assertFalse(queue(listOf(entry)))
+            assertFalse(queue(listOf(entry)))
+            true
+        }
+        assertFalse(rejected.submitBound { _,_,_,_ -> calls++; false })
+        assertEquals(2,calls)
+    }
+
     @Test fun refusedQueueConsumesPreviewWithoutRetryOrSecondObservation()=runBlocking {
         val leases=leases()
         val entry=SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180)

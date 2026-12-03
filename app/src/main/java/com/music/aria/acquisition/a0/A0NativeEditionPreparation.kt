@@ -187,16 +187,29 @@ internal class A0NativeEditionPreparation(
                     return@withLock false
                 }
                 try {
-                    val committed=withCancellation(registerCancellation) {
+                    val callbackUsed=AtomicBoolean(false)
+                    val queueAccepted=AtomicBoolean(false)
+                    withCancellation(registerCancellation) {
                         current() && observation.submit(lease,generation,current) { entries ->
-                            current() && queue(entries,generation,sourceKey,
-                                observation.evidenceLease?.let {
-                                    EvidenceTicket(sourceKey,it,entries,generation,expectedConsent)
-                                })
+                            // A provider adapter may not call the admission
+                            // callback twice, even if its first call refused.
+                            if(!callbackUsed.compareAndSet(false,true) || !current() ||
+                                (observation.evidenceLease!=null && entries.size!=trackCount))
+                                false
+                            else {
+                                val accepted=queue(entries,generation,sourceKey,
+                                    observation.evidenceLease?.let {
+                                        EvidenceTicket(sourceKey,it,entries,generation,expectedConsent)
+                                    })
+                                if(accepted)queueAccepted.set(true)
+                                accepted
+                            }
                         }
                     }
                     invalidate()
-                    committed
+                    // Report only the actual queue admission, not an
+                    // adapter's Boolean claim without invoking the callback.
+                    queueAccepted.get()
                 }catch(cancelled:CancellationException) {
                     invalidate()
                     throw cancelled
