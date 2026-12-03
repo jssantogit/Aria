@@ -18,32 +18,41 @@ internal enum class LabPersonalSemanticContrastStatus { SUPPORTED, FAMILIAR, UNK
 internal data class LabPersonalSemanticContrastResult(
     val recordingId: String,
     val status: LabPersonalSemanticContrastStatus,
-    val comparableArtists: Int,
-    val similarArtists: Int,
+    val comparableArtistGroups: Int,
+    val similarArtistGroups: Int,
 ) {
     init {
         require(recordingId.isNotBlank())
-        require(comparableArtists >= 0 && similarArtists in 0..comparableArtists)
+        require(comparableArtistGroups >= 0 && similarArtistGroups in 0..comparableArtistGroups)
         require(status != LabPersonalSemanticContrastStatus.SUPPORTED ||
-            (comparableArtists >= 2 && similarArtists == 0))
-        require(status != LabPersonalSemanticContrastStatus.FAMILIAR || similarArtists > 0)
+            (comparableArtistGroups >= 2 && similarArtistGroups == 0))
+        require(status != LabPersonalSemanticContrastStatus.FAMILIAR || similarArtistGroups > 0)
         require(status != LabPersonalSemanticContrastStatus.UNKNOWN ||
-            (comparableArtists < 2 && similarArtists == 0))
+            (comparableArtistGroups < 2 && similarArtistGroups == 0))
     }
 }
 
-/**
- * Evaluate only candidates that are unheard, unrated and directionally neutral.
- * Missing canonical artist identity never becomes a synthetic independent vote.
- * A single similar observed item vetoes contrast; dissimilarity requires at least
- * two comparable, independent observed artists. Candidate-side identity is also
- * required: the lane excludes artists already on the primary surface and keeps
- * at most one candidate per artist, preserving the input order.
- */
+/** Compatibility adapter for the original single-credit fixtures. */
 internal fun labPersonalSemanticContrastResults(
     rows: List<LabPersonalDiscoveryCandidate>,
     semanticEvidence: Map<String, MusicSemanticEvidence>,
     canonicalArtistIds: Map<String, String>,
+    primarySurfaceIds: Set<String> = emptySet(),
+): List<LabPersonalSemanticContrastResult> =
+    labPersonalSemanticContrastResultsByArtists(
+        rows, semanticEvidence, canonicalArtistIds.mapValues { setOf(it.value) }, primarySurfaceIds,
+    )
+
+/**
+ * Evaluate only unheard, unrated and directionally neutral candidates.
+ * Multi-artist credits remain a set. Observed recordings that share any credited
+ * artist are one connected reference group, so one collaboration cannot create
+ * multiple independent votes (including through a solo recording by one partner).
+ */
+internal fun labPersonalSemanticContrastResultsByArtists(
+    rows: List<LabPersonalDiscoveryCandidate>,
+    semanticEvidence: Map<String, MusicSemanticEvidence>,
+    canonicalArtistIds: Map<String, Set<String>>,
     primarySurfaceIds: Set<String> = emptySet(),
 ): List<LabPersonalSemanticContrastResult> {
     val ids = rows.map { it.recordingId }
@@ -55,45 +64,78 @@ internal fun labPersonalSemanticContrastResults(
     require(semanticEvidence.keys.all { it in ids })
     require(semanticEvidence.all { (id, evidence) -> id == evidence.recordingId })
     require(canonicalArtistIds.keys.all { it in ids })
-    require(canonicalArtistIds.values.all { it.isNotBlank() })
+    require(canonicalArtistIds.values.all { artists ->
+        artists.isNotEmpty() && artists.none { it.isBlank() }
+    })
     require(primarySurfaceIds.all { it in ids && it in canonicalArtistIds })
-    val primaryArtistIds = primarySurfaceIds.mapTo(hashSetOf()) { canonicalArtistIds.getValue(it) }
+    val primaryArtistIds = primarySurfaceIds.flatMapTo(hashSetOf()) { canonicalArtistIds.getValue(it) }
 
-    val referencesByArtist = rows.asSequence()
-        .filter { it.observed && it.recordingId in canonicalArtistIds && it.recordingId in semanticEvidence }
-        .groupBy { canonicalArtistIds.getValue(it.recordingId) }
+    val observedRows = rows.filter {
+        it.observed && it.recordingId in canonicalArtistIds && it.recordingId in semanticEvidence
+    }
+
+    // Connected components collapse overlapping artist credits into one independent
+    // reference group. A multi-artist recording can therefore never count twice.
+    val parent = mutableMapOf<String, String>()
+    fun findRoot(artistId: String): String {
+        val current = parent.getValue(artistId)
+        if (current == artistId) return current
+        val root = findRoot(current)
+        parent[artistId] = root
+        return root
+    }
+    fun union(left: String, right: String) {
+        val leftRoot = findRoot(left)
+        val rightRoot = findRoot(right)
+        if (leftRoot != rightRoot) {
+            parent[maxOf(leftRoot, rightRoot)] = minOf(leftRoot, rightRoot)
+        }
+    }
+    observedRows.forEach { row ->
+        val artists = canonicalArtistIds.getValue(row.recordingId).sorted()
+        artists.forEach { artistId ->
+            if (artistId !in parent) parent[artistId] = artistId
+        }
+        artists.drop(1).forEach { artistId -> union(artists.first(), artistId) }
+    }
+    val referencesByGroup = observedRows.groupBy { row ->
+        findRoot(canonicalArtistIds.getValue(row.recordingId).minOrNull()!!)
+    }
 
     return rows.mapNotNull { row ->
         if (row.observed || row.stars != null || row.personalAdjustment != 0.0 ||
             row.recordingId in primarySurfaceIds) return@mapNotNull null
 
-        val candidateArtistId = canonicalArtistIds[row.recordingId]
+        val candidateArtistIds = canonicalArtistIds[row.recordingId]
             ?: return@mapNotNull LabPersonalSemanticContrastResult(
                 row.recordingId, LabPersonalSemanticContrastStatus.UNKNOWN, 0, 0,
             )
-        if (candidateArtistId in primaryArtistIds) return@mapNotNull null
+        if (candidateArtistIds.any { it in primaryArtistIds }) return@mapNotNull null
 
         val candidate = semanticEvidence[row.recordingId]
-        val comparableArtists = linkedSetOf<String>()
-        val similarArtists = linkedSetOf<String>()
+        val comparableArtistGroups = linkedSetOf<String>()
+        val similarArtistGroups = linkedSetOf<String>()
         if (candidate != null && completeFieldCount(candidate) >= 2) {
-            for ((artistId, artistRows) in referencesByArtist) {
+            for ((artistGroup, artistRows) in referencesByGroup) {
                 for (reference in artistRows) {
                     val observed = semanticEvidence.getValue(reference.recordingId)
                     if (comparableFieldCount(candidate, observed) < 2) continue
-                    comparableArtists.add(artistId)
-                    if (semanticSimilarity(candidate, observed) != null) similarArtists.add(artistId)
+                    comparableArtistGroups.add(artistGroup)
+                    if (semanticSimilarity(candidate, observed) != null) {
+                        similarArtistGroups.add(artistGroup)
+                    }
                 }
             }
         }
 
         val status = when {
-            similarArtists.isNotEmpty() -> LabPersonalSemanticContrastStatus.FAMILIAR
-            comparableArtists.size >= 2 -> LabPersonalSemanticContrastStatus.SUPPORTED
+            similarArtistGroups.isNotEmpty() -> LabPersonalSemanticContrastStatus.FAMILIAR
+            comparableArtistGroups.size >= 2 -> LabPersonalSemanticContrastStatus.SUPPORTED
             else -> LabPersonalSemanticContrastStatus.UNKNOWN
         }
-        LabPersonalSemanticContrastResult(row.recordingId, status,
-            comparableArtists.size, similarArtists.size)
+        LabPersonalSemanticContrastResult(
+            row.recordingId, status, comparableArtistGroups.size, similarArtistGroups.size,
+        )
     }
 }
 
@@ -103,14 +145,30 @@ internal fun labPersonalSemanticContrastLane(
     semanticEvidence: Map<String, MusicSemanticEvidence>,
     canonicalArtistIds: Map<String, String>,
     primarySurfaceIds: Set<String> = emptySet(),
+): List<String> =
+    labPersonalSemanticContrastLaneByArtists(
+        rows, semanticEvidence, canonicalArtistIds.mapValues { setOf(it.value) }, primarySurfaceIds,
+    )
+
+internal fun labPersonalSemanticContrastLaneByArtists(
+    rows: List<LabPersonalDiscoveryCandidate>,
+    semanticEvidence: Map<String, MusicSemanticEvidence>,
+    canonicalArtistIds: Map<String, Set<String>>,
+    primarySurfaceIds: Set<String> = emptySet(),
 ): List<String> {
-    val occupiedArtists = primarySurfaceIds.mapTo(hashSetOf()) { canonicalArtistIds.getValue(it) }
-    return labPersonalSemanticContrastResults(rows, semanticEvidence, canonicalArtistIds, primarySurfaceIds)
-        .asSequence()
+    val occupiedArtists = primarySurfaceIds.flatMapTo(hashSetOf()) { canonicalArtistIds.getValue(it) }
+    return labPersonalSemanticContrastResultsByArtists(
+        rows, semanticEvidence, canonicalArtistIds, primarySurfaceIds,
+    ).asSequence()
         .filter { it.status == LabPersonalSemanticContrastStatus.SUPPORTED }
         .mapNotNull { result ->
-            val artistId = canonicalArtistIds[result.recordingId] ?: return@mapNotNull null
-            if (occupiedArtists.add(artistId)) result.recordingId else null
+            val artistIds = canonicalArtistIds[result.recordingId] ?: return@mapNotNull null
+            if (artistIds.any { it in occupiedArtists }) {
+                null
+            } else {
+                occupiedArtists.addAll(artistIds)
+                result.recordingId
+            }
         }
         .toList()
 }
@@ -234,18 +292,18 @@ class LabPersonalSemanticContrastLaneTest {
 
         val boundary = results.getValue("at-boundary")
         assertEquals(LabPersonalSemanticContrastStatus.FAMILIAR, boundary.status)
-        assertEquals(2, boundary.comparableArtists)
-        assertEquals(1, boundary.similarArtists)
+        assertEquals(2, boundary.comparableArtistGroups)
+        assertEquals(1, boundary.similarArtistGroups)
 
         val below = results.getValue("below-boundary")
         assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, below.status)
-        assertEquals(2, below.comparableArtists)
-        assertEquals(0, below.similarArtists)
+        assertEquals(2, below.comparableArtistGroups)
+        assertEquals(0, below.similarArtistGroups)
 
         val single = results.getValue("single-channel")
         assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, single.status)
-        assertEquals(2, single.comparableArtists)
-        assertEquals(0, single.similarArtists)
+        assertEquals(2, single.comparableArtistGroups)
+        assertEquals(0, single.similarArtistGroups)
     }
 
     @Test fun zeroAdjustmentNeedsIndependentCompleteSemanticContrast() {
@@ -264,10 +322,10 @@ class LabPersonalSemanticContrastLaneTest {
         val results = labPersonalSemanticContrastResults(rows, metadata, artists).associateBy { it.recordingId }
 
         assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, results.getValue("contrast").status)
-        assertEquals(2, results.getValue("contrast").comparableArtists)
-        assertEquals(0, results.getValue("contrast").similarArtists)
+        assertEquals(2, results.getValue("contrast").comparableArtistGroups)
+        assertEquals(0, results.getValue("contrast").similarArtistGroups)
         assertEquals(LabPersonalSemanticContrastStatus.FAMILIAR, results.getValue("familiar").status)
-        assertEquals(2, results.getValue("familiar").similarArtists)
+        assertEquals(2, results.getValue("familiar").similarArtistGroups)
         assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, results.getValue("no-metadata").status)
         assertEquals(listOf("contrast"), labPersonalSemanticContrastLane(rows, metadata, artists))
     }
@@ -284,7 +342,7 @@ class LabPersonalSemanticContrastLaneTest {
         )
         val result = labPersonalSemanticContrastResults(rows, metadata, artists).single()
         assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, result.status)
-        assertEquals(1, result.comparableArtists)
+        assertEquals(1, result.comparableArtistGroups)
         assertTrue(labPersonalSemanticContrastLane(rows, metadata, artists).isEmpty())
     }
 
@@ -298,7 +356,7 @@ class LabPersonalSemanticContrastLaneTest {
         val result = labPersonalSemanticContrastResults(rows, metadata,
             mapOf("heard-a" to "artist-a", "contrast" to "artist-c")).single()
         assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, result.status)
-        assertEquals(1, result.comparableArtists)
+        assertEquals(1, result.comparableArtistGroups)
     }
 
     @Test fun missingCandidateArtistIdentityAlsoAbstains() {
@@ -311,7 +369,7 @@ class LabPersonalSemanticContrastLaneTest {
         val artists = mapOf("heard-a" to "artist-a", "heard-b" to "artist-b")
         val result = labPersonalSemanticContrastResults(rows, metadata, artists).single()
         assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, result.status)
-        assertEquals(0, result.comparableArtists)
+        assertEquals(0, result.comparableArtistGroups)
         assertTrue(labPersonalSemanticContrastLane(rows, metadata, artists).isEmpty())
     }
 
@@ -327,8 +385,8 @@ class LabPersonalSemanticContrastLaneTest {
         )
         val result = labPersonalSemanticContrastResults(rows, metadata, artists).single()
         assertEquals(LabPersonalSemanticContrastStatus.FAMILIAR, result.status)
-        assertEquals(2, result.comparableArtists)
-        assertEquals(1, result.similarArtists)
+        assertEquals(2, result.comparableArtistGroups)
+        assertEquals(1, result.similarArtistGroups)
         assertTrue(labPersonalSemanticContrastLane(rows, metadata, artists).isEmpty())
     }
 
@@ -345,7 +403,7 @@ class LabPersonalSemanticContrastLaneTest {
         )
         val result = labPersonalSemanticContrastResults(rows, metadata, artists).single()
         assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, result.status)
-        assertEquals(0, result.comparableArtists)
+        assertEquals(0, result.comparableArtistGroups)
         assertTrue(labPersonalSemanticContrastLane(rows, metadata, artists).isEmpty())
     }
 
@@ -406,6 +464,73 @@ class LabPersonalSemanticContrastLaneTest {
         )
         assertEquals(listOf("contrast-b", "contrast-a"),
             labPersonalSemanticContrastLane(rows, metadata, artists))
+    }
+
+
+    @Test fun observedCollaborationCreditsShareOneIndependentArtistGroup() {
+        val rows = listOf(
+            row("heard-a", observed = true),
+            row("heard-collab", observed = true),
+            row("contrast"),
+        )
+        val metadata = mapOf(
+            "heard-a" to evidence("heard-a", 0),
+            "heard-collab" to evidence("heard-collab", 1),
+            "contrast" to evidence("contrast", 2),
+        )
+        val artists = mapOf(
+            "heard-a" to setOf("artist-a"),
+            "heard-collab" to setOf("artist-a", "artist-b"),
+            "contrast" to setOf("artist-c"),
+        )
+
+        val result = labPersonalSemanticContrastResultsByArtists(rows, metadata, artists).single()
+        assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, result.status)
+        assertEquals(1, result.comparableArtistGroups)
+
+        val onlyCollaborationObserved = rows.map {
+            it.copy(observed = it.recordingId == "heard-collab")
+        }
+        val collaborationOnlyResult = labPersonalSemanticContrastResultsByArtists(
+            onlyCollaborationObserved, metadata, artists,
+        ).single { it.recordingId == "contrast" }
+        assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, collaborationOnlyResult.status)
+        assertEquals(1, collaborationOnlyResult.comparableArtistGroups)
+    }
+
+    @Test fun candidateCollaborationReservesEveryArtistAndAnyPrimaryCreditVetoesIt() {
+        val rows = listOf(
+            row("heard-a", observed = true),
+            row("heard-b", observed = true),
+            row("primary"),
+            row("collab-first"),
+            row("collab-overlap"),
+            row("collab-primary"),
+            row("unique"),
+        )
+        val metadata = rows.associate { row ->
+            row.recordingId to evidence(row.recordingId,
+                if (row.observed) 0 else 2)
+        }
+        val artists = mapOf(
+            "heard-a" to setOf("artist-a"),
+            "heard-b" to setOf("artist-b"),
+            "primary" to setOf("artist-primary"),
+            "collab-first" to setOf("artist-x", "artist-y"),
+            "collab-overlap" to setOf("artist-y", "artist-z"),
+            "collab-primary" to setOf("artist-primary", "artist-new"),
+            "unique" to setOf("artist-unique"),
+        )
+        val primary = setOf("primary")
+        val results = labPersonalSemanticContrastResultsByArtists(rows, metadata, artists, primary)
+            .associateBy { it.recordingId }
+
+        assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, results.getValue("collab-first").status)
+        assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, results.getValue("collab-overlap").status)
+        assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, results.getValue("unique").status)
+        assertFalse("collab-primary" in results)
+        assertEquals(listOf("collab-first", "unique"),
+            labPersonalSemanticContrastLaneByArtists(rows, metadata, artists, primary))
     }
 
     @Test fun duplicateIdentityAndInvalidEvidenceFailClosed() {
