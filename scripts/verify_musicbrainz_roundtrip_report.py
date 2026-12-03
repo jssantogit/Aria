@@ -7,7 +7,12 @@ import xml.etree.ElementTree as ET
 
 LIVE_PATTERN = re.compile(
     r"MB_REAL_INDEX_LIVE genres=(\d+) attempts=(\d+) accepted=(\d+) "
-    r"unavailable=(\d+) rejected=(\d+) changed_votes=(\d+) identity_mismatch=(\d+)"
+    r"unavailable=(\d+) rejected=(\d+) changed_votes=(\d+) "
+    r"identity_rejected=(\d+) integrity_rejected=(\d+)"
+)
+INTEGRITY_PATTERN = "MB_ROUNDTRIP_INTEGRITY entries={count} shards={count} signature_verified=true digests_verified=true"
+AUTHORIZATION_PATTERN = re.compile(
+    r"MB_ROUNDTRIP_AUTHORIZATION preflight_denied=1 checks=(\d+) denied=0"
 )
 
 def validate(expected_path, result_path, required, require_live=False):
@@ -39,6 +44,16 @@ def validate(expected_path, result_path, required, require_live=False):
     if guards != ["MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true"]:
         raise ValueError("atomic bundle corruption guard missing or inconsistent")
 
+    integrity = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_INTEGRITY ")]
+    if integrity != [INTEGRITY_PATTERN.format(count=count)]:
+        raise ValueError("signature, digest or complete-shard integrity proof missing")
+    authorization = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_AUTHORIZATION ")]
+    if len(authorization) != 1:
+        raise ValueError("authorization proof missing or duplicated")
+    authorization_match = AUTHORIZATION_PATTERN.fullmatch(authorization[0])
+    if authorization_match is None or int(authorization_match.group(1)) < 1:
+        raise ValueError("authorization denial or revalidation proof inconsistent")
+
     live = [line for line in output_lines if line.startswith("MB_REAL_INDEX_LIVE ")]
     if require_live:
         if len(live) != 1:
@@ -46,12 +61,13 @@ def validate(expected_path, result_path, required, require_live=False):
         match = LIVE_PATTERN.fullmatch(live[0])
         if match is None:
             raise ValueError("live MusicBrainz proof has invalid aggregate format")
-        genres, attempts, accepted, unavailable, rejected, changed_votes, identity_mismatch = map(
-            int, match.groups()
-        )
+        (genres, attempts, accepted, unavailable, rejected, changed_votes,
+         identity_rejected, integrity_rejected) = map(int, match.groups())
         if (genres != count or not count <= attempts <= count * 24
                 or accepted != count or accepted + unavailable + rejected != attempts
-                or changed_votes > accepted or identity_mismatch > rejected):
+                or changed_votes > accepted or identity_rejected > rejected
+                or integrity_rejected > rejected
+                or identity_rejected + integrity_rejected > rejected):
             raise ValueError("live exact lookup aggregate incomplete or inconsistent")
         live_result = {
             "genres": genres,
@@ -60,7 +76,8 @@ def validate(expected_path, result_path, required, require_live=False):
             "unavailable": unavailable,
             "rejected": rejected,
             "changed_votes": changed_votes,
-            "identity_mismatch": identity_mismatch,
+            "identity_rejected": identity_rejected,
+            "integrity_rejected": integrity_rejected,
         }
     else:
         if live:
@@ -82,5 +99,6 @@ if __name__ == "__main__":
             "MB_REAL_INDEX_LIVE_VERIFIED "
             f"genres={live['genres']} attempts={live['attempts']} accepted={live['accepted']} "
             f"unavailable={live['unavailable']} rejected={live['rejected']} "
-            f"changed_votes={live['changed_votes']} identity_mismatch={live['identity_mismatch']}"
+            f"changed_votes={live['changed_votes']} identity_rejected={live['identity_rejected']} "
+            f"integrity_rejected={live['integrity_rejected']}"
         )
