@@ -1,7 +1,7 @@
 name: MusicBrainz · signed global recording eligibility
 on:
   push:
-    branches: [audit/musicbrainz-tag-eligibility-global-20261202]
+    branches: [audit/musicbrainz-tag-eligibility-global-20261203]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      SNAPSHOT: '20261128-002205'
+      SNAPSHOT: '20261202-002233'
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
     steps:
       - uses: actions/checkout@v4
