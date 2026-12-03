@@ -22,7 +22,8 @@ class AndroidLabReportTest(unittest.TestCase):
         self.directory = Path(self.temp.name)
         self.sparse_rows = [V1_ROW] + matrix() + [exposure(condition) for condition in CONDITIONS]
         self.sparse_rows += [opportunity_row(c) if c != "ABSENT" else
-                             opportunity_row(c, [0, 0, 800, 800, 0, 0, 0, 8, 0]) for c in CONDITIONS]
+                             opportunity_row(c, [0, 0, 0, 0, 0, 0, 800, 800, 0, 0, 0, 8, 0])
+                             for c in CONDITIONS]
         self.polarity_rows = [polarity_row(label) for label in POOLS]
 
     def write(self, suite, rows, *, per_case=False, failures="0", classname=None, skipped="0"):
