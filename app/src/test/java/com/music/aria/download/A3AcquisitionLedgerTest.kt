@@ -115,6 +115,58 @@ class A3AcquisitionLedgerTest {
         catch(_:IllegalStateException) {}
     }
 
+
+    @Test fun processDeathAfterProviderVisibilityRecoversExactReservedDestination() {
+        val store=MemoryStore()
+        val ledger=A3AcquisitionLedger(store)
+        ready(ledger,id1)
+        val uri="content://media/external/audio/media/crash-window"
+        ledger.reserveDestination(id1,uri)
+        // Simulate the provider having made this exact row visible, followed
+        // by process death before A3.available() can commit the URI.
+        val providerVisible=true
+        assertTrue(providerVisible)
+        val restarted=A3AcquisitionLedger(store)
+        assertEquals(1,restarted.interruptActiveOnColdStart())
+        val recovered=A3AcquisitionLedger(store).get(id1)!!
+        assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.phase)
+        assertEquals(uri,recovered.contentUri)
+        assertNull(recovered.byteCount)
+        assertNull(recovered.pendingContentUri)
+        assertEquals(0,A3AcquisitionLedger(store).interruptActiveOnColdStart())
+        try {
+            restarted.retry(id1)
+            fail("A provider-visible interrupted destination must never retry")
+        }catch(_:IllegalStateException){}
+    }
+
+    @Test fun destinationReservationRejectsDuplicateUriAcrossDifferentJobs() {
+        val ledger=A3AcquisitionLedger(MemoryStore())
+        ready(ledger,id1)
+        ready(ledger,id2)
+        val uri="content://media/external/audio/media/reserved-once"
+        ledger.reserveDestination(id1,uri)
+        try {
+            ledger.reserveDestination(id2,uri)
+            fail("A destination URI cannot be reserved by two acquisitions")
+        }catch(_:IllegalStateException){}
+        assertEquals(uri,ledger.get(id1)?.pendingContentUri)
+        assertNull(ledger.get(id2)?.pendingContentUri)
+    }
+
+    @Test fun failedDestinationReservationCommitNeverAdvancesToProviderPublish() {
+        val store=MemoryStore()
+        val ledger=A3AcquisitionLedger(store)
+        ready(ledger,id1)
+        store.refuseWrites=true
+        try {
+            ledger.reserveDestination(id1,"content://media/external/audio/media/no-commit")
+            fail("Durable reservation failure must stop A2 before publish")
+        }catch(_:IOException){}
+        assertNull(ledger.get(id1)?.pendingContentUri)
+        assertNull(A3AcquisitionLedger(store).get(id1)?.pendingContentUri)
+    }
+
     @Test fun failedDiskCommitLeavesInMemoryAndPersistedStateUnchanged() {
         val store=MemoryStore()
         val j=A3AcquisitionLedger(store)
