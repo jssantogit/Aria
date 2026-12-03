@@ -242,6 +242,40 @@ class A3AcquisitionPublicationCoordinatorTest {
         assertEquals(uri,A3AcquisitionLedger(store).get(id)?.contentUri)
     }
 
+
+    @Test fun failedReconcileCommitFallsBackToColdStartRecoveryOfReservedUri() {
+        val store=MemoryStore()
+        val journal=staged(store)
+        val coordinator=A3AcquisitionPublicationCoordinator(journal) { false }
+        try {
+            coordinator.publish(id,publishAlreadyStaged={
+                journal.reserveDestination(id,uri)
+                store.refuse=true
+                result()
+            },commitGuard={
+                throw IOException("account generation revoked; journal unavailable")
+            })
+            fail("Uncertain rollback must require reconciliation")
+        }catch(error:A3PublicationCommitFailure.ReconciliationRequired) {
+            assertEquals(uri,error.publishedContentUri)
+        }
+        // reconcile() could not commit, but the earlier reservation remains
+        // durable as PUBLISHING + pending URI. Cold start promotes that exact
+        // identity to RECONCILE instead of losing it or retrying publication.
+        store.refuse=false
+        val restarted=A3AcquisitionLedger(store)
+        assertEquals(1,restarted.interruptActiveOnColdStart())
+        val recovered=A3AcquisitionLedger(store).get(id)!!
+        assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.phase)
+        assertEquals(uri,recovered.contentUri)
+        assertNull(recovered.pendingContentUri)
+        try {
+            restarted.retry(id)
+            fail("Cold-start recovery must never retransfer an uncertain destination")
+        }catch(_:IllegalStateException){}
+        assertEquals(uri,A3AcquisitionLedger(store).get(id)?.contentUri)
+    }
+
     @Test fun revocationWithConfirmedRollbackClearsOnlyTheExactReservedUri() {
         val store=MemoryStore()
         val journal=staged(store)
