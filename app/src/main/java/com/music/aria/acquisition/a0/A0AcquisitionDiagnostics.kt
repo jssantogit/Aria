@@ -31,7 +31,7 @@ internal object A0AcquisitionDiagnostics {
         ENGINE_REFUSAL, ENGINE_STAGE,
         PROBE_START, PROBE_REJECT, PROBE_ACCEPT,
         A3_FETCH, A3_STAGED, A3_INSPECT, A3_PUBLISH,
-        A3_RESULT, A3_CLEANUP,
+        A3_RESULT, A3_CLEANUP, V2_SHADOW,
     }
 
     private fun directFault(error:Throwable):Fault=when(error) {
@@ -65,6 +65,30 @@ internal object A0AcquisitionDiagnostics {
             cursor=next
         }
         return fallback
+    }
+
+    /** Aggregate-only live comparison. Never logs peer, path, filename or claims. */
+    fun emitV2Shadow(scope:Int,slot:Int,report:A0V2ShadowComparison.Report) {
+        if(scope<=0)return
+        runCatching {
+            Log.d("BitChord",
+                "soulseek_trace scope=$scope phase=V2_SHADOW" +
+                " status=${report.status.name}" +
+                " reason=${report.reason?.name ?: "NONE"}" +
+                " offers=${report.offerCount.coerceIn(0,512)}" +
+                " candidates=${report.candidateCount.coerceIn(0,512)}" +
+                " eligible=${report.eligibleCount.coerceIn(0,512)}" +
+                " conflicts=${report.conflictCount.coerceIn(0,512)}" +
+                " unknown=${report.unknownCount.coerceIn(0,512)}" +
+                " recovery=${report.recoveryCount.coerceIn(0,3)}" +
+                " v1_index=${report.v1PreferredIndex?.coerceIn(0,511) ?: -1}" +
+                " v1_alternatives=${report.v1AlternativeCount.coerceIn(0,512)}" +
+                " v2_index=${report.v2SelectedIndex?.coerceIn(0,511) ?: -1}" +
+                " agreement=${report.agreement.name}" +
+                " alternative_encode=${report.alternativeEncode}" +
+                " truncated=${report.sampleTruncated}" +
+                " slot=${slot.coerceIn(0,500)}")
+        }
     }
 
     /** The callback can run in a network worker; no exception can block P/F. */

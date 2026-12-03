@@ -336,6 +336,30 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(listOf("duplicate-a"),done)
     }
 
+    @Test fun v2ShadowComparesTheSameOffersWithoutChangingV1Publication() {
+        val search=FakeSearch { entry ->
+            A0AutoDiscoveryCoordinator.SearchResult.Found(claims(listOf(entry)))
+        }
+        val done=mutableListOf<String>()
+        val reports=mutableListOf<Pair<Int,A0V2ShadowComparison.Report>>()
+        val result=A0AutoDiscoveryCoordinator(search,batch(done)).run(
+            entries.take(1),quality,userRequested=true,optedIn=true,
+            isCancelled={false},stillAuthorized={true},
+            onV2Shadow={ index,report -> reports.add(index to report) })
+
+        assertEquals(1,result.batch.published)
+        assertEquals(listOf("one"),done)
+        assertEquals(1,reports.size)
+        assertEquals(0,reports.single().first)
+        val shadow=reports.single().second
+        assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,shadow.status)
+        assertEquals(A0V2ShadowComparison.Agreement.SAME_PREFERRED,shadow.agreement)
+        assertEquals(0,shadow.v1PreferredIndex)
+        assertEquals(0,shadow.v2SelectedIndex)
+        assertEquals(1,shadow.offerCount)
+        assertEquals(1,shadow.eligibleCount)
+    }
+
     @Test fun firstQueryCoveringAllFourAlbumSlotsAvoidsThreeRedundantSearches() {
         val search=FakeSearch {
             A0AutoDiscoveryCoordinator.SearchResult.Found(claims(entries))

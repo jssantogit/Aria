@@ -328,7 +328,10 @@ internal object A0AndroidAutoAcquisitionEngine {
                     onCandidateDecision=onCandidateDecision,
                     onCohesionEvidence=onCohesionEvidence,
                     onCacheEvidence=onCacheEvidence,
-                    onSlotEvidence=onSlotEvidence)
+                    onSlotEvidence=onSlotEvidence,
+                    onV2Shadow={ index,report ->
+                        A0AcquisitionDiagnostics.emitV2Shadow(traceScope,index,report)
+                    })
             }
         }
         // Normal completion only: do not infer rollback from a UI status.
