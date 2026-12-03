@@ -467,7 +467,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 "A3 reconciliation URI was not observed for this destination"
             }
             check(items.values.none { it.id!=id &&
-                (it.contentUri==contentUri || it.pendingContentUri==contentUri)
+                (it.contentUri==contentUri || it.pendingContentUri==contentUri ||
+                    contentUri in it.destinationUriAliases)
             }){"A3 reconciliation URI already reserved or owned"}
             val candidates=(listOfNotNull(old.pendingContentUri)+old.destinationUriAliases).distinct()
             val next=old.copy(phase=Phase.RECONCILE,
