@@ -231,4 +231,58 @@ class A3AcquisitionLedgerTest {
         assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,A3AcquisitionLedger(store).get(id1)?.phase)
         try{j.retry(id1);fail("don't retry saved file")}catch(_:IllegalStateException){}
     }
+
+    @Test fun changedSafDocumentUriSurvivesRestartAsUncertainAliasAndBlocksRetry() {
+        val store=MemoryStore()
+        val ledger=A3AcquisitionLedger(store)
+        ready(ledger,id1)
+        val temporary="content://saf.test/tree/root/document/temp-1"
+        val renamed="content://saf.test/tree/root/document/renamed-2"
+        ledger.reserveDestination(id1,temporary)
+        ledger.recordDestinationUriAlias(id1,temporary,renamed)
+
+        val restarted=A3AcquisitionLedger(store)
+        assertEquals(1,restarted.interruptActiveOnColdStart())
+        val recovered=A3AcquisitionLedger(store).get(id1)!!
+        assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.phase)
+        assertEquals(temporary,recovered.contentUri)
+        assertEquals(listOf(renamed),recovered.destinationUriAliases)
+        assertNull(recovered.pendingContentUri)
+        try {
+            restarted.retry(id1)
+            fail("Uncertain SAF rename must never restart transfer")
+        }catch(_:IllegalStateException){}
+        assertEquals(temporary,A3AcquisitionLedger(store).get(id1)?.contentUri)
+        assertEquals(listOf(renamed),A3AcquisitionLedger(store).get(id1)?.destinationUriAliases)
+    }
+
+    @Test fun changedSafUriAliasCannotBeReservedByAnotherAcquisition() {
+        val ledger=A3AcquisitionLedger(MemoryStore())
+        ready(ledger,id1)
+        ready(ledger,id2)
+        val temporary="content://saf.test/tree/root/document/temp-3"
+        val renamed="content://saf.test/tree/root/document/renamed-4"
+        ledger.reserveDestination(id1,temporary)
+        ledger.recordDestinationUriAlias(id1,temporary,renamed)
+        try {
+            ledger.reserveDestination(id2,renamed)
+            fail("Observed renamed URI must remain globally owned by the uncertain acquisition")
+        }catch(_:IllegalStateException){}
+    }
+
+    @Test fun explicitSafReconciliationCanSelectObservedRenamedUriWithoutLosingOriginal() {
+        val store=MemoryStore()
+        val ledger=A3AcquisitionLedger(store)
+        ready(ledger,id1)
+        val temporary="content://saf.test/tree/root/document/temp-5"
+        val renamed="content://saf.test/tree/root/document/renamed-6"
+        ledger.reserveDestination(id1,temporary)
+        ledger.recordDestinationUriAlias(id1,temporary,renamed)
+        val recovered=ledger.reconcile(id1,renamed,128)
+        assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.phase)
+        assertEquals(renamed,recovered.contentUri)
+        assertEquals(listOf(temporary),recovered.destinationUriAliases)
+        assertEquals(renamed,A3AcquisitionLedger(store).get(id1)?.contentUri)
+    }
+
 }
