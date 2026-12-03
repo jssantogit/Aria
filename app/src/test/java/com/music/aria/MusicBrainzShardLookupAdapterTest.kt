@@ -15,11 +15,11 @@ class MusicBrainzShardLookupAdapterTest {
     private val tag = "jazz fusion"
     private val groupJson = """{"id":"$group","primary-type":"Album"}"""
     private fun recordingJson(
-        rec: UUID = recording, video: String = "false",
+        rec: UUID = recording, video: String = "false", title: String = "Song",
         tags: String = """[{"name":"jazz fusion","count":3}]""",
-        credits: String = """[{"artist":{"id":"$artist"}}]""",
+        credits: String = """[{"name":"Artist","artist":{"id":"$artist","name":"Artist"}}]""",
         releases: String = """[{"id":"$release","status":"Official","release-group":$groupJson}]""",
-    ) = """{"id":"$rec","video":$video,"tags":$tags,"artist-credit":$credits,"releases":$releases}"""
+    ) = """{"id":"$rec","title":"$title","video":$video,"tags":$tags,"artist-credit":$credits,"releases":$releases}"""
     private fun releaseJson(
         rec: UUID = recording, rel: UUID = release, status: String = "Official",
         group: String = groupJson, list: String = "tracks", extra: String = "",
@@ -44,6 +44,8 @@ class MusicBrainzShardLookupAdapterTest {
         val f=fixture()
         val proof=(adapter(f).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof
         assertEquals(recording,proof.recordingMbid)
+        assertEquals("Song",proof.title)
+        assertEquals("Artist",proof.artistDisplay)
         assertEquals(listOf(artist),proof.orderedArtistMbids)
         assertEquals(MusicBrainzRecordingTagEvidence(tag,3),proof.currentTag)
         assertEquals(false,proof.isVideo)
@@ -95,4 +97,17 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals(MusicBrainzShardLookup.Unavailable,adapter(f).lookup(recording,tag))
         assertEquals(3,f.calls.size)
     }
+
+    @Test fun orderedArtistCreditsPreserveJoinPhraseForDisplay() = runBlocking {
+        val second=id(9)
+        val credits="""[
+            {"name":"Artist One","artist":{"id":"$artist","name":"Artist One"},"joinphrase":" & "},
+            {"name":"Artist Two","artist":{"id":"$second","name":"Artist Two"}}
+        ]"""
+        val f=fixture(rec=recordingJson(credits=credits))
+        val proof=(adapter(f).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof
+        assertEquals(listOf(artist,second),proof.orderedArtistMbids)
+        assertEquals("Artist One & Artist Two",proof.artistDisplay)
+    }
+
 }
