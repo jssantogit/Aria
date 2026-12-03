@@ -22,8 +22,12 @@ class MusicBrainzShardLookupAdapterTest {
     ) = """{"id":"$rec","title":"$title","video":$video,"tags":$tags,"artist-credit":$credits,"releases":$releases}"""
     private fun releaseJson(
         rec: UUID = recording, rel: UUID = release, status: String = "Official",
-        group: String = groupJson, list: String = "tracks", extra: String = "",
-    ) = """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$extra}]}]}"""
+        group: String = groupJson, list: String = "tracks", dataTrack: String? = "false",
+        extra: String = "",
+    ): String {
+        val dataFlag = dataTrack?.let { ",\"isDataTrack\":$it" }.orEmpty()
+        return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"\${id(5)}","recording":{"id":"$rec"}$dataFlag$extra}]}]}"""
+    }
     private class Fixture(private val responses: Map<String, String>) : MusicBrainzTransport, BoundedMusicBrainzTransport {
         val calls = mutableListOf<Pair<String,Map<String,String>>>()
         override suspend fun get(path: String, parameters: Map<String,String>, userAgent: String): String =
