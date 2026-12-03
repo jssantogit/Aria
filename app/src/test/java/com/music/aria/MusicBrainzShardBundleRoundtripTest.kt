@@ -55,6 +55,10 @@ class MusicBrainzShardBundleRoundtripTest {
             val verified=bundle.manifest
             assertEquals(count,verified.entries.size)
             assertEquals(count,bundle.shards.size)
+            assertEquals("each entry must have a unique exact tag",count,
+                verified.entries.map { it.descriptor.exactTag }.toSet().size)
+            assertEquals("each entry must have a unique canonical genre MBID",count,
+                verified.entries.map { it.descriptor.genreMbid }.toSet().size)
             assertEquals("producer snapshot must bind the signed manifest",snapshot,verified.floor.snapshotEpochSeconds)
             assertTrue("every shard must carry the manifest snapshot",
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
