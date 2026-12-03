@@ -196,6 +196,7 @@ class A0NativeEditionPreparationTest {
         assertFalse(ticket.isCurrentFor(key,leases.gate,
             listOf(entries.single().copy(query="Fixture Artist - Other Song")),73L,consent))
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries+entries,73L,consent))
+        assertFalse(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))
         assertTrue(ticket.claim(key,leases.gate,entries,73L,consent) { true })
         assertEquals(1,workerRefreshes)
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
