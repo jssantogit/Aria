@@ -75,9 +75,14 @@ internal fun currentMusicBrainzShardResolution(
 ): MusicBrainzShardResolution? {
     val resolved = session as? MusicBrainzSignedShardSessionResult.Resolved ?: return null
     val floor = resolved.floor
-    if (!authorized || currentFloor != floor || nowEpochSeconds < 0L || maxAgeSeconds < 0L ||
+    val sessionAge = nowEpochSeconds - resolved.resolvedAtEpochSeconds
+    if (!authorized || currentFloor != floor || nowEpochSeconds < 0L ||
+        maxSnapshotAgeSeconds < 0L || maxLiveProofAgeSeconds < 0L ||
         floor.snapshotEpochSeconds < 0L || floor.snapshotEpochSeconds > nowEpochSeconds ||
-        nowEpochSeconds - floor.snapshotEpochSeconds > maxAgeSeconds ||
+        nowEpochSeconds - floor.snapshotEpochSeconds > maxSnapshotAgeSeconds ||
+        resolved.resolvedAtEpochSeconds < floor.snapshotEpochSeconds ||
+        resolved.resolvedAtEpochSeconds > nowEpochSeconds ||
+        sessionAge > maxLiveProofAgeSeconds ||
         resolved.result.status in setOf(
             MusicBrainzShardResolutionStatus.NOT_AUTHORIZED,
             MusicBrainzShardResolutionStatus.STALE_OR_FUTURE,
@@ -93,14 +98,15 @@ internal fun musicBrainzShardGenreDiscoveryRows(
     maxAgeSeconds: Long,
     authorized: Boolean,
 ): List<CanonicalCatalogSearchRow> = currentMusicBrainzShardResolution(
-    session,currentFloor,nowEpochSeconds,maxAgeSeconds,authorized,
+    session,currentFloor,nowEpochSeconds,maxSnapshotAgeSeconds,maxLiveProofAgeSeconds,authorized,
 )?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
 
 internal fun musicBrainzShardCommunityShelf(
     session: MusicBrainzSignedShardSessionResult,
     currentFloor: MusicBrainzManifestFloor?,
     nowEpochSeconds: Long,
-    maxAgeSeconds: Long,
+    maxSnapshotAgeSeconds: Long,
+    maxLiveProofAgeSeconds: Long,
     authorized: Boolean,
     existing: List<HomeShelf>,
     visibleRecordingMbids: Set<String>,
