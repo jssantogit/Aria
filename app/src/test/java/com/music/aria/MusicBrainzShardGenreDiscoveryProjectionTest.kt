@@ -41,4 +41,43 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         assertEquals(listOf(id(1).toString()),
             musicBrainzShardGenreDiscoveryRows(result).map { it.musicBrainzId })
     }
+
+    @Test fun communityShelfPreservesSignedVoteOrderAndFiltersVisibleRecordings() {
+        val resolution=MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED,
+            listOf(
+                verified(1).copy(artistDisplay="Artist A"),
+                verified(2).copy(artistDisplay="Artist A"),
+                verified(3).copy(artistDisplay="Artist B"),
+            ),3,0,0,
+        )
+        val existing= listOf(com.music.aria.data.model.HomeShelf(
+            "Popular",
+            listOf(com.music.aria.data.model.ShelfItem("Already shown","Artist",null,null,
+                "catalog:RECORDING:${id(4)}")),
+            catalogRole=com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS,
+        ))
+        val shelf=com.music.aria.ui.musicBrainzShardCommunityShelf(
+            resolution,existing,setOf(id(2).toString()),
+        )
+        assertNotNull(shelf)
+        assertEquals(listOf(id(1).toString(),id(3).toString()),
+            shelf!!.items.map { it.browseId!!.removePrefix("catalog:RECORDING:") })
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_COMMUNITY_SONGS,shelf.catalogRole)
+    }
+
+    @Test fun sourceSpecificShelfDoesNotApplyAnotherCreditDiversityReorder() {
+        val resolution=MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED,
+            listOf(
+                verified(1).copy(artistDisplay="Artist A"),
+                verified(2).copy(artistDisplay="Artist A"),
+                verified(3).copy(artistDisplay="Artist B"),
+            ),3,0,0,
+        )
+        val shelf=com.music.aria.ui.musicBrainzShardCommunityShelf(resolution,emptyList(),emptySet())
+        assertEquals(listOf(id(1).toString(),id(2).toString(),id(3).toString()),
+            shelf!!.items.map { it.browseId!!.removePrefix("catalog:RECORDING:") })
+    }
+
 }
