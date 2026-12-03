@@ -422,4 +422,35 @@ class MusicBrainzCompactManifestTest {
         }
     }
 
+
+    @Test fun bundleAndShardRevocationBeforeCommitLeaveFloorUnchanged() {
+        val bundleDirectory=java.nio.file.Files.createTempDirectory("mb-bundle-revoked")
+        try {
+            val store=MusicBrainzManifestFloorStore(bundleDirectory,key.public)
+            val data=manifest()
+            var checks=0
+            val result=store.admitBundle(data,sign(data),listOf(shard),now,3600,true) { ++checks < 6 }
+            assertEquals(MusicBrainzManifestBundleAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED,
+            ),result)
+            assertEquals(6,checks)
+            assertNull(store.currentFloor())
+        } finally {
+            bundleDirectory.toFile().deleteRecursively()
+        }
+        val shardDirectory=java.nio.file.Files.createTempDirectory("mb-shard-revoked")
+        try {
+            val store=MusicBrainzManifestFloorStore(shardDirectory,key.public)
+            val data=manifest()
+            var checks=0
+            val result=store.admitShard(data,sign(data),shard,genre,tag,12,now,3600,true) { ++checks < 6 }
+            assertEquals(MusicBrainzManifestShardAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED,
+            ),result)
+            assertEquals(6,checks)
+            assertNull(store.currentFloor())
+        } finally {
+            shardDirectory.toFile().deleteRecursively()
+        }
+    }
 }
