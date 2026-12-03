@@ -5,7 +5,7 @@ Research-only integration contract for the dynamic-catalog work in PR #244. This
 ## Evidence semantics
 
 - The compact shard is a MusicBrainz recording-tag community signal. Its snapshot net votes define the signed rank tiers; ties are preserved.
-- The bounded live adapter revalidates the exact recording MBID, ordered artist MBIDs, current positive exact tag, non-video status, and an official audio release containing that same recording.
+- The bounded live adapter revalidates the exact recording MBID, ordered artist MBIDs, current positive exact tag, non-video status, a safe streaming title, and an official audio release containing that same recording.
 - Current vote counts are reported separately from snapshot votes. They do not silently reorder the signed snapshot tier.
 - Last.fm tag.getTopTracks rank remains a separate tag-association signal. ListenBrainz listeners/listens remain popularity. Do not coerce MusicBrainz vote counts into either metric or reuse a Last.fm rank field.
 
