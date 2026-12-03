@@ -73,10 +73,18 @@ internal class A0NativeEditionPreparation(
             generation==expectedGeneration && expectedGeneration!=null &&
             consent!=null && consent==expectedConsent && lease.isCurrentFor(gate)
 
+        /** Queue admission may only consume an unclaimed, freshly issued ticket. */
         fun isCurrentFor(
             key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
             expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
-        ):Boolean = (state.get()==State.ARMED || state.get()==State.CLAIMED) &&
+        ):Boolean = state.get()==State.ARMED &&
+            matches(key,gate,entries,expectedGeneration,expectedConsent)
+
+        /** The actual worker must prove that its one-shot provider refresh succeeded. */
+        fun isClaimedFor(
+            key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
+            expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
+        ):Boolean = state.get()==State.CLAIMED &&
             matches(key,gate,entries,expectedGeneration,expectedConsent)
 
         /** Fresh native-provider and exact Room checkpoint before A3 or sockets. */

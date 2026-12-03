@@ -151,7 +151,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         val generation=admittedGeneration ?:return gate(EngineGate.SESSION_STOP)
         fun sourceEvidenceCurrent():Boolean =
             if(sourceBrowseId==null) nativeEvidence==null
-            else nativeEvidence?.isCurrentFor(
+            else nativeEvidence?.isClaimedFor(
                 sourceBrowseId,ProviderRuntime.gateOrNull(),entries,generation,admittedConsent)==true
         if(!sourceEvidenceCurrent())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
         if(!AppSettings.downloadsAllowedNow)

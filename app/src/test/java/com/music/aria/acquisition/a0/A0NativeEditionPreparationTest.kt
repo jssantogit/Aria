@@ -198,7 +198,8 @@ class A0NativeEditionPreparationTest {
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries+entries,73L,consent))
         assertTrue(ticket.claim(key,leases.gate,entries,73L,consent) { true })
         assertEquals(1,workerRefreshes)
-        assertTrue(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
+        assertTrue(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))
         assertFalse(ticket.claim(key,leases.gate,entries,73L,consent) { true })
         assertEquals(1,workerRefreshes)
         val descriptors=listOf(
@@ -210,9 +211,9 @@ class A0NativeEditionPreparationTest {
             ProviderCapability.DOWNLOAD to listOf(ProviderChoice(leases.downloadKey,true,0)),
         ))
         leases.gate.replace(policy(false))
-        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
+        assertFalse(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))
         leases.gate.replace(policy(true))
-        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
+        assertFalse(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))
     }
 
     @Test fun failedWorkerRefreshConsumesNativeEvidenceAndCannotBeRetried()=runBlocking {
