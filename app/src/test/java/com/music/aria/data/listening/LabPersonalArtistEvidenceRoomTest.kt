@@ -102,7 +102,7 @@ class LabPersonalArtistEvidenceRoomTest {
         }
     }
 
-    @Test fun missingCanonicalArtistForAnyDonorFailsClosed() = runTest {
+    @Test fun missingCanonicalArtistExcludesDonorAndAbstainsWithoutCrashing() = runTest {
         val cutoff = SyntheticListeningScenario.END
         val ratingAt = cutoff - SyntheticListeningScenario.DAY
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
@@ -124,14 +124,28 @@ class LabPersonalArtistEvidenceRoomTest {
                     ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
                 }
             }
+            val reads = mutableListOf<String>()
             val adapter = LabPersonalAggregateReranker(
-                readPlan = reader::read, now = { cutoff }, openScope = { scope },
+                readPlan = reader::read, now = { cutoff },
+                openScope = {
+                    object : MusicSemanticReadScope {
+                        override fun isCurrent() = true
+                        override suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> {
+                            reads.addAll(recordingIds)
+                            return recordingIds.associateWith { id ->
+                                MusicSemanticEvidence(id, mapOf(
+                                    MusicSemanticField.GENRE to MusicSemanticLabels(setOf("g"), MusicSemanticCoverage.COMPLETE),
+                                    MusicSemanticField.STYLE to MusicSemanticLabels(setOf("s"), MusicSemanticCoverage.COMPLETE),
+                                ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+                            }
+                        }
+                    }
+                },
                 artistIds = { mapOf("rated-a" to "artist-a") },
             )
-            try {
-                adapter.rerank(base)
-                fail("Incomplete canonical artist identity must not silently count recordings independently")
-            } catch (_: IllegalArgumentException) { }
+            assertEquals(base, adapter.rerank(base))
+            assertEquals(setOf("rated-a"), reads.toSet())
+            assertFalse("candidate" in reads)
         } finally {
             db.close()
         }
