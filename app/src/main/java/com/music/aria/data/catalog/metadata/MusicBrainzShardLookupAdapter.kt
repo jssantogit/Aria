@@ -39,7 +39,8 @@ internal class MusicBrainzShardLookupAdapter(
         }?.let { ids -> if (ids.any { it == null }) null else ids.filterNotNull() }
         val artistDisplayParts = artistCredit?.map { item ->
             val credit = item as? JsonObject
-            val name = credit?.string("name") ?: credit?.obj("artist")?.string("name")
+            val name = credit?.string("name")?.takeIf { it.isNotBlank() }
+                ?: credit?.obj("artist")?.string("name")?.takeIf { it.isNotBlank() }
             if (name.isNullOrBlank()) null else name + credit?.string("joinphrase").orEmpty()
         }
         val artistDisplay = artistDisplayParts
