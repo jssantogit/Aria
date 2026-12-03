@@ -24,7 +24,7 @@ class MusicBrainzShardBundleRoundtripTest {
         return Files.readAllBytes(path).also { require(it.size.toLong()==size) }
     }
 
-    @Test fun everySignedBundleEntryMatchesProducerAggregate() {
+    @Test fun everySignedBundleEntryMatchesProducerAggregate() = kotlinx.coroutines.runBlocking {
         val location=System.getenv("ARIA_MB_SHARD_BUNDLE_DIR")
         assumeTrue(!location.isNullOrBlank())
         val directory=Path.of(requireNotNull(location))
