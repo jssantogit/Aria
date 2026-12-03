@@ -28,6 +28,22 @@ if __name__ == "__main__":
     p.add_argument("expected",type=Path)
     p.add_argument("result",type=Path)
     p.add_argument("--count",type=int,required=True)
+    p.add_argument("--require-live",action="store_true")
     a=p.parse_args()
     count,rows=validate(a.expected,a.result,a.count)
+    if a.require_live:
+        root=ET.parse(a.result).getroot()
+        actual=[line.strip() for output in root.iter("system-out")
+                for line in (output.text or "").splitlines()
+                if line.startswith("MB_REAL_INDEX_LIVE ")]
+        if len(actual)!=1:
+            raise ValueError("live exact lookup proof missing")
+        fields=dict(item.split("=",1) for item in actual[0].split()[1:])
+        genres=int(fields["genres"]); attempts=int(fields["attempts"])
+        accepted=int(fields["accepted"]); unavailable=int(fields["unavailable"])
+        rejected=int(fields["rejected"]); invalid=int(fields["invalid"])
+        if (genres!=count or attempts!=count*2 or accepted+unavailable+rejected!=attempts
+                or accepted<count or invalid!=0):
+            raise ValueError("live exact lookup aggregate incomplete or inconsistent")
+        print(f"MB_REAL_INDEX_LIVE_VERIFIED genres={genres} attempts={attempts} accepted={accepted} unavailable={unavailable} rejected={rejected} invalid={invalid}")
     print(f"MB_ROUNDTRIP_VERIFIED entries={count} rows={rows}")
