@@ -120,6 +120,38 @@ class LabPersonalOpportunityCalibrationTest {
                     assertTrue(projectedRank in 1..opportunity.projected.size)
                     Triple(baselineRank, personalRank, projectedRank)
                 }
+                // Per-choice audit: keep all three rankings separate and identify
+                // the exact unsigned promotion responsible for any CLEAN displacement.
+                val genreNames = listOf("Indie Pop", "Alternative Rock", "House", "Jazz Fusion")
+                val trackById = tracks.associateBy { it.recordingId }
+                val caseRows = choices.mapIndexed { index, choice ->
+                    val opportunity = opportunities.getValue(choice.startedAt)
+                    val baseRank = baselineOpportunityPools.getValue(choice.startedAt).indexOf(choice.recordingId) + 1
+                    val personalRank = opportunity.original.indexOf(choice.recordingId) + 1
+                    val projectedRank = opportunity.projected.indexOf(choice.recordingId) + 1
+                    val promotedId = opportunity.promotedFromRank?.let { opportunity.original[it - 1] }
+                    val promoted = promotedId?.let(trackById::get)
+                    if (promotedId != null && personalRank in 5 until requireNotNull(opportunity.promotedFromRank)) {
+                        assertEquals(personalRank + 1, projectedRank)
+                    } else if (promotedId != choice.recordingId) {
+                        assertEquals(personalRank, projectedRank)
+                    }
+                    val track = trackById.getValue(choice.recordingId)
+                    println(listOf("ARIA_PERSONAL_CLEAN_CASE_V1", 1, index + 1,
+                        choice.recordingId, track.artistId, genreNames[track.style],
+                        baseRank, personalRank, projectedRank,
+                        promotedId ?: "", promoted?.artistId ?: "",
+                        promoted?.let { genreNames[it.style] } ?: "",
+                        opportunity.promotedFromRank ?: 0,
+                        if (projectedRank > personalRank) "DISPLACED_BY_SLOT_5_INSERTION" else "UNCHANGED_OR_PROMOTED"
+                    ).joinToString(","))
+                    Triple(baseRank, personalRank, projectedRank)
+                }
+                val firstLoss = caseRows.indexOfFirst { it.third > it.second }
+                assertTrue("CLEAN fixture must expose at least one individually attributable projection loss", firstLoss >= 0)
+                val firstLossRow = caseRows[firstLoss]
+                assertEquals(firstLossRow.second + 1, firstLossRow.third)
+                println("ARIA_PERSONAL_CLEAN_FIRST_LOSS_V1,1,${firstLoss + 1},${choices[firstLoss].recordingId},${firstLossRow.first},${firstLossRow.second},${firstLossRow.third}")
                 val sourceRanks = opportunities.values.mapNotNull { it.promotedFromRank }
                 val promotedStyles = opportunities.values.mapNotNull { opportunity ->
                     opportunity.promotedFromRank?.let { rank ->
