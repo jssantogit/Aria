@@ -319,7 +319,8 @@ internal class A0NativeEditionPreparation(
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
+                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease,
+                                workerRevalidate=preview::revalidateForWorker) { lease,expectedGeneration,queueCurrent,queue ->
                                 preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
