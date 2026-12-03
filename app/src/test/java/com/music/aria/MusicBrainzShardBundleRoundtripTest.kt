@@ -42,13 +42,18 @@ class MusicBrainzShardBundleRoundtripTest {
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
             X509EncodedKeySpec(bounded(directory.resolve("public.der"),1024)),
         )
+        val payloads=(0 until count).map { index ->
+            bounded(directory.resolve("shard-$index.bin"),MusicBrainzCompactShardReader.MAX_BYTES)
+        }
         val storage=Files.createTempDirectory(directory,"floor-")
         try {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
-            val admitted=store.admit(manifest,signature,now,3600,true){true}
-            assertTrue("manifest admission failed",admitted is MusicBrainzManifestRead.Available)
-            val verified=(admitted as MusicBrainzManifestRead.Available).manifest
+            val admitted=store.admitBundle(manifest,signature,payloads,now,3600,true){true}
+            assertTrue("manifest bundle admission failed",admitted is MusicBrainzManifestBundleAdmission.Available)
+            val bundle=(admitted as MusicBrainzManifestBundleAdmission.Available)
+            val verified=bundle.manifest
             assertEquals(count,verified.entries.size)
+            assertEquals(count,bundle.shards.size)
             var total=0
             val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
             if(live) {
@@ -76,12 +81,10 @@ class MusicBrainzShardBundleRoundtripTest {
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
                 val prefix="entry.$index."
-                val bytes=bounded(directory.resolve("shard-$index.bin"),MusicBrainzCompactShardReader.MAX_BYTES)
+                val bytes=payloads[index]
                 assertEquals(number(prefix+"bytes"),bytes.size)
                 assertEquals(number(prefix+"target"),d.target)
-                val read=store.readShard(verified,d.genreMbid,d.exactTag,d.target,bytes,now,3600){true}
-                assertTrue("signed shard rejected at position $index",read is MusicBrainzCompactShardRead.Available)
-                val shard=(read as MusicBrainzCompactShardRead.Available).shard
+                val shard=bundle.shards[index].shard
                 assertEquals(number(prefix+"eligible"),shard.eligibleAssociations)
                 assertEquals(number(prefix+"rows"),shard.candidates.size)
                 assertEquals(number(prefix+"cutoff"),shard.cutoffVotes ?: 0)
@@ -131,4 +134,45 @@ class MusicBrainzShardBundleRoundtripTest {
             storage.toFile().deleteRecursively()
         }
     }
+
+    @Test fun corruptBundleDoesNotAdvanceTheDurableFloor() {
+        val location=System.getenv("ARIA_MB_SHARD_BUNDLE_DIR")
+        assumeTrue(!location.isNullOrBlank())
+        val directory=Path.of(requireNotNull(location))
+        val expected=Properties().apply {
+            Files.newInputStream(directory.resolve("expected.properties")).use { load(it) }
+        }
+        val count=requireNotNull(expected.getProperty("entries")).toInt()
+        val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()
+        val now=snapshot+60
+        val manifest=bounded(directory.resolve("manifest.bin"),MusicBrainzCompactManifestVerifier.MAX_BYTES)
+        val signature=bounded(directory.resolve("signature.der"),80)
+        val publicKey=KeyFactory.getInstance("EC").generatePublic(
+            X509EncodedKeySpec(bounded(directory.resolve("public.der"),1024)),
+        )
+        val payloads=(0 until count).map { index ->
+            bounded(directory.resolve("shard-$index.bin"),MusicBrainzCompactShardReader.MAX_BYTES)
+        }
+        val corrupted=payloads.toMutableList()
+        corrupted[1]=corrupted[1].copyOf().also {
+            it[it.lastIndex]=(it.last().toInt() xor 1).toByte()
+        }
+        val storage=Files.createTempDirectory(directory,"floor-atomic-")
+        try {
+            val store=MusicBrainzManifestFloorStore(storage,publicKey)
+            assertEquals(
+                MusicBrainzManifestBundleAdmission.ShardRejected(1,MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
+                store.admitBundle(manifest,signature,corrupted,now,3600,true){true},
+            )
+            assertNull("failed bundle must not enroll or advance the floor",
+                store.admit(manifest,signature,now,3600){true})
+            assertTrue("valid complete bundle should enroll atomically",
+                store.admitBundle(manifest,signature,payloads,now,3600,true){true}
+                    is MusicBrainzManifestBundleAdmission.Available)
+            println("MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true")
+        } finally {
+            storage.toFile().deleteRecursively()
+        }
+    }
+
 }
