@@ -54,6 +54,9 @@ class MusicBrainzShardBundleRoundtripTest {
             val verified=bundle.manifest
             assertEquals(count,verified.entries.size)
             assertEquals(count,bundle.shards.size)
+            assertEquals("producer snapshot must bind the signed manifest",snapshot,verified.floor.snapshotEpochSeconds)
+            assertTrue("every shard must carry the manifest snapshot",
+                verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
             var total=0
             val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
             if(live) {
@@ -173,6 +176,7 @@ class MusicBrainzShardBundleRoundtripTest {
                 MusicBrainzManifestBundleAdmission.ShardRejected(-1,MusicBrainzCompactShardRejection.SCOPE_MISMATCH),
                 store.admitBundle(manifest,signature,payloads.dropLast(1),now,604800,true){true},
             )
+            assertNull("incomplete bundle must not advance the floor",store.currentFloor())
             assertEquals(
                 MusicBrainzManifestBundleAdmission.ShardRejected(1,MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
                 store.admitBundle(manifest,signature,corrupted,now,604800,true){true},
@@ -182,9 +186,11 @@ class MusicBrainzShardBundleRoundtripTest {
                 MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
                 store.admitBundle(manifest,signature,payloads,now,604800){true})
             assertNull("a non-enrolled valid bundle must also leave the floor absent",store.currentFloor())
+            val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
             assertTrue("valid complete bundle should enroll atomically",
-                store.admitBundle(manifest,signature,payloads,now,604800,true){true}
-                    is MusicBrainzManifestBundleAdmission.Available)
+                admitted is MusicBrainzManifestBundleAdmission.Available)
+            assertEquals("successful bundle must commit its exact floor",
+                (admitted as MusicBrainzManifestBundleAdmission.Available).manifest.floor,store.currentFloor())
             println("MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true")
         } finally {
             storage.toFile().deleteRecursively()
