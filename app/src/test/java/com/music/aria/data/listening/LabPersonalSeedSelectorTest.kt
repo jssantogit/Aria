@@ -26,6 +26,60 @@ class LabPersonalSeedSelectorTest {
         }
     }
 
+    @Test fun reserveMatchesIndependentFullSortAndOnlyChangesSaturatedSelection() {
+        val order = compareByDescending<LabPersonalEvidenceSeed> { it.explicit }
+            .thenByDescending { abs(it.target) * it.weight }.thenBy { it.recordingId }
+        repeat(200) { seed ->
+            val random = Random(10_000 + seed)
+            val capacity = random.nextInt(4, 129)
+            val input = (0 until random.nextInt(0, 900)).map { i ->
+                LabPersonalEvidenceSeed("id-$i",
+                    if (random.nextInt(100) < seed % 100) -0.5 else 1.0,
+                    listOf(0.2, 0.5, 1.0)[random.nextInt(3)], random.nextBoolean())
+            }
+            val reference = input.sortedWith(order).take(capacity)
+            val reserved = input.filter { it.target > 0 }.sortedWith(order).take(2) +
+                input.filter { it.target < 0 }.sortedWith(order).take(2)
+            val expected = (reserved + input.sortedWith(order)
+                .filterNot { it in reserved }.take(capacity - reserved.size)).sortedWith(order)
+            for (ordered in listOf(input, input.reversed(), input.shuffled(random))) {
+                val selector = LabPersonalSeedSelector(capacity, reservePerPolarity = 2)
+                ordered.forEach(selector::add)
+                val actual = selector.selected()
+                assertEquals(input.size, selector.available)
+                assertEquals(expected, actual)
+                assertTrue(actual.all { it in input })
+                assertTrue((reference.toSet() - actual.toSet()).size <= 2)
+                if (input.size <= capacity || input.map { it.target > 0 }.distinct().size <= 1) {
+                    assertEquals(reference, actual)
+                }
+            }
+        }
+    }
+
+    @Test fun twoNegativeDonorsCanSurviveSaturatedPositiveHistory() {
+        val positives = (0 until 160).map { LabPersonalEvidenceSeed("p-$it", 1.0, 1.0, true) }
+        val negatives = listOf(
+            LabPersonalEvidenceSeed("n-rated-1", -0.8, 1.0, true),
+            LabPersonalEvidenceSeed("n-rated-2", -0.7, 1.0, true),
+            LabPersonalEvidenceSeed("n-inferred", -1.0, 1.0, false),
+        )
+        val reference = LabPersonalSeedSelector()
+        val alternative = LabPersonalSeedSelector(reservePerPolarity = 2)
+        (positives + negatives).forEach { reference.add(it); alternative.add(it) }
+        assertEquals(128, reference.selected().size)
+        assertTrue(reference.selected().all { it.target > 0 })
+        assertEquals(128, alternative.selected().size)
+        assertEquals(negatives.take(2).toSet(), alternative.selected().filter { it.target < 0 }.toSet())
+        assertEquals(163, alternative.available)
+        assertEquals(126, alternative.selected().count { it.target > 0 })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun reserveCannotExceedCapacity() {
+        LabPersonalSeedSelector(capacity = 3, reservePerPolarity = 2)
+    }
+
     @Test fun windowTargetsMatchNativeStarPrecedenceAndCausalBoundaries() {
         val cutoff = SyntheticListeningScenario.END
         val boundary = cutoff - 7 * SyntheticListeningScenario.DAY
