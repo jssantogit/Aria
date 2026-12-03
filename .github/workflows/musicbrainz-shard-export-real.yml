@@ -1,7 +1,7 @@
 name: MusicBrainz · ephemeral real shard export proof
 on:
   push:
-    branches: [audit/musicbrainz-shard-export-real-20261202]
+    branches: [audit/musicbrainz-shard-export-real-20261203]
 permissions:
   contents: read
   actions: read
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
-      SNAPSHOT: '20261128-002205'
+      SNAPSHOT: '20261202-002233'
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
     steps:
       - uses: actions/checkout@v4
