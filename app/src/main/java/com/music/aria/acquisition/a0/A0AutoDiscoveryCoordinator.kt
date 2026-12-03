@@ -151,6 +151,7 @@ internal class A0AutoDiscoveryCoordinator(
         // Only complete, exact peer-folder snapshots may support recovery
         // after the public-search sample for a slot was clipped.
         val completeFolderChoices=ArrayList<A0ObservedCandidateHandoff.Choice>()
+        var completeFolderChoicesIncomplete=false
         var folderQueries=0
         var noReplySearches=0
         var consecutiveNoReply=0
@@ -413,7 +414,9 @@ internal class A0AutoDiscoveryCoordinator(
                                 // clipped response or ambiguous extra folder.
                                 if(browsed is SearchResult.Found && fromExactFolder &&
                                     browsed.truncatedSlots.isEmpty()) {
-                                    completeFolderChoices.addAll(browsed.choices)
+                                    if(completeFolderChoices.size+browsed.choices.size<=512)
+                                        completeFolderChoices.addAll(browsed.choices)
+                                    else completeFolderChoicesIncomplete=true
                                     pooled.add(browsed.choices)
                                     try {onCacheEvidence(index,CacheEvidence(
                                         CacheAction.FOLDER_BROWSE_ADDED,
@@ -472,7 +475,7 @@ internal class A0AutoDiscoveryCoordinator(
                         it.first to parent(it.second)
                     }.toSet()
                     val publishedPeers=publishedPaths.map { it.first }.toSet()
-                    val completeSameFolderOffers=if(truncated)
+                    val completeSameFolderOffers=if(truncated && !completeFolderChoicesIncomplete)
                         completeFolderChoices.filterNot {
                             (it.peerUsername to it.remotePath) in publishedPaths
                         }.filter {
