@@ -61,6 +61,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val canonicalRequestDigest:String?=null,
         /** HMAC of the A2 observed byte digest; only on AVAILABLE. */
         val publishedByteDigest:String?=null,
+        /** Exact provider identity durably reserved before A2 makes the destination visible. */
+        val pendingContentUri:String?=null,
     )
 
     /** Input exists only during explicit admission, never in A3 persistence. */
@@ -350,9 +352,40 @@ internal class A3AcquisitionLedger(private val store:Store) {
         check(target in allowed.getValue(old.phase)) {
             "A3 illegal state transition"
         }
-        val record=old.copy(phase=target,contentUri=null,byteCount=null)
+        val record=old.copy(phase=target,contentUri=null,byteCount=null,pendingContentUri=null)
         commit(items + (id to record))
         record
+    }
+
+    /**
+     * Persist the provider's exact pending destination identity BEFORE copying
+     * bytes or making it visible. If the process dies after provider publish,
+     * cold-start recovery can still inspect this exact URI and must not retry.
+     */
+    fun reserveDestination(id:String,contentUri:String):Entry=synchronized(lock) {
+        require(validUri(contentUri)) { "A3 expected pending local content URI" }
+        val old=items[id] ?: error("A3 unknown acquisition ID")
+        check(old.phase==Phase.PUBLISHING) { "A3 destination reservation requires PUBLISHING" }
+        check(old.pendingContentUri==null || old.pendingContentUri==contentUri) {
+            "A3 destination identity cannot change during publication"
+        }
+        check(items.values.none { it.id!=id &&
+            (it.contentUri==contentUri || it.pendingContentUri==contentUri)
+        }) { "A3 destination URI already reserved or owned" }
+        if(old.pendingContentUri==contentUri)return@synchronized old
+        val next=old.copy(pendingContentUri=contentUri)
+        commit(items + (id to next))
+        next
+    }
+
+    /** Clear a reservation only after A2 positively confirms that its pending
+     * destination was removed. Failure leaves a recoverable conservative fence. */
+    fun clearDestinationReservation(id:String,contentUri:String):Boolean=synchronized(lock) {
+        val old=items[id] ?: return@synchronized false
+        if(old.phase!=Phase.PUBLISHING || old.pendingContentUri!=contentUri)
+            return@synchronized false
+        commit(items + (id to old.copy(pendingContentUri=null)))
+        true
     }
 
     /**
@@ -366,10 +399,12 @@ internal class A3AcquisitionLedger(private val store:Store) {
             require(byteCount in 1..MAX_BYTES){"A3 invalid published byte count"}
             val old=items[id] ?: error("A3 unknown acquisition ID")
             check(old.phase==Phase.PUBLISHING){"A3 cannot claim uncompleted transfer"}
+            check(old.pendingContentUri==null || old.pendingContentUri==contentUri) {
+                "A3 published URI differs from its reserved destination"
+            }
             check(items.values.none { it.id!=id &&
-                it.phase in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
-                it.contentUri==contentUri
-            }){"A3 published URI already owned by another acquisition"}
+                (it.contentUri==contentUri || it.pendingContentUri==contentUri)
+            }){"A3 published URI already reserved or owned by another acquisition"}
             require(observedSha256Hex==null || DIGEST.matches(observedSha256Hex.lowercase(Locale.ROOT))) {
                 "A3 invalid publication digest"
             }
@@ -377,7 +412,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 .also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 else null
             val record=old.copy(phase=Phase.AVAILABLE,
-                contentUri=contentUri,byteCount=byteCount,
+                contentUri=contentUri,byteCount=byteCount,pendingContentUri=null,
                 publishedByteDigest=observedSha256Hex?.let { fingerprint(checkNotNull(salt),"published-bytes",it) })
             commit(items + (id to record),salt)
             record
@@ -397,21 +432,31 @@ internal class A3AcquisitionLedger(private val store:Store) {
             check(old.phase==Phase.PUBLISHING) {
                 "A3 may only reconcile a previously publishing artifact"
             }
+            check(old.pendingContentUri==null || old.pendingContentUri==contentUri) {
+                "A3 reconciliation URI differs from its reserved destination"
+            }
             check(items.values.none { it.id!=id &&
-                it.phase in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
-                it.contentUri==contentUri
-            }){"A3 reconciliation URI already owned"}
+                (it.contentUri==contentUri || it.pendingContentUri==contentUri)
+            }){"A3 reconciliation URI already reserved or owned"}
             val next=old.copy(phase=Phase.RECONCILE,
-                contentUri=contentUri,byteCount=byteCount)
+                contentUri=contentUri,byteCount=byteCount,pendingContentUri=null)
             commit(items + (id to next))
             next
         }
 
-    /** Cold-start reconciliation is fail-closed: do NOT revive stale sockets. */
+    /** Cold-start reconciliation is fail-closed: do NOT revive stale sockets.
+     * A PUBLISHING row with a precommitted destination becomes RECONCILE, not
+     * INTERRUPTED: provider visibility may have happened immediately before death. */
     fun interruptActiveOnColdStart():Int=synchronized(lock) {
         val changed=items.mapValues { (_,row) ->
-            if(row.phase in ACTIVE)row.copy(phase=Phase.INTERRUPTED,
-                contentUri=null,byteCount=null) else row
+            when {
+                row.phase==Phase.PUBLISHING && row.pendingContentUri!=null ->
+                    row.copy(phase=Phase.RECONCILE,contentUri=row.pendingContentUri,
+                        byteCount=null,pendingContentUri=null)
+                row.phase in ACTIVE -> row.copy(phase=Phase.INTERRUPTED,
+                    contentUri=null,byteCount=null,pendingContentUri=null)
+                else -> row
+            }
         }
         val count=items.values.count { it.phase in ACTIVE }
         if(count>0)commit(changed)
@@ -473,15 +518,24 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 (it.autoCompatibilityDigests.isNotEmpty() && it.autoRecordingDigest==null) ||
                 it.autoCompatibilityDigests.size>MAX_COMPATIBILITY_IDS ||
                 it.autoCompatibilityDigests.any { digest -> !DIGEST.matches(digest) } ||
-                (it.phase in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
+                (it.phase==Phase.AVAILABLE &&
                     (!validUri(it.contentUri.orEmpty()) ||
-                    it.byteCount==null || it.byteCount !in 1L..MAX_BYTES)) ||
+                    it.byteCount==null || it.byteCount !in 1L..MAX_BYTES ||
+                    it.pendingContentUri!=null)) ||
+                (it.phase==Phase.RECONCILE &&
+                    (!validUri(it.contentUri.orEmpty()) ||
+                    (it.byteCount!=null && it.byteCount !in 1L..MAX_BYTES) ||
+                    it.pendingContentUri!=null)) ||
                 (it.phase !in setOf(Phase.AVAILABLE,Phase.RECONCILE) &&
-                    (it.contentUri!=null || it.byteCount!=null))
+                    (it.contentUri!=null || it.byteCount!=null)) ||
+                (it.pendingContentUri!=null &&
+                    (it.phase!=Phase.PUBLISHING || !validUri(it.pendingContentUri)))
             } || decoded.jobs.map{it.id}.toSet().size!=decoded.jobs.size ||
             decoded.jobs.flatMap(::recordingDigests).let { it.distinct().size!=it.size } ||
             decoded.jobs.mapNotNull{it.autoReleaseDigest}.distinct().size !=
-                decoded.jobs.count { it.autoReleaseDigest!=null }) {
+                decoded.jobs.count { it.autoReleaseDigest!=null } ||
+            (decoded.jobs.mapNotNull { it.contentUri } + decoded.jobs.mapNotNull { it.pendingContentUri })
+                .let { it.distinct().size!=it.size }) {
             throw IOException("A3 acquisition journal consistency violation")
         }
         autoSalt=decoded.autoSalt
