@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.music.aria.data.providers.ProviderReadLease
@@ -11,6 +13,21 @@ import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.download.SoulseekBatchPlan
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** One-shot worker claim; a failed or timed-out claim can never be revived. */
+internal class A0NativeWorkerClaimState {
+    enum class State { ARMED, CLAIMING, CLAIMED, REVOKED }
+    private val state=AtomicReference(State.ARMED)
+    fun begin():Boolean=state.compareAndSet(State.ARMED,State.CLAIMING)
+    fun finish(valid:Boolean):Boolean {
+        if(!valid) { state.set(State.REVOKED); return false }
+        return state.compareAndSet(State.CLAIMING,State.CLAIMED)
+    }
+    fun isClaimed():Boolean=state.get()==State.CLAIMED
+    fun revoke() { state.set(State.REVOKED) }
+    fun snapshot():State=state.get()
+}
 
 /** Queue entries remain callback-scoped and cannot be retained by a preview. */
 internal typealias A0NativeEditionQueueCommit =
@@ -53,17 +70,50 @@ internal class A0NativeEditionPreparation(
         entries:List<SoulseekBatchPlan.Entry>,
         private val generation:Long,
         private val consent:A0AndroidAutoConsent.Ticket?,
+        private val workerRevalidate:suspend ()->Boolean,
     ) {
+        private val claim=A0NativeWorkerClaimState()
         // The same prepared objects are retained by Downloads' defensive
         // Entry.copy(); an independently rebuilt or reordered batch is not
         // the batch actually observed at this admission boundary.
         private val slots=entries.toList()
-        fun isCurrentFor(
+        private fun isBoundFor(
             key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
             expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
         ):Boolean = key==sourceKey && slots.isNotEmpty() && slots==entries &&
-            generation==expectedGeneration && consent==expectedConsent &&
-            lease.isCurrentFor(gate)
+            generation==expectedGeneration && consent==expectedConsent && lease.isCurrentFor(gate)
+
+        /** Claim exactly once, re-observing the original provider edition and Room crosswalk. */
+        fun claimForWorker(
+            key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
+            expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
+        ):Boolean {
+            if(!isBoundFor(key,gate,entries,expectedGeneration,expectedConsent)) {
+                claim.revoke()
+                return false
+            }
+            if(!claim.begin())return false
+            val refreshed=try {
+                runBlocking {
+                    withTimeoutOrNull(45_000L) { workerRevalidate() } == true
+                }
+            }catch(_:Exception) { false }
+            val valid=refreshed &&
+                isBoundFor(key,gate,entries,expectedGeneration,expectedConsent)
+            return claim.finish(valid)
+        }
+
+        fun isCurrentFor(
+            key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
+            expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
+        ):Boolean {
+            if(!claim.isClaimed())return false
+            val valid=isBoundFor(key,gate,entries,expectedGeneration,expectedConsent)
+            if(!valid)claim.revoke()
+            return valid && claim.isClaimed()
+        }
+
+        internal fun claimState():A0NativeWorkerClaimState.State=claim.snapshot()
 
         override fun toString()="NativeEditionEvidenceTicket(redacted)"
     }
@@ -199,7 +249,8 @@ internal class A0NativeEditionPreparation(
                             else {
                                 val accepted=queue(entries,generation,sourceKey,
                                     observation.evidenceLease?.let {
-                                        EvidenceTicket(sourceKey,it,entries,generation,expectedConsent)
+                                        EvidenceTicket(sourceKey,it,entries,generation,expectedConsent,
+                                            observation.workerRevalidate)
                                     })
                                 if(accepted)queueAccepted.set(true)
                                 accepted
@@ -251,7 +302,8 @@ internal class A0NativeEditionPreparation(
                     is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
+                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease,
+                                workerRevalidate=preview::revalidateForWorker) { lease,expectedGeneration,queueCurrent,queue ->
                                 preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
