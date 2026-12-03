@@ -57,15 +57,20 @@ internal class LabPersonalContentLearner {
                     .thenBy { it.recordingId },
             )
             if (artistIds == null) ordered.take(128) else {
-                val counts = mutableMapOf<String, Int>()
-                ordered.filter { sample ->
-                    val artist = artistIds[sample.recordingId]?.takeIf { it.isNotBlank() } ?: return@filter false
-                    val count = counts.getOrDefault(artist, 0)
-                    if (count >= 2) false else {
-                        counts[artist] = count + 1
-                        true
-                    }
-                }.take(128)
+                val identified = ordered.filter {
+                    artistIds[it.recordingId]?.isNotBlank() == true
+                }
+                if (identified.size <= 128) identified else {
+                    val counts = mutableMapOf<String, Int>()
+                    identified.filter { sample ->
+                        val artist = artistIds.getValue(sample.recordingId)
+                        val count = counts.getOrDefault(artist, 0)
+                        if (count >= 2) false else {
+                            counts[artist] = count + 1
+                            true
+                        }
+                    }.take(128)
+                }
             }
         }
         val older = bounded(false)
