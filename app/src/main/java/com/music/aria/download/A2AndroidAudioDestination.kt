@@ -30,7 +30,9 @@ internal object A2AndroidAudioDestination {
         displayName:String,
         receivedBytes:Long,
         observedSha256:String,
-        isCancelled:()->Boolean={false}
+        isCancelled:()->Boolean={false},
+        onDestinationReserved:(String)->Unit={},
+        onDestinationAborted:(String)->Unit={},
     ):A2LocalAudioPublisher.Published {
         check(Looper.myLooper()!=Looper.getMainLooper()) {
             "A2 publication must not block Android main thread"
@@ -53,7 +55,7 @@ internal object A2AndroidAudioDestination {
                         is A1DownloadDestinationPolicy.Target.GrantedTree ->
                             newDocumentTreeEntry(app,Uri.parse(target.treeUri),name,mime)
                     }
-            },isCancelled
+            },isCancelled,onDestinationReserved,onDestinationAborted
         )
     }
 
@@ -83,6 +85,8 @@ internal object A2AndroidAudioDestination {
             put(MediaStore.MediaColumns.IS_PENDING,1)
         })?:throw IOException("A2 could not reserve pending audio row")
         return object:A2LocalAudioPublisher.PendingDestination {
+            override fun recoveryUri():String=uri.toString()
+
             override fun openStream():OutputStream=
                 resolver.openOutputStream(uri,"w")
                     ?:throw IOException("A2 MediaStore pending stream unavailable")
@@ -101,9 +105,8 @@ internal object A2AndroidAudioDestination {
                 return uri.toString()
             }
 
-            override fun abort() {
-                runCatching { resolver.delete(uri,null,null) }
-            }
+            override fun abort():Boolean =
+                runCatching { resolver.delete(uri,null,null)>0 }.getOrDefault(false)
         }
     }
 
@@ -133,6 +136,8 @@ internal object A2AndroidAudioDestination {
             ?:throw IOException("A2 cannot create temporary SAF document")
         var created:Uri=temp
         return object:A2LocalAudioPublisher.PendingDestination {
+            override fun recoveryUri():String=temp.toString()
+
             override fun openStream():OutputStream=
                 resolver.openOutputStream(created,"w")
                     ?:throw IOException("A2 SAF temporary document cannot be written")
@@ -154,10 +159,13 @@ internal object A2AndroidAudioDestination {
                     throw IOException("A2 SAF provider did not preserve filename")
                 return renamed.toString()
             }
-            override fun abort() {
-                runCatching { DocumentsContract.deleteDocument(resolver,created) }
+            override fun abort():Boolean {
+                val removed=runCatching {
+                    DocumentsContract.deleteDocument(resolver,created)
+                }.getOrDefault(false)
                 if(created!=temp)
                     runCatching { DocumentsContract.deleteDocument(resolver,temp) }
+                return removed
             }
         }
     }
