@@ -48,10 +48,12 @@ internal class MusicBrainzManifestFloorStore(
     private val lockPath = directory.resolve("musicbrainz-manifest.lock")
 
     /**
-     * Atomic whole-bundle admission for an installer or complete snapshot
-     * consumer. Every manifest entry must have exactly one corresponding
-     * payload and pass digest, scope, format and freshness checks before the
-     * generation floor is advanced.
+     * Atomic in-memory whole-bundle admission for a future installer or
+     * complete snapshot consumer. Every manifest entry must have exactly one
+     * corresponding payload and pass digest, scope, format and freshness
+     * checks before the generation floor is advanced. This does not persist
+     * payloads; crash-safe file installation must precede floor commit in a
+     * future storage transaction.
      */
     fun admitBundle(
         manifestBytes: ByteArray,
