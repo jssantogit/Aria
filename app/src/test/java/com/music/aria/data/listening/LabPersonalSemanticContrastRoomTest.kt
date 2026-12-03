@@ -47,8 +47,8 @@ class LabPersonalSemanticContrastRoomTest {
         ).allowMainThreadQueries().build()
         try {
             val dao = db.catalogDao()
-            val home = "opensubsonic:home"
-            val other = "opensubsonic:other"
+            val home = "home"
+            val other = "other"
             var configuredProviders = setOf(home, other)
             val fixtures = linkedMapOf(
                 "heard-a" to TrackFixture(setOf("artist:a"), Tags("pop", "dance-pop", "upbeat")),
