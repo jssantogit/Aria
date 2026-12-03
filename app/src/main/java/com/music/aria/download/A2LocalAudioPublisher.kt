@@ -51,7 +51,9 @@ internal object A2LocalAudioPublisher {
         observedSha256Hex:String,
         destination:DestinationFactory,
         onDestinationReserved:(String)->Unit={},
-        onDestinationIdentityChanged:(String,String)->Unit={_,_->},
+        onDestinationIdentityChanged:(String,String)->Unit={_,_->
+            throw IOException("A2 changed provider identity requires durable reconciliation")
+        },
         onDestinationAborted:(String)->Unit={},
         isCancelled:()->Boolean={false},
     ):Published {
