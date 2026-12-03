@@ -22,13 +22,16 @@ internal data class LabPersonalOpportunity(
 }
 
 /**
- * Conservative full-pool discovery alternative. A zero personal adjustment is
- * lack of a signed model adjustment, NOT evidence of a different genre, a
- * musical match, or preference. Never promote negatively adjusted recordings.
- * The original top four are protected; at most one unheard, unrated candidate
- * can move into slot five when all first ten have positive adjustment.
- * The existing ten-point exploration score-gap ceiling is reused, but scanning
- * the full discovery pool is a separate opt-in experiment, not the queue policy.
+ * Post-hoc diagnostic layered AFTER the existing production ControlledExplorationReranker.
+ * It is not a replacement for that stage and never mutates the pipeline output.
+ *
+ * A zero personal adjustment means no signed model adjustment, NOT a different
+ * genre, musical match, or preference. Never promote negative adjustments.
+ * Protect the first four unseen/unrated candidates; at most one unsigned
+ * candidate may move to slot five when all first ten have positive adjustment.
+ * Reuse the existing ten-point score-gap ceiling while scanning beyond its
+ * bounded lookahead. This measures whether semantic concentration is a
+ * separate problem from ordinary listening-history underexposure.
  */
 internal fun labPersonalDiscoveryOpportunity(rows: List<LabPersonalOpportunityCandidate>): LabPersonalOpportunity {
     require(rows.map { it.recordingId }.distinct().size == rows.size)
