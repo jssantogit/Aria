@@ -43,6 +43,8 @@ internal class MusicBrainzManifestFloorStore(
                 MusicBrainzManifestRejection.NOT_AUTHORIZED,
             )
             if (result.manifest.floor != floor) writeFloor(result.manifest.floor)
+            // Also sync on an idempotent retry after an earlier directory-sync failure.
+            FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
             // A revocation after committing the floor must not expose the manifest.
             if (!isAuthorized()) return@locked MusicBrainzManifestRead.Rejected(
                 MusicBrainzManifestRejection.NOT_AUTHORIZED,
@@ -114,7 +116,6 @@ internal class MusicBrainzManifestFloorStore(
             }
             // Refuse filesystems without atomic replacement; no delete/rename fallback.
             Files.move(temporary, floorPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
         } finally {
             Files.deleteIfExists(temporary)
         }
