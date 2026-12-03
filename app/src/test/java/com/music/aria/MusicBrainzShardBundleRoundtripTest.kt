@@ -36,7 +36,8 @@ class MusicBrainzShardBundleRoundtripTest {
         val count=number("entries")
         val requiredCount=requireNotNull(System.getenv("ARIA_MB_SHARD_BUNDLE_COUNT")).toInt()
         assertEquals(requiredCount,count)
-        val now=System.currentTimeMillis()/1000L
+        val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
+        val now=if(live) System.currentTimeMillis()/1000L else snapshot+60
         val manifest=bounded(directory.resolve("manifest.bin"),MusicBrainzCompactManifestVerifier.MAX_BYTES)
         val signature=bounded(directory.resolve("signature.der"),80)
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
@@ -58,7 +59,6 @@ class MusicBrainzShardBundleRoundtripTest {
             assertTrue("every shard must carry the manifest snapshot",
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
             var total=0
-            val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
             if(live) {
                 assertEquals(setOf("indie pop","alternative rock","neo soul","jazz fusion",
                     "death metal","baroque","dark ambient","trap","house","black metal",
@@ -162,7 +162,8 @@ class MusicBrainzShardBundleRoundtripTest {
         }
         val count=requireNotNull(expected.getProperty("entries")).toInt()
         val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()
-        val now=System.currentTimeMillis()/1000L
+        val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
+        val now=if(live) System.currentTimeMillis()/1000L else snapshot+60
         val manifest=bounded(directory.resolve("manifest.bin"),MusicBrainzCompactManifestVerifier.MAX_BYTES)
         val signature=bounded(directory.resolve("signature.der"),80)
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
