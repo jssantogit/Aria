@@ -9,7 +9,15 @@ WITH corpus(tag_name) AS (
  CASE WHEN r.id IS NULL THEN 'missing_recording'
  WHEN r.video IS NULL THEN 'unknown_video_status'
  WHEN r.video THEN 'video'
- WHEN NOT EXISTS (SELECT 1 FROM artist_credit_name acn WHERE acn.artist_credit=r.artist_credit) THEN 'missing_artist_credit'
+ WHEN NOT EXISTS (SELECT 1 FROM artist_credit ac WHERE ac.id=r.artist_credit) THEN 'missing_artist_credit'
+ WHEN NOT EXISTS (
+   SELECT 1 FROM artist_credit ac WHERE ac.id=r.artist_credit AND ac.artist_count>0
+   AND (SELECT COUNT(*) FROM artist_credit_name acn WHERE acn.artist_credit=ac.id)=ac.artist_count
+   AND NOT EXISTS (
+     SELECT 1 FROM artist_credit_name acn LEFT JOIN artist a ON a.id=acn.artist
+     WHERE acn.artist_credit=ac.id AND a.gid IS NULL
+   )
+ ) THEN 'incomplete_artist_credit'
  WHEN NOT EXISTS (
    SELECT 1 FROM track tr JOIN medium m ON m.id=tr.medium
    JOIN "release" rel ON rel.id=m.release
