@@ -29,6 +29,7 @@ jobs:
           python3 -m unittest discover -s exporter/scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
           python3 -m unittest discover -s exporter/scripts -p 'test_catalog_musicbrainz_compact_manifest.py' -v
           python3 -m unittest discover -s exporter/scripts -p 'test_verify_musicbrainz_roundtrip_report.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_roundtrip_bundle.py' -v
       - name: Require exact green global, real export and rollback contracts
         env:
           GH_TOKEN: ${{ github.token }}
