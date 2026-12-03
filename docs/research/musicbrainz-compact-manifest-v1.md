@@ -3,7 +3,7 @@
 The manifest is a binary, big-endian signed byte sequence. The detached
 signature is SHA256withECDSA with a caller-supplied, trusted EC 256-bit public
 key. The envelope never supplies its own trust anchor. Tests use ephemeral
-keys; no publication key, key provisioning, updater or storage is wired.
+keys; no publication key, key provisioning or updater is wired. The experimental floor store is not installed into Android runtime.
 
 Header: ASCII ARIAMBMF (8 bytes), u16 schema 1, i64 positive generation,
 i64 nonnegative UTC snapshot seconds, u16 entry count (1..8192).
@@ -15,12 +15,21 @@ then target; duplicate scope and ambiguous genre/tag associations rejected.
 No URLs, paths, metadata, or playback grants. Absent entries are not negative
 evidence; overflow/absence must be handled outside the manifest.
 
-A caller must persist the accepted generation, snapshot and manifest hash
-atomically with installation; lower generation, older snapshot, or different
-signed content at the same generation is rejected when the floor is supplied.
-Without a durable floor, rollback resistance is not established. First-install
-trust, key rotation, revocation, manifest publication, and Android storage /
-process-restart contracts remain pending. Signature authenticates a publisher,
+The experimental JVM floor store persists generation, snapshot and manifest hash
+using file locking, atomic replacement and file/directory synchronization.
+Enrollment must be explicitly requested by a trusted caller; missing or damaged
+state is otherwise unavailable. A valid newer manifest advances the floor even
+if a later shard download fails; never silently fall back to an older generation.
+Android private non-backed-up directory provisioning, physical-device durability,
+key rotation/revocation and atomic content installation remain pending.
+
+Python encodes the same deterministic bytes independently; a dedicated CI step
+uses OpenSSL with an ephemeral P-256 key to sign a synthetic manifest and verifies
+it in the Kotlin reader. The signed-session experiment admits, reads and resolves
+with the same generation, rechecking the stored floor and authorization around
+each lookup. A returned observation is not an authorization lease; production
+publication and playback would require a new gate/route/freshness/current-floor
+check. No file lock is held across suspend/network operations. Signature authenticates a publisher,
 not MusicBrainz's original source snapshot or global completeness. The publisher
 must verify the official input signature and preserve source license and
 attribution independently. No real derived data is exported or distributed.
