@@ -97,11 +97,13 @@ internal class LabPersonalSeedSelector(
     private val global = ArtistBoundedTopK(capacity, perArtist = 2, order = bestFirst)
     private val positive = ArtistBoundedTopK(reservePerPolarity, perArtist = 1, order = bestFirst)
     private val negative = ArtistBoundedTopK(reservePerPolarity, perArtist = 1, order = bestFirst)
+    private val seenRecordingIds = hashSetOf<String>()
     var available: Int = 0
         private set
 
     /** Missing canonical artist identity is counted but never treated as a new artist. */
     fun add(seed: LabPersonalEvidenceSeed, artistId: String? = seed.recordingId) {
+        require(seenRecordingIds.add(seed.recordingId)) { "Duplicate recording in one taste window" }
         available++
         if (available > capacity) unsaturated.clear()
         else if (!artistId.isNullOrBlank()) unsaturated.add(seed)
