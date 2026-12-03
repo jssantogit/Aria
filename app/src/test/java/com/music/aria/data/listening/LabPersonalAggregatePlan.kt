@@ -101,9 +101,9 @@ internal class LabPersonalSeedSelector(
     /** Missing canonical artist identity is counted but never treated as a new artist. */
     fun add(seed: LabPersonalEvidenceSeed, artistId: String? = seed.recordingId) {
         available++
+        if (available > capacity) unsaturated.clear()
+        else if (!artistId.isNullOrBlank()) unsaturated.add(seed)
         if (artistId.isNullOrBlank()) return
-        if (available <= capacity) unsaturated.add(seed)
-        else if (unsaturated.isNotEmpty()) unsaturated.clear()
         global.add(seed, artistId)
         if (reservePerPolarity > 0) {
             (if (seed.target > 0.0) positive else negative).add(seed, artistId)
