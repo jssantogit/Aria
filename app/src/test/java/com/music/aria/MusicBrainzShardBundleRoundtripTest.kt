@@ -119,7 +119,10 @@ class MusicBrainzShardBundleRoundtripTest {
                 if(live) {
                     val authorizedNow = {
                         authorizationChecks++
-                        val allowed=store.isCurrent(verified.floor) && liveProviderAuthorized()
+                        // Store admission invokes this callback while holding its file lock.
+                        // The signed session rechecks the durable floor outside that lock;
+                        // this callback must only consult provider authorization.
+                        val allowed=liveProviderAuthorized()
                         if(!allowed) authorizationDenied++
                         allowed
                     }
@@ -147,11 +150,17 @@ class MusicBrainzShardBundleRoundtripTest {
                     }
                     assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
                     val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
+                    val projectionFloor=store.currentFloor()
+                    assertEquals("projection must retain the admitted generation",verified.floor,projectionFloor)
+                    val projectionAuthorized=authorizedNow()
+                    assertTrue("provider authorization must remain valid at projection",projectionAuthorized)
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
-                        session,store.currentFloor(),System.currentTimeMillis()/1000L,604800,300,
-                        authorizedNow(),
+                        session,projectionFloor,System.currentTimeMillis()/1000L,604800,300,
+                        projectionAuthorized,
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
+                    assertTrue("provider authorization must remain valid after projection",authorizedNow())
+                    assertEquals("generation must remain current after projection",verified.floor,store.currentFloor())
                     assertTrue("current-floor projection must preserve exact recording identity",
                         resolution.candidates.single().candidate.recordingMbid.toString()==currentRows.single().musicBrainzId)
 
