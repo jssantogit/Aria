@@ -375,7 +375,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
             "A3 destination identity cannot change during publication"
         }
         check(items.values.none { it.id!=id &&
-            (it.contentUri==contentUri || it.pendingContentUri==contentUri)
+            (it.contentUri==contentUri || it.pendingContentUri==contentUri ||
+                contentUri in it.destinationUriAliases)
         }) { "A3 destination URI already reserved or owned" }
         if(old.pendingContentUri==contentUri)return@synchronized old
         val next=old.copy(pendingContentUri=contentUri)
@@ -432,7 +433,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 "A3 cannot commit AVAILABLE while provider destination identity is ambiguous"
             }
             check(items.values.none { it.id!=id &&
-                (it.contentUri==contentUri || it.pendingContentUri==contentUri)
+                (it.contentUri==contentUri || it.pendingContentUri==contentUri ||
+                    contentUri in it.destinationUriAliases)
             }){"A3 published URI already reserved or owned by another acquisition"}
             require(observedSha256Hex==null || DIGEST.matches(observedSha256Hex.lowercase(Locale.ROOT))) {
                 "A3 invalid publication digest"
