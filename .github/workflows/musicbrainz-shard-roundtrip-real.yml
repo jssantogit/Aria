@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47034085947 | jq -e '.head_sha == "26cf5dd276ed6d486b03ba1ead8b1bc377fa4105" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47034253133 | jq -e '.head_sha == "8374c813f6bbd2c9aaa8e32ad609ac5dd5dcc1ab" and .conclusion == "success"'
           gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47033997164 | jq -e '.head_sha == "c1976826ab36b9d2c6611574959737ce52dda641" and .conclusion == "success"'
       - name: Verify reference artifact provenance
         env:
