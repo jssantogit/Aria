@@ -91,7 +91,7 @@ private fun genreVisibleSongRole(role: CatalogShelfRole?): Boolean = when (role)
     else -> false
 }
 
-private fun genreVisibleSongRoutes(shelves: List<HomeShelf>): Set<String> =
+internal fun genreVisibleSongRoutes(shelves: List<HomeShelf>): Set<String> =
     shelves.filter { genreVisibleSongRole(it.catalogRole) }
         .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
 
