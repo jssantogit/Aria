@@ -63,12 +63,14 @@ class LabPersonalOpportunityCalibrationTest {
         val baseline = LabRoomBaselineArm.open(context, credits, metadata = metadata)
         val baselineRanks = linkedMapOf<Long, List<String>>()
         val opportunities = linkedMapOf<Long, LabPersonalOpportunity>()
+        val previouslyProjected = linkedSetOf<String>()
         val reads = mutableListOf<List<String>>()
         try {
             val personal = LabRoomBaselineArm.open(context, credits,
                 policyMode = LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES,
                 metadata = metadata, captureDiscoveryLane = true,
-                onPersonalMetadataBatch = { reads.add(it.toList()) })
+                onPersonalMetadataBatch = { reads.add(it.toList()) },
+                excludedDiscoveryIds = { previouslyProjected.toSet() })
             try {
                 val result = LabManualReplay.compare(
                     history = history, ratings = ratings, eligible = ids,
@@ -88,8 +90,12 @@ class LabPersonalOpportunityCalibrationTest {
                             val rated = request.ratingActions.filter { it.value != null }
                                 .mapTo(hashSetOf()) { it.recordingId }
                             val opportunity = requireNotNull(personal.personalDiscoveryOpportunity)
-                            assertEquals(ranking.filterNot { it in observed || it in rated }, opportunity.original)
+                            assertEquals(ranking.filterNot { it in observed || it in rated || it in previouslyProjected },
+                                opportunity.original)
                             assertNull(opportunities.put(request.cutoff, opportunity))
+                            opportunity.promotedFromRank?.let { sourceRank ->
+                                assertTrue(previouslyProjected.add(opportunity.original[sourceRank - 1]))
+                            }
                         }
                     },
                 )
@@ -111,11 +117,11 @@ class LabPersonalOpportunityCalibrationTest {
                     before to after
                 }
                 val sourceRanks = opportunities.values.mapNotNull { it.promotedFromRank }
-                val promotedStyles = opportunities.values.mapNotNull { opportunity ->
-                    opportunity.promotedFromRank?.let { rank ->
-                        styleById.getValue(opportunity.original[rank - 1])
-                    }
+                val promotedIds = opportunities.values.mapNotNull { opportunity ->
+                    opportunity.promotedFromRank?.let { rank -> opportunity.original[rank - 1] }
                 }
+                val promotedStyles = promotedIds.map { styleById.getValue(it) }
+                assertEquals(promotedIds.size, promotedIds.toSet().size)
                 val promotedStyleCounts = (0..3).map { style -> promotedStyles.count { it == style } }
                 assertEquals(8, sourceRanks.size)
                 assertEquals(sourceRanks.size, promotedStyles.size)
