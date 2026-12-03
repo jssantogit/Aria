@@ -85,6 +85,12 @@ jobs:
             --tests 'com.music.aria.acquisition.a0.A0AutoAcquisitionExecutorTest' \
             --tests 'com.music.aria.acquisition.a0.A0AutoBatchExecutorTest' \
             --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0DownloadQualityPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0UnifiedDownloadQualityTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ReleaseCohesionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0CandidateClaimClustersTest' \
+            --tests 'com.music.aria.download.A1DownloadDestinationPolicyTest' \
+            --tests 'com.music.aria.download.A4LocalPhysicalIdentityTest' \
             --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' \
             --tests 'com.music.aria.acquisition.a0.A0RequestValidityFenceTest' \
             --tests 'com.music.aria.acquisition.a0.A0PeerFolderContentsWireTest' \
