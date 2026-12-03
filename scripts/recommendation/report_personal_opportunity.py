@@ -11,14 +11,20 @@ POOLS = tuple(range(1016, 1008, -1))
 
 def parse(line):
     cells = line.strip().split(",")
-    if len(cells) != 14 or cells[:2] != [PREFIX[:-1], "1"]:
+    if len(cells) != 18 or cells[:2] != [PREFIX[:-1], "1"]:
         raise ValueError("invalid opportunity row")
     condition = cells[2]
     if condition not in CONDITIONS or tuple(map(int, cells[3:5])) != (1024, 8):
         raise ValueError("unexpected opportunity fixture")
-    promotions, source_sum, before, after, hits_a, hits_b, wins, ties, losses = map(int, cells[5:])
+    promotions, source_sum = map(int, cells[5:7])
+    style_counts = list(map(int, cells[7:11]))
+    before, after, hits_a, hits_b, wins, ties, losses = map(int, cells[11:])
     if not 0 <= promotions <= 8 or not 11 * promotions <= source_sum <= sum(POOLS[:promotions]):
         raise ValueError("invalid promotion source bounds")
+    if len(style_counts) != 4 or any(not 0 <= n <= promotions for n in style_counts) or sum(style_counts) != promotions:
+        raise ValueError("promoted latent style counts do not reconcile")
+    if condition == "CLEAN" and (style_counts[0] or style_counts[1]):
+        raise ValueError("complete metadata promoted a signed style as unsigned")
     if min(wins, ties, losses, hits_a, hits_b) < 0 or max(hits_a, hits_b) > 8:
         raise ValueError("invalid opportunity transitions")
     if wins + ties + losses != 8 or wins + losses > promotions:
@@ -26,24 +32,25 @@ def parse(line):
     for rank_sum, hits in ((before, hits_a), (after, hits_b)):
         if not hits + (8 - hits) * 11 <= rank_sum <= hits * 10 + sum(POOLS[:8 - hits]):
             raise ValueError("rank sum incompatible with top-ten hits")
-    # At most one item moves from beyond ten to five. A target can win
-    # by that move or lose exactly one position; all other targets tie.
+    # A single insertion at rank five can improve one chosen target, displace
+    # another by exactly one position, or leave it unchanged.
     delta = before - after
     if not 6 * wins - losses <= delta <= 1011 * wins - losses:
         raise ValueError("invalid rank displacement")
     if delta + losses > source_sum - 11 * (promotions - wins) - 5 * wins:
         raise ValueError("improvement exceeds promotion source ranks")
-    if not -losses <= hits_b - hits_a <= wins:
-        raise ValueError("top-ten hits incompatible with transitions")
-    # Every winning target was itself promoted from outside the top ten.
-    if hits_b - hits_a < wins - losses:
-        raise ValueError("missing gained hit")
+    if hits_b - hits_a != wins - losses:
+        raise ValueError("top-ten hit changes do not match paired rank transitions")
     if condition == "ABSENT" and promotions:
         raise ValueError("no-affinity control must abstain")
     return {
         "condition": condition,
         "choices": 8,
         "promotions": promotions,
+        "promoted_style_counts": {
+            "liked": style_counts[0], "disliked": style_counts[1],
+            "unseeded_a": style_counts[2], "unseeded_b": style_counts[3],
+        },
         "mean_promoted_from_rank": source_sum / promotions if promotions else None,
         "reference_mean_unseen_rank": before / 8,
         "projected_mean_unseen_rank": after / 8,
