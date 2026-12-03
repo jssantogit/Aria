@@ -113,6 +113,9 @@ class LabPersonalSemanticContrastRoomTest {
                 identity.artistIds.singleOrNull()?.let { id to it }
             }.toMap()
             assertEquals(setOf("no-artist", "collab"), fixtures.keys - canonicalArtistIds.keys)
+            assertTrue(identitySnapshot.getValue("no-artist").artistIds.isEmpty())
+            assertEquals(setOf("artist:collab-a", "artist:collab-b"),
+                identitySnapshot.getValue("collab").artistIds)
             assertEquals("artist:a", canonicalArtistIds.getValue("heard-a"))
             assertEquals("artist:b", canonicalArtistIds.getValue("heard-b"))
 
