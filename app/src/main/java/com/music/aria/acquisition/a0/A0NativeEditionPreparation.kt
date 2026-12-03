@@ -58,9 +58,15 @@ internal class A0NativeEditionPreparation(
         private val workerRefresh:suspend ()->Boolean,
         private val revokeSource:()->Unit,
     ) {
+        enum class ClaimRefusal {
+            ALREADY_CLAIMED_OR_REVOKED, INVALID_TICKET, REQUEST_INVALIDATED,
+            SOURCE_REFRESH_TIMEOUT, SOURCE_REFRESH_REJECTED, SOURCE_REFRESH_FAILED, CANCELLED,
+        }
         private enum class State { ARMED, CLAIMING, CLAIMED, REVOKED }
         private val state=AtomicReference(State.ARMED)
         private val sourceClosed=AtomicBoolean(false)
+        @Volatile private var lastClaimRefusal:ClaimRefusal?=null
+        val claimRefusal:ClaimRefusal? get()=lastClaimRefusal
         // The same prepared objects are retained by Downloads' defensive
         // Entry.copy(); an independently rebuilt or reordered batch is not
         // the batch actually observed at this admission boundary.
@@ -93,22 +99,60 @@ internal class A0NativeEditionPreparation(
             expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
             current:()->Boolean,
         ):Boolean {
-            if(!state.compareAndSet(State.ARMED,State.CLAIMING))return false
+            if(!state.compareAndSet(State.ARMED,State.CLAIMING)) {
+                lastClaimRefusal=ClaimRefusal.ALREADY_CLAIMED_OR_REVOKED
+                return false
+            }
             return try {
-                val valid=matches(key,gate,entries,expectedGeneration,expectedConsent) &&
-                    current() && withTimeoutOrNull(45_000L) { workerRefresh() }==true &&
-                    current() && matches(key,gate,entries,expectedGeneration,expectedConsent)
-                if(!valid || !state.compareAndSet(State.CLAIMING,State.CLAIMED)) {
+                if(!matches(key,gate,entries,expectedGeneration,expectedConsent)) {
+                    lastClaimRefusal=ClaimRefusal.INVALID_TICKET
+                    revoke()
+                    false
+                } else if(!current()) {
+                    lastClaimRefusal=ClaimRefusal.REQUEST_INVALIDATED
                     revoke()
                     false
                 } else {
-                    closeSource()
-                    true
+                    val refreshed=withTimeoutOrNull(45_000L) { workerRefresh() }
+                    when {
+                        refreshed==null -> {
+                            lastClaimRefusal=ClaimRefusal.SOURCE_REFRESH_TIMEOUT
+                            revoke()
+                            false
+                        }
+                        !refreshed -> {
+                            lastClaimRefusal=ClaimRefusal.SOURCE_REFRESH_REJECTED
+                            revoke()
+                            false
+                        }
+                        !current() -> {
+                            lastClaimRefusal=ClaimRefusal.REQUEST_INVALIDATED
+                            revoke()
+                            false
+                        }
+                        !matches(key,gate,entries,expectedGeneration,expectedConsent) -> {
+                            lastClaimRefusal=ClaimRefusal.INVALID_TICKET
+                            revoke()
+                            false
+                        }
+                        !state.compareAndSet(State.CLAIMING,State.CLAIMED) -> {
+                            lastClaimRefusal=ClaimRefusal.ALREADY_CLAIMED_OR_REVOKED
+                            revoke()
+                            false
+                        }
+                        else -> {
+                            lastClaimRefusal=null
+                            closeSource()
+                            true
+                        }
+                    }
                 }
             }catch(cancelled:CancellationException) {
+                lastClaimRefusal=ClaimRefusal.CANCELLED
                 revoke()
                 throw cancelled
             }catch(_:Exception) {
+                lastClaimRefusal=ClaimRefusal.SOURCE_REFRESH_FAILED
                 revoke()
                 false
             }

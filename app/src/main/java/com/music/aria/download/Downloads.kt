@@ -1330,6 +1330,8 @@ object Downloads {
                         throw cancelled
                     }
                     if(!accepted) {
+                        Log.i(TAG,"soulseek_auto native_worker_refused reason=" +
+                            (native.claimRefusal?.name ?: "UNKNOWN"))
                         native.revoke()
                         synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
                         _autoTrackRows.update { current ->
