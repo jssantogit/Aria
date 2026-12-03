@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 LIVE_PATTERN = re.compile(
     r"MB_REAL_INDEX_LIVE genres=(\d+) attempts=(\d+) accepted=(\d+) "
     r"unavailable=(\d+) rejected=(\d+) changed_votes=(\d+) "
-    r"identity_rejected=(\d+) integrity_rejected=(\d+)"
+    r"identity_rejected=(\d+) evidence_rejected=(\d+)"
 )
 INTEGRITY_PATTERN = "MB_ROUNDTRIP_INTEGRITY entries={count} shards={count} signature_verified=true digests_verified=true"
 AUTHORIZATION_PATTERN = re.compile(
@@ -62,12 +62,12 @@ def validate(expected_path, result_path, required, require_live=False):
         if match is None:
             raise ValueError("live MusicBrainz proof has invalid aggregate format")
         (genres, attempts, accepted, unavailable, rejected, changed_votes,
-         identity_rejected, integrity_rejected) = map(int, match.groups())
+         identity_rejected, evidence_rejected) = map(int, match.groups())
         if (genres != count or not count <= attempts <= count * 24
                 or accepted != count or accepted + unavailable + rejected != attempts
                 or changed_votes > accepted or identity_rejected > rejected
-                or integrity_rejected > rejected
-                or identity_rejected + integrity_rejected > rejected):
+                or evidence_rejected > rejected
+                or identity_rejected + evidence_rejected > rejected):
             raise ValueError("live exact lookup aggregate incomplete or inconsistent")
         live_result = {
             "genres": genres,
@@ -77,7 +77,7 @@ def validate(expected_path, result_path, required, require_live=False):
             "rejected": rejected,
             "changed_votes": changed_votes,
             "identity_rejected": identity_rejected,
-            "integrity_rejected": integrity_rejected,
+            "evidence_rejected": evidence_rejected,
         }
     else:
         if live:
@@ -100,5 +100,5 @@ if __name__ == "__main__":
             f"genres={live['genres']} attempts={live['attempts']} accepted={live['accepted']} "
             f"unavailable={live['unavailable']} rejected={live['rejected']} "
             f"changed_votes={live['changed_votes']} identity_rejected={live['identity_rejected']} "
-            f"integrity_rejected={live['integrity_rejected']}"
+            f"evidence_rejected={live['evidence_rejected']}"
         )
