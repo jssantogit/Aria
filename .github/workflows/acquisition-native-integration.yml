@@ -20,6 +20,8 @@ on:
       - 'app/src/test/java/com/music/aria/acquisition/a0/**'
       - 'app/src/test/java/com/music/aria/download/**'
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A2FixtureDocumentsProvider.kt'
+      - 'app/src/androidTest/AndroidManifest.xml'
       - 'scripts/test_acquisition_v2_*.py'
   workflow_dispatch:
 permissions:
