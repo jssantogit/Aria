@@ -352,6 +352,7 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(1,reports.size)
         assertEquals(0,reports.single().first)
         val shadow=reports.single().second
+        assertEquals(A0AutoCandidateSelectionPolicy.Status.PROVISIONAL,shadow.v1Status)
         assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,shadow.status)
         assertEquals(A0V2ShadowComparison.Agreement.SAME_PREFERRED,shadow.agreement)
         assertEquals(0,shadow.v1PreferredIndex)

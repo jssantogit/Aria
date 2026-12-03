@@ -73,6 +73,8 @@ internal object A0AcquisitionDiagnostics {
         runCatching {
             Log.d("BitChord",
                 "soulseek_trace scope=$scope phase=V2_SHADOW" +
+                " v1_status=${report.v1Status.name}" +
+                " v1_reason=${report.v1Reason?.name ?: "NONE"}" +
                 " status=${report.status.name}" +
                 " reason=${report.reason?.name ?: "NONE"}" +
                 " offers=${report.offerCount.coerceIn(0,512)}" +

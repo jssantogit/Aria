@@ -14,6 +14,8 @@ internal object A0V2ShadowComparison {
     }
 
     data class Report(
+        val v1Status:A0AutoCandidateSelectionPolicy.Status,
+        val v1Reason:A0AutoCandidateSelectionPolicy.Reason?,
         val status:A0V2SelectionPolicy.Status,
         val reason:A0V2SelectionPolicy.Reason?,
         val offerCount:Int,
@@ -32,6 +34,8 @@ internal object A0V2ShadowComparison {
         override fun toString()="V2ShadowReport(status=$status,reason=$reason,agreement=$agreement)"
     }
 
+    private const val MAX_SHADOW_OFFERS=128
+
     fun compare(
         target:SoulseekBatchPlan.Entry,
         siblings:List<SoulseekBatchPlan.Entry>,
@@ -41,9 +45,14 @@ internal object A0V2ShadowComparison {
         v1:A0AutoCandidateSelectionPolicy.Decision,
     ):Report {
         val intent=runCatching { A0V2EvidenceExtractor.intent(target,profile) }.getOrNull()
-        val requirePosition=A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings)
-        val requireDisc=A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings)
-        val mapped=if(intent==null) emptyList() else offers.mapIndexedNotNull { index,choice ->
+        val incomplete=sampleTruncated || offers.size>MAX_SHADOW_OFFERS
+        val requirePosition=runCatching {
+            A0V2EvidenceExtractor.requiresExplicitPosition(target,siblings)
+        }.getOrDefault(true)
+        val requireDisc=runCatching {
+            A0V2EvidenceExtractor.requiresExplicitDisc(target,siblings)
+        }.getOrDefault(true)
+        val mapped=if(intent==null || incomplete) emptyList() else offers.take(MAX_SHADOW_OFFERS).mapIndexedNotNull { index,choice ->
             runCatching {
                 A0V2EvidenceExtractor.extract(target,intent,choice,
                     requireExplicitPosition=requirePosition,requireExplicitDisc=requireDisc)
@@ -51,10 +60,10 @@ internal object A0V2ShadowComparison {
         }
         val decision=if(intent==null) A0V2SelectionPolicy.Decision(
             A0V2SelectionPolicy.Status.ABSTAIN,A0V2SelectionPolicy.Reason.INVALID_TARGET)
-        else A0V2SelectionPolicy.preview(intent,mapped.map { it.second },sampleTruncated)
+        else A0V2SelectionPolicy.preview(intent,mapped.map { it.second },incomplete)
 
         val v1Indices=v1.sequentialAlternatives.mapNotNull { choice ->
-            offers.indexOfFirst { it===choice }.takeIf { it>=0 }
+            offers.indexOfFirst { it==choice }.takeIf { it>=0 }
         }.distinct()
         val v1Preferred=v1Indices.firstOrNull()
         val v2Selected=decision.selectedIndex?.let { mapped.getOrNull(it)?.first }
@@ -68,6 +77,7 @@ internal object A0V2ShadowComparison {
         }
         val assessments=decision.assessments
         return Report(
+            v1Status=v1.status,v1Reason=v1.reason,
             status=decision.status,reason=decision.reason,
             offerCount=offers.size.coerceIn(0,512),
             candidateCount=mapped.size.coerceIn(0,512),
@@ -80,7 +90,7 @@ internal object A0V2ShadowComparison {
             v2SelectedIndex=v2Selected,
             agreement=agreement,
             alternativeEncode=decision.alternativeEncode,
-            sampleTruncated=sampleTruncated,
+            sampleTruncated=incomplete,
         )
     }
 }
