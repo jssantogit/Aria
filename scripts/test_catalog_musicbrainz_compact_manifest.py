@@ -20,6 +20,15 @@ class ManifestEncoderTest(unittest.TestCase):
         other = replace(e, genre=synthetic_id(1), tag="other genre")
         self.assertEqual(encode(2,self.snapshot,[e,other]),encode(2,self.snapshot,[other,e]))
 
+
+    def test_one_genre_may_have_multiple_ordered_target_tiers(self):
+        e = self.entry
+        expanded = replace(e,target=24)
+        raw = encode(2,self.snapshot,[expanded,e])
+        self.assertEqual(2,struct.unpack(">H",raw[26:28])[0])
+        self.assertEqual(12,struct.unpack(">H",raw[8+2+8+8+2+16+2+len(e.tag.encode()):][:2])[0])
+        self.assertEqual(24,struct.unpack(">H",raw[8+2+8+8+2+16+2+len(e.tag.encode())+2+4+32+16+2+len(e.tag.encode()):][:2])[0])
+
     def test_invalid_metadata_and_ambiguous_scopes(self):
         e = self.entry
         for entries in ([], [e,e], [e,replace(e,target=24,tag="other")],
