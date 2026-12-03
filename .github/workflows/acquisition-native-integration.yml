@@ -4,6 +4,7 @@ on:
     branches: [integration/acquisition-idm-candidate-20261202, candidate/acquisition-v2-crash-recovery-20261203]
     paths:
       - '.github/workflows/acquisition-native-integration.yml'
+      - '.github/workflows/acquisition-native-worker-android.yml'
       - 'app/build.gradle.kts'
       - 'scripts/aria-robolectric-frameworks.py'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
