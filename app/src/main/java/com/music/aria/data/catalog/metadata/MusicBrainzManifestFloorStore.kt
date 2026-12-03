@@ -70,6 +70,10 @@ internal class MusicBrainzManifestFloorStore(
         )
     }
 
+    /** A network lookup may suspend while a newer generation is admitted. */
+    fun isCurrent(floor: MusicBrainzManifestFloor): Boolean =
+        locked { readFloor() == floor } == true
+
     // Serialize both JVM-local instances and cooperating processes. No fallback to an
     // in-memory floor on I/O errors; null is an unavailable storage/admission result.
     private fun <T> locked(action: () -> T?): T? = synchronized(processLock) {
