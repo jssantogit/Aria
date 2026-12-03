@@ -50,8 +50,9 @@ internal class LabPersonalAggregateReranker(
         val donorIds = (olderSeeds + recentSeeds + context).map { it.recordingId }.distinct().sorted()
         require(donorIds.all { it in eligible })
         if (donorIds.isEmpty()) return base
-        val donorArtistIds = if (suppliedArtistIds == null) emptyMap() else
-            donorIds.associateWith { suppliedArtistIds.getValue(it) }
+        val donorArtistIds = suppliedArtistIds?.let { supplied ->
+            donorIds.associateWith { supplied.getValue(it) }
+        }
         val donors = linkedMapOf<String, MusicSemanticEvidence>()
         suspend fun readBatch(batch: List<String>): Map<String, MusicSemanticEvidence>? {
             currentCoroutineContext().ensureActive()
@@ -68,7 +69,7 @@ internal class LabPersonalAggregateReranker(
         val durableProfile = if (context.isEmpty()) null else {
             val durableIds = (olderSeeds + recentSeeds).mapTo(hashSetOf()) { it.recordingId }
             LabPersonalContentProfile(olderSeeds, recentSeeds, donors.filterKeys { it in durableIds },
-                artistIds = donorArtistIds.filterKeys { it in durableIds })
+                artistIds = donorArtistIds?.filterKeys { it in durableIds })
         }
         val profile = LabPersonalContentProfile(olderSeeds, recentSeeds, donors, context, donorArtistIds)
         if (!profile.hasPotentialSupport) {
