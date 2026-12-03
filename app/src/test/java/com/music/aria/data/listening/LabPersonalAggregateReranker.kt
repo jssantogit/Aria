@@ -38,16 +38,20 @@ internal class LabPersonalAggregateReranker(
         require(plan.cutoff == cutoff && plan.candidateCount == ids.size)
         if (!plan.complete || !scope.isCurrent() || !base.matchesTasteRatings(plan.directRatings)) return base
         require(plan.directRatings.keys.all { it in eligible })
-        val context = contextHistory?.let { labPersonalContextSeeds(it(), plan.directRatings, eligible, cutoff) }.orEmpty()
-            .takeIf { it.size >= 2 }.orEmpty()
-        val donorIds = (plan.older + plan.recent + context).map { it.recordingId }.distinct().sorted()
+        val suppliedArtistIds = artistIds?.invoke()
+        fun hasCanonicalArtist(id: String): Boolean =
+            suppliedArtistIds == null || suppliedArtistIds[id]?.isNotBlank() == true
+        // When the Room arm supplies canonical credits, an unidentifiable donor
+        // is excluded rather than treated as an independent artist.
+        val olderSeeds = plan.older.filter { hasCanonicalArtist(it.recordingId) }
+        val recentSeeds = plan.recent.filter { hasCanonicalArtist(it.recordingId) }
+        val context = contextHistory?.let { labPersonalContextSeeds(it(), plan.directRatings, eligible, cutoff) }
+            .orEmpty().takeIf { it.size >= 2 }.orEmpty().filter { hasCanonicalArtist(it.recordingId) }
+        val donorIds = (olderSeeds + recentSeeds + context).map { it.recordingId }.distinct().sorted()
         require(donorIds.all { it in eligible })
         if (donorIds.isEmpty()) return base
-        val suppliedArtistIds = artistIds?.invoke()
-        val donorArtistIds = if (suppliedArtistIds == null) emptyMap() else {
-            require(donorIds.all { id -> suppliedArtistIds[id]?.isNotBlank() == true })
+        val donorArtistIds = if (suppliedArtistIds == null) emptyMap() else
             donorIds.associateWith { suppliedArtistIds.getValue(it) }
-        }
         val donors = linkedMapOf<String, MusicSemanticEvidence>()
         suspend fun readBatch(batch: List<String>): Map<String, MusicSemanticEvidence>? {
             currentCoroutineContext().ensureActive()
@@ -62,11 +66,11 @@ internal class LabPersonalAggregateReranker(
             donors.putAll(readBatch(batch) ?: return base)
         }
         val durableProfile = if (context.isEmpty()) null else {
-            val durableIds = (plan.older + plan.recent).mapTo(hashSetOf()) { it.recordingId }
-            LabPersonalContentProfile(plan.older, plan.recent, donors.filterKeys { it in durableIds },
+            val durableIds = (olderSeeds + recentSeeds).mapTo(hashSetOf()) { it.recordingId }
+            LabPersonalContentProfile(olderSeeds, recentSeeds, donors.filterKeys { it in durableIds },
                 artistIds = donorArtistIds.filterKeys { it in durableIds })
         }
-        val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context, donorArtistIds)
+        val profile = LabPersonalContentProfile(olderSeeds, recentSeeds, donors, context, donorArtistIds)
         if (!profile.hasPotentialSupport) {
             // No candidate can obtain the required two corroborating donors in
             // any horizon. Keep the native ranking without scanning its metadata.
