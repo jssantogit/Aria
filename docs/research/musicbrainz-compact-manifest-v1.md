@@ -18,10 +18,14 @@ evidence; overflow/absence must be handled outside the manifest.
 The experimental JVM floor store persists generation, snapshot and manifest hash
 using file locking, atomic replacement and file/directory synchronization.
 Enrollment must be explicitly requested by a trusted caller; missing or damaged
-state is otherwise unavailable. A valid newer manifest advances the floor even
-if a later shard download fails; never silently fall back to an older generation.
+state is otherwise unavailable. There is no manifest-only floor-commit API:
+single-shard admission verifies that requested payload first, while whole-bundle
+admission verifies every entry and payload before advancing the floor. A corrupt
+or missing requested payload leaves the previous floor unchanged. These methods
+verify in-memory bytes; they do not persist shard payloads. A production installer
+must stage and persist all required files atomically before committing the floor.
 Android private non-backed-up directory provisioning, physical-device durability,
-key rotation/revocation and atomic content installation remain pending.
+key rotation/revocation and crash-safe content installation remain pending.
 
 Python encodes the same deterministic bytes independently; a dedicated CI step
 uses OpenSSL with an ephemeral P-256 key to sign a synthetic manifest and verifies
