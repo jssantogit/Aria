@@ -481,6 +481,9 @@ internal class A0AutoDiscoveryCoordinator(
                         }.filter {
                             (it.peerUsername to parent(it.remotePath)) in publishedFolders
                         } else emptyList()
+                    val hasOtherFolderEvidence=truncated && unspent.any {
+                        (it.peerUsername to parent(it.remotePath)) !in publishedFolders
+                    }
                     val samePeerOffers=if(truncated)
                         completeSameFolderOffers.count { it.peerUsername in publishedPeers }
                     else unspent.count { it.peerUsername in publishedPeers }
@@ -489,10 +492,11 @@ internal class A0AutoDiscoveryCoordinator(
                         (it.peerUsername to parent(it.remotePath)) in publishedFolders
                     }
                     // Never clear a public-search truncation flag using the
-                    // truncated public sample itself. Recovery uses only
-                    // complete, exact-folder snapshots collected after a
-                    // sibling was durably published.
-                    val lateOffers=if(truncated)completeSameFolderOffers else unspent
+                    // truncated public sample itself. A complete sibling
+                    // folder also cannot erase observed alternatives from
+                    // another peer or directory.
+                    val lateOffers=if(truncated && !hasOtherFolderEvidence)
+                        completeSameFolderOffers else if(truncated) emptyList() else unspent
                     val eligibleLateOffers=allowedSources(lateOffers)
                     if(eligibleLateOffers.isEmpty()) {
                         if(truncated)try { onCacheEvidence(index,CacheEvidence(
