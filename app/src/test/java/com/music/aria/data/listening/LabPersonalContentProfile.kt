@@ -126,8 +126,12 @@ internal class LabPersonalContentProfile(
                 artistMass += weight
             }
             if (artistMass <= 0.0) continue
+            val artistAffinity = artistNumerator / artistMass
+            // A mixed/neutral artist is not independent corroboration for either
+            // direction; do not let it satisfy the two-source support threshold.
+            if (abs(artistAffinity) <= 1e-9) continue
             val cappedMass = artistMass.coerceAtMost(1.0)
-            numerator += cappedMass * (artistNumerator / artistMass)
+            numerator += cappedMass * artistAffinity
             mass += cappedMass
             support++
         }
