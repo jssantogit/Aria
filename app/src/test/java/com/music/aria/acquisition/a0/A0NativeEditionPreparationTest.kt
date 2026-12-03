@@ -164,11 +164,15 @@ class A0NativeEditionPreparationTest {
         val leases=leases()
         val key="itunes:br:album:123"
         var routeCurrent=true
+        var workerRefreshes=0
         val entries=listOf(SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180))
         val consent=A0AndroidAutoConsent.Ticket(73L,11L)
-        val resolver=A0NativeEditionPreparation { _,_,_,_ ->
-            A0NativeEditionPreparation.Observation(1,{true},leases.source) { downloadLease,_,current,queue ->
-                leases.source.commitWith(downloadLease) { current() && queue(entries) }
+        val resolver=A0NativeEditionPreparation { _,_,_,current ->
+            A0NativeEditionPreparation.Observation(
+                trackCount=1,refresh={true},evidenceLease=leases.source,
+                workerRefresh={ workerRefreshes++; current() },
+            ) { downloadLease,_,isCurrent,queue ->
+                leases.source.commitWith(downloadLease) { isCurrent() && queue(entries) }
             }
         }
         val preview=checkNotNull(resolver.prepare(key,true,quality,{routeCurrent},
@@ -185,13 +189,18 @@ class A0NativeEditionPreparationTest {
         assertTrue(ticket.isCurrentFor(key,leases.gate,entries.map { it.copy() },73L,consent))
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,A0AndroidAutoConsent.Ticket(73L,12L)))
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,null))
-        assertFalse(ticket.isCurrentFor("itunes:br:album:456",leases.gate,entries,73L,null))
-        assertFalse(ticket.isCurrentFor(key,this@A0NativeEditionPreparationTest.leases().gate,entries,73L,null))
-        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,74L,null))
-        assertFalse(ticket.isCurrentFor(key,leases.gate,emptyList(),73L,null))
+        assertFalse(ticket.isCurrentFor("itunes:br:album:456",leases.gate,entries,73L,consent))
+        assertFalse(ticket.isCurrentFor(key,this@A0NativeEditionPreparationTest.leases().gate,entries,73L,consent))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,74L,consent))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,emptyList(),73L,consent))
         assertFalse(ticket.isCurrentFor(key,leases.gate,
-            listOf(entries.single().copy(query="Fixture Artist - Other Song")),73L,null))
-        assertFalse(ticket.isCurrentFor(key,leases.gate,entries+entries,73L,null))
+            listOf(entries.single().copy(query="Fixture Artist - Other Song")),73L,consent))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries+entries,73L,consent))
+        assertTrue(ticket.claim(key,leases.gate,entries,73L,consent) { true })
+        assertEquals(1,workerRefreshes)
+        assertTrue(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
+        assertFalse(ticket.claim(key,leases.gate,entries,73L,consent) { true })
+        assertEquals(1,workerRefreshes)
         val descriptors=listOf(
             ProviderDescriptor(leases.sourceKey,setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
             ProviderDescriptor(leases.downloadKey,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
@@ -201,9 +210,35 @@ class A0NativeEditionPreparationTest {
             ProviderCapability.DOWNLOAD to listOf(ProviderChoice(leases.downloadKey,true,0)),
         ))
         leases.gate.replace(policy(false))
-        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,null))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
         leases.gate.replace(policy(true))
-        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,null))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
+    }
+
+    @Test fun failedWorkerRefreshConsumesNativeEvidenceAndCannotBeRetried()=runBlocking {
+        val leases=leases()
+        val key="itunes:br:album:123"
+        val consent=A0AndroidAutoConsent.Ticket(73L,11L)
+        val entries=listOf(SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180))
+        var refreshes=0
+        val resolver=A0NativeEditionPreparation { _,_,_,current ->
+            A0NativeEditionPreparation.Observation(
+                trackCount=1,refresh={true},evidenceLease=leases.source,
+                workerRefresh={ refreshes++; current() && false },
+            ) { downloadLease,_,isCurrent,queue ->
+                leases.source.commitWith(downloadLease) { isCurrent() && queue(entries) }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare(key,true,quality,{true},
+            commitLease=leases.download,expectedDownloadGeneration=73L,expectedConsent=consent))
+        var ticket:A0NativeEditionPreparation.EvidenceTicket?=null
+        assertTrue(preview.submitBound { _,_,_,evidence -> ticket=evidence; true })
+        val admitted=checkNotNull(ticket)
+        assertFalse(admitted.claim(key,leases.gate,entries,73L,consent) { true })
+        assertEquals(1,refreshes)
+        assertFalse(admitted.isCurrentFor(key,leases.gate,entries,73L,consent))
+        assertFalse(admitted.claim(key,leases.gate,entries,73L,consent) { true })
+        assertEquals(1,refreshes)
     }
 
     @Test fun adapterCannotClaimAdmissionWithoutQueueOrInvokeQueueTwice()=runBlocking {
