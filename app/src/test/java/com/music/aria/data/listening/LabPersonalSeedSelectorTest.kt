@@ -126,4 +126,40 @@ class LabPersonalSeedSelectorTest {
         assertEquals(2, selector.available)
         assertEquals(listOf("known-b"), selector.selected().map { it.recordingId })
     }
+
+    @Test fun saturatedArtistSelectionMatchesIndependentFullSortOracleAcrossSeededInputs() {
+        val order = compareByDescending<LabPersonalEvidenceSeed> { it.explicit }
+            .thenByDescending { abs(it.target) * it.weight }.thenBy { it.recordingId }
+        repeat(200) { seed ->
+            val random = Random(30_000 + seed)
+            val capacity = random.nextInt(1, 129)
+            val input = (0 until random.nextInt(0, 900)).map { index ->
+                LabPersonalEvidenceSeed("artist-track-$index",
+                    listOf(-1.0, -0.5, 0.5, 1.0)[random.nextInt(4)],
+                    listOf(0.2, 0.5, 1.0)[random.nextInt(3)], random.nextBoolean())
+            }
+            val artistById = input.associate { it.recordingId to "artist-${random.nextInt(0, 60)}" }
+            val sorted = input.sortedWith(order)
+            val expected = if (input.size <= capacity) sorted else {
+                val counts = mutableMapOf<String, Int>()
+                sorted.filter { row ->
+                    val artist = artistById.getValue(row.recordingId)
+                    val count = counts.getOrDefault(artist, 0)
+                    if (count >= 2) false else {
+                        counts[artist] = count + 1
+                        true
+                    }
+                }.take(capacity)
+            }
+            for (ordered in listOf(input, input.reversed(), input.shuffled(random))) {
+                val selector = LabPersonalSeedSelector(capacity)
+                ordered.forEach { selector.add(it, artistById.getValue(it.recordingId)) }
+                assertEquals(input.size, selector.available)
+                assertEquals(expected, selector.selected())
+                assertTrue(selector.selected().groupingBy {
+                    artistById.getValue(it.recordingId)
+                }.eachCount().values.all { it <= if (input.size <= capacity) input.size else 2 })
+            }
+        }
+    }
 }
