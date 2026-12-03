@@ -105,6 +105,7 @@ class MusicBrainzShardBundleRoundtripTest {
                                 val proof=observed.proof
                                 val evidence=proof.currentTag
                                 val valid=proof.recordingMbid==candidate.recordingMbid &&
+                                    !proof.title.isNullOrBlank() && !proof.artistDisplay.isNullOrBlank() &&
                                     proof.orderedArtistMbids==candidate.orderedArtistMbids &&
                                     evidence?.tag==d.exactTag && (evidence?.netVotes ?: 0)>0 &&
                                     proof.isVideo==false && proof.officialAudioRelease!=null &&
