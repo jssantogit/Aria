@@ -161,6 +161,10 @@ class MusicBrainzShardBundleRoundtripTest {
         try {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
             assertEquals(
+                MusicBrainzManifestBundleAdmission.ShardRejected(-1,MusicBrainzCompactShardRejection.SCOPE_MISMATCH),
+                store.admitBundle(manifest,signature,payloads.dropLast(1),now,3600,true){true},
+            )
+            assertEquals(
                 MusicBrainzManifestBundleAdmission.ShardRejected(1,MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
                 store.admitBundle(manifest,signature,corrupted,now,3600,true){true},
             )
