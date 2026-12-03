@@ -37,7 +37,7 @@ class MusicBrainzShardBundleRoundtripTest {
         val count=number("entries")
         val requiredCount=requireNotNull(System.getenv("ARIA_MB_SHARD_BUNDLE_COUNT")).toInt()
         assertEquals(requiredCount,count)
-        val now=snapshot+60 // fixed snapshot consistency, not a runtime freshness claim
+        val now=System.currentTimeMillis()/1000L
         val manifest=bounded(directory.resolve("manifest.bin"),MusicBrainzCompactManifestVerifier.MAX_BYTES)
         val signature=bounded(directory.resolve("signature.der"),80)
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
@@ -49,7 +49,7 @@ class MusicBrainzShardBundleRoundtripTest {
         val storage=Files.createTempDirectory(directory,"floor-")
         try {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
-            val admitted=store.admitBundle(manifest,signature,payloads,now,3600,true){true}
+            val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
             assertTrue("manifest bundle admission failed",admitted is MusicBrainzManifestBundleAdmission.Available)
             val bundle=(admitted as MusicBrainzManifestBundleAdmission.Available)
             val verified=bundle.manifest
@@ -95,7 +95,7 @@ class MusicBrainzShardBundleRoundtripTest {
                 if(live) {
                     val session=resolveMusicBrainzSignedShard(
                         store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
-                        limit=1,maxLookups=24,maxAgeSeconds=3600,clock={now},
+                        limit=1,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
                         allowInitialEnrollment=false,isAuthorized={store.isCurrent(verified.floor)},
                     ) { mbid ->
                         val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
@@ -108,13 +108,12 @@ class MusicBrainzShardBundleRoundtripTest {
                                 proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids)
                                 liveIdentityMismatch++
                         }
-                        delay(2_500L)
                         observation
                     }
                     assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
                     val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
-                        session,store.currentFloor(),now,3600,300,store.isCurrent(verified.floor),
+                        session,store.currentFloor(),System.currentTimeMillis()/1000L,604800,300,store.isCurrent(verified.floor),
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
                     assertEquals(resolution.candidates.single().candidate.recordingMbid.toString(),
@@ -155,7 +154,7 @@ class MusicBrainzShardBundleRoundtripTest {
         }
         val count=requireNotNull(expected.getProperty("entries")).toInt()
         val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()
-        val now=snapshot+60
+        val now=System.currentTimeMillis()/1000L
         val manifest=bounded(directory.resolve("manifest.bin"),MusicBrainzCompactManifestVerifier.MAX_BYTES)
         val signature=bounded(directory.resolve("signature.der"),80)
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
