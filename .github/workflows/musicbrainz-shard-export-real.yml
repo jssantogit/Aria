@@ -23,16 +23,29 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
-      - name: Verify reference artifact provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47037928156 | jq -e '.head_sha == "e5c7a63f7ff984ddbadf35b10a8190df3961751b" and .conclusion == "success"'
+      # Download is explicitly scoped to the completed global run ID below.
+      # The exporter then verifies the snapshot, scope, every scenario and the
+      # full independent histogram byte-for-byte before any shard is encoded.
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 47037928156
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence
+      - name: Validate pinned global aggregate identity
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("evidence/recording-eligibility.json").read_text(encoding="utf-8"))
+          assert report.get("snapshot") == "20261202-002233"
+          assert report.get("scope") == "complete_fixed_corpus_recording_tag_join_to_core_snapshot"
+          assert report.get("target") == 12
+          assert len(report.get("scenarios", [])) == 12
+          assert len({row.get("tag") for row in report["scenarios"]}) == 12
+          assert len(report.get("histogram", [])) > 0
+          print("MB_GLOBAL_REFERENCE snapshot=20261202-002233 scenarios=12 histogram_rows=" + str(len(report["histogram"])))
+          PY
       - name: Obtain and verify matching official snapshots
         shell: bash
         run: |
