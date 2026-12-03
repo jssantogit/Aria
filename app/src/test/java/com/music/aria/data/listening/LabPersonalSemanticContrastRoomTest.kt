@@ -57,7 +57,7 @@ class LabPersonalSemanticContrastRoomTest {
                 "primary" to TrackFixture(setOf("artist:primary"), Tags(
                     "alternative-rock", "post-punk", "melancholic",
                 )),
-                "primary-duplicate" to TrackFixture("artist:primary", Tags(
+                "primary-duplicate" to TrackFixture(setOf("artist:primary"), Tags(
                     "alternative-rock", "post-punk", "melancholic",
                 )),
                 "no-artist" to TrackFixture(emptySet(), Tags("jazz", "jazz-fusion", "relaxed")),
