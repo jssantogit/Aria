@@ -10,6 +10,7 @@ internal sealed interface MusicBrainzSignedShardSessionResult {
     data class Resolved(
         val floor: MusicBrainzManifestFloor,
         val result: MusicBrainzShardResolution,
+        val resolvedAtEpochSeconds: Long,
     ) : MusicBrainzSignedShardSessionResult
 }
 
@@ -56,9 +57,15 @@ internal suspend fun resolveMusicBrainzSignedShard(
         isAuthorized = { isAuthorized() && store.isCurrent(verified.floor) },
         lookup = lookup,
     )
+    val resolvedAt = clock()
+    if (resolvedAt < 0L || resolvedAt < verified.floor.snapshotEpochSeconds ||
+        resolvedAt - verified.floor.snapshotEpochSeconds > maxAgeSeconds
+    ) return MusicBrainzSignedShardSessionResult.ManifestRejected(
+        MusicBrainzManifestRejection.STALE_OR_FUTURE,
+    )
     if (!isAuthorized()) return MusicBrainzSignedShardSessionResult.ManifestRejected(
         MusicBrainzManifestRejection.NOT_AUTHORIZED,
     )
     if (!store.isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
-    return MusicBrainzSignedShardSessionResult.Resolved(verified.floor, result)
+    return MusicBrainzSignedShardSessionResult.Resolved(verified.floor, result, resolvedAt)
 }
