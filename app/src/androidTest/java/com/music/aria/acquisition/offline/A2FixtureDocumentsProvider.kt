@@ -19,7 +19,15 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
         val id:String,val name:String,val mime:String,val file:File,
     )
 
-    override fun onCreate():Boolean=true
+    override fun onCreate():Boolean {
+        val app=requireNotNull(context)
+        val tree=DocumentsContract.buildTreeDocumentUri(AUTHORITY,"root")
+        app.grantUriPermission(app.packageName,tree,
+            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        return true
+    }
 
     override fun queryRoots(projection:Array<out String>?):Cursor {
         val columns=projection ?: arrayOf(
