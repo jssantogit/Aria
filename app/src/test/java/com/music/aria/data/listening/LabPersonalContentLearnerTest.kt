@@ -154,4 +154,17 @@ class LabPersonalContentLearnerTest {
         assertEquals(2, expanded.olderSupport)
         assertEquals(prediction.affinity, expanded.affinity, 1e-12)
     }
+
+    @Test fun learnerUsesDistinctArtistsRatherThanDuplicateRecordingsAsIndependentVotes() = runTest {
+        val metadata = listOf("a1", "a2", "b1", "candidate").associateWith { row(it) }
+        val ratings = listOf(rating("a1", 10, 5.0), rating("a2", 9, 5.0), rating("b1", 8, 1.0))
+        val learner = LabPersonalContentLearner()
+        val grouped = learner.predict(cutoff, emptyList(), ratings, metadata,
+            mapOf("a1" to "artist-a", "a2" to "artist-a", "b1" to "artist-b"))
+        assertEquals(2, grouped.getValue("candidate").olderSupport)
+        assertEquals(0.0, grouped.getValue("candidate").affinity, 1e-12)
+        val ungrouped = learner.predict(cutoff, emptyList(), ratings, metadata)
+        assertEquals(3, ungrouped.getValue("candidate").olderSupport)
+        assertEquals(0.25, ungrouped.getValue("candidate").affinity, 1e-12)
+    }
 }
