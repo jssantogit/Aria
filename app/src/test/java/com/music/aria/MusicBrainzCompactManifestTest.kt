@@ -291,7 +291,7 @@ class MusicBrainzCompactManifestTest {
                         val row=candidates.getValue(UUID.fromString(path.substringAfter('/')))
                         lastRecording=row.recordingMbid
                         val credits=row.orderedArtistMbids.joinToString(",","[","]"){ """{"name":"Artist","artist":{"id":"$it","name":"Artist"}}""" }
-                        return """{"id":"${row.recordingMbid}","video":false,"tags":[{"name":"$tag","count":${row.netVotes}}],"artist-credit":$credits,"releases":[{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"}}]}"""
+                        return """{"id":"${row.recordingMbid}","title":"Song","video":false,"tags":[{"name":"$tag","count":${row.netVotes}}],"artist-credit":$credits,"releases":[{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"}}]}"""
                     }
                     assertEquals("release/$release",path)
                     return """{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"},"media":[{"tracks":[{"id":"$track","isDataTrack":false,"recording":{"id":"$lastRecording"}}]}]}"""
