@@ -351,4 +351,42 @@ class MusicBrainzCompactManifestTest {
         }
     }
 
+
+    @Test fun corruptRequestedShardDoesNotAdvanceTheDurableFloor() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-floor-shard")
+        try {
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            val data=manifest(generation=2)
+            val corrupt=shard.copyOf().also { it[it.lastIndex]=(it.last().toInt() xor 1).toByte() }
+            assertEquals(
+                MusicBrainzManifestShardAdmission.ShardRejected(MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
+                store.admitShard(data,sign(data),corrupt,genre,tag,12,now,3600,true){true},
+            )
+            assertFalse(store.isCurrent(accepted(data).floor))
+            val older=manifest(generation=1)
+            assertTrue(store.admit(older,sign(older),now,3600,true){true}
+                is MusicBrainzManifestRead.Available)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun validRequestedShardAndManifestAdvanceFloorTogether() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-floor-shard")
+        try {
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            val data=manifest(generation=2)
+            val result=store.admitShard(data,sign(data),shard,genre,tag,12,now,3600,true){true}
+            assertTrue(result is MusicBrainzManifestShardAdmission.Available)
+            val admitted=(result as MusicBrainzManifestShardAdmission.Available)
+            assertTrue(store.isCurrent(admitted.manifest.floor))
+            assertEquals(15,admitted.shard.shard.candidates.size)
+            val older=manifest(generation=1)
+            reject(requireNotNull(store.admit(older,sign(older),now,3600){true}),
+                MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
 }
