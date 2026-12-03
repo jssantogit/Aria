@@ -1495,6 +1495,16 @@ object Downloads {
                 }
             }
         }catch(e:CancellationException) {
+            // User cancellation already marks rows CANCELLED. A provider-policy
+            // revocation or service stop during the new source checkpoint must
+            // not leave the UI stuck at "Verificando edição".
+            _autoTrackRows.update { current ->
+                val rows=current[id] ?: return@update current
+                current+(id to rows.map { row ->
+                    if(row.stage==AutoTrackStage.VERIFYING_SOURCE)
+                        row.copy(stage=AutoTrackStage.INTERRUPTED) else row
+                })
+            }
             clear(id)
             throw e
         }catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {
