@@ -80,8 +80,9 @@ internal class LabPersonalContentLearner {
             LabPersonalEvidenceSeed(it.recordingId, it.target, it.weight, it.recordingId in direct)
         }
         val donorIds = (older + recent).mapTo(hashSetOf()) { it.recordingId }
-        val donorArtistIds = if (artistIds == null) emptyMap() else
-            donorIds.associateWith { artistIds.getValue(it) }
+        val donorArtistIds = artistIds?.let { supplied ->
+            donorIds.associateWith { supplied.getValue(it) }
+        }
         val profile = LabPersonalContentProfile(seeds(older), seeds(recent),
             metadata.filterKeys { it in donorIds }, artistIds = donorArtistIds)
         return metadata.toSortedMap().mapNotNull { (id, row) ->
