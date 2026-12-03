@@ -55,7 +55,7 @@ internal object A2AndroidAudioDestination {
                         is A1DownloadDestinationPolicy.Target.GrantedTree ->
                             newDocumentTreeEntry(app,Uri.parse(target.treeUri),name,mime)
                     }
-            },isCancelled,onDestinationReserved,onDestinationAborted
+            },onDestinationReserved,onDestinationAborted,isCancelled
         )
     }
 
