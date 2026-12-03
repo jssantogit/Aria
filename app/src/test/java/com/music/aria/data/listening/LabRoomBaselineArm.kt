@@ -95,6 +95,7 @@ internal class LabRoomBaselineArm private constructor(
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_CONTENT -> LabPersonalContentReranker(
                 history = { observed.toList() to ratingActions.toList() }, now = { now },
                 openScope = { MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true) },
+                artistIds = { credits.toMap() },
             )
             LabRoomPolicy.PRODUCTION_WITH_TASTE_PROFILES,
             LabRoomPolicy.PRODUCTION_WITH_INDEPENDENT_TASTE_PROFILES ->
