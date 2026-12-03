@@ -39,7 +39,9 @@ def parse(line):
         raise ValueError("invalid rank displacement")
     if delta + losses > source_sum - 11 * (promotions - wins) - 5 * wins:
         raise ValueError("improvement exceeds promotion source ranks")
-    if hits_b - hits_a != wins - losses:
+    # A displaced target can move from rank 5..9 without leaving the top ten;
+    # only a displacement from rank 10 causes a hit loss.
+    if not wins - losses <= hits_b - hits_a <= wins:
         raise ValueError("top-ten hit changes do not match paired rank transitions")
     if condition == "ABSENT" and promotions:
         raise ValueError("no-affinity control must abstain")
