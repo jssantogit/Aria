@@ -17,6 +17,8 @@ import com.music.aria.data.providers.ProviderCapabilityPolicy
 import com.music.aria.data.providers.ProviderChoice
 import com.music.aria.data.providers.ProviderDescriptor
 import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.data.providers.ProviderKey
 import com.music.aria.data.providers.ProviderReadiness
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -81,6 +83,7 @@ class A0ItunesRoomEditionPreparationTest {
         completeness = MusicBrainzReleaseJsonCompleteness(true, true, true),
     )
 
+    private val downloadKey=ProviderKey("soulseek")
     private fun policy(allowed: Boolean = true) = ProviderCapabilityPolicy(
         descriptors = listOf(
             ProviderDescriptor(BuiltInProviderKeys.ITUNES,
@@ -88,6 +91,7 @@ class A0ItunesRoomEditionPreparationTest {
             ProviderDescriptor(BuiltInProviderKeys.MUSICBRAINZ,
                 setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY, ProviderCapability.IDENTITY),
                 ProviderReadiness.READY),
+            ProviderDescriptor(downloadKey,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
         ),
         choices = mapOf(
             ProviderCapability.EDITORIAL_DISCOGRAPHY to listOf(
@@ -97,6 +101,7 @@ class A0ItunesRoomEditionPreparationTest {
             ProviderCapability.IDENTITY to listOf(
                 ProviderChoice(BuiltInProviderKeys.MUSICBRAINZ, true, 0),
             ),
+            ProviderCapability.DOWNLOAD to listOf(ProviderChoice(downloadKey,true,0)),
         ),
     )
 
@@ -138,6 +143,30 @@ class A0ItunesRoomEditionPreparationTest {
         session, reader, "br", albumId, lookup, candidates, true,
         hydrateMissing = hydrateMissing,
     )
+
+    @Test fun workerRefreshCanRevalidateExactItunesBatchAfterMenuSubmitIsConsumed() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao=db.catalogDao()
+            populate(dao)
+            val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
+            val gate=ProviderPolicyGate(policy())
+            val preview=checkNotNull(prepare(reader,session(gate)))
+            val downloadLease=checkNotNull(ProviderReadLease.acquire(gate,
+                listOf(ProviderCapability.DOWNLOAD to downloadKey)))
+
+            // A failed/stale queue commit still consumes the menu preview.
+            assertFalse(preview.submit(lookup(),listOf(mb()),true,null,
+                downloadLease,Long.MIN_VALUE,{true}) { false })
+            assertFalse(preview.revalidate(lookup(),listOf(mb()),true))
+            assertTrue(preview.revalidateForWorker(lookup(),listOf(mb()),true,null))
+
+            val before=checkNotNull(dao.catalogMusicBrainzTrack(trackIds[1]))
+            dao.upsertCatalogMusicBrainzTrack(before.copy(title="Changed after queue"))
+            assertFalse(preview.revalidateForWorker(lookup(),listOf(mb()),true,null))
+        } finally { db.close() }
+    }
 
     @Test fun completeSingleNativeEditionRemainsAnOpaqueExactPreview() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
