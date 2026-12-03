@@ -72,8 +72,12 @@ class MusicBrainzShardBundleRoundtripTest {
                     descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
                     choices=mapOf(capability to listOf(ProviderChoice(provider,true,0))),
                 ))
-                MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate}))
+                val ticket=requireNotNull(gate.open(capability,provider))
+                MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate})) to
+                    { gate.accept(ticket) }
             } else null
+            val liveAdapter=adapter?.first
+            val liveProviderAuthorized=adapter?.second ?: { false }
             var liveAttempts=0
             var liveAccepted=0
             var liveUnavailable=0
@@ -98,11 +102,12 @@ class MusicBrainzShardBundleRoundtripTest {
                     val session=resolveMusicBrainzSignedShard(
                         store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
                         limit=1,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
-                        allowInitialEnrollment=false,isAuthorized={store.isCurrent(verified.floor)},
+                        allowInitialEnrollment=false,
+                        isAuthorized={store.isCurrent(verified.floor) && liveProviderAuthorized()},
                     ) { mbid ->
                         val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
                         val observation=withTimeoutOrNull(45_000L) {
-                            requireNotNull(adapter).lookup(mbid,d.exactTag)
+                            requireNotNull(liveAdapter).lookup(mbid,d.exactTag)
                         } ?: MusicBrainzShardLookup.Unavailable
                         if(observation is MusicBrainzShardLookup.Observed) {
                             val proof=observation.proof
@@ -115,7 +120,8 @@ class MusicBrainzShardBundleRoundtripTest {
                     assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
                     val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
-                        session,store.currentFloor(),System.currentTimeMillis()/1000L,604800,300,store.isCurrent(verified.floor),
+                        session,store.currentFloor(),System.currentTimeMillis()/1000L,604800,300,
+                        store.isCurrent(verified.floor) && liveProviderAuthorized(),
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
                     assertTrue("current-floor projection must preserve exact recording identity",
