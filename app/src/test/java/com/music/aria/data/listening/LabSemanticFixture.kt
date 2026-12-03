@@ -22,7 +22,7 @@ internal fun labSemanticEvidence(track: LabTrack): MusicSemanticEvidence {
     )
 }
 
-internal enum class LabMetadataCondition { CLEAN, SPARSE, NOISY, ABSENT }
+internal enum class LabMetadataCondition { CLEAN, SPARSE, NOISY, RANDOMIZED_NOISY, ABSENT }
 
 /** Fixture-only corruption; independent of the user's preference, ratings and outcomes. */
 internal fun labCatalogMetadata(
@@ -43,6 +43,15 @@ internal fun labCatalogMetadata(
         val draw = java.nio.ByteBuffer.wrap(bytes).int.toLong() and 0xffffffffL
         return (draw % 100L).toInt()
     }
+    fun drawWrongStyle(id: String, field: MusicSemanticField): Int {
+        // Independent domain: one deterministic alternative style per field.
+        val domain = if (copyOrdinal == 0) "aria-lab-random-wrong-v1"
+            else "aria-lab-random-wrong-copy2-v1"
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$domain|$seed|${field.name}|$id".toByteArray(Charsets.UTF_8))
+        val draw = java.nio.ByteBuffer.wrap(bytes).int.toLong() and 0xffffffffL
+        return (draw % 3L).toInt() + 1
+    }
     return tracks.associate { track ->
         val clean = labSemanticEvidence(track)
         val wrong = labSemanticEvidence(track.copy(style = (track.style + 1) % 4))
@@ -60,6 +69,20 @@ internal fun labCatalogMetadata(
                     observed < 45 -> other
                     observed < 60 -> MusicSemanticLabels(value.values + other.values, MusicSemanticCoverage.COMPLETE)
                     else -> value
+                }
+                LabMetadataCondition.RANDOMIZED_NOISY -> {
+                    val offset = drawWrongStyle(track.recordingId, field)
+                    val randomOther = labSemanticEvidence(
+                        track.copy(style = (track.style + offset) % 4),
+                    ).labels.getValue(field)
+                    when {
+                        observed < 25 -> unknown
+                        observed < 45 -> randomOther
+                        observed < 60 -> MusicSemanticLabels(
+                            value.values + randomOther.values, MusicSemanticCoverage.COMPLETE,
+                        )
+                        else -> value
+                    }
                 }
             }
         }
