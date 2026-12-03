@@ -1572,14 +1572,21 @@ class LabRoomPairedEvaluatorTest {
                     assertTrue(before > 0 && after > 0)
                     before to after
                 }
-                val promoted = opportunities.values.mapNotNull { it.promotedFromRank }
+                val promoted = opportunities.values.mapNotNull { opportunity ->
+                    opportunity.promotedFromRank?.let { sourceRank ->
+                        styleById.getValue(opportunity.original[sourceRank - 1])
+                    }
+                }
+                val promotedByStyle = (0..3).map { style -> promoted.count { it == style } }
+                assertEquals(promoted.size, promotedByStyle.sum())
                 if (condition == LabMetadataCondition.ABSENT) assertTrue(promoted.isEmpty())
                 println(listOf("ARIA_PERSONAL_OPPORTUNITY_V1", 1, condition.name, 1024, 8,
-                    promoted.size, promoted.sum(),
+                    promoted.size, opportunities.values.mapNotNull { it.promotedFromRank }.sum(),
+                    promotedByStyle,
                     opportunityPairs.sumOf { it.first }, opportunityPairs.sumOf { it.second },
                     opportunityPairs.count { it.first <= 10 }, opportunityPairs.count { it.second <= 10 },
                     opportunityPairs.count { it.second < it.first }, opportunityPairs.count { it.second == it.first },
-                    opportunityPairs.count { it.second > it.first }).joinToString(","))
+                    opportunityPairs.count { it.second > it.first }).flattenOpportunityRow())
                 val transitions = result.transitions
                 println(listOf(
                     "ARIA_PERSONAL_SPARSE_NOISE_V2", fixture.version, condition.name,
