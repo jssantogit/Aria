@@ -141,12 +141,12 @@ class LabPersonalSeedSelectorTest {
             val artistById = input.associate { it.recordingId to "artist-${random.nextInt(0, 60)}" }
             val sorted = input.sortedWith(order)
             val expected = if (input.size <= capacity) sorted else {
-                val counts = mutableMapOf<String, Int>()
+                val counts = mutableMapOf<Pair<String, Int>, Int>()
                 sorted.filter { row ->
-                    val artist = artistById.getValue(row.recordingId)
-                    val count = counts.getOrDefault(artist, 0)
+                    val key = artistById.getValue(row.recordingId) to if (row.target > 0.0) 1 else -1
+                    val count = counts.getOrDefault(key, 0)
                     if (count >= 2) false else {
-                        counts[artist] = count + 1
+                        counts[key] = count + 1
                         true
                     }
                 }.take(capacity)
@@ -157,7 +157,7 @@ class LabPersonalSeedSelectorTest {
                 assertEquals(input.size, selector.available)
                 assertEquals(expected, selector.selected())
                 assertTrue(selector.selected().groupingBy {
-                    artistById.getValue(it.recordingId)
+                    artistById.getValue(it.recordingId) to if (it.target > 0.0) 1 else -1
                 }.eachCount().values.all { it <= if (input.size <= capacity) input.size else 2 })
             }
         }
@@ -178,5 +178,23 @@ class LabPersonalSeedSelectorTest {
         assertTrue("b-positive" in selected.map { it.recordingId })
         assertEquals(setOf("c-negative", "d-negative"),
             selected.filter { it.target < 0.0 }.map { it.recordingId }.toSet())
+    }
+
+    @Test fun saturatedSelectionRetainsBothPolaritiesFromTheSameArtist() {
+        val selector = LabPersonalSeedSelector(capacity = 128)
+        repeat(160) { index ->
+            selector.add(LabPersonalEvidenceSeed("a-positive-${index.toString().padStart(3, '0')}",
+                1.0, 1.0, true), "artist-a")
+            selector.add(LabPersonalEvidenceSeed("z-negative-${index.toString().padStart(3, '0')}",
+                -1.0, 1.0, true), "artist-a")
+        }
+        selector.add(LabPersonalEvidenceSeed("b-positive", 1.0, 1.0, true), "artist-b")
+        selector.add(LabPersonalEvidenceSeed("c-positive", 1.0, 1.0, true), "artist-c")
+        val selected = selector.selected()
+        assertEquals(6, selected.size)
+        assertEquals(2, selected.count { it.recordingId.startsWith("a-positive-") })
+        assertEquals(2, selected.count { it.recordingId.startsWith("z-negative-") })
+        assertTrue("b-positive" in selected.map { it.recordingId })
+        assertTrue("c-positive" in selected.map { it.recordingId })
     }
 }
