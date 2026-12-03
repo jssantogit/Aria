@@ -4,6 +4,7 @@ on:
     branches: [validation/acquisition-native-worker-android-20261202, candidate/acquisition-v2-crash-recovery-20261203]
     paths:
       - '.github/workflows/acquisition-native-worker-android.yml'
+      - '.github/workflows/acquisition-native-integration.yml'
       - 'app/build.gradle.kts'
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
