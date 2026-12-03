@@ -43,6 +43,10 @@ internal sealed interface MusicBrainzManifestShardAdmission {
 internal class MusicBrainzManifestFloorStore(
     private val directory: Path,
     private val pinnedKey: PublicKey,
+    /** Injectable only for deterministic post-rename durability-failure tests. */
+    private val syncDirectoryAction: (Path) -> Unit = { path ->
+        FileChannel.open(path, StandardOpenOption.READ).use { it.force(true) }
+    },
 ) {
     private val floorPath = directory.resolve("musicbrainz-manifest.floor")
     private val lockPath = directory.resolve("musicbrainz-manifest.lock")
@@ -244,7 +248,7 @@ internal class MusicBrainzManifestFloorStore(
     }
 
     private fun syncDirectory() {
-        FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
+        syncDirectoryAction(directory)
     }
 
     private fun writeFloor(floor: MusicBrainzManifestFloor) {
