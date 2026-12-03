@@ -6,7 +6,7 @@ from verify_musicbrainz_roundtrip_report import validate
 
 
 INTEGRITY = "MB_ROUNDTRIP_INTEGRITY entries=12 shards=12 signature_verified=true digests_verified=true"
-AUTHORIZATION = "MB_ROUNDTRIP_AUTHORIZATION preflight_denied=1 checks=73 denied=0"
+AUTHORIZATION = "MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=73 denied=0"
 
 
 def fixture(root, *, live=None):
@@ -71,7 +71,7 @@ class RoundtripReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             expected, result = fixture(Path(directory))
             result.write_text(result.read_text().replace(AUTHORIZATION,
-                "MB_ROUNDTRIP_AUTHORIZATION preflight_denied=0 checks=73 denied=0"), encoding="utf-8")
+                "MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=0 checks=73 denied=0"), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "authorization denial"):
                 validate(expected, result, 12)
 
