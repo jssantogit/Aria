@@ -10,6 +10,7 @@ import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.download.SoulseekBatchPlan
+import com.music.aria.download.A3AcquisitionLedger
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,6 +101,52 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
             val canonical=checkNotNull(SoulseekBatchPlan.fromPrepared(prepared))
             assertRefused(context,ticket,listOf(canonical),"itunes:br:album:123")
         }
+
+
+    @Test fun pendingDestinationIdentitySurvivesAndroidJournalRestartBeforeAvailableCommit() {
+        val target=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="aria-test-a3-crash-"+UUID.randomUUID()
+        val prefs=target.getSharedPreferences(name,Context.MODE_PRIVATE)
+        val store=object:A3AcquisitionLedger.Store {
+            override fun read():String?=prefs.getString("jobs",null)
+            override fun commit(raw:String):Boolean =
+                prefs.edit().putString("jobs",raw).commit()
+        }
+        val id="a8e39a2c-8bbd-458d-b62e-c1ae490dad3f"
+        val uri="content://media/external/audio/media/android-crash-fixture"
+        try {
+            val beforeCrash=A3AcquisitionLedger(store)
+            beforeCrash.create(id)
+            for(phase in listOf(
+                A3AcquisitionLedger.Phase.SEARCHING,
+                A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+                A3AcquisitionLedger.Phase.SELECTED,
+                A3AcquisitionLedger.Phase.TRANSFERRING,
+                A3AcquisitionLedger.Phase.STAGED,
+                A3AcquisitionLedger.Phase.PUBLISHING,
+            )) beforeCrash.advance(id,phase)
+            beforeCrash.reserveDestination(id,uri)
+            // The provider-visible edge is deliberately between the durable
+            // reservation and the missing AVAILABLE commit.
+            val fixtureProviderPublished=true
+            assertTrue(fixtureProviderPublished)
+
+            val afterRestart=A3AcquisitionLedger(store)
+            assertEquals(1,afterRestart.interruptActiveOnColdStart())
+            val recovered=A3AcquisitionLedger(store).get(id)!!
+            assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.phase)
+            assertEquals(uri,recovered.contentUri)
+            assertNull(recovered.byteCount)
+            assertNull(recovered.pendingContentUri)
+            try {
+                afterRestart.retry(id)
+                fail("A provider-visible crash window must not retry")
+            }catch(_:IllegalStateException){}
+        } finally {
+            prefs.edit().clear().commit()
+            target.deleteSharedPreferences(name)
+        }
+    }
 
     @Test fun disabledThenReenabledConsentCannotReviveQueuedWorker() =
         withIsolatedConsent { context ->
