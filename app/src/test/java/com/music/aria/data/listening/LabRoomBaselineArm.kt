@@ -38,6 +38,7 @@ internal class LabRoomBaselineArm private constructor(
     private val recoverPersonalSession: Boolean,
     private val captureDiscoveryLane: Boolean,
     private val useManualContext: Boolean,
+    private val personalReservePerPolarity: Int,
     private val onPersonalMetadataBatch: (List<String>) -> Unit,
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
@@ -68,7 +69,8 @@ internal class LabRoomBaselineArm private constructor(
         ),
         experimentalPersonalReranker = when (policyMode) {
             LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES -> LabPersonalAggregateReranker(
-                readPlan = { ids, cutoff -> LabPersonalAggregateReader(listening).read(ids, cutoff) },
+                readPlan = { ids, cutoff -> LabPersonalAggregateReader(listening,
+                    reservePerPolarity = personalReservePerPolarity).read(ids, cutoff) },
                 now = { now },
                 contextHistory = if (useManualContext) ({ observed.toList() }) else null,
                 onContextDiagnostics = { metrics ->
@@ -341,6 +343,7 @@ internal class LabRoomBaselineArm private constructor(
             recoverPersonalSession: Boolean = false,
             captureDiscoveryLane: Boolean = false,
             useManualContext: Boolean = false,
+            personalReservePerPolarity: Int = 0,
             onPersonalMetadataBatch: (List<String>) -> Unit = {},
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
@@ -364,6 +367,9 @@ internal class LabRoomBaselineArm private constructor(
             require(!captureDiscoveryLane || (policyMode == LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES && !recoverPersonalSession))
             require(!useManualContext || (policyMode == LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES &&
                 !recoverPersonalSession && !captureDiscoveryLane))
+            require(personalReservePerPolarity in 0..2)
+            require(personalReservePerPolarity == 0 || (policyMode == LabRoomPolicy.PRODUCTION_WITH_PERSONAL_AGGREGATES &&
+                !recoverPersonalSession && !captureDiscoveryLane && !useManualContext))
             val provider = if (metadata.isEmpty()) CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER
                 else "opensubsonic:lab"
             val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java)
@@ -372,7 +378,7 @@ internal class LabRoomBaselineArm private constructor(
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
                 val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider, secondaryMetadata.isNotEmpty(), factorModel,
-                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion, recoverPersonalSession, captureDiscoveryLane, useManualContext, onPersonalMetadataBatch)
+                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion, recoverPersonalSession, captureDiscoveryLane, useManualContext, personalReservePerPolarity, onPersonalMetadataBatch)
                 try {
                     arm.seed(credits, releases, metadata, secondaryMetadata)
                     return arm
