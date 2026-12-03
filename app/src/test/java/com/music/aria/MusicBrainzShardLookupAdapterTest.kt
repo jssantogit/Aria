@@ -87,8 +87,16 @@ class MusicBrainzShardLookupAdapterTest {
         }
     }
 
-    @Test fun redirectsMalformedPayloadAndMissingMediaAreUnavailable() = runBlocking {
-        for (f in listOf(fixture(rec=recordingJson(rec=id(99))),fixture(rec="not json"),
+    @Test fun mismatchedRecordingMbidIsObservedAsIdentityEvidence() = runBlocking {
+        val f=fixture(rec=recordingJson(rec=id(99)))
+        val proof=(adapter(f).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof
+        assertEquals(id(99),proof.recordingMbid)
+        assertNull(proof.officialAudioRelease)
+        assertEquals(1,f.calls.size)
+    }
+
+    @Test fun malformedPayloadAndMissingMediaAreUnavailable() = runBlocking {
+        for (f in listOf(fixture(rec="not json"),
             fixture(rel=releaseJson(rel=id(99))),fixture(rel="""{"id":"$release","status":"Official","release-group":$groupJson}"""))) {
             assertEquals(MusicBrainzShardLookup.Unavailable,adapter(f).lookup(recording,tag))
         }
