@@ -106,8 +106,7 @@ internal class MusicBrainzManifestFloorStore(
             return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(
                 MusicBrainzManifestRejection.NOT_AUTHORIZED,
             )
-        if (verified.floor != floor) writeFloor(verified.floor)
-        FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
+        if (verified.floor != floor) commitFloor(floor, verified.floor)
         // Authorization is linearized at the pre-commit check above. Every
         // consumer must re-check authorization before using this admitted state;
         // never report rejection after the durable floor has already advanced.
@@ -158,8 +157,7 @@ internal class MusicBrainzManifestFloorStore(
             return@locked MusicBrainzManifestShardAdmission.ManifestRejected(
                 MusicBrainzManifestRejection.NOT_AUTHORIZED,
             )
-        if (verified.floor != floor) writeFloor(verified.floor)
-        FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
+        if (verified.floor != floor) commitFloor(floor, verified.floor)
         // Authorization is linearized at the pre-commit check above. Every
         // consumer must re-check authorization before using this admitted state;
         // never report rejection after the durable floor has already advanced.
@@ -219,6 +217,30 @@ internal class MusicBrainzManifestFloorStore(
                 throw IOException("invalid manifest floor")
             return MusicBrainzManifestFloor(generation, snapshot, digest)
         }
+    }
+
+    /**
+     * Persist the high-water mark as one local transaction. If directory
+     * durability cannot be confirmed after atomic replacement, restore the
+     * previous floor (or remove first-enrollment state) before reporting error.
+     */
+    private fun commitFloor(previous: MusicBrainzManifestFloor?, next: MusicBrainzManifestFloor) {
+        writeFloor(next)
+        try {
+            syncDirectory()
+        } catch (failure: Exception) {
+            try {
+                if (previous == null) Files.deleteIfExists(floorPath) else writeFloor(previous)
+                syncDirectory()
+            } catch (rollbackFailure: Exception) {
+                failure.addSuppressed(rollbackFailure)
+            }
+            throw failure
+        }
+    }
+
+    private fun syncDirectory() {
+        FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
     }
 
     private fun writeFloor(floor: MusicBrainzManifestFloor) {
