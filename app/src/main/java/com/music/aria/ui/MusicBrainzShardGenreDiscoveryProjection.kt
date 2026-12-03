@@ -77,13 +77,16 @@ internal fun currentMusicBrainzShardResolution(
 ): MusicBrainzShardResolution? {
     val resolved = session as? MusicBrainzSignedShardSessionResult.Resolved ?: return null
     val floor = resolved.floor
+    val proofStartedAt = resolved.proofStartedAtEpochSeconds
     val resolvedAt = resolved.resolvedAtEpochSeconds
     if (!authorized || currentFloor != floor || nowEpochSeconds < 0L ||
         maxSnapshotAgeSeconds < 0L || maxLiveProofAgeSeconds < 0L ||
-        floor.snapshotEpochSeconds < 0L || resolvedAt < floor.snapshotEpochSeconds ||
-        resolvedAt > nowEpochSeconds || floor.snapshotEpochSeconds > nowEpochSeconds
+        floor.snapshotEpochSeconds < 0L || proofStartedAt < floor.snapshotEpochSeconds ||
+        proofStartedAt > resolvedAt || resolvedAt > nowEpochSeconds ||
+        floor.snapshotEpochSeconds > nowEpochSeconds
     ) return null
     if (nowEpochSeconds - floor.snapshotEpochSeconds > maxSnapshotAgeSeconds ||
+        nowEpochSeconds - proofStartedAt > maxLiveProofAgeSeconds ||
         nowEpochSeconds - resolvedAt > maxLiveProofAgeSeconds ||
         resolved.result.status in setOf(
             MusicBrainzShardResolutionStatus.NOT_AUTHORIZED,
