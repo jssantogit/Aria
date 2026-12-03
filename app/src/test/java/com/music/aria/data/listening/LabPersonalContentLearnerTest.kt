@@ -125,9 +125,11 @@ class LabPersonalContentLearnerTest {
             "artist-b-1" to "artist-b",
         )
         val candidate = row("candidate")
+        val sameArtistSeeds = seeds.take(2)
+        val sameArtistIds = sameArtistSeeds.mapTo(hashSetOf()) { it.recordingId }
         val oneArtist = LabPersonalContentProfile(
-            seeds.take(2), emptyList(), metadata.filterKeys { it in seeds.take(2).map { seed -> seed.recordingId }.toSet() },
-            artistIds = artistIds.filterKeys { it in seeds.take(2).map { seed -> seed.recordingId }.toSet() },
+            sameArtistSeeds, emptyList(), metadata.filterKeys { it in sameArtistIds },
+            artistIds = artistIds.filterKeys { it in sameArtistIds },
         )
         assertFalse(oneArtist.hasPotentialSupport)
         assertNull(oneArtist.predict(candidate))
