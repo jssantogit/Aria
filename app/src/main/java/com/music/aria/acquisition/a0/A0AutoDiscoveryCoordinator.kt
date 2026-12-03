@@ -148,6 +148,9 @@ internal class A0AutoDiscoveryCoordinator(
         // No repeat browsing of a published peer/folder inside one album.
         // A failed lookup is not grounds for a retry storm.
         val inspectedFolders=HashSet<Pair<String,String>>()
+        // Only complete, exact peer-folder snapshots may support recovery
+        // after the public-search sample for a slot was clipped.
+        val completeFolderChoices=ArrayList<A0ObservedCandidateHandoff.Choice>()
         var folderQueries=0
         var noReplySearches=0
         var consecutiveNoReply=0
@@ -362,12 +365,14 @@ internal class A0AutoDiscoveryCoordinator(
                 // The executor already delivered this slot's progress.
                 statuses.add(status)
                 if(status==A0AutoBatchExecutor.TrackStatus.PUBLISHED &&
-                    index < count-1 && !shouldStop()) {
+                    !shouldStop() &&
+                    (index<count-1 || reviewWithoutTransfer.any { it<index })) {
                     // A correct publication is a useful source hint, not
                     // blanket permission for any other file in its folder.
-                    // Query only when an upcoming slot actually lacks an
-                    // individually eligible, untruncated cached candidate.
-                    val needsSiblingEvidence=(index+1 until count).any { next ->
+                    // A prior clipped/review slot also needs a fresh, complete
+                    // inventory from this exact peer folder before rescue.
+                    val needsPriorReviewEvidence=reviewWithoutTransfer.any { it<index }
+                    val needsFutureEvidence=(index+1 until count).any { next ->
                         val (offers,clipped)=checkNotNull(pooled.slotEvidence(next))
                         // Account for release-cohesion-based eligibility,
                         // not just a single-track preview.
@@ -380,6 +385,7 @@ internal class A0AutoDiscoveryCoordinator(
                         choice.status!=
                             A0AutoCandidateSelectionPolicy.Status.PROVISIONAL
                     }
+                    val needsSiblingEvidence=needsPriorReviewEvidence || needsFutureEvidence
                     if(needsSiblingEvidence && folderQueries<folderQueryBudget) {
                         val source=selected.firstOrNull {
                             (it.peerUsername to it.remotePath) in outcome.publishedSourceKeys
@@ -407,6 +413,7 @@ internal class A0AutoDiscoveryCoordinator(
                                 // clipped response or ambiguous extra folder.
                                 if(browsed is SearchResult.Found && fromExactFolder &&
                                     browsed.truncatedSlots.isEmpty()) {
+                                    completeFolderChoices.addAll(browsed.choices)
                                     pooled.add(browsed.choices)
                                     try {onCacheEvidence(index,CacheEvidence(
                                         CacheAction.FOLDER_BROWSE_ADDED,
@@ -465,15 +472,24 @@ internal class A0AutoDiscoveryCoordinator(
                         it.first to parent(it.second)
                     }.toSet()
                     val publishedPeers=publishedPaths.map { it.first }.toSet()
-                    val samePeerOffers=unspent.count {
-                        it.peerUsername in publishedPeers
-                    }
-                    val samePeerFolderOffers=unspent.count {
+                    val completeSameFolderOffers=if(truncated)
+                        completeFolderChoices.filterNot {
+                            (it.peerUsername to it.remotePath) in publishedPaths
+                        }.filter {
+                            (it.peerUsername to parent(it.remotePath)) in publishedFolders
+                        } else emptyList()
+                    val samePeerOffers=if(truncated)
+                        completeSameFolderOffers.count { it.peerUsername in publishedPeers }
+                    else unspent.count { it.peerUsername in publishedPeers }
+                    val samePeerFolderOffers=if(truncated)completeSameFolderOffers.size
+                    else unspent.count {
                         (it.peerUsername to parent(it.remotePath)) in publishedFolders
                     }
-                    val lateOffers=if(truncated)unspent.filter {
-                        (it.peerUsername to parent(it.remotePath)) in publishedFolders
-                    } else unspent
+                    // Never clear a public-search truncation flag using the
+                    // truncated public sample itself. Recovery uses only
+                    // complete, exact-folder snapshots collected after a
+                    // sibling was durably published.
+                    val lateOffers=if(truncated)completeSameFolderOffers else unspent
                     val eligibleLateOffers=allowedSources(lateOffers)
                     if(eligibleLateOffers.isEmpty()) {
                         if(truncated)try { onCacheEvidence(index,CacheEvidence(

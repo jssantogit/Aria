@@ -55,8 +55,11 @@ class A0AutoDiscoveryCoordinatorTest {
 
     private class FakeSearch(
         private val sources:(SoulseekBatchPlan.Entry)->A0AutoDiscoveryCoordinator.SearchResult,
+        private val folders:(A0ObservedCandidateHandoff.Choice,List<SoulseekBatchPlan.Entry>)->
+            A0AutoDiscoveryCoordinator.SearchResult={ _,_ -> A0AutoDiscoveryCoordinator.SearchResult.NoReply },
     ):A0AutoDiscoveryCoordinator.SearchPort {
         val requests=mutableListOf<String>()
+        var folderReads=0
         var closed=0
         override fun search(
             entry:SoulseekBatchPlan.Entry,
@@ -65,6 +68,14 @@ class A0AutoDiscoveryCoordinatorTest {
         ):A0AutoDiscoveryCoordinator.SearchResult {
             requests.add(entry.trackId)
             return sources(entry)
+        }
+        override fun inspectPublishedFolder(
+            source:A0ObservedCandidateHandoff.Choice,
+            releaseSlots:List<SoulseekBatchPlan.Entry>,
+            isCancelled:()->Boolean,
+        ):A0AutoDiscoveryCoordinator.SearchResult {
+            folderReads++
+            return folders(source,releaseSlots)
         }
         override fun close() {closed++}
     }
@@ -640,11 +651,19 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(2,report.searches)
     }
 
-    @Test fun truncatedEarlierSlotMayUseLaterPublishedSiblingFolderOnce() {
+    @Test fun truncatedEarlierSlotMayUseLaterSiblingOnlyAfterCompleteExactFolderInventory() {
         val two=entries.take(2)
-        val search=FakeSearch {
-            A0AutoDiscoveryCoordinator.SearchResult.Found(claims(two),setOf(0))
-        }
+        val search=FakeSearch(
+            sources={ A0AutoDiscoveryCoordinator.SearchResult.Found(claims(two),setOf(0)) },
+            folders={ source,_ ->
+                val folder=claims(two)
+                assertTrue(folder.all {
+                    it.peerUsername==source.peerUsername &&
+                        it.remotePath.substringBeforeLast('\\')==
+                            source.remotePath.substringBeforeLast('\\')
+                })
+                A0AutoDiscoveryCoordinator.SearchResult.Found(folder)
+            })
         val done=mutableListOf<String>()
         val actions=mutableListOf<A0AutoDiscoveryCoordinator.CacheAction>()
         val result=A0AutoDiscoveryCoordinator(search,batch(done)).run(
@@ -652,9 +671,30 @@ class A0AutoDiscoveryCoordinatorTest {
             isCancelled={false},stillAuthorized={true},
             onCacheEvidence={_,e -> actions.add(e.action)})
         assertEquals(1,result.searches)
+        assertEquals(1,result.folderQueries)
+        assertEquals(1,search.folderReads)
         assertEquals(listOf("two","one"),done)
         assertEquals(2,result.batch.published)
         assertTrue(A0AutoDiscoveryCoordinator.CacheAction.SIBLING_RESCUE in actions)
+    }
+
+    @Test fun clippedExactFolderInventoryCannotClearPublicSearchTruncation() {
+        val two=entries.take(2)
+        val search=FakeSearch(
+            sources={ A0AutoDiscoveryCoordinator.SearchResult.Found(claims(two),setOf(0)) },
+            folders={ _,_ -> A0AutoDiscoveryCoordinator.SearchResult.Found(claims(two),setOf(0)) })
+        val done=mutableListOf<String>()
+        val actions=mutableListOf<A0AutoDiscoveryCoordinator.CacheAction>()
+        val result=A0AutoDiscoveryCoordinator(search,batch(done)).run(
+            two,quality,userRequested=true,optedIn=true,
+            isCancelled={false},stillAuthorized={true},
+            onCacheEvidence={_,e -> actions.add(e.action)})
+        assertEquals(1,result.searches)
+        assertEquals(1,result.folderQueries)
+        assertEquals(1,search.folderReads)
+        assertEquals(listOf("two"),done)
+        assertEquals(1,result.batch.manualReview)
+        assertTrue(A0AutoDiscoveryCoordinator.CacheAction.SIBLING_RESCUE_SKIPPED in actions)
     }
 
     @Test fun truncatedEarlierSlotMustNotBeRescuedFromUnrelatedPeerFolder() {
