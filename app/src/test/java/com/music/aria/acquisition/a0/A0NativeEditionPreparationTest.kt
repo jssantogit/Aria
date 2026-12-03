@@ -248,6 +248,38 @@ class A0NativeEditionPreparationTest {
         assertEquals(1,refreshes)
     }
 
+    @Test fun cancellingWorkerRefreshRevokesNativeEvidenceAndCannotRetry()=runBlocking {
+        val leases=leases()
+        val key="itunes:br:album:123"
+        val consent=A0AndroidAutoConsent.Ticket(73L,11L)
+        val entries=listOf(SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180))
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val resolver=A0NativeEditionPreparation { _,_,_,current ->
+            A0NativeEditionPreparation.Observation(
+                trackCount=1,refresh={true},evidenceLease=leases.source,
+                workerRefresh={ entered.complete(Unit); release.await(); current() },
+            ) { downloadLease,_,isCurrent,queue ->
+                leases.source.commitWith(downloadLease) { isCurrent() && queue(entries) }
+            }
+        }
+        val preview=checkNotNull(resolver.prepare(key,true,quality,{true},
+            commitLease=leases.download,expectedDownloadGeneration=73L,expectedConsent=consent))
+        var ticket:A0NativeEditionPreparation.EvidenceTicket?=null
+        assertTrue(preview.submitBound { _,_,_,evidence -> ticket=evidence; true })
+        val admitted=checkNotNull(ticket)
+        val pending=async { admitted.claim(key,leases.gate,entries,73L,consent) { true } }
+        entered.await()
+        pending.cancel()
+        try { pending.await() } catch(_:CancellationException) { }
+        assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.CANCELLED,
+            admitted.claimRefusal)
+        assertFalse(admitted.isCurrentFor(key,leases.gate,entries,73L,consent))
+        assertFalse(admitted.claim(key,leases.gate,entries,73L,consent) { true })
+        assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.ALREADY_CLAIMED_OR_REVOKED,
+            admitted.claimRefusal)
+    }
+
     @Test fun adapterCannotClaimAdmissionWithoutQueueOrInvokeQueueTwice()=runBlocking {
         val leases=leases()
         val entry=SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180)
