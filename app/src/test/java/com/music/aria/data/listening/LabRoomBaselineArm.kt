@@ -145,6 +145,8 @@ internal class LabRoomBaselineArm private constructor(
         private set
     var personalDiscoveryPriority: List<String> = emptyList()
         private set
+    var personalDiscoveryOpportunity: LabPersonalOpportunity? = null
+        private set
 
     suspend fun rank(request: LabDecisionRequest): List<String> {
         require(request.eligible == eligible)
@@ -228,6 +230,10 @@ internal class LabRoomBaselineArm private constructor(
                         }
                         personalDiscoveryLane = labPersonalDiscoveryLane(discoveryCandidates)
                         personalDiscoveryPriority = labPersonalDiscoveryPriority(discoveryCandidates)
+                        personalDiscoveryOpportunity = labPersonalDiscoveryOpportunity(ranked.zip(discoveryCandidates).map { (row, candidate) ->
+                            LabPersonalOpportunityCandidate(candidate.recordingId, candidate.observed,
+                                candidate.stars, candidate.personalAdjustment, row.finalScore)
+                        })
                     }
                     if (recoverPersonalSession) LabPersonalRecovery.reorder(ranked.map { candidate ->
                         val base = candidate.base.base
