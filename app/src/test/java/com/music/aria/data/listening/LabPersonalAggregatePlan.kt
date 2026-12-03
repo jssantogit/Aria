@@ -134,6 +134,7 @@ internal class LabPersonalAggregateReader(
     private val scanLimit: Int = 50_000,
     private val chunkSize: Int = 500,
     private val reservePerPolarity: Int = 0,
+    private val artistIds: (() -> Map<String, String>)? = null,
 ) {
     init {
         require(scanLimit in 1..100_000 && chunkSize in 1..500)
@@ -145,6 +146,9 @@ internal class LabPersonalAggregateReader(
         val ids = recordingIds.distinct().sorted()
         if (ids.size > scanLimit) return LabPersonalAggregatePlan(cutoff, ids.size, false,
             emptyList(), emptyList(), emptyMap(), 0, 0)
+        val suppliedArtistIds = artistIds?.invoke()
+        fun artistFor(id: String): String? =
+            if (suppliedArtistIds == null) id else suppliedArtistIds[id]
         val older = LabPersonalSeedSelector(reservePerPolarity = reservePerPolarity)
         val recent = LabPersonalSeedSelector(reservePerPolarity = reservePerPolarity)
         val direct = linkedMapOf<String, MusicTasteDirectRating>()
@@ -166,8 +170,8 @@ internal class LabPersonalAggregateReader(
                         row.olderEarlySkips, row.olderLateSkips)
                     val b = if (row == null) zero else TasteWindowEvidence(row.recentCompletions,
                         row.recentEarlySkips, row.recentLateSkips)
-                    labPersonalWindowSeed(id, cutoff, false, a, ratings[id])?.let(older::add)
-                    labPersonalWindowSeed(id, cutoff, true, b, ratings[id])?.let(recent::add)
+                    labPersonalWindowSeed(id, cutoff, false, a, ratings[id])?.let { older.add(it, artistFor(id)) }
+                    labPersonalWindowSeed(id, cutoff, true, b, ratings[id])?.let { recent.add(it, artistFor(id)) }
                 }
             }
             LabPersonalAggregatePlan(cutoff, ids.size, true, older.selected(), recent.selected(),
