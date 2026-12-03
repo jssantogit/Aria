@@ -28,6 +28,7 @@ jobs:
         run: |
           python3 -m unittest discover -s exporter/scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
           python3 -m unittest discover -s exporter/scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
+          python3 -m unittest discover -s scripts -p 'test_verify_musicbrainz_roundtrip_report.py' -v
       - name: Require earlier synthetic roundtrip and real export proofs
         env:
           GH_TOKEN: ${{ github.token }}
