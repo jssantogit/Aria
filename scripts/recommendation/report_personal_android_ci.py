@@ -22,7 +22,7 @@ ROW = re.compile(r"[A-Z0-9_,.eE+\-]+")
 CLEAN_CASE = "ARIA_PERSONAL_CLEAN_CASE_V1,"
 CLEAN_FIRST_LOSS = "ARIA_PERSONAL_CLEAN_FIRST_LOSS_V1,"
 CLEAN_GENRES = {"Indie Pop", "Alternative Rock", "House", "Jazz Fusion"}
-SYNTHETIC_ID = re.compile(r"opportunity-v1-\\d{4}")
+SYNTHETIC_ID = re.compile(r"opportunity-v1-\d{4}")
 
 
 def extract(directory, suite, prefixes):
