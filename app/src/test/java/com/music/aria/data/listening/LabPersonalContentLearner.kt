@@ -56,7 +56,7 @@ internal class LabPersonalContentLearner {
                     .thenByDescending { ratingTimes[it.recordingId] ?: newest[it.recordingId] ?: 0L }
                     .thenBy { it.recordingId },
             )
-            if (artistIds == null) ordered.take(128) else {
+            return if (artistIds == null) ordered.take(128) else {
                 val identified = ordered.filter {
                     artistIds[it.recordingId]?.isNotBlank() == true
                 }
