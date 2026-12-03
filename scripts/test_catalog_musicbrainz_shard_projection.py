@@ -114,7 +114,12 @@ class ShardProjectionTest(unittest.TestCase):
             snapshot="20261128-002205"
             reference=audit(derived,core,root/"reference.sqlite",query)
             reference["snapshot"]=snapshot
-            result=prove(core,derived,root/"proof.sqlite",query,snapshot,reference)
+            encoded=[]
+            result=prove(core,derived,root/"proof.sqlite",query,snapshot,reference,
+                         on_encoded=lambda genre,tag,shard: encoded.append((genre,tag,shard)))
+            self.assertEqual(12,len(encoded))
+            self.assertEqual(set(TAGS),{tag for _,tag,_ in encoded})
+            self.assertTrue(all(genre.int!=0 for genre,_,_ in encoded))
             self.assertTrue(result["independent_histogram_verified"])
             self.assertFalse(result["real_payloads_retained"])
             self.assertEqual(set(TAGS),{r["tag"] for r in result["scenarios"]})
