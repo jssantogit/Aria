@@ -72,7 +72,7 @@ class MusicBrainzShardBundleRoundtripTest {
                 val prefix="entry.$index."
                 val bytes=bounded(directory.resolve("shard-$index.bin"),MusicBrainzCompactShardReader.MAX_BYTES)
                 assertEquals(number(prefix+"bytes"),bytes.size)
-                assertEquals(12,d.target)
+                assertEquals(number(prefix+"target"),d.target)
                 val read=store.readShard(verified,d.genreMbid,d.exactTag,d.target,bytes,now,3600){true}
                 assertTrue("signed shard rejected at position $index",read is MusicBrainzCompactShardRead.Available)
                 val shard=(read as MusicBrainzCompactShardRead.Available).shard
