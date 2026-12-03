@@ -317,6 +317,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         val resolver:MockContentResolver,
         val provider:RenamingDocumentsProvider,
         val tree:Uri,
+        val cacheDir:File,
     )
 
     private fun safFixture(rejectDeletes:Boolean):SafFixture {
@@ -332,7 +333,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         provider.attachInfo(target,info)
         val resolver=MockContentResolver()
         resolver.addProvider(authority,provider)
-        return SafFixture(resolver,provider,DocumentsContract.buildTreeDocumentUri(authority,"root"))
+        return SafFixture(resolver,provider,DocumentsContract.buildTreeDocumentUri(authority,"root"),target.cacheDir)
     }
 
     private fun fixtureWav():ByteArray=ByteArray(128).also {
@@ -371,7 +372,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         val id="b8e39a2c-8bbd-458d-b62e-c1ae490dad3f"
         val ledger=readySafJournal(store,id)
         val bytes=fixtureWav()
-        val source=File(requireNotNull(fixture.resolver.getContext()).cacheDir,
+        val source=File(fixture.cacheDir,
             "aria-saf-source-${UUID.randomUUID()}.wav")
         source.writeBytes(bytes)
         val reserved=mutableListOf<String>()
