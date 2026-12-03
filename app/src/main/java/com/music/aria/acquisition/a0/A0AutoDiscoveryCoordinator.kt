@@ -121,7 +121,7 @@ internal class A0AutoDiscoveryCoordinator(
         onSlotEvidence:(Int,List<A0ObservedCandidateHandoff.Choice>)->Unit={ _,_ -> },
         onCandidateAudit:((Int,A0ObservedCandidateHandoff.Choice,A0AutoCandidateSelectionPolicy.CandidateAudit)->Unit)?=null,
         /** V2 is observed over the same retained offers; it never changes V1 selection. */
-        onV2Shadow:(Int,A0V2ShadowComparison.Report)->Unit={ _,_ -> },
+        onV2Shadow:((Int,A0V2ShadowComparison.Report)->Unit)?=null,
     ):Report {
         val count=entries.size
         val valid=count in 1..SoulseekBatchPlan.MAX_TRACKS &&
@@ -336,10 +336,12 @@ internal class A0AutoDiscoveryCoordinator(
                     allowedSources(unique),truncated,true)
                 // Shadow evaluation is pure and isolated: failures cannot
                 // change the V1 decision or prevent the existing executor.
-                try {
-                    onV2Shadow(index,A0V2ShadowComparison.compare(
-                        entries[index],entries,quality,selected,truncated,decision))
-                }catch(_:Exception) {}
+                onV2Shadow?.let { callback ->
+                    try {
+                        callback(index,A0V2ShadowComparison.compare(
+                            entries[index],entries,quality,selected,truncated,decision))
+                    }catch(_:Exception) {}
+                }
                 // Counts and reason only: never expose peer/user/path to logs.
                 try { onCandidateDecision(index,decision) }catch(_:Exception){}
                 val outcome=batchExecutor.run(
