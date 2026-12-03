@@ -47,7 +47,7 @@ internal class LabPersonalContentProfile(
     recent: List<LabPersonalEvidenceSeed>,
     donorMetadata: Map<String, MusicSemanticEvidence>,
     context: List<LabPersonalEvidenceSeed> = emptyList(),
-    artistIds: Map<String, String>? = null,
+    private val artistIds: Map<String, String>? = null,
 ) {
     private data class Donor(
         val seed: LabPersonalEvidenceSeed,
