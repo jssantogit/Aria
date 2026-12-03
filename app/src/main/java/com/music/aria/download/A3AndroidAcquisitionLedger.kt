@@ -36,7 +36,8 @@ internal object A3AndroidAcquisitionLedger {
             "A3 durable publication must run off the Android main thread"
         }
         val app=context.applicationContext
-        val coordinator=A3AcquisitionPublicationCoordinator(get(app)) { uri ->
+        val journal=get(app)
+        val coordinator=A3AcquisitionPublicationCoordinator(journal) { uri ->
             runCatching {
                 app.contentResolver.delete(Uri.parse(uri),null,null)>0
             }.getOrDefault(false)
@@ -45,7 +46,9 @@ internal object A3AndroidAcquisitionLedger {
             jobId,
             publishAlreadyStaged={
                 A2AndroidAudioDestination.publishPrivateReceipt(
-                    app,privateFile,safeName,byteCount,observedDigest,isCancelled
+                    app,privateFile,safeName,byteCount,observedDigest,isCancelled,
+                    onDestinationReserved={ uri -> journal.reserveDestination(jobId,uri) },
+                    onDestinationAborted={ uri -> journal.clearDestinationReservation(jobId,uri) },
                 )
             },
             commitGuard=commitGuard,
