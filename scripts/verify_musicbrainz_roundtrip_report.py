@@ -12,8 +12,9 @@ def validate(expected_path, result_path, required):
         raise ValueError("unexpected proof scope")
     root = ET.parse(result_path).getroot()
     cases = root.findall("testcase")
-    if (len(cases) != 1 or cases[0].get("name") != "everySignedBundleEntryMatchesProducerAggregate"
-            or any(cases[0].find(tag) is not None for tag in ("skipped","failure","error"))
+    expected_cases={"everySignedBundleEntryMatchesProducerAggregate","corruptBundleDoesNotAdvanceTheDurableFloor"}
+    if (len(cases) != 2 or {case.get("name") for case in cases} != expected_cases
+            or any(case.find(tag) is not None for case in cases for tag in ("skipped","failure","error"))
             or any(int(root.get(name,"0")) != 0 for name in ("skipped","failures","errors"))):
         raise ValueError("JVM roundtrip proof missing, skipped or failed")
     actual = [line.strip() for output in root.iter("system-out")
@@ -21,6 +22,11 @@ def validate(expected_path, result_path, required):
               if line.startswith("MB_ROUNDTRIP_READER ")]
     if actual != [f"MB_ROUNDTRIP_READER entries={count} rows={rows}"]:
         raise ValueError("JVM roundtrip aggregate missing or inconsistent")
+    guards=[line.strip() for output in root.iter("system-out")
+            for line in (output.text or "").splitlines()
+            if line.startswith("MB_BUNDLE_CORRUPTION_GUARD ")]
+    if guards != ["MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true"]:
+        raise ValueError("atomic bundle corruption guard missing or inconsistent")
     return count, rows
 
 if __name__ == "__main__":
