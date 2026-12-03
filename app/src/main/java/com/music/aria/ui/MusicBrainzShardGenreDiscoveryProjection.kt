@@ -4,6 +4,8 @@ import com.music.aria.data.catalog.metadata.MusicBrainzShardResolution
 import com.music.aria.data.catalog.metadata.MusicBrainzShardResolutionStatus
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
+import com.music.aria.data.model.CatalogShelfRole
+import com.music.aria.data.model.HomeShelf
 
 /**
  * Presentation bridge for the verified MusicBrainz shard result. The resolver
@@ -31,4 +33,29 @@ internal fun musicBrainzShardGenreDiscoveryRows(
         )
     }
     return admittedMusicBrainzGenreDiscoveryProofs(rows)
+}
+
+/**
+ * Build the existing community shelf without applying a second text-credit
+ * diversity pass. The shard resolver already used canonical artist MBIDs
+ * within signed vote tiers; presentation must not reorder those tiers again.
+ */
+internal fun musicBrainzShardCommunityShelf(
+    resolution: MusicBrainzShardResolution,
+    existing: List<HomeShelf>,
+    visibleRecordingMbids: Set<String>,
+): HomeShelf? {
+    val existingRoutes = genreVisibleSongRoutes(existing)
+    val cards = musicBrainzShardGenreDiscoveryRows(resolution).mapNotNull { row ->
+        musicBrainzGenreDiscoveryCard(row)?.let { GenreDiscoveryCard(row.musicBrainzId, it) }
+    }.filter { candidate ->
+        candidate.recordingMbid !in visibleRecordingMbids &&
+            candidate.card.browseId !in existingRoutes
+    }.distinctBy { it.recordingMbid }.take(12).map { it.card }
+    if (cards.isEmpty()) return null
+    return HomeShelf(
+        GENRE_COMMUNITY_DISCOVERY_HEADING,
+        cards,
+        catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS,
+    )
 }
