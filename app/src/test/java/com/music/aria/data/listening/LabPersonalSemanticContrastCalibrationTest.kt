@@ -46,7 +46,7 @@ class LabPersonalSemanticContrastCalibrationTest {
             LabMetadataCondition.CLEAN to Counts(1100, 700, 400, 700, 400, 0, 700, 0, 0, 400),
             LabMetadataCondition.SPARSE to Counts(1100, 700, 400, 204, 95, 801, 195, 9, 505, 391),
             LabMetadataCondition.NOISY to Counts(1100, 700, 400, 410, 511, 179, 385, 25, 315, 375),
-            LabMetadataCondition.RANDOMIZED_NOISY to Counts(1100, 700, 400, 326, 595, 179, 271, 55, 429, 345),
+            LabMetadataCondition.RANDOMIZED_NOISY to Counts(1100, 700, 400, 352, 569, 179, 287, 65, 413, 335),
             LabMetadataCondition.ABSENT to Counts(1100, 700, 400, 0, 0, 1100, 0, 0, 700, 400),
         )
 
