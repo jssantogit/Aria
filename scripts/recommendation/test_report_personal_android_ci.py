@@ -3,11 +3,12 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from report_personal_android_ci import report, extract, SPARSE_SUITE, POLARITY_SUITE, V1
+from report_personal_android_ci import report, extract, SPARSE_SUITE, POLARITY_SUITE, CALIBRATION_SUITE, V1
 from test_report_personal_sparse_depth import matrix
 from test_report_personal_sparse_exposure import exposure
 from test_report_personal_polarity import row as polarity_row
 from test_report_personal_opportunity import row as opportunity_row
+from test_report_personal_opportunity_calibration import row as calibration_row
 from report_personal_sparse_noise import CONDITIONS
 from report_personal_polarity import POOLS
 
@@ -25,6 +26,7 @@ class AndroidLabReportTest(unittest.TestCase):
                              opportunity_row(c, [0, 0, 0, 0, 0, 0, 800, 800, 0, 0, 0, 8, 0])
                              for c in CONDITIONS]
         self.polarity_rows = [polarity_row(label) for label in POOLS]
+        self.calibration_rows = [calibration_row()]
 
     def write(self, suite, rows, *, per_case=False, failures="0", classname=None, skipped="0"):
         root = ET.Element("testsuite", name=suite, tests="1", failures=failures, errors="0", skipped=skipped)
@@ -39,6 +41,7 @@ class AndroidLabReportTest(unittest.TestCase):
     def complete(self):
         self.write(SPARSE_SUITE, self.sparse_rows)
         self.write(POLARITY_SUITE, self.polarity_rows, per_case=True)
+        self.write(CALIBRATION_SUITE, self.calibration_rows, per_case=True)
 
     def test_complete_report_uses_only_expected_stdout(self):
         self.complete()
@@ -48,6 +51,7 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertEqual(4, len(result["sparse_v2"]["exposure"]))
         self.assertEqual(6, result["capped_polarity"]["choices"])
         self.assertEqual(4, len(result["discovery_opportunity"]["conditions"]))
+        self.assertEqual(16, result["independent_opportunity_calibration"]["result"]["rated_donors"])
         self.assertNotIn("private diagnostic", str(result))
 
     def test_missing_or_duplicate_metric_cannot_pass(self):
@@ -68,6 +72,12 @@ class AndroidLabReportTest(unittest.TestCase):
         ET.SubElement(root.find("testcase"), "failure")
         ET.ElementTree(root).write(path)
         with self.assertRaises(ValueError):
+            report(self.directory)
+
+    def test_missing_calibration_suite_cannot_pass(self):
+        self.complete()
+        (self.directory / ("TEST-" + CALIBRATION_SUITE + ".xml")).unlink()
+        with self.assertRaises(FileNotFoundError):
             report(self.directory)
 
     def test_missing_suite_cannot_pass(self):
