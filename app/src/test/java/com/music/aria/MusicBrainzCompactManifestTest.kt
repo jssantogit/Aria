@@ -211,7 +211,8 @@ class MusicBrainzCompactManifestTest {
                 resolveMusicBrainzSignedShard(store,data,signature,bytes,genre,tag,12,3,5,3600,{now},true,{true}) { id ->
                     val row=candidates.getValue(id)
                     MusicBrainzShardLookup.Observed(MusicBrainzShardCurrentProof(
-                        id,row.orderedArtistMbids,MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,
+                        id,"Song","Artist",row.orderedArtistMbids,
+                        MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,
                     ))
                 }
             val result=run() as MusicBrainzSignedShardSessionResult.Resolved
