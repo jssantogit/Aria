@@ -326,7 +326,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         """ARIA_PERSONAL_POLARITY_V1,1,(?:LIKED_STYLE|DISLIKED_STYLE|UNSEEDED_STYLE),384,164,2,(?:[0-9]+,){6}[0-9]+"""
     )
     val labPersonalOpportunityPattern = Regex(
-        """ARIA_PERSONAL_OPPORTUNITY_V1,1,(?:CLEAN|SPARSE|NOISY|ABSENT),1024,8,(?:[0-9]+,){8}[0-9]+"""
+        """ARIA_PERSONAL_OPPORTUNITY_V1,1,(?:CLEAN|SPARSE|NOISY|ABSENT),1024,8,(?:[0-9]+,){12}[0-9]+"""
     )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
@@ -353,7 +353,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                                 (line.split(',').size == 29 && labPersonalSparseNoisePattern.matches(line)) ||
                                 (line.split(',').size == 15 && labPersonalSparseDepthPattern.matches(line)) ||
                                 (line.split(',').size == 20 && labPersonalSparseExposurePattern.matches(line)) ||
-                                (line.split(',').size == 14 && labPersonalOpportunityPattern.matches(line)) ||
+                                (line.split(',').size == 18 && labPersonalOpportunityPattern.matches(line)) ||
                                 (line.split(',').size == 30 && labPersonalContextPattern.matches(line)))) ||
                         (descriptor.className == "com.music.aria.data.listening.LabPersonalPolarityRoomTest" &&
                             line.split(',').size == 13 && labPersonalPolarityPattern.matches(line)) ||
