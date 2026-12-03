@@ -118,19 +118,22 @@ internal class LabPersonalContentProfile(
         var mass = 0.0
         var support = 0
         for ((_, donors) in rows) {
-            var artistNumerator = 0.0
-            var artistMass = 0.0
-            for ((seed, evidence, _) in donors) {
-                if (seed.recordingId == candidate.recordingId) continue
-                val match = similarity(candidate, evidence) ?: continue
-                val weight = match * seed.weight
-                artistNumerator += weight * seed.target
-                artistMass += weight
+            // Only semantically matched recordings participate in this candidate's
+            // artist vote. If matching evidence contains both polarities, that artist
+            // is mixed feedback, not an independent directional corroboration.
+            val matched = donors.mapNotNull { (seed, evidence, _) ->
+                if (seed.recordingId == candidate.recordingId) return@mapNotNull null
+                val match = similarity(candidate, evidence) ?: return@mapNotNull null
+                seed to (match * seed.weight)
             }
+            if (matched.isEmpty()) continue
+            val hasPositive = matched.any { (seed, _) -> seed.target > 0.0 }
+            val hasNegative = matched.any { (seed, _) -> seed.target < 0.0 }
+            if (hasPositive && hasNegative) continue
+            val artistMass = matched.sumOf { it.second }
             if (artistMass <= 0.0) continue
+            val artistNumerator = matched.sumOf { (seed, weight) -> weight * seed.target }
             val artistAffinity = artistNumerator / artistMass
-            // A mixed/neutral artist is not independent corroboration for either
-            // direction; do not let it satisfy the two-source support threshold.
             if (abs(artistAffinity) <= 1e-9) continue
             val cappedMass = artistMass.coerceAtMost(1.0)
             numerator += cappedMass * artistAffinity
