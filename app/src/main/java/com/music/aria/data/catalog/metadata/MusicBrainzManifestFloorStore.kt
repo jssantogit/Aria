@@ -108,10 +108,9 @@ internal class MusicBrainzManifestFloorStore(
             )
         if (verified.floor != floor) writeFloor(verified.floor)
         FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
-        if (!isAuthorized())
-            return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(
-                MusicBrainzManifestRejection.NOT_AUTHORIZED,
-            )
+        // Authorization is linearized at the pre-commit check above. Every
+        // consumer must re-check authorization before using this admitted state;
+        // never report rejection after the durable floor has already advanced.
         MusicBrainzManifestBundleAdmission.Available(verified, shards.toList())
     } ?: MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled
 
@@ -161,10 +160,9 @@ internal class MusicBrainzManifestFloorStore(
             )
         if (verified.floor != floor) writeFloor(verified.floor)
         FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
-        if (!isAuthorized())
-            return@locked MusicBrainzManifestShardAdmission.ManifestRejected(
-                MusicBrainzManifestRejection.NOT_AUTHORIZED,
-            )
+        // Authorization is linearized at the pre-commit check above. Every
+        // consumer must re-check authorization before using this admitted state;
+        // never report rejection after the durable floor has already advanced.
         MusicBrainzManifestShardAdmission.Available(verified, shard)
     } ?: MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled
 
