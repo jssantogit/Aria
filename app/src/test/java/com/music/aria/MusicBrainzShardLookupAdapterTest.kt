@@ -76,7 +76,8 @@ class MusicBrainzShardLookupAdapterTest {
         for (rel in listOf(
             releaseJson(list="data-tracks"), releaseJson(rec=id(20)),
             releaseJson(status="Bootleg"), releaseJson(group="""{"id":"$group","primary-type":"Other"}"""),
-            releaseJson(extra=""","data-track":true"""),
+            releaseJson(dataTrack="true"),
+            releaseJson(dataTrack=null),
         )) {
             assertNull((adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
         }
