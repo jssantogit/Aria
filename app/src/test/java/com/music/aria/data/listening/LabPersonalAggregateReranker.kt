@@ -23,6 +23,7 @@ internal class LabPersonalAggregateReranker(
     private val chunkSize: Int = 400,
     private val contextHistory: (() -> List<LabObservation>)? = null,
     private val onContextDiagnostics: (LabPersonalContextDiagnostics) -> Unit = {},
+    private val artistIds: () -> Map<String, String> = { emptyMap() },
 ) : ExperimentalPersonalReranker {
     init { require(chunkSize in 1..500) }
 
@@ -42,6 +43,11 @@ internal class LabPersonalAggregateReranker(
         val donorIds = (plan.older + plan.recent + context).map { it.recordingId }.distinct().sorted()
         require(donorIds.all { it in eligible })
         if (donorIds.isEmpty()) return base
+        val suppliedArtistIds = artistIds()
+        val donorArtistIds = if (suppliedArtistIds.isEmpty()) emptyMap() else {
+            require(donorIds.all { id -> suppliedArtistIds[id]?.isNotBlank() == true })
+            donorIds.associateWith { suppliedArtistIds.getValue(it) }
+        }
         val donors = linkedMapOf<String, MusicSemanticEvidence>()
         suspend fun readBatch(batch: List<String>): Map<String, MusicSemanticEvidence>? {
             currentCoroutineContext().ensureActive()
@@ -57,9 +63,10 @@ internal class LabPersonalAggregateReranker(
         }
         val durableProfile = if (context.isEmpty()) null else {
             val durableIds = (plan.older + plan.recent).mapTo(hashSetOf()) { it.recordingId }
-            LabPersonalContentProfile(plan.older, plan.recent, donors.filterKeys { it in durableIds })
+            LabPersonalContentProfile(plan.older, plan.recent, donors.filterKeys { it in durableIds },
+                artistIds = donorArtistIds.filterKeys { it in durableIds })
         }
-        val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context)
+        val profile = LabPersonalContentProfile(plan.older, plan.recent, donors, context, donorArtistIds)
         if (!profile.hasPotentialSupport) {
             // No candidate can obtain the required two corroborating donors in
             // any horizon. Keep the native ranking without scanning its metadata.
