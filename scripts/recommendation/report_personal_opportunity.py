@@ -27,7 +27,7 @@ def parse(line):
         raise ValueError("complete metadata promoted a signed style as unsigned")
     if min(wins, ties, losses, hits_a, hits_b) < 0 or max(hits_a, hits_b) > 8:
         raise ValueError("invalid opportunity transitions")
-    if wins + ties + losses != 8 or wins > promotions or losses > promotions:
+    if wins + ties + losses != 8 or wins + losses > promotions:
         raise ValueError("unreconciled opportunity transitions")
     for rank_sum, hits in ((before, hits_a), (after, hits_b)):
         if not hits + (8 - hits) * 11 <= rank_sum <= hits * 10 + sum(POOLS[:8 - hits]):
