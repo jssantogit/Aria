@@ -177,9 +177,11 @@ class MusicBrainzShardBundleRoundtripTest {
                 MusicBrainzManifestBundleAdmission.ShardRejected(1,MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
                 store.admitBundle(manifest,signature,corrupted,now,604800,true){true},
             )
+            assertNull("missing and corrupt bundles must leave the durable floor absent",store.currentFloor())
             assertEquals("failed bundle must not enroll or advance the floor",
                 MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
                 store.admitBundle(manifest,signature,payloads,now,604800){true})
+            assertNull("a non-enrolled valid bundle must also leave the floor absent",store.currentFloor())
             assertTrue("valid complete bundle should enroll atomically",
                 store.admitBundle(manifest,signature,payloads,now,604800,true){true}
                     is MusicBrainzManifestBundleAdmission.Available)
