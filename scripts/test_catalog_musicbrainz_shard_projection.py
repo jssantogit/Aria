@@ -51,7 +51,7 @@ class ShardProjectionTest(unittest.TestCase):
             db,query,tiers=self.setup_projection(Path(temp))
             with db:
                 db.execute("UPDATE artist_credit_name SET position=2 WHERE artist_credit=1 AND position=1")
-                with self.assertRaisesRegex(ValueError,"ordered artist credit"):
+                with self.assertRaisesRegex(ValueError,"eligible vote histogram mismatch"):
                     from_projection(db,query,synthetic_id(999),"jazz fusion",1_800_000_000,12,tiers)
                 db.execute("UPDATE artist_credit_name SET position=1 WHERE artist_credit=1 AND position=2")
                 db.execute("UPDATE recording_identity SET gid=? WHERE id=4",(str(synthetic_id(1)),))
