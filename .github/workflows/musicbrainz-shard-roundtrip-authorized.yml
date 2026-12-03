@@ -72,7 +72,7 @@ jobs:
           gpg --batch --import musicbrainz-signing-key.asc
           gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
           gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
-          grep -E "^\\[GNUPG:\\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
           awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
           test "$(wc -l < snapshots.sha256)" -eq 2
           curl --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
@@ -83,9 +83,9 @@ jobs:
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/mb-roundtrip-authorized"
-          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \\
-            --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \\
-            --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \\
+          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
+            --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+            --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
             --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json --output "$bundle"
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
@@ -107,18 +107,18 @@ jobs:
           ARIA_MB_SHARD_BUNDLE_COUNT: '12'
           ARIA_MB_SHARD_LOOKUP_LIVE: '1'
         run: |
-          printf 'LASTFM_API_KEY=\\nLASTFM_SECRET=\\n' > local.properties
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \\
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest'
       - name: Verify aggregate-only reader and live proof report
         run: |
-          python3 scripts/verify_musicbrainz_roundtrip_report.py \\
-            "$RUNNER_TEMP/mb-roundtrip-authorized/expected.properties" \\
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$RUNNER_TEMP/mb-roundtrip-authorized/expected.properties" \
             app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml --count 12 --require-live
       - name: Remove all ephemeral data
         if: always()
         run: |
-          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter \\
-            "$RUNNER_TEMP/mb-roundtrip-authorized" app/build/test-results/testDevDebugUnitTest \\
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter \
+            "$RUNNER_TEMP/mb-roundtrip-authorized" app/build/test-results/testDevDebugUnitTest \
             app/build/reports/tests/testDevDebugUnitTest
