@@ -37,12 +37,19 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Cache verified Robolectric frameworks
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/aria-robolectric-frameworks
+          key: aria-robolectric-frameworks-v1-${{ hashFiles('scripts/aria-robolectric-frameworks.py') }}
+      - name: Prepare verified Robolectric frameworks
+        run: python3 scripts/aria-robolectric-frameworks.py "$HOME/.cache/aria-robolectric-frameworks"
       - name: Run atomic provider, consent, account and queue regressions
         run: |
           set -euo pipefail
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDevDebugUnitTest \
+          ./gradlew --no-daemon -PariaRobolectricFrameworkDir="$HOME/.cache/aria-robolectric-frameworks" :app:testDevDebugUnitTest \
             --tests 'com.music.aria.acquisition.a0.A0NativeEditionPreparationTest' \
             --tests 'com.music.aria.acquisition.a0.A0VerifiedEditionCacheHydratorTest' \
             --tests 'com.music.aria.acquisition.a0.A0AndroidAutoConsentTest' \
