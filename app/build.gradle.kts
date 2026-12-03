@@ -264,6 +264,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "com.music.aria.data.listening.LabAcousticGroupedRegressionTest",
         "com.music.aria.data.listening.LabDiscoveryFactorProbeTest",
         "com.music.aria.data.listening.LabPersonalPolarityRoomTest",
+        "com.music.aria.data.listening.LabPersonalOpportunityCalibrationTest",
     )
     val labMetricPattern = Regex(
         """ARIA_LAB_METRIC_V2,(?:stars-vs-production|lexical-vs-rotation|stars-vs-relationships|stars-vs-production-drift|stars-vs-multi-interest|stars-vs-taste-drift|production-vs-taste-(?:clean|sparse|noisy|absent)|taste-inclusive-vs-independent|taste-guard-(?:sparse|noisy)|taste-union-vs-consensus|stars-vs-collaborative-factors|production-vs-collaborative-factors|collaborative-vs-temporal-factors|item-mean-vs-collaborative-factors|temporal-vs-support-weighted-factors|production-vs-temporal-validation-world[12]|temporal-vs-cold-(?:prior|target)-(?:clean|noisy|absent)|(?:temporal|mean|shuffled)-vs-acoustic-cold(?:-target)?|temporal-vs-exposure-rotation|temporal-vs-manual-completion|production-vs-personal-content-(?:clean|sparse|noisy|absent)|taste-vs-personal-content-clean|personal-aggregate-vs-recovery|personal-aggregate-vs-manual-context),[0-9]+,[0-9]+,10,(?:CALIBRATION|VALIDATION|HOLDOUT),[0-9]+,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9eE+.,-]+"""
@@ -328,6 +329,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     val labPersonalOpportunityPattern = Regex(
         """ARIA_PERSONAL_OPPORTUNITY_V1,1,(?:CLEAN|SPARSE|NOISY|ABSENT),1024,8,(?:[0-9]+,){12}[0-9]+"""
     )
+    val labPersonalOpportunityCalibrationPattern = Regex(
+        """ARIA_PERSONAL_OPPORTUNITY_CAL_V1,1,CLEAN,1024,8,(?:[0-9]+,){20}[0-9]+"""
+    )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
         if (descriptor.className in labOutputClasses &&
@@ -354,6 +358,8 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                                 (line.split(',').size == 15 && labPersonalSparseDepthPattern.matches(line)) ||
                                 (line.split(',').size == 20 && labPersonalSparseExposurePattern.matches(line)) ||
                                 (line.split(',').size == 18 && labPersonalOpportunityPattern.matches(line)) ||
+                                (descriptor.className == "com.music.aria.data.listening.LabPersonalOpportunityCalibrationTest" &&
+                                    line.split(',').size == 26 && labPersonalOpportunityCalibrationPattern.matches(line)) ||
                                 (line.split(',').size == 30 && labPersonalContextPattern.matches(line)))) ||
                         (descriptor.className == "com.music.aria.data.listening.LabPersonalPolarityRoomTest" &&
                             line.split(',').size == 13 && labPersonalPolarityPattern.matches(line)) ||
