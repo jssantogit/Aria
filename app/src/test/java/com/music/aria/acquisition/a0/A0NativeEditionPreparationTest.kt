@@ -164,6 +164,7 @@ class A0NativeEditionPreparationTest {
         val leases=leases()
         val key="itunes:br:album:123"
         var routeCurrent=true
+        var routeChecks=0
         var workerRefreshes=0
         val entries=listOf(SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180))
         val consent=A0AndroidAutoConsent.Ticket(73L,11L)
@@ -175,8 +176,10 @@ class A0NativeEditionPreparationTest {
                 leases.source.commitWith(downloadLease) { isCurrent() && queue(entries) }
             }
         }
-        val preview=checkNotNull(resolver.prepare(key,true,quality,{routeCurrent},
-            commitLease=leases.download,expectedDownloadGeneration=73L,expectedConsent=consent))
+        val preview=checkNotNull(resolver.prepare(key,true,quality,{
+            routeChecks++
+            routeCurrent
+        },commitLease=leases.download,expectedDownloadGeneration=73L,expectedConsent=consent))
         var captured:A0NativeEditionPreparation.EvidenceTicket?=null
         assertTrue(preview.submitBound { batch,_,_,evidence ->
             assertEquals(entries,batch)
@@ -184,6 +187,7 @@ class A0NativeEditionPreparationTest {
             true
         })
         val ticket=checkNotNull(captured)
+        val checksAtQueueCommit=routeChecks
         routeCurrent=false
         assertFalse(preview.revalidate())
         assertTrue(ticket.isCurrentFor(key,leases.gate,entries.map { it.copy() },73L,consent))
@@ -199,6 +203,7 @@ class A0NativeEditionPreparationTest {
         assertFalse(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))
         assertTrue(ticket.claim(key,leases.gate,entries,73L,consent) { true })
         assertNull(ticket.claimRefusal)
+        assertEquals(checksAtQueueCommit,routeChecks)
         assertEquals(1,workerRefreshes)
         assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,consent))
         assertTrue(ticket.isClaimedFor(key,leases.gate,entries,73L,consent))

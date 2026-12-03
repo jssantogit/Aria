@@ -184,16 +184,24 @@ internal class A0NativeEditionPreparation(
         override fun toString()="NativeEditionObservation(redacted)"
     }
 
-    private class Fence(private val current:()->Boolean) {
+    private class Fence(current:()->Boolean) {
         private val revoked=AtomicBoolean(false)
         private val routeDetached=AtomicBoolean(false)
+        // Drop the Compose/UI closure as soon as the explicit queue commit
+        // transfers authority to the worker; do not retain an Activity.
+        private val current=AtomicReference<(() -> Boolean)?>(current)
         fun revoke() { revoked.set(true) }
-        /** A queued request outlives its menu; its provider lease remains the authority. */
-        fun detachRoute() { if(!revoked.get())routeDetached.set(true) }
+        fun detachRoute() {
+            if(!revoked.get()) {
+                current.set(null)
+                routeDetached.set(true)
+            }
+        }
         fun isCurrent():Boolean {
             if(revoked.get())return false
-            val result=if(routeDetached.get())true else try {
-                current()
+            val check=current.get()
+            val result=if(routeDetached.get() || check==null)true else try {
+                check()
             }catch(cancelled:CancellationException) {
                 revoke()
                 throw cancelled
