@@ -19,6 +19,7 @@ on:
       - 'app/src/main/java/com/music/aria/data/catalog/metadata/MusicBrainzCatalogIndex.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/**'
       - 'app/src/test/java/com/music/aria/download/**'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
       - 'scripts/test_acquisition_v2_*.py'
   workflow_dispatch:
 permissions:
