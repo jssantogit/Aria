@@ -37,22 +37,20 @@ internal suspend fun resolveMusicBrainzSignedShard(
 ): MusicBrainzSignedShardSessionResult {
     require(target in setOf(12, 24, 48, 96))
     require(limit in 1..minOf(24,target) && maxLookups in 1..48 && maxAgeSeconds >= 0)
-    val verified = when (val admission = store.admit(
-        manifestBytes, signature, clock(), maxAgeSeconds, allowInitialEnrollment, isAuthorized,
+    val admitted = when (val admission = store.admitShard(
+        manifestBytes, signature, shardBytes, genre, exactTag, target,
+        clock(), maxAgeSeconds, allowInitialEnrollment, isAuthorized,
     )) {
-        null -> return MusicBrainzSignedShardSessionResult.StorageUnavailableOrNotEnrolled
-        is MusicBrainzManifestRead.Rejected ->
+        MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled ->
+            return MusicBrainzSignedShardSessionResult.StorageUnavailableOrNotEnrolled
+        is MusicBrainzManifestShardAdmission.ManifestRejected ->
             return MusicBrainzSignedShardSessionResult.ManifestRejected(admission.reason)
-        is MusicBrainzManifestRead.Available -> admission.manifest
+        is MusicBrainzManifestShardAdmission.ShardRejected ->
+            return MusicBrainzSignedShardSessionResult.ShardRejected(admission.reason)
+        is MusicBrainzManifestShardAdmission.Available -> admission
     }
-    val shard = when (val read = store.readShard(
-        verified, genre, exactTag, target, shardBytes, clock(), maxAgeSeconds, isAuthorized,
-    )) {
-        null -> return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
-        is MusicBrainzCompactShardRead.Rejected ->
-            return MusicBrainzSignedShardSessionResult.ShardRejected(read.reason)
-        is MusicBrainzCompactShardRead.Available -> read
-    }
+    val verified = admitted.manifest
+    val shard = admitted.shard
     // No file lock is held across a suspend or network call.
     val result = resolveMusicBrainzCompactShard(shard, limit, maxLookups, maxAgeSeconds, clock,
         isAuthorized = { isAuthorized() && store.isCurrent(verified.floor) },
