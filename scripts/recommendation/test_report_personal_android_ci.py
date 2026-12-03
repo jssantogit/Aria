@@ -3,7 +3,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from report_personal_android_ci import report, extract, SPARSE_SUITE, POLARITY_SUITE, CALIBRATION_SUITE, ARTIST_ROOM_SUITE, V1
+from report_personal_android_ci import report, extract, SPARSE_SUITE, POLARITY_SUITE, CALIBRATION_SUITE, ARTIST_ROOM_SUITE, SEMANTIC_CONTRAST_SUITE, V1
 from test_report_personal_sparse_depth import matrix
 from test_report_personal_sparse_exposure import exposure
 from test_report_personal_polarity import row as polarity_row
@@ -29,6 +29,12 @@ CLEAN_FIRST_LOSS_ROW = "ARIA_PERSONAL_CLEAN_FIRST_LOSS_V1,1,1,opportunity-v1-000
 ARTIST_ROOM_ROWS = [
     "ARIA_PERSONAL_ARTIST_CONCENTRATION_V1,1,162,128,128,0,128,1,4,2,2,2,3,2,1,1",
     "ARIA_PERSONAL_ARTIST_MIXED_POLARITY_V1,1,322,6,2,2,1,1,3,2,0.6666666666666666",
+]
+SEMANTIC_CONTRAST_ROWS = [
+    "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,CLEAN,100,1100,700,400,700,400,0,700,0,0,400",
+    "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,SPARSE,100,1100,700,400,204,95,801,195,9,505,391",
+    "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,NOISY,100,1100,700,400,410,511,179,385,25,315,375",
+    "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,ABSENT,100,1100,700,400,0,0,1100,0,0,700,400",
 ]
 
 
@@ -59,6 +65,7 @@ class AndroidLabReportTest(unittest.TestCase):
         self.write(POLARITY_SUITE, self.polarity_rows, per_case=True)
         self.write(CALIBRATION_SUITE, self.calibration_rows, per_case=True)
         self.write(ARTIST_ROOM_SUITE, ARTIST_ROOM_ROWS, per_case=True)
+        self.write(SEMANTIC_CONTRAST_SUITE, SEMANTIC_CONTRAST_ROWS, per_case=True)
 
     def test_complete_report_uses_only_expected_stdout(self):
         self.complete()
@@ -76,6 +83,16 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertEqual(0.375, room["concentration"]["artist_balanced"]["artist_hhi"])
         self.assertEqual(2, room["mixed_polarity"]["directional_support"])
         self.assertTrue(room["mixed_polarity"]["mixed_artist_abstains"])
+        contrast = result["semantic_contrast"]
+        self.assertEqual("SYNTHETIC_SEMANTIC_CONTRAST_DIAGNOSTIC_ONLY", contrast["status"])
+        self.assertEqual(140 / 220, contrast["naive_unrated_unheard_baseline"]["precision"])
+        self.assertEqual(1.0, contrast["conditions"]["CLEAN"]["precision"])
+        self.assertAlmostEqual(0.9558823529411765, contrast["conditions"]["SPARSE"]["precision"])
+        self.assertAlmostEqual(0.27857142857142855, contrast["conditions"]["SPARSE"]["recall"])
+        self.assertAlmostEqual(0.9390243902439024, contrast["conditions"]["NOISY"]["precision"])
+        self.assertEqual(0.55, contrast["conditions"]["NOISY"]["recall"])
+        self.assertIsNone(contrast["conditions"]["ABSENT"]["precision"])
+        self.assertEqual(1.0, contrast["conditions"]["ABSENT"]["unknown_rate"])
         clean = result["independent_opportunity_calibration"]["first_clean_displacement"]
         first = clean["first_displaced_choice"]
         self.assertEqual("opportunity-v1-0001", first["recording_id"])
@@ -138,6 +155,20 @@ class AndroidLabReportTest(unittest.TestCase):
         bad = list(ARTIST_ROOM_ROWS)
         bad[0] = bad[0].replace(",128,128,0,128,1,", ",128,128,0,127,1,")
         self.write(ARTIST_ROOM_SUITE, bad, per_case=True)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
+    def test_missing_semantic_contrast_suite_cannot_pass(self):
+        self.complete()
+        (self.directory / ("TEST-" + SEMANTIC_CONTRAST_SUITE + ".xml")).unlink()
+        with self.assertRaises(FileNotFoundError):
+            report(self.directory)
+
+    def test_semantic_contrast_rejects_inconsistent_counts(self):
+        self.complete()
+        bad = list(SEMANTIC_CONTRAST_ROWS)
+        bad[1] = bad[1].replace(",204,95,801,", ",205,95,800,")
+        self.write(SEMANTIC_CONTRAST_SUITE, bad, per_case=True)
         with self.assertRaises(ValueError):
             report(self.directory)
 
