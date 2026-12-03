@@ -27,8 +27,9 @@ class LabPersonalPolarityRoomTest {
             val store = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { ratingTime })
             positives.forEach { store.setRecordingRating(it, 5.0) }
             negatives.forEach { store.setRecordingRating(it, 1.0) }
-            val reference = LabPersonalAggregateReader(db)
-            val reserved = LabPersonalAggregateReader(db, reservePerPolarity = 2)
+            val artistIds = ids.associateWith { "artist:$it" }
+            val reference = LabPersonalAggregateReader(db, artistIds = { artistIds })
+            val reserved = LabPersonalAggregateReader(db, reservePerPolarity = 2, artistIds = { artistIds })
             val a = reference.read(ids, cutoff)
             val b = reserved.read(ids, cutoff)
             assertTrue(a.complete && b.complete)
@@ -66,7 +67,8 @@ class LabPersonalPolarityRoomTest {
                         return recordingIds.associateWith(metadata::getValue)
                     }
                 }
-                val result = LabPersonalAggregateReranker(reader::read, { cutoff }, { scope }).rerank(base)
+                val result = LabPersonalAggregateReranker(reader::read, { cutoff }, { scope },
+                    artistIds = { artistIds }).rerank(base)
                 assertEquals(ids.size, result.size)
                 assertEquals(ids.toSet(), result.map { it.recordingId }.toSet())
                 assertEquals(ids.size, reads.size)
