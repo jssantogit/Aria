@@ -7,6 +7,7 @@ from report_personal_android_ci import report, extract, SPARSE_SUITE, POLARITY_S
 from test_report_personal_sparse_depth import matrix
 from test_report_personal_sparse_exposure import exposure
 from test_report_personal_polarity import row as polarity_row
+from test_report_personal_opportunity import row as opportunity_row
 from report_personal_sparse_noise import CONDITIONS
 from report_personal_polarity import POOLS
 
@@ -20,6 +21,8 @@ class AndroidLabReportTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
         self.sparse_rows = [V1_ROW] + matrix() + [exposure(condition) for condition in CONDITIONS]
+        self.sparse_rows += [opportunity_row(c) if c != "ABSENT" else
+                             opportunity_row(c, [0, 0, 800, 800, 0, 0, 0, 8, 0]) for c in CONDITIONS]
         self.polarity_rows = [polarity_row(label) for label in POOLS]
 
     def write(self, suite, rows, *, per_case=False, failures="0", classname=None, skipped="0"):
@@ -43,6 +46,7 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertEqual(4, result["sparse_v1"]["result"]["target_choices"])
         self.assertEqual(4, len(result["sparse_v2"]["exposure"]))
         self.assertEqual(6, result["capped_polarity"]["choices"])
+        self.assertEqual(4, len(result["discovery_opportunity"]["conditions"]))
         self.assertNotIn("private diagnostic", str(result))
 
     def test_missing_or_duplicate_metric_cannot_pass(self):
