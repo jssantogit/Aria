@@ -33,11 +33,17 @@ internal data class LabPersonalOpportunity(
  * bounded lookahead. This measures whether semantic concentration is a
  * separate problem from ordinary listening-history underexposure.
  */
-internal fun labPersonalDiscoveryOpportunity(rows: List<LabPersonalOpportunityCandidate>): LabPersonalOpportunity {
+internal fun labPersonalDiscoveryOpportunity(
+    rows: List<LabPersonalOpportunityCandidate>,
+    excludedRecordingIds: Set<String> = emptySet(),
+): LabPersonalOpportunity {
+    require(excludedRecordingIds.all { it.isNotBlank() })
     require(rows.map { it.recordingId }.distinct().size == rows.size)
     require(rows.all { it.recordingId.isNotBlank() && it.personalAdjustment.isFinite() && it.finalScore.isFinite() &&
         (it.stars == null || (it.stars.isFinite() && it.stars in 1.0..5.0)) })
-    val pool = rows.filter { !it.observed && it.stars == null }
+    val pool = rows.filter {
+        !it.observed && it.stars == null && it.recordingId !in excludedRecordingIds
+    }
     val original = pool.map { it.recordingId }
     fun unchanged() = LabPersonalOpportunity(original, original, null)
     if (pool.size <= 10 || pool.take(10).any { it.personalAdjustment <= 0.0 }) return unchanged()
