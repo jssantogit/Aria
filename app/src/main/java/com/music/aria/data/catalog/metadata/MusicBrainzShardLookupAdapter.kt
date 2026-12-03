@@ -95,7 +95,7 @@ internal class MusicBrainzShardLookupAdapter(
             if (tracks.any { track ->
                     track.mbid("id") != null &&
                         track.obj("recording")?.mbid("id") == recording &&
-                        track.flag("data-track") != true
+                        track.flag("isDataTrack") == false
                 }) return observed(releaseId)
         }
         return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)
