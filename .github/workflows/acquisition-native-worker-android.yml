@@ -8,6 +8,7 @@ on:
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/download/**'
+      - 'app/src/test/java/com/music/aria/download/**'
   workflow_dispatch:
 permissions:
   contents: read
