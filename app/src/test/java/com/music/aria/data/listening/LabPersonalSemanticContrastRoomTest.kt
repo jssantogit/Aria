@@ -174,7 +174,7 @@ class LabPersonalSemanticContrastRoomTest {
             val singleReferenceResults = labPersonalSemanticContrastResultsByArtists(
                 singleReferenceRows, metadata, canonicalArtistIds, primarySurfaceIds,
             ).associateBy { it.recordingId }
-            assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN,
+            assertEquals(LabPersonalSemanticContrastStatus.FAMILIAR,
                 singleReferenceResults.getValue("contrast").status)
             assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN,
                 singleReferenceResults.getValue("heard-b").status)
