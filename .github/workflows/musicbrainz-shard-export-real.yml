@@ -26,11 +26,11 @@ jobs:
       - name: Verify reference artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47031612594 | jq -e '.head_sha == "23f04743c70ea05cd262e3f9f03feac12219b35a" and .conclusion == "success"'
+        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47034574013 | jq -e '.head_sha == "44695debc97f94179b8b1f0774522deb867aa577" and .conclusion == "success"'
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47031612594
+          run-id: 47034574013
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence
       - name: Obtain and verify matching official snapshots
