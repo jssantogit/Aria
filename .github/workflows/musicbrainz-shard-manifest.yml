@@ -52,7 +52,8 @@ jobs:
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzCompactShardContractTest' --tests '*MusicBrainzCompactShardResolutionTest' \
-            --tests '*MusicBrainzShardBundleRoundtripTest' --tests '*MusicBrainzShardLookupAdapterTest'
+            --tests '*MusicBrainzShardBundleRoundtripTest' --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzShardGenreDiscoveryProjectionTest'
       - name: Require actual roundtrip execution
         run: |
           python3 scripts/verify_musicbrainz_roundtrip_report.py \
