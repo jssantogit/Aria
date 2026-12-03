@@ -5,6 +5,11 @@ CONDITIONS = ("CLEAN", "SPARSE", "NOISY", "RANDOMIZED_NOISY", "ABSENT")
 OVERLAP_PREFIX = "ARIA_PERSONAL_SEMANTIC_OVERLAP_V1,"
 OVERLAP_CONDITION = "BRIDGED_DARKWAVE_RANDOMIZED_NOISY"
 OVERLAP_EXPECTED = (100, 1100, 300, 800, 204, 717, 179, 96, 108, 204, 692)
+COPY_PREFIX = "ARIA_PERSONAL_SEMANTIC_COPY_V1,"
+COPY_EXPECTED = {
+    "SHARED_CORRUPTION_STREAM": (100, 1100, 300, 800, 204, 717, 179, 96, 108, 204, 692),
+    "INDEPENDENT_CORRUPTION_STREAMS": (100, 1100, 300, 800, 8, 14, 1078, 4, 4, 296, 796),
+}
 
 # Exact aggregate contract for 100 deterministic seeds and 11 eligible choices/seed.
 EXPECTED = {
@@ -113,6 +118,56 @@ def parse_overlap(line):
     }
 
 
+
+def parse_copy(line):
+    cells = line.strip().split(",")
+    if len(cells) != 14 or cells[:2] != [COPY_PREFIX[:-1], "1"]:
+        raise ValueError("invalid semantic copy-agreement row")
+    scenario = cells[2]
+    if scenario not in COPY_EXPECTED:
+        raise ValueError("unknown semantic copy-agreement scenario")
+    values = tuple(map(int, cells[3:]))
+    if values != COPY_EXPECTED[scenario]:
+        raise ValueError("semantic copy-agreement counts differ from the fixed synthetic contract")
+
+    (seeds, candidate_cases, oracle_contrastive, oracle_familiar,
+     supported, familiar, unknown, true_positive, false_positive,
+     false_negative, true_negative) = values
+    if candidate_cases != oracle_contrastive + oracle_familiar:
+        raise ValueError("copy-agreement oracle classes do not reconcile")
+    if supported + familiar + unknown != candidate_cases:
+        raise ValueError("copy-agreement prediction statuses do not reconcile")
+    if true_positive + false_positive != supported:
+        raise ValueError("copy-agreement supported predictions do not reconcile")
+    if false_negative + true_negative != familiar + unknown:
+        raise ValueError("copy-agreement rejected predictions do not reconcile")
+    if true_positive + false_negative != oracle_contrastive:
+        raise ValueError("copy-agreement contrastive labels do not reconcile")
+    if false_positive + true_negative != oracle_familiar:
+        raise ValueError("copy-agreement familiar labels do not reconcile")
+
+    return {
+        "scenario": scenario,
+        "seeds": seeds,
+        "candidate_cases": candidate_cases,
+        "clean_oracle_contrastive": oracle_contrastive,
+        "clean_oracle_familiar": oracle_familiar,
+        "supported": supported,
+        "familiar": familiar,
+        "unknown": unknown,
+        "true_positive": true_positive,
+        "false_positive": false_positive,
+        "false_negative": false_negative,
+        "true_negative": true_negative,
+        "precision": true_positive / supported if supported else None,
+        "recall": true_positive / oracle_contrastive if oracle_contrastive else None,
+        "unknown_rate": unknown / candidate_cases,
+        "false_positive_rate": false_positive / oracle_familiar if oracle_familiar else None,
+        "false_negative_rate": false_negative / oracle_contrastive if oracle_contrastive else None,
+        "copy_model": "two synthetic copies with shared or independent deterministic corruption streams",
+    }
+
+
 def aggregate(lines):
     rows = [parse(line[line.index(PREFIX):]) for line in lines if PREFIX in line]
     if len(rows) != len(CONDITIONS) or {row["condition"] for row in rows} != set(CONDITIONS):
@@ -122,6 +177,10 @@ def aggregate(lines):
                     for line in lines if OVERLAP_PREFIX in line]
     if len(overlap_rows) != 1:
         raise ValueError("expected exactly one overlapping-taxonomy semantic-contrast row")
+    copy_rows = [parse_copy(line[line.index(COPY_PREFIX):])
+                 for line in lines if COPY_PREFIX in line]
+    if len(copy_rows) != len(COPY_EXPECTED) or {row["scenario"] for row in copy_rows} != set(COPY_EXPECTED):
+        raise ValueError("expected exactly one row for each semantic copy-agreement scenario")
     clean = by_condition["CLEAN"]
     candidate_cases = clean["candidate_cases"]
     unseeded_cases = clean["latent_unseeded_style_cases"]
@@ -138,6 +197,7 @@ def aggregate(lines):
         },
         "conditions": {condition: by_condition[condition] for condition in CONDITIONS},
         "overlapping_taxonomy": overlap_rows[0],
+        "copy_agreement_stress": {row["scenario"]: row for row in copy_rows},
         "limitations": [
             "fixed synthetic four-style catalog; 100 deterministic metadata seeds per condition",
             "latent unseeded-style labels are evaluation-only and never enter lane selection",
@@ -145,5 +205,7 @@ def aggregate(lines):
             "SUPPORTED means only evidence-backed semantic contrast from complete labels and independent canonical artists",
             "no real listening history, user satisfaction estimate or production activation",
             "overlapping-taxonomy oracle uses clean synthetic labels and is not human or acoustic ground truth",
+            "copy-agreement stress uses synthetic shared/independent corruption streams, not actual provider independence",
+            "identical shared catalog errors can pass copy agreement; agreement does not prove label correctness or provenance",
         ],
     }
