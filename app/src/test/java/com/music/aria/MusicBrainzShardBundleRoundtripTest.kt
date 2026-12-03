@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.providers.*
+import com.music.aria.ui.musicBrainzShardGenreDiscoveryRows
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
