@@ -10,6 +10,8 @@ import java.util.UUID
  */
 internal data class MusicBrainzShardCurrentProof(
     val recordingMbid: UUID,
+    val title: String?,
+    val artistDisplay: String?,
     val orderedArtistMbids: List<UUID>?,
     val currentTag: MusicBrainzRecordingTagEvidence?,
     val isVideo: Boolean?,
@@ -23,6 +25,8 @@ internal sealed interface MusicBrainzShardLookup {
 
 internal data class MusicBrainzShardRevalidatedCandidate(
     val candidate: MusicBrainzCompactCandidate,
+    val title: String,
+    val artistDisplay: String,
     val currentNetVotes: Int,
     val officialAudioRelease: UUID,
 )
@@ -100,6 +104,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val tag = p.currentTag
                 val release = p.officialAudioRelease
                 if (p.recordingMbid != chosen.recordingMbid ||
+                    p.title.isNullOrBlank() || p.artistDisplay.isNullOrBlank() ||
                     p.orderedArtistMbids != chosen.orderedArtistMbids ||
                     tag == null || tag.tag != shard.descriptor.exactTag || tag.netVotes <= 0 ||
                     p.isVideo != false || release == null || release == nilUuid
@@ -109,7 +114,9 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 }
                 // Snapshot vote and current vote are distinct observations.
                 // A changed positive count does not rewrite the signed tier.
-                accepted += MusicBrainzShardRevalidatedCandidate(chosen, tag.netVotes, release)
+                accepted += MusicBrainzShardRevalidatedCandidate(
+                    chosen, p.title.trim(), p.artistDisplay.trim(), tag.netVotes, release,
+                )
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1
                 seenArtists.addAll(chosen.orderedArtistMbids)
