@@ -1,6 +1,9 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.data.providers.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -47,12 +50,35 @@ class MusicBrainzShardBundleRoundtripTest {
             val verified=(admitted as MusicBrainzManifestRead.Available).manifest
             assertEquals(count,verified.entries.size)
             var total=0
+            val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
+            if(live) {
+                assertEquals(setOf("indie pop","alternative rock","neo soul","jazz fusion",
+                    "death metal","baroque","dark ambient","trap","house","black metal",
+                    "indie folk","post-punk"),verified.entries.map { it.descriptor.exactTag }.toSet())
+                assertEquals(12,count)
+            }"
+            val adapter=if(live) {
+                val capability=ProviderCapability.CATALOG_SEARCH
+                val provider=BuiltInProviderKeys.MUSICBRAINZ
+                val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                    descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
+                    choices=mapOf(capability to listOf(ProviderChoice(provider,true,0))),
+                ))
+                MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate}))
+            } else null
+            var liveAttempts=0
+            var liveAccepted=0
+            var liveUnavailable=0
+            var liveRejected=0
+            var liveChangedVotes=0
+            var liveInvalid=0
+            var genresLiveVerified=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
                 val prefix="entry.$index."
                 val bytes=bounded(directory.resolve("shard-$index.bin"),MusicBrainzCompactShardReader.MAX_BYTES)
                 assertEquals(number(prefix+"bytes"),bytes.size)
-                assertEquals(12,d.target)
+                assertEquals(number(prefix+"target"),d.target)
                 val read=store.readShard(verified,d.genreMbid,d.exactTag,d.target,bytes,now,3600){true}
                 assertTrue("signed shard rejected at position $index",read is MusicBrainzCompactShardRead.Available)
                 val shard=(read as MusicBrainzCompactShardRead.Available).shard
@@ -62,9 +88,45 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals(number(prefix+"above"),shard.strictlyAboveCutoff)
                 assertEquals(number(prefix+"tied"),shard.tiedAtCutoff)
                 total+=shard.candidates.size
+                if(live) {
+                    var genreAccepted=0
+                    shard.candidates.take(2).forEach { candidate ->
+                        val observed=withTimeoutOrNull(45_000L) {
+                            requireNotNull(adapter).lookup(candidate.recordingMbid,d.exactTag)
+                        }
+                        delay(2_500L)
+                        liveAttempts++
+                        when(observed) {
+                            null,MusicBrainzShardLookup.Unavailable -> liveUnavailable++
+                            is MusicBrainzShardLookup.Observed -> {
+                                val proof=observed.proof
+                                val evidence=proof.currentTag
+                                val valid=proof.recordingMbid==candidate.recordingMbid &&
+                                    proof.orderedArtistMbids==candidate.orderedArtistMbids &&
+                                    evidence?.tag==d.exactTag && (evidence?.netVotes ?: 0)>0 &&
+                                    proof.isVideo==false && proof.officialAudioRelease!=null &&
+                                    proof.officialAudioRelease!=java.util.UUID(0L,0L)
+                                if(proof.recordingMbid!=candidate.recordingMbid) liveInvalid++
+                                if(valid) {
+                                    liveAccepted++
+                                    genreAccepted++
+                                    if(evidence!!.netVotes!=candidate.netVotes) liveChangedVotes++
+                                } else liveRejected++
+                            }
+                        }
+                    }
+                    if(genreAccepted>0) genresLiveVerified++
+                }
             }
             assertTrue(store.isCurrent(verified.floor))
             println("MB_ROUNDTRIP_READER entries=$count rows=$total")
+            if(live) {
+                assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
+                assertEquals("two live candidates per genre",count*2,liveAttempts)
+                assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
+                assertEquals("no identity corruption",0,liveInvalid)
+                println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes invalid=$liveInvalid")
+            }
         } finally {
             storage.toFile().deleteRecursively()
         }
