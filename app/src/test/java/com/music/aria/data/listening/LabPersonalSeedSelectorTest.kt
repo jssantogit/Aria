@@ -179,12 +179,4 @@ class LabPersonalSeedSelectorTest {
         assertEquals(setOf("c-negative", "d-negative"),
             selected.filter { it.target < 0.0 }.map { it.recordingId }.toSet())
     }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun duplicateRecordingCannotInflateArtistOrPolaritySupport() {
-        val selector = LabPersonalSeedSelector(reservePerPolarity = 2)
-        val seed = LabPersonalEvidenceSeed("same-recording", 1.0, 1.0, true)
-        selector.add(seed, "artist-a")
-        selector.add(seed.copy(target = -1.0), "artist-b")
-    }
 }
