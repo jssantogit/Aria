@@ -195,8 +195,11 @@ internal class MusicBrainzManifestFloorStore(
     fun isCurrent(floor: MusicBrainzManifestFloor): Boolean =
         locked { readFloor() == floor } == true
 
-    // Serialize both JVM-local instances and cooperating processes. No fallback to an
-    // in-memory floor on I/O errors; null is an unavailable storage/admission result.
+    // Serialize both JVM-local instances and cooperating processes. Authorization
+    // callbacks invoked by admission run while the OS lock is held and must not
+    // re-enter this store; they should consult provider policy only. Session-level
+    // generation checks call isCurrent after admission releases the lock. No fallback
+    // to an in-memory floor on I/O errors; null is an unavailable storage result.
     private fun <T> locked(action: () -> T?): T? = synchronized(processLock) {
         try {
             FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
