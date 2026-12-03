@@ -13,23 +13,26 @@ def write_bundle(directory, snapshot, results):
     """All input has already passed its independent eligibility controls."""
     if directory.exists():
         raise ValueError("bundle directory must be new")
-    accepted = sorted((genre, tag, result) for genre, tag, result in results
-                      if result.payload is not None and result.complete_rows > 0)
+    accepted = sorted(((genre, tag, target, result) for genre, tag, target, result in results
+                       if result.payload is not None and result.complete_rows > 0),
+                      key=lambda item: (item[0].bytes, item[2]))
     if not accepted:
         raise ValueError("no usable proof shards")
-    entries = [Entry(genre, tag, 12, len(result.payload),
-                    hashlib.sha256(result.payload).digest()) for genre, tag, result in accepted]
+    entries = [Entry(genre, tag, target, len(result.payload),
+                    hashlib.sha256(result.payload).digest())
+               for genre, tag, target, result in accepted]
     manifest = encode(1, snapshot, entries)
     directory.mkdir(mode=0o700)
     (directory / "manifest.bin").write_bytes(manifest)
     lines = ["entries=" + str(len(entries)), "snapshot=" + str(snapshot)]
-    for index, (genre, tag, result) in enumerate(accepted):
+    for index, (genre, tag, result_target, result) in enumerate(accepted):
         (directory / f"shard-{index}.bin").write_bytes(result.payload)
         prefix = f"entry.{index}."
         for name, value in (("eligible", result.eligible), ("rows", result.complete_rows),
                             ("cutoff", result.cutoff or 0), ("above", result.above),
                             ("tied", result.tied), ("bytes", len(result.payload))):
             lines.append(prefix + name + "=" + str(value))
+        lines.append(prefix + "target=" + str(result_target))
     (directory / "expected.properties").write_text("\n".join(lines)+"\n", encoding="ascii")
     return len(entries)
 
@@ -37,18 +40,24 @@ def synthetic(directory):
     genre, tag, snapshot, candidates, result = synthetic_fixture()
     sparse_genre, sparse_tag = synthetic_id(901), "synthetic sparse"
     sparse = build(sparse_genre, sparse_tag, snapshot, 12, candidates[:2])
-    return write_bundle(directory, snapshot, [(sparse_genre, sparse_tag, sparse),(genre,tag,result)])
+    expanded = build(genre, tag, snapshot, 24, candidates)
+    return write_bundle(directory, snapshot, [
+        (sparse_genre, sparse_tag, 12, sparse),
+        (genre, tag, 12, result),
+        (genre, tag, 24, expanded),
+    ])
 
 def real(args):
     # The bulk export branch is checked out at a pinned commit by the caller.
     # No dynamic repository access or raw data publication occurs in this script.
     sys.path.insert(0, str(args.exporter.resolve() / "scripts"))
     from catalog_musicbrainz_shard_export_audit import prove
+    from catalog_recording_tag_global_eligibility import TAGS
     results = []
     report = prove(args.core, args.derived, args.database,
                    args.query.read_text(encoding="utf-8"), args.snapshot,
                    json.loads(args.reference.read_text(encoding="utf-8")),
-                   on_encoded=lambda genre, tag, result: results.append((genre, tag, result)))
+                   on_encoded=lambda genre, tag, result: results.append((genre, tag, 12, result)))
     # This fixed corpus is an explicit positive-control gate, not a claim about
     # all genres. If the expected coverage is not achieved, fail without output.
     if len(results) != 12 or any(result.status != "fits" for _,_,result in results):
