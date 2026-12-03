@@ -265,11 +265,8 @@ class LabPersonalContentLearnerTest {
         val raw = learner.predict(cutoff, emptyList(), ratings, metadata)
         val balanced = learner.predict(cutoff, emptyList(), ratings, metadata, artistIds)
         assertTrue(raw.getValue(candidate).affinity > 0.99)
-        val positive = labNativeStarTarget(5.0)
-        val negative = labNativeStarTarget(1.0)
-        val artistAMean = (2.0 * positive + 2.0 * negative) / 4.0
-        assertEquals(3, balanced.getValue(candidate).olderSupport)
-        assertEquals((artistAMean + 2.0 * positive) / 4.0,
-            balanced.getValue(candidate).affinity, 1e-12)
+        assertEquals(2, balanced.getValue(candidate).olderSupport)
+        // Artist A has both matched polarities, so it abstains as a directional vote.
+        assertEquals(2.0 / 3.0, balanced.getValue(candidate).affinity, 1e-12)
     }
 }
