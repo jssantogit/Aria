@@ -58,9 +58,12 @@ internal object A0V2ShadowComparison {
                     requireExplicitPosition=requirePosition,requireExplicitDisc=requireDisc)
             }.getOrNull()?.let { index to it }
         }
+        // A dropped/unparseable offer makes the sample incomplete; V2 must
+        // abstain rather than silently select from only the parseable subset.
+        val effectiveIncomplete=incomplete || (intent!=null && mapped.size!=offers.size)
         val decision=if(intent==null) A0V2SelectionPolicy.Decision(
             A0V2SelectionPolicy.Status.ABSTAIN,A0V2SelectionPolicy.Reason.INVALID_TARGET)
-        else A0V2SelectionPolicy.preview(intent,mapped.map { it.second },incomplete)
+        else A0V2SelectionPolicy.preview(intent,mapped.map { it.second },effectiveIncomplete)
 
         val v1Indices=v1.sequentialAlternatives.mapNotNull { choice ->
             offers.indexOfFirst { it==choice }.takeIf { it>=0 }
@@ -90,7 +93,7 @@ internal object A0V2ShadowComparison {
             v2SelectedIndex=v2Selected,
             agreement=agreement,
             alternativeEncode=decision.alternativeEncode,
-            sampleTruncated=incomplete,
+            sampleTruncated=effectiveIncomplete,
         )
     }
 }
