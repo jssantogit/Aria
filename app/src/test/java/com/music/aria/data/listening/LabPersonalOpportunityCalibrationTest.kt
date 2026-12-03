@@ -117,6 +117,7 @@ class LabPersonalOpportunityCalibrationTest {
                     }
                 }
                 val promotedStyleCounts = (0..3).map { style -> promotedStyles.count { it == style } }
+                assertEquals(8, sourceRanks.size)
                 assertEquals(sourceRanks.size, promotedStyles.size)
                 assertEquals(sourceRanks.size, promotedStyleCounts.sum())
                 val beforeTop = opportunities.values.flatMap { it.original.take(10) }
@@ -125,6 +126,8 @@ class LabPersonalOpportunityCalibrationTest {
                 val afterTopStyles = (0..3).map { style -> afterTop.count { styleById.getValue(it) == style } }
                 assertEquals(80, beforeTopStyles.sum())
                 assertEquals(80, afterTopStyles.sum())
+                assertEquals(listOf(80, 0, 0, 0), beforeTopStyles)
+                assertEquals(listOf(72, 0, promotedStyleCounts[2], promotedStyleCounts[3]), afterTopStyles)
                 assertEquals(0, promotedStyleCounts[0])
                 assertEquals(0, promotedStyleCounts[1])
                 assertTrue(afterTopStyles[0] <= beforeTopStyles[0])
