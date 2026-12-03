@@ -11,6 +11,8 @@ import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.download.SoulseekBatchPlan
 import com.music.aria.download.A3AcquisitionLedger
+import com.music.aria.download.A3AcquisitionPublicationCoordinator
+import com.music.aria.download.A2LocalAudioPublisher
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -123,25 +125,41 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
                 A3AcquisitionLedger.Phase.SELECTED,
                 A3AcquisitionLedger.Phase.TRANSFERRING,
                 A3AcquisitionLedger.Phase.STAGED,
-                A3AcquisitionLedger.Phase.PUBLISHING,
             )) beforeCrash.advance(id,phase)
-            beforeCrash.reserveDestination(id,uri)
-            // The provider-visible edge is deliberately between the durable
-            // reservation and the missing AVAILABLE commit.
-            val fixtureProviderPublished=true
-            assertTrue(fixtureProviderPublished)
 
+            var publicationAttempts=0
+            val coordinator=A3AcquisitionPublicationCoordinator(beforeCrash) {
+                false // Simulate provider deletion failing after account revocation.
+            }
+            try {
+                coordinator.publish(id,publishAlreadyStaged={
+                    publicationAttempts++
+                    beforeCrash.reserveDestination(id,uri)
+                    A2LocalAudioPublisher.Published(
+                        uri,4096L,"a".repeat(64),"audio/flac")
+                },commitGuard={
+                    throw java.io.IOException(
+                        "fixture account generation revoked after provider visibility")
+                })
+                fail("Revoked publication cannot commit AVAILABLE")
+            }catch(error:com.music.aria.download.A3PublicationCommitFailure.ReconciliationRequired) {
+                assertEquals(uri,error.publishedContentUri)
+            }
+            assertEquals(1,publicationAttempts)
+
+            // Re-open the real SharedPreferences-backed journal as a new
+            // process would. RECONCILE owns the exact URI and cannot retry.
             val afterRestart=A3AcquisitionLedger(store)
-            assertEquals(1,afterRestart.interruptActiveOnColdStart())
-            val recovered=A3AcquisitionLedger(store).get(id)!!
+            val recovered=afterRestart.get(id)!!
             assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.phase)
             assertEquals(uri,recovered.contentUri)
-            assertNull(recovered.byteCount)
             assertNull(recovered.pendingContentUri)
             try {
                 afterRestart.retry(id)
-                fail("A provider-visible crash window must not retry")
+                fail("Revocation plus uncertain rollback must not retransfer")
             }catch(_:IllegalStateException){}
+            assertEquals(1,publicationAttempts)
+            assertEquals(uri,A3AcquisitionLedger(store).get(id)?.contentUri)
         } finally {
             prefs.edit().clear().commit()
             target.deleteSharedPreferences(name)
