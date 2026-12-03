@@ -1,0 +1,137 @@
+package com.music.aria.data.listening
+
+import android.app.Application
+import androidx.room.Room
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class LabPersonalArtistEvidenceRoomTest {
+    @Test fun multipleRatedTracksFromOneArtistCannotDominateRoomTasteEvidence() = runTest {
+        val cutoff = SyntheticListeningScenario.END
+        val ratingAt = cutoff - 20 * SyntheticListeningScenario.DAY
+        val ids = listOf("artist-a-1", "artist-a-2", "artist-b-1", "artist-c-1", "candidate")
+        val artistCredits = mapOf(
+            "artist-a-1" to "artist-a",
+            "artist-a-2" to "artist-a",
+            "artist-b-1" to "artist-b",
+            "artist-c-1" to "artist-c",
+            "candidate" to "artist-candidate",
+        )
+        val semantic = ids.associateWith { id ->
+            MusicSemanticEvidence(id, mapOf(
+                MusicSemanticField.GENRE to MusicSemanticLabels(setOf("pop"), MusicSemanticCoverage.COMPLETE),
+                MusicSemanticField.STYLE to MusicSemanticLabels(setOf("dance-pop"), MusicSemanticCoverage.COMPLETE),
+            ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+        }
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val store = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { ratingAt })
+            store.setRecordingRating("artist-a-1", 5.0)
+            store.setRecordingRating("artist-a-2", 5.0)
+            store.setRecordingRating("artist-b-1", 1.0)
+            val reader = LabPersonalAggregateReader(db)
+            val base = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()), store,
+                nowEpochMs = { cutoff }).rank(ids.map(::RecommendationCandidate))
+            fun scope(reads: MutableList<List<String>>) = object : MusicSemanticReadScope {
+                override fun isCurrent() = true
+                override suspend fun read(recordingIds: List<String>): Map<String, MusicSemanticEvidence> {
+                    reads.add(recordingIds.toList())
+                    return recordingIds.associateWith(semantic::getValue)
+                }
+            }
+            suspend fun rerank(artistMap: Map<String, String>?): Pair<Map<String, RankedRecordingCandidate>, List<List<String>>> {
+                val reads = mutableListOf<List<String>>()
+                val adapter = LabPersonalAggregateReranker(
+                    readPlan = reader::read,
+                    now = { cutoff },
+                    openScope = { scope(reads) },
+                    artistIds = artistMap?.let { map -> ({ map }) } ?: { emptyMap() },
+                )
+                return adapter.rerank(base).associateBy { it.recordingId } to reads
+            }
+
+            val oneArtist = artistCredits.mapValues { "artist-a" }
+            val (sameArtist, sameArtistReads) = rerank(oneArtist)
+            assertEquals(base.associateBy { it.recordingId }, sameArtist)
+            assertEquals(setOf("artist-a-1", "artist-a-2", "artist-b-1"), sameArtistReads.flatten().toSet())
+
+            val (independentArtists, independentReads) = rerank(artistCredits)
+            assertEquals(0.0, independentArtists.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
+            assertEquals(base.single { it.recordingId == "artist-a-1" },
+                independentArtists.getValue("artist-a-1"))
+            assertEquals(base.single { it.recordingId == "artist-a-2" },
+                independentArtists.getValue("artist-a-2"))
+            assertEquals(base.single { it.recordingId == "artist-b-1" },
+                independentArtists.getValue("artist-b-1"))
+            assertEquals(ids.toSet(), independentReads.flatten().toSet())
+
+            // If each recording were treated as an independent source, two
+            // positive tracks by artist A would outweigh the one negative artist.
+            val (ungrouped, _) = rerank(null)
+            assertEquals(3.0, ungrouped.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
+
+            // A genuinely independent positive artist restores a modest,
+            // corroborated preference without allowing artist A's duplicate
+            // recordings to count twice.
+            store.setRecordingRating("artist-c-1", 5.0)
+            val expandedBase = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()), store,
+                nowEpochMs = { cutoff }).rank(ids.map(::RecommendationCandidate))
+            val expandedReads = mutableListOf<List<String>>()
+            val expanded = LabPersonalAggregateReranker(
+                readPlan = reader::read,
+                now = { cutoff },
+                openScope = { scope(expandedReads) },
+                artistIds = { artistCredits },
+            ).rerank(expandedBase).associateBy { it.recordingId }
+            assertEquals(3.0, expanded.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
+            assertEquals(ids.toSet(), expandedReads.flatten().toSet())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun missingCanonicalArtistForAnyDonorFailsClosed() = runTest {
+        val cutoff = SyntheticListeningScenario.END
+        val ratingAt = cutoff - SyntheticListeningScenario.DAY
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val store = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { ratingAt })
+            store.setRecordingRating("rated-a", 5.0)
+            store.setRecordingRating("rated-b", 1.0)
+            val ids = listOf("rated-a", "rated-b", "candidate")
+            val base = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()), store,
+                nowEpochMs = { cutoff }).rank(ids.map(::RecommendationCandidate))
+            val reader = LabPersonalAggregateReader(db)
+            val scope = object : MusicSemanticReadScope {
+                override fun isCurrent() = true
+                override suspend fun read(recordingIds: List<String>) = recordingIds.associateWith { id ->
+                    MusicSemanticEvidence(id, mapOf(
+                        MusicSemanticField.GENRE to MusicSemanticLabels(setOf("g"), MusicSemanticCoverage.COMPLETE),
+                        MusicSemanticField.STYLE to MusicSemanticLabels(setOf("s"), MusicSemanticCoverage.COMPLETE),
+                    ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+                }
+            }
+            val adapter = LabPersonalAggregateReranker(
+                readPlan = reader::read, now = { cutoff }, openScope = { scope },
+                artistIds = { mapOf("rated-a" to "artist-a") },
+            )
+            try {
+                adapter.rerank(base)
+                fail("Incomplete canonical artist identity must not silently count recordings independently")
+            } catch (_: IllegalArgumentException) { }
+        } finally {
+            db.close()
+        }
+    }
+}
