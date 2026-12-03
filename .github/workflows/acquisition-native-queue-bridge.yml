@@ -4,6 +4,8 @@ on:
     branches: [review/acquisition-native-queue-bridge-20261202]
     paths:
       - '.github/workflows/acquisition-native-queue-bridge.yml'
+      - 'app/build.gradle.kts'
+      - 'scripts/aria-robolectric-frameworks.py'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/data/providers/ProviderCapabilityPolicy.kt'
       - 'app/src/main/java/com/music/aria/data/providers/ProviderReadLease.kt'

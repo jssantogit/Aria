@@ -4,6 +4,8 @@ on:
     branches: [integration/acquisition-idm-candidate-20261202]
     paths:
       - '.github/workflows/acquisition-native-integration.yml'
+      - 'app/build.gradle.kts'
+      - 'scripts/aria-robolectric-frameworks.py'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/download/**'
       - 'app/src/main/java/com/music/aria/ui/components/BrowseActionsSheet.kt'

@@ -4,6 +4,7 @@ on:
     branches: [validation/acquisition-native-worker-android-20261202]
     paths:
       - '.github/workflows/acquisition-native-worker-android.yml'
+      - 'app/build.gradle.kts'
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/download/**'
