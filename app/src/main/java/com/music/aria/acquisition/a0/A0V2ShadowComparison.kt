@@ -29,7 +29,7 @@ internal object A0V2ShadowComparison {
         val v2SelectedIndex:Int?,
         val agreement:Agreement,
         val alternativeEncode:Boolean,
-        val sampleTruncated:Boolean,
+        val sampleIncomplete:Boolean,
     ) {
         override fun toString()="V2ShadowReport(status=$status,reason=$reason,agreement=$agreement)"
     }
@@ -93,7 +93,7 @@ internal object A0V2ShadowComparison {
             v2SelectedIndex=v2Selected,
             agreement=agreement,
             alternativeEncode=decision.alternativeEncode,
-            sampleTruncated=effectiveIncomplete,
+            sampleIncomplete=effectiveIncomplete,
         )
     }
 }

@@ -88,7 +88,7 @@ internal object A0AcquisitionDiagnostics {
                 " v2_index=${report.v2SelectedIndex?.coerceIn(0,511) ?: -1}" +
                 " agreement=${report.agreement.name}" +
                 " alternative_encode=${report.alternativeEncode}" +
-                " truncated=${report.sampleTruncated}" +
+                " incomplete=${report.sampleIncomplete}" +
                 " slot=${slot.coerceIn(0,500)}")
         }
     }
