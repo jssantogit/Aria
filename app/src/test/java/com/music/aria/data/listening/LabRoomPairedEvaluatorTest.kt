@@ -1586,7 +1586,9 @@ class LabRoomPairedEvaluatorTest {
                     opportunityPairs.sumOf { it.first }, opportunityPairs.sumOf { it.second },
                     opportunityPairs.count { it.first <= 10 }, opportunityPairs.count { it.second <= 10 },
                     opportunityPairs.count { it.second < it.first }, opportunityPairs.count { it.second == it.first },
-                    opportunityPairs.count { it.second > it.first }).flattenOpportunityRow())
+                    opportunityPairs.count { it.second > it.first })
+                    .flatMap { value -> if (value is List<*>) value else listOf(value) }
+                    .joinToString(","))
                 val transitions = result.transitions
                 println(listOf(
                     "ARIA_PERSONAL_SPARSE_NOISE_V2", fixture.version, condition.name,
