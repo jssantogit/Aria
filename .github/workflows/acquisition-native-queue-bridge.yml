@@ -54,6 +54,13 @@ jobs:
             --tests 'com.music.aria.acquisition.a0.A0VerifiedEditionCacheHydratorTest' \
             --tests 'com.music.aria.acquisition.a0.A0AndroidAutoConsentTest' \
             --tests 'com.music.aria.acquisition.a0.A0AutoConsentPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoDiscoveryCoordinatorTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ObservedShadowCompletenessTest' \
+            --tests 'com.music.aria.acquisition.a0.A0MultiSearchCandidateEvidenceTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoSearchEarlyExitPolicyTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AcquisitionDiagnosticsTest' \
+            --tests 'com.music.aria.acquisition.a0.A0V2*Test' \
             --tests 'com.music.aria.acquisition.a0.A0Itunes*Test' \
             --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
             --tests 'com.music.aria.acquisition.a0.A0Discogs*Test' \
