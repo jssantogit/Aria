@@ -24,7 +24,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: acquisition-native-integration
+  group: acquisition-native-integration-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   offline:
