@@ -1,13 +1,14 @@
 """Validate synthetic semantic-contrast calibration (not recommendation satisfaction)."""
 
 PREFIX = "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,"
-CONDITIONS = ("CLEAN", "SPARSE", "NOISY", "ABSENT")
+CONDITIONS = ("CLEAN", "SPARSE", "NOISY", "RANDOMIZED_NOISY", "ABSENT")
 
 # Exact aggregate contract for 100 deterministic seeds and 11 eligible choices/seed.
 EXPECTED = {
     "CLEAN": (100, 1100, 700, 400, 700, 400, 0, 700, 0, 0, 400),
     "SPARSE": (100, 1100, 700, 400, 204, 95, 801, 195, 9, 505, 391),
     "NOISY": (100, 1100, 700, 400, 410, 511, 179, 385, 25, 315, 375),
+    "RANDOMIZED_NOISY": (100, 1100, 700, 400, 326, 595, 179, 271, 55, 429, 345),
     "ABSENT": (100, 1100, 700, 400, 0, 0, 1100, 0, 0, 700, 400),
 }
 
