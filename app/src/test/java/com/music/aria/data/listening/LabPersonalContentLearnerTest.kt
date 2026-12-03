@@ -226,4 +226,24 @@ class LabPersonalContentLearnerTest {
         assertEquals(2, expanded.olderSupport)
         assertEquals(2.0 / 3.0, expanded.affinity, 1e-12)
     }
+
+    @Test fun saturatedLearnerRetainsMixedFeedbackFromTheSameArtist() = runTest {
+        val positive = (0 until 160).map { "a-positive-${it.toString().padStart(3, '0')}" }
+        val negative = (0 until 160).map { "z-negative-${it.toString().padStart(3, '0')}" }
+        val candidate = "zz-candidate"
+        val ids = positive + negative + listOf("b-positive", "c-positive", candidate)
+        val metadata = ids.associateWith { row(it) }
+        val ratings = positive.map { rating(it, 10, 5.0) } +
+            negative.map { rating(it, 10, 1.0) } +
+            listOf(rating("b-positive", 10, 5.0), rating("c-positive", 10, 5.0))
+        val artistIds = positive.associateWith { "artist-a" } +
+            negative.associateWith { "artist-a" } +
+            mapOf("b-positive" to "artist-b", "c-positive" to "artist-c", candidate to "artist-new")
+        val learner = LabPersonalContentLearner()
+        val raw = learner.predict(cutoff, emptyList(), ratings, metadata)
+        val balanced = learner.predict(cutoff, emptyList(), ratings, metadata, artistIds)
+        assertTrue(raw.getValue(candidate).affinity > 0.99)
+        assertEquals(2, balanced.getValue(candidate).olderSupport)
+        assertEquals(2.0 / 3.0, balanced.getValue(candidate).affinity, 1e-12)
+    }
 }
