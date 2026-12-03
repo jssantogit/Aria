@@ -23,7 +23,8 @@ class MusicBrainzCompactShardResolutionTest {
             MusicBrainzCompactShard(descriptor, candidates.size, null, 0, 0, candidates),
         )
     private fun proof(candidate: MusicBrainzCompactCandidate, votes: Int = candidate.netVotes) =
-        MusicBrainzShardCurrentProof(candidate.recordingMbid, candidate.orderedArtistMbids,
+        MusicBrainzShardCurrentProof(candidate.recordingMbid, "Track ${candidate.recordingMbid}",
+            "Artist ${candidate.orderedArtistMbids.first()}", candidate.orderedArtistMbids,
             MusicBrainzRecordingTagEvidence(tag, votes), false, id(901))
     private fun observed(candidate: MusicBrainzCompactCandidate, votes: Int = candidate.netVotes) =
         MusicBrainzShardLookup.Observed(proof(candidate, votes))
