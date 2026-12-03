@@ -1,0 +1,87 @@
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from report_personal_android_ci import report, extract, SPARSE_SUITE, POLARITY_SUITE, V1
+from test_report_personal_sparse_depth import matrix
+from test_report_personal_sparse_exposure import exposure
+from test_report_personal_polarity import row as polarity_row
+from report_personal_sparse_noise import CONDITIONS
+from report_personal_polarity import POOLS
+
+V1_ROW = ("ARIA_PERSONAL_SPARSE_LIBRARY_V1,1,4096,12,8,4,8,140,3956,48,400,16384,"
+          "0.0029296875,0,1,0,0.2,0,0.3868528072345416,0,4,0,0,4,0,0")
+
+
+class AndroidLabReportTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+        self.sparse_rows = [V1_ROW] + matrix() + [exposure(condition) for condition in CONDITIONS]
+        self.polarity_rows = [polarity_row(label) for label in POOLS]
+
+    def write(self, suite, rows, *, per_case=False, failures="0", classname=None, skipped="0"):
+        root = ET.Element("testsuite", name=suite, tests="1", failures=failures, errors="0", skipped=skipped)
+        case = ET.SubElement(root, "testcase", name="fixture", classname=classname or suite)
+        output = ET.SubElement(case if per_case else root, "system-out")
+        output.text = "\n".join(["unrelated private diagnostic", *rows, "unrelated stdout"])
+        ET.SubElement(root, "system-err").text = V1_ROW
+        path = self.directory / ("TEST-" + suite + ".xml")
+        ET.ElementTree(root).write(path, encoding="utf-8")
+        return path
+
+    def complete(self):
+        self.write(SPARSE_SUITE, self.sparse_rows)
+        self.write(POLARITY_SUITE, self.polarity_rows, per_case=True)
+
+    def test_complete_report_uses_only_expected_stdout(self):
+        self.complete()
+        result = report(self.directory)
+        self.assertEqual("SYNTHETIC_ANDROID_LAB_EVIDENCE_VALIDATED", result["status"])
+        self.assertEqual(4, result["sparse_v1"]["result"]["target_choices"])
+        self.assertEqual(4, len(result["sparse_v2"]["exposure"]))
+        self.assertEqual(6, result["capped_polarity"]["choices"])
+        self.assertNotIn("private diagnostic", str(result))
+
+    def test_missing_or_duplicate_metric_cannot_pass(self):
+        self.complete()
+        for rows in (self.sparse_rows[1:], self.sparse_rows + [V1_ROW]):
+            self.write(SPARSE_SUITE, rows)
+            with self.assertRaises(ValueError):
+                report(self.directory)
+
+    def test_wrong_suite_or_failed_case_cannot_pass(self):
+        self.complete()
+        for kwargs in ({"failures": "1"}, {"skipped": "1"}, {"classname": "unexpected"}):
+            self.write(SPARSE_SUITE, self.sparse_rows, **kwargs)
+            with self.assertRaises(ValueError):
+                report(self.directory)
+        path = self.write(SPARSE_SUITE, self.sparse_rows)
+        root = ET.parse(path).getroot()
+        ET.SubElement(root.find("testcase"), "failure")
+        ET.ElementTree(root).write(path)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
+    def test_missing_suite_cannot_pass(self):
+        self.write(SPARSE_SUITE, self.sparse_rows)
+        with self.assertRaises(FileNotFoundError):
+            report(self.directory)
+
+    def test_rejects_unbounded_or_nonnumeric_payload(self):
+        for row in (V1 + "9" * 513, V1 + "private-payload"):
+            self.write(SPARSE_SUITE, [row])
+            with self.assertRaises(ValueError):
+                extract(self.directory, SPARSE_SUITE, (V1,))
+
+    def test_dtd_is_rejected(self):
+        path = self.write(SPARSE_SUITE, self.sparse_rows)
+        path.write_bytes(b'<!DOCTYPE testsuite [<!ENTITY x "unsafe">]>' + path.read_bytes())
+        with self.assertRaises(ValueError):
+            extract(self.directory, SPARSE_SUITE, (V1,))
+
+
+if __name__ == "__main__":
+    unittest.main()
