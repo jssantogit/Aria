@@ -6,8 +6,8 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: musicbrainz-shard-roundtrip-real
-  cancel-in-progress: true
+  group: musicbrainz-shard-export-real
+  cancel-in-progress: false
 jobs:
   global-eligibility:
     runs-on: ubuntu-latest
@@ -28,6 +28,12 @@ jobs:
         run: |
           python3 -m unittest discover -s exporter/scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
           python3 -m unittest discover -s exporter/scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
+      - name: Require earlier synthetic roundtrip and real export proofs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47004805249 | jq -e '.head_sha == "8e93b597125e33c9c4e1ca99b41096c78293cc90" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47006203616 | jq -e '.head_sha == "4e86234f19459c7845e37d8170aaa39fd9e5a48e" and .conclusion == "success"'
       - name: Verify reference artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
