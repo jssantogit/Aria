@@ -51,16 +51,25 @@ internal class LabPersonalContentLearner {
         fun bounded(recent: Boolean): List<LabFactorSample> {
             val newest = observed.filter { (it.endedAt >= boundary) == recent }
                 .groupBy { it.recordingId }.mapValues { (_, rows) -> rows.maxOf { it.endedAt } }
-            return samples(recent).filter { it.target != 0.0 }.sortedWith(
+            val ordered = samples(recent).filter { it.target != 0.0 }.sortedWith(
                 compareByDescending<LabFactorSample> { it.recordingId in direct }
                     .thenByDescending { ratingTimes[it.recordingId] ?: newest[it.recordingId] ?: 0L }
                     .thenBy { it.recordingId },
-            ).take(128)
+            )
+            if (artistIds == null) ordered.take(128) else {
+                val counts = mutableMapOf<String, Int>()
+                ordered.filter { sample ->
+                    val artist = artistIds[sample.recordingId]?.takeIf { it.isNotBlank() } ?: return@filter false
+                    val count = counts.getOrDefault(artist, 0)
+                    if (count >= 2) false else {
+                        counts[artist] = count + 1
+                        true
+                    }
+                }.take(128)
+            }
         }
-        fun hasCanonicalArtist(id: String): Boolean =
-            artistIds == null || artistIds[id]?.isNotBlank() == true
-        val older = bounded(false).filter { hasCanonicalArtist(it.recordingId) }
-        val recent = bounded(true).filter { hasCanonicalArtist(it.recordingId) }
+        val older = bounded(false)
+        val recent = bounded(true)
         if (older.isEmpty() && recent.isEmpty()) return emptyMap()
         fun seeds(samples: List<LabFactorSample>) = samples.map {
             LabPersonalEvidenceSeed(it.recordingId, it.target, it.weight, it.recordingId in direct)
