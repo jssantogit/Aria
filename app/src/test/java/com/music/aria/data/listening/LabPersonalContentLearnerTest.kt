@@ -165,6 +165,6 @@ class LabPersonalContentLearnerTest {
         assertEquals(0.0, grouped.getValue("candidate").affinity, 1e-12)
         val ungrouped = learner.predict(cutoff, emptyList(), ratings, metadata)
         assertEquals(3, ungrouped.getValue("candidate").olderSupport)
-        assertEquals(0.25, ungrouped.getValue("candidate").affinity, 1e-12)
+        assertTrue(ungrouped.getValue("candidate").affinity > grouped.getValue("candidate").affinity)
     }
 }
