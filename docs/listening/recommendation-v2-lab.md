@@ -576,3 +576,29 @@ The six artist-balance assertions exposed two distinct contracts that must not b
 The Android CI #47039280207 reached Kotlin unit-test compilation and failed before Android tests or aggregate metric validation because two test methods shadowed positive/negative fixture lists with Double locals. The learner and Room fixtures were renamed without changing production code. The unchanged reference baseline is still the native LibraryRecommendationPipeline + PersonalRanker; its existing deterministic tests and earlier published baseline evidence are not recalibrated by these auxiliary learner assertions. The aggregate CI report remains deliberately limited to the declared sparse V1/V2, capped-polarity replay and opportunity-calibration suites. The artist-balance regressions are deterministic functional assertions, not additional efficacy rows; they must not be silently folded into the existing polarity replay or counted as independent user-quality samples.
 
 At the current PR HEAD, the metric contract continues to require complete, passing JUnit suites and exact row cardinalities before publishing aggregate-only JSON. A missing/cached-away row is not zero. These synthetic rows do not establish real-user satisfaction, statistical significance, production superiority or authorization to select/activate the experimental reranker. The discovery projection remains diagnostic only; no production activation or merge.
+
+
+## Semantic contrast lane (synthetic, test-only) — 2026-12-03
+
+The V2 slot-five projection treated a zero personal adjustment as a possible discovery signal. That is insufficient: absence of an explicit evaluation is not evidence that a recording is musically novel. The new diagnostic lane keeps preference and semantic contrast separate.
+
+Eligibility and fail-closed rules:
+- The candidate must be unheard, unrated and directionally neutral (`personalAdjustment == 0`).
+- The candidate and observed references need at least two complete semantic channels among genre, style and mood.
+- A contrast claim needs comparable metadata from at least two independent canonical artists in observed listening history. Multiple recordings by one artist count once.
+- If any observed reference reaches the existing content-profile match rule (at least two complete channels with Jaccard overlap >= 0.5), the candidate is classified `FAMILIAR`; insufficient metadata or canonical identity is `UNKNOWN`; only two-or-more independent dissimilar references produce `SUPPORTED`.
+- Candidate canonical artist identity is mandatory. Candidates from artists already represented on the primary surface are excluded, and the separate lane keeps at most one candidate per artist in input order.
+- Existing primary items are neither displaced nor duplicated. This path does not change the main ranker, playback queue, provider permissions or production feature flags.
+
+The calibration uses 100 deterministic metadata seeds over a fixed 64-recording/four-style synthetic catalog. Each seed has 16 observed recordings from two known styles, 12 neutral/unheard/unrated candidates, and one candidate already present on the primary surface; therefore 11 cases are evaluated per seed (1,100 total: 700 latent unseeded-style cases and 400 known-style cases). Latent style is used only after selection to score the synthetic classifier; it is never passed into the lane.
+
+| Metadata condition | Supported | Familiar | Unknown | TP | FP | FN | TN | Precision | Recall | Unknown rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CLEAN | 700 | 400 | 0 | 700 | 0 | 0 | 400 | 100.00% | 100.00% | 0.00% |
+| SPARSE | 204 | 95 | 801 | 195 | 9 | 505 | 391 | 95.59% | 27.86% | 72.82% |
+| NOISY | 410 | 511 | 179 | 385 | 25 | 315 | 375 | 93.90% | 55.00% | 16.27% |
+| ABSENT | 0 | 0 | 1,100 | 0 | 0 | 700 | 400 | — | 0.00% | 100.00% |
+
+Naively treating every unheard, unrated and neutral candidate as novel would produce 700 true positives and 400 false positives: 63.64% precision and 100% recall. The contrast gate trades recall for substantially higher precision and explicit abstention. Sparse metadata leaves 72.82% unknown; absent metadata yields no supported candidates; noisy metadata still produces 25 false positives in this fixed synthetic corpus.
+
+These are semantic-contrast classification metrics, not recommendation relevance, user satisfaction, positive preference or acoustic novelty. The synthetic metadata is generated from the latent style fixture; no real listening history or audio is used. The FMA candidate-only preflight remains unauthorized for audio use. The lane is test-only and does not authorize activation of `experimentalPersonalReranker`; the existing V2 slot-five projection remains disabled.
