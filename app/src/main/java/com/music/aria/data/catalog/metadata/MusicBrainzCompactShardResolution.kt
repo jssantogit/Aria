@@ -104,7 +104,8 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val tag = p.currentTag
                 val release = p.officialAudioRelease
                 if (p.recordingMbid != chosen.recordingMbid ||
-                    p.title.isNullOrBlank() || p.artistDisplay.isNullOrBlank() ||
+                    p.title.isNullOrBlank() || !canonicalStreamingTitleIsSafe(p.title) ||
+                    p.artistDisplay.isNullOrBlank() ||
                     p.orderedArtistMbids != chosen.orderedArtistMbids ||
                     tag == null || tag.tag != shard.descriptor.exactTag || tag.netVotes <= 0 ||
                     p.isVideo != false || release == null || release == nilUuid
