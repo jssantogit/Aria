@@ -1,19 +1,9 @@
 package com.music.aria.acquisition.offline
 
 import android.content.Context
-import android.content.ContentValues
-import android.content.pm.ProviderInfo
-import android.database.Cursor
-import android.database.MatrixCursor
 import android.net.Uri
-import android.os.CancellationSignal
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
-import android.provider.DocumentsProvider
-import android.test.mock.MockContentResolver
 import java.io.File
-import java.io.FileNotFoundException
-import java.io.OutputStream
 import java.security.MessageDigest
 import android.content.ContextWrapper
 import android.content.SharedPreferences
@@ -25,6 +15,7 @@ import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.download.SoulseekBatchPlan
 import com.music.aria.download.A3AcquisitionLedger
+import com.music.aria.download.A2SafDocumentDestination
 import com.music.aria.download.A3AcquisitionPublicationCoordinator
 import com.music.aria.download.A2LocalAudioPublisher
 import org.junit.Assert.*
@@ -190,150 +181,19 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
             assertRefused(context,old)
         }
 
-    private class RenamingDocumentsProvider(
-        private val rejectDeletes:Boolean,
-    ):DocumentsProvider() {
-        private data class Doc(val id:String,val name:String,val mime:String,val file:File)
-        private val documents=linkedMapOf<String,Doc>()
-        var creates=0
-            private set
-        var renames=0
-            private set
-        private val rootId="root"
-
-        override fun onCreate():Boolean=true
-
-        private fun row(columns:Array<out String>,values:Map<String,Any?>):MatrixCursor =
-            MatrixCursor(columns).apply {
-                addRow(columns.map { column -> values[column] ?: 0 }.toTypedArray())
-            }
-
-        override fun queryRoots(projection:Array<out String>?):Cursor {
-            val columns=projection ?: arrayOf(
-                DocumentsContract.Root.COLUMN_ROOT_ID,
-                DocumentsContract.Root.COLUMN_FLAGS,
-                DocumentsContract.Root.COLUMN_TITLE,
-                DocumentsContract.Root.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Root.COLUMN_MIME_TYPES,
-            )
-            return row(columns,mapOf(
-                DocumentsContract.Root.COLUMN_ROOT_ID to rootId,
-                DocumentsContract.Root.COLUMN_FLAGS to
-                    DocumentsContract.Root.FLAG_SUPPORTS_CREATE,
-                DocumentsContract.Root.COLUMN_TITLE to "Fixture SAF",
-                DocumentsContract.Root.COLUMN_DOCUMENT_ID to rootId,
-                DocumentsContract.Root.COLUMN_MIME_TYPES to "*/*",
-            ))
-        }
-
-        override fun queryDocument(documentId:String,projection:Array<out String>?):Cursor {
-            val doc=documents[documentId] ?: throw FileNotFoundException(documentId)
-            val columns=projection ?: arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.COLUMN_FLAGS,
-            )
-            return row(columns,mapOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID to doc.id,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME to doc.name,
-                DocumentsContract.Document.COLUMN_MIME_TYPE to doc.mime,
-                DocumentsContract.Document.COLUMN_FLAGS to
-                    (DocumentsContract.Document.FLAG_SUPPORTS_WRITE or
-                        DocumentsContract.Document.FLAG_SUPPORTS_DELETE or
-                        DocumentsContract.Document.FLAG_SUPPORTS_RENAME),
-                DocumentsContract.Document.COLUMN_SIZE to doc.file.length(),
-            ))
-        }
-
-        override fun queryChildDocuments(
-            parentDocumentId:String,projection:Array<out String>?,sortOrder:String?,
-        ):Cursor {
-            if(parentDocumentId!=rootId)throw FileNotFoundException(parentDocumentId)
-            val columns=projection ?: arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.COLUMN_FLAGS,
-            )
-            val cursor=MatrixCursor(columns)
-            documents.values.forEach { doc ->
-                cursor.addRow(columns.map { column ->
-                    when(column) {
-                        DocumentsContract.Document.COLUMN_DOCUMENT_ID -> doc.id
-                        DocumentsContract.Document.COLUMN_DISPLAY_NAME -> doc.name
-                        DocumentsContract.Document.COLUMN_MIME_TYPE -> doc.mime
-                        DocumentsContract.Document.COLUMN_FLAGS ->
-                            DocumentsContract.Document.FLAG_SUPPORTS_WRITE or
-                                DocumentsContract.Document.FLAG_SUPPORTS_DELETE or
-                                DocumentsContract.Document.FLAG_SUPPORTS_RENAME
-                        DocumentsContract.Document.COLUMN_SIZE -> doc.file.length()
-                        else -> 0
-                    }
-                }.toTypedArray())
-            }
-            return cursor
-        }
-
-        override fun createDocument(
-            parentDocumentId:String,mimeType:String,displayName:String,
-        ):String {
-            if(parentDocumentId!=rootId)throw FileNotFoundException(parentDocumentId)
-            val id="temp-${++creates}"
-            val file=File(requireNotNull(context).cacheDir,"aria-docs-${id}.bin")
-            if(!file.createNewFile())throw FileNotFoundException("fixture collision")
-            documents[id]=Doc(id,displayName,mimeType,file)
-            return id
-        }
-
-        override fun renameDocument(documentId:String,displayName:String):String {
-            val old=documents.remove(documentId) ?: throw FileNotFoundException(documentId)
-            val id="renamed-${++renames}"
-            documents[id]=old.copy(id=id,name=displayName)
-            return id
-        }
-
-        override fun deleteDocument(documentId:String) {
-            if(rejectDeletes)throw FileNotFoundException("fixture refuses deletion")
-            val doc=documents.remove(documentId) ?: throw FileNotFoundException(documentId)
-            if(!doc.file.delete())throw FileNotFoundException("fixture file removal failed")
-        }
-
-        override fun openDocument(
-            documentId:String,mode:String,signal:CancellationSignal?,
-        ):ParcelFileDescriptor {
-            val doc=documents[documentId] ?: throw FileNotFoundException(documentId)
-            return ParcelFileDescriptor.open(doc.file,
-                if(mode.contains("w")) ParcelFileDescriptor.MODE_WRITE_ONLY or
-                    ParcelFileDescriptor.MODE_TRUNCATE
-                else ParcelFileDescriptor.MODE_READ_ONLY)
-        }
-
-        fun visibleNames():List<String> = documents.values.map { it.name }
-        fun visibleIds():List<String> = documents.keys.toList()
-    }
-
     private data class SafFixture(
-        val resolver:MockContentResolver,
-        val provider:RenamingDocumentsProvider,
+        val resolver:android.content.ContentResolver,
         val tree:Uri,
         val cacheDir:File,
     )
 
     private fun safFixture(rejectDeletes:Boolean):SafFixture {
-        val target=InstrumentationRegistry.getInstrumentation().targetContext
-        val authority="com.music.aria.fixture.saf.${UUID.randomUUID().toString().replace("-","")}"
-        val provider=RenamingDocumentsProvider(rejectDeletes)
-        val info=ProviderInfo().apply {
-            this.authority=authority
-            packageName=target.packageName
-            exported=true
-            grantUriPermissions=true
-        }
-        provider.attachInfo(target,info)
-        val resolver=MockContentResolver()
-        resolver.addProvider(authority,provider)
-        return SafFixture(resolver,provider,DocumentsContract.buildTreeDocumentUri(authority,"root"),target.cacheDir)
+        val testContext=InstrumentationRegistry.getInstrumentation().context
+        A2FixtureDocumentsProvider.reset(rejectDeletes)
+        return SafFixture(testContext.contentResolver,
+            DocumentsContract.buildTreeDocumentUri(
+                A2FixtureDocumentsProvider.AUTHORITY,"root"),
+            testContext.cacheDir)
     }
 
     private fun fixtureWav():ByteArray=ByteArray(128).also {
@@ -400,10 +260,10 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         } finally {
             source.delete()
         }
-        assertEquals(1,fixture.provider.creates)
-        assertEquals(1,fixture.provider.renames)
-        assertEquals(listOf("Fixture Track.wav"),fixture.provider.visibleNames())
-        assertEquals(1,fixture.provider.visibleIds().size)
+        assertEquals(1,A2FixtureDocumentsProvider.creates())
+        assertEquals(1,A2FixtureDocumentsProvider.renames())
+        assertEquals(listOf("Fixture Track.wav"),A2FixtureDocumentsProvider.visibleNames())
+        assertEquals(1,A2FixtureDocumentsProvider.visibleIds().size)
         assertEquals(1,reserved.size)
         assertEquals(1,aliases.size)
         assertEquals(reserved.single(),aliases.single().first)
