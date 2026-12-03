@@ -88,8 +88,8 @@ internal class MusicBrainzShardLookupAdapter(
                 incomplete = true
                 continue
             }
-            // MusicBrainz JSON exposes audio tracks in media.tracks and
-            // separates data-tracks. A pregap alone is not sufficient.
+            // WS/2 serializes the Boolean as camelCase "isDataTrack".
+            // Require an explicit false; a missing/unknown flag is not audio proof.
             val tracks = media.mapNotNull { (it as? JsonObject)?.array("tracks") }
                 .flatMap { it }.mapNotNull { it as? JsonObject }
             if (tracks.any { track ->
