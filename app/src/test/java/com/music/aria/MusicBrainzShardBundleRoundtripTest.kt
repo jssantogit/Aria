@@ -101,7 +101,7 @@ class MusicBrainzShardBundleRoundtripTest {
             var liveRejected=0
             var liveChangedVotes=0
             var liveIdentityRejected=0
-            var liveIntegrityRejected=0
+            var liveEvidenceRejected=0
             var genresLiveVerified=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
@@ -144,7 +144,7 @@ class MusicBrainzShardBundleRoundtripTest {
                                 it.tag==d.exactTag && it.netVotes>0
                             } != true || proof.isVideo!=false || proof.officialAudioRelease==null
                             if(identityInvalid) liveIdentityRejected++
-                            else if(evidenceInvalid) liveIntegrityRejected++
+                            else if(evidenceInvalid) liveEvidenceRejected++
                         }
                         observation
                     }
@@ -182,12 +182,12 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertTrue("bounded resolver attempts",liveAttempts in count..(count*24))
                 assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
                 assertTrue("identity mismatches are rejected evidence",liveIdentityRejected<=liveRejected)
-                assertTrue("invalid current evidence is rejected",liveIntegrityRejected<=liveRejected)
+                assertTrue("invalid current evidence is rejected",liveEvidenceRejected<=liveRejected)
                 assertEquals("one accepted candidate for every genre",count,liveAccepted)
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)
                 println("MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
-                println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected integrity_rejected=$liveIntegrityRejected")
+                println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected evidence_rejected=$liveEvidenceRejected")
             }
         } finally {
             storage.toFile().deleteRecursively()
