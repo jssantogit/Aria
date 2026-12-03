@@ -352,6 +352,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
         check(target in allowed.getValue(old.phase)) {
             "A3 illegal state transition"
         }
+        check(old.pendingContentUri==null) {
+            "A3 cannot discard a reserved destination without confirmed provider rollback"
+        }
         val record=old.copy(phase=target,contentUri=null,byteCount=null,pendingContentUri=null)
         commit(items + (id to record))
         record
