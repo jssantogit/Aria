@@ -189,11 +189,15 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
 
     private fun safFixture(rejectDeletes:Boolean):SafFixture {
         val testContext=InstrumentationRegistry.getInstrumentation().context
+        val cacheDir=testContext.cacheDir
+        check(cacheDir.isDirectory || cacheDir.mkdirs()) {
+            "Unable to create isolated SAF fixture cache directory"
+        }
         A2FixtureDocumentsProvider.reset(rejectDeletes)
         return SafFixture(testContext.contentResolver,
             DocumentsContract.buildTreeDocumentUri(
                 A2FixtureDocumentsProvider.AUTHORITY,"root"),
-            testContext.cacheDir)
+            cacheDir)
     }
 
     private fun fixtureWav():ByteArray=ByteArray(128).also {
