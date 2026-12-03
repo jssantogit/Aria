@@ -1,13 +1,13 @@
 package com.music.aria.ui
 
-import com.music.aria.data.catalog.metadata.MusicBrainzShardResolution
 import com.music.aria.data.catalog.metadata.MusicBrainzManifestFloor
-import com.music.aria.data.catalog.metadata.MusicBrainzSignedShardSessionResult
+import com.music.aria.data.catalog.metadata.MusicBrainzShardResolution
 import com.music.aria.data.catalog.metadata.MusicBrainzShardResolutionStatus
-import com.music.aria.ui.screens.CanonicalCatalogSearchRow
-import com.music.aria.ui.screens.CanonicalSearchKind
+import com.music.aria.data.catalog.metadata.MusicBrainzSignedShardSessionResult
 import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.ui.screens.CanonicalCatalogSearchRow
+import com.music.aria.ui.screens.CanonicalSearchKind
 
 /**
  * Presentation bridge for the verified MusicBrainz shard result. The resolver
@@ -63,26 +63,28 @@ internal fun musicBrainzShardCommunityShelf(
 }
 
 /**
- * Recheck the completed session against the caller's current persisted floor,
- * authorization lease and wall-clock freshness before exposing rows to Compose.
+ * Recheck the current persisted floor, authorization and two independent
+ * clocks before exposing a completed live lookup to Compose. The dump may be
+ * several days old; the live recording proof must remain much shorter-lived.
  */
 internal fun currentMusicBrainzShardResolution(
     session: MusicBrainzSignedShardSessionResult,
     currentFloor: MusicBrainzManifestFloor?,
     nowEpochSeconds: Long,
-    maxAgeSeconds: Long,
+    maxSnapshotAgeSeconds: Long,
+    maxLiveProofAgeSeconds: Long,
     authorized: Boolean,
 ): MusicBrainzShardResolution? {
     val resolved = session as? MusicBrainzSignedShardSessionResult.Resolved ?: return null
     val floor = resolved.floor
-    val sessionAge = nowEpochSeconds - resolved.resolvedAtEpochSeconds
+    val resolvedAt = resolved.resolvedAtEpochSeconds
     if (!authorized || currentFloor != floor || nowEpochSeconds < 0L ||
         maxSnapshotAgeSeconds < 0L || maxLiveProofAgeSeconds < 0L ||
-        floor.snapshotEpochSeconds < 0L || floor.snapshotEpochSeconds > nowEpochSeconds ||
-        nowEpochSeconds - floor.snapshotEpochSeconds > maxSnapshotAgeSeconds ||
-        resolved.resolvedAtEpochSeconds < floor.snapshotEpochSeconds ||
-        resolved.resolvedAtEpochSeconds > nowEpochSeconds ||
-        sessionAge > maxLiveProofAgeSeconds ||
+        floor.snapshotEpochSeconds < 0L || resolvedAt < floor.snapshotEpochSeconds ||
+        resolvedAt > nowEpochSeconds || floor.snapshotEpochSeconds > nowEpochSeconds
+    ) return null
+    if (nowEpochSeconds - floor.snapshotEpochSeconds > maxSnapshotAgeSeconds ||
+        nowEpochSeconds - resolvedAt > maxLiveProofAgeSeconds ||
         resolved.result.status in setOf(
             MusicBrainzShardResolutionStatus.NOT_AUTHORIZED,
             MusicBrainzShardResolutionStatus.STALE_OR_FUTURE,
@@ -95,10 +97,11 @@ internal fun musicBrainzShardGenreDiscoveryRows(
     session: MusicBrainzSignedShardSessionResult,
     currentFloor: MusicBrainzManifestFloor?,
     nowEpochSeconds: Long,
-    maxAgeSeconds: Long,
+    maxSnapshotAgeSeconds: Long,
+    maxLiveProofAgeSeconds: Long,
     authorized: Boolean,
 ): List<CanonicalCatalogSearchRow> = currentMusicBrainzShardResolution(
-    session,currentFloor,nowEpochSeconds,maxSnapshotAgeSeconds,maxLiveProofAgeSeconds,authorized,
+    session, currentFloor, nowEpochSeconds, maxSnapshotAgeSeconds, maxLiveProofAgeSeconds, authorized,
 )?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
 
 internal fun musicBrainzShardCommunityShelf(
@@ -111,5 +114,5 @@ internal fun musicBrainzShardCommunityShelf(
     existing: List<HomeShelf>,
     visibleRecordingMbids: Set<String>,
 ): HomeShelf? = currentMusicBrainzShardResolution(
-    session,currentFloor,nowEpochSeconds,maxAgeSeconds,authorized,
-)?.let { musicBrainzShardCommunityShelf(it,existing,visibleRecordingMbids) }
+    session, currentFloor, nowEpochSeconds, maxSnapshotAgeSeconds, maxLiveProofAgeSeconds, authorized,
+)?.let { musicBrainzShardCommunityShelf(it, existing, visibleRecordingMbids) }
