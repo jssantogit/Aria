@@ -613,4 +613,15 @@ A separate bridge-style fixture gives darkwave-like candidates shared style and 
 
 Across 100 randomized-noise seeds (1,100 eligible cases), noisy metadata produced 204 SUPPORTED, 717 FAMILIAR and 179 UNKNOWN predictions against that clean oracle: 96 TP, 108 FP, 204 FN and 692 TN (47.06% precision, 32.00% recall, 16.27% UNKNOWN). Here, SUPPORTED means only that no semantically similar observed reference exists under the clean metadata oracle; it is not a prediction of liking, user-perceived novelty, satisfaction or relevance. This is a sensitivity diagnostic, not a real-catalog estimate or acoustic truth, and the distinct-label randomized result must not be used alone to justify activation.
 
-Provider disagreement still fails closed in the Room test; correlated provider errors and real taxonomy provenance remain unmodeled. The semantic-contrast lane and reranker remain test-only and disabled.
+### Provider-copy agreement stress (synthetic corruption streams)
+
+A separate 100-seed experiment feeds two synthetic metadata copies through the same conservative intersection/uncertainty contract. One scenario gives both copies the same deterministic corruption stream; the other gives them independent corruption streams. The clean overlapping-taxonomy oracle still supplies the post-selection comparison only.
+
+| Synthetic copy scenario | Supported | Familiar | Unknown | TP | FP | FN | TN | Precision | Recall | Unknown rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shared corruption stream | 204 | 717 | 179 | 96 | 108 | 204 | 692 | 47.06% | 32.00% | 16.27% |
+| Independent corruption streams | 8 | 14 | 1,078 | 4 | 4 | 296 | 796 | 50.00% | 1.33% | 98.00% |
+
+The conservative intersection reduces false positives when the two synthetic copies disagree, but it drives UNKNOWN to 98% and recall to 1.33%. When both copies share the same systematic corruption, the wrong labels agree and the result is indistinguishable from the shared-noise single-copy case. This is not evidence about actual provider independence: the copies are deterministic synthetic error streams, not real catalog providers or a source-truth oracle. Agreement cannot prove correctness or provenance.
+
+Correlated catalog errors and real taxonomy provenance remain unmodeled. The semantic-contrast lane and reranker remain test-only and disabled.
