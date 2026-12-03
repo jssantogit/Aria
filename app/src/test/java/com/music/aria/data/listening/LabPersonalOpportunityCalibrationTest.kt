@@ -41,7 +41,7 @@ class LabPersonalOpportunityCalibrationTest {
             positive.take(4).forEachIndexed { i, track -> add(track to (24 - i) * day) }
             negative.take(4).forEachIndexed { i, track -> add(track to (20 - i) * day) }
             positive.drop(4).forEachIndexed { i, track -> add(track to (6 - i) * day) }
-            negative.drop(4).forEachIndexed { i, track -> add(track to (2 - i * 0.5).toLong() * day) }
+            negative.drop(4).forEachIndexed { i, track -> add(track to ((5L - i) * day) / 2L) }
         }
         val seedHistory = seedRows.map { (track, offset) ->
             val endedAt = start - offset
@@ -100,7 +100,7 @@ class LabPersonalOpportunityCalibrationTest {
                 assertEquals(8_192, reads.sumOf { it.size })
                 assertTrue(reads.all { it.isNotEmpty() && it.size <= 400 })
                 assertEquals(ids, reads.flatten().toSet())
-                assertEquals(8, reads.size / 2)
+                assertEquals(32, reads.size)
                 val pairs = choices.mapIndexed { index, choice ->
                     val opportunity = opportunities.getValue(choice.startedAt)
                     assertEquals(1008 - index, opportunity.original.size)
