@@ -39,16 +39,16 @@ class OpportunityCalibrationReportTest(unittest.TestCase):
 
     def test_projection_displacement_is_paired_against_personalized_order(self):
         values = [
-            1, 120, 0, 0, 0, 1,
+            1, 120, 0, 0, 1, 0,
             730, 710, 711,
             0, 0, 0,
-            0, 0, 8,
+            0, 7, 1,
             80, 0, 0, 0,
             80, 0, 0, 0,
             79, 0, 1, 0,
         ]
         parsed = parse(row(values))
-        self.assertEqual((0, 0, 8), (
+        self.assertEqual((0, 7, 1), (
             parsed["projection_wins"], parsed["projection_ties"], parsed["projection_losses"]
         ))
         impossible = values.copy()
