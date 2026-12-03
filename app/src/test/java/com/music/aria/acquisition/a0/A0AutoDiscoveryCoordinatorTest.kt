@@ -54,9 +54,9 @@ class A0AutoDiscoveryCoordinatorTest {
             offers,offers.size,offers.size)
 
     private class FakeSearch(
-        private val sources:(SoulseekBatchPlan.Entry)->A0AutoDiscoveryCoordinator.SearchResult,
         private val folders:(A0ObservedCandidateHandoff.Choice,List<SoulseekBatchPlan.Entry>)->
             A0AutoDiscoveryCoordinator.SearchResult={ _,_ -> A0AutoDiscoveryCoordinator.SearchResult.NoReply },
+        private val sources:(SoulseekBatchPlan.Entry)->A0AutoDiscoveryCoordinator.SearchResult,
     ):A0AutoDiscoveryCoordinator.SearchPort {
         val requests=mutableListOf<String>()
         var folderReads=0
