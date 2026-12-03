@@ -361,6 +361,20 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(1,shadow.eligibleCount)
     }
 
+    @Test fun v2ShadowCallbackFailureCannotBlockV1Acquisition() {
+        val search=FakeSearch { entry ->
+            A0AutoDiscoveryCoordinator.SearchResult.Found(claims(listOf(entry)))
+        }
+        val done=mutableListOf<String>()
+        val result=A0AutoDiscoveryCoordinator(search,batch(done)).run(
+            entries.take(1),quality,userRequested=true,optedIn=true,
+            isCancelled={false},stillAuthorized={true},
+            onV2Shadow={ _,_ -> throw IllegalStateException("shadow-only failure") })
+
+        assertEquals(1,result.batch.published)
+        assertEquals(listOf("one"),done)
+    }
+
     @Test fun firstQueryCoveringAllFourAlbumSlotsAvoidsThreeRedundantSearches() {
         val search=FakeSearch {
             A0AutoDiscoveryCoordinator.SearchResult.Found(claims(entries))
