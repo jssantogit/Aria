@@ -3,7 +3,6 @@ package com.music.aria
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.providers.*
 import com.music.aria.ui.musicBrainzShardGenreDiscoveryRows
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -37,7 +36,7 @@ class MusicBrainzShardBundleRoundtripTest {
         val count=number("entries")
         val requiredCount=requireNotNull(System.getenv("ARIA_MB_SHARD_BUNDLE_COUNT")).toInt()
         assertEquals(requiredCount,count)
-        val now=snapshot+60 // fixed snapshot consistency, not a runtime freshness claim
+        val now=System.currentTimeMillis()/1000L
         val manifest=bounded(directory.resolve("manifest.bin"),MusicBrainzCompactManifestVerifier.MAX_BYTES)
         val signature=bounded(directory.resolve("signature.der"),80)
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
@@ -49,12 +48,15 @@ class MusicBrainzShardBundleRoundtripTest {
         val storage=Files.createTempDirectory(directory,"floor-")
         try {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
-            val admitted=store.admitBundle(manifest,signature,payloads,now,3600,true){true}
+            val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
             assertTrue("manifest bundle admission failed",admitted is MusicBrainzManifestBundleAdmission.Available)
             val bundle=(admitted as MusicBrainzManifestBundleAdmission.Available)
             val verified=bundle.manifest
             assertEquals(count,verified.entries.size)
             assertEquals(count,bundle.shards.size)
+            assertEquals("producer snapshot must bind the signed manifest",snapshot,verified.floor.snapshotEpochSeconds)
+            assertTrue("every shard must carry the manifest snapshot",
+                verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
             var total=0
             val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
             if(live) {
@@ -70,8 +72,12 @@ class MusicBrainzShardBundleRoundtripTest {
                     descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
                     choices=mapOf(capability to listOf(ProviderChoice(provider,true,0))),
                 ))
-                MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate}))
+                val ticket=requireNotNull(gate.open(capability,provider))
+                MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate})) to
+                    { gate.accept(ticket) }
             } else null
+            val liveAdapter=adapter?.first
+            val liveProviderAuthorized=adapter?.second ?: { false }
             var liveAttempts=0
             var liveAccepted=0
             var liveUnavailable=0
@@ -95,12 +101,13 @@ class MusicBrainzShardBundleRoundtripTest {
                 if(live) {
                     val session=resolveMusicBrainzSignedShard(
                         store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
-                        limit=1,maxLookups=24,maxAgeSeconds=3600,clock={now},
-                        allowInitialEnrollment=false,isAuthorized={store.isCurrent(verified.floor)},
+                        limit=1,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
+                        allowInitialEnrollment=false,
+                        isAuthorized={store.isCurrent(verified.floor) && liveProviderAuthorized()},
                     ) { mbid ->
                         val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
                         val observation=withTimeoutOrNull(45_000L) {
-                            requireNotNull(adapter).lookup(mbid,d.exactTag)
+                            requireNotNull(liveAdapter).lookup(mbid,d.exactTag)
                         } ?: MusicBrainzShardLookup.Unavailable
                         if(observation is MusicBrainzShardLookup.Observed) {
                             val proof=observation.proof
@@ -108,17 +115,17 @@ class MusicBrainzShardBundleRoundtripTest {
                                 proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids)
                                 liveIdentityMismatch++
                         }
-                        delay(2_500L)
                         observation
                     }
                     assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
                     val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
-                        session,store.currentFloor(),now,3600,300,store.isCurrent(verified.floor),
+                        session,store.currentFloor(),System.currentTimeMillis()/1000L,604800,300,
+                        store.isCurrent(verified.floor) && liveProviderAuthorized(),
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
-                    assertEquals(resolution.candidates.single().candidate.recordingMbid.toString(),
-                        currentRows.single().musicBrainzId)
+                    assertTrue("current-floor projection must preserve exact recording identity",
+                        resolution.candidates.single().candidate.recordingMbid.toString()==currentRows.single().musicBrainzId)
 
                     liveAttempts+=resolution.attemptedLookups
                     liveUnavailable+=resolution.unavailableLookups
@@ -155,7 +162,7 @@ class MusicBrainzShardBundleRoundtripTest {
         }
         val count=requireNotNull(expected.getProperty("entries")).toInt()
         val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()
-        val now=snapshot+60
+        val now=System.currentTimeMillis()/1000L
         val manifest=bounded(directory.resolve("manifest.bin"),MusicBrainzCompactManifestVerifier.MAX_BYTES)
         val signature=bounded(directory.resolve("signature.der"),80)
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
@@ -173,18 +180,28 @@ class MusicBrainzShardBundleRoundtripTest {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
             assertEquals(
                 MusicBrainzManifestBundleAdmission.ShardRejected(-1,MusicBrainzCompactShardRejection.SCOPE_MISMATCH),
-                store.admitBundle(manifest,signature,payloads.dropLast(1),now,3600,true){true},
+                store.admitBundle(manifest,signature,payloads.dropLast(1),now,604800,true){true},
             )
+            assertNull("incomplete bundle must not advance the floor",store.currentFloor())
             assertEquals(
                 MusicBrainzManifestBundleAdmission.ShardRejected(1,MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
-                store.admitBundle(manifest,signature,corrupted,now,3600,true){true},
+                store.admitBundle(manifest,signature,corrupted,now,604800,true){true},
             )
+            assertNull("missing and corrupt bundles must leave the durable floor absent",store.currentFloor())
+            assertFalse("failed admission must not leave a corrupt floor file",
+                Files.exists(storage.resolve("musicbrainz-manifest.floor")))
             assertEquals("failed bundle must not enroll or advance the floor",
                 MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
-                store.admitBundle(manifest,signature,payloads,now,3600){true})
+                store.admitBundle(manifest,signature,payloads,now,604800){true})
+            assertNull("a non-enrolled valid bundle must also leave the floor absent",store.currentFloor())
+            assertFalse("non-enrolled admission must not create a floor file",
+                Files.exists(storage.resolve("musicbrainz-manifest.floor")))
+            val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
             assertTrue("valid complete bundle should enroll atomically",
-                store.admitBundle(manifest,signature,payloads,now,3600,true){true}
-                    is MusicBrainzManifestBundleAdmission.Available)
+                admitted is MusicBrainzManifestBundleAdmission.Available)
+            val committed=(admitted as MusicBrainzManifestBundleAdmission.Available).manifest.floor
+            assertEquals("successful bundle must commit its exact floor",committed,store.currentFloor())
+            assertEquals("committed floor must retain producer snapshot",snapshot,committed.snapshotEpochSeconds)
             println("MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true")
         } finally {
             storage.toFile().deleteRecursively()
