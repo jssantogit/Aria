@@ -78,6 +78,7 @@ internal class LabRoomBaselineArm private constructor(
                     if (metrics.scoreChangedCandidates > 0) personalContextScoreChangedDecisions++
                     if (metrics.rankingChanged) personalContextOrderChangedDecisions++
                 },
+                artistIds = { credits.toMap() },
                 openScope = {
                     MusicSemanticEvidenceReader(availability).openReadScope(conservativeCopies = true)?.let { delegate ->
                         object : MusicSemanticReadScope {
