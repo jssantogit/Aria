@@ -125,6 +125,10 @@ class LabPersonalOpportunityCalibrationTest {
                 val afterTopStyles = (0..3).map { style -> afterTop.count { styleById.getValue(it) == style } }
                 assertEquals(80, beforeTopStyles.sum())
                 assertEquals(80, afterTopStyles.sum())
+                assertEquals(0, promotedStyleCounts[0])
+                assertEquals(0, promotedStyleCounts[1])
+                assertTrue(afterTopStyles[0] <= beforeTopStyles[0])
+                assertTrue(afterTopStyles[2] + afterTopStyles[3] >= beforeTopStyles[2] + beforeTopStyles[3])
                 val beforeHits = pairs.count { it.first <= 10 }
                 val afterHits = pairs.count { it.second <= 10 }
                 val wins = pairs.count { it.second < it.first }
