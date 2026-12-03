@@ -101,14 +101,16 @@ class LabPersonalOpportunityCalibrationTest {
                 assertTrue(reads.all { it.isNotEmpty() && it.size <= 400 })
                 assertEquals(ids, reads.flatten().toSet())
                 assertEquals(32, reads.size)
-                val pairs = choices.mapIndexed { index, choice ->
+                val ranks = choices.mapIndexed { index, choice ->
+                    val baselineRank = baselineRanks.getValue(choice.startedAt).indexOf(choice.recordingId) + 1
                     val opportunity = opportunities.getValue(choice.startedAt)
                     assertEquals(1008 - index, opportunity.original.size)
-                    val before = opportunity.original.indexOf(choice.recordingId) + 1
-                    val after = opportunity.projected.indexOf(choice.recordingId) + 1
-                    assertTrue(before in 1..opportunity.original.size)
-                    assertTrue(after in 1..opportunity.projected.size)
-                    before to after
+                    val personalRank = opportunity.original.indexOf(choice.recordingId) + 1
+                    val projectedRank = opportunity.projected.indexOf(choice.recordingId) + 1
+                    assertTrue(baselineRank in 1..ids.size)
+                    assertTrue(personalRank in 1..opportunity.original.size)
+                    assertTrue(projectedRank in 1..opportunity.projected.size)
+                    Triple(baselineRank, personalRank, projectedRank)
                 }
                 val sourceRanks = opportunities.values.mapNotNull { it.promotedFromRank }
                 val promotedStyles = opportunities.values.mapNotNull { opportunity ->
@@ -120,27 +122,32 @@ class LabPersonalOpportunityCalibrationTest {
                 assertEquals(8, sourceRanks.size)
                 assertEquals(sourceRanks.size, promotedStyles.size)
                 assertEquals(sourceRanks.size, promotedStyleCounts.sum())
-                val beforeTop = opportunities.values.flatMap { it.original.take(10) }
-                val afterTop = opportunities.values.flatMap { it.projected.take(10) }
-                val beforeTopStyles = (0..3).map { style -> beforeTop.count { styleById.getValue(it) == style } }
-                val afterTopStyles = (0..3).map { style -> afterTop.count { styleById.getValue(it) == style } }
-                assertEquals(80, beforeTopStyles.sum())
-                assertEquals(80, afterTopStyles.sum())
-                assertEquals(listOf(80, 0, 0, 0), beforeTopStyles)
-                assertEquals(listOf(72, 0, promotedStyleCounts[2], promotedStyleCounts[3]), afterTopStyles)
+                val baselineTop = baselineRanks.values.flatMap { it.take(10) }
+                val personalTop = opportunities.values.flatMap { it.original.take(10) }
+                val projectedTop = opportunities.values.flatMap { it.projected.take(10) }
+                val baselineTopStyles = (0..3).map { style -> baselineTop.count { styleById.getValue(it) == style } }
+                val personalTopStyles = (0..3).map { style -> personalTop.count { styleById.getValue(it) == style } }
+                val projectedTopStyles = (0..3).map { style -> projectedTop.count { styleById.getValue(it) == style } }
+                assertEquals(80, baselineTopStyles.sum())
+                assertEquals(80, personalTopStyles.sum())
+                assertEquals(80, projectedTopStyles.sum())
+                assertEquals(listOf(80, 0, 0, 0), personalTopStyles)
+                assertEquals(listOf(72, 0, promotedStyleCounts[2], promotedStyleCounts[3]), projectedTopStyles)
                 assertEquals(0, promotedStyleCounts[0])
                 assertEquals(0, promotedStyleCounts[1])
-                assertTrue(afterTopStyles[0] <= beforeTopStyles[0])
-                assertTrue(afterTopStyles[2] + afterTopStyles[3] >= beforeTopStyles[2] + beforeTopStyles[3])
-                val beforeHits = pairs.count { it.first <= 10 }
-                val afterHits = pairs.count { it.second <= 10 }
-                val wins = pairs.count { it.second < it.first }
-                val ties = pairs.count { it.second == it.first }
-                val losses = pairs.count { it.second > it.first }
-                println((listOf("ARIA_PERSONAL_OPPORTUNITY_CAL_V1", 1, "CLEAN", 1024, 8,
+                assertTrue(projectedTopStyles[0] <= personalTopStyles[0])
+                assertTrue(projectedTopStyles[2] + projectedTopStyles[3] >= personalTopStyles[2] + personalTopStyles[3])
+                val baselineHits = ranks.count { it.first <= 10 }
+                val personalHits = ranks.count { it.second <= 10 }
+                val projectedHits = ranks.count { it.third <= 10 }
+                val projectionWins = ranks.count { it.third < it.second }
+                val projectionTies = ranks.count { it.third == it.second }
+                val projectionLosses = ranks.count { it.third > it.second }
+                println((listOf("ARIA_PERSONAL_OPPORTUNITY_CAL_V2", 1, "CLEAN", 1024, 8,
                     sourceRanks.size, sourceRanks.sum()) + promotedStyleCounts +
-                    listOf(pairs.sumOf { it.first }, pairs.sumOf { it.second }, beforeHits, afterHits,
-                        wins, ties, losses) + beforeTopStyles + afterTopStyles).joinToString(","))
+                    listOf(ranks.sumOf { it.first }, ranks.sumOf { it.second }, ranks.sumOf { it.third },
+                        baselineHits, personalHits, projectedHits, projectionWins, projectionTies, projectionLosses) +
+                    baselineTopStyles + personalTopStyles + projectedTopStyles).joinToString(","))
             } finally {
                 personal.close()
             }
