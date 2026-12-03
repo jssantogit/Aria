@@ -48,7 +48,7 @@ internal class LabPersonalSeedSelector(
     /** Bounded top-K with a per-artist cap; all state is O(capacity). */
     private class ArtistBoundedTopK(
         private val limit: Int,
-        private val perArtist: Int,
+        private val perGroup: Int,
         private val order: Comparator<LabPersonalEvidenceSeed>,
     ) {
         private val queue = PriorityQueue(order.reversed())
@@ -73,7 +73,7 @@ internal class LabPersonalSeedSelector(
             if (limit == 0) return
             val key = artistId to polarity
             val artistRows = byArtistPolarity[key].orEmpty()
-            if (artistRows.size < perArtist) {
+            if (artistRows.size < perGroup) {
                 if (queue.size < limit) {
                     insert(seed, key)
                 } else {
@@ -96,9 +96,9 @@ internal class LabPersonalSeedSelector(
     }
 
     private val unsaturated = mutableListOf<LabPersonalEvidenceSeed>()
-    private val global = ArtistBoundedTopK(capacity, perArtist = 2, order = bestFirst)
-    private val positive = ArtistBoundedTopK(reservePerPolarity, perArtist = 1, order = bestFirst)
-    private val negative = ArtistBoundedTopK(reservePerPolarity, perArtist = 1, order = bestFirst)
+    private val global = ArtistBoundedTopK(capacity, perGroup = 2, order = bestFirst)
+    private val positive = ArtistBoundedTopK(reservePerPolarity, perGroup = 1, order = bestFirst)
+    private val negative = ArtistBoundedTopK(reservePerPolarity, perGroup = 1, order = bestFirst)
     var available: Int = 0
         private set
 
