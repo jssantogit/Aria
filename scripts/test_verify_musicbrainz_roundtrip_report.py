@@ -26,7 +26,7 @@ def fixture(root, *, live=None):
     xml.write_text(
         '<testsuite tests="2" skipped="0" failures="0" errors="0">'
         '<testcase name="everySignedBundleEntryMatchesProducerAggregate">'
-        '<system-out>' + "\\n".join(lines) + '</system-out></testcase>'
+        '<system-out>' + "\n".join(lines) + '</system-out></testcase>'
         '<testcase name="corruptBundleDoesNotAdvanceTheDurableFloor">'
         '<system-out>MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true</system-out>'
         '</testcase></testsuite>',
