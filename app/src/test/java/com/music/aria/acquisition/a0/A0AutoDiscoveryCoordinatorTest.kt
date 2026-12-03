@@ -412,6 +412,22 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(0,report.candidateCount)
     }
 
+    @Test fun v2ShadowAbstainsWhenTheBoundedOfferSampleWouldOverflow() {
+        val target=entries.first()
+        val one=shadowChoices(target,listOf(Triple("peer-a",4_800_000L,320))).single()
+        val offers=List(129){one}
+        val report=A0V2ShadowComparison.compare(
+            target,listOf(target),quality,offers,sampleTruncated=false,
+            v1=v1ShadowDecision(offers))
+
+        assertEquals(A0V2SelectionPolicy.Status.ABSTAIN,report.status)
+        assertEquals(A0V2SelectionPolicy.Reason.INCOMPLETE_SAMPLE,report.reason)
+        assertEquals(A0V2ShadowComparison.Agreement.V2_ABSTAINED,report.agreement)
+        assertEquals(129,report.offerCount)
+        assertEquals(0,report.candidateCount)
+        assertTrue(report.sampleIncomplete)
+    }
+
     @Test fun v2ShadowRejectsDifferentByteClaimsInsteadOfBreakingTheTieByAvailability() {
         val target=entries.first()
         val offers=shadowChoices(target,listOf(
