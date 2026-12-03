@@ -170,4 +170,23 @@ class LabPersonalContentLearnerTest {
             mapOf("a1" to "artist-a"))
         assertTrue(incomplete.isEmpty())
     }
+
+    @Test fun saturatedLearnerWindowSelectsIndependentArtistsBeforeTheRecordingCap() = runTest {
+        val positive = (0 until 160).map { "a-positive-${it.toString().padStart(3, '0')}" }
+        val negative = listOf("z-negative-b", "z-negative-c")
+        val candidate = "zz-candidate"
+        val ids = positive + negative + candidate
+        val metadata = ids.associateWith { row(it) }
+        val ratings = positive.map { rating(it, 10, 5.0) } +
+            negative.map { rating(it, 10, 1.0) }
+        val artistIds = positive.associateWith { "artist-a" } +
+            mapOf("z-negative-b" to "artist-b", "z-negative-c" to "artist-c", candidate to "artist-new")
+        val learner = LabPersonalContentLearner()
+        val raw = learner.predict(cutoff, emptyList(), ratings, metadata)
+        val balanced = learner.predict(cutoff, emptyList(), ratings, metadata, artistIds)
+        assertEquals(128, raw.getValue(candidate).olderSupport)
+        assertTrue(raw.getValue(candidate).affinity > 0.99)
+        assertEquals(3, balanced.getValue(candidate).olderSupport)
+        assertEquals(-0.25, balanced.getValue(candidate).affinity, 1e-12)
+    }
 }
