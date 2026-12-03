@@ -75,6 +75,11 @@ jobs:
             --tests 'com.music.aria.acquisition.a0.A0AppleMusic*Test' \
             --tests 'com.music.aria.acquisition.a0.A0Discogs*Test' \
             --tests 'com.music.aria.acquisition.a0.A0NativeEditionPreparationTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoJobJournalTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoScratchRecoveryTest' \
+            --tests 'com.music.aria.acquisition.a0.A0ObservedScratchRecoveryTest' \
+            --tests 'com.music.aria.acquisition.a0.A0BoundedPeerClaimLedgerTest' \
+            --tests 'com.music.aria.acquisition.a0.A0AutoRetrySequencerTest' \
             --tests 'com.music.aria.acquisition.a0.A0AndroidAutoConsentTest' \
             --tests 'com.music.aria.acquisition.a0.A0AutoConsentPolicyTest' \
             --tests 'com.music.aria.ui.screens.CanonicalNativeEditionMenuTest' \
