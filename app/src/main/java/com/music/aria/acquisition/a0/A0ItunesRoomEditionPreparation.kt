@@ -92,6 +92,29 @@ internal object A0ItunesRoomEditionPreparation {
         }
 
         /**
+         * Worker-owned refresh after queue admission. It deliberately bypasses
+         * the menu preview's consumed bit, but still requires the same live
+         * provider lease, storefront, album and exact prepared Room batch.
+         */
+        internal suspend fun revalidateForWorker(
+            lookup:ItunesCatalogResult,
+            candidates:List<MusicBrainzCatalogReleaseDetail>,
+            candidateObservationComplete:Boolean,
+            verifiedReverseUpc:String?,
+        ):Boolean = try {
+            checkpoint.withLock {
+                withLease(session) {
+                    val fresh=session.project(storefront,albumId,lookup,candidates,
+                        candidateObservationComplete,verifiedReverseUpc) ?: return@withLease false
+                    batch.withRevalidatedEntries(reader,fresh,session::isCurrent) { true } &&
+                        session.isCurrent()
+                }
+            }
+        } catch(cancelled:CancellationException) {
+            throw cancelled
+        } catch(_:Exception) { false }
+
+        /**
          * Re-observe the same native iTunes album, revalidate every canonical
          * slot and Room fact, then commit the existing queue while both source
          * and DOWNLOAD tickets are still current. No entries escape the callback.

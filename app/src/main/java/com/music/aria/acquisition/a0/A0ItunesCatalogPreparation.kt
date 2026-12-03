@@ -65,6 +65,11 @@ internal class A0ItunesCatalogPreparation(
                             local.revalidate(it.lookup, it.candidates, true, it.verifiedReverseUpc)
                         } ?: false
                     },
+                    workerRefresh = {
+                        observe(session, storefront, albumId)?.let {
+                            local.revalidateForWorker(it.lookup,it.candidates,true,it.verifiedReverseUpc)
+                        } ?: false
+                    },
                     commit = { downloadLease, expectedGeneration, queueCurrent, queue ->
                         val fresh = observe(session, storefront, albumId)
                         fresh != null && local.submit(fresh.lookup, fresh.candidates, true,
@@ -99,6 +104,7 @@ internal class A0ItunesCatalogPreparation(
         private val session: A0ItunesNativeEditionProof,
         private val local: A0ItunesRoomEditionPreparation.Preview,
         private val refresh: suspend () -> Boolean,
+        private val workerRefresh: suspend () -> Boolean,
         private val commit: suspend (ProviderReadLease, Long, () -> Boolean, A0NativeEditionQueueCommit) -> Boolean,
     ) {
         private val mutex = Mutex()
@@ -126,6 +132,15 @@ internal class A0ItunesCatalogPreparation(
                 revoked = true
                 false
             }
+        }
+
+        /** Fresh source/Room checkpoint owned by the queued worker, not the disposed menu. */
+        internal suspend fun refreshForWorker():Boolean = mutex.withLock {
+            try {
+                session.isCurrent() && withLease(session) { workerRefresh() } && session.isCurrent()
+            } catch(cancelled:CancellationException) {
+                throw cancelled
+            } catch(_:Exception) { false }
         }
 
         /** Fresh native observation + exact Room proof + atomic provider/download queue commit. */

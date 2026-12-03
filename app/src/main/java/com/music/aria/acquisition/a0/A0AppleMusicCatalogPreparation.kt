@@ -154,6 +154,15 @@ internal class A0AppleMusicCatalogPreparation(
             }
         }
 
+        /** Fresh native/Room checkpoint for the queued worker; independent of the consumed menu preview. */
+        internal suspend fun refreshForWorker():Boolean = mutex.withLock {
+            try {
+                session.isCurrent() && withLease(session) { refresh() } && session.isCurrent()
+            } catch(cancelled:CancellationException) {
+                throw cancelled
+            } catch(_:Exception) { false }
+        }
+
         /** Fresh native observation + exact Room proof + atomic source/download queue commit. */
         internal suspend fun submit(
             downloadLease: ProviderReadLease,
