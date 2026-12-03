@@ -58,6 +58,8 @@ class MusicBrainzShardLookupAdapterTest {
     @Test fun absentAmbiguousOrNonpositiveTagAndInvalidCreditDoNotRequestRelease() = runBlocking {
         for (rec in listOf(
             recordingJson(tags="[]"),
+            recordingJson(title="Dance Practice"),
+            recordingJson(title="Music Video Version"),
             recordingJson(tags="""[{"name":"jazz fusion rock","count":9}]"""),
             recordingJson(tags="""[{"name":"jazz fusion","count":0}]"""),
             recordingJson(tags="""[{"name":"jazz fusion","count":1},{"name":"jazz fusion","count":2}]"""),
