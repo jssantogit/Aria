@@ -4,6 +4,9 @@ on:
     branches: [experiment/musicbrainz-shard-manifest-20261202]
 permissions:
   contents: read
+concurrency:
+  group: musicbrainz-shard-manifest-contract
+  cancel-in-progress: true
 jobs:
   manifest:
     runs-on: ubuntu-latest
