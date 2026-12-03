@@ -122,6 +122,7 @@ internal class A0NativeEditionPreparation(
         val trackCount:Int,
         val refresh:suspend ()->Boolean,
         internal val evidenceLease:ProviderReadLease?=null,
+        internal val workerRevalidate:suspend ()->Boolean = { false },
         private val commit:suspend (
             ProviderReadLease,Long,()->Boolean,A0NativeEditionQueueCommit,
         )->Boolean = { _,_,_,_ -> false },
@@ -310,7 +311,8 @@ internal class A0NativeEditionPreparation(
                     is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.storefront,target.albumId,revision,current,quality)
                         ?.let { preview ->
-                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease) { lease,expectedGeneration,queueCurrent,queue ->
+                            Observation(preview.trackCount,preview::revalidate,preview.evidenceLease,
+                                workerRevalidate=preview::revalidateForWorker) { lease,expectedGeneration,queueCurrent,queue ->
                                 preview.submit(lease,expectedGeneration,queueCurrent,queue)
                             }
                         }
