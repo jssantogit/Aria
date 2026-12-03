@@ -47,30 +47,44 @@ internal class LabPersonalContentProfile(
     recent: List<LabPersonalEvidenceSeed>,
     donorMetadata: Map<String, MusicSemanticEvidence>,
     context: List<LabPersonalEvidenceSeed> = emptyList(),
+    artistIds: Map<String, String> = emptyMap(),
 ) {
-    private data class Donor(val seed: LabPersonalEvidenceSeed, val evidence: MusicSemanticEvidence)
+    private data class Donor(
+        val seed: LabPersonalEvidenceSeed,
+        val evidence: MusicSemanticEvidence,
+        val artistId: String,
+    )
     private val fields = MusicSemanticField.values()
     private fun bind(rows: List<LabPersonalEvidenceSeed>, donorMetadata: Map<String, MusicSemanticEvidence>): List<Donor> {
         require(rows.size <= 128 && rows.map { it.recordingId }.distinct().size == rows.size)
-        return rows.sortedBy { it.recordingId }.map { Donor(it, donorMetadata.getValue(it.recordingId)) }
-            .filter { hasUsableFields(it.evidence) }
+        return rows.sortedBy { it.recordingId }.map {
+            Donor(it, donorMetadata.getValue(it.recordingId), artistIds[it.recordingId] ?: it.recordingId)
+        }.filter { hasUsableFields(it.evidence) }
     }
     private val olderDonors = bind(older, donorMetadata)
     private val recentDonors = bind(recent, donorMetadata)
     private val contextDonors = bind(context, donorMetadata)
     init {
         require(context.size <= 16 && context.all { !it.explicit && it.target == 1.0 && it.weight <= 0.5 })
-        require(donorMetadata.keys == (older + recent + context).mapTo(hashSetOf()) { it.recordingId })
+        val donorIds = (older + recent + context).mapTo(hashSetOf()) { it.recordingId }
+        require(donorMetadata.keys == donorIds)
         require(donorMetadata.all { (id, row) -> id == row.recordingId })
+        require(artistIds.isEmpty() || artistIds.keys == donorIds)
+        require(artistIds.values.all { it.isNotBlank() })
     }
+
+    private fun independentArtistCount(rows: List<Donor>): Int = rows.map { it.artistId }.distinct().size
 
     /**
      * Necessary (not sufficient) support for any prediction. A donor can match
      * two channels only if it has two complete, nonempty label fields itself.
-     * Each horizon requires two such donors independently; tempo is not a label.
+     * Each horizon requires two independent artists, not merely two recordings.
+     * Multiple recordings from one artist share one capped contribution.
      */
     val hasPotentialSupport: Boolean =
-        olderDonors.size >= 2 || recentDonors.size >= 2 || contextDonors.size >= 2
+        independentArtistCount(olderDonors) >= 2 ||
+            independentArtistCount(recentDonors) >= 2 ||
+            independentArtistCount(contextDonors) >= 2
 
     private fun hasUsableFields(evidence: MusicSemanticEvidence): Boolean =
         fields.count { field ->
@@ -101,16 +115,24 @@ internal class LabPersonalContentProfile(
     private data class Window(val affinity: Double, val support: Int)
 
     private fun window(candidate: MusicSemanticEvidence, rows: List<Donor>): Window? {
-        if (rows.size < 2) return null
+        if (independentArtistCount(rows) < 2) return null
         var numerator = 0.0
         var mass = 0.0
         var support = 0
-        for ((seed, evidence) in rows) {
-            if (seed.recordingId == candidate.recordingId) continue
-            val match = similarity(candidate, evidence) ?: continue
-            val weight = match * seed.weight
-            numerator += weight * seed.target
-            mass += weight
+        for ((_, donors) in rows.groupBy { it.artistId }.toSortedMap()) {
+            var artistNumerator = 0.0
+            var artistMass = 0.0
+            for ((seed, evidence, _) in donors) {
+                if (seed.recordingId == candidate.recordingId) continue
+                val match = similarity(candidate, evidence) ?: continue
+                val weight = match * seed.weight
+                artistNumerator += weight * seed.target
+                artistMass += weight
+            }
+            if (artistMass <= 0.0) continue
+            val cappedMass = artistMass.coerceAtMost(1.0)
+            numerator += cappedMass * (artistNumerator / artistMass)
+            mass += cappedMass
             support++
         }
         if (support < 2) return null
