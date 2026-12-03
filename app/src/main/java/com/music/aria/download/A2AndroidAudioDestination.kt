@@ -32,6 +32,7 @@ internal object A2AndroidAudioDestination {
         observedSha256:String,
         isCancelled:()->Boolean={false},
         onDestinationReserved:(String)->Unit={},
+        onDestinationIdentityChanged:(String,String)->Unit={_,_->},
         onDestinationAborted:(String)->Unit={},
     ):A2LocalAudioPublisher.Published {
         check(Looper.myLooper()!=Looper.getMainLooper()) {
@@ -55,7 +56,7 @@ internal object A2AndroidAudioDestination {
                         is A1DownloadDestinationPolicy.Target.GrantedTree ->
                             newDocumentTreeEntry(app,Uri.parse(target.treeUri),name,mime)
                     }
-            },onDestinationReserved,onDestinationAborted,isCancelled
+            },onDestinationReserved,onDestinationIdentityChanged,onDestinationAborted,isCancelled
         )
     }
 
@@ -122,7 +123,22 @@ internal object A2AndroidAudioDestination {
             !DocumentsContract.isTreeUri(tree)) {
             throw IOException("A2 SAF folder permission is no longer available")
         }
-        val resolver=context.contentResolver
+        return A2SafDocumentDestination.createPending(
+            context.contentResolver,tree,name,mime)
+    }
+}
+
+/**
+ * SAF destination adapter kept separate so an Android DocumentsProvider fixture
+ * can exercise real DocumentsContract create/rename/query/delete semantics.
+ * It deliberately does not claim rename atomicity or URI stability.
+ */
+internal object A2SafDocumentDestination {
+    fun createPending(
+        resolver:ContentResolver,tree:Uri,name:String,mime:String,
+    ):A2LocalAudioPublisher.PendingDestination {
+        if(!DocumentsContract.isTreeUri(tree))
+            throw IOException("A2 invalid SAF tree URI")
         val root=try {
             DocumentsContract.buildDocumentUriUsingTree(tree,
                 DocumentsContract.getTreeDocumentId(tree))
@@ -137,18 +153,19 @@ internal object A2AndroidAudioDestination {
         var created:Uri=temp
         return object:A2LocalAudioPublisher.PendingDestination {
             override fun recoveryUri():String=temp.toString()
+            override fun currentUri():String=created.toString()
 
             override fun openStream():OutputStream=
                 resolver.openOutputStream(created,"w")
                     ?:throw IOException("A2 SAF temporary document cannot be written")
 
             override fun publish():String {
-                // Recheck before rename, so a conflict during copying normally
-                // fails without silently replacing another user's file.
                 if(hasChildName(resolver,tree,name))
                     throw IOException("A2 destination filename appeared during copy")
                 val renamed=DocumentsContract.renameDocument(resolver,created,name)
                     ?:throw IOException("A2 SAF provider cannot finalize document")
+                // Update immediately: later verification may throw, but A2 can
+                // still record this provider-returned identity before abort.
                 created=renamed
                 val actual=resolver.query(renamed,
                     arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
@@ -159,6 +176,7 @@ internal object A2AndroidAudioDestination {
                     throw IOException("A2 SAF provider did not preserve filename")
                 return renamed.toString()
             }
+
             override fun abort():Boolean {
                 val removed=runCatching {
                     DocumentsContract.deleteDocument(resolver,created)
@@ -171,7 +189,7 @@ internal object A2AndroidAudioDestination {
     }
 
     private fun hasChildName(
-        resolver:ContentResolver,tree:Uri,expectedName:String
+        resolver:ContentResolver,tree:Uri,expectedName:String,
     ):Boolean {
         val children=try {
             DocumentsContract.buildChildDocumentsUriUsingTree(tree,
