@@ -302,4 +302,53 @@ class MusicBrainzCompactManifestTest {
         }
     }
 
+
+    @Test fun concurrentManifestAdmissionsNeverMoveTheFloorBackwards() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-floor-race")
+        try {
+            val older=manifest(generation=2)
+            val newer=manifest(generation=3)
+            val start=java.util.concurrent.CountDownLatch(1)
+            val pool=java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val first=pool.submit<MusicBrainzManifestRead?> {
+                    start.await()
+                    MusicBrainzManifestFloorStore(directory,key.public)
+                        .admit(older,sign(older),now,3600,true){true}
+                }
+                val second=pool.submit<MusicBrainzManifestRead?> {
+                    start.await()
+                    MusicBrainzManifestFloorStore(directory,key.public)
+                        .admit(newer,sign(newer),now,3600,true){true}
+                }
+                start.countDown()
+                first.get(30,java.util.concurrent.TimeUnit.SECONDS)
+                val advanced=second.get(30,java.util.concurrent.TimeUnit.SECONDS)
+                assertTrue(advanced is MusicBrainzManifestRead.Available)
+                val reopened=MusicBrainzManifestFloorStore(directory,key.public)
+                val finalFloor=(advanced as MusicBrainzManifestRead.Available).manifest.floor
+                assertTrue(reopened.isCurrent(finalFloor))
+                assertEquals(3L,finalFloor.generation)
+                val rollback=reopened.admit(older,sign(older),now,3600){true}
+                reject(requireNotNull(rollback),MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+            } finally {
+                pool.shutdownNow()
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun missingStorageDirectoryCannotSilentlyEnrollOrAdmit() {
+        val parent=java.nio.file.Files.createTempDirectory("mb-floor-missing")
+        try {
+            val missing=parent.resolve("not-created")
+            val store=MusicBrainzManifestFloorStore(missing,key.public)
+            assertNull(store.admit(manifest(),sign(manifest()),now,3600,true){true})
+            assertFalse(java.nio.file.Files.exists(missing))
+        } finally {
+            parent.toFile().deleteRecursively()
+        }
+    }
+
 }
