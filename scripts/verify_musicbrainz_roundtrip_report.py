@@ -12,7 +12,7 @@ LIVE_PATTERN = re.compile(
 )
 INTEGRITY_PATTERN = "MB_ROUNDTRIP_INTEGRITY entries={count} shards={count} signature_verified=true digests_verified=true"
 AUTHORIZATION_PATTERN = re.compile(
-    r"MB_ROUNDTRIP_AUTHORIZATION preflight_denied=1 checks=(\d+) denied=0"
+    r"MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=(\d+) denied=0"
 )
 
 def validate(expected_path, result_path, required, require_live=False):
