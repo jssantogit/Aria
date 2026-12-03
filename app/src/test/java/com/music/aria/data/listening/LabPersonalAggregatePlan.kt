@@ -28,9 +28,10 @@ internal data class LabPersonalAggregatePlan(
 /**
  * Query-local bounded selection. No user count, raw event retention, or model
  * persistence. Unsaturated windows preserve all seeds. At saturation the global
- * set keeps at most two recordings per canonical artist, ordered by explicit
- * stars, evidence strength and canonical recording ID. Optional polarity
- * reserves are selected from distinct artists per sign.
+ * set keeps at most two recordings per canonical artist and polarity, ordered
+ * by explicit stars, evidence strength and canonical recording ID. This retains
+ * mixed feedback from one artist without letting its catalog dominate. Optional
+ * polarity reserves are selected from distinct artists per sign.
  */
 internal class LabPersonalSeedSelector(
     private val capacity: Int = 128,
@@ -51,34 +52,35 @@ internal class LabPersonalSeedSelector(
         private val order: Comparator<LabPersonalEvidenceSeed>,
     ) {
         private val queue = PriorityQueue(order.reversed())
-        private val byArtist = linkedMapOf<String, MutableList<LabPersonalEvidenceSeed>>()
-        private val artistByRecording = hashMapOf<String, String>()
+        private val byArtistPolarity = linkedMapOf<Pair<String, Int>, MutableList<LabPersonalEvidenceSeed>>()
+        private val artistPolarityByRecording = hashMapOf<String, Pair<String, Int>>()
 
-        private fun insert(seed: LabPersonalEvidenceSeed, artistId: String) {
+        private fun insert(seed: LabPersonalEvidenceSeed, key: Pair<String, Int>) {
             queue.add(seed)
-            byArtist.getOrPut(artistId) { mutableListOf() }.add(seed)
-            artistByRecording[seed.recordingId] = artistId
+            byArtistPolarity.getOrPut(key) { mutableListOf() }.add(seed)
+            artistPolarityByRecording[seed.recordingId] = key
         }
 
         private fun remove(seed: LabPersonalEvidenceSeed) {
             queue.remove(seed)
-            val artistId = artistByRecording.remove(seed.recordingId) ?: return
-            val rows = byArtist.getValue(artistId)
+            val key = artistPolarityByRecording.remove(seed.recordingId) ?: return
+            val rows = byArtistPolarity.getValue(key)
             rows.remove(seed)
-            if (rows.isEmpty()) byArtist.remove(artistId)
+            if (rows.isEmpty()) byArtistPolarity.remove(key)
         }
 
-        fun add(seed: LabPersonalEvidenceSeed, artistId: String) {
+        fun add(seed: LabPersonalEvidenceSeed, artistId: String, polarity: Int = 0) {
             if (limit == 0) return
-            val artistRows = byArtist[artistId].orEmpty()
+            val key = artistId to polarity
+            val artistRows = byArtistPolarity[key].orEmpty()
             if (artistRows.size < perArtist) {
                 if (queue.size < limit) {
-                    insert(seed, artistId)
+                    insert(seed, key)
                 } else {
                     val worst = queue.element()
                     if (order.compare(seed, worst) < 0) {
                         remove(worst)
-                        insert(seed, artistId)
+                        insert(seed, key)
                     }
                 }
                 return
@@ -86,7 +88,7 @@ internal class LabPersonalSeedSelector(
             val worstForArtist = artistRows.maxWithOrNull(order) ?: return
             if (order.compare(seed, worstForArtist) < 0) {
                 remove(worstForArtist)
-                insert(seed, artistId)
+                insert(seed, key)
             }
         }
 
@@ -106,7 +108,7 @@ internal class LabPersonalSeedSelector(
         if (available > capacity) unsaturated.clear()
         else if (!artistId.isNullOrBlank()) unsaturated.add(seed)
         if (artistId.isNullOrBlank()) return
-        global.add(seed, artistId)
+        global.add(seed, artistId, if (seed.target > 0.0) 1 else -1)
         if (reservePerPolarity > 0) {
             (if (seed.target > 0.0) positive else negative).add(seed, artistId)
         }
