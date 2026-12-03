@@ -27,8 +27,10 @@ internal data class LabPersonalAggregatePlan(
 
 /**
  * Query-local bounded selection. No user count, raw event retention, or model
- * persistence. At the cap this deliberately prioritizes explicit stars, then
- * stronger evidence, then canonical identity, rather than raw-event recency.
+ * persistence. Unsaturated windows preserve all seeds. At saturation the global
+ * set keeps at most two recordings per canonical artist, ordered by explicit
+ * stars, evidence strength and canonical recording ID. Optional polarity
+ * reserves are selected from distinct artists per sign.
  */
 internal class LabPersonalSeedSelector(
     private val capacity: Int = 128,
