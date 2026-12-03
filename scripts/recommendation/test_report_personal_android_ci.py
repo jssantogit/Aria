@@ -37,6 +37,8 @@ SEMANTIC_CONTRAST_ROWS = [
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,RANDOMIZED_NOISY,100,1100,700,400,352,569,179,287,65,413,335",
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,ABSENT,100,1100,700,400,0,0,1100,0,0,700,400",
     "ARIA_PERSONAL_SEMANTIC_OVERLAP_V1,1,BRIDGED_DARKWAVE_RANDOMIZED_NOISY,100,1100,300,800,204,717,179,96,108,204,692",
+    "ARIA_PERSONAL_SEMANTIC_COPY_V1,1,SHARED_CORRUPTION_STREAM,100,1100,300,800,204,717,179,96,108,204,692",
+    "ARIA_PERSONAL_SEMANTIC_COPY_V1,1,INDEPENDENT_CORRUPTION_STREAMS,100,1100,300,800,8,14,1078,4,4,296,796",
 ]
 
 
@@ -111,6 +113,19 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertAlmostEqual(96 / 300, overlap["recall"])
         self.assertAlmostEqual(108 / 800, overlap["false_positive_rate"])
         self.assertAlmostEqual(179 / 1100, overlap["unknown_rate"])
+        copy_stress = contrast["copy_agreement_stress"]
+        shared = copy_stress["SHARED_CORRUPTION_STREAM"]
+        self.assertEqual((204, 717, 179), (shared["supported"], shared["familiar"], shared["unknown"]))
+        self.assertAlmostEqual(96 / 204, shared["precision"])
+        self.assertAlmostEqual(96 / 300, shared["recall"])
+        self.assertAlmostEqual(108 / 800, shared["false_positive_rate"])
+        independent = copy_stress["INDEPENDENT_CORRUPTION_STREAMS"]
+        self.assertEqual((8, 14, 1078),
+                         (independent["supported"], independent["familiar"], independent["unknown"]))
+        self.assertAlmostEqual(4 / 8, independent["precision"])
+        self.assertAlmostEqual(4 / 300, independent["recall"])
+        self.assertAlmostEqual(4 / 800, independent["false_positive_rate"])
+        self.assertAlmostEqual(1078 / 1100, independent["unknown_rate"])
         clean = result["independent_opportunity_calibration"]["first_clean_displacement"]
         first = clean["first_displaced_choice"]
         self.assertEqual("opportunity-v1-0001", first["recording_id"])
@@ -193,14 +208,36 @@ class AndroidLabReportTest(unittest.TestCase):
 
     def test_missing_overlapping_taxonomy_row_cannot_pass(self):
         self.complete()
-        self.write(SEMANTIC_CONTRAST_SUITE, SEMANTIC_CONTRAST_ROWS[:-1], per_case=True)
+        rows = [row for row in SEMANTIC_CONTRAST_ROWS
+                if not row.startswith("ARIA_PERSONAL_SEMANTIC_OVERLAP_V1,")]
+        self.write(SEMANTIC_CONTRAST_SUITE, rows, per_case=True)
         with self.assertRaises(ValueError):
             report(self.directory)
 
     def test_overlapping_taxonomy_rejects_inconsistent_counts(self):
         self.complete()
         bad = list(SEMANTIC_CONTRAST_ROWS)
-        bad[-1] = bad[-1].replace(",204,717,179,96,108,204,692", ",205,717,179,96,108,204,692")
+        index = next(i for i, row in enumerate(bad)
+                     if row.startswith("ARIA_PERSONAL_SEMANTIC_OVERLAP_V1,"))
+        bad[index] = bad[index].replace(",204,717,179,96,108,204,692", ",205,717,179,96,108,204,692")
+        self.write(SEMANTIC_CONTRAST_SUITE, bad, per_case=True)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
+    def test_missing_copy_agreement_row_cannot_pass(self):
+        self.complete()
+        rows = [row for row in SEMANTIC_CONTRAST_ROWS
+                if "INDEPENDENT_CORRUPTION_STREAMS" not in row]
+        self.write(SEMANTIC_CONTRAST_SUITE, rows, per_case=True)
+        with self.assertRaises(ValueError):
+            report(self.directory)
+
+    def test_copy_agreement_rejects_inconsistent_counts(self):
+        self.complete()
+        bad = list(SEMANTIC_CONTRAST_ROWS)
+        index = next(i for i, row in enumerate(bad)
+                     if "INDEPENDENT_CORRUPTION_STREAMS" in row)
+        bad[index] = bad[index].replace(",8,14,1078,4,4,296,796", ",9,14,1077,4,4,296,796")
         self.write(SEMANTIC_CONTRAST_SUITE, bad, per_case=True)
         with self.assertRaises(ValueError):
             report(self.directory)
