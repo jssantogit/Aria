@@ -61,9 +61,9 @@ internal class LabPersonalContentProfile(
             Donor(it, donorMetadata.getValue(it.recordingId), artistIds[it.recordingId] ?: it.recordingId)
         }.filter { hasUsableFields(it.evidence) }
     }
-    private val olderDonors = bind(older, donorMetadata)
-    private val recentDonors = bind(recent, donorMetadata)
-    private val contextDonors = bind(context, donorMetadata)
+    private val olderByArtist = bind(older, donorMetadata).groupBy { it.artistId }.toSortedMap()
+    private val recentByArtist = bind(recent, donorMetadata).groupBy { it.artistId }.toSortedMap()
+    private val contextByArtist = bind(context, donorMetadata).groupBy { it.artistId }.toSortedMap()
     init {
         require(context.size <= 16 && context.all { !it.explicit && it.target == 1.0 && it.weight <= 0.5 })
         val donorIds = (older + recent + context).mapTo(hashSetOf()) { it.recordingId }
@@ -73,8 +73,6 @@ internal class LabPersonalContentProfile(
         require(artistIds.values.all { it.isNotBlank() })
     }
 
-    private fun independentArtistCount(rows: List<Donor>): Int = rows.map { it.artistId }.distinct().size
-
     /**
      * Necessary (not sufficient) support for any prediction. A donor can match
      * two channels only if it has two complete, nonempty label fields itself.
@@ -82,9 +80,7 @@ internal class LabPersonalContentProfile(
      * Multiple recordings from one artist share one capped contribution.
      */
     val hasPotentialSupport: Boolean =
-        independentArtistCount(olderDonors) >= 2 ||
-            independentArtistCount(recentDonors) >= 2 ||
-            independentArtistCount(contextDonors) >= 2
+        olderByArtist.size >= 2 || recentByArtist.size >= 2 || contextByArtist.size >= 2
 
     private fun hasUsableFields(evidence: MusicSemanticEvidence): Boolean =
         fields.count { field ->
@@ -114,12 +110,12 @@ internal class LabPersonalContentProfile(
 
     private data class Window(val affinity: Double, val support: Int)
 
-    private fun window(candidate: MusicSemanticEvidence, rows: List<Donor>): Window? {
-        if (independentArtistCount(rows) < 2) return null
+    private fun window(candidate: MusicSemanticEvidence, rows: Map<String, List<Donor>>): Window? {
+        if (rows.size < 2) return null
         var numerator = 0.0
         var mass = 0.0
         var support = 0
-        for ((_, donors) in rows.groupBy { it.artistId }.toSortedMap()) {
+        for ((_, donors) in rows) {
             var artistNumerator = 0.0
             var artistMass = 0.0
             for ((seed, evidence, _) in donors) {
@@ -141,9 +137,9 @@ internal class LabPersonalContentProfile(
 
     fun predict(candidate: MusicSemanticEvidence): LabPersonalContentPrediction? {
         if (!hasPotentialSupport || !hasUsableFields(candidate)) return null
-        val a = window(candidate, olderDonors)
-        val b = window(candidate, recentDonors)
-        val c = window(candidate, contextDonors)
+        val a = window(candidate, olderByArtist)
+        val b = window(candidate, recentByArtist)
+        val c = window(candidate, contextByArtist)
         if (a == null && b == null && c == null) return null
         val durable = when {
             a == null -> b?.affinity
