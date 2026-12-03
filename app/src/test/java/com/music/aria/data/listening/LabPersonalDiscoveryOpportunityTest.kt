@@ -52,7 +52,7 @@ class LabPersonalDiscoveryOpportunityTest {
     }
 
     @Test fun projectionMatchesIndependentOracleAcrossSeededPools() {
-        repeat(300) { seed ->
+        repeat(2_000) { seed ->
             val random = Random(20_261_202 + seed)
             val rows = (0 until random.nextInt(0, 400)).map { i ->
                 row("opaque-$i", if (random.nextInt(100) < 85) 8.0 else random.nextInt(-1, 1).toDouble(),
