@@ -43,8 +43,18 @@ def parse(line):
         raise ValueError("invalid latent style exposure counts")
     if sum(before_styles) != 80 or sum(after_styles) != 80:
         raise ValueError("offered style slots do not reconcile")
-    if after_styles[0] > before_styles[0] or sum(after_styles[2:]) < sum(before_styles[2:]):
-        raise ValueError("unsigned promotion did not improve or preserve unseeded exposure")
+    # Every promotion inserts one unsigned item into top ten and displaces
+    # exactly one previous slot. Reconcile the latent audit counts without
+    # allowing those labels to influence the projection.
+    displaced_by_style = [
+        promoted_styles[index] - (after_styles[index] - before_styles[index])
+        for index in range(4)
+    ]
+    if any(not 0 <= displaced <= before_styles[index]
+           for index, displaced in enumerate(displaced_by_style)):
+        raise ValueError("top-ten style changes cannot arise from the promotions")
+    if sum(displaced_by_style) != promotions:
+        raise ValueError("top-ten displaced slots do not reconcile with promotions")
     return {
         "condition": "CLEAN",
         "catalog_recordings": 1024,
