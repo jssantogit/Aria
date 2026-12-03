@@ -546,7 +546,10 @@ class LabRoomPairedEvaluatorTest {
         val start = SyntheticListeningScenario.DRIFT_AT
         val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(393))
         val evaluator = LabPairedEvaluator()
-        for (condition in LabMetadataCondition.values()) {
+        for (condition in listOf(
+            LabMetadataCondition.CLEAN, LabMetadataCondition.SPARSE,
+            LabMetadataCondition.NOISY, LabMetadataCondition.ABSENT,
+        )) {
             val report = LabMatrixEvaluator().run(plan) { key ->
                 val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
                 val credits = scenario.catalog.associate { it.recordingId to it.artistId }
@@ -581,7 +584,10 @@ class LabRoomPairedEvaluatorTest {
         val start = SyntheticListeningScenario.DRIFT_AT
         val plan = LabMatrixPlan(LabSplit.CALIBRATION, listOf(390))
         val evaluator = LabPairedEvaluator()
-        for (condition in LabMetadataCondition.values()) {
+        for (condition in listOf(
+            LabMetadataCondition.CLEAN, LabMetadataCondition.SPARSE,
+            LabMetadataCondition.NOISY, LabMetadataCondition.ABSENT,
+        )) {
             val report = LabMatrixEvaluator().run(plan) { key ->
                 val scenario = SyntheticListeningScenario.generateSharedCatalog(key.split, key.ordinal, key.profile, catalog)
                 val credits = scenario.catalog.associate { it.recordingId to it.artistId }
@@ -644,7 +650,10 @@ class LabRoomPairedEvaluatorTest {
             profiles = listOf(LabProfile.DRIFT, LabProfile.MULTI_CLUSTER),
         )
         val evaluator = LabPairedEvaluator()
-        for (condition in LabMetadataCondition.values()) {
+        for (condition in listOf(
+            LabMetadataCondition.CLEAN, LabMetadataCondition.SPARSE,
+            LabMetadataCondition.NOISY, LabMetadataCondition.ABSENT,
+        )) {
             val report = LabMatrixEvaluator().run(plan) { key ->
                 val scenario = SyntheticListeningScenario.generate(key.split, key.ordinal, key.profile)
                 val credits = scenario.catalog.associate { it.recordingId to it.artistId }
@@ -1444,7 +1453,10 @@ class LabRoomPairedEvaluatorTest {
         val baseline = LabRoomBaselineArm.open(context, fixture.credits, metadata = fixture.metadata)
         val baselineCache = linkedMapOf<Long, Pair<LabDecisionRequest, List<String>>>()
         try {
-            for (condition in LabMetadataCondition.values()) {
+            for (condition in listOf(
+            LabMetadataCondition.CLEAN, LabMetadataCondition.SPARSE,
+            LabMetadataCondition.NOISY, LabMetadataCondition.ABSENT,
+        )) {
                 // The corruption stream is independent of the oracle's history.
                 val metadata = labCatalogMetadata(fixture.tracks, 2026120203L, condition)
                 assertEquals(fixture.credits.keys, metadata.keys)
