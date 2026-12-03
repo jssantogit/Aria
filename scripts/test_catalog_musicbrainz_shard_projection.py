@@ -2,7 +2,8 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from catalog_recording_tag_global_eligibility import audit
+from catalog_recording_tag_global_eligibility import TAGS, audit
+from catalog_musicbrainz_shard_export_audit import prove
 from catalog_musicbrainz_compact_shard import synthetic_id
 from catalog_musicbrainz_shard_projection import from_projection
 from test_catalog_recording_tag_global_eligibility import GlobalEligibilityTest, archive
@@ -99,6 +100,34 @@ class ShardProjectionTest(unittest.TestCase):
                     audit(derived,core,root/"bad.sqlite",query,include_recording_identity=True)
                 (root/"bad.sqlite").unlink()
                 tables["recording"][index][1]=previous
+
+    def test_ephemeral_audit_checks_reference_and_reports_only_aggregates(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            derived,core,tables=GlobalEligibilityTest().fixture(root)
+            for fields in tables["recording"]:
+                fields[1]=str(synthetic_id(int(fields[0])))
+            tables["genre"]=[[str(i),str(synthetic_id(900+i)),tag,"","0",""]
+                             for i,tag in enumerate(TAGS,1)]
+            archive(core,tables)
+            query=Path(__file__).with_name("catalog_recording_tag_eligibility.sql").read_text()
+            snapshot="20261128-002205"
+            reference=audit(derived,core,root/"reference.sqlite",query)
+            reference["snapshot"]=snapshot
+            result=prove(core,derived,root/"proof.sqlite",query,snapshot,reference)
+            self.assertTrue(result["independent_histogram_verified"])
+            self.assertFalse(result["real_payloads_retained"])
+            self.assertEqual(set(TAGS),{r["tag"] for r in result["scenarios"]})
+            jazz=next(r for r in result["scenarios"] if r["tag"]=="jazz fusion")
+            self.assertEqual(("underfilled",2,2),(jazz["status"],jazz["eligible"],jazz["complete_rows"]))
+            self.assertGreater(jazz["encoded_bytes"],0)
+            self.assertEqual({"tag","status","eligible","cutoff","above","tied","complete_rows","encoded_bytes"},set(jazz))
+            self.assertNotIn(str(synthetic_id(1)),str(result))
+            with self.assertRaisesRegex(ValueError,"snapshot/scope"):
+                prove(core,derived,root/"other.sqlite",query,"20261129-002205",reference)
+            reference["histogram"][0]["recording_tag_rows"]+=1
+            with self.assertRaisesRegex(ValueError,"histogram mismatch"):
+                prove(core,derived,root/"bad-reference.sqlite",query,snapshot,reference)
 
 if __name__=="__main__":
     unittest.main()
