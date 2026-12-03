@@ -102,7 +102,8 @@ internal class LabPersonalSeedSelector(
     fun add(seed: LabPersonalEvidenceSeed, artistId: String? = seed.recordingId) {
         available++
         if (artistId.isNullOrBlank()) return
-        if (unsaturated.size < capacity) unsaturated.add(seed)
+        if (available <= capacity) unsaturated.add(seed)
+        else if (unsaturated.isNotEmpty()) unsaturated.clear()
         global.add(seed, artistId)
         if (reservePerPolarity > 0) {
             (if (seed.target > 0.0) positive else negative).add(seed, artistId)
