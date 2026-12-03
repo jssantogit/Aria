@@ -164,3 +164,12 @@ internal class LabPersonalContentProfile(
             c?.affinity, c?.support ?: 0)
     }
 }
+
+
+/** Normalize explicit stars exactly as PersonalRanker does before profile learning. */
+internal fun labNativeStarTarget(stars: Double): Double {
+    val policy = PersonalRankerPolicy()
+    val raw = policy.explicitPreference(stars)
+    val bound = if (raw >= 0.0) policy.favoriteExplicitScore else -policy.minimumExplicitScore
+    return (raw / bound).coerceIn(-1.0, 1.0)
+}
