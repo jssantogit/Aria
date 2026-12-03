@@ -290,7 +290,7 @@ class MusicBrainzCompactManifestTest {
                     if(path.startsWith("recording/")) {
                         val row=candidates.getValue(UUID.fromString(path.substringAfter('/')))
                         lastRecording=row.recordingMbid
-                        val credits=row.orderedArtistMbids.joinToString(",","[","]"){ """{"artist":{"id":"$it"}}""" }
+                        val credits=row.orderedArtistMbids.joinToString(",","[","]"){ """{"name":"Artist","artist":{"id":"$it","name":"Artist"}}""" }
                         return """{"id":"${row.recordingMbid}","video":false,"tags":[{"name":"$tag","count":${row.netVotes}}],"artist-credit":$credits,"releases":[{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"}}]}"""
                     }
                     assertEquals("release/$release",path)
