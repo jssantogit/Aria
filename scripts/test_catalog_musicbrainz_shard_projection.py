@@ -5,7 +5,7 @@ from pathlib import Path
 from catalog_recording_tag_global_eligibility import audit
 from catalog_musicbrainz_compact_shard import synthetic_id
 from catalog_musicbrainz_shard_projection import from_projection
-from test_catalog_recording_tag_global_eligibility import GlobalEligibilityTest
+from test_catalog_recording_tag_global_eligibility import GlobalEligibilityTest, archive
 
 class ShardProjectionTest(unittest.TestCase):
     def setup_projection(self,root):
@@ -57,6 +57,48 @@ class ShardProjectionTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"duplicate recording"):
                     from_projection(db,query,synthetic_id(999),"jazz fusion",1_800_000_000,12,tiers)
             db.close()
+
+    def test_archive_identity_projection_is_opt_in_and_matches_export(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            derived,core,tables=GlobalEligibilityTest().fixture(root)
+            for fields in tables["recording"]:
+                fields[1]=str(synthetic_id(int(fields[0])))
+            archive(core,tables)
+            query=Path(__file__).with_name("catalog_recording_tag_eligibility.sql").read_text()
+            plain=audit(derived,core,root/"plain.sqlite",query)
+            projected=audit(derived,core,root/"identity.sqlite",query,include_recording_identity=True)
+            self.assertEqual(plain,projected)
+            with sqlite3.connect(root/"plain.sqlite") as db:
+                self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='recording_identity'").fetchone())
+            tiers={r["net_votes"]:r["recording_tag_rows"] for r in projected["histogram"]
+                   if r["tag_name"]=="jazz fusion" and r["eligibility"]=="eligible_official_nonvideo" and r["net_votes"]>0}
+            with sqlite3.connect(root/"identity.sqlite") as db:
+                self.assertIsNone(db.execute("SELECT gid FROM recording_identity WHERE id=6").fetchone())
+                r=from_projection(db,query,synthetic_id(999),"jazz fusion",1_800_000_000,12,tiers)
+                self.assertEqual(("underfilled",2,2),(r.status,r.eligible,r.complete_rows))
+                self.assertIn(synthetic_id(1).bytes,r.payload)
+                self.assertIn(synthetic_id(4).bytes,r.payload)
+
+    def test_archive_identity_projection_rejects_bad_and_duplicate_uuids(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            derived,core,tables=GlobalEligibilityTest().fixture(root)
+            query=Path(__file__).with_name("catalog_recording_tag_eligibility.sql").read_text()
+            for fields in tables["recording"]:
+                fields[1]=str(synthetic_id(int(fields[0])))
+            for index,value,error in [
+                (0,"not-a-uuid",ValueError),
+                (0,"00000000-0000-0000-0000-000000000000",ValueError),
+                (0,str(synthetic_id(2)),sqlite3.IntegrityError),
+            ]:
+                previous=tables["recording"][index][1]
+                tables["recording"][index][1]=value
+                archive(core,tables)
+                with self.assertRaises(error):
+                    audit(derived,core,root/"bad.sqlite",query,include_recording_identity=True)
+                (root/"bad.sqlite").unlink()
+                tables["recording"][index][1]=previous
 
 if __name__=="__main__":
     unittest.main()
