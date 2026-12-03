@@ -27,7 +27,7 @@ def parse(line):
         raise ValueError("clean evidence promoted a signed preference")
     if min(hits_a, hits_b, wins, ties, losses) < 0 or max(hits_a, hits_b) > 8:
         raise ValueError("invalid paired rank counts")
-    if wins + ties + losses != 8 or wins > promotions or losses > promotions:
+    if wins + ties + losses != 8 or wins + losses > promotions:
         raise ValueError("paired transitions do not reconcile")
     for rank_sum, hits in ((before, hits_a), (after, hits_b)):
         if not hits + (8 - hits) * 11 <= rank_sum <= hits * 10 + sum(POOL_SIZES[:8 - hits]):
