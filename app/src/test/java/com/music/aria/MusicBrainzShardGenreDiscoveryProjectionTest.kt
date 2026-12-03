@@ -53,15 +53,19 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         )
         val existing= listOf(com.music.aria.data.model.HomeShelf(
             "Popular",
-            listOf(com.music.aria.data.model.ShelfItem("Already shown","Artist",null,null,
-                "catalog:RECORDING:${id(4)}")),
+            listOf(
+                com.music.aria.data.model.ShelfItem("Already shown","Artist",null,null,
+                    "catalog:RECORDING:${id(3)}"),
+                com.music.aria.data.model.ShelfItem("Other shown","Artist",null,null,
+                    "catalog:RECORDING:${id(4)}"),
+            ),
             catalogRole=com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS,
         ))
         val shelf=com.music.aria.ui.musicBrainzShardCommunityShelf(
             resolution,existing,setOf(id(2).toString()),
         )
         assertNotNull(shelf)
-        assertEquals(listOf(id(1).toString(),id(3).toString()),
+        assertEquals(listOf(id(1).toString()),
             shelf!!.items.map { it.browseId!!.removePrefix("catalog:RECORDING:") })
         assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_COMMUNITY_SONGS,shelf.catalogRole)
     }
