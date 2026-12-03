@@ -150,4 +150,53 @@ class LabPersonalArtistEvidenceRoomTest {
             db.close()
         }
     }
+
+    @Test fun saturatedRoomWindowKeepsIndependentArtistsInsteadOf128TracksFromOneArtist() = runTest {
+        val cutoff = SyntheticListeningScenario.END
+        val ratingAt = cutoff - 20 * SyntheticListeningScenario.DAY
+        val positive = (0 until 160).map { "a-positive-${it.toString().padStart(3, '0')}" }
+        val negative = listOf("z-negative-b", "z-negative-c")
+        val candidate = "zz-candidate"
+        val ids = positive + negative + candidate
+        val artistIds = positive.associateWith { "artist-a" } +
+            mapOf("z-negative-b" to "artist-b", "z-negative-c" to "artist-c", candidate to "artist-new")
+        val metadata = ids.associateWith { id ->
+            MusicSemanticEvidence(id, mapOf(
+                MusicSemanticField.GENRE to MusicSemanticLabels(setOf("shared-genre"), MusicSemanticCoverage.COMPLETE),
+                MusicSemanticField.STYLE to MusicSemanticLabels(setOf("shared-style"), MusicSemanticCoverage.COMPLETE),
+            ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
+        }
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val store = RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { ratingAt })
+            positive.forEach { store.setRecordingRating(it, 5.0) }
+            negative.forEach { store.setRecordingRating(it, 1.0) }
+            val withoutArtistIdentity = LabPersonalAggregateReader(db).read(ids, cutoff)
+            val withArtistIdentity = LabPersonalAggregateReader(db, artistIds = { artistIds }).read(ids, cutoff)
+            assertEquals(162, withoutArtistIdentity.olderAvailable)
+            assertEquals(withoutArtistIdentity.olderAvailable, withArtistIdentity.olderAvailable)
+            assertEquals(128, withoutArtistIdentity.older.size)
+            assertTrue(withoutArtistIdentity.older.all { it.target > 0.0 })
+            assertEquals(4, withArtistIdentity.older.size)
+            assertEquals(2, withArtistIdentity.older.count { it.recordingId in positive })
+            assertEquals(negative.toSet(),
+                withArtistIdentity.older.filter { it.target < 0.0 }.map { it.recordingId }.toSet())
+
+            val rawIds = withoutArtistIdentity.older.mapTo(hashSetOf()) { it.recordingId }
+            val balancedIds = withArtistIdentity.older.mapTo(hashSetOf()) { it.recordingId }
+            val raw = LabPersonalContentProfile(withoutArtistIdentity.older, emptyList(),
+                metadata.filterKeys { it in rawIds }).predict(metadata.getValue(candidate))
+            val balanced = LabPersonalContentProfile(withArtistIdentity.older, emptyList(),
+                metadata.filterKeys { it in balancedIds },
+                artistIds = balancedIds.associateWith(artistIds::getValue))
+                .predict(metadata.getValue(candidate))
+            assertEquals(128, requireNotNull(raw).olderSupport)
+            assertTrue(raw.affinity > 0.99)
+            assertEquals(3, requireNotNull(balanced).olderSupport)
+            assertEquals(-0.25, balanced.affinity, 1e-12)
+        } finally {
+            db.close()
+        }
+    }
 }
