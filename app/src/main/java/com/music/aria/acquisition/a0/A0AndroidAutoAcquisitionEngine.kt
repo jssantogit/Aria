@@ -149,6 +149,20 @@ internal object A0AndroidAutoAcquisitionEngine {
             entries.any { !it.matchesQuality(quality) })
             return gate(EngineGate.INVALID_CANONICAL_TARGET)
         val generation=admittedGeneration ?:return gate(EngineGate.SESSION_STOP)
+        check(Looper.myLooper()!=Looper.getMainLooper()) {
+            "Automatic Soulseek downloads must run off the UI thread"
+        }
+        fun sourceEvidenceBound():Boolean =
+            if(sourceBrowseId==null) nativeEvidence==null
+            else nativeEvidence?.isBoundForWorker(
+                sourceBrowseId,ProviderRuntime.gateOrNull(),entries,generation,admittedConsent)==true
+        if(!sourceEvidenceBound())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
+        // ARMED -> CLAIMING -> CLAIMED is a one-shot worker transition. The
+        // original provider adapter re-observes the exact edition and Room
+        // crosswalk under a hard deadline before destination, vault or A3.
+        if(sourceBrowseId!=null && nativeEvidence?.claimForWorker(
+                sourceBrowseId,ProviderRuntime.gateOrNull(),entries,generation,admittedConsent)!=true)
+            return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
         fun sourceEvidenceCurrent():Boolean =
             if(sourceBrowseId==null) nativeEvidence==null
             else nativeEvidence?.isCurrentFor(
@@ -156,9 +170,6 @@ internal object A0AndroidAutoAcquisitionEngine {
         if(!sourceEvidenceCurrent())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
         if(!AppSettings.downloadsAllowedNow)
             return gate(EngineGate.NETWORK_RESTRICTED)
-        check(Looper.myLooper()!=Looper.getMainLooper()) {
-            "Automatic Soulseek downloads must run off the UI thread"
-        }
         val dest=A1AndroidDownloadDestination.current(app)
         val ready=dest is A1DownloadDestinationPolicy.Resolution.Ready
         if(!ready)return gate(EngineGate.DOWNLOAD_DESTINATION_UNAVAILABLE)
