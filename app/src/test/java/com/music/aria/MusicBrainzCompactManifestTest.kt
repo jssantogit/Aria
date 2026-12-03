@@ -290,8 +290,8 @@ class MusicBrainzCompactManifestTest {
                     if(path.startsWith("recording/")) {
                         val row=candidates.getValue(UUID.fromString(path.substringAfter('/')))
                         lastRecording=row.recordingMbid
-                        val credits=row.orderedArtistMbids.joinToString(",","[","]"){ """{"artist":{"id":"$it"}}""" }
-                        return """{"id":"${row.recordingMbid}","video":false,"tags":[{"name":"$tag","count":${row.netVotes}}],"artist-credit":$credits,"releases":[{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"}}]}"""
+                        val credits=row.orderedArtistMbids.joinToString(",","[","]"){ """{"name":"Artist","artist":{"id":"$it","name":"Artist"}}""" }
+                        return """{"id":"${row.recordingMbid}","title":"Song","video":false,"tags":[{"name":"$tag","count":${row.netVotes}}],"artist-credit":$credits,"releases":[{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"}}]}"""
                     }
                     assertEquals("release/$release",path)
                     return """{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"},"media":[{"tracks":[{"id":"$track","isDataTrack":false,"recording":{"id":"$lastRecording"}}]}]}"""
@@ -422,4 +422,35 @@ class MusicBrainzCompactManifestTest {
         }
     }
 
+
+    @Test fun bundleAndShardRevocationBeforeCommitLeaveFloorUnchanged() {
+        val bundleDirectory=java.nio.file.Files.createTempDirectory("mb-bundle-revoked")
+        try {
+            val store=MusicBrainzManifestFloorStore(bundleDirectory,key.public)
+            val data=manifest()
+            var checks=0
+            val result=store.admitBundle(data,sign(data),listOf(shard),now,3600,true) { ++checks < 6 }
+            assertEquals(MusicBrainzManifestBundleAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED,
+            ),result)
+            assertEquals(6,checks)
+            assertNull(store.currentFloor())
+        } finally {
+            bundleDirectory.toFile().deleteRecursively()
+        }
+        val shardDirectory=java.nio.file.Files.createTempDirectory("mb-shard-revoked")
+        try {
+            val store=MusicBrainzManifestFloorStore(shardDirectory,key.public)
+            val data=manifest()
+            var checks=0
+            val result=store.admitShard(data,sign(data),shard,genre,tag,12,now,3600,true) { ++checks < 6 }
+            assertEquals(MusicBrainzManifestShardAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED,
+            ),result)
+            assertEquals(6,checks)
+            assertNull(store.currentFloor())
+        } finally {
+            shardDirectory.toFile().deleteRecursively()
+        }
+    }
 }
