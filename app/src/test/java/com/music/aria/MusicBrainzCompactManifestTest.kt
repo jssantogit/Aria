@@ -188,4 +188,71 @@ class MusicBrainzCompactManifestTest {
             MusicBrainzManifestRejection.INVALID_SIGNATURE)
     }
 
+
+    @Test fun signedSessionResolvesOnlyAuthenticatedCandidates() = kotlinx.coroutines.runBlocking {
+        val directory=java.nio.file.Files.createTempDirectory("mb-session")
+        try {
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            val data=manifest()
+            val candidates=(MusicBrainzCompactManifestVerifier.readShard(
+                accepted(data),genre,tag,12,shard,now,3600){true} as MusicBrainzCompactShardRead.Available)
+                .shard.candidates.associateBy { it.recordingMbid }
+            suspend fun run(bytes:ByteArray=shard,signature:ByteArray=sign(data)) =
+                resolveMusicBrainzSignedShard(store,data,signature,bytes,genre,tag,12,3,5,3600,{now},true,{true}) { id ->
+                    val row=candidates.getValue(id)
+                    MusicBrainzShardLookup.Observed(MusicBrainzShardCurrentProof(
+                        id,row.orderedArtistMbids,MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,
+                    ))
+                }
+            val result=run() as MusicBrainzSignedShardSessionResult.Resolved
+            assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.result.status)
+            assertEquals(3,result.result.candidates.size)
+            assertTrue(store.isCurrent(result.floor))
+            val changed=shard.copyOf().also { it[it.lastIndex]=(it.last().toInt() xor 1).toByte() }
+            assertEquals(MusicBrainzSignedShardSessionResult.ShardRejected(MusicBrainzCompactShardRejection.DIGEST_MISMATCH),run(changed))
+            assertEquals(MusicBrainzSignedShardSessionResult.ManifestRejected(MusicBrainzManifestRejection.INVALID_SIGNATURE),
+                run(signature=sign(manifest(generation=3))))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun signedSessionDiscardsResultsWhenGenerationChangesDuringLookup() = kotlinx.coroutines.runBlocking {
+        val directory=java.nio.file.Files.createTempDirectory("mb-session")
+        try {
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            val data=manifest()
+            val newer=manifest(generation=3)
+            var calls=0
+            val r=resolveMusicBrainzSignedShard(store,data,sign(data),shard,genre,tag,12,3,5,3600,{now},true,{true}) {
+                calls++
+                assertTrue(store.admit(newer,sign(newer),now,3600){true} is MusicBrainzManifestRead.Available)
+                MusicBrainzShardLookup.Unavailable
+            }
+            assertEquals(MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,r)
+            assertEquals(1,calls)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun signedSessionStopsAfterAuthorizationRevocation() = kotlinx.coroutines.runBlocking {
+        val directory=java.nio.file.Files.createTempDirectory("mb-session")
+        try {
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            val data=manifest()
+            var allowed=true
+            var calls=0
+            val r=resolveMusicBrainzSignedShard(store,data,sign(data),shard,genre,tag,12,3,5,3600,{now},true,{allowed}) {
+                calls++
+                allowed=false
+                MusicBrainzShardLookup.Unavailable
+            }
+            assertEquals(MusicBrainzSignedShardSessionResult.ManifestRejected(MusicBrainzManifestRejection.NOT_AUTHORIZED),r)
+            assertEquals(1,calls)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
 }
