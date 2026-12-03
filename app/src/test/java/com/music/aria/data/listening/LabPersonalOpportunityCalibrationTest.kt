@@ -129,11 +129,25 @@ class LabPersonalOpportunityCalibrationTest {
                     val baseRank = baselineOpportunityPools.getValue(choice.startedAt).indexOf(choice.recordingId) + 1
                     val personalRank = opportunity.original.indexOf(choice.recordingId) + 1
                     val projectedRank = opportunity.projected.indexOf(choice.recordingId) + 1
-                    val promotedId = opportunity.promotedFromRank?.let { opportunity.original[it - 1] }
+                    val promotedFromRank = opportunity.promotedFromRank
+                    val promotedId = promotedFromRank?.let { opportunity.original[it - 1] }
                     val promoted = promotedId?.let(trackById::get)
-                    if (promotedId != null && personalRank in 5 until requireNotNull(opportunity.promotedFromRank)) {
+                    // Verify the entire projected sequence, not only each target's
+                    // rank delta. This rejects unrelated reorderings, missing items,
+                    // duplicate promotions and changes outside the insertion interval.
+                    val expectedProjection = opportunity.original.toMutableList()
+                    if (promotedFromRank != null) {
+                        val candidate = expectedProjection.removeAt(promotedFromRank - 1)
+                        expectedProjection.add(4, candidate)
+                    }
+                    assertEquals(expectedProjection, opportunity.projected)
+                    if (promotedId != null && promotedId != choice.recordingId &&
+                        personalRank in 5 until requireNotNull(promotedFromRank)) {
                         assertEquals(personalRank + 1, projectedRank)
-                    } else if (promotedId != choice.recordingId) {
+                    } else if (promotedId == choice.recordingId) {
+                        assertEquals(promotedFromRank, personalRank)
+                        assertEquals(5, projectedRank)
+                    } else {
                         assertEquals(personalRank, projectedRank)
                     }
                     val track = trackById.getValue(choice.recordingId)
