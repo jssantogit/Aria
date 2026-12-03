@@ -79,6 +79,7 @@ jobs:
             --tests 'com.music.aria.MusicBrainzCatalogIndexTest' \
             --tests 'com.music.aria.download.Soulseek*Test' \
             --tests 'com.music.aria.download.A3*Test' \
+            --tests 'com.music.aria.download.A2LocalAudioPublisherTest' \
             --tests 'com.music.aria.ui.screens.CanonicalNativeEditionMenuTest' \
             --tests 'com.music.aria.ui.components.BrowseActionsSheetOptionalQueueActionsTest' \
             :app:compileDevDebugAndroidTestKotlin
