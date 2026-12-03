@@ -65,9 +65,11 @@ internal object A0V2ShadowComparison {
             A0V2SelectionPolicy.Status.ABSTAIN,A0V2SelectionPolicy.Reason.INVALID_TARGET)
         else A0V2SelectionPolicy.preview(intent,mapped.map { it.second },effectiveIncomplete)
 
-        val v1Indices=v1.sequentialAlternatives.mapNotNull { choice ->
-            offers.indexOfFirst { it==choice }.takeIf { it>=0 }
-        }.distinct()
+        val v1Indices=if(v1.status==A0AutoCandidateSelectionPolicy.Status.PROVISIONAL)
+            v1.sequentialAlternatives.mapNotNull { choice ->
+                offers.indexOfFirst { it==choice }.takeIf { it>=0 }
+            }.distinct()
+        else emptyList()
         val v1Preferred=v1Indices.firstOrNull()
         val v2Selected=decision.selectedIndex?.let { mapped.getOrNull(it)?.first }
         val agreement=when {

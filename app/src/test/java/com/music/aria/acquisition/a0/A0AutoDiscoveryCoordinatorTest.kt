@@ -412,6 +412,24 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(0,report.candidateCount)
     }
 
+    @Test fun v2ShadowDoesNotCountV1AlternativesWhenV1RequiresManualReview() {
+        val target=entries.first()
+        val offers=shadowChoices(target,listOf(Triple("peer-a",4_800_000L,320)))
+        val manual=A0AutoCandidateSelectionPolicy.Decision(
+            A0AutoCandidateSelectionPolicy.Status.MANUAL_REVIEW,
+            A0AutoCandidateSelectionPolicy.Reason.AMBIGUOUS_EDITION,
+            offers,offers.size,offers.size)
+        val report=A0V2ShadowComparison.compare(
+            target,listOf(target),quality,offers,sampleTruncated=false,v1=manual)
+
+        assertEquals(A0AutoCandidateSelectionPolicy.Status.MANUAL_REVIEW,report.v1Status)
+        assertNull(report.v1PreferredIndex)
+        assertEquals(0,report.v1AlternativeCount)
+        assertEquals(A0V2SelectionPolicy.Status.PROVISIONAL,report.status)
+        assertEquals(A0V2ShadowComparison.Agreement.V1_ABSTAINED,report.agreement)
+        assertEquals(0,report.v2SelectedIndex)
+    }
+
     @Test fun v2ShadowAbstainsWhenTheBoundedOfferSampleWouldOverflow() {
         val target=entries.first()
         val one=shadowChoices(target,listOf(Triple("peer-a",4_800_000L,320))).single()
