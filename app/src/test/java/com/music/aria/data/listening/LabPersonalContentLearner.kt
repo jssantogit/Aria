@@ -61,12 +61,12 @@ internal class LabPersonalContentLearner {
                     artistIds[it.recordingId]?.isNotBlank() == true
                 }
                 if (identified.size <= 128) identified else {
-                    val counts = mutableMapOf<String, Int>()
+                    val counts = mutableMapOf<Pair<String, Int>, Int>()
                     identified.filter { sample ->
-                        val artist = artistIds.getValue(sample.recordingId)
-                        val count = counts.getOrDefault(artist, 0)
+                        val key = artistIds.getValue(sample.recordingId) to if (sample.target > 0.0) 1 else -1
+                        val count = counts.getOrDefault(key, 0)
                         if (count >= 2) false else {
-                            counts[artist] = count + 1
+                            counts[key] = count + 1
                             true
                         }
                     }.take(128)
