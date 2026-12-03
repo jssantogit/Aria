@@ -517,3 +517,23 @@ Host validation: reproduced the full exact published selector source blob ad1299
 Room functional control: 162 real rating rows (160 five-star, two one-star), three unrated candidates with positive/negative/unknown semantic evidence. Verify native ranked identity and explicit rating preservation, reference abstention for negative-style target and exact signed adjustment with reservation. Scope uses stub semantic metadata while ratings and history are Room; pending Android.
 
 Separate capped clean replay, seeds 2026120204/2026120205/2026120206, 384 recordings, four equal latent styles, 164 rated seeds (80 positive each in styles 0/1, four negative in style 2), six subsequent manual completed choices (two liked-style, two disliked-style counterexamples, two unseeded-style). Same strictly causal histories, same full catalog and unique canonical artists, independent Room arms, reference reserve 0 vs opt-in 2. Filter never-observed pool identically after full native pipeline; 220..215 candidates across six decisions. Report paired full unseen ranks and top-10 hits by three strata; no efficacy threshold, no holdout. The disliked-style targets deliberately check overgeneralization. Only aggregate rows leave the test; strict parser enumerates feasible paired positions with fixed per-choice pool sizes and rejects impossible transitions. Exact Python blobs 3629e19547196fe9814007317260e43ab115b501/a273f19f5a53e47ab43d80bd0fc61e6b6f022656: 4/4 local tests passed. Offline gate registered. Android replay pending after the V2 gate; no default policy selection or production activation.
+
+
+## Sparse V2 Android result (2026-12-02)
+
+Android CI [#47002965395](https://github.com/jssantogit/Aria/actions/runs/47002965395), job 143900329987, Green on PR HEAD 9cdabd3043859b7cb9249aa68f2df195b5d4fd3a. Extracted exactly 17 aggregate rows (V1 unchanged, 4 noise, 8 depth, 4 exposure). The published V1 and V2 report parsers reconciled the actual rows locally.
+
+| Condition | Seeded mean rank native → personal | Unseeded mean rank native → personal | Full-rank wins/ties/losses | Top100 hits native → personal | Metadata reads |
+| --- | --- | --- | --- | --- | --- |
+| CLEAN | 527.75 → 133.00 | 644.75 → 577.25 | 7/0/1 | 1 → 1 | 8192 |
+| SPARSE | 527.75 → 511.00 | 644.75 → 625.00 | 8/0/0 | 1 → 1 | 8192 |
+| NOISY | 527.75 → 212.75 | 644.75 → 560.75 | 6/0/2 | 1 → 2 | 8192 |
+| ABSENT | 527.75 → 527.75 | 644.75 → 644.75 | 0/8/0 | 1 → 1 | 64 |
+
+Top10 hit/MRR/discounted hit were zero in both arms in all four conditions. These are the same eight fixed choices, not 32 independent samples. Native offered slots by latent style: 48/23/4/5, 15 distinct recordings. CLEAN personal: 80/0/0/0, 13 distinct; SPARSE 48/23/4/5, 15 distinct; NOISY 77/0/0/3, 12 distinct; ABSENT exact native parity, 15 distinct. Thus deeper rank improvement coexists with strong concentration and no top-ten gain. Do not promote the current personal score as a production default. In particular, do not tune weights to these eight choices or interpret zero hits as evidence of no preference learning. Next separate calibration should isolate score concentration from lack of actual exposure/feedback and compare a bounded novelty mechanism that uses only observable, authorized evidence. No latent style labels may enter the ranking policy. No holdout.
+
+## CI aggregate evidence gate (auxiliary)
+
+After the full Android unit-test task, the exact recommendation PR head branch alone now requires validated Gradle JUnit XML for both lab suites. The script validates suite identity, passing counts, bounded UTF-8 XML without DTDs, and accepts only fixed numeric aggregate row schemas from stdout (suite or testcase level). Requires V1 plus all 16 V2 rows plus all three capped-polarity rows; does not emit raw XML, stdout, recording IDs, or error details. Publishes only validated JSON as a SHA-named workflow artifact, 14-day retention. No additional Android test task or change to other PR/main behavior. The gate validates evidence completeness and internal consistency, not ranking superiority.
+
+Local Python: exact published reader blob 4700a9b62a8735d76e6b54d57db9432ae72c5696 and test af823b428edc525528e84b050737c84307e09942, with all five exact dependent parser blobs and four test modules, 27/27 passed (six new JUnit XML tests). Actual V2 Android log separately passed V1 and V2 parsers; the new combined gate still requires the first capped-polarity Android run.
