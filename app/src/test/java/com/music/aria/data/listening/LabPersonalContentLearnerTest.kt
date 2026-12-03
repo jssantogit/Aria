@@ -199,4 +199,31 @@ class LabPersonalContentLearnerTest {
         val metadata = seeds.associate { it.recordingId to row(it.recordingId) }
         LabPersonalContentProfile(seeds, emptyList(), metadata, artistIds = emptyMap())
     }
+
+    @Test fun neutralNetArtistDoesNotCountAsDirectionalCorroboration() {
+        val seeds = listOf(
+            LabPersonalEvidenceSeed("a-positive", 1.0, 1.0, true),
+            LabPersonalEvidenceSeed("b-positive", 1.0, 1.0, true),
+            LabPersonalEvidenceSeed("b-negative", -1.0, 1.0, true),
+        )
+        val metadata = seeds.associate { it.recordingId to row(it.recordingId) }
+        val artistIds = mapOf(
+            "a-positive" to "artist-a",
+            "b-positive" to "artist-b",
+            "b-negative" to "artist-b",
+        )
+        val candidate = row("candidate")
+        val profile = LabPersonalContentProfile(seeds, emptyList(), metadata, artistIds = artistIds)
+        assertTrue(profile.hasPotentialSupport)
+        assertNull(profile.predict(candidate))
+
+        val expandedSeeds = seeds + LabPersonalEvidenceSeed("c-positive", 1.0, 1.0, true)
+        val expandedMetadata = metadata + ("c-positive" to row("c-positive"))
+        val expandedArtists = artistIds + ("c-positive" to "artist-c")
+        val expanded = requireNotNull(LabPersonalContentProfile(
+            expandedSeeds, emptyList(), expandedMetadata, artistIds = expandedArtists,
+        ).predict(candidate))
+        assertEquals(2, expanded.olderSupport)
+        assertEquals(2.0 / 3.0, expanded.affinity, 1e-12)
+    }
 }
