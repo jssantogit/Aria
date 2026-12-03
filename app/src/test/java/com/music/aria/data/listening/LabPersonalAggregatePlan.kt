@@ -32,8 +32,7 @@ internal data class LabPersonalAggregatePlan(
  */
 internal class LabPersonalSeedSelector(
     private val capacity: Int = 128,
-    // Experimental opt-in. Two is the scorer's minimum corroboration count,
-    // not a fitted preference ratio. Default zero preserves the reference.
+    // Experimental opt-in. Two independent artists per sign, not a fitted ratio.
     private val reservePerPolarity: Int = 0,
 ) {
     init {
@@ -42,39 +41,85 @@ internal class LabPersonalSeedSelector(
     }
     private val bestFirst = compareByDescending<LabPersonalEvidenceSeed> { it.explicit }
         .thenByDescending { abs(it.target) * it.weight }.thenBy { it.recordingId }
-    private val queue = PriorityQueue(bestFirst.reversed())
-    private val positive = PriorityQueue(bestFirst.reversed())
-    private val negative = PriorityQueue(bestFirst.reversed())
+
+    /** Bounded top-K with a per-artist cap; all state is O(capacity). */
+    private class ArtistBoundedTopK(
+        private val limit: Int,
+        private val perArtist: Int,
+        private val order: Comparator<LabPersonalEvidenceSeed>,
+    ) {
+        private val queue = PriorityQueue(order.reversed())
+        private val byArtist = linkedMapOf<String, MutableList<LabPersonalEvidenceSeed>>()
+        private val artistByRecording = hashMapOf<String, String>()
+
+        private fun insert(seed: LabPersonalEvidenceSeed, artistId: String) {
+            queue.add(seed)
+            byArtist.getOrPut(artistId) { mutableListOf() }.add(seed)
+            artistByRecording[seed.recordingId] = artistId
+        }
+
+        private fun remove(seed: LabPersonalEvidenceSeed) {
+            queue.remove(seed)
+            val artistId = artistByRecording.remove(seed.recordingId) ?: return
+            val rows = byArtist.getValue(artistId)
+            rows.remove(seed)
+            if (rows.isEmpty()) byArtist.remove(artistId)
+        }
+
+        fun add(seed: LabPersonalEvidenceSeed, artistId: String) {
+            if (limit == 0) return
+            val artistRows = byArtist[artistId].orEmpty()
+            if (artistRows.size < perArtist) {
+                if (queue.size < limit) {
+                    insert(seed, artistId)
+                } else {
+                    val worst = queue.element()
+                    if (order.compare(seed, worst) < 0) {
+                        remove(worst)
+                        insert(seed, artistId)
+                    }
+                }
+                return
+            }
+            val worstForArtist = artistRows.maxWithOrNull(order) ?: return
+            if (order.compare(seed, worstForArtist) < 0) {
+                remove(worstForArtist)
+                insert(seed, artistId)
+            }
+        }
+
+        fun selected(): List<LabPersonalEvidenceSeed> = queue.toList().sortedWith(order)
+    }
+
+    private val unsaturated = mutableListOf<LabPersonalEvidenceSeed>()
+    private val global = ArtistBoundedTopK(capacity, perArtist = 2, order = bestFirst)
+    private val positive = ArtistBoundedTopK(reservePerPolarity, perArtist = 1, order = bestFirst)
+    private val negative = ArtistBoundedTopK(reservePerPolarity, perArtist = 1, order = bestFirst)
     var available: Int = 0
         private set
 
-    private fun offer(heap: PriorityQueue<LabPersonalEvidenceSeed>, limit: Int, seed: LabPersonalEvidenceSeed) {
-        if (limit == 0) return
-        if (heap.size < limit) heap.add(seed)
-        else if (bestFirst.compare(seed, heap.element()) < 0) {
-            heap.remove()
-            heap.add(seed)
-        }
-    }
-
-    // Reader calls once per canonical recording per window.
-    fun add(seed: LabPersonalEvidenceSeed) {
+    /** Missing canonical artist identity is counted but never treated as a new artist. */
+    fun add(seed: LabPersonalEvidenceSeed, artistId: String? = seed.recordingId) {
         available++
-        offer(queue, capacity, seed)
+        if (artistId.isNullOrBlank()) return
+        if (unsaturated.size < capacity) unsaturated.add(seed)
+        global.add(seed, artistId)
         if (reservePerPolarity > 0) {
-            offer(if (seed.target > 0.0) positive else negative, reservePerPolarity, seed)
+            (if (seed.target > 0.0) positive else negative).add(seed, artistId)
         }
     }
 
     fun selected(): List<LabPersonalEvidenceSeed> {
-        val reference = queue.sortedWith(bestFirst)
-        if (reservePerPolarity == 0 || available <= capacity) return reference
-        // Reserve only observed signed evidence. Fill every remaining slot
-        // using the reference order; no synthetic seeds or changed weights.
-        val reserved = (positive + negative).sortedWith(bestFirst)
+        // Preserve exact raw evidence when the recording-level window is not saturated.
+        if (available <= capacity) return unsaturated.sortedWith(bestFirst)
+        val reference = global.selected()
+        if (reservePerPolarity == 0) return reference
+        val reserved = (positive.selected() + negative.selected())
+            .distinctBy { it.recordingId }.sortedWith(bestFirst)
         val ids = reserved.mapTo(hashSetOf()) { it.recordingId }
-        val result = reserved + reference.filterNot { it.recordingId in ids }.take(capacity - reserved.size)
-        check(result.size == capacity && result.map { it.recordingId }.distinct().size == capacity)
+        val result = reserved + reference.filterNot { it.recordingId in ids }
+            .take((capacity - reserved.size).coerceAtLeast(0))
+        check(result.size <= capacity && result.map { it.recordingId }.distinct().size == result.size)
         return result.sortedWith(bestFirst)
     }
 }
