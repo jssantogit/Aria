@@ -17,6 +17,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import java.io.IOException
 import com.music.aria.download.SoulseekBatchPlan
+import com.music.aria.download.SoulseekAutoQueueAdmission
 import com.music.aria.data.model.Song
 
 /**
@@ -138,10 +139,21 @@ internal object A0AndroidAutoAcquisitionEngine {
         if(!userRequested)return gate(EngineGate.REQUEST_NOT_EXPLICIT)
         if(!optedIn)return gate(EngineGate.OPT_IN_OFF)
         if(!pilot)return gate(EngineGate.PILOT_DISABLED)
-        if(!SoulseekBatchPlan.scopesMatchBatch(entries) ||
-            entries.any { !it.canonicalMetadataMatches() || !it.matchesQuality(quality) } ||
-            entries.map { it.recordingIdentity }.distinct().size!=entries.size)
+        // The worker is also an authority boundary. Repeat the full pure
+        // queue contract before touching settings, storage or the journal.
+        if(!SoulseekAutoQueueAdmission.allows(entries,userRequested,optedIn,pilot,
+                downloadsAllowed=true) ||
+            !SoulseekAutoQueueAdmission.allowsSourceSongs(entries,sourceSongs) ||
+            !SoulseekAutoQueueAdmission.allowsNativeEditionRoute(
+                sourceBrowseId,admittedGeneration,entries) ||
+            entries.any { !it.matchesQuality(quality) })
             return gate(EngineGate.INVALID_CANONICAL_TARGET)
+        val generation=admittedGeneration ?:return gate(EngineGate.SESSION_STOP)
+        fun sourceEvidenceCurrent():Boolean =
+            if(sourceBrowseId==null) nativeEvidence==null
+            else nativeEvidence?.isCurrentFor(
+                sourceBrowseId,ProviderRuntime.gateOrNull(),entries,generation,admittedConsent)==true
+        if(!sourceEvidenceCurrent())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
         if(!AppSettings.downloadsAllowedNow)
             return gate(EngineGate.NETWORK_RESTRICTED)
         check(Looper.myLooper()!=Looper.getMainLooper()) {
@@ -153,13 +165,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         if(!A0AutoConsentPolicy.allows(
                 userRequested,optedIn,pilot,AppSettings.downloadsAllowedNow,ready))
             return gate(EngineGate.CONSENT_POLICY_REJECTED)
-        val generation=admittedGeneration ?:return gate(EngineGate.SESSION_STOP)
         if(!SoulseekActiveSession.isDownloadSessionCurrent(generation))return gate(EngineGate.SESSION_STOP)
-        fun sourceEvidenceCurrent():Boolean =
-            if(sourceBrowseId==null) nativeEvidence==null
-            else nativeEvidence?.isCurrentFor(
-                sourceBrowseId,ProviderRuntime.gateOrNull(),entries,generation,admittedConsent)==true
-        if(!sourceEvidenceCurrent())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
         val requestValidity=A0RequestValidityFence {
             !isCancelled() && A0AndroidAutoConsent.isCurrent(app,admittedConsent) &&
                 AppSettings.downloadsAllowedNow &&

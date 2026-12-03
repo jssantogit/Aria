@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.music.aria.acquisition.a0.A0AndroidAutoAcquisitionEngine
 import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.download.SoulseekBatchPlan
 import org.junit.Assert.*
 import org.junit.Test
@@ -36,9 +37,12 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         try { block(isolated) } finally { target.deleteSharedPreferences(isolatedName) }
     }
 
-    private fun assertRefused(context:Context,ticket:A0AndroidAutoConsent.Ticket?) {
-        val entries=listOf(SoulseekBatchPlan.Entry(
-            "fixture-track","Fixture Artist - Fixture Song","Fixture Album",180))
+    private fun assertRefused(
+        context:Context,ticket:A0AndroidAutoConsent.Ticket?,
+        entries:List<SoulseekBatchPlan.Entry> = listOf(SoulseekBatchPlan.Entry(
+            "fixture-track","Fixture Artist - Fixture Song","Fixture Album",180)),
+        sourceBrowseId:String?=null,
+    ) {
         var refusals=0
         var released=0
         var searching=0
@@ -47,6 +51,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
             context,entries,A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
             userRequested=true,isCancelled={false},
             admittedGeneration=0L,admittedConsent=ticket,
+            sourceBrowseId=sourceBrowseId,
             onPreReservationRefused={refusals++},
             onUnusedReservationReleased={released++},
             onSlotSearching={searching++},
@@ -66,6 +71,34 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
             assertTrue(A0AndroidAutoConsent.enabled(context))
             assertNotNull(A0AndroidAutoConsent.capture(context))
             assertRefused(context,null)
+        }
+
+    @Test fun validConsentDoesNotPermitMalformedBatchOrNativeRouteWithoutProof() =
+        withIsolatedConsent { context ->
+            val ticket=checkNotNull(A0AndroidAutoConsent.capture(context))
+            assertRefused(context,ticket,emptyList())
+            val legacy=SoulseekBatchPlan.Entry(
+                "fixture-track","Fixture Artist - Fixture Song","Fixture Album",180)
+            assertRefused(context,ticket,listOf(legacy,legacy))
+            assertRefused(context,ticket,listOf(legacy.copy(query="Fixture Song")))
+            assertRefused(context,ticket,listOf(legacy),"itunes:br:album:123")
+            val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(
+                title="Fixture Song",
+                ids=A0CanonicalAcquisitionIntent.CanonicalIds(
+                    recordingMbid="11111111-1111-4111-8111-111111111111",
+                    releaseMbid="22222222-2222-4222-8222-222222222222",
+                    releaseGroupMbid="33333333-3333-4333-8333-333333333333",
+                ),
+                artistCredits=listOf("Fixture Artist"),
+                requestedAlbum="Fixture Album",
+                strictExactRelease=true,
+                expectedDurationSeconds=180,
+            )
+            val prepared=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+                "44444444-4444-4444-8444-444444444444",
+                "Fixture Artist - Fixture Song",intent,mediumNumber=1,trackNumber=1)
+            val canonical=checkNotNull(SoulseekBatchPlan.fromPrepared(prepared))
+            assertRefused(context,ticket,listOf(canonical),"itunes:br:album:123")
         }
 
     @Test fun disabledThenReenabledConsentCannotReviveQueuedWorker() =
