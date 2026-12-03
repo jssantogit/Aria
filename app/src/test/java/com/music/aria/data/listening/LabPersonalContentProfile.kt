@@ -47,7 +47,7 @@ internal class LabPersonalContentProfile(
     recent: List<LabPersonalEvidenceSeed>,
     donorMetadata: Map<String, MusicSemanticEvidence>,
     context: List<LabPersonalEvidenceSeed> = emptyList(),
-    artistIds: Map<String, String> = emptyMap(),
+    artistIds: Map<String, String>? = null,
 ) {
     private data class Donor(
         val seed: LabPersonalEvidenceSeed,
@@ -58,7 +58,7 @@ internal class LabPersonalContentProfile(
     private fun bind(rows: List<LabPersonalEvidenceSeed>, donorMetadata: Map<String, MusicSemanticEvidence>): List<Donor> {
         require(rows.size <= 128 && rows.map { it.recordingId }.distinct().size == rows.size)
         return rows.sortedBy { it.recordingId }.map {
-            Donor(it, donorMetadata.getValue(it.recordingId), artistIds[it.recordingId] ?: it.recordingId)
+            Donor(it, donorMetadata.getValue(it.recordingId), artistIds?.get(it.recordingId) ?: it.recordingId)
         }.filter { hasUsableFields(it.evidence) }
     }
     private val olderByArtist = bind(older, donorMetadata).groupBy { it.artistId }.toSortedMap()
@@ -69,8 +69,8 @@ internal class LabPersonalContentProfile(
         val donorIds = (older + recent + context).mapTo(hashSetOf()) { it.recordingId }
         require(donorMetadata.keys == donorIds)
         require(donorMetadata.all { (id, row) -> id == row.recordingId })
-        require(artistIds.isEmpty() || artistIds.keys == donorIds)
-        require(artistIds.values.all { it.isNotBlank() })
+        require(artistIds == null || artistIds.keys == donorIds)
+        require(artistIds?.values?.all { it.isNotBlank() } ?: true)
     }
 
     /**
