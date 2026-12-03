@@ -51,11 +51,12 @@ class LabPersonalArtistEvidenceRoomTest {
             }
             suspend fun rerank(artistMap: Map<String, String>?): Pair<Map<String, RankedRecordingCandidate>, List<List<String>>> {
                 val reads = mutableListOf<List<String>>()
+                val suppliedArtists = artistMap ?: emptyMap()
                 val adapter = LabPersonalAggregateReranker(
                     readPlan = reader::read,
                     now = { cutoff },
                     openScope = { scope(reads) },
-                    artistIds = artistMap?.let { map -> ({ map }) } ?: { emptyMap() },
+                    artistIds = { suppliedArtists },
                 )
                 return adapter.rerank(base).associateBy { it.recordingId } to reads
             }
