@@ -205,10 +205,10 @@ class LabPersonalContentLearnerTest {
         val balanced = learner.predict(cutoff, emptyList(), ratings, metadata, artistIds)
         assertEquals(128, raw.getValue(candidate).olderSupport)
         assertTrue(raw.getValue(candidate).affinity > 0.99)
-        val positive = labNativeStarTarget(5.0)
-        val negative = labNativeStarTarget(1.0)
+        val positiveTarget = labNativeStarTarget(5.0)
+        val negativeTarget = labNativeStarTarget(1.0)
         assertEquals(3, balanced.getValue(candidate).olderSupport)
-        assertEquals((positive + 2.0 * negative) / 4.0,
+        assertEquals((positiveTarget + 2.0 * negativeTarget) / 4.0,
             balanced.getValue(candidate).affinity, 1e-12)
     }
 
