@@ -81,4 +81,18 @@ class LabPersonalDiscoveryOpportunityTest {
     fun nonfiniteScoreFailsClosed() {
         labPersonalDiscoveryOpportunity(listOf(row("invalid", score = Double.NaN)))
     }
+
+    @Test fun previouslyProjectedRecordingIsSkippedInTheNextDecision() {
+        val rows = (0 until 20).map { row("p$it") } +
+            listOf(row("first-unsigned", 0.0), row("second-unsigned", 0.0))
+        val first = labPersonalDiscoveryOpportunity(rows)
+        assertEquals("first-unsigned", first.projected[4])
+        val second = labPersonalDiscoveryOpportunity(rows, setOf("first-unsigned"))
+        assertEquals("second-unsigned", second.projected[4])
+        assertNotEquals(first.projected[4], second.projected[4])
+        val exhausted = labPersonalDiscoveryOpportunity(rows,
+            setOf("first-unsigned", "second-unsigned"))
+        assertNull(exhausted.promotedFromRank)
+        assertEquals(exhausted.original, exhausted.projected)
+    }
 }
