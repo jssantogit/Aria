@@ -78,10 +78,15 @@ internal fun labPersonalSemanticContrastResultsByArtists(
     // reference group. A multi-artist recording can therefore never count twice.
     val parent = mutableMapOf<String, String>()
     fun findRoot(artistId: String): String {
-        val current = parent.getValue(artistId)
-        if (current == artistId) return current
-        val root = findRoot(current)
-        parent[artistId] = root
+        var current = artistId
+        while (parent.getValue(current) != current) current = parent.getValue(current)
+        val root = current
+        current = artistId
+        while (parent.getValue(current) != current) {
+            val next = parent.getValue(current)
+            parent[current] = root
+            current = next
+        }
         return root
     }
     fun union(left: String, right: String) {
