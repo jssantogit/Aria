@@ -323,7 +323,7 @@ class LabPersonalSemanticContrastLaneTest {
         val primary = setOf("primary")
         val results = labPersonalSemanticContrastResults(rows, metadata, artists, primary)
 
-        assertEquals(listOf("same-primary-artist", "candidate-first", "candidate-second"),
+        assertEquals(listOf("candidate-first", "candidate-second"),
             results.map { it.recordingId })
         assertEquals(listOf("candidate-first"),
             labPersonalSemanticContrastLane(rows, metadata, artists, primary))
