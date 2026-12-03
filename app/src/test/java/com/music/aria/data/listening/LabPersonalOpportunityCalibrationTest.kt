@@ -62,6 +62,7 @@ class LabPersonalOpportunityCalibrationTest {
         val context = RuntimeEnvironment.getApplication()
         val baseline = LabRoomBaselineArm.open(context, credits, metadata = metadata)
         val baselineRanks = linkedMapOf<Long, List<String>>()
+        val baselineOpportunityPools = linkedMapOf<Long, List<String>>()
         val opportunities = linkedMapOf<Long, LabPersonalOpportunity>()
         val reads = mutableListOf<List<String>>()
         try {
@@ -78,6 +79,11 @@ class LabPersonalOpportunityCalibrationTest {
                             assertEquals(ids.size, ranking.size)
                             assertEquals(ids, ranking.toSet())
                             assertNull(baselineRanks.put(request.cutoff, ranking))
+                            val observed = request.observed.mapTo(hashSetOf()) { it.recordingId }
+                            val rated = request.ratingActions.filter { it.value != null }
+                                .mapTo(hashSetOf()) { it.recordingId }
+                            assertNull(baselineOpportunityPools.put(request.cutoff,
+                                ranking.filterNot { it in observed || it in rated }))
                         }
                     },
                     challenger = { request ->
@@ -96,15 +102,18 @@ class LabPersonalOpportunityCalibrationTest {
                 assertEquals(8, result.reference.observedChoices)
                 assertEquals(8, result.challenger.rankedChoices)
                 assertEquals(choices.map { it.startedAt }.toSet(), baselineRanks.keys)
+                assertEquals(baselineRanks.keys, baselineOpportunityPools.keys)
                 assertEquals(baselineRanks.keys, opportunities.keys)
                 assertEquals(8_192, reads.sumOf { it.size })
                 assertTrue(reads.all { it.isNotEmpty() && it.size <= 400 })
                 assertEquals(ids, reads.flatten().toSet())
                 assertEquals(32, reads.size)
                 val ranks = choices.mapIndexed { index, choice ->
-                    val baselineRank = baselineRanks.getValue(choice.startedAt).indexOf(choice.recordingId) + 1
+                    val baselinePool = baselineOpportunityPools.getValue(choice.startedAt)
+                    val baselineRank = baselinePool.indexOf(choice.recordingId) + 1
                     val opportunity = opportunities.getValue(choice.startedAt)
-                    assertEquals(1008 - index, opportunity.original.size)
+                    assertEquals(1008 - index, baselinePool.size)
+                    assertEquals(baselinePool.size, opportunity.original.size)
                     val personalRank = opportunity.original.indexOf(choice.recordingId) + 1
                     val projectedRank = opportunity.projected.indexOf(choice.recordingId) + 1
                     assertTrue(baselineRank in 1..ids.size)
@@ -122,7 +131,7 @@ class LabPersonalOpportunityCalibrationTest {
                 assertEquals(8, sourceRanks.size)
                 assertEquals(sourceRanks.size, promotedStyles.size)
                 assertEquals(sourceRanks.size, promotedStyleCounts.sum())
-                val baselineTop = baselineRanks.values.flatMap { it.take(10) }
+                val baselineTop = baselineOpportunityPools.values.flatMap { it.take(10) }
                 val personalTop = opportunities.values.flatMap { it.original.take(10) }
                 val projectedTop = opportunities.values.flatMap { it.projected.take(10) }
                 val baselineTopStyles = (0..3).map { style -> baselineTop.count { styleById.getValue(it) == style } }
