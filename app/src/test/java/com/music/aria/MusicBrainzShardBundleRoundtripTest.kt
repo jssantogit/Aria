@@ -118,8 +118,8 @@ class MusicBrainzShardBundleRoundtripTest {
                         session,store.currentFloor(),System.currentTimeMillis()/1000L,604800,300,store.isCurrent(verified.floor),
                     )
                     assertEquals("current-floor projection",1,currentRows.size)
-                    assertEquals(resolution.candidates.single().candidate.recordingMbid.toString(),
-                        currentRows.single().musicBrainzId)
+                    assertTrue("current-floor projection must preserve exact recording identity",
+                        resolution.candidates.single().candidate.recordingMbid.toString()==currentRows.single().musicBrainzId)
 
                     liveAttempts+=resolution.attemptedLookups
                     liveUnavailable+=resolution.unavailableLookups
