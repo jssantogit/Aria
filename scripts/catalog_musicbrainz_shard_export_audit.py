@@ -59,7 +59,8 @@ def prove(core, derived, database, query, snapshot, reference, *, on_encoded=Non
             "report_license": "CC BY-NC-SA 3.0",
             "report_license_url": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
             "modifications": "Exact genre/recording identity projection, eligibility and compact encoding; aggregate counts only.",
-            "independent_histogram_verified": True, "real_payloads_retained": False,
+            "independent_histogram_verified": True,
+            "real_payloads_retained": False if on_encoded is None else None,
             "ephemeral_payload_consumer": on_encoded is not None,
             "not_measured": ["android_decode", "live_lookup_of_dump_candidates", "semantic_precision", "playback"],
             "scenarios": scenarios}
