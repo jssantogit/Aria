@@ -111,4 +111,45 @@ class LabPersonalContentLearnerTest {
         assertTrue(result.values.all { it.recentSupport <= 128 })
         assertEquals(128.0 / 129.0, result.getValue("new").affinity, 1e-12)
     }
+
+    @Test fun multipleTracksFromOneArtistCountAsOneIndependentTasteSource() {
+        val seeds = listOf(
+            LabPersonalEvidenceSeed("artist-a-1", 1.0, 1.0, true),
+            LabPersonalEvidenceSeed("artist-a-2", 1.0, 1.0, true),
+            LabPersonalEvidenceSeed("artist-b-1", -1.0, 1.0, true),
+        )
+        val metadata = seeds.associate { it.recordingId to row(it.recordingId) }
+        val artistIds = mapOf(
+            "artist-a-1" to "artist-a",
+            "artist-a-2" to "artist-a",
+            "artist-b-1" to "artist-b",
+        )
+        val candidate = row("candidate")
+        val oneArtist = LabPersonalContentProfile(
+            seeds.take(2), emptyList(), metadata.filterKeys { it in seeds.take(2).map { seed -> seed.recordingId }.toSet() },
+            artistIds = artistIds.filterKeys { it in seeds.take(2).map { seed -> seed.recordingId }.toSet() },
+        )
+        assertFalse(oneArtist.hasPotentialSupport)
+        assertNull(oneArtist.predict(candidate))
+
+        val independent = LabPersonalContentProfile(seeds, emptyList(), metadata, artistIds = artistIds)
+        val prediction = requireNotNull(independent.predict(candidate))
+        assertEquals(2, prediction.olderSupport)
+        assertEquals(0.0, prediction.affinity, 1e-12)
+
+        // Without canonical artist identity, the duplicate positive recordings
+        // would count as two sources and outweigh the single negative artist.
+        val ungrouped = requireNotNull(LabPersonalContentProfile(seeds, emptyList(), metadata).predict(candidate))
+        assertEquals(3, ungrouped.olderSupport)
+        assertEquals(0.25, ungrouped.affinity, 1e-12)
+
+        val extraSameArtist = seeds + LabPersonalEvidenceSeed("artist-a-3", 1.0, 1.0, true)
+        val expandedMetadata = metadata + ("artist-a-3" to row("artist-a-3"))
+        val expandedArtistIds = artistIds + ("artist-a-3" to "artist-a")
+        val expanded = requireNotNull(LabPersonalContentProfile(
+            extraSameArtist, emptyList(), expandedMetadata, artistIds = expandedArtistIds,
+        ).predict(candidate))
+        assertEquals(2, expanded.olderSupport)
+        assertEquals(prediction.affinity, expanded.affinity, 1e-12)
+    }
 }
