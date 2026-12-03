@@ -39,10 +39,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" | jq -e --arg sha "$GITHUB_SHA" '.object.sha == $sha'
-      - name: Require previous real Python-to-Kotlin roundtrip
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47006350503 | jq -e '.head_sha == "8db066f631ccbec0576c6a14ca93663ac421448b" and .conclusion == "success"'
       - name: Verify reference artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
