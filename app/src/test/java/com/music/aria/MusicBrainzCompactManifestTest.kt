@@ -161,4 +161,31 @@ class MusicBrainzCompactManifestTest {
         }
     }
 
+
+    @Test fun pythonManifestAndExternalSignatureInteroperate() {
+        // Dedicated CI generates an ephemeral P-256 key and signs Python bytes
+        // with OpenSSL. Ordinary Android unit runs need no external fixture.
+        org.junit.Assume.assumeTrue(System.getenv("ARIA_MB_MANIFEST_CROSS_LANGUAGE") == "1")
+        val cross=Properties().apply {
+            requireNotNull(this@MusicBrainzCompactManifestTest.javaClass
+                .getResourceAsStream("/musicbrainz-manifest-cross-language.properties")).use { load(it) }
+        }
+        fun decoded(name:String)=Base64.getDecoder().decode(requireNotNull(cross.getProperty(name)))
+        val payload=decoded("manifest_base64")
+        assertArrayEquals(manifest(),payload)
+        val publicKey=java.security.KeyFactory.getInstance("EC").generatePublic(
+            java.security.spec.X509EncodedKeySpec(decoded("public_key_base64")),
+        )
+        val signature=decoded("signature_base64")
+        val result=MusicBrainzCompactManifestVerifier.verify(payload,signature,publicKey,null,now,3600){true}
+            as MusicBrainzManifestRead.Available
+        assertEquals(cross.getProperty("manifest_sha256"),result.manifest.floor.manifestSha256)
+        assertEquals(15,(MusicBrainzCompactManifestVerifier.readShard(
+            result.manifest,genre,tag,12,shard,now,3600){true} as MusicBrainzCompactShardRead.Available)
+            .shard.candidates.size)
+        val changed=payload.copyOf().also { it[it.lastIndex]=(it.last().toInt() xor 1).toByte() }
+        reject(MusicBrainzCompactManifestVerifier.verify(changed,signature,publicKey,null,now,3600){true},
+            MusicBrainzManifestRejection.INVALID_SIGNATURE)
+    }
+
 }
