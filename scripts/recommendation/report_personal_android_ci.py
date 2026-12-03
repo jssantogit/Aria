@@ -55,6 +55,12 @@ def extract(directory, suite, prefixes):
             raise ValueError("unexpected nested JUnit stdout")
         for line in (node.text or "").splitlines():
             line = line.strip()
+            if line.startswith((CLEAN_CASE, CLEAN_FIRST_LOSS)):
+                if suite != CALIBRATION_SUITE or len(line) > 512:
+                    raise ValueError("unexpected per-choice evidence")
+                _parse_clean_detail(line)
+                rows.append(line)
+                continue
             if not line.startswith(prefixes):
                 continue
             if len(line) > 512 or ROW.fullmatch(line) is None:
@@ -63,17 +69,105 @@ def extract(directory, suite, prefixes):
     return rows
 
 
+
+def _parse_clean_detail(line):
+    cells = line.split(",")
+    if cells[0] == CLEAN_CASE[:-1]:
+        if len(cells) != 14 or cells[1] != "1":
+            raise ValueError("invalid CLEAN per-choice row")
+        ordinal = int(cells[2])
+        recording_id, artist_id, genre = cells[3:6]
+        baseline_rank, personal_rank, projected_rank = map(int, cells[6:9])
+        promoted_id, promoted_artist, promoted_genre = cells[9:12]
+        source_rank = int(cells[12])
+        cause = cells[13]
+        if ordinal not in range(1, 9) or SYNTHETIC_ID.fullmatch(recording_id) is None:
+            raise ValueError("invalid CLEAN target identity")
+        if artist_id != "artist:" + recording_id or genre not in CLEAN_GENRES:
+            raise ValueError("invalid CLEAN target metadata")
+        if not (1 <= baseline_rank <= 1024 and 1 <= personal_rank <= 1008 and
+                1 <= projected_rank <= 1008):
+            raise ValueError("invalid CLEAN rank")
+        if promoted_id:
+            if (SYNTHETIC_ID.fullmatch(promoted_id) is None or
+                    promoted_artist != "artist:" + promoted_id or promoted_genre not in CLEAN_GENRES or
+                    source_rank not in range(11, 1009)):
+                raise ValueError("invalid promoted candidate identity")
+            if promoted_id == recording_id:
+                expected = 5 if personal_rank == source_rank else -1
+                expected_cause = "UNCHANGED_OR_PROMOTED"
+            elif 5 <= personal_rank < source_rank:
+                expected = personal_rank + 1
+                expected_cause = "DISPLACED_BY_SLOT_5_INSERTION"
+            else:
+                expected = personal_rank
+                expected_cause = "UNCHANGED_OR_PROMOTED"
+        else:
+            if promoted_artist or promoted_genre or source_rank != 0:
+                raise ValueError("incomplete absent-promotion metadata")
+            expected = personal_rank
+            expected_cause = "UNCHANGED_OR_PROMOTED"
+        if projected_rank != expected or cause != expected_cause:
+            raise ValueError("CLEAN rank change does not match one slot-five insertion")
+        return {
+            "choice": ordinal, "recording_id": recording_id, "artist_id": artist_id,
+            "genre": genre, "native_rank": baseline_rank, "personalized_rank": personal_rank,
+            "experimental_rank": projected_rank,
+            "promoted_recording_id": promoted_id or None,
+            "promoted_artist_id": promoted_artist or None,
+            "promoted_genre": promoted_genre or None,
+            "promoted_from_rank": source_rank or None, "cause": cause,
+        }
+    if cells[0] == CLEAN_FIRST_LOSS[:-1]:
+        if len(cells) != 7 or cells[1] != "1":
+            raise ValueError("invalid CLEAN first-loss row")
+        ordinal = int(cells[2])
+        recording_id = cells[3]
+        baseline_rank, personal_rank, projected_rank = map(int, cells[4:7])
+        if (ordinal not in range(1, 9) or SYNTHETIC_ID.fullmatch(recording_id) is None or
+                not 1 <= baseline_rank <= 1024 or not 1 <= personal_rank < 1008 or
+                projected_rank != personal_rank + 1):
+            raise ValueError("invalid CLEAN first-loss identity or ranks")
+        return {"choice": ordinal, "recording_id": recording_id, "native_rank": baseline_rank,
+                "personalized_rank": personal_rank, "experimental_rank": projected_rank}
+    raise ValueError("unknown CLEAN detail row")
+
+
+def _clean_displacement(rows, metrics):
+    choices = [_parse_clean_detail(row) for row in rows if row.startswith(CLEAN_CASE)]
+    markers = [_parse_clean_detail(row) for row in rows if row.startswith(CLEAN_FIRST_LOSS)]
+    if len(choices) != 8 or sorted(row["choice"] for row in choices) != list(range(1, 9)):
+        raise ValueError("expected eight unique CLEAN per-choice rows")
+    if len(markers) != 1:
+        raise ValueError("expected exactly one CLEAN first-loss marker")
+    losses = [row for row in choices if row["experimental_rank"] > row["personalized_rank"]]
+    if len(losses) != metrics["projection_losses"] or not losses:
+        raise ValueError("CLEAN per-choice losses do not reconcile with aggregate")
+    first = min(losses, key=lambda row: row["choice"])
+    if markers[0] != {key: first[key] for key in
+                      ("choice", "recording_id", "native_rank", "personalized_rank", "experimental_rank")}:
+        raise ValueError("CLEAN first-loss marker does not match the first displaced choice")
+    return {"first_displaced_choice": first, "choices": choices,
+            "rule": "One unsigned candidate is inserted at position 5; existing entries from position 5 through source_rank-1 shift down exactly one."}
+
+
 def report(directory):
     sparse = extract(directory, SPARSE_SUITE, (V1, NOISE, DEPTH, EXPOSURE, OPPORTUNITY))
     polarity = extract(directory, POLARITY_SUITE, (POLARITY,))
-    calibration = extract(directory, CALIBRATION_SUITE, (CALIBRATION,))
+    calibration = extract(directory, CALIBRATION_SUITE, (CALIBRATION, CLEAN_CASE, CLEAN_FIRST_LOSS))
+    calibration_metrics = [row for row in calibration if row.startswith(CALIBRATION)]
+    calibration_result = aggregate_calibration(calibration_metrics)["result"]
+    clean_displacement = _clean_displacement(calibration, calibration_result)
     return {
         "status": "SYNTHETIC_ANDROID_LAB_EVIDENCE_VALIDATED",
         "sparse_v1": aggregate_v1(sparse),
         "sparse_v2": aggregate_v2(sparse),
         "capped_polarity": aggregate_polarity(polarity),
         "discovery_opportunity": aggregate_opportunity(sparse),
-        "independent_opportunity_calibration": aggregate_calibration(calibration),
+        "independent_opportunity_calibration": {
+            **aggregate_calibration(calibration_metrics),
+            "first_clean_displacement": clean_displacement,
+        },
         "limitations": [
             "JUnit aggregate metrics only; no raw history, recording identifiers or XML",
             "no real-user satisfaction estimate or production activation",
