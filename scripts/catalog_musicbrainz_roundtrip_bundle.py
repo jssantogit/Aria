@@ -52,6 +52,7 @@ def real(args):
     # No dynamic repository access or raw data publication occurs in this script.
     sys.path.insert(0, str(args.exporter.resolve() / "scripts"))
     from catalog_musicbrainz_shard_export_audit import prove
+    from catalog_recording_tag_global_eligibility import TAGS
     results = []
     report = prove(args.core, args.derived, args.database,
                    args.query.read_text(encoding="utf-8"), args.snapshot,
