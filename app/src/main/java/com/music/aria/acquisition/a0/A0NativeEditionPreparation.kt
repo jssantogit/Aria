@@ -77,7 +77,7 @@ internal class A0NativeEditionPreparation(
         // Entry.copy(); an independently rebuilt or reordered batch is not
         // the batch actually observed at this admission boundary.
         private val slots=entries.toList()
-        private fun isBoundFor(
+        internal fun isBoundForWorker(
             key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
             expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
         ):Boolean = key==sourceKey && slots.isNotEmpty() && slots==entries &&
@@ -88,7 +88,7 @@ internal class A0NativeEditionPreparation(
             key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
             expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
         ):Boolean {
-            if(!isBoundFor(key,gate,entries,expectedGeneration,expectedConsent)) {
+            if(!isBoundForWorker(key,gate,entries,expectedGeneration,expectedConsent)) {
                 claim.revoke()
                 return false
             }
@@ -99,7 +99,7 @@ internal class A0NativeEditionPreparation(
                 }
             }catch(_:Exception) { false }
             val valid=refreshed &&
-                isBoundFor(key,gate,entries,expectedGeneration,expectedConsent)
+                isBoundForWorker(key,gate,entries,expectedGeneration,expectedConsent)
             return claim.finish(valid)
         }
 
@@ -108,7 +108,7 @@ internal class A0NativeEditionPreparation(
             expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
         ):Boolean {
             if(!claim.isClaimed())return false
-            val valid=isBoundFor(key,gate,entries,expectedGeneration,expectedConsent)
+            val valid=isBoundForWorker(key,gate,entries,expectedGeneration,expectedConsent)
             if(!valid)claim.revoke()
             return valid && claim.isClaimed()
         }
