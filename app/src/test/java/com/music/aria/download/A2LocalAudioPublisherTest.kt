@@ -220,10 +220,11 @@ class A2LocalAudioPublisherTest {
         val factory=RecordingFactory()
         var reserved:String?=null
         var cleared:String?=null
+        var polls=0
         try {
             A2LocalAudioPublisher.publish(
                 file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
-                isCancelled={ true },
+                isCancelled={ ++polls>=2 },
                 onDestinationReserved={ reserved=it },
                 onDestinationAborted={ cleared=it },
             )
