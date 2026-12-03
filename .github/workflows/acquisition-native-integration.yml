@@ -1,7 +1,7 @@
 name: Acquisition — native integration candidate
 on:
   push:
-    branches: [integration/acquisition-idm-candidate-20261202]
+    branches: [integration/acquisition-idm-candidate-20261202, candidate/acquisition-v2-crash-recovery-20261203]
     paths:
       - '.github/workflows/acquisition-native-integration.yml'
       - 'app/build.gradle.kts'
@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   offline:
-    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'integration/acquisition-idm-candidate-20261202'
+    if: github.repository == 'jssantogit/Aria' && (github.ref_name == 'integration/acquisition-idm-candidate-20261202' || github.ref_name == 'candidate/acquisition-v2-crash-recovery-20261203')
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
