@@ -101,13 +101,14 @@ jobs:
             --tests 'com.music.aria.DiscogsEvidenceBoundaryTest'
           bash -n scripts/acquisition_live_selection.sh
           python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*.py'
-          ./gradlew --no-daemon :app:assembleDevDebugAndroidTest
+          ./gradlew --no-daemon :app:assembleDevDebug :app:assembleDevDebugAndroidTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: acquisition-native-integration-results
           path: |
             app/build/test-results/testDevDebugUnitTest/
+            app/build/outputs/apk/dev/debug/
             app/build/outputs/apk/androidTest/
           if-no-files-found: ignore
           retention-days: 7
