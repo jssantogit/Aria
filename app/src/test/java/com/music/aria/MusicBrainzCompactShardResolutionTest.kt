@@ -53,6 +53,8 @@ class MusicBrainzCompactShardResolutionTest {
         for (alter in listOf<(MusicBrainzShardCurrentProof) -> MusicBrainzShardCurrentProof>(
             { it.copy(recordingMbid=id(999)) },
             { it.copy(title=" ") },
+            { it.copy(title="Dance Practice") },
+            { it.copy(title="Music Video Version") },
             { it.copy(artistDisplay="") },
             { it.copy(orderedArtistMbids=null) },
             { it.copy(orderedArtistMbids=listOf(id(999))) },
