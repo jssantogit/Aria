@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -18,7 +20,25 @@ jobs:
       - run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
+      - name: Generate and sign synthetic Python manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_compact_manifest.py' -v
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          python3 scripts/catalog_musicbrainz_compact_manifest.py --synthetic-output "$scratch/fixture.properties"
+          sed -n 's/^manifest_base64=//p' "$scratch/fixture.properties" | base64 -d > "$scratch/manifest.bin"
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$scratch/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$scratch/signature.der" "$scratch/manifest.bin"
+          fixture=app/src/test/resources/musicbrainz-manifest-cross-language.properties
+          cp "$scratch/fixture.properties" "$fixture"
+          printf 'public_key_base64=%s\n' "$(base64 -w0 "$scratch/public.der")" >> "$fixture"
+          printf 'signature_base64=%s\n' "$(base64 -w0 "$scratch/signature.der")" >> "$fixture"
       - name: Signature, rollback and reader contracts
+        env:
+          ARIA_MB_MANIFEST_CROSS_LANGUAGE: '1'
         run: |
           ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
