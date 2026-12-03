@@ -204,6 +204,58 @@ class A3AcquisitionPublicationCoordinatorTest {
         assertNull(journal.get(id)?.contentUri)
     }
 
+
+    @Test fun revocationAfterProviderVisibilityRetainsPrecommittedUriForRestartReconciliation() {
+        val store=MemoryStore()
+        val journal=staged(store)
+        val deleted=mutableListOf<String>()
+        val coordinator=A3AcquisitionPublicationCoordinator(journal) {
+            deleted+=it
+            false
+        }
+        try {
+            coordinator.publish(id,publishAlreadyStaged={
+                // A2 persists this identity before making the provider row visible.
+                journal.reserveDestination(id,uri)
+                result()
+            },commitGuard={
+                throw IOException("account generation revoked after provider visibility")
+            })
+            fail("A revoked account cannot commit AVAILABLE")
+        }catch(error:A3PublicationCommitFailure.ReconciliationRequired) {
+            assertEquals(uri,error.publishedContentUri)
+        }
+        assertEquals(listOf(uri),deleted)
+        val restarted=A3AcquisitionLedger(store)
+        assertEquals(A3AcquisitionLedger.Phase.RECONCILE,restarted.get(id)?.phase)
+        assertEquals(uri,restarted.get(id)?.contentUri)
+        assertNull(restarted.get(id)?.pendingContentUri)
+        assertEquals(0,restarted.interruptActiveOnColdStart())
+    }
+
+    @Test fun revocationWithConfirmedRollbackClearsOnlyTheExactReservedUri() {
+        val store=MemoryStore()
+        val journal=staged(store)
+        val deleted=mutableListOf<String>()
+        val coordinator=A3AcquisitionPublicationCoordinator(journal) {
+            deleted+=it
+            true
+        }
+        try {
+            coordinator.publish(id,publishAlreadyStaged={
+                journal.reserveDestination(id,uri)
+                result()
+            },commitGuard={
+                throw IOException("account generation revoked before AVAILABLE")
+            })
+            fail("Revoked account must not publish")
+        }catch(_:A3PublicationCommitFailure.RolledBack){}
+        assertEquals(listOf(uri),deleted)
+        assertEquals(A3AcquisitionLedger.Phase.PUBLISHING,journal.get(id)?.phase)
+        assertNull(journal.get(id)?.pendingContentUri)
+        assertNull(A3AcquisitionLedger(store).get(id)?.contentUri)
+    }
+
     @Test fun commitGuardAllowsAuthorizedPublication() {
         val store=MemoryStore();val journal=staged(store)
         val coordinator=A3AcquisitionPublicationCoordinator(journal) { true }
