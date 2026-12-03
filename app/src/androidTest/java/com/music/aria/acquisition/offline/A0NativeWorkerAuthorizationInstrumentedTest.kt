@@ -445,7 +445,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         val id="c8e39a2c-8bbd-458d-b62e-c1ae490dad3f"
         val ledger=readySafJournal(store,id)
         val bytes=fixtureWav()
-        val source=File(requireNotNull(fixture.resolver.getContext()).cacheDir,
+        val source=File(fixture.cacheDir,
             "aria-saf-source-${UUID.randomUUID()}.wav")
         source.writeBytes(bytes)
         val factory=object:A2LocalAudioPublisher.DestinationFactory {
