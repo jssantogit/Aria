@@ -58,6 +58,8 @@ class MusicBrainzCompactManifestTest {
     private fun accepted(data:ByteArray=manifest())=(read(data) as MusicBrainzManifestRead.Available).manifest
     private fun reject(actual:MusicBrainzManifestRead,reason:MusicBrainzManifestRejection)=
         assertEquals(MusicBrainzManifestRead.Rejected(reason),actual)
+    private fun rejectShard(actual:MusicBrainzManifestShardAdmission,reason:MusicBrainzManifestRejection)=
+        assertEquals(MusicBrainzManifestShardAdmission.ManifestRejected(reason),actual)
 
     @Test fun pinnedSignatureBindsShardBytesScopeAndLength() {
         val m=accepted()
@@ -121,20 +123,24 @@ class MusicBrainzCompactManifestTest {
         try {
             val first=manifest()
             val store=MusicBrainzManifestFloorStore(directory,key.public)
-            assertNull(store.admit(first,sign(first),now,3600){true})
-            val admitted=store.admit(first,sign(first),now,3600,true){true} as MusicBrainzManifestRead.Available
+            assertEquals(MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled,
+                store.admitShard(first,sign(first),shard,genre,tag,12,now,3600){true})
+            val admitted=store.admitShard(first,sign(first),shard,genre,tag,12,now,3600,true){true}
+                as MusicBrainzManifestShardAdmission.Available
             val reopened=MusicBrainzManifestFloorStore(directory,key.public)
-            assertTrue(reopened.admit(first,sign(first),now,3600){true} is MusicBrainzManifestRead.Available)
+            assertTrue(reopened.admitShard(first,sign(first),shard,genre,tag,12,now,3600){true}
+                is MusicBrainzManifestShardAdmission.Available)
             val older=manifest(generation=1)
-            reject(requireNotNull(reopened.admit(older,sign(older),now,3600){true}),
+            rejectShard(reopened.admitShard(older,sign(older),shard,genre,tag,12,now,3600){true},
                 MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
             val divergent=manifest(entries=listOf(entry(),entry(24)))
-            reject(requireNotNull(reopened.admit(divergent,sign(divergent),now,3600){true}),
+            rejectShard(reopened.admitShard(divergent,sign(divergent),shard,genre,tag,12,now,3600){true},
                 MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
             assertTrue(reopened.readShard(admitted.manifest,genre,tag,12,shard,now,3600){true}
                 is MusicBrainzCompactShardRead.Available)
             val newer=manifest(generation=3)
-            assertTrue(reopened.admit(newer,sign(newer),now,3600){true} is MusicBrainzManifestRead.Available)
+            assertTrue(reopened.admitShard(newer,sign(newer),shard,genre,tag,12,now,3600){true}
+                is MusicBrainzManifestShardAdmission.Available)
             assertNull(store.readShard(admitted.manifest,genre,tag,12,shard,now,3600){true})
         } finally {
             directory.toFile().deleteRecursively()
@@ -147,15 +153,19 @@ class MusicBrainzCompactManifestTest {
             val data=manifest()
             val store=MusicBrainzManifestFloorStore(directory,key.public)
             var checks=0
-            reject(requireNotNull(store.admit(data,sign(data),now,3600,true){++checks<3}),
+            rejectShard(store.admitShard(data,sign(data),shard,genre,tag,12,now,3600,true){++checks<3},
                 MusicBrainzManifestRejection.NOT_AUTHORIZED)
-            assertNull(store.admit(data,sign(data),now,3600){true})
-            assertTrue(store.admit(data,sign(data),now,3600,true){true} is MusicBrainzManifestRead.Available)
+            assertEquals(MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled,
+                store.admitShard(data,sign(data),shard,genre,tag,12,now,3600){true})
+            assertTrue(store.admitShard(data,sign(data),shard,genre,tag,12,now,3600,true){true}
+                is MusicBrainzManifestShardAdmission.Available)
             val floor=directory.resolve("musicbrainz-manifest.floor")
             java.nio.file.Files.write(floor,byteArrayOf(1,2,3))
-            assertNull(store.admit(data,sign(data),now,3600,true){true})
+            assertEquals(MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled,
+                store.admitShard(data,sign(data),shard,genre,tag,12,now,3600,true){true})
             java.nio.file.Files.delete(floor)
-            assertNull(store.admit(data,sign(data),now,3600){true})
+            assertEquals(MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled,
+                store.admitShard(data,sign(data),shard,genre,tag,12,now,3600){true})
         } finally {
             directory.toFile().deleteRecursively()
         }
@@ -226,7 +236,8 @@ class MusicBrainzCompactManifestTest {
             var calls=0
             val r=resolveMusicBrainzSignedShard(store,data,sign(data),shard,genre,tag,12,3,5,3600,{now},true,{true}) {
                 calls++
-                assertTrue(store.admit(newer,sign(newer),now,3600){true} is MusicBrainzManifestRead.Available)
+                assertTrue(store.admitShard(newer,sign(newer),shard,genre,tag,12,now,3600,true){true}
+                    is MusicBrainzManifestShardAdmission.Available)
                 MusicBrainzShardLookup.Unavailable
             }
             assertEquals(MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,r)
@@ -311,26 +322,26 @@ class MusicBrainzCompactManifestTest {
             val start=java.util.concurrent.CountDownLatch(1)
             val pool=java.util.concurrent.Executors.newFixedThreadPool(2)
             try {
-                val first=pool.submit<MusicBrainzManifestRead?> {
+                val first=pool.submit<MusicBrainzManifestShardAdmission> {
                     start.await()
                     MusicBrainzManifestFloorStore(directory,key.public)
-                        .admit(older,sign(older),now,3600,true){true}
+                        .admitShard(older,sign(older),shard,genre,tag,12,now,3600,true){true}
                 }
-                val second=pool.submit<MusicBrainzManifestRead?> {
+                val second=pool.submit<MusicBrainzManifestShardAdmission> {
                     start.await()
                     MusicBrainzManifestFloorStore(directory,key.public)
-                        .admit(newer,sign(newer),now,3600,true){true}
+                        .admitShard(newer,sign(newer),shard,genre,tag,12,now,3600,true){true}
                 }
                 start.countDown()
                 first.get(30,java.util.concurrent.TimeUnit.SECONDS)
                 val advanced=second.get(30,java.util.concurrent.TimeUnit.SECONDS)
-                assertTrue(advanced is MusicBrainzManifestRead.Available)
+                assertTrue(advanced is MusicBrainzManifestShardAdmission.Available)
                 val reopened=MusicBrainzManifestFloorStore(directory,key.public)
-                val finalFloor=(advanced as MusicBrainzManifestRead.Available).manifest.floor
+                val finalFloor=(advanced as MusicBrainzManifestShardAdmission.Available).manifest.floor
                 assertTrue(reopened.isCurrent(finalFloor))
                 assertEquals(3L,finalFloor.generation)
-                val rollback=reopened.admit(older,sign(older),now,3600){true}
-                reject(requireNotNull(rollback),MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+                rejectShard(reopened.admitShard(older,sign(older),shard,genre,tag,12,now,3600){true},
+                    MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
             } finally {
                 pool.shutdownNow()
             }
@@ -344,7 +355,8 @@ class MusicBrainzCompactManifestTest {
         try {
             val missing=parent.resolve("not-created")
             val store=MusicBrainzManifestFloorStore(missing,key.public)
-            assertNull(store.admit(manifest(),sign(manifest()),now,3600,true){true})
+            assertEquals(MusicBrainzManifestShardAdmission.StorageUnavailableOrNotEnrolled,
+                store.admitShard(manifest(),sign(manifest()),shard,genre,tag,12,now,3600,true){true})
             assertFalse(java.nio.file.Files.exists(missing))
         } finally {
             parent.toFile().deleteRecursively()
@@ -364,8 +376,8 @@ class MusicBrainzCompactManifestTest {
             )
             assertFalse(store.isCurrent(accepted(data).floor))
             val older=manifest(generation=1)
-            assertTrue(store.admit(older,sign(older),now,3600,true){true}
-                is MusicBrainzManifestRead.Available)
+            assertTrue(store.admitShard(older,sign(older),shard,genre,tag,12,now,3600,true){true}
+                is MusicBrainzManifestShardAdmission.Available)
         } finally {
             directory.toFile().deleteRecursively()
         }
@@ -382,7 +394,7 @@ class MusicBrainzCompactManifestTest {
             assertTrue(store.isCurrent(admitted.manifest.floor))
             assertEquals(15,admitted.shard.shard.candidates.size)
             val older=manifest(generation=1)
-            reject(requireNotNull(store.admit(older,sign(older),now,3600){true}),
+            rejectShard(store.admitShard(older,sign(older),shard,genre,tag,12,now,3600){true},
                 MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
         } finally {
             directory.toFile().deleteRecursively()
