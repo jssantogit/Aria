@@ -255,4 +255,51 @@ class MusicBrainzCompactManifestTest {
         }
     }
 
+
+    @Test fun signedSessionCallsExactBoundedProviderAdapter() = kotlinx.coroutines.runBlocking {
+        val directory=java.nio.file.Files.createTempDirectory("mb-adapter-session")
+        try {
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            val data=manifest()
+            val candidates=(MusicBrainzCompactManifestVerifier.readShard(
+                accepted(data),genre,tag,12,shard,now,3600){true} as MusicBrainzCompactShardRead.Available)
+                .shard.candidates.associateBy { it.recordingMbid }
+            val calls=mutableListOf<String>()
+            var lastRecording:UUID?=null
+            val release=UUID.fromString("00000000-0000-4000-8000-00000000a001")
+            val group=UUID.fromString("00000000-0000-4000-8000-00000000a002")
+            val track=UUID.fromString("00000000-0000-4000-8000-00000000a003")
+            val transport=object:MusicBrainzTransport,BoundedMusicBrainzTransport {
+                override suspend fun get(path:String,parameters:Map<String,String>,userAgent:String):String =
+                    error("unbounded transport forbidden")
+                override suspend fun getLimited(path:String,parameters:Map<String,String>,userAgent:String,maxResponseBytes:Long):String {
+                    assertEquals(MUSICBRAINZ_BOUNDED_RESPONSE_MAX_BYTES,maxResponseBytes)
+                    calls+=path
+                    if(path.startsWith("recording/")) {
+                        val row=candidates.getValue(UUID.fromString(path.substringAfter('/')))
+                        lastRecording=row.recordingMbid
+                        val credits=row.orderedArtistMbids.joinToString(",","[","]"){ """{"artist":{"id":"$it"}}""" }
+                        return """{"id":"${row.recordingMbid}","video":false,"tags":[{"name":"$tag","count":${row.netVotes}}],"artist-credit":$credits,"releases":[{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"}}]}"""
+                    }
+                    assertEquals("release/$release",path)
+                    return """{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"},"media":[{"tracks":[{"id":"$track","recording":{"id":"$lastRecording"}}]}]}"""
+                }
+            }
+            val adapter=MusicBrainzShardLookupAdapter(authorizedMusicBrainzClient(
+                transport,rateLimiter=MusicBrainzRateLimiter(delayMillis={}),
+            ))
+            val result=resolveMusicBrainzSignedShard(store,data,sign(data),shard,genre,tag,12,2,4,3600,{now},true,{true}) {
+                adapter.lookup(it,tag)
+            } as MusicBrainzSignedShardSessionResult.Resolved
+            assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.result.status)
+            assertEquals(2,result.result.candidates.size)
+            assertEquals(4,calls.size)
+            assertEquals(result.result.candidates.map { "recording/${it.candidate.recordingMbid}" },
+                calls.filter { it.startsWith("recording/") })
+            assertTrue(result.result.candidates.all { it.officialAudioRelease==release })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
 }
