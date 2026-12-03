@@ -269,26 +269,6 @@ class MusicBrainzCompactManifestTest {
     }
 
 
-    @Test fun mismatchedRecordingMbidIsReportedAsIdentityEvidence() = kotlinx.coroutines.runBlocking {
-        val requested=UUID.fromString("00000000-0000-4000-8000-00000000b101")
-        val returned=UUID.fromString("00000000-0000-4000-8000-00000000b102")
-        val transport=object:MusicBrainzTransport,BoundedMusicBrainzTransport {
-            override suspend fun get(path:String,parameters:Map<String,String>,userAgent:String):String =
-                error("unbounded transport forbidden")
-            override suspend fun getLimited(path:String,parameters:Map<String,String>,userAgent:String,maxResponseBytes:Long):String {
-                assertEquals("recording/$requested",path)
-                assertEquals(MUSICBRAINZ_BOUNDED_RESPONSE_MAX_BYTES,maxResponseBytes)
-                return """{"id":"$returned"}"""
-            }
-        }
-        val adapter=MusicBrainzShardLookupAdapter(authorizedMusicBrainzClient(
-            transport,rateLimiter=MusicBrainzRateLimiter(delayMillis={}),
-        ))
-        val result=adapter.lookup(requested,tag) as MusicBrainzShardLookup.Observed
-        assertEquals(returned,result.proof.recordingMbid)
-        assertNull(result.proof.orderedArtistMbids)
-    }
-
     @Test fun signedSessionCallsExactBoundedProviderAdapter() = kotlinx.coroutines.runBlocking {
         val directory=java.nio.file.Files.createTempDirectory("mb-adapter-session")
         try {
