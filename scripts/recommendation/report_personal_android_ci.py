@@ -17,6 +17,7 @@ from report_personal_semantic_contrast import (
     aggregate as aggregate_semantic_contrast,
     PREFIX as SEMANTIC_CONTRAST,
     OVERLAP_PREFIX as SEMANTIC_OVERLAP,
+    COPY_PREFIX as SEMANTIC_COPY,
 )
 
 PACKAGE = "com.music.aria.data.listening."
@@ -169,7 +170,7 @@ def report(directory):
     calibration = extract(directory, CALIBRATION_SUITE, (CALIBRATION, CLEAN_CASE, CLEAN_FIRST_LOSS))
     artist_room = extract(directory, ARTIST_ROOM_SUITE, ARTIST_ROOM)
     semantic_contrast = extract(
-        directory, SEMANTIC_CONTRAST_SUITE, (SEMANTIC_CONTRAST, SEMANTIC_OVERLAP),
+        directory, SEMANTIC_CONTRAST_SUITE, (SEMANTIC_CONTRAST, SEMANTIC_OVERLAP, SEMANTIC_COPY),
     )
     calibration_metrics = [row for row in calibration if row.startswith(CALIBRATION)]
     calibration_result = aggregate_calibration(calibration_metrics)["result"]
