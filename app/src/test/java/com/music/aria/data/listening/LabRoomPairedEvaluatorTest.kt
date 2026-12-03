@@ -607,6 +607,7 @@ class LabRoomPairedEvaluatorTest {
                 LabMetadataCondition.CLEAN -> "production-vs-personal-content-clean"
                 LabMetadataCondition.SPARSE -> "production-vs-personal-content-sparse"
                 LabMetadataCondition.NOISY -> "production-vs-personal-content-noisy"
+                LabMetadataCondition.RANDOMIZED_NOISY -> "production-vs-personal-content-randomized-noisy"
                 LabMetadataCondition.ABSENT -> "production-vs-personal-content-absent"
             }
             report.metricLines(experiment, start, 8).forEach(::println)
@@ -669,6 +670,7 @@ class LabRoomPairedEvaluatorTest {
                 LabMetadataCondition.CLEAN -> "production-vs-taste-clean"
                 LabMetadataCondition.SPARSE -> "production-vs-taste-sparse"
                 LabMetadataCondition.NOISY -> "production-vs-taste-noisy"
+                LabMetadataCondition.RANDOMIZED_NOISY -> "production-vs-taste-randomized-noisy"
                 LabMetadataCondition.ABSENT -> "production-vs-taste-absent"
             }
             report.metricLines(experiment, SyntheticListeningScenario.DRIFT_AT, 8).forEach(::println)
