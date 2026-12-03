@@ -1,7 +1,7 @@
 name: MusicBrainz · signed real shard roundtrip proof
 on:
   push:
-    branches: [audit/musicbrainz-shard-roundtrip-real-20261202]
+    branches: [audit/musicbrainz-shard-roundtrip-real-20261203]
 permissions:
   contents: read
   actions: read
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
-      SNAPSHOT: '20261128-002205'
+      SNAPSHOT: '20261202-002233'
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: cc07e041c523a4ee2b65678527c52f5991f09701
+          ref: 62d38afc6f7769d82f01f5d572a75ea9d29ede3e
           path: exporter
           persist-credentials: false
       - name: Projection and taxonomy contracts before bulk access
@@ -32,16 +32,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47004805249 | jq -e '.head_sha == "8e93b597125e33c9c4e1ca99b41096c78293cc90" and .conclusion == "success"'
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47006203616 | jq -e '.head_sha == "4e86234f19459c7845e37d8170aaa39fd9e5a48e" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47034085947 | jq -e '.head_sha == "26cf5dd276ed6d486b03ba1ead8b1bc377fa4105" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47033997164 | jq -e '.head_sha == "c1976826ab36b9d2c6611574959737ce52dda641" and .conclusion == "success"'
       - name: Verify reference artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46889728285 | jq -e '.head_sha == "2959f4fe10c64a8c735419c8543eddcd53119dba" and .conclusion == "success"'
+        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47031612594 | jq -e '.head_sha == "23f04743c70ea05cd262e3f9f03feac12219b35a" and .conclusion == "success"'
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46889728285
+          run-id: 47031612594
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence
       - name: Obtain and verify matching official snapshots
