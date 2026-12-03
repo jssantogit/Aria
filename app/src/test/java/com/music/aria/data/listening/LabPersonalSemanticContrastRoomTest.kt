@@ -67,7 +67,15 @@ class LabPersonalSemanticContrastRoomTest {
                     otherMood = "melancholic",
                 )),
                 "collab" to TrackFixture(
-                    setOf("artist:collab-a", "artist:collab-b"),
+                    setOf("artist:a", "artist:collab-b"),
+                    Tags("jazz", "jazz-fusion", "relaxed"),
+                ),
+                "collab-secondary" to TrackFixture(
+                    setOf("artist:collab-b"),
+                    Tags("jazz", "jazz-fusion", "relaxed"),
+                ),
+                "collab-primary" to TrackFixture(
+                    setOf("artist:primary", "artist:collab-c"),
                     Tags("jazz", "jazz-fusion", "relaxed"),
                 ),
             )
@@ -110,14 +118,14 @@ class LabPersonalSemanticContrastRoomTest {
             val semanticReader = MusicSemanticEvidenceReader(availability)
             val identitySnapshot = RoomMusicIdentityEvidenceReader(db).read(fixtures.keys.toList())
             val canonicalArtistIds = identitySnapshot.mapNotNull { (id, identity) ->
-                identity.artistIds.singleOrNull()?.let { id to it }
+                identity.artistIds.takeIf { it.isNotEmpty() }?.let { id to it }
             }.toMap()
-            assertEquals(setOf("no-artist", "collab"), fixtures.keys - canonicalArtistIds.keys)
+            assertEquals(setOf("no-artist"), fixtures.keys - canonicalArtistIds.keys)
             assertTrue(identitySnapshot.getValue("no-artist").artistIds.isEmpty())
-            assertEquals(setOf("artist:collab-a", "artist:collab-b"),
+            assertEquals(setOf("artist:a", "artist:collab-b"),
                 identitySnapshot.getValue("collab").artistIds)
-            assertEquals("artist:a", canonicalArtistIds.getValue("heard-a"))
-            assertEquals("artist:b", canonicalArtistIds.getValue("heard-b"))
+            assertEquals(setOf("artist:a"), canonicalArtistIds.getValue("heard-a"))
+            assertEquals(setOf("artist:b"), canonicalArtistIds.getValue("heard-b"))
 
             val scope = requireNotNull(semanticReader.openReadScope(conservativeCopies = true))
             assertTrue(scope.isCurrent())
@@ -139,32 +147,38 @@ class LabPersonalSemanticContrastRoomTest {
                 )
             }
             val primarySurfaceIds = setOf("primary")
-            val results = labPersonalSemanticContrastResults(
+            val results = labPersonalSemanticContrastResultsByArtists(
                 rows, metadata, canonicalArtistIds, primarySurfaceIds,
             ).associateBy { it.recordingId }
 
             assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED,
                 results.getValue("contrast").status)
-            assertEquals(2, results.getValue("contrast").comparableArtists)
-            assertEquals(0, results.getValue("contrast").similarArtists)
+            assertEquals(2, results.getValue("contrast").comparableArtistGroups)
+            assertEquals(0, results.getValue("contrast").similarArtistGroups)
             assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, results.getValue("no-artist").status)
-            assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, results.getValue("collab").status)
+            assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED, results.getValue("collab").status)
+            assertEquals(2, results.getValue("collab").comparableArtistGroups)
+            assertEquals(LabPersonalSemanticContrastStatus.SUPPORTED,
+                results.getValue("collab-secondary").status)
             assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN, results.getValue("uncertain").status)
             assertFalse("primary" in results)
             assertFalse("primary-duplicate" in results)
-            assertEquals(listOf("contrast"),
-                labPersonalSemanticContrastLane(rows, metadata, canonicalArtistIds, primarySurfaceIds))
+            assertFalse("collab-primary" in results)
+            assertEquals(listOf("contrast", "collab"),
+                labPersonalSemanticContrastLaneByArtists(rows, metadata, canonicalArtistIds, primarySurfaceIds))
 
             // One collaboration with two credits is still one recording, not two independent votes.
             val singleReferenceRows = rows.map { row ->
                 row.copy(observed = row.recordingId == "heard-a" || row.recordingId == "collab")
             }
-            val singleReferenceResults = labPersonalSemanticContrastResults(
+            val singleReferenceResults = labPersonalSemanticContrastResultsByArtists(
                 singleReferenceRows, metadata, canonicalArtistIds, primarySurfaceIds,
             ).associateBy { it.recordingId }
             assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN,
                 singleReferenceResults.getValue("contrast").status)
-            assertEquals(1, singleReferenceResults.getValue("contrast").comparableArtists)
+            assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN,
+                singleReferenceResults.getValue("heard-b").status)
+            assertEquals(1, singleReferenceResults.getValue("heard-b").comparableArtistGroups)
 
             // A captured metadata scope is permanently invalid after provider revocation.
             configuredProviders = setOf(home)
@@ -173,12 +187,12 @@ class LabPersonalSemanticContrastRoomTest {
             assertTrue(revoked.values.all { evidence ->
                 evidence.labels.values.all { it.values.isEmpty() && it.coverage == MusicSemanticCoverage.UNKNOWN }
             })
-            val revokedResults = labPersonalSemanticContrastResults(
+            val revokedResults = labPersonalSemanticContrastResultsByArtists(
                 rows, revoked, canonicalArtistIds, primarySurfaceIds,
             ).associateBy { it.recordingId }
             assertEquals(LabPersonalSemanticContrastStatus.UNKNOWN,
                 revokedResults.getValue("contrast").status)
-            assertTrue(labPersonalSemanticContrastLane(
+            assertTrue(labPersonalSemanticContrastLaneByArtists(
                 rows, revoked, canonicalArtistIds, primarySurfaceIds,
             ).isEmpty())
         } finally {
