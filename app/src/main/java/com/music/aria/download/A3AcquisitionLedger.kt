@@ -463,7 +463,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
             check(old.phase==Phase.PUBLISHING) {
                 "A3 may only reconcile a previously publishing artifact"
             }
-            check(contentUri in (listOfNotNull(old.pendingContentUri)+old.destinationUriAliases)) {
+            val reservedCandidates=(listOfNotNull(old.pendingContentUri)+old.destinationUriAliases)
+            if(reservedCandidates.isNotEmpty())check(contentUri in reservedCandidates) {
                 "A3 reconciliation URI was not observed for this destination"
             }
             check(items.values.none { it.id!=id &&
