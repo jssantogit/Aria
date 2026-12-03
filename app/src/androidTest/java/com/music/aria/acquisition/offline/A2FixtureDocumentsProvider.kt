@@ -99,6 +99,9 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
         if(!doc.file.delete())throw FileNotFoundException("fixture file removal failed")
     }
 
+    override fun isChildDocument(parentDocumentId:String,documentId:String):Boolean =
+        parentDocumentId=="root" && docs.containsKey(documentId)
+
     override fun openDocument(
         documentId:String,mode:String,signal:CancellationSignal?,
     ):ParcelFileDescriptor {
