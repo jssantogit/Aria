@@ -1,6 +1,8 @@
 package com.music.aria.ui
 
 import com.music.aria.data.catalog.metadata.MusicBrainzShardResolution
+import com.music.aria.data.catalog.metadata.MusicBrainzManifestFloor
+import com.music.aria.data.catalog.metadata.MusicBrainzSignedShardSessionResult
 import com.music.aria.data.catalog.metadata.MusicBrainzShardResolutionStatus
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
@@ -59,3 +61,49 @@ internal fun musicBrainzShardCommunityShelf(
         catalogRole = CatalogShelfRole.GENRE_COMMUNITY_SONGS,
     )
 }
+
+/**
+ * Recheck the completed session against the caller's current persisted floor,
+ * authorization lease and wall-clock freshness before exposing rows to Compose.
+ */
+internal fun currentMusicBrainzShardResolution(
+    session: MusicBrainzSignedShardSessionResult,
+    currentFloor: MusicBrainzManifestFloor?,
+    nowEpochSeconds: Long,
+    maxAgeSeconds: Long,
+    authorized: Boolean,
+): MusicBrainzShardResolution? {
+    val resolved = session as? MusicBrainzSignedShardSessionResult.Resolved ?: return null
+    val floor = resolved.floor
+    if (!authorized || currentFloor != floor || nowEpochSeconds < 0L || maxAgeSeconds < 0L ||
+        floor.snapshotEpochSeconds < 0L || floor.snapshotEpochSeconds > nowEpochSeconds ||
+        nowEpochSeconds - floor.snapshotEpochSeconds > maxAgeSeconds ||
+        resolved.result.status in setOf(
+            MusicBrainzShardResolutionStatus.NOT_AUTHORIZED,
+            MusicBrainzShardResolutionStatus.STALE_OR_FUTURE,
+        )
+    ) return null
+    return resolved.result
+}
+
+internal fun musicBrainzShardGenreDiscoveryRows(
+    session: MusicBrainzSignedShardSessionResult,
+    currentFloor: MusicBrainzManifestFloor?,
+    nowEpochSeconds: Long,
+    maxAgeSeconds: Long,
+    authorized: Boolean,
+): List<CanonicalCatalogSearchRow> = currentMusicBrainzShardResolution(
+    session,currentFloor,nowEpochSeconds,maxAgeSeconds,authorized,
+)?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
+
+internal fun musicBrainzShardCommunityShelf(
+    session: MusicBrainzSignedShardSessionResult,
+    currentFloor: MusicBrainzManifestFloor?,
+    nowEpochSeconds: Long,
+    maxAgeSeconds: Long,
+    authorized: Boolean,
+    existing: List<HomeShelf>,
+    visibleRecordingMbids: Set<String>,
+): HomeShelf? = currentMusicBrainzShardResolution(
+    session,currentFloor,nowEpochSeconds,maxAgeSeconds,authorized,
+)?.let { musicBrainzShardCommunityShelf(it,existing,visibleRecordingMbids) }
