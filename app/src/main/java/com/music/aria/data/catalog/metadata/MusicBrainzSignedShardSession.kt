@@ -4,7 +4,7 @@ import java.util.UUID
 
 internal sealed interface MusicBrainzSignedShardSessionResult {
     data object StorageUnavailableOrNotEnrolled : MusicBrainzSignedShardSessionResult
-    data object GenerationSuperseded : MusicBrainzSignedShardSessionResult
+    data object GenerationUnavailableOrSuperseded : MusicBrainzSignedShardSessionResult
     data class ManifestRejected(val reason: MusicBrainzManifestRejection) : MusicBrainzSignedShardSessionResult
     data class ShardRejected(val reason: MusicBrainzCompactShardRejection) : MusicBrainzSignedShardSessionResult
     data class Resolved(
@@ -48,7 +48,7 @@ internal suspend fun resolveMusicBrainzSignedShard(
     val shard = when (val read = store.readShard(
         verified, genre, exactTag, target, shardBytes, clock(), maxAgeSeconds, isAuthorized,
     )) {
-        null -> return MusicBrainzSignedShardSessionResult.GenerationSuperseded
+        null -> return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
         is MusicBrainzCompactShardRead.Rejected ->
             return MusicBrainzSignedShardSessionResult.ShardRejected(read.reason)
         is MusicBrainzCompactShardRead.Available -> read
@@ -61,6 +61,6 @@ internal suspend fun resolveMusicBrainzSignedShard(
     if (!isAuthorized()) return MusicBrainzSignedShardSessionResult.ManifestRejected(
         MusicBrainzManifestRejection.NOT_AUTHORIZED,
     )
-    if (!store.isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationSuperseded
+    if (!store.isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
     return MusicBrainzSignedShardSessionResult.Resolved(verified.floor, result)
 }
