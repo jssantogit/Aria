@@ -34,6 +34,11 @@ jobs:
         run: |
           gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47004805249 | jq -e '.head_sha == "8e93b597125e33c9c4e1ca99b41096c78293cc90" and .conclusion == "success"'
           gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47006203616 | jq -e '.head_sha == "4e86234f19459c7845e37d8170aaa39fd9e5a48e" and .conclusion == "success"'
+      - name: Reject stale queued branch revisions before bulk access
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" | jq -e --arg sha "$GITHUB_SHA" '.object.sha == $sha'
       - name: Require previous real Python-to-Kotlin roundtrip
         env:
           GH_TOKEN: ${{ github.token }}
