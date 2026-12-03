@@ -12,11 +12,13 @@ from report_personal_sparse_exposure import aggregate as aggregate_v2, PREFIX as
 from report_personal_polarity import aggregate as aggregate_polarity, PREFIX as POLARITY
 from report_personal_opportunity import aggregate as aggregate_opportunity, PREFIX as OPPORTUNITY
 from report_personal_opportunity_calibration import aggregate as aggregate_calibration, PREFIX as CALIBRATION
+from report_personal_artist_room import aggregate as aggregate_artist_room, PREFIXES as ARTIST_ROOM
 
 PACKAGE = "com.music.aria.data.listening."
 SPARSE_SUITE = PACKAGE + "LabRoomPairedEvaluatorTest"
 POLARITY_SUITE = PACKAGE + "LabPersonalPolarityRoomTest"
 CALIBRATION_SUITE = PACKAGE + "LabPersonalOpportunityCalibrationTest"
+ARTIST_ROOM_SUITE = PACKAGE + "LabPersonalArtistEvidenceRoomTest"
 MAX_XML_BYTES = 16 * 1024 * 1024
 ROW = re.compile(r"[A-Z0-9_,.eE+\-]+")
 CLEAN_CASE = "ARIA_PERSONAL_CLEAN_CASE_V1,"
@@ -159,6 +161,7 @@ def report(directory):
     sparse = extract(directory, SPARSE_SUITE, (V1, NOISE, DEPTH, EXPOSURE, OPPORTUNITY))
     polarity = extract(directory, POLARITY_SUITE, (POLARITY,))
     calibration = extract(directory, CALIBRATION_SUITE, (CALIBRATION, CLEAN_CASE, CLEAN_FIRST_LOSS))
+    artist_room = extract(directory, ARTIST_ROOM_SUITE, ARTIST_ROOM)
     calibration_metrics = [row for row in calibration if row.startswith(CALIBRATION)]
     calibration_result = aggregate_calibration(calibration_metrics)["result"]
     clean_displacement = _clean_displacement(calibration, calibration_result)
@@ -167,6 +170,7 @@ def report(directory):
         "sparse_v1": aggregate_v1(sparse),
         "sparse_v2": aggregate_v2(sparse),
         "capped_polarity": aggregate_polarity(polarity),
+        "artist_room": aggregate_artist_room(artist_room),
         "discovery_opportunity": aggregate_opportunity(sparse),
         "independent_opportunity_calibration": {
             **aggregate_calibration(calibration_metrics),

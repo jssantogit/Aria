@@ -189,6 +189,26 @@ class LabPersonalArtistEvidenceRoomTest {
 
             val rawIds = withoutArtistIdentity.older.mapTo(hashSetOf()) { it.recordingId }
             val balancedIds = withArtistIdentity.older.mapTo(hashSetOf()) { it.recordingId }
+            val rawArtistCounts = rawIds.groupingBy { artistIds.getValue(it) }.eachCount()
+            val balancedArtistCounts = balancedIds.groupingBy { artistIds.getValue(it) }.eachCount()
+            assertEquals(mapOf("artist-a" to 128), rawArtistCounts)
+            assertEquals(mapOf("artist-a" to 2, "artist-b" to 1, "artist-c" to 1), balancedArtistCounts)
+            println(listOf("ARIA_PERSONAL_ARTIST_CONCENTRATION_V1", 1,
+                withoutArtistIdentity.olderAvailable,
+                rawIds.size,
+                withoutArtistIdentity.older.count { it.target > 0.0 },
+                withoutArtistIdentity.older.count { it.target < 0.0 },
+                rawArtistCounts.values.maxOrNull() ?: 0,
+                rawArtistCounts.size,
+                balancedIds.size,
+                withArtistIdentity.older.count { it.target > 0.0 },
+                withArtistIdentity.older.count { it.target < 0.0 },
+                balancedArtistCounts.values.maxOrNull() ?: 0,
+                balancedArtistCounts.size,
+                balancedArtistCounts.getValue("artist-a"),
+                balancedArtistCounts.getValue("artist-b"),
+                balancedArtistCounts.getValue("artist-c")
+            ).joinToString(","))
             val raw = LabPersonalContentProfile(withoutArtistIdentity.older, emptyList(),
                 metadata.filterKeys { it in rawIds }).predict(metadata.getValue(candidate))
             val balanced = LabPersonalContentProfile(withArtistIdentity.older, emptyList(),
@@ -245,9 +265,25 @@ class LabPersonalArtistEvidenceRoomTest {
                 plan.older, emptyList(), metadata.filterKeys { it in donorIds },
                 artistIds = donorIds.associateWith { artistIds.getValue(it) },
             ).predict(metadata.getValue(candidate)))
+            val selectedByArtist = plan.older.groupBy { artistIds.getValue(it.recordingId) }
+            assertEquals(3, selectedByArtist.size)
+            assertEquals(2, selectedByArtist.getValue("artist-a").count { it.target > 0.0 })
+            assertEquals(2, selectedByArtist.getValue("artist-a").count { it.target < 0.0 })
+            assertEquals(1, selectedByArtist.getValue("artist-b").size)
+            assertEquals(1, selectedByArtist.getValue("artist-c").size)
             assertEquals(2, prediction.olderSupport)
             // Artist A has both matched polarities, so it abstains as a directional vote.
             assertEquals(2.0 / 3.0, prediction.affinity, 1e-12)
+            println(listOf("ARIA_PERSONAL_ARTIST_MIXED_POLARITY_V1", 1,
+                plan.olderAvailable, plan.older.size,
+                selectedByArtist.getValue("artist-a").count { it.target > 0.0 },
+                selectedByArtist.getValue("artist-a").count { it.target < 0.0 },
+                selectedByArtist.getValue("artist-b").count { it.target > 0.0 },
+                selectedByArtist.getValue("artist-c").count { it.target > 0.0 },
+                selectedByArtist.size,
+                prediction.olderSupport,
+                prediction.affinity
+            ).joinToString(","))
         } finally {
             db.close()
         }

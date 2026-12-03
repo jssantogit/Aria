@@ -264,6 +264,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "com.music.aria.data.listening.LabAcousticGroupedRegressionTest",
         "com.music.aria.data.listening.LabDiscoveryFactorProbeTest",
         "com.music.aria.data.listening.LabPersonalPolarityRoomTest",
+        "com.music.aria.data.listening.LabPersonalArtistEvidenceRoomTest",
         "com.music.aria.data.listening.LabPersonalOpportunityCalibrationTest",
     )
     val labMetricPattern = Regex(
@@ -330,7 +331,13 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         """ARIA_PERSONAL_OPPORTUNITY_V1,1,(?:CLEAN|SPARSE|NOISY|ABSENT),1024,8,(?:[0-9]+,){12}[0-9]+"""
     )
     val labPersonalOpportunityCalibrationPattern = Regex(
-        """ARIA_PERSONAL_OPPORTUNITY_CAL_V1,1,CLEAN,1024,8,(?:[0-9]+,){20}[0-9]+"""
+        """ARIA_PERSONAL_OPPORTUNITY_CAL_V2,1,CLEAN,1024,8,(?:[0-9]+,){26}[0-9]+"""
+    )
+    val labPersonalArtistConcentrationPattern = Regex(
+        """ARIA_PERSONAL_ARTIST_CONCENTRATION_V1,1,162,128,128,0,128,1,4,2,2,2,3,2,1,1"""
+    )
+    val labPersonalArtistMixedPolarityPattern = Regex(
+        """ARIA_PERSONAL_ARTIST_MIXED_POLARITY_V1,1,322,6,2,2,1,1,3,2,0\.6666666666666666"""
     )
     val labLogger = logger
     addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
@@ -358,11 +365,14 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
                                 (line.split(',').size == 15 && labPersonalSparseDepthPattern.matches(line)) ||
                                 (line.split(',').size == 20 && labPersonalSparseExposurePattern.matches(line)) ||
                                 (line.split(',').size == 18 && labPersonalOpportunityPattern.matches(line)) ||
-                                (descriptor.className == "com.music.aria.data.listening.LabPersonalOpportunityCalibrationTest" &&
-                                    line.split(',').size == 26 && labPersonalOpportunityCalibrationPattern.matches(line)) ||
                                 (line.split(',').size == 30 && labPersonalContextPattern.matches(line)))) ||
                         (descriptor.className == "com.music.aria.data.listening.LabPersonalPolarityRoomTest" &&
                             line.split(',').size == 13 && labPersonalPolarityPattern.matches(line)) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabPersonalOpportunityCalibrationTest" &&
+                            line.split(',').size == 32 && labPersonalOpportunityCalibrationPattern.matches(line)) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabPersonalArtistEvidenceRoomTest" &&
+                            ((line.split(',').size == 16 && labPersonalArtistConcentrationPattern.matches(line)) ||
+                                (line.split(',').size == 11 && labPersonalArtistMixedPolarityPattern.matches(line)))) ||
                         (descriptor.className == "com.music.aria.data.listening.LabDiscoveryFactorProbeTest" &&
                             line.split(',').size == 28 && labDiscoveryFactorPattern.matches(line)))
                 }
