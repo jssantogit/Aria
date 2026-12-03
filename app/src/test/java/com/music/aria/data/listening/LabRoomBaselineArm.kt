@@ -40,6 +40,7 @@ internal class LabRoomBaselineArm private constructor(
     private val useManualContext: Boolean,
     private val personalReservePerPolarity: Int,
     private val onPersonalMetadataBatch: (List<String>) -> Unit,
+    private val excludedDiscoveryIds: () -> Set<String> = { emptySet() },
 ) : AutoCloseable {
     private var now = SyntheticListeningScenario.START - 1
     private var sequence = 0
@@ -233,10 +234,13 @@ internal class LabRoomBaselineArm private constructor(
                         }
                         personalDiscoveryLane = labPersonalDiscoveryLane(discoveryCandidates)
                         personalDiscoveryPriority = labPersonalDiscoveryPriority(discoveryCandidates)
-                        personalDiscoveryOpportunity = labPersonalDiscoveryOpportunity(ranked.zip(discoveryCandidates).map { (row, candidate) ->
-                            LabPersonalOpportunityCandidate(candidate.recordingId, candidate.observed,
-                                candidate.stars, candidate.personalAdjustment, row.finalScore)
-                        })
+                        personalDiscoveryOpportunity = labPersonalDiscoveryOpportunity(
+                            ranked.zip(discoveryCandidates).map { (row, candidate) ->
+                                LabPersonalOpportunityCandidate(candidate.recordingId, candidate.observed,
+                                    candidate.stars, candidate.personalAdjustment, row.finalScore)
+                            },
+                            excludedRecordingIds = excludedDiscoveryIds(),
+                        )
                     }
                     if (recoverPersonalSession) LabPersonalRecovery.reorder(ranked.map { candidate ->
                         val base = candidate.base.base
@@ -354,6 +358,7 @@ internal class LabRoomBaselineArm private constructor(
             useManualContext: Boolean = false,
             personalReservePerPolarity: Int = 0,
             onPersonalMetadataBatch: (List<String>) -> Unit = {},
+            excludedDiscoveryIds: () -> Set<String> = { emptySet() },
         ): LabRoomBaselineArm {
             require(credits.isNotEmpty() && credits.all { it.key.isNotBlank() && it.value.isNotBlank() })
             require(releases.all { it.key in credits && it.value.isNotBlank() })
@@ -387,7 +392,9 @@ internal class LabRoomBaselineArm private constructor(
                 val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java)
                     .allowMainThreadQueries().build()
                 val arm = LabRoomBaselineArm(catalog, listening, policyMode, provider, secondaryMetadata.isNotEmpty(), factorModel,
-                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion, recoverPersonalSession, captureDiscoveryLane, useManualContext, personalReservePerPolarity, onPersonalMetadataBatch)
+                    projectedFactors.mapValues { it.value.toList() }, rotateExposureArtist, supplementManualCompletion,
+                    recoverPersonalSession, captureDiscoveryLane, useManualContext, personalReservePerPolarity,
+                    onPersonalMetadataBatch, excludedDiscoveryIds)
                 try {
                     arm.seed(credits, releases, metadata, secondaryMetadata)
                     return arm
