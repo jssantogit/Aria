@@ -34,6 +34,7 @@ SEMANTIC_CONTRAST_ROWS = [
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,CLEAN,100,1100,700,400,700,400,0,700,0,0,400",
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,SPARSE,100,1100,700,400,204,95,801,195,9,505,391",
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,NOISY,100,1100,700,400,410,511,179,385,25,315,375",
+    "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,RANDOMIZED_NOISY,100,1100,700,400,326,595,179,271,55,429,345",
     "ARIA_PERSONAL_SEMANTIC_CONTRAST_V1,1,ABSENT,100,1100,700,400,0,0,1100,0,0,700,400",
 ]
 
@@ -91,6 +92,11 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertAlmostEqual(0.27857142857142855, contrast["conditions"]["SPARSE"]["recall"])
         self.assertAlmostEqual(0.9390243902439024, contrast["conditions"]["NOISY"]["precision"])
         self.assertEqual(0.55, contrast["conditions"]["NOISY"]["recall"])
+        randomized = contrast["conditions"]["RANDOMIZED_NOISY"]
+        self.assertAlmostEqual(271 / 326, randomized["precision"])
+        self.assertAlmostEqual(271 / 700, randomized["recall"])
+        self.assertEqual(55 / 400, randomized["false_positive_rate"])
+        self.assertEqual(179, randomized["unknown"])
         self.assertIsNone(contrast["conditions"]["ABSENT"]["precision"])
         self.assertEqual(1.0, contrast["conditions"]["ABSENT"]["unknown_rate"])
         clean = result["independent_opportunity_calibration"]["first_clean_displacement"]
