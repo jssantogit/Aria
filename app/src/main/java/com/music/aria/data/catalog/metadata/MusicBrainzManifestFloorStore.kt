@@ -225,8 +225,8 @@ internal class MusicBrainzManifestFloorStore(
      * previous floor (or remove first-enrollment state) before reporting error.
      */
     private fun commitFloor(previous: MusicBrainzManifestFloor?, next: MusicBrainzManifestFloor) {
-        writeFloor(next)
         try {
+            writeFloor(next)
             syncDirectory()
         } catch (failure: Exception) {
             try {
@@ -235,7 +235,8 @@ internal class MusicBrainzManifestFloorStore(
             } catch (rollbackFailure: Exception) {
                 failure.addSuppressed(rollbackFailure)
             }
-            throw failure
+            if (failure is IOException || failure is SecurityException) throw failure
+            throw IOException("manifest floor durability could not be confirmed", failure)
         }
     }
 
