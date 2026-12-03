@@ -72,8 +72,8 @@ internal class LabPersonalAggregateReranker(
         }
         val profile = LabPersonalContentProfile(olderSeeds, recentSeeds, donors, context, donorArtistIds)
         if (!profile.hasPotentialSupport) {
-            // No candidate can obtain the required two corroborating donors in
-            // any horizon. Keep the native ranking without scanning its metadata.
+            // No candidate can obtain the required two independent artist
+            // contributions in any horizon. Keep the native ranking without scanning candidates.
             if (contextHistory != null && scope.isCurrent()) {
                 onContextDiagnostics(LabPersonalContextDiagnostics(0, 0, false))
             }
