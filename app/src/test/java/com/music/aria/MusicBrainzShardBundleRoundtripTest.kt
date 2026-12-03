@@ -92,9 +92,10 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals(number(prefix+"tied"),shard.tiedAtCutoff)
                 total+=shard.candidates.size
                 if(live) {
-                    val resolution=resolveMusicBrainzCompactShard(
-                        bundle.shards[index],limit=1,maxLookups=24,maxAgeSeconds=3600,
-                        clock={now},isAuthorized={true},
+                    val session=resolveMusicBrainzSignedShard(
+                        store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
+                        limit=1,maxLookups=24,maxAgeSeconds=3600,clock={now},
+                        allowInitialEnrollment=false,isAuthorized={store.isCurrent(verified.floor)},
                     ) { mbid ->
                         val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
                         val observation=withTimeoutOrNull(45_000L) {
@@ -109,11 +110,18 @@ class MusicBrainzShardBundleRoundtripTest {
                         delay(2_500L)
                         observation
                     }
+                    assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
+                    val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
+                    val currentRows=musicBrainzShardGenreDiscoveryRows(
+                        session,store.currentFloor(),now,3600,true,
+                    )
+                    assertEquals("current-floor projection",1,currentRows.size)
+
                     liveAttempts+=resolution.attemptedLookups
                     liveUnavailable+=resolution.unavailableLookups
                     liveRejected+=resolution.rejectedEvidence
                     liveAccepted+=resolution.candidates.size
-                    if(resolution.candidates.size==1) genresLiveVerified++
+                    if(resolution.candidates.size==1 && currentRows.size==1) genresLiveVerified++
                     assertEquals("one current exact candidate per genre",1,resolution.candidates.size)
                     resolution.candidates.forEach { candidate ->
                         if(candidate.currentNetVotes!=candidate.candidate.netVotes) liveChangedVotes++
