@@ -128,6 +128,13 @@ internal class A0ItunesCatalogPreparation(
             }
         }
 
+        /** Fresh provider + Room observation for the queue worker, independent of the consumed UI preview. */
+        internal suspend fun revalidateForWorker():Boolean = try {
+            session.isCurrent() && withLease(session) { refresh() } && session.isCurrent()
+        } catch(cancelled:CancellationException) {
+            throw cancelled
+        } catch(_:Exception) { false }
+
         /** Fresh native observation + exact Room proof + atomic provider/download queue commit. */
         internal suspend fun submit(
             downloadLease: ProviderReadLease,
