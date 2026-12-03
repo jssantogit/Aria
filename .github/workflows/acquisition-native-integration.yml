@@ -91,6 +91,7 @@ jobs:
             --tests 'com.music.aria.acquisition.a0.A0AutoTransportAdmissionTest' \
             --tests 'com.music.aria.download.Soulseek*Test' \
             --tests 'com.music.aria.download.A3*Test' \
+            --tests 'com.music.aria.download.A2LocalAudioPublisherTest' \
             --tests 'com.music.aria.MusicBrainzAcquisitionCatalogReaderTest' \
             --tests 'com.music.aria.MusicBrainzReleaseGraphIndexTest' \
             --tests 'com.music.aria.MusicBrainzCatalogIndexTest' \
