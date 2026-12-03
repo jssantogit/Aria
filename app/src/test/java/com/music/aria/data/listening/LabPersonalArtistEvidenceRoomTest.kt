@@ -83,7 +83,12 @@ class LabPersonalArtistEvidenceRoomTest {
             // If each recording were treated as an independent source, two
             // positive tracks by artist A would outweigh the one negative artist.
             val (ungrouped, _) = rerank(null)
-            assertEquals(3.0, ungrouped.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
+            // Without canonical grouping, each recording is an independent
+            // artist vote. Three matched artists share the profile shrinkage
+            // denominator (1 + total capped artist mass).
+            val ungroupedExpected = 12.0 * (2.0 * positive + negative) / 4.0
+            assertEquals(ungroupedExpected,
+                ungrouped.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
 
             // A genuinely independent positive artist restores a modest,
             // corroborated preference without allowing artist A's duplicate
@@ -98,7 +103,11 @@ class LabPersonalArtistEvidenceRoomTest {
                 openScope = { scope(expandedReads) },
                 artistIds = { artistCredits },
             ).rerank(expandedBase).associateBy { it.recordingId }
-            assertEquals(3.0, expanded.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
+            // With artist A, B and C independent, the same native
+            // per-artist targets and shrinkage denominator apply.
+            val expandedExpected = 12.0 * (2.0 * positive + negative) / 4.0
+            assertEquals(expandedExpected,
+                expanded.getValue("candidate").components.tasteProfileAdjustment, 1e-12)
             assertEquals(ids.toSet(), expandedReads.flatten().toSet())
         } finally {
             db.close()
