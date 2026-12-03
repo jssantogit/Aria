@@ -15,6 +15,18 @@ from report_personal_polarity import POOLS
 V1_ROW = ("ARIA_PERSONAL_SPARSE_LIBRARY_V1,1,4096,12,8,4,8,140,3956,48,400,16384,"
           "0.0029296875,0,1,0,0.2,0,0.3868528072345416,0,4,0,0,4,0,0")
 
+CLEAN_CASE_ROWS = [
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,1,opportunity-v1-0001,artist:opportunity-v1-0001,Indie Pop,88,7,8,opportunity-v1-0901,artist:opportunity-v1-0901,House,20,DISPLACED_BY_SLOT_5_INSERTION",
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,2,opportunity-v1-0002,artist:opportunity-v1-0002,Alternative Rock,91,2,2,opportunity-v1-0902,artist:opportunity-v1-0902,House,30,UNCHANGED_OR_PROMOTED",
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,3,opportunity-v1-0003,artist:opportunity-v1-0003,House,92,3,3,opportunity-v1-0903,artist:opportunity-v1-0903,Jazz Fusion,40,UNCHANGED_OR_PROMOTED",
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,4,opportunity-v1-0004,artist:opportunity-v1-0004,Jazz Fusion,95,10,11,opportunity-v1-0904,artist:opportunity-v1-0904,House,30,DISPLACED_BY_SLOT_5_INSERTION",
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,5,opportunity-v1-0005,artist:opportunity-v1-0005,Indie Pop,96,1,1,opportunity-v1-0905,artist:opportunity-v1-0905,House,20,UNCHANGED_OR_PROMOTED",
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,6,opportunity-v1-0006,artist:opportunity-v1-0006,Alternative Rock,97,4,4,opportunity-v1-0906,artist:opportunity-v1-0906,House,20,UNCHANGED_OR_PROMOTED",
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,7,opportunity-v1-0007,artist:opportunity-v1-0007,House,98,40,40,opportunity-v1-0907,artist:opportunity-v1-0907,House,20,UNCHANGED_OR_PROMOTED",
+    "ARIA_PERSONAL_CLEAN_CASE_V1,1,8,opportunity-v1-0008,artist:opportunity-v1-0008,Jazz Fusion,99,55,55,opportunity-v1-0908,artist:opportunity-v1-0908,House,20,UNCHANGED_OR_PROMOTED",
+]
+CLEAN_FIRST_LOSS_ROW = "ARIA_PERSONAL_CLEAN_FIRST_LOSS_V1,1,1,opportunity-v1-0001,88,7,8"
+
 
 class AndroidLabReportTest(unittest.TestCase):
     def setUp(self):
@@ -26,7 +38,7 @@ class AndroidLabReportTest(unittest.TestCase):
                              opportunity_row(c, [0, 0, 0, 0, 0, 0, 800, 800, 0, 0, 0, 8, 0])
                              for c in CONDITIONS]
         self.polarity_rows = [polarity_row(label) for label in POOLS]
-        self.calibration_rows = [calibration_row()]
+        self.calibration_rows = [calibration_row()] + CLEAN_CASE_ROWS + [CLEAN_FIRST_LOSS_ROW]
 
     def write(self, suite, rows, *, per_case=False, failures="0", classname=None, skipped="0"):
         root = ET.Element("testsuite", name=suite, tests="1", failures=failures, errors="0", skipped=skipped)
@@ -52,6 +64,13 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertEqual(6, result["capped_polarity"]["choices"])
         self.assertEqual(4, len(result["discovery_opportunity"]["conditions"]))
         self.assertEqual(16, result["independent_opportunity_calibration"]["result"]["rated_donors"])
+        clean = result["independent_opportunity_calibration"]["first_clean_displacement"]
+        first = clean["first_displaced_choice"]
+        self.assertEqual("opportunity-v1-0001", first["recording_id"])
+        self.assertEqual((88, 7, 8), (first["native_rank"], first["personalized_rank"], first["experimental_rank"]))
+        self.assertEqual("opportunity-v1-0901", first["promoted_recording_id"])
+        self.assertEqual(20, first["promoted_from_rank"])
+        self.assertEqual(8, len(clean["choices"]))
         self.assertNotIn("private diagnostic", str(result))
 
     def test_missing_or_duplicate_metric_cannot_pass(self):
