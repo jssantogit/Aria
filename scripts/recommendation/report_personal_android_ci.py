@@ -169,7 +169,7 @@ def report(directory):
             "first_clean_displacement": clean_displacement,
         },
         "limitations": [
-            "JUnit aggregate metrics only; no raw history, recording identifiers or XML",
+            "only synthetic fixture recording/artist identifiers are retained; no raw history or JUnit XML",
             "no real-user satisfaction estimate or production activation",
         ],
     }
