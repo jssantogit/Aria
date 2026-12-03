@@ -45,11 +45,11 @@ class RoundtripReportTest(unittest.TestCase):
     def test_live_proof_requires_one_accepted_recording_per_genre(self):
         with tempfile.TemporaryDirectory() as directory:
             live = ("MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 "
-                    "unavailable=7 rejected=12 changed_votes=3 identity_rejected=2 integrity_rejected=4")
+                    "unavailable=7 rejected=12 changed_votes=3 identity_rejected=2 evidence_rejected=4")
             expected, result = fixture(Path(directory), live=live)
             count, rows, stats = validate(expected, result, 12, require_live=True)
             self.assertEqual((12, 12, 31, 12), (count, rows, stats["attempts"], stats["accepted"]))
-            self.assertEqual((2, 4), (stats["identity_rejected"], stats["integrity_rejected"]))
+            self.assertEqual((2, 4), (stats["identity_rejected"], stats["evidence_rejected"]))
 
     def test_live_proof_is_mandatory_when_requested(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -77,12 +77,12 @@ class RoundtripReportTest(unittest.TestCase):
 
     def test_rejects_incomplete_accounting_and_over_budget(self):
         bad_lines = [
-            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 unavailable=6 rejected=12 changed_votes=3 identity_rejected=2 integrity_rejected=4",
-            "MB_REAL_INDEX_LIVE genres=12 attempts=289 accepted=12 unavailable=277 rejected=0 changed_votes=3 identity_rejected=0 integrity_rejected=0",
-            "MB_REAL_INDEX_LIVE genres=11 attempts=31 accepted=12 unavailable=7 rejected=12 changed_votes=3 identity_rejected=0 integrity_rejected=0",
-            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=11 unavailable=8 rejected=12 changed_votes=3 identity_rejected=0 integrity_rejected=0",
-            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 unavailable=7 rejected=12 changed_votes=3 identity_rejected=13 integrity_rejected=0",
-            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 unavailable=7 rejected=12 changed_votes=3 identity_rejected=10 integrity_rejected=10",
+            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 unavailable=6 rejected=12 changed_votes=3 identity_rejected=2 evidence_rejected=4",
+            "MB_REAL_INDEX_LIVE genres=12 attempts=289 accepted=12 unavailable=277 rejected=0 changed_votes=3 identity_rejected=0 evidence_rejected=0",
+            "MB_REAL_INDEX_LIVE genres=11 attempts=31 accepted=12 unavailable=7 rejected=12 changed_votes=3 identity_rejected=0 evidence_rejected=0",
+            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=11 unavailable=8 rejected=12 changed_votes=3 identity_rejected=0 evidence_rejected=0",
+            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 unavailable=7 rejected=12 changed_votes=3 identity_rejected=13 evidence_rejected=0",
+            "MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 unavailable=7 rejected=12 changed_votes=3 identity_rejected=10 evidence_rejected=10",
         ]
         for line in bad_lines:
             with self.subTest(line=line), tempfile.TemporaryDirectory() as directory:
