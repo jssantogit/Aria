@@ -376,6 +376,7 @@ class MusicBrainzCompactManifestTest {
                 store.admitShard(data,sign(data),corrupt,genre,tag,12,now,3600,true){true},
             )
             assertFalse(store.isCurrent(accepted(data).floor))
+            assertNull(store.currentFloor())
             val older=manifest(generation=1)
             assertTrue(store.admitShard(older,sign(older),shard,genre,tag,12,now,3600,true){true}
                 is MusicBrainzManifestShardAdmission.Available)
@@ -393,6 +394,7 @@ class MusicBrainzCompactManifestTest {
             assertTrue(result is MusicBrainzManifestShardAdmission.Available)
             val admitted=(result as MusicBrainzManifestShardAdmission.Available)
             assertTrue(store.isCurrent(admitted.manifest.floor))
+            assertEquals(admitted.manifest.floor,store.currentFloor())
             assertEquals(15,admitted.shard.shard.candidates.size)
             val older=manifest(generation=1)
             rejectShard(store.admitShard(older,sign(older),shard,genre,tag,12,now,3600){true},
