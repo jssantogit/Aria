@@ -175,6 +175,8 @@ object Downloads {
     /** Must be called under [lock], alongside the authoritative AutoRequest removal. */
     private fun removeAutoRequest(id:String) {
         val removed=autoRequests.remove(id) ?: return
+        // A queued or completed request cannot retain a native source lease.
+        removed.nativeEvidence?.revoke()
         val browseId=removed.sourceBrowseId ?: return
         if(autoRequests.values.none { it.sourceBrowseId==browseId })
             _nativeQueueActive.update { it-browseId }
@@ -182,7 +184,7 @@ object Downloads {
 
     /** Visible individual tracks, not the synthetic service-worker album ID. */
     internal enum class AutoTrackStage {
-        WAITING, SEARCHING, DOWNLOADING, SAVED, MANUAL_REVIEW,
+        WAITING, VERIFYING_SOURCE, SEARCHING, DOWNLOADING, SAVED, MANUAL_REVIEW,
         CANCELLED, INTERRUPTED, ATTEMPT_FAILED, VERIFY_STORAGE,
     }
     internal data class AutoTrackRow(
@@ -1308,6 +1310,39 @@ object Downloads {
         try {
             autoMutex.withLock {
                 if(job?.isActive!=true)throw CancellationException()
+                val native=request.nativeEvidence
+                if(native!=null) {
+                    request.entries.indices.forEach { index ->
+                        updateAutoTrack(id,index,AutoTrackStage.VERIFYING_SOURCE)
+                    }
+                    val accepted=try {
+                        native.claim(
+                            request.sourceBrowseId,ProviderRuntime.gateOrNull(),
+                            request.entries,request.downloadGeneration,request.consentTicket,
+                        ) {
+                            job?.isActive==true &&
+                                A0AndroidAutoConsent.isCurrent(context.applicationContext,request.consentTicket) &&
+                                AppSettings.downloadsAllowedNow &&
+                                SoulseekActiveSession.isDownloadSessionCurrent(request.downloadGeneration)
+                        }
+                    }catch(cancelled:CancellationException) {
+                        synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
+                        throw cancelled
+                    }
+                    if(!accepted) {
+                        native.revoke()
+                        synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
+                        _autoTrackRows.update { current ->
+                            val rows=current[id] ?: return@update current
+                            current+(id to rows.map { row ->
+                                if(row.stage==AutoTrackStage.SAVED)row
+                                else row.copy(stage=AutoTrackStage.INTERRUPTED)
+                            })
+                        }
+                        fail(id,"Download não iniciado: a edição ou a autorização mudou.")
+                        return@withLock
+                    }
+                }
                 val outcome=A0AndroidAutoAcquisitionEngine.run(
                     context,request.entries,request.quality,
                     userRequested=true,isCancelled={job?.isActive!=true},

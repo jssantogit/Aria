@@ -315,6 +315,7 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                             )
                             RowStatus(when (track.stage) {
                                 Downloads.AutoTrackStage.WAITING -> "Na fila"
+                                Downloads.AutoTrackStage.VERIFYING_SOURCE -> "Verificando edição"
                                 Downloads.AutoTrackStage.SEARCHING -> "Buscando"
                                 Downloads.AutoTrackStage.DOWNLOADING -> "Baixando"
                                 Downloads.AutoTrackStage.SAVED -> "Salva"
