@@ -33,7 +33,7 @@ def copy_name(raw):
         raise ValueError("invalid taxonomy name")
     return name
 
-def taxonomy(core):
+def taxonomy(core, *, include_ids=False):
     names={}
     gids=set()
     ids=set()
@@ -43,12 +43,15 @@ def taxonomy(core):
             if len(p)!=6:
                 raise ValueError(f"unexpected genre schema at row {number}")
             genre_id=ident(p[0])
-            gid=str(UUID(p[1].decode("ascii")))
+            gid=p[1].decode("ascii")
+            parsed=UUID(gid)
+            if parsed.int==0 or str(parsed)!=gid:
+                raise ValueError("noncanonical genre identity")
             name=copy_name(p[2])
             key=name.lower()
             if key in names or genre_id in ids or gid in gids:
                 raise ValueError("ambiguous canonical genre")
-            names[key]=name
+            names[key]=(name,gid) if include_ids else name
             ids.add(genre_id)
             gids.add(gid)
     if not names:
