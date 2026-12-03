@@ -189,4 +189,14 @@ class LabPersonalContentLearnerTest {
         assertEquals(3, balanced.getValue(candidate).olderSupport)
         assertEquals(-0.25, balanced.getValue(candidate).affinity, 1e-12)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun explicitEmptyArtistMapCannotTreatEachRecordingAsAnIndependentArtist() {
+        val seeds = listOf(
+            LabPersonalEvidenceSeed("a", 1.0, 1.0, true),
+            LabPersonalEvidenceSeed("b", -1.0, 1.0, true),
+        )
+        val metadata = seeds.associate { it.recordingId to row(it.recordingId) }
+        LabPersonalContentProfile(seeds, emptyList(), metadata, artistIds = emptyMap())
+    }
 }
