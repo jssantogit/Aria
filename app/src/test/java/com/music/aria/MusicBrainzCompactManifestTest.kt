@@ -115,4 +115,50 @@ class MusicBrainzCompactManifestTest {
         reject(read(data.copyOf(data.size-1)),MusicBrainzManifestRejection.INVALID_FORMAT)
         reject(read(ByteArray(MusicBrainzCompactManifestVerifier.MAX_BYTES+1)),MusicBrainzManifestRejection.SIZE_LIMIT)
     }
+
+    @Test fun durableFloorRequiresEnrollmentAndRejectsRollbackAfterReopen() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-floor")
+        try {
+            val first=manifest()
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            assertNull(store.admit(first,sign(first),now,3600){true})
+            val admitted=store.admit(first,sign(first),now,3600,true){true} as MusicBrainzManifestRead.Available
+            val reopened=MusicBrainzManifestFloorStore(directory,key.public)
+            assertTrue(reopened.admit(first,sign(first),now,3600){true} is MusicBrainzManifestRead.Available)
+            val older=manifest(generation=1)
+            reject(requireNotNull(reopened.admit(older,sign(older),now,3600){true}),
+                MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+            val divergent=manifest(entries=listOf(entry(),entry(24)))
+            reject(requireNotNull(reopened.admit(divergent,sign(divergent),now,3600){true}),
+                MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION)
+            assertTrue(reopened.readShard(admitted.manifest,genre,tag,12,shard,now,3600){true}
+                is MusicBrainzCompactShardRead.Available)
+            val newer=manifest(generation=3)
+            assertTrue(reopened.admit(newer,sign(newer),now,3600){true} is MusicBrainzManifestRead.Available)
+            assertNull(store.readShard(admitted.manifest,genre,tag,12,shard,now,3600){true})
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun corruptMissingAndRevokedFloorNeverResetAutomatically() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-floor")
+        try {
+            val data=manifest()
+            val store=MusicBrainzManifestFloorStore(directory,key.public)
+            var checks=0
+            reject(requireNotNull(store.admit(data,sign(data),now,3600,true){++checks<3}),
+                MusicBrainzManifestRejection.NOT_AUTHORIZED)
+            assertNull(store.admit(data,sign(data),now,3600){true})
+            assertTrue(store.admit(data,sign(data),now,3600,true){true} is MusicBrainzManifestRead.Available)
+            val floor=directory.resolve("musicbrainz-manifest.floor")
+            java.nio.file.Files.write(floor,byteArrayOf(1,2,3))
+            assertNull(store.admit(data,sign(data),now,3600,true){true})
+            java.nio.file.Files.delete(floor)
+            assertNull(store.admit(data,sign(data),now,3600){true})
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
 }
