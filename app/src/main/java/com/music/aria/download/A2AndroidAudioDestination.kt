@@ -32,7 +32,9 @@ internal object A2AndroidAudioDestination {
         observedSha256:String,
         isCancelled:()->Boolean={false},
         onDestinationReserved:(String)->Unit={},
-        onDestinationIdentityChanged:(String,String)->Unit={_,_->},
+        onDestinationIdentityChanged:(String,String)->Unit={_,_->
+            throw IOException("A2 changed provider identity requires durable reconciliation")
+        },
         onDestinationAborted:(String)->Unit={},
     ):A2LocalAudioPublisher.Published {
         check(Looper.myLooper()!=Looper.getMainLooper()) {
