@@ -50,3 +50,7 @@ internal fun labPersonalDiscoveryOpportunity(rows: List<LabPersonalOpportunityCa
     projected.add(4, projected.removeAt(index))
     return LabPersonalOpportunity(original, projected, index + 1)
 }
+
+/** Current eligibility follows the latest explicit action; a terminal CLEAR is not a rating. */
+internal fun labCurrentlyRatedRecordingIds(actions: List<LabRatingAction>): Set<String> =
+    actions.associate { it.recordingId to it.value }.filterValues { it != null }.keys
