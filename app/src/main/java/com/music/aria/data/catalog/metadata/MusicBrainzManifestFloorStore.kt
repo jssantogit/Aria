@@ -110,8 +110,13 @@ internal class MusicBrainzManifestFloorStore(
                 verified, entry.descriptor.genreMbid, entry.descriptor.exactTag,
                 entry.descriptor.target, shardPayloads[index], nowEpochSeconds, maxAgeSeconds, isAuthorized,
             )) {
-                is MusicBrainzCompactShardRead.Rejected ->
+                is MusicBrainzCompactShardRead.Rejected -> {
+                    if (result.reason == MusicBrainzCompactShardRejection.NOT_AUTHORIZED)
+                        return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(
+                            MusicBrainzManifestRejection.NOT_AUTHORIZED,
+                        )
                     return@locked MusicBrainzManifestBundleAdmission.ShardRejected(index, result.reason)
+                }
                 is MusicBrainzCompactShardRead.Available -> shards += result
             }
         }
@@ -159,8 +164,13 @@ internal class MusicBrainzManifestFloorStore(
         val shard = when (val result = MusicBrainzCompactManifestVerifier.readShard(
             verified, genre, exactTag, target, shardBytes, nowEpochSeconds, maxAgeSeconds, isAuthorized,
         )) {
-            is MusicBrainzCompactShardRead.Rejected ->
+            is MusicBrainzCompactShardRead.Rejected -> {
+                if (result.reason == MusicBrainzCompactShardRejection.NOT_AUTHORIZED)
+                    return@locked MusicBrainzManifestShardAdmission.ManifestRejected(
+                        MusicBrainzManifestRejection.NOT_AUTHORIZED,
+                    )
                 return@locked MusicBrainzManifestShardAdmission.ShardRejected(result.reason)
+            }
             is MusicBrainzCompactShardRead.Available -> result
         }
         if (!isAuthorized())
