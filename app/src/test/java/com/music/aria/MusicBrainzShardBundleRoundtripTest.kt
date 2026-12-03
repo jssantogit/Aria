@@ -42,13 +42,18 @@ class MusicBrainzShardBundleRoundtripTest {
         val publicKey=KeyFactory.getInstance("EC").generatePublic(
             X509EncodedKeySpec(bounded(directory.resolve("public.der"),1024)),
         )
+        val payloads=(0 until count).map { index ->
+            bounded(directory.resolve("shard-$index.bin"),MusicBrainzCompactShardReader.MAX_BYTES)
+        }
         val storage=Files.createTempDirectory(directory,"floor-")
         try {
             val store=MusicBrainzManifestFloorStore(storage,publicKey)
-            val admitted=store.admit(manifest,signature,now,3600,true){true}
-            assertTrue("manifest admission failed",admitted is MusicBrainzManifestRead.Available)
-            val verified=(admitted as MusicBrainzManifestRead.Available).manifest
+            val admitted=store.admitBundle(manifest,signature,payloads,now,3600,true){true}
+            assertTrue("manifest bundle admission failed",admitted is MusicBrainzManifestBundleAdmission.Available)
+            val bundle=(admitted as MusicBrainzManifestBundleAdmission.Available)
+            val verified=bundle.manifest
             assertEquals(count,verified.entries.size)
+            assertEquals(count,bundle.shards.size)
             var total=0
             val live=System.getenv("ARIA_MB_SHARD_LOOKUP_LIVE")=="1"
             if(live) {
@@ -76,12 +81,10 @@ class MusicBrainzShardBundleRoundtripTest {
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
                 val prefix="entry.$index."
-                val bytes=bounded(directory.resolve("shard-$index.bin"),MusicBrainzCompactShardReader.MAX_BYTES)
+                val bytes=payloads[index]
                 assertEquals(number(prefix+"bytes"),bytes.size)
                 assertEquals(number(prefix+"target"),d.target)
-                val read=store.readShard(verified,d.genreMbid,d.exactTag,d.target,bytes,now,3600){true}
-                assertTrue("signed shard rejected at position $index",read is MusicBrainzCompactShardRead.Available)
-                val shard=(read as MusicBrainzCompactShardRead.Available).shard
+                val shard=bundle.shards[index].shard
                 assertEquals(number(prefix+"eligible"),shard.eligibleAssociations)
                 assertEquals(number(prefix+"rows"),shard.candidates.size)
                 assertEquals(number(prefix+"cutoff"),shard.cutoffVotes ?: 0)
