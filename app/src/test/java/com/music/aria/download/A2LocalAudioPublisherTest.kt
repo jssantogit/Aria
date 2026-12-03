@@ -29,13 +29,14 @@ class A2LocalAudioPublisherTest {
         var aborted=false
         var failAfterBytes=false
         var uri="content://media/external/audio/media/42"
+        var onPublish:()->Unit={}
         override fun recoveryUri():String=uri
         override fun openStream():OutputStream = if(!failAfterBytes) bytes else
             object:OutputStream() {
                 override fun write(b:Int) { throw IOException("sink failed") }
                 override fun write(b:ByteArray,off:Int,len:Int) { throw IOException("sink failed") }
             }
-        override fun publish():String { published=true;return uri }
+        override fun publish():String { onPublish();published=true;return uri }
         override fun abort():Boolean { aborted=true;return true }
     }
 
@@ -200,9 +201,9 @@ class A2LocalAudioPublisherTest {
         var reserved:String?=null
         var aborted:String?=null
         val sink=factory.sink
-        val originalPublish=sink::publish
         // The fixture models the provider visibility boundary: publish is
         // forbidden until the durable reservation callback has returned.
+        sink.onPublish={ assertEquals(sink.uri,reserved) }
         val result=A2LocalAudioPublisher.publish(
             file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
             onDestinationReserved={ uri -> reserved=uri },
@@ -212,7 +213,6 @@ class A2LocalAudioPublisherTest {
         assertEquals(reserved,result.contentUri)
         assertNull(aborted)
         assertTrue(sink.published)
-        originalPublish.hashCode() // keep the fixture's original method reference type-checked
     }
 
     @Test fun confirmedAbortReleasesThePreviouslyReservedDestinationIdentity() {
