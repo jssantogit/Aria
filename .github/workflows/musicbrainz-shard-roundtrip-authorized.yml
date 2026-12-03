@@ -1,6 +1,7 @@
 name: MusicBrainz · authorized real shard Kotlin roundtrip
 on:
-  workflow_dispatch:
+  push:
+    branches: [audit/musicbrainz-shard-roundtrip-authorized-20261203]
 permissions:
   contents: read
   actions: read
