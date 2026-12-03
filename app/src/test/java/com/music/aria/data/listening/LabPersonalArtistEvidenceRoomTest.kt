@@ -190,10 +190,11 @@ class LabPersonalArtistEvidenceRoomTest {
             val balancedPrediction = requireNotNull(balanced)
             assertEquals(128, rawPrediction.olderSupport)
             assertTrue(rawPrediction.affinity > 0.99)
-            val positive = labNativeStarTarget(5.0)
-            val negative = labNativeStarTarget(1.0)
+            val positiveTarget = labNativeStarTarget(5.0)
+            val negativeTarget = labNativeStarTarget(1.0)
             assertEquals(3, balancedPrediction.olderSupport)
-            assertEquals((positive + 2.0 * negative) / 4.0, balancedPrediction.affinity, 1e-12)
+            assertEquals((positiveTarget + 2.0 * negativeTarget) / 4.0,
+                balancedPrediction.affinity, 1e-12)
         } finally {
             db.close()
         }
