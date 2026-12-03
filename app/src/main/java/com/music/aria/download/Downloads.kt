@@ -436,7 +436,8 @@ object Downloads {
             return false
         }
         if(sourceBrowseId==null && nativeEvidence!=null ||
-            sourceBrowseId!=null && nativeEvidence?.isCurrentFor(sourceBrowseId,ProviderRuntime.gateOrNull())!=true) {
+            sourceBrowseId!=null && nativeEvidence?.isCurrentFor(
+                sourceBrowseId,ProviderRuntime.gateOrNull(),captured,expectedDownloadGeneration,expectedConsent)!=true) {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EVIDENCE_REQUIRED")
             return false
         }

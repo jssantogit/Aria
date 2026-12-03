@@ -164,20 +164,31 @@ class A0NativeEditionPreparationTest {
         val leases=leases()
         val key="itunes:br:album:123"
         var routeCurrent=true
+        val entries=listOf(SoulseekBatchPlan.Entry("fixture-track","Fixture Artist - Fixture Song",null,180))
         val resolver=A0NativeEditionPreparation { _,_,_,_ ->
             A0NativeEditionPreparation.Observation(1,{true},leases.source) { downloadLease,_,current,queue ->
-                leases.source.commitWith(downloadLease) { current() && queue(emptyList()) }
+                leases.source.commitWith(downloadLease) { current() && queue(entries) }
             }
         }
         val preview=checkNotNull(resolver.prepare(key,true,quality,{routeCurrent},
             commitLease=leases.download,expectedDownloadGeneration=73L))
-        val ticket=checkNotNull(preview.evidenceTicket)
-        assertTrue(preview.submit { _,_,_ -> true })
+        var captured:A0NativeEditionPreparation.EvidenceTicket?=null
+        assertTrue(preview.submitBound { batch,_,_,evidence ->
+            assertEquals(entries,batch)
+            captured=evidence
+            true
+        })
+        val ticket=checkNotNull(captured)
         routeCurrent=false
         assertFalse(preview.revalidate())
-        assertTrue(ticket.isCurrentFor(key,leases.gate))
-        assertFalse(ticket.isCurrentFor("itunes:br:album:456",leases.gate))
-        assertFalse(ticket.isCurrentFor(key,this@A0NativeEditionPreparationTest.leases().gate))
+        assertTrue(ticket.isCurrentFor(key,leases.gate,entries.map { it.copy() },73L,null))
+        assertFalse(ticket.isCurrentFor("itunes:br:album:456",leases.gate,entries,73L,null))
+        assertFalse(ticket.isCurrentFor(key,this@A0NativeEditionPreparationTest.leases().gate,entries,73L,null))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,74L,null))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,emptyList(),73L,null))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,
+            listOf(entries.single().copy(query="Fixture Artist - Other Song")),73L,null))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries+entries,73L,null))
         val descriptors=listOf(
             ProviderDescriptor(leases.sourceKey,setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY),
             ProviderDescriptor(leases.downloadKey,setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY),
@@ -187,9 +198,9 @@ class A0NativeEditionPreparationTest {
             ProviderCapability.DOWNLOAD to listOf(ProviderChoice(leases.downloadKey,true,0)),
         ))
         leases.gate.replace(policy(false))
-        assertFalse(ticket.isCurrentFor(key,leases.gate))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,null))
         leases.gate.replace(policy(true))
-        assertFalse(ticket.isCurrentFor(key,leases.gate))
+        assertFalse(ticket.isCurrentFor(key,leases.gate,entries,73L,null))
     }
 
     @Test fun refusedQueueConsumesPreviewWithoutRetryOrSecondObservation()=runBlocking {

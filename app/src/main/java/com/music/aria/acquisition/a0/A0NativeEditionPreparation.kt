@@ -50,9 +50,20 @@ internal class A0NativeEditionPreparation(
     class EvidenceTicket internal constructor(
         private val sourceKey:String,
         private val lease:ProviderReadLease,
+        entries:List<SoulseekBatchPlan.Entry>,
+        private val generation:Long,
+        private val consent:A0AndroidAutoConsent.Ticket?,
     ) {
-        fun isCurrentFor(key:String?,gate:ProviderPolicyGate?):Boolean =
-            key==sourceKey && lease.isCurrentFor(gate)
+        // The same prepared objects are retained by Downloads' defensive
+        // Entry.copy(); an independently rebuilt or reordered batch is not
+        // the batch actually observed at this admission boundary.
+        private val slots=entries.toList()
+        fun isCurrentFor(
+            key:String?,gate:ProviderPolicyGate?,entries:List<SoulseekBatchPlan.Entry>,
+            expectedGeneration:Long?,expectedConsent:A0AndroidAutoConsent.Ticket?,
+        ):Boolean = key==sourceKey && slots.isNotEmpty() && slots==entries &&
+            generation==expectedGeneration && consent==expectedConsent &&
+            lease.isCurrentFor(gate)
 
         override fun toString()="NativeEditionEvidenceTicket(redacted)"
     }
@@ -137,8 +148,6 @@ internal class A0NativeEditionPreparation(
         private var revoked=false
         val authorizesTransfer:Boolean get()=false
         val authorizesPublication:Boolean get()=false
-        internal val evidenceTicket:EvidenceTicket? get() =
-            observation.evidenceLease?.let { EvidenceTicket(sourceKey,it) }
 
         suspend fun revalidate():Boolean = lock.withLock {
             if(revoked)return@withLock false
@@ -163,6 +172,12 @@ internal class A0NativeEditionPreparation(
          * quality/consent are rechecked at the synchronous queue commit.
          */
         internal suspend fun submit(queue:(List<SoulseekBatchPlan.Entry>,Long,String)->Boolean):Boolean =
+            submitBound { entries,generation,key,_ -> queue(entries,generation,key) }
+
+        /** Evidence may only be emitted with the exact freshly observed batch. */
+        internal suspend fun submitBound(
+            queue:(List<SoulseekBatchPlan.Entry>,Long,String,EvidenceTicket?)->Boolean,
+        ):Boolean =
             lock.withLock {
                 if(revoked)return@withLock false
                 val lease=downloadLease
@@ -174,7 +189,10 @@ internal class A0NativeEditionPreparation(
                 try {
                     val committed=withCancellation(registerCancellation) {
                         current() && observation.submit(lease,generation,current) { entries ->
-                            current() && queue(entries,generation,sourceKey)
+                            current() && queue(entries,generation,sourceKey,
+                                observation.evidenceLease?.let {
+                                    EvidenceTicket(sourceKey,it,entries,generation,expectedConsent)
+                                })
                         }
                     }
                     invalidate()

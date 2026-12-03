@@ -90,9 +90,8 @@ internal object SoulseekDownloadAction {
         if(!AppSettings.downloadsAllowedNow)return@withContext Result.NETWORK_RESTRICTED
         try {
             val consentTicket=preview.expectedConsent ?:return@withContext Result.REFUSED
-            val evidenceTicket=preview.evidenceTicket ?:return@withContext Result.REFUSED
-            val accepted=preview.submit { entries,generation,sourceKey ->
-                Downloads.enqueueSoulseekAuto(app,entries,
+            val accepted=preview.submitBound { entries,generation,sourceKey,evidenceTicket ->
+                evidenceTicket!=null && Downloads.enqueueSoulseekAuto(app,entries,
                     sourceBrowseId=sourceKey,
                     expectedDownloadGeneration=generation,
                     expectedConsent=consentTicket,

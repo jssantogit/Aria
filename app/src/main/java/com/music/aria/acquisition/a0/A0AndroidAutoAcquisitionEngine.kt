@@ -157,7 +157,8 @@ internal object A0AndroidAutoAcquisitionEngine {
         if(!SoulseekActiveSession.isDownloadSessionCurrent(generation))return gate(EngineGate.SESSION_STOP)
         fun sourceEvidenceCurrent():Boolean =
             if(sourceBrowseId==null) nativeEvidence==null
-            else nativeEvidence?.isCurrentFor(sourceBrowseId,ProviderRuntime.gateOrNull())==true
+            else nativeEvidence?.isCurrentFor(
+                sourceBrowseId,ProviderRuntime.gateOrNull(),entries,generation,admittedConsent)==true
         if(!sourceEvidenceCurrent())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
         val requestValidity=A0RequestValidityFence {
             !isCancelled() && A0AndroidAutoConsent.isCurrent(app,admittedConsent) &&
