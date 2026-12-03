@@ -166,5 +166,8 @@ class LabPersonalContentLearnerTest {
         val ungrouped = learner.predict(cutoff, emptyList(), ratings, metadata)
         assertEquals(3, ungrouped.getValue("candidate").olderSupport)
         assertTrue(ungrouped.getValue("candidate").affinity > grouped.getValue("candidate").affinity)
+        val incomplete = learner.predict(cutoff, emptyList(), ratings, metadata,
+            mapOf("a1" to "artist-a"))
+        assertTrue(incomplete.isEmpty())
     }
 }
