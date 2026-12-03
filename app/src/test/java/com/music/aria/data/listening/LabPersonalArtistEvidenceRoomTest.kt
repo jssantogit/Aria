@@ -114,16 +114,8 @@ class LabPersonalArtistEvidenceRoomTest {
             val ids = listOf("rated-a", "rated-b", "candidate")
             val base = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()), store,
                 nowEpochMs = { cutoff }).rank(ids.map(::RecommendationCandidate))
-            val reader = LabPersonalAggregateReader(db)
-            val scope = object : MusicSemanticReadScope {
-                override fun isCurrent() = true
-                override suspend fun read(recordingIds: List<String>) = recordingIds.associateWith { id ->
-                    MusicSemanticEvidence(id, mapOf(
-                        MusicSemanticField.GENRE to MusicSemanticLabels(setOf("g"), MusicSemanticCoverage.COMPLETE),
-                        MusicSemanticField.STYLE to MusicSemanticLabels(setOf("s"), MusicSemanticCoverage.COMPLETE),
-                    ), MusicSemanticTempo(emptySet(), MusicSemanticCoverage.UNKNOWN))
-                }
-            }
+            val artistMap = mapOf("rated-a" to "artist-a")
+            val reader = LabPersonalAggregateReader(db, artistIds = { artistMap })
             val reads = mutableListOf<String>()
             val adapter = LabPersonalAggregateReranker(
                 readPlan = reader::read, now = { cutoff },
@@ -141,7 +133,7 @@ class LabPersonalArtistEvidenceRoomTest {
                         }
                     }
                 },
-                artistIds = { mapOf("rated-a" to "artist-a") },
+                artistIds = { artistMap },
             )
             assertEquals(base, adapter.rerank(base))
             assertEquals(setOf("rated-a"), reads.toSet())
