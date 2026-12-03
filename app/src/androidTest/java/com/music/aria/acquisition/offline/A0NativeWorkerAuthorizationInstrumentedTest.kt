@@ -5,10 +5,22 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import com.music.aria.acquisition.a0.A0AndroidAutoAcquisitionEngine
 import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.acquisition.a0.A0NativeEditionPreparation
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderCapabilityPolicy
+import com.music.aria.data.providers.ProviderChoice
+import com.music.aria.data.providers.ProviderDescriptor
+import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.data.providers.ProviderReadiness
 import com.music.aria.download.SoulseekBatchPlan
 import org.junit.Assert.*
 import org.junit.Test
@@ -110,4 +122,60 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
             assertFalse(A0AndroidAutoConsent.isCurrent(context,old))
             assertRefused(context,old)
         }
+
+    @Test fun consentOffOnDuringWorkerRefreshCannotClaimOldTicket() =
+        withIsolatedConsent { context ->
+            runBlocking {
+                val consent=checkNotNull(A0AndroidAutoConsent.capture(context))
+                assertTrue(A0AndroidAutoConsent.isCurrent(context,consent))
+                val sourceKey=ProviderKey("itunes")
+                val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                    listOf(ProviderDescriptor(sourceKey,
+                        setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY),ProviderReadiness.READY)),
+                    mapOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to
+                        listOf(ProviderChoice(sourceKey,true,0))),
+                ))
+                val lease=checkNotNull(ProviderReadLease.acquire(gate,listOf(
+                    ProviderCapability.EDITORIAL_DISCOGRAPHY to sourceKey)))
+                val entries=listOf(SoulseekBatchPlan.Entry(
+                    "fixture-track","Fixture Artist - Fixture Song",null,180))
+                val entered=CompletableDeferred<Unit>()
+                val release=CompletableDeferred<Unit>()
+                var refreshes=0
+                var sourceReleases=0
+                val evidence=A0NativeEditionPreparation.EvidenceTicket(
+                    "itunes:br:album:123",lease,entries,73L,consent,
+                    workerRefresh={
+                        refreshes++
+                        entered.complete(Unit)
+                        release.await()
+                        true
+                    },
+                    revokeSource={sourceReleases++},
+                )
+                val pending=async {
+                    evidence.claim("itunes:br:album:123",gate,entries,73L,consent) {
+                        A0AndroidAutoConsent.isCurrent(context,consent)
+                    }
+                }
+                entered.await()
+                assertTrue(A0AndroidAutoConsent.updateFromUserAction(context,false))
+                assertTrue(A0AndroidAutoConsent.updateFromUserAction(context,true))
+                assertTrue(A0AndroidAutoConsent.enabled(context))
+                release.complete(Unit)
+                assertFalse(pending.await())
+                assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.REQUEST_INVALIDATED,
+                    evidence.claimRefusal)
+                assertFalse(evidence.isClaimedFor("itunes:br:album:123",gate,entries,73L,consent))
+                assertEquals(1,sourceReleases)
+                assertFalse(evidence.claim("itunes:br:album:123",gate,entries,73L,consent) {
+                    A0AndroidAutoConsent.isCurrent(context,consent)
+                })
+                assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.ALREADY_CLAIMED_OR_REVOKED,
+                    evidence.claimRefusal)
+                assertEquals(1,refreshes)
+                assertEquals(1,sourceReleases)
+            }
+        }
+
 }
