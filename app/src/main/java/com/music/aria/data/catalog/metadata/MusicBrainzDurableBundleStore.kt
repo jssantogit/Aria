@@ -136,7 +136,7 @@ internal class MusicBrainzDurableBundleStore(
                         Files.isSymbolicLink(path)
                     ) continue
                     val isBundle = bundleNamePattern.matches(name)
-                    val isTemporary = name.startsWith(".mb-bundle-") && name.endsWith(".tmp")
+                    val isTemporary = (name.startsWith(".mb-bundle-") || name.startsWith(".manifest-floor-")) && name.endsWith(".tmp")
                     if (isBundle && name != keep) {
                         Files.delete(path)
                         removedBundles++
