@@ -300,7 +300,7 @@ class MusicBrainzCompactManifestTest {
             }
             val adapter=MusicBrainzShardLookupAdapter(authorizedMusicBrainzClient(
                 transport,rateLimiter=MusicBrainzRateLimiter(delayMillis={}),
-            ))
+            ), clock={now})
             val result=resolveMusicBrainzSignedShard(store,data,sign(data),shard,genre,tag,12,2,4,3600,{now},true,{true}) {
                 adapter.lookup(it,tag)
             } as MusicBrainzSignedShardSessionResult.Resolved
@@ -310,6 +310,7 @@ class MusicBrainzCompactManifestTest {
             assertEquals(result.result.candidates.map { "recording/${it.candidate.recordingMbid}" },
                 calls.filter { it.startsWith("recording/") })
             assertTrue(result.result.candidates.all { it.officialAudioRelease==release })
+            assertTrue(result.result.candidates.all { it.observedAtEpochSeconds==now })
         } finally {
             directory.toFile().deleteRecursively()
         }
