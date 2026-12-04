@@ -72,24 +72,54 @@ internal class MusicBrainzShardLookupAdapter(
         // hints. Confirm status/type and an actual non-data track by exact
         // release lookup. Never infer track membership from title or group.
         val releases = root.array("releases") ?: return MusicBrainzShardLookup.Unavailable
+        var incomplete = false
         val ids = releases.mapNotNull { item ->
-            val release = item as? JsonObject ?: return@mapNotNull null
-            if (release.string("status") != "Official") return@mapNotNull null
-            val group = release.obj("release-group")
-            if (group != null && !group.eligibleGroup()) return@mapNotNull null
-            release.mbid("id")
+            val release = item as? JsonObject ?: run {
+                incomplete = true
+                return@mapNotNull null
+            }
+            val status = release.string("status")
+            if (status.isNullOrBlank()) {
+                incomplete = true
+                return@mapNotNull null
+            }
+            if (status != "Official") return@mapNotNull null
+            val releaseId = release.mbid("id")
+            if (releaseId == null) {
+                incomplete = true
+                return@mapNotNull null
+            }
+            val groupValue = release["release-group"]
+            if (groupValue != null) {
+                val group = groupValue as? JsonObject
+                if (group == null || group.mbid("id") == null ||
+                    group.string("primary-type").isNullOrBlank()
+                ) {
+                    incomplete = true
+                    return@mapNotNull releaseId
+                }
+                if (!group.eligibleGroup()) return@mapNotNull null
+            }
+            releaseId
         }.distinct().sortedBy(UUID::toString)
-        if (ids.isEmpty()) return observed(null)
-        var incomplete = ids.size > MAX_RELEASE_LOOKUPS
+        if (ids.isEmpty()) return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)
+        if (ids.size > MAX_RELEASE_LOOKUPS) incomplete = true
         for (releaseId in ids.take(MAX_RELEASE_LOOKUPS)) {
             val release = request("release/$releaseId", "recordings+release-groups+media")
             if (release == null || release.mbid("id") != releaseId) {
                 incomplete = true
                 continue
             }
-            if (release.string("status") != "Official") continue
+            val status = release.string("status")
+            if (status.isNullOrBlank()) {
+                incomplete = true
+                continue
+            }
+            if (status != "Official") continue
             val group = release.obj("release-group")
-            if (group == null) {
+            if (group == null || group.mbid("id") == null ||
+                group.string("primary-type").isNullOrBlank()
+            ) {
                 incomplete = true
                 continue
             }
@@ -106,13 +136,49 @@ internal class MusicBrainzShardLookupAdapter(
             // Entity/Medium.pm blob 196db75). Require the actual wire contract,
             // never infer audio from the absence of an arbitrary field alone.
             val mediaObjects = media.mapNotNull { it as? JsonObject }
+            if (mediaObjects.size != media.size) incomplete = true
             val excludedTrackIds = mediaObjects.flatMap { medium ->
-                medium.array("data-tracks").orEmpty().mapNotNull {
-                    (it as? JsonObject)?.mbid("id")
-                } + listOfNotNull(medium.obj("pregap")?.mbid("id"))
+                val dataTrackValue = medium["data-tracks"]
+                val dataTracks = medium.array("data-tracks")
+                if (dataTrackValue != null && dataTracks == null) incomplete = true
+                if (dataTracks.orEmpty().any { item ->
+                        val track = item as? JsonObject
+                        track == null || track.mbid("id") == null
+                    }) incomplete = true
+                val pregapValue = medium["pregap"]
+                val pregap = medium.obj("pregap")
+                if (pregapValue != null && (pregap == null || pregap.mbid("id") == null))
+                    incomplete = true
+                dataTracks.orEmpty().mapNotNull { (it as? JsonObject)?.mbid("id") } +
+                    listOfNotNull(pregap?.mbid("id"))
             }.toSet()
-            val tracks = mediaObjects.mapNotNull { it.array("tracks") }
-                .flatMap { it }.mapNotNull { it as? JsonObject }
+            val tracks = mediaObjects.flatMap { medium ->
+                val trackCount = (medium["track-count"] as? JsonPrimitive)
+                    ?.takeUnless { it.isString }?.intOrNull
+                val trackValue = medium["tracks"]
+                val trackList = medium.array("tracks")
+                if (trackValue != null && trackList == null) incomplete = true
+                if (trackList == null) {
+                    if (trackCount != 0) incomplete = true
+                    emptyList()
+                } else {
+                    // Medium.pm exposes only cdtoc_tracks in "tracks" and
+                    // publishes their complete expected count separately.
+                    // A partial page cannot prove absence; keep searching but
+                    // classify the result as unavailable if no exact hit appears.
+                    if (trackCount == null || trackCount != trackList.size) incomplete = true
+                    val parsed = trackList.mapNotNull { it as? JsonObject }
+                    if (parsed.size != trackList.size) incomplete = true
+                    if (parsed.any { track ->
+                            track.mbid("id") == null ||
+                                track.obj("recording")?.mbid("id") == null ||
+                                ((track["position"] as? JsonPrimitive)
+                                    ?.takeUnless { it.isString }?.intOrNull ?: 0) <= 0
+                        }) incomplete = true
+                    parsed
+                }
+            }
+            if (tracks.any { it.mbid("id") in excludedTrackIds }) incomplete = true
             if (tracks.any { track ->
                     val trackId = track.mbid("id")
                     val position = (track["position"] as? JsonPrimitive)
