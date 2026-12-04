@@ -13,6 +13,8 @@ internal sealed interface MusicBrainzSignedShardSessionResult {
         /** Lower bound for independently timestamped candidate observations within this live proof session. */
         val proofStartedAtEpochSeconds: Long,
         val resolvedAtEpochSeconds: Long,
+        /** Exact authenticated shard scope; a floor alone covers multiple genres and targets. */
+        val descriptor: MusicBrainzCompactShardDescriptor,
     ) : MusicBrainzSignedShardSessionResult
 }
 
@@ -81,5 +83,7 @@ internal suspend fun resolveMusicBrainzSignedShard(
         MusicBrainzManifestRejection.NOT_AUTHORIZED,
     )
     if (!store.isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
-    return MusicBrainzSignedShardSessionResult.Resolved(verified.floor, result, proofStartedAt, resolvedAt)
+    return MusicBrainzSignedShardSessionResult.Resolved(
+        verified.floor, result, proofStartedAt, resolvedAt, shard.shard.descriptor,
+    )
 }
