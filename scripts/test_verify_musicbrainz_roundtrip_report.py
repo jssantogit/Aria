@@ -70,6 +70,7 @@ class RoundtripReportTest(unittest.TestCase):
             count, rows, stats = validate(expected, result, 12, require_live=True)
             self.assertEqual((12, 12, 31, 12), (count, rows, stats["attempts"], stats["accepted"]))
             self.assertEqual((2, 4), (stats["identity_rejected"], stats["evidence_rejected"]))
+            self.assertEqual(6, stats["unclassified_rejected"])
 
     def test_live_stage_breakdown_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:

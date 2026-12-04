@@ -50,7 +50,10 @@ def validate_stages(lines, count, aggregate):
             totals[key] += value
     if any(totals[key] != aggregate[key] for key in totals if key in aggregate):
         raise ValueError("live stages disagree with final aggregate")
-    return {key: totals[key] for key in ("tag_rejected", "video_rejected", "release_rejected")}
+    return {
+        **{key: totals[key] for key in ("tag_rejected", "video_rejected", "release_rejected")},
+        "unclassified_rejected": totals["rejected"] - totals["identity_rejected"] - totals["evidence_rejected"],
+    }
 
 
 def validate(expected_path, result_path, required, require_live=False):
@@ -142,5 +145,6 @@ if __name__ == "__main__":
             f"changed_votes={live['changed_votes']} identity_rejected={live['identity_rejected']} "
             f"evidence_rejected={live['evidence_rejected']} "
             f"tag_rejected={live['tag_rejected']} video_rejected={live['video_rejected']} "
-            f"release_rejected={live['release_rejected']}"
+            f"release_rejected={live['release_rejected']} "
+            f"unclassified_rejected={live['unclassified_rejected']}"
         )
