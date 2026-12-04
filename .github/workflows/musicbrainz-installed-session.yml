@@ -35,7 +35,7 @@ jobs:
               --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \
               --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' \
               --tests '*MusicBrainzCompactManifestTest.androidIndexStorageIsConfinedToTheProvidedNoBackupRoot' \
-              --tests '*ProviderCapabilityPolicyTest.musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented' \\
+              --tests '*ProviderCapabilityPolicyTest.musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented' \
               --tests '*MusicBrainzShardLookupAdapterTest.communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup' >"$log" 2>&1; then
               cat "$log"
               exit 0
