@@ -9,6 +9,9 @@ import java.util.UUID
 
 class MusicBrainzShardGenreDiscoveryProjectionTest {
     private fun id(n: Long)=UUID(0x4000L,Long.MIN_VALUE+n)
+    private fun descriptor(snapshot:Long)=MusicBrainzCompactShardDescriptor(
+        id(900),"jazz fusion",snapshot,12,"b".repeat(64),
+    )
     private fun candidate(n:Long)=MusicBrainzCompactCandidate(id(n),10,listOf(id(n+100)))
     private fun verified(n:Long, observedAt:Long=1_800_000_060L)=MusicBrainzShardRevalidatedCandidate(
         candidate(n),"Track $n","Artist $n",8,id(999),observedAt,
@@ -94,6 +97,7 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         val completed=floor.snapshotEpochSeconds+60
         val session=MusicBrainzSignedShardSessionResult.Resolved(
             floor,result.copy(candidates=listOf(verified(1,proofStarted+5))),proofStarted,completed,
+            descriptor(floor.snapshotEpochSeconds),
         )
         fun rows(
             current:MusicBrainzManifestFloor?=floor,
@@ -133,7 +137,9 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
             MusicBrainzShardResolutionStatus.TARGET_REACHED,
             listOf(verified(1,started+5),verified(2,resolvedAt-10)),24,3,19,
         )
-        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result,started,resolvedAt)
+        val session=MusicBrainzSignedShardSessionResult.Resolved(
+            floor,result,started,resolvedAt,descriptor(floor.snapshotEpochSeconds),
+        )
         val rows=musicBrainzShardGenreDiscoveryRows(session,floor,now,3600,300,true)
         assertEquals(listOf(id(2).toString()),rows.map { it.musicBrainzId })
     }
