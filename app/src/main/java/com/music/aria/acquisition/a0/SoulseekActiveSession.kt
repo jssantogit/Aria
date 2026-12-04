@@ -13,7 +13,7 @@ import com.music.aria.data.providers.ProviderRuntime
  * the previous authenticated transport. Never persist sockets or password data.
  */
 internal object SoulseekActiveSession {
-    private var epoch = 0L
+    @Volatile private var epoch = 0L
     private val sockets = mutableSetOf<Socket>()
     private val searchListeners = mutableSetOf<ServerSocket>()
     private val activeTransfers = mutableSetOf<A0ObservedCandidateHandoff>()
@@ -131,7 +131,10 @@ internal object SoulseekActiveSession {
 
     @Synchronized fun generation(): Long = epoch
 
-    @Synchronized fun isCurrent(expected: Long): Boolean = epoch == expected
+    // Generation-only observation must not acquire the transport monitor.
+    // It is not DOWNLOAD authorization: irreversible operations still use
+    // isDownloadSessionCurrent/commitIfCurrent under the session lock.
+    fun isCurrent(expected: Long): Boolean = epoch == expected
 
     /**
      * Hold the generation gate only around A3's durable AVAILABLE commit.

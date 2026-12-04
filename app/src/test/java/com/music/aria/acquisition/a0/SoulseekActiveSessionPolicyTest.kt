@@ -9,6 +9,9 @@ import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.data.providers.ProviderReadiness
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -232,4 +235,36 @@ class SoulseekActiveSessionPolicyTest {
         assertFalse(socket.isClosed)
         assertTrue(SoulseekActiveSession.isCurrent(generation))
     }
+    @Test fun generationOnlyObservationDoesNotAcquireTransportMonitor() {
+        val generation=SoulseekActiveSession.generation()
+        val holderEntered=CountDownLatch(1)
+        val releaseHolder=CountDownLatch(1)
+        val holder=Thread {
+            synchronized(SoulseekActiveSession) {
+                holderEntered.countDown()
+                releaseHolder.await(3,TimeUnit.SECONDS)
+            }
+        }
+        holder.start()
+        assertTrue(holderEntered.await(2,TimeUnit.SECONDS))
+
+        val observerStarted=CountDownLatch(1)
+        val observed=AtomicBoolean(false)
+        val observer=Thread {
+            observerStarted.countDown()
+            observed.set(SoulseekActiveSession.isCurrent(generation))
+        }
+        observer.start()
+        try {
+            assertTrue(observerStarted.await(2,TimeUnit.SECONDS))
+            observer.join(500)
+            assertFalse("Generation-only observation blocked on the transport monitor",observer.isAlive)
+            assertTrue(observed.get())
+        } finally {
+            releaseHolder.countDown()
+            observer.join(2_000)
+            holder.join(2_000)
+        }
+    }
+
 }
