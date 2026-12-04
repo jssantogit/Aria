@@ -18,6 +18,21 @@ import org.robolectric.annotation.ConscryptMode
 @Config(application = Application::class, sdk = [35])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class RecommendationEvidenceParityTest {
+    private fun fixedEvidenceReader(
+        result: Map<String, RecommendationEvidence>,
+    ): RecommendationEvidenceReader = object : RecommendationEvidenceReader {
+        override suspend fun read(
+            recordingIds: List<String>,
+            recentEventLimit: Int,
+        ): Map<String, RecommendationEvidence> = result
+
+        override suspend fun readAtOrBefore(
+            recordingIds: List<String>,
+            recentEventLimit: Int,
+            cutoffEpochMs: Long,
+        ): Map<String, RecommendationEvidence> = result
+    }
+
     @Test
     fun boundedSnapshotsMatchPointReadsAndFullRankAcrossChunksAndRatingTransitions() = runTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
@@ -122,11 +137,18 @@ class RecommendationEvidenceParityTest {
                     return try { block() } finally { inScope = false }
                 }
 
-                override suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence> {
+                override suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence> =
+                    real.read(recordingIds, recentEventLimit)
+
+                override suspend fun readAtOrBefore(
+                    recordingIds: List<String>,
+                    recentEventLimit: Int,
+                    cutoffEpochMs: Long,
+                ): Map<String, RecommendationEvidence> {
                     assertTrue(inScope)
                     assertTrue(recordingIds.size <= 500)
                     calls++
-                    return real.read(recordingIds, recentEventLimit)
+                    return real.readAtOrBefore(recordingIds, recentEventLimit, cutoffEpochMs)
                 }
             }
             val ranker = PersonalRanker(RoomListeningEventStore(db.listeningEventDao()),
@@ -155,13 +177,13 @@ class RecommendationEvidenceParityTest {
             } catch (_: IllegalArgumentException) { }
             try {
                 ranker.rankWithEvidence(listOf(RecommendationCandidate("a")),
-                    RecommendationEvidenceReader { _, _ -> emptyMap() })
+                    fixedEvidenceReader(emptyMap()))
                 fail("Incomplete snapshot accepted")
             } catch (_: IllegalArgumentException) { }
             val good = reader.read(listOf("a", "b"), 50)
             try {
                 ranker.rankWithEvidence(listOf(RecommendationCandidate("a")),
-                    RecommendationEvidenceReader { _, _ -> mapOf("a" to good.getValue("b")) })
+                    fixedEvidenceReader(mapOf("a" to good.getValue("b"))))
                 fail("Foreign evidence accepted")
             } catch (_: IllegalArgumentException) { }
         } finally { db.close() }
