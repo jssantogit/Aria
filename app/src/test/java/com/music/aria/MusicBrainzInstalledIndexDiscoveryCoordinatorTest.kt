@@ -3,6 +3,7 @@ package com.music.aria
 import com.music.aria.data.catalog.metadata.MusicBrainzCompactShardDescriptor
 import com.music.aria.data.catalog.metadata.MusicBrainzDurableBundleStore
 import com.music.aria.data.catalog.metadata.MusicBrainzShardLookupAdapter
+import com.music.aria.data.catalog.metadata.MusicBrainzTransport
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderCapabilityPolicy
@@ -21,6 +22,16 @@ import java.security.spec.ECGenParameterSpec
 import java.util.UUID
 
 class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
+    private val unusedTransport = object : MusicBrainzTransport {
+        override suspend fun get(
+            path: String,
+            parameters: Map<String, String>,
+            userAgent: String,
+        ): String = error("coordinator fail-closed test must not issue network requests")
+    }
+    private fun unusedAdapter() = MusicBrainzShardLookupAdapter(
+        authorizedMusicBrainzClient(unusedTransport),
+    )
     private val mb = BuiltInProviderKeys.MUSICBRAINZ
     private val request = MusicBrainzIndexGenreDiscoveryRequest(
         route = "mb:jazz-fusion",
@@ -48,7 +59,7 @@ class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
                 ),
             ))
             val coordinator = MusicBrainzInstalledIndexDiscoveryCoordinator(
-                store(directory), MusicBrainzShardLookupAdapter(), { gate },
+                store(directory), unusedAdapter(), { gate },
                 clock = { 1_800_000_000L }, maxSnapshotAgeSeconds = 86_400,
             )
             val result = coordinator.resolve(request, activeRequest = { request })
