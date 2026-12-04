@@ -59,7 +59,10 @@ internal class A0DirectPeerSearchCollector(
     /** Interrupt any in-flight reads before joining the P worker pool. */
     fun closeSockets() {
         closed.set(true)
-        sockets.toList().forEach(::finish)
+        // ConcurrentHashMap's weakly consistent traversal is safe while
+        // workers remove sockets. A toList() size/first fast path can race
+        // with the last removal and throw NoSuchElementException.
+        sockets.forEach(::finish)
     }
 
     fun stop(timeoutMillis: Long): Boolean {
