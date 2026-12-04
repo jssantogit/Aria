@@ -13,10 +13,10 @@ BEGIN
  AND eligibility <> 'no_eligible_release') THEN
   RAISE EXCEPTION 'data track is not evidence of an eligible audio path';
  END IF;
- IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=8) IS DISTINCT FROM 'no_eligible_release' THEN
+ IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=10) IS DISTINCT FROM 'no_eligible_release' THEN
   RAISE EXCEPTION 'pregap-only track must not prove audio';
  END IF;
- IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=9) IS DISTINCT FROM 'eligible_official_nonvideo' THEN
+ IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=11) IS DISTINCT FROM 'eligible_official_nonvideo' THEN
   RAISE EXCEPTION 'audio track after pregap must prove audio';
  END IF;
  IF (SELECT count(DISTINCT eligibility) FROM observed WHERE tag_name='jazz fusion' AND eligibility IN ('missing_recording','missing_artist_credit','video','unknown_video_status')) <> 4 THEN

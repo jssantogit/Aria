@@ -26,7 +26,7 @@ INSERT INTO artist_credit_name VALUES (1,0,10),(1,1,11);
 INSERT INTO recording_tag VALUES (1,1,2),(2,1,3),(3,1,8),(4,1,2),(5,1,5),(6,1,1),(7,1,-1),(8,2,99),(100,1,1);
 INSERT INTO track(recording,medium) VALUES (1,1),(1,5),(2,2),(2,3),(3,1),(4,1),(5,1),(6,4),(7,1),(8,1);
 INSERT INTO recording VALUES (9,1,false),(10,1,false),(11,1,false),(12,1,false);
-INSERT INTO recording_tag VALUES (9,1,7),(10,1,6),(11,1,8),(12,1,9);
+INSERT INTO recording_tag VALUES (9,1,7),(10,1,6),(11,1,10),(12,1,11);
 INSERT INTO track(recording,medium,position,is_data_track) VALUES
  (9,1,1,true),(10,2,1,false),(10,1,1,true),
  (11,1,0,false),(12,1,0,false),(12,1,1,false);
