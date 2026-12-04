@@ -12,5 +12,9 @@
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
         </provider>
+        <provider
+            android:name="com.music.aria.acquisition.offline.A2FixtureControlProvider"
+            android:authorities="com.music.aria.fixture.control"
+            android:exported="true" />
     </application>
 </manifest>
