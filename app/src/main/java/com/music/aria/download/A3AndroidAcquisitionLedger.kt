@@ -63,7 +63,7 @@ internal object A3AndroidAcquisitionLedger {
     }
 
     /** Reset only the in-process cache so instrumentation can simulate a cold start. */
-    internal fun resetForTests() {
+    fun resetForTests() {
         synchronized(this) { active=null }
     }
 

@@ -1,5 +1,9 @@
 package com.music.aria.download
 
+import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
+import com.music.aria.data.settings.DownloadQualityProfile
 import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
@@ -286,25 +290,54 @@ class A3AcquisitionLedgerTest {
     }
 
 
+    private fun exactPreparedEntry():SoulseekBatchPlan.Entry {
+        val recording="11111111-1111-4111-8111-111111111111"
+        val release="22222222-2222-4222-8222-222222222222"
+        val group="33333333-3333-4333-8333-333333333333"
+        val profile=A0SoulseekQualityProfiles.snapshot(
+            DownloadQualityProfile.HIGH_QUALITY)
+        val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(
+            title="Magnetic",
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(
+                recordingMbid=recording,releaseMbid=release,
+                releaseGroupMbid=group),
+            artistCredits=listOf("ILLIT"),
+            requestedAlbum="SUPER REAL ME",
+            strictExactRelease=true,
+            expectedDurationSeconds=161,
+            quality=profile,
+        )
+        val prepared=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            trackMbid="44444444-4444-4444-8444-444444444444",
+            query="ILLIT - Magnetic",
+            intent=intent,
+            catalogRecordingId="recording-entity",
+            scope=A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION,
+            mediumNumber=1,
+            trackNumber=1,
+        )
+        return checkNotNull(SoulseekBatchPlan.fromPrepared(prepared))
+    }
+
     @Test fun explicitManualReviewResolvesCanonicalRecordingNotTrackMbid() {
-            val ledger=A3AcquisitionLedger(MemoryStore())
-            val entry=exactPreparedEntry()
-            assertNotEquals(entry.trackId,entry.recordingIdentity)
-            val slot=entry.toA3AutomaticSlot(id1)
-            assertEquals(entry.recordingIdentity,slot.recordingId)
-            assertEquals(entry.trackId,slot.canonicalTarget?.trackMbid)
-            assertEquals("11111111-1111-4111-8111-111111111111",
-                slot.canonicalTarget?.recordingMbid)
-            assertTrue(slot.compatibilityRecordingIds.contains(entry.trackId))
-            ledger.reserveAutomaticBatch(listOf(slot))
-            val existing=ledger.reservedForExplicitManualReview(entry)
-            assertEquals(id1,existing?.id)
-            assertEquals(A3AcquisitionLedger.Phase.REQUESTED,existing?.phase)
-            try {
-                ledger.reservedForExplicitManualReview(
-                    entry.trackId,entry.query,entry.album)
-                fail("A Track MBID must not match a Recording-level A3 reservation")
-            }catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
-        }
+        val ledger=A3AcquisitionLedger(MemoryStore())
+        val entry=exactPreparedEntry()
+        assertNotEquals(entry.trackId,entry.recordingIdentity)
+        val slot=entry.toA3AutomaticSlot(id1)
+        assertEquals(entry.recordingIdentity,slot.recordingId)
+        assertEquals(entry.trackId,slot.canonicalTarget?.trackMbid)
+        assertEquals("11111111-1111-4111-8111-111111111111",
+            slot.canonicalTarget?.recordingMbid)
+        assertTrue(slot.compatibilityRecordingIds.contains(entry.trackId))
+        ledger.reserveAutomaticBatch(listOf(slot))
+        val existing=ledger.reservedForExplicitManualReview(entry)
+        assertEquals(id1,existing?.id)
+        assertEquals(A3AcquisitionLedger.Phase.REQUESTED,existing?.phase)
+        try {
+            ledger.reservedForExplicitManualReview(
+                entry.trackId,entry.query,entry.album)
+            fail("A Track MBID must not match a Recording-level A3 reservation")
+        }catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+    }
 
 }
