@@ -5,7 +5,7 @@ Research-only integration contract for the dynamic-catalog work in PR #244. This
 ## Evidence semantics
 
 - The compact shard is a MusicBrainz recording-tag community signal. Its snapshot net votes define the signed rank tiers; ties are preserved.
-- The bounded live adapter revalidates the exact recording MBID, ordered artist MBIDs, current positive exact tag, non-video status, a safe streaming title, and an official release whose matching track explicitly has WS/2 \`isDataTrack=false\`.
+- The bounded live adapter revalidates the exact recording MBID, ordered artist MBIDs, current positive exact tag, non-video status, a safe streaming title, and an official release with a matching recording in a positive-position audio track. WS/2 exposes ordinary audio tracks separately from pregap and data-tracks; a non-existent isDataTrack field is not a prerequisite. The independent SQL predicate excludes zero-position/pregap and is_data_track=true rows. An incomplete or malformed track list cannot prove absence.
 - Current vote counts are reported separately from snapshot votes. They do not silently reorder the signed snapshot tier.
 - Last.fm tag.getTopTracks rank remains a separate tag-association signal. ListenBrainz listeners/listens remain popularity. Do not coerce MusicBrainz vote counts into either metric or reuse a Last.fm rank field.
 
@@ -27,4 +27,6 @@ The pure musicBrainzShardCommunityShelf adapter now maps those rows into the exi
 
 ## Current status
 
-The Python/Kotlin manifest, floor, shard reader and bounded lookup are experimental. The pure UI projection has deterministic unit coverage. No ViewModel state, provider-policy wiring, Home/Explore call site, playback route, persistent shard storage, or PR #244/MAIN promotion is implemented. The full bundle verifier checks in-memory bytes only; crash-safe persistent installation remains a separate transaction.
+The Python/Kotlin manifest, floor, shard reader and bounded lookup are experimental. The pure UI projection and distinct route/generation/descriptor session have deterministic unit coverage. The experimental durable bundle installer validates and stores the full authenticated bundle before committing the floor; it reauthenticates the current digest after reopen without fallback. Isolated scope CI #47426641951 and durable bundle CI #47427994824 passed. The additional multi-shard and post-package floor-failure regressions are not yet homologated.
+
+The existing byte-oriented admission and signed resolution APIs are research-only and must not advance a production floor independently of the installer. A production consumer must select the installed current bundle, verify the selected descriptor, bind the current permission lease and route generation, and recheck both after live lookup and before action. Android no-backup storage, enrollment/key lifecycle, bounded orphan cleanup and actual ViewModel/provider-policy wiring are outstanding. No Home/Explore production call site, playback grant or PR #244/MAIN promotion exists.
