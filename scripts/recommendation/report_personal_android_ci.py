@@ -26,6 +26,8 @@ POLARITY_SUITE = PACKAGE + "LabPersonalPolarityRoomTest"
 CALIBRATION_SUITE = PACKAGE + "LabPersonalOpportunityCalibrationTest"
 ARTIST_ROOM_SUITE = PACKAGE + "LabPersonalArtistEvidenceRoomTest"
 SEMANTIC_CONTRAST_SUITE = PACKAGE + "LabPersonalSemanticContrastCalibrationTest"
+READ_COST_SUITE = PACKAGE + "LabPersonalRankerReadCostTest"
+READ_COST = "ARIA_PERSONAL_ROOM_READ_COST_V1,"
 MAX_XML_BYTES = 16 * 1024 * 1024
 ROW = re.compile(r"[A-Z0-9_,.eE+\-]+")
 CLEAN_CASE = "ARIA_PERSONAL_CLEAN_CASE_V1,"
@@ -164,7 +166,38 @@ def _clean_displacement(rows, metrics):
             "rule": "One unsigned candidate is inserted at position 5; existing entries from position 5 through source_rank-1 shift down exactly one."}
 
 
+def _read_cost(rows):
+    expected = {("SPARSE", 128): (8, 64), ("COLD", 500): (0, 500),
+                ("COLD", 2000): (0, 500), ("COLD", 10000): (0, 500)}
+    observed = {}
+    for row in rows:
+        cells = row.split(",")
+        if len(cells) != 7 or cells[0] != READ_COST[:-1]:
+            raise ValueError("invalid Room read-cost row")
+        condition = cells[1]
+        if any(re.fullmatch(r"0|[1-9][0-9]{0,6}", cell) is None for cell in cells[2:]):
+            raise ValueError("invalid Room read-cost count")
+        count, eventful, chunk, point, grouped = map(int, cells[2:])
+        key = (condition, count)
+        if key not in expected or key in observed or (eventful, chunk) != expected[key]:
+            raise ValueError("unexpected or duplicate Room read-cost scenario")
+        if point != 5 * count or grouped != 4 * ((count + chunk - 1) // chunk) + eventful:
+            raise ValueError("Room read-cost counts do not reconcile")
+        observed[key] = {
+            "condition": condition, "unique_candidates": count, "eventful_candidates": eventful,
+            "chunk_size": chunk, "point_selects": point, "grouped_selects": grouped,
+        }
+    if observed.keys() != expected.keys():
+        raise ValueError("incomplete Room read-cost matrix")
+    return {
+        "status": "SYNTHETIC_ROOM_SELECT_COUNTS_ONLY",
+        "scenarios": [observed[key] for key in expected],
+        "limitations": "QueryCallback SELECT counts include Room bookkeeping; not physical latency, memory or writer impact.",
+    }
+
+
 def report(directory):
+    read_cost = _read_cost(extract(directory, READ_COST_SUITE, (READ_COST,)))
     sparse = extract(directory, SPARSE_SUITE, (V1, NOISE, DEPTH, EXPOSURE, OPPORTUNITY))
     polarity = extract(directory, POLARITY_SUITE, (POLARITY,))
     calibration = extract(directory, CALIBRATION_SUITE, (CALIBRATION, CLEAN_CASE, CLEAN_FIRST_LOSS))
@@ -181,6 +214,7 @@ def report(directory):
         "sparse_v2": aggregate_v2(sparse),
         "capped_polarity": aggregate_polarity(polarity),
         "artist_room": aggregate_artist_room(artist_room),
+        "room_read_cost": read_cost,
         "semantic_contrast": aggregate_semantic_contrast(semantic_contrast),
         "discovery_opportunity": aggregate_opportunity(sparse),
         "independent_opportunity_calibration": {

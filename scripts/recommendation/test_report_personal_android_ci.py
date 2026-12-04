@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from report_personal_android_ci import report, extract, SPARSE_SUITE, POLARITY_SUITE, CALIBRATION_SUITE, ARTIST_ROOM_SUITE, SEMANTIC_CONTRAST_SUITE, V1
+from report_personal_android_ci import READ_COST_SUITE
 from test_report_personal_sparse_depth import matrix
 from test_report_personal_sparse_exposure import exposure
 from test_report_personal_polarity import row as polarity_row
@@ -26,6 +27,12 @@ CLEAN_CASE_ROWS = [
     "ARIA_PERSONAL_CLEAN_CASE_V1,1,8,opportunity-v1-0008,artist:opportunity-v1-0008,Jazz Fusion,99,55,55,opportunity-v1-0908,artist:opportunity-v1-0908,House,20,UNCHANGED_OR_PROMOTED",
 ]
 CLEAN_FIRST_LOSS_ROW = "ARIA_PERSONAL_CLEAN_FIRST_LOSS_V1,1,1,opportunity-v1-0001,88,7,8"
+READ_COST_ROWS = [
+    "ARIA_PERSONAL_ROOM_READ_COST_V1,SPARSE,128,8,64,640,16",
+    "ARIA_PERSONAL_ROOM_READ_COST_V1,COLD,500,0,500,2500,4",
+    "ARIA_PERSONAL_ROOM_READ_COST_V1,COLD,2000,0,500,10000,16",
+    "ARIA_PERSONAL_ROOM_READ_COST_V1,COLD,10000,0,500,50000,80",
+]
 ARTIST_ROOM_ROWS = [
     "ARIA_PERSONAL_ARTIST_CONCENTRATION_V1,1,162,128,128,0,128,1,4,2,2,2,3,2,1,1",
     "ARIA_PERSONAL_ARTIST_MIXED_POLARITY_V1,1,322,6,2,2,1,1,3,2,0.6666666666666666",
@@ -69,6 +76,7 @@ class AndroidLabReportTest(unittest.TestCase):
         self.write(POLARITY_SUITE, self.polarity_rows, per_case=True)
         self.write(CALIBRATION_SUITE, self.calibration_rows, per_case=True)
         self.write(ARTIST_ROOM_SUITE, ARTIST_ROOM_ROWS, per_case=True)
+        self.write(READ_COST_SUITE, READ_COST_ROWS, per_case=True)
         self.write(SEMANTIC_CONTRAST_SUITE, SEMANTIC_CONTRAST_ROWS, per_case=True)
 
     def test_complete_report_uses_only_expected_stdout(self):
@@ -80,6 +88,10 @@ class AndroidLabReportTest(unittest.TestCase):
         self.assertEqual(6, result["capped_polarity"]["choices"])
         self.assertEqual(4, len(result["discovery_opportunity"]["conditions"]))
         self.assertEqual(16, result["independent_opportunity_calibration"]["result"]["rated_donors"])
+        costs = result["room_read_cost"]
+        self.assertEqual("SYNTHETIC_ROOM_SELECT_COUNTS_ONLY", costs["status"])
+        self.assertEqual([640, 2500, 10000, 50000], [x["point_selects"] for x in costs["scenarios"]])
+        self.assertEqual([16, 4, 16, 80], [x["grouped_selects"] for x in costs["scenarios"]])
         room = result["artist_room"]
         self.assertEqual(128, room["concentration"]["reference"]["selected_donors"])
         self.assertEqual(4, room["concentration"]["artist_balanced"]["selected_donors"])
@@ -241,6 +253,26 @@ class AndroidLabReportTest(unittest.TestCase):
         self.write(SEMANTIC_CONTRAST_SUITE, bad, per_case=True)
         with self.assertRaises(ValueError):
             report(self.directory)
+
+    def test_missing_room_read_cost_suite_cannot_pass(self):
+        self.complete()
+        (self.directory / ("TEST-" + READ_COST_SUITE + ".xml")).unlink()
+        with self.assertRaises(FileNotFoundError):
+            report(self.directory)
+
+    def test_room_read_cost_rejects_missing_duplicate_or_inconsistent_scenario(self):
+        self.complete()
+        for rows in (
+            READ_COST_ROWS[:-1],
+            READ_COST_ROWS + READ_COST_ROWS[:1],
+            [READ_COST_ROWS[0].replace(",640,16", ",640,15"), *READ_COST_ROWS[1:]],
+            [READ_COST_ROWS[0].replace(",8,64,", ",9,64,"), *READ_COST_ROWS[1:]],
+            [READ_COST_ROWS[0].replace(",640,", ",0640,"), *READ_COST_ROWS[1:]],
+        ):
+            with self.subTest(rows=rows):
+                self.write(READ_COST_SUITE, rows)
+                with self.assertRaises(ValueError):
+                    report(self.directory)
 
     def test_missing_calibration_suite_cannot_pass(self):
         self.complete()

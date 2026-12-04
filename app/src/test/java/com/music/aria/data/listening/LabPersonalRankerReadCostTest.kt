@@ -67,6 +67,7 @@ class LabPersonalRankerReadCostTest {
             // Four SELECTs per 64-ID chunk, plus one recent-event query for each
             // of the eight recordings with history.
             assertEquals(2 * 4 + 8, groupedSqlReads)
+            println("ARIA_PERSONAL_ROOM_READ_COST_V1,SPARSE,128,8,64,$pointSqlReads,$groupedSqlReads")
             println("RecommendationLab SQL read families point=$pointQueryFamilies grouped=${queryFamilies(sqlReads)}")
             // Both arms use the same clock and complete score projection. Timings are
             // diagnostic host observations, not thresholds or claims of device speedup.
@@ -142,8 +143,7 @@ class LabPersonalRankerReadCostTest {
                 assertEquals(expectedChunks * 4, groupedSqlReads)
                 assertEquals(point, grouped)
                 println(
-                    "RecommendationLab cold-read-scaling candidates=$size " +
-                        "pointSqlReads=$pointSqlReads groupedSqlReads=$groupedSqlReads",
+                    "ARIA_PERSONAL_ROOM_READ_COST_V1,COLD,$size,0,500,$pointSqlReads,$groupedSqlReads",
                 )
             }
         } finally {
