@@ -54,8 +54,68 @@ internal suspend fun resolveMusicBrainzSignedShard(
             return MusicBrainzSignedShardSessionResult.ShardRejected(admission.reason)
         is MusicBrainzManifestShardAdmission.Available -> admission
     }
-    val verified = admitted.manifest
-    val shard = admitted.shard
+    return resolveAdmittedMusicBrainzShard(
+        admitted.manifest, admitted.shard, limit, maxLookups, maxAgeSeconds, clock,
+        isAuthorized, { floor -> store.isCurrent(floor) }, lookup,
+    )
+}
+
+/**
+ * Installed index consumer: it cannot enroll, advance the floor or admit
+ * downloaded bytes. Bind the caller's request/lease to the exact authenticated
+ * descriptor and expected floor before a lookup can run.
+ */
+internal suspend fun resolveInstalledMusicBrainzShard(
+    store: MusicBrainzDurableBundleStore,
+    expectedFloor: MusicBrainzManifestFloor,
+    expectedDescriptor: MusicBrainzCompactShardDescriptor,
+    limit: Int,
+    maxLookups: Int,
+    maxAgeSeconds: Long,
+    clock: () -> Long,
+    isAuthorized: () -> Boolean,
+    isRequestCurrent: () -> Boolean,
+    lookup: suspend (UUID) -> MusicBrainzShardLookup,
+): MusicBrainzSignedShardSessionResult {
+    require(expectedDescriptor.target in setOf(12, 24, 48, 96))
+    require(limit in 1..minOf(24, expectedDescriptor.target) && maxLookups in 1..48 && maxAgeSeconds >= 0)
+    fun current(floor: MusicBrainzManifestFloor) =
+        floor == expectedFloor && isRequestCurrent() && store.isCurrent(floor)
+    if (!isAuthorized()) return MusicBrainzSignedShardSessionResult.ManifestRejected(
+        MusicBrainzManifestRejection.NOT_AUTHORIZED,
+    )
+    if (!current(expectedFloor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
+    val bundle = store.readCurrent(clock(), maxAgeSeconds) {
+        isAuthorized() && isRequestCurrent()
+    } as? MusicBrainzManifestBundleAdmission.Available
+    if (!isAuthorized()) return MusicBrainzSignedShardSessionResult.ManifestRejected(
+        MusicBrainzManifestRejection.NOT_AUTHORIZED,
+    )
+    if (!current(expectedFloor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
+    if (bundle == null) return MusicBrainzSignedShardSessionResult.StorageUnavailableOrNotEnrolled
+    if (bundle.manifest.floor != expectedFloor)
+        return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
+    val shard = bundle.shards.singleOrNull { it.shard.descriptor == expectedDescriptor }
+        ?: return MusicBrainzSignedShardSessionResult.ShardRejected(
+            MusicBrainzCompactShardRejection.SCOPE_MISMATCH,
+        )
+    return resolveAdmittedMusicBrainzShard(
+        bundle.manifest, shard, limit, maxLookups, maxAgeSeconds, clock,
+        isAuthorized, ::current, lookup,
+    )
+}
+
+private suspend fun resolveAdmittedMusicBrainzShard(
+    verified: MusicBrainzVerifiedManifest,
+    shard: MusicBrainzCompactShardRead.Available,
+    limit: Int,
+    maxLookups: Int,
+    maxAgeSeconds: Long,
+    clock: () -> Long,
+    isAuthorized: () -> Boolean,
+    isCurrent: (MusicBrainzManifestFloor) -> Boolean,
+    lookup: suspend (UUID) -> MusicBrainzShardLookup,
+): MusicBrainzSignedShardSessionResult {
     // The live-proof window starts before the first lookup, not when the
     // last lookup finishes. This prevents an early accepted candidate from
     // appearing fresh merely because a later lookup took several minutes.
@@ -68,10 +128,10 @@ internal suspend fun resolveMusicBrainzSignedShard(
     if (!isAuthorized()) return MusicBrainzSignedShardSessionResult.ManifestRejected(
         MusicBrainzManifestRejection.NOT_AUTHORIZED,
     )
-    if (!store.isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
+    if (!isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
     // No file lock is held across a suspend or network call.
     val result = resolveMusicBrainzCompactShard(shard, limit, maxLookups, maxAgeSeconds, clock,
-        isAuthorized = { isAuthorized() && store.isCurrent(verified.floor) },
+        isAuthorized = { isAuthorized() && isCurrent(verified.floor) },
         lookup = lookup,
     )
     val resolvedAt = clock()
@@ -82,7 +142,7 @@ internal suspend fun resolveMusicBrainzSignedShard(
     if (!isAuthorized()) return MusicBrainzSignedShardSessionResult.ManifestRejected(
         MusicBrainzManifestRejection.NOT_AUTHORIZED,
     )
-    if (!store.isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
+    if (!isCurrent(verified.floor)) return MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded
     return MusicBrainzSignedShardSessionResult.Resolved(
         verified.floor, result, proofStartedAt, resolvedAt, shard.shard.descriptor,
     )
