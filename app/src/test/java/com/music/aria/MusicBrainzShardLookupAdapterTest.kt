@@ -6,6 +6,11 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
 
+private suspend fun MusicBrainzShardLookupAdapter.lookup(
+    recording: UUID,
+    exactTag: String,
+): MusicBrainzShardLookup = lookup(recording, exactTag) { true }
+
 class MusicBrainzShardLookupAdapterTest {
     private fun id(n: Int) = UUID(0x4000L, Long.MIN_VALUE+n.toLong())
     private val recording = id(1)
