@@ -31,7 +31,7 @@ internal class MusicBrainzShardLookupAdapter(
     suspend fun lookup(
         recording: UUID,
         exactTag: String,
-        isAuthorized: () -> Boolean = { true },
+        isAuthorized: () -> Boolean,
     ): MusicBrainzShardLookup {
         if (!isAuthorized()) return MusicBrainzShardLookup.Unavailable
         require(recording != nil && exactTag.isNotBlank() &&
