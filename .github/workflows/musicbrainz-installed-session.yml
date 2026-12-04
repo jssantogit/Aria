@@ -33,7 +33,9 @@ jobs:
             if ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
               :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest.installedSession*' \
               --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \
-              --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' >"$log" 2>&1; then
+              --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' \
+              --tests '*MusicBrainzCompactManifestTest.androidIndexStorageIsConfinedToTheProvidedNoBackupRoot' \
+              --tests '*ProviderCapabilityPolicyTest.musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented' >"$log" 2>&1; then
               cat "$log"
               exit 0
             else
@@ -59,10 +61,14 @@ jobs:
               "installedSessionCannotEnrollOrResolveDifferentScope",
               "installedSessionDropsObservationWhenRequestOrFloorChangesDuringLookup",
               "cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging",
+              "androidIndexStorageIsConfinedToTheProvidedNoBackupRoot",
               "signedSessionResolvesOnlyAuthenticatedCandidates",
           ]
           for name in expected:
               found=[c for c in root.findall("testcase") if c.get("name")==name]
               assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
-          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=4 synthetic_only=true")
+          policy=ET.parse(directory / "TEST-com.music.aria.ProviderCapabilityPolicyTest.xml").getroot()
+          policy_case=[c for c in policy.findall("testcase") if c.get("name")=="musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented"]
+          assert len(policy_case)==1 and not any(policy_case[0].find(tag) is not None for tag in ("failure","error","skipped"))
+          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=6 synthetic_only=true")
           PY
