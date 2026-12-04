@@ -16,6 +16,8 @@ internal data class MusicBrainzShardCurrentProof(
     val currentTag: MusicBrainzRecordingTagEvidence?,
     val isVideo: Boolean?,
     val officialAudioRelease: UUID?,
+    /** Start of the exact Recording lookup that supplied this proof; 0 only for legacy test fixtures. */
+    val observedAtEpochSeconds: Long = 0L,
 )
 
 internal sealed interface MusicBrainzShardLookup {
@@ -97,8 +99,8 @@ internal suspend fun resolveMusicBrainzCompactShard(
         // Cancellation and unexpected adapter exceptions propagate. Only an
         // explicitly classified upstream failure is treated as unavailable.
         val observation = lookup(chosen.recordingMbid)
-        val observedAt = clock()
-        accessFailure(observedAt)?.let { return blocked(it) }
+        val completedAt = clock()
+        accessFailure(completedAt)?.let { return blocked(it) }
         when (observation) {
             MusicBrainzShardLookup.Unavailable -> unavailable++
             is MusicBrainzShardLookup.Observed -> {
@@ -107,7 +109,10 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val release = p.officialAudioRelease
                 val title = p.title
                 val artistDisplay = p.artistDisplay
-                if (p.recordingMbid != chosen.recordingMbid ||
+                val observedAt = if (p.observedAtEpochSeconds == 0L) completedAt
+                    else p.observedAtEpochSeconds
+                if (observedAt < shard.descriptor.snapshotEpochSeconds || observedAt > completedAt ||
+                    p.recordingMbid != chosen.recordingMbid ||
                     title.isNullOrBlank() || !canonicalStreamingTitleIsSafe(title) ||
                     artistDisplay.isNullOrBlank() ||
                     p.orderedArtistMbids != chosen.orderedArtistMbids ||

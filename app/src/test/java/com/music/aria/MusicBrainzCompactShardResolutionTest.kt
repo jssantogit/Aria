@@ -144,6 +144,16 @@ class MusicBrainzCompactShardResolutionTest {
         assertEquals(now,r.candidates.single().observedAtEpochSeconds)
     }
 
+    @Test fun candidateFreshnessStartsAtRecordingProofNotLaterReleaseCompletion() = runBlocking {
+        val proofStarted=snapshot+100
+        val completed=snapshot+700
+        val r=resolve(limit=1,clock={completed}) {
+            MusicBrainzShardLookup.Observed(proof(it).copy(observedAtEpochSeconds=proofStarted))
+        }
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,r.status)
+        assertEquals(proofStarted,r.candidates.single().observedAtEpochSeconds)
+    }
+
     @Test fun cancellationIsNotClassifiedAsUpstreamAbsence() = runBlocking {
         var calls=0
         try {

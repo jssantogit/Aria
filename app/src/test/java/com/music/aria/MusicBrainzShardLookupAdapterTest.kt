@@ -38,9 +38,10 @@ class MusicBrainzShardLookupAdapterTest {
             return responses[path] ?: error("unexpected request $path")
         }
     }
-    private fun adapter(f: Fixture) = MusicBrainzShardLookupAdapter(authorizedMusicBrainzClient(
-        f, rateLimiter=MusicBrainzRateLimiter(delayMillis={}),
-    ))
+    private fun adapter(f: Fixture, clock: () -> Long = { 1_800_000_000L }) =
+        MusicBrainzShardLookupAdapter(authorizedMusicBrainzClient(
+            f, rateLimiter=MusicBrainzRateLimiter(delayMillis={}),
+        ), clock)
     private fun fixture(rec: String = recordingJson(), rel: String = releaseJson()) =
         Fixture(mapOf("recording/$recording" to rec,"release/$release" to rel))
 
@@ -54,6 +55,7 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals(MusicBrainzRecordingTagEvidence(tag,3),proof.currentTag)
         assertEquals(false,proof.isVideo)
         assertEquals(release,proof.officialAudioRelease)
+        assertEquals(1_800_000_000L,proof.observedAtEpochSeconds)
         assertEquals(listOf("recording/$recording","release/$release"),f.calls.map{it.first})
         assertEquals("artist-credits+tags+releases+release-groups",f.calls[0].second["inc"])
         assertEquals("recordings+release-groups+media",f.calls[1].second["inc"])

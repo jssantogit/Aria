@@ -20,6 +20,8 @@ import java.util.UUID
  */
 internal class MusicBrainzShardLookupAdapter(
     private val client: MusicBrainzClient = MusicBrainzClient(),
+    /** Injectable clock keeps proof freshness deterministic in adapter contracts. */
+    private val clock: () -> Long = { System.currentTimeMillis() / 1000L },
 ) {
     private val json = Json { isLenient = false }
     private val mbidPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -28,6 +30,9 @@ internal class MusicBrainzShardLookupAdapter(
     suspend fun lookup(recording: UUID, exactTag: String): MusicBrainzShardLookup {
         require(recording != nil && exactTag.isNotBlank() &&
             exactTag == exactTag.trim().lowercase(Locale.ROOT))
+        // Start the proof clock before the shared rate limiter and network request.
+        // Release membership may require more requests; it must not refresh this Recording evidence.
+        val recordingObservedAt = clock()
         val root = request(
             "recording/$recording",
             "artist-credits+tags+releases+release-groups",
@@ -51,7 +56,9 @@ internal class MusicBrainzShardLookupAdapter(
         val tag = exactRecordingTagEvidence(root["tags"], exactTag)
         val video = root.flag("video")
         fun observed(release: UUID?) = MusicBrainzShardLookup.Observed(
-            MusicBrainzShardCurrentProof(responseRecording, title, artistDisplay, credits, tag, video, release),
+            MusicBrainzShardCurrentProof(
+                responseRecording, title, artistDisplay, credits, tag, video, release, recordingObservedAt,
+            ),
         )
         // Preserve a valid but mismatched response MBID as observed identity evidence.
         // The resolver will reject it explicitly instead of misreporting it as unavailable.
