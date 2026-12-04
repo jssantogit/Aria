@@ -205,10 +205,10 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         check((sourceDir.isDirectory || sourceDir.mkdirs()) && sourceDir.canWrite()) {
             "Unable to create isolated SAF source directory: ${sourceDir.absolutePath}"
         }
-        A2FixtureDocumentsProvider.reset(rejectDeletes,renameChangesId,corruptOnRename)
+        A2FixtureDocumentsProvider.reset(testContext,rejectDeletes,renameChangesId,corruptOnRename)
+        A2FixtureDocumentsProvider.grantTreeTo(testContext,app.packageName)
         val tree=DocumentsContract.buildTreeDocumentUri(
             A2FixtureDocumentsProvider.AUTHORITY,"root")
-        A2FixtureDocumentsProvider.grantTreeTo(testContext,app.packageName)
         val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,"root")
         app.contentResolver.query(children,
             arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),null,null,null)?.close()

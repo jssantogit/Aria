@@ -27,20 +27,42 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
      * Grant tree access from the provider's own UID. The instrumentation target
      * cannot grant a URI owned by this separate test APK directly.
      */
-    override fun call(method:String,arg:String?,extras:Bundle?):Bundle? {
-        if(method!="grantTree") return super.call(method,arg,extras)
-        val target=extras?.getString("targetPackage")
-            ?: throw IllegalArgumentException("targetPackage is required")
-        val tree=DocumentsContract.buildTreeDocumentUri(AUTHORITY,"root")
-        requireNotNull(context).grantUriPermission(
-            target,
-            tree,
-            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
-        )
-        return Bundle().apply { putBoolean("granted",true) }
+    override fun call(method:String,arg:String?,extras:Bundle?):Bundle? = when(method) {
+        "grantTree" -> {
+            val target=extras?.getString("targetPackage")
+                ?: throw IllegalArgumentException("targetPackage is required")
+            val tree=DocumentsContract.buildTreeDocumentUri(AUTHORITY,"root")
+            requireNotNull(context).grantUriPermission(
+                target,
+                tree,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+            )
+            Bundle().apply { putBoolean("ok",true) }
+        }
+        "reset" -> {
+            synchronized(stateLock) {
+                docs.values.forEach { it.file.delete() }
+                docs.clear()
+                rejectDeletes=extras?.getBoolean("rejectDeletes") ?: false
+                renameChangesId=extras?.getBoolean("renameChangesId",true) ?: true
+                corruptOnRename=extras?.getBoolean("corruptOnRename") ?: false
+                createCount=0
+                renameCount=0
+            }
+            Bundle().apply { putBoolean("ok",true) }
+        }
+        "stats" -> synchronized(stateLock) {
+            Bundle().apply {
+                putInt("creates",createCount)
+                putInt("renames",renameCount)
+                putStringArrayList("names",ArrayList(docs.values.map { it.name }))
+                putStringArrayList("ids",ArrayList(docs.keys))
+            }
+        }
+        else -> super.call(method,arg,extras)
     }
 
     override fun queryRoots(projection:Array<out String>?):Cursor {
@@ -158,32 +180,46 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
         @Volatile private var corruptOnRename=false
         private var createCount=0
         private var renameCount=0
+        @Volatile private var clientContext:Context?=null
+
+        private fun providerCall(context:Context,method:String,extras:Bundle?=null):Bundle? =
+            context.contentResolver.call(AUTHORITY,method,null,extras)
+
+        fun reset(
+            context:Context,
+            rejectDeletes:Boolean,
+            renameChangesId:Boolean=true,
+            corruptOnRename:Boolean=false,
+        ) {
+            clientContext=context.applicationContext
+            val result=providerCall(context,"reset",Bundle().apply {
+                putBoolean("rejectDeletes",rejectDeletes)
+                putBoolean("renameChangesId",renameChangesId)
+                putBoolean("corruptOnRename",corruptOnRename)
+            })
+            check(result?.getBoolean("ok")==true) { "SAF fixture provider reset failed" }
+        }
+
+        fun reset(rejectDeletes:Boolean,renameChangesId:Boolean=true,corruptOnRename:Boolean=false) {
+            reset(requireNotNull(clientContext),rejectDeletes,renameChangesId,corruptOnRename)
+        }
 
         fun grantTreeTo(context:Context,targetPackage:String) {
-            val result=context.contentResolver.call(
-                AUTHORITY,
-                "grantTree",
-                null,
-                Bundle().apply { putString("targetPackage",targetPackage) },
-            )
-            check(result?.getBoolean("granted")==true) {
+            clientContext=context.applicationContext
+            val result=providerCall(context,"grantTree",Bundle().apply {
+                putString("targetPackage",targetPackage)
+            })
+            check(result?.getBoolean("ok")==true) {
                 "SAF fixture provider did not grant tree access to $targetPackage"
             }
         }
 
-        fun reset(rejectDeletes:Boolean,renameChangesId:Boolean=true,corruptOnRename:Boolean=false) = synchronized(stateLock) {
-            docs.values.forEach { it.file.delete() }
-            docs.clear()
-            this.rejectDeletes=rejectDeletes
-            this.renameChangesId=renameChangesId
-            this.corruptOnRename=corruptOnRename
-            createCount=0
-            renameCount=0
-        }
+        private fun stats():Bundle = requireNotNull(providerCall(
+            requireNotNull(clientContext),"stats")) { "SAF fixture provider stats unavailable" }
 
-        fun creates():Int=synchronized(stateLock) { createCount }
-        fun renames():Int=synchronized(stateLock) { renameCount }
-        fun visibleNames():List<String> = synchronized(stateLock) { docs.values.map { it.name } }
-        fun visibleIds():List<String> = synchronized(stateLock) { docs.keys.toList() }
+        fun creates():Int=stats().getInt("creates")
+        fun renames():Int=stats().getInt("renames")
+        fun visibleNames():List<String> = stats().getStringArrayList("names")?.toList().orEmpty()
+        fun visibleIds():List<String> = stats().getStringArrayList("ids")?.toList().orEmpty()
     }
 }
