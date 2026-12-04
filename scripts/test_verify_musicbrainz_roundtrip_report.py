@@ -26,7 +26,14 @@ def stage(index):
     )
 
 
-def fixture(root, *, live=None, stages=None):
+def projection(index, expected=1, actual=1, identity_matches="true"):
+    return (
+        f"MB_ROUNDTRIP_PROJECTION index={index} expected={expected} "
+        f"actual={actual} identity_matches={identity_matches}"
+    )
+
+
+def fixture(root, *, live=None, stages=None, projections=None):
     expected = root / "expected.properties"
     expected.write_text(
         "entries=12\n" + "".join(f"entry.{i}.rows=1\n" for i in range(12)),
@@ -39,7 +46,10 @@ def fixture(root, *, live=None, stages=None):
     ]
     if stages is None:
         stages = [stage(i) for i in range(12)] if live is not None else []
+    if projections is None:
+        projections = [projection(i) for i in range(12)] if live is not None else []
     lines.extend(stages)
+    lines.extend(projections)
     if live is not None:
         lines.append(live)
     xml = root / "result.xml"
@@ -71,6 +81,7 @@ class RoundtripReportTest(unittest.TestCase):
             self.assertEqual((12, 12, 31, 12), (count, rows, stats["attempts"], stats["accepted"]))
             self.assertEqual((2, 4), (stats["identity_rejected"], stats["evidence_rejected"]))
             self.assertEqual(6, stats["unclassified_rejected"])
+            self.assertEqual(12, stats["projections_verified"])
 
     def test_live_stage_breakdown_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -86,6 +97,23 @@ class RoundtripReportTest(unittest.TestCase):
             expected, result = fixture(Path(directory), live=LIVE, stages=stages)
             _, _, stats = validate(expected, result, 12, require_live=True)
             self.assertEqual(1, stats["tag_rejected"])
+
+    def test_live_projection_requires_one_matching_identity_per_shard(self):
+        good = [projection(i) for i in range(12)]
+        variants = [
+            good[:-1],
+            good + [good[-1]],
+            [good[1], good[0], *good[2:]],
+            [good[0].replace("expected=1", "expected=2"), *good[1:]],
+            [good[0].replace("actual=1", "actual=0"), *good[1:]],
+            [good[0].replace("identity_matches=true", "identity_matches=false"), *good[1:]],
+            [good[0].replace("index=0", "index=1"), *good[1:]],
+        ]
+        for projections in variants:
+            with self.subTest(projections=projections), tempfile.TemporaryDirectory() as directory:
+                expected, result = fixture(Path(directory), live=LIVE, projections=projections)
+                with self.assertRaises(ValueError):
+                    validate(expected, result, 12, require_live=True)
 
     def test_live_stages_reject_missing_duplicate_stale_or_inconsistent_proof(self):
         good = [stage(i) for i in range(12)]
@@ -111,6 +139,12 @@ class RoundtripReportTest(unittest.TestCase):
     def test_synthetic_report_cannot_claim_live_stage(self):
         with tempfile.TemporaryDirectory() as directory:
             expected, result = fixture(Path(directory), stages=[stage(0)])
+            with self.assertRaisesRegex(ValueError, "unexpected live proof"):
+                validate(expected, result, 12)
+
+    def test_synthetic_report_cannot_claim_live_projection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            expected, result = fixture(Path(directory), projections=[projection(0)])
             with self.assertRaisesRegex(ValueError, "unexpected live proof"):
                 validate(expected, result, 12)
 
