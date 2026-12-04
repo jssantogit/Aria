@@ -43,7 +43,10 @@ internal interface ListeningBehaviorReader {
 
 /** Optional temporal aggregate reader; legacy readers remain usable but must fail closed on future aggregates. */
 internal interface TemporalListeningBehaviorReader {
-    suspend fun behaviorSummaryAtOrBefore(recordingId: String, cutoffEpochMs: Long): RecordingBehaviorSummary
+    suspend fun behaviorSummaryAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+    ): TemporalRecordingBehaviorSummary
 }
 
 internal interface ListeningEventStore : ListeningEventIngestor, ListeningBehaviorReader
@@ -171,7 +174,7 @@ internal class RoomListeningEventStore(
         cutoffEpochMs: Long,
     ): RecordingBehaviorSummary {
         require(recordingId.isNotBlank())
-        return dao.behaviorSummaryAtOrBefore(recordingId, cutoffEpochMs).toDomain(recordingId)
+        return dao.behaviorSummaryAtOrBefore(recordingId, cutoffEpochMs).toTemporalSummary()
     }
 
     private suspend fun activeSessionFor(nowEpochMs: Long): SessionResolution {
@@ -241,6 +244,21 @@ private fun RecordingBehaviorSummaryRow.toDomain(recordingId: String): Recording
         interruptions = interruptions,
         totalListenedMs = totalListenedMs,
         lastEventAtEpochMs = lastEventAtEpochMs,
+    )
+
+private fun TemporalRecordingBehaviorSummaryRow.toTemporalSummary(): TemporalRecordingBehaviorSummary =
+    TemporalRecordingBehaviorSummary(
+        summary = RecordingBehaviorSummary(
+            recordingId = recordingId,
+            starts = starts,
+            completions = completions,
+            earlySkips = earlySkips,
+            lateSkips = lateSkips,
+            interruptions = interruptions,
+            totalListenedMs = totalListenedMs,
+            lastEventAtEpochMs = lastEventAtEpochMs,
+        ),
+        hasFutureEvents = futureEventsPresent > 0L,
     )
 
 private fun ListeningSession.toEntity(): ListeningSessionEntity =

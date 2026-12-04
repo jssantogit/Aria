@@ -9,6 +9,7 @@ internal data class RecommendationEvidence(
     val rating: ExplicitRecordingRatingSignal,
     val summary: RecordingBehaviorSummary,
     val recentEvents: List<ListeningEvent>,
+    val hasFutureEvents: Boolean = false,
 )
 
 internal fun interface RecommendationEvidenceReader {
@@ -98,13 +99,17 @@ internal class RoomRecommendationEvidenceReader(
             val chunk = database.withTransaction {
                 val current = ratingDao.currentRatingsForIds(ids).associateBy { it.recordingId }
                 val latest = ratingDao.latestChangesForIds(ids).associateBy { it.recordingId }
-                val summaries = (
-                if (cutoffEpochMs == null) {
-                    eventDao.recommendationSummariesForIds(ids)
+                val temporalSummaries = if (cutoffEpochMs == null) {
+                    emptyMap()
                 } else {
                     eventDao.recommendationSummariesForIdsAtOrBefore(ids, cutoffEpochMs)
+                        .associate { row -> row.recordingId to row.toTemporalSummary() }
                 }
-            ).associateBy { it.recordingId }
+                val summaries = if (cutoffEpochMs == null) {
+                    eventDao.recommendationSummariesForIds(ids).associateBy { it.recordingId }
+                } else {
+                    temporalSummaries.mapValues { (_, temporal) -> temporal.summary }
+                }
                 ids.associateWith { id ->
                     val summary = summaries[id] ?: RecordingBehaviorSummary(
                         recordingId = id,
@@ -126,6 +131,7 @@ internal class RoomRecommendationEvidenceReader(
                         } else {
                             events.recentEventsForRecordingAtOrBefore(id, cutoffEpochMs, recentEventLimit)
                         },
+                        hasFutureEvents = temporalSummaries[id]?.hasFutureEvents ?: false,
                     )
                 }
             }

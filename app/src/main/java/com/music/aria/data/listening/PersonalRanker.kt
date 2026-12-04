@@ -228,7 +228,14 @@ internal class PersonalRanker(
                         row.recentEvents.all { it.recordingId == id }) {
                         "Mismatched recording evidence"
                     }
-                    ranked += scoreOne(id, row.rating, row.summary, row.recentEvents, now)
+                    ranked += scoreOne(
+                        id,
+                        row.rating,
+                        row.summary,
+                        row.recentEvents,
+                        now,
+                        futureEvidencePresent = row.hasFutureEvents,
+                    )
                 }
             }
             ranked.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
@@ -241,15 +248,22 @@ internal class PersonalRanker(
     ): RankedRecordingCandidate {
         val recordingId = candidate.recordingId
         val ratingSignal = ratingReader.explicitRatingSignal(recordingId)
-        val summary = (behaviorReader as? TemporalListeningBehaviorReader)
+        val temporalSummary = (behaviorReader as? TemporalListeningBehaviorReader)
             ?.behaviorSummaryAtOrBefore(recordingId, now)
-            ?: behaviorReader.behaviorSummary(recordingId)
+        val summary = temporalSummary?.summary ?: behaviorReader.behaviorSummary(recordingId)
         val recentEvents = behaviorReader.recentEventsForRecordingAtOrBefore(
             recordingId = recordingId,
             cutoffEpochMs = now,
             limit = policy.recentEventLimit,
         )
-        return scoreOne(recordingId, ratingSignal, summary, recentEvents, now)
+        return scoreOne(
+            recordingId,
+            ratingSignal,
+            summary,
+            recentEvents,
+            now,
+            futureEvidencePresent = temporalSummary?.hasFutureEvents ?: false,
+        )
     }
 
     private fun scoreOne(
@@ -258,11 +272,14 @@ internal class PersonalRanker(
         rawSummary: RecordingBehaviorSummary,
         recentEvents: List<ListeningEvent>,
         now: Long,
+        futureEvidencePresent: Boolean = false,
     ): RankedRecordingCandidate {
-        // An aggregate cannot separate valid history from future-dated rows. If its
-        // latest event is ahead of the ranking cutoff, fail closed for that summary.
-        val hasFutureBehavior = rawSummary.lastEventAtEpochMs?.let { it > now } == true
-        val summary = if (hasFutureBehavior) {
+        // Keep the as-of aggregate, but do not interpret a candidate with malformed
+        // future-dated rows as proven underexposure. Legacy readers are still guarded
+        // by their unfiltered latest-event timestamp.
+        val summaryContainsFuture = rawSummary.lastEventAtEpochMs?.let { it > now } == true
+        val hasFutureBehavior = futureEvidencePresent || summaryContainsFuture
+        val summary = if (summaryContainsFuture) {
             rawSummary.copy(
                 starts = 0L,
                 completions = 0L,

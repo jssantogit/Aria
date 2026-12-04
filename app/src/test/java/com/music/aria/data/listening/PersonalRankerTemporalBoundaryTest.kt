@@ -91,7 +91,7 @@ class PersonalRankerTemporalBoundaryTest {
             assertEquals(1L, listened.features.behaviorSummary.completions)
             assertEquals(now - DAY_MS, listened.features.behaviorSummary.lastEventAtEpochMs)
             assertEquals(1, listened.features.manualSelections)
-            assertTrue(listened.features.behaviorSummaryReliable)
+            assertFalse(listened.features.behaviorSummaryReliable)
             assertEquals(4.0, listened.components.completionEvidence, 0.0)
             assertEquals(2.0, listened.components.manualSelectionEvidence, 0.0)
             assertEquals(0.0, listened.components.recentListeningCooldown, 0.0)
@@ -103,7 +103,7 @@ class PersonalRankerTemporalBoundaryTest {
             assertEquals(1L, groupedListened.features.behaviorSummary.completions)
             assertEquals(now - DAY_MS, groupedListened.features.behaviorSummary.lastEventAtEpochMs)
             assertEquals(1, groupedListened.features.manualSelections)
-            assertTrue(groupedListened.features.behaviorSummaryReliable)
+            assertFalse(groupedListened.features.behaviorSummaryReliable)
             assertEquals(4.0, groupedListened.components.completionEvidence, 0.0)
             assertEquals(0.0, groupedListened.components.recentListeningCooldown, 0.0)
         } finally {
