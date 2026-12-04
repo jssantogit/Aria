@@ -68,6 +68,22 @@ internal class MusicBrainzManifestFloorStore(
         maxAgeSeconds: Long,
         allowInitialEnrollment: Boolean = false,
         isAuthorized: () -> Boolean,
+    ): MusicBrainzManifestBundleAdmission = admitBundleWithPersistence(
+        manifestBytes, signature, shardPayloads, nowEpochSeconds, maxAgeSeconds,
+        allowInitialEnrollment, null, isAuthorized,
+    )
+
+    /** Internal installer boundary: persistence runs under the same lock after
+     * full validation and before the floor can become visible. */
+    internal fun admitBundleWithPersistence(
+        manifestBytes: ByteArray,
+        signature: ByteArray,
+        shardPayloads: List<ByteArray>,
+        nowEpochSeconds: Long,
+        maxAgeSeconds: Long,
+        allowInitialEnrollment: Boolean,
+        persist: ((MusicBrainzVerifiedManifest) -> Unit)?,
+        isAuthorized: () -> Boolean,
     ): MusicBrainzManifestBundleAdmission = locked {
         val floor = readFloor()
         if (floor == null && !allowInitialEnrollment)
@@ -108,6 +124,11 @@ internal class MusicBrainzManifestFloorStore(
             }
         }
         if (!isAuthorized())
+            return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED,
+            )
+        persist?.invoke(verified)
+        if (persist != null && !isAuthorized())
             return@locked MusicBrainzManifestBundleAdmission.ManifestRejected(
                 MusicBrainzManifestRejection.NOT_AUTHORIZED,
             )
