@@ -81,6 +81,7 @@ class PersonalRankerTemporalBoundaryTest {
             val listened = requireNotNull(ranked["future-listen"])
             assertEquals(0L, listened.features.behaviorSummary.completions)
             assertEquals(1, listened.features.manualSelections)
+            assertFalse(listened.features.behaviorSummaryReliable)
             assertEquals(0.0, listened.components.completionEvidence, 0.0)
             assertEquals(2.0, listened.components.manualSelectionEvidence, 0.0)
             assertEquals(0.0, listened.components.recentListeningCooldown, 0.0)
@@ -90,6 +91,7 @@ class PersonalRankerTemporalBoundaryTest {
 
             val groupedListened = requireNotNull(grouped["future-listen"])
             assertEquals(1, groupedListened.features.manualSelections)
+            assertFalse(groupedListened.features.behaviorSummaryReliable)
             assertEquals(0.0, groupedListened.components.recentListeningCooldown, 0.0)
         } finally {
             database.close()

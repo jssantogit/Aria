@@ -12,11 +12,23 @@ internal data class RecommendationEvidence(
 )
 
 internal fun interface RecommendationEvidenceReader {
-    suspend fun read(
+    suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence>
+
+    /**
+     * Generic fallback for non-Room readers. Room overrides this to apply the cutoff in SQL
+     * before LIMIT, so future rows cannot crowd out valid historical evidence.
+     */
+    suspend fun readAtOrBefore(
         recordingIds: List<String>,
         recentEventLimit: Int,
-        cutoffEpochMs: Long? = null,
-    ): Map<String, RecommendationEvidence>
+        cutoffEpochMs: Long,
+    ): Map<String, RecommendationEvidence> = read(recordingIds, recentEventLimit).mapValues { (_, evidence) ->
+        evidence.copy(
+            recentEvents = evidence.recentEvents
+                .filter { it.occurredAtEpochMs <= cutoffEpochMs }
+                .take(recentEventLimit),
+        )
+    }
 
     /** Optional scope spanning all ranker chunks; default readers retain their existing contract. */
     suspend fun <T> withReadScope(recordingCount: Int, block: suspend () -> T): T = block()
@@ -55,6 +67,17 @@ internal class RoomRecommendationEvidenceReader(
     }
 
     override suspend fun read(
+        recordingIds: List<String>,
+        recentEventLimit: Int,
+    ): Map<String, RecommendationEvidence> = readInternal(recordingIds, recentEventLimit, null)
+
+    override suspend fun readAtOrBefore(
+        recordingIds: List<String>,
+        recentEventLimit: Int,
+        cutoffEpochMs: Long,
+    ): Map<String, RecommendationEvidence> = readInternal(recordingIds, recentEventLimit, cutoffEpochMs)
+
+    private suspend fun readInternal(
         recordingIds: List<String>,
         recentEventLimit: Int,
         cutoffEpochMs: Long?,

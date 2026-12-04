@@ -113,6 +113,10 @@ internal class ControlledExplorationReranker(
 
     private fun isUnderexposed(candidate: DiversityRankedCandidate): Boolean {
         val features = candidate.base.base.features
+        // Unknown aggregate history is not proof of underexposure. In particular, a
+        // future-dated row makes the aggregate unusable without proving zero past behavior.
+        if (!features.behaviorSummaryReliable) return false
+
         val rating = features.explicitRating
         if (rating != null && (!rating.isFinite() || rating != policy.neutralRating)) return false
 

@@ -41,6 +41,8 @@ internal data class RecordingRecommendationFeatures(
     val manualSelections: Int,
     val replays: Int,
     val lastAudibleListenAtEpochMs: Long?,
+    /** False when the aggregate contains future-dated rows and was conservatively discarded. */
+    val behaviorSummaryReliable: Boolean = true,
 )
 
 /** Every component is inspectable; [behavioralEvidence] is the bounded behavioral subtotal. */
@@ -217,7 +219,7 @@ internal class PersonalRanker(
             val ranked = ArrayList<RankedRecordingCandidate>(ids.size)
             for (chunk in ids.chunked(500)) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val evidence = reader.read(chunk, policy.recentEventLimit)
+                val evidence = reader.readAtOrBefore(chunk, policy.recentEventLimit, now)
                 require(evidence.keys == chunk.toSet()) { "Incomplete or foreign recommendation evidence" }
                 for (id in chunk) {
                     val row = evidence.getValue(id)
@@ -272,7 +274,13 @@ internal class PersonalRanker(
             rawSummary
         }
         val validRecentEvents = recentEvents.filter { it.occurredAtEpochMs <= now }
-        val features = features(recordingId, ratingSignal, summary, validRecentEvents)
+        val features = features(
+            recordingId,
+            ratingSignal,
+            summary,
+            validRecentEvents,
+            behaviorSummaryReliable = !hasFutureBehavior,
+        )
         val reasons = linkedSetOf<RecommendationReason>()
 
         val explicitPreference = policy.explicitPreference(features.explicitRating)
@@ -386,6 +394,7 @@ internal class PersonalRanker(
         ratingSignal: ExplicitRecordingRatingSignal,
         summary: RecordingBehaviorSummary,
         recentEvents: List<ListeningEvent>,
+        behaviorSummaryReliable: Boolean,
     ): RecordingRecommendationFeatures {
         val manualSelections = recentEvents.count { event ->
             event.type == ListeningEventType.PLAYBACK_STARTED &&
@@ -409,6 +418,7 @@ internal class PersonalRanker(
             manualSelections = manualSelections,
             replays = replays,
             lastAudibleListenAtEpochMs = lastAudibleListenAt,
+            behaviorSummaryReliable = behaviorSummaryReliable,
         )
     }
 

@@ -61,6 +61,17 @@ class ControlledExplorationRerankerTest {
     }
 
     @Test
+    fun `unreliable behavior aggregate is not treated as underexposure`() {
+        val upstream = entries(10, underexposed = setOf(6)).toMutableList()
+        upstream[6] = candidate(6, behaviorSummaryReliable = false)
+
+        val result = reranker.rerank(upstream)
+
+        assertEquals(upstream, result.map { it.diversity })
+        assertTrue(result.all { it.explorationReasons.isEmpty() })
+    }
+
+    @Test
     fun `large score gap and candidates beyond bounded window do not get promoted`() {
         val largeGap = entries(12, underexposed = setOf(10), scoreStep = 3.0)
         assertEquals(largeGap, reranker.rerank(largeGap).map { it.diversity })
@@ -119,6 +130,7 @@ class ControlledExplorationRerankerTest {
         lateSkips: Int = 0,
         replays: Int = 0,
         manualSelections: Int = 0,
+        behaviorSummaryReliable: Boolean = true,
     ): DiversityRankedCandidate {
         val recordingId = "r" + index
         val ranked = RankedRecordingCandidate(
@@ -156,6 +168,7 @@ class ControlledExplorationRerankerTest {
                 manualSelections = manualSelections,
                 replays = replays,
                 lastAudibleListenAtEpochMs = null,
+                behaviorSummaryReliable = behaviorSummaryReliable,
             ),
         )
         return DiversityRankedCandidate(
