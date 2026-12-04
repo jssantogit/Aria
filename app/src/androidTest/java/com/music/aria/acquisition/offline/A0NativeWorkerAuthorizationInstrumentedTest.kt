@@ -212,7 +212,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
             Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
         val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,"root")
         app.contentResolver.query(children,
             arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),null,null,null)?.close()
