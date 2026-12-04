@@ -13,6 +13,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
+import java.util.Collections
+import java.util.concurrent.Executor
 
 /** Instrument read boundaries, not estimated SQL counts or device latency claims. */
 @RunWith(RobolectricTestRunner::class)
@@ -21,8 +23,11 @@ import org.robolectric.annotation.ConscryptMode
 class LabPersonalRankerReadCostTest {
     @Test
     fun roomBaselineReadsScaleWithUniqueCandidatesEvenWhenOutputIsSmall() = runTest {
+        val sqlReads = Collections.synchronizedList(mutableListOf<String>())
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
-            ListeningEventDatabase::class.java).allowMainThreadQueries().build()
+            ListeningEventDatabase::class.java)
+            .setQueryCallback({ sql, _ -> sqlReads.add(sql) }, Executor { command -> command.run() })
+            .allowMainThreadQueries().build()
         try {
             val now = SyntheticListeningScenario.START
             val events = RoomListeningEventStore(db.listeningEventDao(),
@@ -40,6 +45,7 @@ class LabPersonalRankerReadCostTest {
             val explicit = CountingRating(ratings)
             val ranker = PersonalRanker(behavior, explicit, nowEpochMs = { now })
             val candidates = (ids + ids.take(16)).map(::RecommendationCandidate)
+            sqlReads.clear()
             val started = System.nanoTime()
             val result = ranker.rank(candidates)
             val elapsedNs = System.nanoTime() - started
@@ -48,14 +54,22 @@ class LabPersonalRankerReadCostTest {
             assertEquals(ids.size, explicit.signals)
             assertEquals(ids.size, behavior.summaries)
             assertEquals(ids.size, behavior.recent)
+            val pointSqlReads = sqlReads.count { it.trimStart().startsWith("SELECT", ignoreCase = true) }
+            assertEquals(ids.size * 4, pointSqlReads)
             assertTrue(result.take(10).all { it.score.isFinite() })
+            sqlReads.clear()
             val groupedStart = System.nanoTime()
             val grouped = ranker.rankWithEvidence(candidates, RoomRecommendationEvidenceReader(db, chunkSize = 64))
             val groupedElapsedNs = System.nanoTime() - groupedStart
             assertEquals(result, grouped)
+            val groupedSqlReads = sqlReads.count { it.trimStart().startsWith("SELECT", ignoreCase = true) }
+            // Two 64-ID chunks × three aggregate queries, plus one bounded recent-event query
+            // for each of the eight recordings with history.
+            assertEquals(2 * 3 + 8, groupedSqlReads)
             // Both arms use the same clock and complete score projection. Timings are
             // diagnostic host observations, not thresholds or claims of device speedup.
-            println("RecommendationLab evidence-parity pointElapsedNs=$elapsedNs groupedElapsedNs=$groupedElapsedNs")
+            println("RecommendationLab evidence-parity pointElapsedNs=$elapsedNs groupedElapsedNs=$groupedElapsedNs " +
+                "pointSqlReads=$pointSqlReads groupedSqlReads=$groupedSqlReads")
             assertEquals(8, ratings.ratedRecordings().size)
             println("RecommendationLab read-cost unique=${ids.size} ratingSignals=${explicit.signals} " +
                 "summaries=${behavior.summaries} recentEventReads=${behavior.recent} hostElapsedNs=$elapsedNs")
@@ -89,6 +103,50 @@ class LabPersonalRankerReadCostTest {
             assertEquals(limited, batched.rank(limit = 10))
             assertEquals(pointReadsBefore, listOf(explicit.signals, behavior.summaries, behavior.recent))
         } finally { db.close() }
+    }
+
+    @Test
+    fun roomBatchQueryCountScalesToTenThousandColdCandidates() = runTest {
+        val sqlReads = Collections.synchronizedList(mutableListOf<String>())
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            ListeningEventDatabase::class.java)
+            .setQueryCallback({ sql, _ -> sqlReads.add(sql) }, Executor { command -> command.run() })
+            .allowMainThreadQueries().build()
+        try {
+            val now = SyntheticListeningScenario.START
+            val ranker = PersonalRanker(
+                RoomListeningEventStore(db.listeningEventDao()),
+                RoomRecordingRatingStore(db.recordingRatingDao(), nowEpochMs = { now }),
+                nowEpochMs = { now },
+            )
+            val reader = RoomRecommendationEvidenceReader(db, chunkSize = 500)
+            for (size in listOf(500, 2_000, 10_000)) {
+                val candidates = List(size) { index ->
+                    RecommendationCandidate("cold-$size-${index.toString().padStart(5, '0')}")
+                }
+                sqlReads.clear()
+                val point = ranker.rank(candidates)
+                val pointSqlReads = sqlReads.count {
+                    it.trimStart().startsWith("SELECT", ignoreCase = true)
+                }
+                assertEquals(size * 4, pointSqlReads)
+
+                sqlReads.clear()
+                val grouped = ranker.rankWithEvidence(candidates, reader)
+                val groupedSqlReads = sqlReads.count {
+                    it.trimStart().startsWith("SELECT", ignoreCase = true)
+                }
+                val expectedChunks = (size + 499) / 500
+                assertEquals(expectedChunks * 3, groupedSqlReads)
+                assertEquals(point, grouped)
+                println(
+                    "RecommendationLab cold-read-scaling candidates=$size " +
+                        "pointSqlReads=$pointSqlReads groupedSqlReads=$groupedSqlReads",
+                )
+            }
+        } finally {
+            db.close()
+        }
     }
 
     private class CountingBehavior(private val delegate: ListeningBehaviorReader) : ListeningBehaviorReader by delegate {
