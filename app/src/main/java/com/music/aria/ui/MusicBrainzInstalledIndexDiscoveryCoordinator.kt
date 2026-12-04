@@ -20,6 +20,8 @@ import kotlinx.coroutines.withContext
 internal data class MusicBrainzIndexGenreDiscoveryLeaseSession(
     val session: MusicBrainzIndexGenreDiscoverySession,
     val lease: ProviderReadLease,
+    /** The exact gate instance that issued the lease; replacing the gate invalidates the session. */
+    val owner: ProviderPolicyGate,
 )
 
 /**
@@ -87,6 +89,7 @@ internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
                 return MusicBrainzIndexGenreDiscoveryLeaseSession(
                     MusicBrainzIndexGenreDiscoverySession(request, signed),
                     lease,
+                    owner,
                 )
             } finally {
                 unregister()
@@ -97,22 +100,34 @@ internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
     }
 
     /** Re-read the floor and lease before projecting or acting on a held card. */
+    /**
+     * Re-read the floor and request supplier before and after projection. The
+     * caller must supply a live route/generation lookup, not a captured value;
+     * invoke this again before a card action is dispatched.
+     */
     suspend fun currentResolution(
         state: MusicBrainzIndexGenreDiscoveryLeaseSession,
-        activeRequest: MusicBrainzIndexGenreDiscoveryRequest?,
+        activeRequest: () -> MusicBrainzIndexGenreDiscoveryRequest?,
         nowEpochSeconds: Long = clock(),
         maxLiveProofAgeSeconds: Long,
     ): MusicBrainzShardResolution? = withContext(Dispatchers.IO) {
-        if (activeRequest != state.session.request || !state.lease.isCurrent()) return@withContext null
+        val request = state.session.request
+        fun authorized() = gate() === state.owner && state.lease.isCurrent()
+        if (activeRequest() != request || !authorized()) return@withContext null
         val floor: MusicBrainzManifestFloor = store.currentFloor() ?: return@withContext null
-        currentMusicBrainzIndexGenreDiscoveryResolution(
+        if (activeRequest() != request || !authorized() || !store.isCurrent(floor))
+            return@withContext null
+        val resolution = currentMusicBrainzIndexGenreDiscoveryResolution(
             state.session,
-            activeRequest,
+            activeRequest(),
             floor,
             nowEpochSeconds,
             maxSnapshotAgeSeconds,
             maxLiveProofAgeSeconds,
-            state.lease.isCurrent(),
-        )
+            authorized(),
+        ) ?: return@withContext null
+        if (activeRequest() != request || !authorized() || !store.isCurrent(floor))
+            return@withContext null
+        resolution
     }
 }
