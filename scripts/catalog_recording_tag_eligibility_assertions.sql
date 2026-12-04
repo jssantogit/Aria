@@ -1,6 +1,6 @@
 DO $$
 BEGIN
- IF (SELECT sum(recording_tag_rows) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 3::numeric THEN
+ IF (SELECT sum(recording_tag_rows) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 4::numeric THEN
   RAISE EXCEPTION 'duplicate release or ISRC inflation, or wrong eligibility';
  END IF;
  IF (SELECT sum(recordings_with_isrc) FROM observed WHERE tag_name='jazz fusion' AND eligibility='eligible_official_nonvideo') IS DISTINCT FROM 1::numeric THEN
@@ -12,6 +12,12 @@ BEGIN
  IF EXISTS (SELECT 1 FROM observed WHERE tag_name='jazz fusion' AND net_votes IN (6,7)
  AND eligibility <> 'no_eligible_release') THEN
   RAISE EXCEPTION 'data track is not evidence of an eligible audio path';
+ END IF;
+ IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=8) IS DISTINCT FROM 'no_eligible_release' THEN
+  RAISE EXCEPTION 'pregap-only track must not prove audio';
+ END IF;
+ IF (SELECT eligibility FROM observed WHERE tag_name='jazz fusion' AND net_votes=9) IS DISTINCT FROM 'eligible_official_nonvideo' THEN
+  RAISE EXCEPTION 'audio track after pregap must prove audio';
  END IF;
  IF (SELECT count(DISTINCT eligibility) FROM observed WHERE tag_name='jazz fusion' AND eligibility IN ('missing_recording','missing_artist_credit','video','unknown_video_status')) <> 4 THEN
   RAISE EXCEPTION 'invalid recording states conflated';

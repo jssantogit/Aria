@@ -5,7 +5,7 @@ CREATE TEMP TABLE recording_tag(recording INT,tag INT,count INT,PRIMARY KEY(reco
 CREATE TEMP TABLE recording(id INT PRIMARY KEY,artist_credit INT,video BOOLEAN);
 CREATE TEMP TABLE artist_credit_name(artist_credit INT,artist INT);
 CREATE TEMP TABLE isrc(recording INT,isrc TEXT);
-CREATE TEMP TABLE track(recording INT,medium INT,is_data_track BOOLEAN NOT NULL DEFAULT false);
+CREATE TEMP TABLE track(recording INT,medium INT,position INT NOT NULL DEFAULT 1,is_data_track BOOLEAN NOT NULL DEFAULT false);
 CREATE TEMP TABLE medium(id INT PRIMARY KEY,release INT);
 CREATE TEMP TABLE "release"(id INT PRIMARY KEY,status INT,release_group INT);
 CREATE TEMP TABLE release_status(id INT PRIMARY KEY,name TEXT);
@@ -21,7 +21,9 @@ INSERT INTO recording VALUES (1,1,false),(2,1,false),(3,1,true),(4,1,NULL),(5,2,
 INSERT INTO artist_credit_name VALUES (1,10),(1,11);
 INSERT INTO recording_tag VALUES (1,1,2),(2,1,3),(3,1,8),(4,1,2),(5,1,5),(6,1,1),(7,1,-1),(8,2,99),(100,1,1);
 INSERT INTO track(recording,medium) VALUES (1,1),(1,5),(2,2),(2,3),(3,1),(4,1),(5,1),(6,4),(7,1),(8,1);
-INSERT INTO recording VALUES (9,1,false),(10,1,false);
-INSERT INTO recording_tag VALUES (9,1,7),(10,1,6);
-INSERT INTO track VALUES (9,1,true),(10,2,false),(10,1,true);
+INSERT INTO recording VALUES (9,1,false),(10,1,false),(11,1,false),(12,1,false);
+INSERT INTO recording_tag VALUES (9,1,7),(10,1,6),(11,1,8),(12,1,9);
+INSERT INTO track(recording,medium,position,is_data_track) VALUES
+ (9,1,1,true),(10,2,1,false),(10,1,1,true),
+ (11,1,0,false),(12,1,0,false),(12,1,1,false);
 INSERT INTO isrc VALUES (1,'ISRC1'),(1,'ISRC2');

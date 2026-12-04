@@ -26,7 +26,7 @@ WITH corpus(tag_name) AS (
    JOIN release_status rs ON rs.id=rel.status
    JOIN release_group rg ON rg.id=rel.release_group
    JOIN release_group_primary_type rgpt ON rgpt.id=rg.type
-   WHERE tr.recording=r.id AND tr.is_data_track IS FALSE AND rs.name='Official' AND rgpt.name IN ('Album','EP','Single')
+   WHERE tr.recording=r.id AND tr.position > 0 AND tr.is_data_track IS FALSE AND rs.name='Official' AND rgpt.name IN ('Album','EP','Single')
  ) THEN 'no_eligible_release'
  ELSE 'eligible_official_nonvideo' END AS eligibility,
  CASE WHEN EXISTS (SELECT 1 FROM isrc i WHERE i.recording=r.id) THEN 1 ELSE 0 END AS isrc_found

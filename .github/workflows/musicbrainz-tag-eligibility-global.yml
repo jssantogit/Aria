@@ -21,6 +21,7 @@ jobs:
       - name: Projection contracts before bulk access
         run: python3 -m unittest discover -s scripts -p test_catalog_recording_tag_global_eligibility.py -v
       - name: Obtain and verify matching official snapshots
+        if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -42,13 +43,14 @@ jobs:
           curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
           sha256sum --strict -c snapshots.sha256
       - name: Stream core relations and compute aggregate eligibility
+        if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
         run: |
           python3 scripts/catalog_recording_tag_global_eligibility.py \
             mbdump-derived.tar.bz2 mbdump.tar.bz2 --database eligibility-scratch.sqlite \
             --snapshot "$SNAPSHOT" --sql scripts/catalog_recording_tag_eligibility.sql \
             --output recording-eligibility.json
       - name: Upload aggregate only
-        if: success()
+        if: success() && !contains(github.event.head_commit.message, '[offline-only]')
         uses: actions/upload-artifact@v4
         with:
           name: musicbrainz-recording-global-eligibility-aggregate
