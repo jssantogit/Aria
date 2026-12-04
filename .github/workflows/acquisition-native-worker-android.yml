@@ -1,7 +1,9 @@
 name: Acquisition — Android native worker authorization
 on:
   push:
-    branches: [validation/acquisition-native-worker-android-20261202]
+    branches:
+      - validation/acquisition-native-worker-android-20261202
+      - integration/acquisition-idm-candidate-20261202
     paths:
       - '.github/workflows/acquisition-native-worker-android.yml'
       - 'app/build.gradle.kts'
@@ -14,7 +16,7 @@ permissions:
   contents: read
 jobs:
   emulator:
-    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'validation/acquisition-native-worker-android-20261202'
+    if: github.repository == 'jssantogit/Aria' && (github.ref_name == 'validation/acquisition-native-worker-android-20261202' || github.ref_name == 'integration/acquisition-idm-candidate-20261202')
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
