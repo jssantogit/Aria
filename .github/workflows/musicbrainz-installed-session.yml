@@ -36,7 +36,7 @@ jobs:
               --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' \
               --tests '*MusicBrainzCompactManifestTest.androidIndexStorageIsConfinedToTheProvidedNoBackupRoot' \
               --tests '*ProviderCapabilityPolicyTest.musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented' \
-              --tests '*MusicBrainzShardLookupAdapterTest.communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup' \\
+              --tests '*MusicBrainzShardLookupAdapterTest.communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup' \
               --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest' >"$log" 2>&1; then
               cat "$log"
               exit 0
