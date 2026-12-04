@@ -45,6 +45,14 @@ class PersonalRankerTemporalBoundaryTest {
                     selectionOrigin = SelectionOrigin.LIBRARY,
                 ),
             )
+            events.recordPlaybackEnded(
+                PlaybackEnd(
+                    recordingId = "future-listen",
+                    listenedDurationMs = 180_000L,
+                    recordingDurationMs = 180_000L,
+                    endCause = PlaybackEndCause.ENDED,
+                ),
+            )
             writeTime = future
             ratings.setRecordingRating("future-rating", 5.0)
             repeat(55) {
@@ -79,10 +87,11 @@ class PersonalRankerTemporalBoundaryTest {
             assertFalse(RecommendationReason.RECENT_RATING_SET in rated.reasons)
 
             val listened = requireNotNull(ranked["future-listen"])
-            assertEquals(0L, listened.features.behaviorSummary.completions)
+            assertEquals(1L, listened.features.behaviorSummary.starts)
+            assertEquals(1L, listened.features.behaviorSummary.completions)
             assertEquals(1, listened.features.manualSelections)
-            assertFalse(listened.features.behaviorSummaryReliable)
-            assertEquals(0.0, listened.components.completionEvidence, 0.0)
+            assertTrue(listened.features.behaviorSummaryReliable)
+            assertEquals(4.0, listened.components.completionEvidence, 0.0)
             assertEquals(2.0, listened.components.manualSelectionEvidence, 0.0)
             assertEquals(0.0, listened.components.recentListeningCooldown, 0.0)
             assertFalse(RecommendationReason.COMPLETION_HEAVY in listened.reasons)
@@ -90,8 +99,10 @@ class PersonalRankerTemporalBoundaryTest {
             assertFalse(RecommendationReason.RECENT_LISTEN_COOLDOWN in listened.reasons)
 
             val groupedListened = requireNotNull(grouped["future-listen"])
+            assertEquals(1L, groupedListened.features.behaviorSummary.completions)
             assertEquals(1, groupedListened.features.manualSelections)
-            assertFalse(groupedListened.features.behaviorSummaryReliable)
+            assertTrue(groupedListened.features.behaviorSummaryReliable)
+            assertEquals(4.0, groupedListened.components.completionEvidence, 0.0)
             assertEquals(0.0, groupedListened.components.recentListeningCooldown, 0.0)
         } finally {
             database.close()

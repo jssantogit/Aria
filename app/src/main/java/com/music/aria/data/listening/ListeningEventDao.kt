@@ -89,6 +89,28 @@ internal interface ListeningEventDao {
     )
     suspend fun recommendationSummariesForIds(recordingIds: List<String>): List<RecordingBehaviorSummary>
 
+    /** Exact ranker aggregate as of a decision cutoff; future rows never contaminate valid history. */
+    @Query(
+        """
+        SELECT recordingId,
+            SUM(CASE WHEN type = 'PLAYBACK_STARTED' THEN 1 ELSE 0 END) AS starts,
+            SUM(CASE WHEN type = 'PLAYBACK_COMPLETED' THEN 1 ELSE 0 END) AS completions,
+            SUM(CASE WHEN type = 'PLAYBACK_SKIPPED_EARLY' THEN 1 ELSE 0 END) AS earlySkips,
+            SUM(CASE WHEN type = 'PLAYBACK_SKIPPED_LATE' THEN 1 ELSE 0 END) AS lateSkips,
+            SUM(CASE WHEN type = 'PLAYBACK_INTERRUPTED' THEN 1 ELSE 0 END) AS interruptions,
+            SUM(CASE WHEN listenedDurationMs IS NOT NULL THEN listenedDurationMs ELSE 0 END) AS totalListenedMs,
+            MAX(occurredAtEpochMs) AS lastEventAtEpochMs
+        FROM listening_event
+        WHERE recordingId IN (:recordingIds)
+          AND occurredAtEpochMs <= :cutoffEpochMs
+        GROUP BY recordingId
+        """,
+    )
+    suspend fun recommendationSummariesForIdsAtOrBefore(
+        recordingIds: List<String>,
+        cutoffEpochMs: Long,
+    ): List<RecordingBehaviorSummary>
+
     /** Two non-overlapping temporal windows; only observed terminal evidence before cutoff. */
     @Query("""
         SELECT recordingId,
@@ -178,4 +200,24 @@ internal interface ListeningEventDao {
         """,
     )
     suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummaryRow
+
+    @Query(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN type = 'PLAYBACK_STARTED' THEN 1 ELSE 0 END), 0) AS starts,
+            COALESCE(SUM(CASE WHEN type = 'PLAYBACK_COMPLETED' THEN 1 ELSE 0 END), 0) AS completions,
+            COALESCE(SUM(CASE WHEN type = 'PLAYBACK_SKIPPED_EARLY' THEN 1 ELSE 0 END), 0) AS earlySkips,
+            COALESCE(SUM(CASE WHEN type = 'PLAYBACK_SKIPPED_LATE' THEN 1 ELSE 0 END), 0) AS lateSkips,
+            COALESCE(SUM(CASE WHEN type = 'PLAYBACK_INTERRUPTED' THEN 1 ELSE 0 END), 0) AS interruptions,
+            COALESCE(SUM(CASE WHEN listenedDurationMs IS NOT NULL THEN listenedDurationMs ELSE 0 END), 0) AS totalListenedMs,
+            MAX(occurredAtEpochMs) AS lastEventAtEpochMs
+        FROM listening_event
+        WHERE recordingId = :recordingId
+          AND occurredAtEpochMs <= :cutoffEpochMs
+        """,
+    )
+    suspend fun behaviorSummaryAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+    ): RecordingBehaviorSummaryRow
 }

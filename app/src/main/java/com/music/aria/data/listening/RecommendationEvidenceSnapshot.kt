@@ -98,7 +98,11 @@ internal class RoomRecommendationEvidenceReader(
             val chunk = database.withTransaction {
                 val current = ratingDao.currentRatingsForIds(ids).associateBy { it.recordingId }
                 val latest = ratingDao.latestChangesForIds(ids).associateBy { it.recordingId }
-                val summaries = eventDao.recommendationSummariesForIds(ids).associateBy { it.recordingId }
+                val summaries = (if (cutoffEpochMs == null) {
+                eventDao.recommendationSummariesForIds(ids)
+            } else {
+                eventDao.recommendationSummariesForIdsAtOrBefore(ids, cutoffEpochMs)
+            }).associateBy { it.recordingId }
                 ids.associateWith { id ->
                     val summary = summaries[id] ?: RecordingBehaviorSummary(
                         recordingId = id,

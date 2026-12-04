@@ -41,6 +41,11 @@ internal interface ListeningBehaviorReader {
     }
 }
 
+/** Optional temporal aggregate reader; legacy readers remain usable but must fail closed on future aggregates. */
+internal interface TemporalListeningBehaviorReader {
+    suspend fun behaviorSummaryAtOrBefore(recordingId: String, cutoffEpochMs: Long): RecordingBehaviorSummary
+}
+
 internal interface ListeningEventStore : ListeningEventIngestor, ListeningBehaviorReader
 
 internal class RoomListeningEventStore(
@@ -48,7 +53,7 @@ internal class RoomListeningEventStore(
     private val classifier: ListeningOutcomeClassifier = ListeningOutcomeClassifier(),
     private val clock: ListeningClock = ListeningClock { System.currentTimeMillis() },
     private val idGenerator: ListeningIdGenerator = ListeningIdGenerator { UUID.randomUUID().toString() },
-) : ListeningEventStore, ListeningSessionContextReader {
+) : ListeningEventStore, ListeningSessionContextReader, TemporalListeningBehaviorReader {
     private val ingestionMutex = Mutex()
 
     override suspend fun recordPlaybackStarted(start: PlaybackStart): ListeningEvent =
@@ -158,17 +163,15 @@ internal class RoomListeningEventStore(
 
     override suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummary {
         require(recordingId.isNotBlank())
-        val row = dao.behaviorSummary(recordingId)
-        return RecordingBehaviorSummary(
-            recordingId = recordingId,
-            starts = row.starts,
-            completions = row.completions,
-            earlySkips = row.earlySkips,
-            lateSkips = row.lateSkips,
-            interruptions = row.interruptions,
-            totalListenedMs = row.totalListenedMs,
-            lastEventAtEpochMs = row.lastEventAtEpochMs,
-        )
+        return dao.behaviorSummary(recordingId).toDomain(recordingId)
+    }
+
+    override suspend fun behaviorSummaryAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+    ): RecordingBehaviorSummary {
+        require(recordingId.isNotBlank())
+        return dao.behaviorSummaryAtOrBefore(recordingId, cutoffEpochMs).toDomain(recordingId)
     }
 
     private suspend fun activeSessionFor(nowEpochMs: Long): SessionResolution {
@@ -227,6 +230,18 @@ internal object ListeningEventStores {
             dao = ListeningEventDatabase.get(context).listeningEventDao(),
         )
 }
+
+private fun RecordingBehaviorSummaryRow.toDomain(recordingId: String): RecordingBehaviorSummary =
+    RecordingBehaviorSummary(
+        recordingId = recordingId,
+        starts = starts,
+        completions = completions,
+        earlySkips = earlySkips,
+        lateSkips = lateSkips,
+        interruptions = interruptions,
+        totalListenedMs = totalListenedMs,
+        lastEventAtEpochMs = lastEventAtEpochMs,
+    )
 
 private fun ListeningSession.toEntity(): ListeningSessionEntity =
     ListeningSessionEntity(

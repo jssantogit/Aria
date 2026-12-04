@@ -241,7 +241,9 @@ internal class PersonalRanker(
     ): RankedRecordingCandidate {
         val recordingId = candidate.recordingId
         val ratingSignal = ratingReader.explicitRatingSignal(recordingId)
-        val summary = behaviorReader.behaviorSummary(recordingId)
+        val summary = (behaviorReader as? TemporalListeningBehaviorReader)
+            ?.behaviorSummaryAtOrBefore(recordingId, now)
+            ?: behaviorReader.behaviorSummary(recordingId)
         val recentEvents = behaviorReader.recentEventsForRecordingAtOrBefore(
             recordingId = recordingId,
             cutoffEpochMs = now,
