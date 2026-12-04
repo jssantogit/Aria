@@ -23,11 +23,14 @@ import java.security.PublicKey
 internal class MusicBrainzDurableBundleStore(
     private val directory: Path,
     private val pinnedKey: PublicKey,
+    private val syncFloorDirectory: (Path) -> Unit = { path ->
+        FileChannel.open(path, StandardOpenOption.READ).use { it.force(true) }
+    },
     private val syncBundleDirectory: (Path) -> Unit = { path ->
         FileChannel.open(path, StandardOpenOption.READ).use { it.force(true) }
     },
 ) {
-    private val floors = MusicBrainzManifestFloorStore(directory, pinnedKey)
+    private val floors = MusicBrainzManifestFloorStore(directory, pinnedKey, syncFloorDirectory)
 
     fun install(
         manifestBytes: ByteArray,
