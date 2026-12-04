@@ -132,7 +132,8 @@ internal class SessionContextReranker(
     }
 
     private fun safeAgeMs(nowEpochMs: Long, eventEpochMs: Long): Long {
-        if (eventEpochMs > nowEpochMs) return 0L
+        // Clock rollback or a malformed timestamp must not turn future evidence into a fresh signal.
+        if (eventEpochMs > nowEpochMs) return Long.MAX_VALUE
         return try {
             Math.subtractExact(nowEpochMs, eventEpochMs)
         } catch (_: ArithmeticException) {

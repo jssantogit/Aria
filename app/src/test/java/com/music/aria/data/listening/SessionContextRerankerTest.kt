@@ -157,18 +157,18 @@ class SessionContextRerankerTest {
     }
 
     @Test
-    fun `future timestamp remains finite and bounded`() = runTest {
+    fun `future timestamp is ignored instead of treated as fresh context`() = runTest {
+        val base = ranked("recording-a", -95.0)
         val reader = FakeSessionContextReader(
             current = session(lastActivity = NOW),
             events = listOf(event("early", "recording-a", ListeningEventType.PLAYBACK_SKIPPED_EARLY, Long.MAX_VALUE, 1_000L)),
         )
 
-        val result = reranker(reader, NOW).rerank(listOf(ranked("recording-a", -95.0))).single()
+        val result = reranker(reader, NOW).rerank(listOf(base)).single()
 
-        assertTrue(result.sessionAdjustment.isFinite())
-        assertTrue(result.finalScore.isFinite())
-        assertTrue(result.finalScore in -100.0..100.0)
-        assertEquals(-100.0, result.finalScore, EPSILON)
+        assertEquals(0.0, result.sessionAdjustment, EPSILON)
+        assertEquals(base.score, result.finalScore, EPSILON)
+        assertTrue(result.sessionReasons.isEmpty())
     }
 
     @Test
