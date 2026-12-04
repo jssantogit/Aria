@@ -51,6 +51,30 @@ jobs:
       - name: Remove ephemeral synthetic data
         if: always()
         run: rm -rf "$RUNNER_TEMP/mb-roundtrip-synthetic" app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
+  wait-corrected-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Wait for the pinned corrected export proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47375365697 | jq -e '.head_sha == "f1f1cec5bafcb0a73e2874e43dc0aa2e270d3b67" and .status == "completed" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47379320799 | jq -e '.head_sha == "35e6a4576fd15d88f8a13e07dbf49173b2159366" and .status == "completed" and .conclusion == "success"'
+          for attempt in $(seq 1 480); do
+            run="$(gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890)"
+            echo "$run" | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509"' >/dev/null
+            status="$(echo "$run" | jq -r '.status')"
+            conclusion="$(echo "$run" | jq -r '.conclusion // empty')"
+            if [ "$status" = "completed" ]; then
+              [ "$conclusion" = "success" ]
+              exit $?
+            fi
+            sleep 30
+          done
+          echo "Timed out waiting for corrected MusicBrainz export proof" >&2
+          exit 1
   authorized-roundtrip:
     if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
     needs: offline-preflight
@@ -75,23 +99,24 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_compact_manifest.py' -v
           python3 -m unittest discover -s scripts -p 'test_verify_musicbrainz_roundtrip_report.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_roundtrip_bundle.py' -v
-      - name: Require exact green global, real export and rollback contracts
+      - name: Require corrected global, SQL and pregap-aware export
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47037928156 | jq -e '.head_sha == "e5c7a63f7ff984ddbadf35b10a8190df3961751b" and .conclusion == "success"'
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47045445933 | jq -e '.head_sha == "770732d936ca54510930dd3984ffe75ba3c17815" and .conclusion == "success"'
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47045530336 | jq -e '.head_sha == "9f98f315d211292a2167e72259287b2dc30138d3" and .conclusion == "success"'
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47375365697 | jq -e '.head_sha == "f1f1cec5bafcb0a73e2874e43dc0aa2e270d3b67" and .status == "completed" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47379320799 | jq -e '.head_sha == "35e6a4576fd15d88f8a13e07dbf49173b2159366" and .status == "completed" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890 | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509" and .status == "completed" and .conclusion == "success"'
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47037928156
+          run-id: 47375365697
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47045445933
+          run-id: 47426243890
           name: musicbrainz-shard-export-real-aggregate
           path: approved-export
       - name: Validate pinned independent reference identity
