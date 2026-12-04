@@ -1,7 +1,7 @@
 name: MusicBrainz · recording eligibility SQL contracts
 on:
   push:
-    branches: [audit/musicbrainz-tag-eligibility-20261201, audit/musicbrainz-tag-eligibility-complete-credit-20261202]
+    branches: [audit/musicbrainz-tag-eligibility-20261201, audit/musicbrainz-tag-eligibility-complete-credit-20261202, audit/musicbrainz-tag-eligibility-global-20261203, audit/musicbrainz-shard-export-real-20261203]
 permissions:
   contents: read
 jobs:
