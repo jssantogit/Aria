@@ -43,11 +43,13 @@ jobs:
               "durableBundleReopensAndRejectsCorruptionWithoutRollback",
               "durableBundleSyncFailureAndRevocationNeverAdvanceFloor",
               "durableBundleRejectsIncompleteOrInvalidShardBeforePersistence",
+              "durableBundleInstallsMultipleDistinctAuthenticatedShards",
+              "durableBundleFloorSyncFailureAfterPackagePersistenceRetainsPriorGeneration",
               "bundleAndShardRevocationBeforeCommitLeaveFloorUnchanged",
               "directorySyncFailureAfterAtomicReplaceRollsBackPreviousFloor",
           ]
           for name in expected:
               found=[c for c in root.findall("testcase") if c.get("name")==name]
               assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
-          print("MB_DURABLE_BUNDLE_VERIFIED named_regressions=5 synthetic_only=true")
+          print("MB_DURABLE_BUNDLE_VERIFIED named_regressions=7 synthetic_only=true")
           PY
