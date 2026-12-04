@@ -35,7 +35,8 @@ jobs:
               --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \
               --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' \
               --tests '*MusicBrainzCompactManifestTest.androidIndexStorageIsConfinedToTheProvidedNoBackupRoot' \
-              --tests '*ProviderCapabilityPolicyTest.musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented' >"$log" 2>&1; then
+              --tests '*ProviderCapabilityPolicyTest.musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented' \\
+              --tests '*MusicBrainzShardLookupAdapterTest.communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup' >"$log" 2>&1; then
               cat "$log"
               exit 0
             else
@@ -62,13 +63,17 @@ jobs:
               "installedSessionDropsObservationWhenRequestOrFloorChangesDuringLookup",
               "cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging",
               "androidIndexStorageIsConfinedToTheProvidedNoBackupRoot",
+              "communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup",
               "signedSessionResolvesOnlyAuthenticatedCandidates",
           ]
           for name in expected:
               found=[c for c in root.findall("testcase") if c.get("name")==name]
               assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
+          adapter=ET.parse(directory / "TEST-com.music.aria.MusicBrainzShardLookupAdapterTest.xml").getroot()
+          adapter_case=[c for c in adapter.findall("testcase") if c.get("name")=="communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup"]
+          assert len(adapter_case)==1 and not any(adapter_case[0].find(tag) is not None for tag in ("failure","error","skipped"))
           policy=ET.parse(directory / "TEST-com.music.aria.ProviderCapabilityPolicyTest.xml").getroot()
           policy_case=[c for c in policy.findall("testcase") if c.get("name")=="musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented"]
           assert len(policy_case)==1 and not any(policy_case[0].find(tag) is not None for tag in ("failure","error","skipped"))
-          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=6 synthetic_only=true")
+          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=7 synthetic_only=true")
           PY
