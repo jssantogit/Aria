@@ -509,4 +509,98 @@ class MusicBrainzCompactManifestTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    @Test fun durableBundleReopensAndRejectsCorruptionWithoutRollback() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed")
+        try {
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            val first=manifest(generation=1)
+            assertEquals(MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
+                store.install(first,sign(first),listOf(shard),now,3600){true})
+            val initial=store.install(first,sign(first),listOf(shard),now,3600,true){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            val reopened=MusicBrainzDurableBundleStore(directory,key.public)
+            val read=reopened.readCurrent(now,3600){true} as MusicBrainzManifestBundleAdmission.Available
+            assertEquals(initial.manifest,read.manifest)
+            assertEquals(15,read.shards.single().shard.candidates.size)
+            val next=manifest(generation=2)
+            val advanced=reopened.install(next,sign(next),listOf(shard),now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            assertFalse(store.isCurrent(initial.manifest.floor))
+            assertNull(reopened.readCurrent(now,3600){false})
+            assertNull(reopened.readCurrent(now+3601,3600){true})
+            val installed=directory.resolve("musicbrainz-bundle-${advanced.manifest.floor.manifestSha256}.bin")
+            val corrupt=java.nio.file.Files.readAllBytes(installed)
+            corrupt[corrupt.lastIndex]=(corrupt.last().toInt() xor 1).toByte()
+            java.nio.file.Files.write(installed,corrupt)
+            assertNull(reopened.readCurrent(now,3600){true})
+            assertTrue(reopened.isCurrent(advanced.manifest.floor))
+            assertEquals(MusicBrainzManifestBundleAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.ROLLBACK_OR_EQUIVOCATION),
+                reopened.install(first,sign(first),listOf(shard),now,3600){true})
+            assertTrue(reopened.install(next,sign(next),listOf(shard),now,3600){true}
+                is MusicBrainzManifestBundleAdmission.Available)
+            assertEquals(advanced.manifest,(reopened.readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available).manifest)
+            java.nio.file.Files.delete(installed)
+            assertNull(reopened.readCurrent(now,3600){true})
+            assertTrue(reopened.isCurrent(advanced.manifest.floor))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun durableBundleSyncFailureAndRevocationNeverAdvanceFloor() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed-fault")
+        try {
+            val first=manifest(generation=1)
+            val next=manifest(generation=2)
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            val initial=store.install(first,sign(first),listOf(shard),now,3600,true){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            val faulted=MusicBrainzDurableBundleStore(directory,key.public) {
+                throw IOException("injected bundle directory sync failure")
+            }
+            assertEquals(MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
+                faulted.install(next,sign(next),listOf(shard),now,3600){true})
+            val reopened=MusicBrainzDurableBundleStore(directory,key.public)
+            assertEquals(initial.manifest,(reopened.readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available).manifest)
+            var authorized=true
+            val revoked=MusicBrainzDurableBundleStore(directory,key.public) { path ->
+                java.nio.channels.FileChannel.open(path,java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+                authorized=false
+            }
+            assertEquals(MusicBrainzManifestBundleAdmission.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED),
+                revoked.install(next,sign(next),listOf(shard),now,3600){authorized})
+            assertTrue(reopened.isCurrent(initial.manifest.floor))
+            assertFalse(reopened.isCurrent(accepted(next).floor))
+            assertEquals(initial.manifest,(reopened.readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available).manifest)
+            val names=java.nio.file.Files.list(directory).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            assertFalse(names.any { it.startsWith(".mb-bundle-") })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun durableBundleRejectsIncompleteOrInvalidShardBeforePersistence() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed-invalid")
+        try {
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            val data=manifest(entries=listOf(entry(),entry(24)))
+            assertEquals(MusicBrainzManifestBundleAdmission.ShardRejected(
+                -1,MusicBrainzCompactShardRejection.SCOPE_MISMATCH),
+                store.install(data,sign(data),listOf(shard),now,3600,true){true})
+            val rejected=store.install(data,sign(data),listOf(shard,shard),now,3600,true){true}
+                as MusicBrainzManifestBundleAdmission.ShardRejected
+            assertEquals(1,rejected.index)
+            assertNull(store.readCurrent(now,3600){true})
+            val names=java.nio.file.Files.list(directory).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            assertFalse(names.any { it.startsWith("musicbrainz-bundle-") || it=="musicbrainz-manifest.floor" })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }
