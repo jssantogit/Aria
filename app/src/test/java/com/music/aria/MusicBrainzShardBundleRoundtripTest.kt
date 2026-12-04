@@ -147,7 +147,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     ) { mbid ->
                         val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
                         val observation=withTimeoutOrNull(45_000L) {
-                            requireNotNull(liveAdapter).lookup(mbid,d.exactTag)
+                            requireNotNull(liveAdapter).lookup(mbid,d.exactTag,authorizedNow)
                         } ?: MusicBrainzShardLookup.Unavailable
                         if(observation is MusicBrainzShardLookup.Observed) {
                             val proof=observation.proof
