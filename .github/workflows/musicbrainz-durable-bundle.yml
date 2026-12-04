@@ -1,0 +1,53 @@
+name: MusicBrainz · durable bundle installation (offline)
+on:
+  push:
+    branches: [experiment/musicbrainz-durable-bundle-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-durable-bundle
+  cancel-in-progress: true
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Prove bundle persistence and generation recovery with synthetic fixtures
+        env:
+          ARIA_MB_SHARD_LOOKUP_LIVE: '0'
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest.durableBundle*' \
+            --tests '*MusicBrainzCompactManifestTest.bundleAndShardRevocationBeforeCommitLeaveFloorUnchanged' \
+            --tests '*MusicBrainzCompactManifestTest.directorySyncFailureAfterAtomicReplaceRollsBackPreviousFloor'
+      - name: Require named regression to have executed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          directory=Path("app/build/test-results/testDevDebugUnitTest")
+          root=ET.parse(directory / "TEST-com.music.aria.MusicBrainzCompactManifestTest.xml").getroot()
+          expected=[
+              "durableBundleReopensAndRejectsCorruptionWithoutRollback",
+              "durableBundleSyncFailureAndRevocationNeverAdvanceFloor",
+              "durableBundleRejectsIncompleteOrInvalidShardBeforePersistence",
+              "bundleAndShardRevocationBeforeCommitLeaveFloorUnchanged",
+              "directorySyncFailureAfterAtomicReplaceRollsBackPreviousFloor",
+          ]
+          for name in expected:
+              found=[c for c in root.findall("testcase") if c.get("name")==name]
+              assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
+          print("MB_DURABLE_BUNDLE_VERIFIED named_regressions=5 synthetic_only=true")
+          PY
