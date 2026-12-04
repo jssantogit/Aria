@@ -28,7 +28,12 @@ internal class MusicBrainzShardLookupAdapter(
     private val mbidPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     private val nil = UUID(0L, 0L)
 
-    suspend fun lookup(recording: UUID, exactTag: String): MusicBrainzShardLookup {
+    suspend fun lookup(
+        recording: UUID,
+        exactTag: String,
+        isAuthorized: () -> Boolean = { true },
+    ): MusicBrainzShardLookup {
+        if (!isAuthorized()) return MusicBrainzShardLookup.Unavailable
         require(recording != nil && exactTag.isNotBlank() &&
             exactTag == exactTag.trim().lowercase(Locale.ROOT))
         // Start the proof clock before the shared rate limiter and network request.
@@ -37,7 +42,9 @@ internal class MusicBrainzShardLookupAdapter(
         val root = request(
             "recording/$recording",
             "artist-credits+tags+releases+release-groups",
+            isAuthorized,
         ) ?: return MusicBrainzShardLookup.Unavailable
+        if (!isAuthorized()) return MusicBrainzShardLookup.Unavailable
         val responseRecording = root.mbid("id") ?: return MusicBrainzShardLookup.Unavailable
         val artistCredit = root.array("artist-credit")?.takeIf { it.isNotEmpty() }
         val credits = artistCredit?.map { item ->
@@ -105,7 +112,9 @@ internal class MusicBrainzShardLookupAdapter(
         if (ids.isEmpty()) return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)
         if (ids.size > MAX_RELEASE_LOOKUPS) incomplete = true
         for (releaseId in ids.take(MAX_RELEASE_LOOKUPS)) {
-            val release = request("release/$releaseId", "recordings+release-groups+media")
+            if (!isAuthorized()) return MusicBrainzShardLookup.Unavailable
+            val release = request("release/$releaseId", "recordings+release-groups+media", isAuthorized)
+            if (!isAuthorized()) return MusicBrainzShardLookup.Unavailable
             if (release == null || release.mbid("id") != releaseId) {
                 incomplete = true
                 continue
@@ -192,7 +201,12 @@ internal class MusicBrainzShardLookupAdapter(
         return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)
     }
 
-    private suspend fun request(path: String, includes: String): JsonObject? {
+    private suspend fun request(
+        path: String,
+        includes: String,
+        isAuthorized: () -> Boolean,
+    ): JsonObject? {
+        if (!isAuthorized()) return null
         val raw = try {
             client.getLimited(
                 path, mapOf("fmt" to "json", "inc" to includes),
@@ -207,6 +221,7 @@ internal class MusicBrainzShardLookupAdapter(
         } catch (_: IOException) {
             return null
         }
+        if (!isAuthorized()) return null
         return try {
             json.parseToJsonElement(raw) as? JsonObject
         } catch (_: IllegalArgumentException) {
