@@ -2,7 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - integration/acquisition-idm-candidate-20261202
   pull_request:
   workflow_dispatch:
 

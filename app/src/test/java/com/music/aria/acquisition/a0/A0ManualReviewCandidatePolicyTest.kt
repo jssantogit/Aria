@@ -11,20 +11,46 @@ class A0ManualReviewCandidatePolicyTest {
     private val target=SoulseekBatchPlan.Entry(
         "magnetic","ILLIT - Magnetic","SUPER REAL ME",161)
 
-    private fun offer(peer:String,track:String,bitrate:Int?=320,seconds:Int=161):
-        A0ObservedCandidateHandoff.Choice {
+    private fun offer(peer:String,track:String,bitrate:Int?=320,seconds:Int=161,
+        folderAlbum:String="SUPER REAL ME"):A0ObservedCandidateHandoff.Choice {
         val handoff=A0ObservedCandidateHandoff(
             Socket(),"local",177,true,
             searchPhrase=target.query,requestedAlbum=target.album,
             expectedDurationSeconds=161,qualityProfile=profile,
             collectReleaseShadow=true)
         val file=A0SoulseekSearchFile(
-            "Music\\ILLIT\\SUPER REAL ME\\ILLIT - $track.mp3",
+            "Music\\ILLIT\\$folderAlbum\\ILLIT - $track.mp3",
             seconds.toLong()*40_000,"mp3",if(bitrate!=null)
                 mapOf(0 to bitrate,1 to seconds) else mapOf(1 to seconds))
         handoff.offerParsed(A0SoulseekSearchResponse(
             peer,177,listOf(file),emptyList(),true,128_000,0),peer)
         return handoff.releaseShadowChoices().single()
+    }
+
+    private fun exactReleaseTarget():SoulseekBatchPlan.Entry {
+        val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(
+            title="Magnetic",
+            ids=A0CanonicalAcquisitionIntent.CanonicalIds(
+                recordingMbid="11111111-1111-4111-8111-111111111111",
+                releaseMbid="22222222-2222-4222-8222-222222222222",
+                releaseGroupMbid="33333333-3333-4333-8333-333333333333",
+            ),
+            artistCredits=listOf("ILLIT"),
+            requestedAlbum="SUPER REAL ME",
+            strictExactRelease=true,
+            expectedDurationSeconds=161,
+            quality=profile,
+        )
+        val prepared=A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(
+            trackMbid="44444444-4444-4444-8444-444444444444",
+            query=target.query,
+            intent=intent,
+            catalogRecordingId="recording-entity",
+            scope=A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION,
+            mediumNumber=1,
+            trackNumber=1,
+        )
+        return checkNotNull(SoulseekBatchPlan.fromPrepared(prepared))
     }
 
     @Test fun efficientCodecCandidatesRemainManuallySelectableWhenQualityMatches() {
@@ -93,4 +119,15 @@ class A0ManualReviewCandidatePolicyTest {
         assertEquals(16,result.size)
         assertFalse(A0ManualReviewCandidatePolicy.toString().contains("peer-0"))
     }
+    @Test fun exactReleasePeerClaimRequiresHumanReviewButMatchingClaimRemainsSelectable() {
+        val exact=exactReleaseTarget()
+        val matching=offer("matching-release","Magnetic")
+        val conflicting=offer("different-release","Magnetic",folderAlbum="ANOTHER ALBUM")
+        val automatic=A0AutoCandidateSelectionPolicy.preview(exact,listOf(matching),profile)
+        assertEquals(A0AutoCandidateSelectionPolicy.Status.MANUAL_REVIEW,automatic.status)
+        assertFalse(automatic.canTransfer)
+        assertEquals(listOf(matching),
+            A0ManualReviewCandidatePolicy.retain(exact,listOf(matching,conflicting),profile))
+    }
+
 }
