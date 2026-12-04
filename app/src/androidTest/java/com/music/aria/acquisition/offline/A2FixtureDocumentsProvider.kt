@@ -80,7 +80,9 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
     ):String {
         if(parentDocumentId!="root")throw FileNotFoundException(parentDocumentId)
         val id=synchronized(stateLock) { "temp-${++createCount}" }
-        val file=File(requireNotNull(context).cacheDir,"aria-saf-${id}.bin")
+        val fixtureDir=requireNotNull(context).getDir(
+            "aria-saf-fixture",android.content.Context.MODE_PRIVATE)
+        val file=File(fixtureDir,"aria-saf-${id}.bin")
         if(!file.createNewFile())throw FileNotFoundException("fixture file collision")
         docs[id]=Doc(id,displayName,mimeType,file)
         return id

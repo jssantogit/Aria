@@ -189,9 +189,12 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
 
     private fun safFixture(rejectDeletes:Boolean):SafFixture {
         val testContext=InstrumentationRegistry.getInstrumentation().context
-        val cacheDir=testContext.cacheDir
-        check(cacheDir.isDirectory || cacheDir.mkdirs()) {
-            "Unable to create isolated SAF fixture cache directory"
+        // getDir creates a dedicated app-private fixture directory reliably;
+        // instrumentation cacheDir may be absent on a fresh API 34 emulator.
+        val cacheDir=testContext.getDir("aria-saf-fixture",
+            android.content.Context.MODE_PRIVATE)
+        check(cacheDir.isDirectory && cacheDir.canWrite()) {
+            "Unable to create isolated SAF fixture directory: ${cacheDir.absolutePath}"
         }
         A2FixtureDocumentsProvider.reset(rejectDeletes)
         return SafFixture(testContext.contentResolver,
