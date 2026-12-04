@@ -108,6 +108,9 @@ class MusicBrainzShardBundleRoundtripTest {
             var liveChangedVotes=0
             var liveIdentityRejected=0
             var liveEvidenceRejected=0
+            var liveTagMissing=0
+            var liveNotAudioRecording=0
+            var liveNoOfficialRelease=0
             var genresLiveVerified=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
@@ -132,6 +135,9 @@ class MusicBrainzShardBundleRoundtripTest {
                     val shard=bundle.shards[index].shard
                     val identityRejectedBefore=liveIdentityRejected
                     val evidenceRejectedBefore=liveEvidenceRejected
+                    val tagMissingBefore=liveTagMissing
+                    val notAudioBefore=liveNotAudioRecording
+                    val noReleaseBefore=liveNoOfficialRelease
                     val session=resolveMusicBrainzSignedShard(
                         store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
                         limit=1,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
@@ -146,11 +152,22 @@ class MusicBrainzShardBundleRoundtripTest {
                             val proof=observation.proof
                             val identityInvalid=proof.recordingMbid!=mbid ||
                                 proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids
-                            val evidenceInvalid=proof.currentTag?.let {
+                            val tagInvalid=proof.currentTag?.let {
                                 it.tag==d.exactTag && it.netVotes>0
-                            } != true || proof.isVideo!=false || proof.officialAudioRelease==null
+                            } != true
+                            val videoInvalid=proof.isVideo!=false
+                            val releaseInvalid=proof.officialAudioRelease==null
                             if(identityInvalid) liveIdentityRejected++
-                            else if(evidenceInvalid) liveEvidenceRejected++
+                            else if(tagInvalid || videoInvalid || releaseInvalid) {
+                                liveEvidenceRejected++
+                                // First failed musical predicate only; missing release may be downstream
+                                // of missing tag or video, so do not double-count it.
+                                when {
+                                    tagInvalid -> liveTagMissing++
+                                    videoInvalid -> liveNotAudioRecording++
+                                    else -> liveNoOfficialRelease++
+                                }
+                            }
                         }
                         observation
                     }
@@ -162,7 +179,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     val candidateAge=resolution.candidates.singleOrNull()
                         ?.let { stageNow-it.observedAtEpochSeconds } ?: -1L
                     // Only bounded numeric counters and enum status; never print provider text or identifiers.
-                    println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore}")
+                    println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore} tag_rejected=${liveTagMissing-tagMissingBefore} video_rejected=${liveNotAudioRecording-notAudioBefore} release_rejected=${liveNoOfficialRelease-noReleaseBefore}")
                     assertEquals("one current exact candidate per genre",1,resolution.candidates.size)
                     val projectionFloor=store.currentFloor()
                     assertEquals("projection must retain the admitted generation",verified.floor,projectionFloor)

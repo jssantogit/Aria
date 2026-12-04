@@ -295,7 +295,7 @@ class MusicBrainzCompactManifestTest {
                         return """{"id":"${row.recordingMbid}","title":"Song","video":false,"tags":[{"name":"$tag","count":${row.netVotes}}],"artist-credit":$credits,"releases":[{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"}}]}"""
                     }
                     assertEquals("release/$release",path)
-                    return """{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"},"media":[{"tracks":[{"id":"$track","isDataTrack":false,"recording":{"id":"$lastRecording"}}]}]}"""
+                    return """{"id":"$release","status":"Official","release-group":{"id":"$group","primary-type":"Album"},"media":[{"tracks":[{"id":"$track","position":1,"recording":{"id":"$lastRecording"}}]}]}"""
                 }
             }
             val adapter=MusicBrainzShardLookupAdapter(authorizedMusicBrainzClient(

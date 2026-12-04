@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
@@ -98,14 +99,28 @@ internal class MusicBrainzShardLookupAdapter(
                 incomplete = true
                 continue
             }
-            // WS/2 serializes the Boolean as camelCase "isDataTrack".
-            // Require an explicit false; a missing/unknown flag is not audio proof.
-            val tracks = media.mapNotNull { (it as? JsonObject)?.array("tracks") }
+            // WS/2 Medium.pm serializes cdtoc_tracks into "tracks":
+            // positive positions, excluding data tracks. "data-tracks" and
+            // "pregap" are separate lists/objects. The Track JSON serializer
+            // does not emit isDataTrack (upstream Medium.pm blob 3d616ad,
+            // Entity/Medium.pm blob 196db75). Require the actual wire contract,
+            // never infer audio from the absence of an arbitrary field alone.
+            val mediaObjects = media.mapNotNull { it as? JsonObject }
+            val excludedTrackIds = mediaObjects.flatMap { medium ->
+                medium.array("data-tracks").orEmpty().mapNotNull {
+                    (it as? JsonObject)?.mbid("id")
+                } + listOfNotNull(medium.obj("pregap")?.mbid("id"))
+            }.toSet()
+            val tracks = mediaObjects.mapNotNull { it.array("tracks") }
                 .flatMap { it }.mapNotNull { it as? JsonObject }
             if (tracks.any { track ->
-                    track.mbid("id") != null &&
+                    val trackId = track.mbid("id")
+                    val position = (track["position"] as? JsonPrimitive)
+                        ?.takeUnless { it.isString }?.intOrNull
+                    trackId != null && trackId !in excludedTrackIds &&
+                        position != null && position > 0 &&
                         track.obj("recording")?.mbid("id") == recording &&
-                        track.flag("isDataTrack") == false
+                        (track["isDataTrack"] == null || track.flag("isDataTrack") == false)
                 }) return observed(releaseId)
         }
         return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)

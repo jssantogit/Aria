@@ -22,11 +22,12 @@ class MusicBrainzShardLookupAdapterTest {
     ) = """{"id":"$rec","title":"$title","video":$video,"tags":$tags,"artist-credit":$credits,"releases":$releases}"""
     private fun releaseJson(
         rec: UUID = recording, rel: UUID = release, status: String = "Official",
-        group: String = groupJson, list: String = "tracks", dataTrack: String? = "false",
-        extra: String = "",
+        group: String = groupJson, list: String = "tracks", dataTrack: String? = null,
+        extra: String = "", position: String? = "1", mediumExtra: String = "",
     ): String {
         val dataFlag = dataTrack?.let { ",\"isDataTrack\":$it" }.orEmpty()
-        return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$dataFlag$extra}]}]}"""
+        val positionField = position?.let { ",\"position\":$it" }.orEmpty()
+        return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$positionField$dataFlag$extra}]$mediumExtra}]}"""
     }
     private class Fixture(private val responses: Map<String, String>) : MusicBrainzTransport, BoundedMusicBrainzTransport {
         val calls = mutableListOf<Pair<String,Map<String,String>>>()
@@ -82,11 +83,21 @@ class MusicBrainzShardLookupAdapterTest {
         for (rel in listOf(
             releaseJson(list="data-tracks"), releaseJson(rec=id(20)),
             releaseJson(status="Bootleg"), releaseJson(group="""{"id":"$group","primary-type":"Other"}"""),
-            releaseJson(dataTrack="true"),
-            releaseJson(dataTrack=null),
+            releaseJson(dataTrack="true"), releaseJson(dataTrack="null"),
+            releaseJson(dataTrack="\"false\""),
+            releaseJson(position=null), releaseJson(position="0"),
+            releaseJson(position="-1"), releaseJson(position="\"1\""),
+            releaseJson(mediumExtra=""","data-tracks":[{"id":"${id(5)}","position":1,"recording":{"id":"$recording"}}]"""),
+            releaseJson(mediumExtra=""","pregap":{"id":"${id(5)}","position":0,"recording":{"id":"$recording"}}"""),
         )) {
             assertNull((adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
         }
+    }
+
+    @Test fun officialWireAudioListWithoutFlagProvesExactTrackInMixedMedium() = runBlocking {
+        val rel=releaseJson(mediumExtra=""","data-tracks":[{"id":"${id(6)}","position":2,"recording":{"id":"${id(20)}"}}]""")
+        assertEquals(release,(adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
+        assertEquals(release,(adapter(fixture(rel=releaseJson(dataTrack="false"))).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
     }
 
     @Test fun mismatchedRecordingMbidIsObservedAsIdentityEvidence() = runBlocking {
