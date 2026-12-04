@@ -22,7 +22,7 @@ CREATE TABLE recording(id INTEGER PRIMARY KEY,artist_credit INTEGER,video INTEGE
 CREATE TABLE artist(id INTEGER PRIMARY KEY,gid TEXT NOT NULL);
 CREATE TABLE artist_credit(id INTEGER PRIMARY KEY,artist_count INTEGER NOT NULL);
 CREATE TABLE artist_credit_name(artist_credit INTEGER,position INTEGER,artist INTEGER,PRIMARY KEY(artist_credit,position)) WITHOUT ROWID;
-CREATE TABLE track(recording INTEGER,medium INTEGER,is_data_track INTEGER,PRIMARY KEY(recording,medium,is_data_track)) WITHOUT ROWID;
+CREATE TABLE track(recording INTEGER,medium INTEGER,position INTEGER,is_data_track INTEGER,PRIMARY KEY(recording,medium,position,is_data_track)) WITHOUT ROWID;
 CREATE TABLE medium(id INTEGER PRIMARY KEY,release INTEGER);
 CREATE TABLE "release"(id INTEGER PRIMARY KEY,status INTEGER,release_group INTEGER);
 CREATE TABLE release_status(id INTEGER PRIMARY KEY,name TEXT);
@@ -37,7 +37,7 @@ INSERTS = {
     "artist": "INSERT OR IGNORE INTO artist VALUES (?,?)",
     "artist_credit": "INSERT INTO artist_credit VALUES (?,?)",
     "artist_credit_name": "INSERT OR IGNORE INTO artist_credit_name VALUES (?,?,?)",
-    "track": "INSERT OR IGNORE INTO track VALUES (?,?,?)",
+    "track": "INSERT OR IGNORE INTO track VALUES (?,?,?,?)",
     "medium": "INSERT INTO medium VALUES (?,?)",
     "release": 'INSERT INTO "release" VALUES (?,?,?)',
     "release_status": "INSERT INTO release_status VALUES (?,?)",
@@ -109,10 +109,13 @@ def projected(name, p, candidates, credit_candidates):
     if name == "track":
         if ident(p[2]) not in candidates:
             return None
+        position = int(p[4])
+        if position < 0:
+            raise ValueError("negative track position")
         data = boolean(p[11])
         if data is None:
             raise ValueError("missing track data flag")
-        return ident(p[2]), ident(p[3]), data
+        return ident(p[2]), ident(p[3]), position, data
     if name == "isrc":
         return (ident(p[1]),) if ident(p[1]) in candidates else None
     if name == "medium":

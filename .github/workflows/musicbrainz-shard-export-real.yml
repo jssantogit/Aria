@@ -21,18 +21,21 @@ jobs:
           persist-credentials: false
       - name: Projection and taxonomy contracts before bulk access
         run: |
+          python3 -m unittest discover -s scripts -p 'test_catalog_recording_tag_global_eligibility.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
       # Download is explicitly scoped to the completed global run ID below.
       # The exporter then verifies the snapshot, scope, every scenario and the
       # full independent histogram byte-for-byte before any shard is encoded.
       - uses: actions/download-artifact@v4
+        if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
         with:
           github-token: ${{ github.token }}
           run-id: 47037928156
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence
       - name: Validate pinned global aggregate identity
+        if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
         run: |
           python3 - <<'PY'
           import json
@@ -47,6 +50,7 @@ jobs:
           print("MB_GLOBAL_REFERENCE snapshot=20261202-002233 scenarios=12 histogram_rows=" + str(len(report["histogram"])))
           PY
       - name: Obtain and verify matching official snapshots
+        if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -69,13 +73,14 @@ jobs:
           curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
           sha256sum --strict -c snapshots.sha256
       - name: Encode real fixed-corpus shards in memory and validate independent histogram
+        if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
         run: |
           python3 scripts/catalog_musicbrainz_shard_export_audit.py \
             mbdump.tar.bz2 mbdump-derived.tar.bz2 --database eligibility-scratch.sqlite \
             --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
             --reference evidence/recording-eligibility.json --output shard-export-aggregate.json
       - name: Upload aggregate only
-        if: success()
+        if: success() && !contains(github.event.head_commit.message, '[offline-only]')
         uses: actions/upload-artifact@v4
         with:
           name: musicbrainz-shard-export-real-aggregate

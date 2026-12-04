@@ -25,14 +25,16 @@ class GlobalEligibilityTest(unittest.TestCase):
         core = root / "core.tar.bz2"
         archive(derived, {"recording_tag": [["1","1","3",""], ["2","1","2",""],
                 ["3","1","4",""], ["4","1","1",""], ["5","1","-1",""], ["7","1","5",""], ["8","1","2",""],
-                ["6","2","99",""]],
+                ["9","1","7",""], ["10","1","6",""], ["6","2","99",""]],
             "tag": [["1","jazz fusion",""],["2","jazz fusion rock",""]]})
         tables = {
-            "recording": [row("recording",{0:i,3:3 if i==8 else (2 if i in (5,7) else 1),8:"t" if i==3 else "f"}) for i in range(1,9)],
-            "track": [row("track",{2:1,3:1,11:"f"}),row("track",{2:1,3:1,11:"f"}),
-                      row("track",{2:2,3:1,11:"t"}),row("track",{2:2,3:2,11:"f"}),
-                      row("track",{2:3,3:1,11:"f"}),row("track",{2:4,3:1,11:"f"}),
-                      row("track",{2:5,3:1,11:"f"}),row("track",{2:7,3:1,11:"f"}),row("track",{2:8,3:1,11:"f"})],
+            "recording": [row("recording",{0:i,3:3 if i==8 else (2 if i in (5,7) else 1),8:"t" if i==3 else "f"}) for i in range(1,11)],
+            "track": [row("track",{2:1,3:1,4:1,11:"f"}),row("track",{2:1,3:1,4:2,11:"f"}),
+                      row("track",{2:2,3:1,4:1,11:"t"}),row("track",{2:2,3:2,4:1,11:"f"}),
+                      row("track",{2:3,3:1,4:1,11:"f"}),row("track",{2:4,3:1,4:1,11:"f"}),
+                      row("track",{2:5,3:1,4:1,11:"f"}),row("track",{2:7,3:1,4:1,11:"f"}),row("track",{2:8,3:1,4:1,11:"f"}),
+                      row("track",{2:9,3:1,4:0,11:"f"}),row("track",{2:10,3:1,4:0,11:"f"}),
+                      row("track",{2:10,3:1,4:1,11:"f"})],
             "artist":[row("artist",{0:10,1:"00000000-0000-4000-8000-000000000010"}),
                       row("artist",{0:11,1:"00000000-0000-4000-8000-000000000011"}),
                       row("artist",{0:12,1:"00000000-0000-4000-8000-000000000012"})],
@@ -58,14 +60,28 @@ class GlobalEligibilityTest(unittest.TestCase):
             query = Path(__file__).with_name("catalog_recording_tag_eligibility.sql").read_text()
             report = audit(derived,core,root/"audit.sqlite",query)
             jazz = next(x for x in report["scenarios"] if x["tag"]=="jazz fusion")
-            self.assertEqual((6,2,1),(jazz["positive"],jazz["eligible_positive"],jazz["eligible_two_or_more"]))
+            self.assertEqual((8,3,2),(jazz["positive"],jazz["eligible_positive"],jazz["eligible_two_or_more"]))
             self.assertIsNone(jazz["cutoff_12"])
             buckets = [b for b in report["histogram"] if b["tag_name"]=="jazz fusion"]
             self.assertEqual(1,sum(b["recordings_with_isrc"] for b in buckets))
-            self.assertEqual(7,sum(b["recording_tag_rows"] for b in buckets))
+            self.assertEqual(9,sum(b["recording_tag_rows"] for b in buckets))
             incomplete = [b for b in buckets if b["net_votes"] == 5]
             self.assertEqual(1,sum(b["recording_tag_rows"] for b in incomplete if b["eligibility"] == "incomplete_artist_credit"))
             self.assertTrue(any(b["eligibility"] == "missing_artist_credit" for b in buckets))
+            pregap_only = [b for b in buckets if b["net_votes"] == 7]
+            self.assertEqual(1,sum(b["recording_tag_rows"] for b in pregap_only if b["eligibility"] == "no_eligible_release"))
+            pregap_and_audio = [b for b in buckets if b["net_votes"] == 6]
+            self.assertEqual(1,sum(b["recording_tag_rows"] for b in pregap_and_audio if b["eligibility"] == "eligible_official_nonvideo"))
+
+    def test_negative_track_position_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            derived,core,tables = self.fixture(root)
+            tables["track"].append(row("track",{2:1,3:1,4:-1,11:"f"}))
+            archive(core,tables)
+            query = Path(__file__).with_name("catalog_recording_tag_eligibility.sql").read_text()
+            with self.assertRaisesRegex(ValueError,"negative track position"):
+                audit(derived,core,root/"audit.sqlite",query)
 
     def test_missing_required_table_is_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
