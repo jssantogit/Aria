@@ -11,6 +11,12 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.PublicKey
 
+internal data class MusicBrainzBundleCleanupResult(
+    val removedBundles: Int,
+    val removedTemporaryFiles: Int,
+    val retainedBundleName: String?,
+)
+
 /**
  * Offline installer prototype. Immutable-by-content bundle names are derived
  * from the authenticated manifest digest. A bundle is only readable through
@@ -111,6 +117,38 @@ internal class MusicBrainzDurableBundleStore(
         }
     }
 
+    /**
+     * Delete only unreferenced bundle payloads and abandoned staging files.
+     * The floor is read under the same cross-process lock used by installers;
+     * unrelated files and the current committed bundle are never touched.
+     * A null result means storage/locking was unavailable, so callers must
+     * treat cleanup as deferred rather than infer an empty store.
+     */
+    fun cleanupUnreferencedBundles(): MusicBrainzBundleCleanupResult? =
+        floors.withCurrentFloorExclusive { floor ->
+            val keep = floor?.let { "musicbrainz-bundle-${it.manifestSha256}.bin" }
+            var removedBundles = 0
+            var removedTemporaryFiles = 0
+            Files.newDirectoryStream(directory).use { entries ->
+                for (path in entries) {
+                    val name = path.fileName.toString()
+                    if (!Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+                        Files.isSymbolicLink(path)
+                    ) continue
+                    val isBundle = bundleNamePattern.matches(name)
+                    val isTemporary = name.startsWith(".mb-bundle-") && name.endsWith(".tmp")
+                    if (isBundle && name != keep) {
+                        Files.delete(path)
+                        removedBundles++
+                    } else if (isTemporary) {
+                        Files.delete(path)
+                        removedTemporaryFiles++
+                    }
+                }
+            }
+            MusicBrainzBundleCleanupResult(removedBundles, removedTemporaryFiles, keep)
+        }
+
     fun isCurrent(floor: MusicBrainzManifestFloor): Boolean = floors.isCurrent(floor)
 
     private fun bundlePath(floor: MusicBrainzManifestFloor): Path =
@@ -159,5 +197,6 @@ internal class MusicBrainzDurableBundleStore(
     private companion object {
         const val MAGIC = 0x4d424231 // MBB1
         const val MAX_PAYLOAD_BYTES = 32_000_000L
+        val bundleNamePattern = Regex("musicbrainz-bundle-[0-9a-f]{64}\\.bin")
     }
 }
