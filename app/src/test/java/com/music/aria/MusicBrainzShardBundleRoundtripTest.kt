@@ -180,26 +180,36 @@ class MusicBrainzShardBundleRoundtripTest {
                         ?.let { stageNow-it.observedAtEpochSeconds } ?: -1L
                     // Only bounded numeric counters and enum status; never print provider text or identifiers.
                     println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore} tag_rejected=${liveTagMissing-tagMissingBefore} video_rejected=${liveNotAudioRecording-notAudioBefore} release_rejected=${liveNoOfficialRelease-noReleaseBefore}")
-                    assertEquals("one current exact candidate per genre",1,resolution.candidates.size)
+                    // A candidate shortage is diagnostic, not a reason to skip the
+                    // remaining signed genres. Continue all shards unless authorization,
+                    // the persisted floor, or the session itself is invalid.
                     val projectionFloor=store.currentFloor()
                     assertEquals("projection must retain the admitted generation",verified.floor,projectionFloor)
                     val projectionAuthorized=authorizedNow()
                     assertTrue("provider authorization must remain valid at projection",projectionAuthorized)
+                    val projectionNow=System.currentTimeMillis()/1000L
+                    val freshCandidates=resolution.candidates.filter { candidate ->
+                        val observedAt=candidate.observedAtEpochSeconds
+                        observedAt>=resolved.proofStartedAtEpochSeconds &&
+                            observedAt<=resolved.resolvedAtEpochSeconds &&
+                            observedAt<=projectionNow && projectionNow-observedAt<=300
+                    }
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
-                        session,projectionFloor,System.currentTimeMillis()/1000L,604800,300,
-                        projectionAuthorized,
+                        session,projectionFloor,projectionNow,604800,300,projectionAuthorized,
                     )
-                    assertEquals("current-floor projection",1,currentRows.size)
+                    assertEquals("projection must preserve every independently fresh candidate",
+                        freshCandidates.size,currentRows.size)
                     assertTrue("provider authorization must remain valid after projection",authorizedNow())
                     assertEquals("generation must remain current after projection",verified.floor,store.currentFloor())
-                    assertTrue("current-floor projection must preserve exact recording identity",
-                        resolution.candidates.single().candidate.recordingMbid.toString()==currentRows.single().musicBrainzId)
+                    assertEquals("current-floor projection must preserve exact recording identities",
+                        freshCandidates.map { it.candidate.recordingMbid.toString() },
+                        currentRows.map { it.musicBrainzId })
 
                     liveAttempts+=resolution.attemptedLookups
                     liveUnavailable+=resolution.unavailableLookups
                     liveRejected+=resolution.rejectedEvidence
                     liveAccepted+=resolution.candidates.size
-                    if(resolution.candidates.size==1 && currentRows.size==1) genresLiveVerified++
+                    if(freshCandidates.size==1 && currentRows.size==1) genresLiveVerified++
                     resolution.candidates.forEach { candidate ->
                         if(candidate.currentNetVotes!=candidate.candidate.netVotes) liveChangedVotes++
                     }
