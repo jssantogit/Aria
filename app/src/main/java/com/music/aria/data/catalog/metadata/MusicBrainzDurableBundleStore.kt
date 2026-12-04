@@ -1,0 +1,160 @@
+package com.music.aria.data.catalog.metadata
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.security.PublicKey
+
+/**
+ * Offline installer prototype. Immutable-by-content bundle names are derived
+ * from the authenticated manifest digest. A bundle is only readable through
+ * the committed floor, never by enumerating staged files.
+ *
+ * The caller must own a private, non-backed-up directory and a trusted key.
+ * Do not mix this installer with the research-only floor admission APIs.
+ * Garbage collection, trusted enrollment and key migration are separate work.
+ */
+internal class MusicBrainzDurableBundleStore(
+    private val directory: Path,
+    private val pinnedKey: PublicKey,
+    private val syncBundleDirectory: (Path) -> Unit = { path ->
+        FileChannel.open(path, StandardOpenOption.READ).use { it.force(true) }
+    },
+) {
+    private val floors = MusicBrainzManifestFloorStore(directory, pinnedKey)
+
+    fun install(
+        manifestBytes: ByteArray,
+        signature: ByteArray,
+        shardPayloads: List<ByteArray>,
+        nowEpochSeconds: Long,
+        maxAgeSeconds: Long,
+        allowInitialEnrollment: Boolean = false,
+        isAuthorized: () -> Boolean,
+    ): MusicBrainzManifestBundleAdmission {
+        // Bound allocations and freeze all caller-owned mutable arrays before
+        // validation, so the persisted bytes are precisely the verified bytes.
+        if (!isAuthorized()) return MusicBrainzManifestBundleAdmission.ManifestRejected(
+            MusicBrainzManifestRejection.NOT_AUTHORIZED,
+        )
+        if (manifestBytes.size !in 1..MusicBrainzCompactManifestVerifier.MAX_BYTES ||
+            signature.size !in 8..80
+        ) return MusicBrainzManifestBundleAdmission.ManifestRejected(MusicBrainzManifestRejection.SIZE_LIMIT)
+        if (shardPayloads.size > MusicBrainzCompactManifestVerifier.MAX_ENTRIES ||
+            shardPayloads.sumOf { it.size.toLong() } > MAX_PAYLOAD_BYTES
+        ) return MusicBrainzManifestBundleAdmission.ShardRejected(-1, MusicBrainzCompactShardRejection.SIZE_LIMIT)
+        val manifest = manifestBytes.copyOf()
+        val sig = signature.copyOf()
+        val payloads = shardPayloads.map { it.copyOf() }
+        return floors.admitBundleWithPersistence(
+            manifest, sig, payloads, nowEpochSeconds, maxAgeSeconds, allowInitialEnrollment,
+            persist = { verified -> persist(verified.floor, manifest, sig, payloads) },
+            isAuthorized = isAuthorized,
+        )
+    }
+
+    /** Re-authenticate all persisted bytes after restart; corruption cannot
+     * cause fallback to a previous generation or implicit re-enrollment. */
+    fun readCurrent(
+        nowEpochSeconds: Long,
+        maxAgeSeconds: Long,
+        isAuthorized: () -> Boolean,
+    ): MusicBrainzManifestBundleAdmission? {
+        if (!isAuthorized()) return null
+        val floor = floors.currentFloor() ?: return null
+        return try {
+            val admitted = DataInputStream(Files.newInputStream(bundlePath(floor))).use { input ->
+                if (input.readInt() != MAGIC) throw IOException("invalid bundle header")
+                val manifestBytes = input.readBounded(MusicBrainzCompactManifestVerifier.MAX_BYTES)
+                val signature = input.readBounded(80)
+                val verified = when (val result = MusicBrainzCompactManifestVerifier.verify(
+                    manifestBytes, signature, pinnedKey, floor, nowEpochSeconds, maxAgeSeconds, isAuthorized,
+                )) {
+                    is MusicBrainzManifestRead.Rejected -> return null
+                    is MusicBrainzManifestRead.Available -> result.manifest
+                }
+                if (verified.floor != floor || input.readInt() != verified.entries.size) return null
+                var total = 0L
+                val shards = ArrayList<MusicBrainzCompactShardRead.Available>(verified.entries.size)
+                for (entry in verified.entries) {
+                    total += entry.sizeBytes
+                    if (total > MAX_PAYLOAD_BYTES || input.readInt() != entry.sizeBytes) return null
+                    val bytes = ByteArray(entry.sizeBytes).also { input.readFully(it) }
+                    val descriptor = entry.descriptor
+                    when (val result = MusicBrainzCompactManifestVerifier.readShard(
+                        verified, descriptor.genreMbid, descriptor.exactTag, descriptor.target,
+                        bytes, nowEpochSeconds, maxAgeSeconds, isAuthorized,
+                    )) {
+                        is MusicBrainzCompactShardRead.Rejected -> return null
+                        is MusicBrainzCompactShardRead.Available -> shards += result
+                    }
+                }
+                if (input.read() != -1) return null
+                MusicBrainzManifestBundleAdmission.Available(verified, shards.toList())
+            }
+            // Another installer may have advanced the floor during disk I/O.
+            // Consumers must also re-check floor and policy at use time.
+            if (!floors.isCurrent(floor) || !isAuthorized()) null else admitted
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    fun isCurrent(floor: MusicBrainzManifestFloor): Boolean = floors.isCurrent(floor)
+
+    private fun bundlePath(floor: MusicBrainzManifestFloor): Path =
+        directory.resolve("musicbrainz-bundle-${floor.manifestSha256}.bin")
+
+    private fun persist(
+        floor: MusicBrainzManifestFloor,
+        manifest: ByteArray,
+        signature: ByteArray,
+        payloads: List<ByteArray>,
+    ) {
+        val temporary = Files.createTempFile(directory, ".mb-bundle-", ".tmp")
+        try {
+            FileOutputStream(temporary.toFile()).use { file ->
+                DataOutputStream(file).apply {
+                    writeInt(MAGIC)
+                    writeSized(manifest)
+                    writeSized(signature)
+                    writeInt(payloads.size)
+                    payloads.forEach { writeSized(it) }
+                    flush()
+                }
+                file.fd.sync()
+            }
+            // A same-digest replacement contains the same authenticated
+            // manifest and shard contents (signature encoding may differ).
+            Files.move(temporary, bundlePath(floor), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            // The floor transaction is not started until this succeeds.
+            syncBundleDirectory(directory)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun DataOutputStream.writeSized(bytes: ByteArray) {
+        writeInt(bytes.size)
+        write(bytes)
+    }
+
+    private fun DataInputStream.readBounded(max: Int): ByteArray {
+        val size = readInt()
+        if (size !in 1..max) throw IOException("invalid bundle field length")
+        return ByteArray(size).also { readFully(it) }
+    }
+
+    private companion object {
+        const val MAGIC = 0x4d424231 // MBB1
+        const val MAX_PAYLOAD_BYTES = 32_000_000L
+    }
+}
