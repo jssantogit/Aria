@@ -148,6 +148,7 @@ internal class MusicBrainzShardLookupAdapter(
                     parsed
                 }
             }
+            if (tracks.any { it.mbid("id") in excludedTrackIds }) incomplete = true
             if (tracks.any { track ->
                     val trackId = track.mbid("id")
                     val position = (track["position"] as? JsonPrimitive)

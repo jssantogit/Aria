@@ -86,7 +86,7 @@ class MusicBrainzShardLookupAdapterTest {
             releaseJson(list="data-tracks", trackCount="0"), releaseJson(rec=id(20)),
             releaseJson(status="Bootleg"), releaseJson(group="""{"id":"$group","primary-type":"Other"}"""),
             releaseJson(dataTrack="true"), releaseJson(dataTrack="null"),
-            releaseJson(dataTrack="""\"false\""""),
+            releaseJson(dataTrack="\"false\""),
         )) {
             assertNull((adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
         }
@@ -96,11 +96,11 @@ class MusicBrainzShardLookupAdapterTest {
         for (rel in listOf(
             releaseJson(rec=id(20), trackCount="2"),
             releaseJson(rec=id(20), trackCount=null),
-            releaseJson(rec=id(20), trackCount="""\"1\""""),
+            releaseJson(rec=id(20), trackCount="\"1\""),
             releaseJson(rec=id(20), position=null),
             releaseJson(rec=id(20), position="0"),
             releaseJson(rec=id(20), position="-1"),
-            releaseJson(rec=id(20), position="""\"1\""""),
+            releaseJson(rec=id(20), position="\"1\""),
             releaseJson(mediumExtra=""","data-tracks":[{"id":"${id(5)}","position":1,"recording":{"id":"$recording"}}]"""),
             releaseJson(mediumExtra=""","pregap":{"id":"${id(5)}","position":0,"recording":{"id":"$recording"}}"""),
         )) {
