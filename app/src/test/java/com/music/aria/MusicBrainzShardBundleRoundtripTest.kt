@@ -112,6 +112,7 @@ class MusicBrainzShardBundleRoundtripTest {
             var liveNotAudioRecording=0
             var liveNoOfficialRelease=0
             var genresLiveVerified=0
+            var projectionFailures=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
                 val prefix="entry.$index."
@@ -197,19 +198,21 @@ class MusicBrainzShardBundleRoundtripTest {
                     val currentRows=musicBrainzShardGenreDiscoveryRows(
                         session,projectionFloor,projectionNow,604800,300,projectionAuthorized,
                     )
-                    assertEquals("projection must preserve every independently fresh candidate",
-                        freshCandidates.size,currentRows.size)
+                    val projectionIdentityMatches =
+                        freshCandidates.map { it.candidate.recordingMbid.toString() } ==
+                            currentRows.map { it.musicBrainzId }
+                    val projectionMatches =
+                        freshCandidates.size == currentRows.size && projectionIdentityMatches
+                    if(!projectionMatches) projectionFailures++
+                    println("MB_ROUNDTRIP_PROJECTION index=$index expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
                     assertTrue("provider authorization must remain valid after projection",authorizedNow())
                     assertEquals("generation must remain current after projection",verified.floor,store.currentFloor())
-                    assertEquals("current-floor projection must preserve exact recording identities",
-                        freshCandidates.map { it.candidate.recordingMbid.toString() },
-                        currentRows.map { it.musicBrainzId })
 
                     liveAttempts+=resolution.attemptedLookups
                     liveUnavailable+=resolution.unavailableLookups
                     liveRejected+=resolution.rejectedEvidence
                     liveAccepted+=resolution.candidates.size
-                    if(freshCandidates.size==1 && currentRows.size==1) genresLiveVerified++
+                    if(freshCandidates.size==1 && currentRows.size==1 && projectionIdentityMatches) genresLiveVerified++
                     resolution.candidates.forEach { candidate ->
                         if(candidate.currentNetVotes!=candidate.candidate.netVotes) liveChangedVotes++
                     }
@@ -220,6 +223,7 @@ class MusicBrainzShardBundleRoundtripTest {
             assertEquals("provider authorization must remain valid",0,authorizationDenied)
             println("MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
             if(live) {
+                assertEquals("all per-shard projections must preserve fresh candidates",0,projectionFailures)
                 assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
                 assertTrue("bounded resolver attempts",liveAttempts in count..(count*24))
                 assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
