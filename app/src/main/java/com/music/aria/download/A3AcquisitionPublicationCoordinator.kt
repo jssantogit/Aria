@@ -74,6 +74,12 @@ internal class A3AcquisitionPublicationCoordinator(
             val removed=runCatching {
                 deletePublishedUri(published.contentUri)
             }.getOrDefault(false)
+            if(removed) {
+                // Release the precommitted destination fence only after the
+                // provider positively confirms removal. If this journal commit
+                // fails, keep the URI so cold-start recovery remains conservative.
+                runCatching { journal.clearDestinationReservation(id,published.contentUri) }
+            }
             if(!removed) {
                 // Best effort to persist the orphan even when the initial
                 // AVAILABLE commit failed. If the journal itself is

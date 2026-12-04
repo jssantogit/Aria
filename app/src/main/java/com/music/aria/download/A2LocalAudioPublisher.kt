@@ -32,11 +32,15 @@ internal object A2LocalAudioPublisher {
         fun createPending(name:String,mime:String):PendingDestination
     }
     interface PendingDestination {
+        /** Initial provider URI for this pending item, available before visibility. */
+        fun recoveryUri():String
+        /** Best-known identity after a provider operation, even if it throws. */
+        fun currentUri():String=recoveryUri()
         fun openStream():OutputStream
         /** Make file visible only when the copy has been checked and closed. */
         fun publish():String
-        /** Idempotent best-effort removal, even after a failed publish. */
-        fun abort()
+        /** True only when the exact pending item was positively removed. */
+        fun abort():Boolean
     }
 
     /** Deliberate flat layout; any hierarchical path is rejected before writing. */
@@ -46,7 +50,12 @@ internal object A2LocalAudioPublisher {
         expectedBytes:Long,
         observedSha256Hex:String,
         destination:DestinationFactory,
-        isCancelled:()->Boolean={false}
+        onDestinationReserved:(String)->Unit={},
+        onDestinationIdentityChanged:(String,String)->Unit={_,_->
+            throw IOException("A2 changed provider identity requires durable reconciliation")
+        },
+        onDestinationAborted:(String)->Unit={},
+        isCancelled:()->Boolean={false},
     ):Published {
         require(fileName.length in 1..180 && fileName.trim()==fileName &&
             fileName !in setOf(".","..") && !BAD_NAME.containsMatchIn(fileName) &&
@@ -75,7 +84,18 @@ internal object A2LocalAudioPublisher {
             ?: throw IOException("A2 unsupported audio signature or extension")
         val pending=destination.createPending(fileName,mime)
         var published=false
+        var reservedUri:String?=null
         try {
+            val recoveryUri=pending.recoveryUri()
+            if(!recoveryUri.startsWith("content://"))
+                throw IOException("A2 pending destination did not expose a recoverable content URI")
+            // This durable callback must finish BEFORE any provider-visible
+            // publication. MediaStore retains this identity. SAF providers may
+            // replace the document ID on rename; if that new URI is observed it
+            // is persisted as an alias. A crash before alias persistence remains
+            // uncertain and is fenced from retry, never treated as absent.
+            onDestinationReserved(recoveryUri)
+            reservedUri=recoveryUri
             val digest=MessageDigest.getInstance("SHA-256")
             var total=0L
             source.inputStream().buffered().use { input ->
@@ -103,13 +123,32 @@ internal object A2LocalAudioPublisher {
             }
             if(!observedDigest.equals(observedSha256Hex,ignoreCase=true))
                 throw IOException("A2 private receipt SHA-256 mismatch")
-            val uri=pending.publish()
+            val uri=try {
+                pending.publish()
+            }catch(error:Exception) {
+                val observed=runCatching { pending.currentUri() }.getOrNull()
+                if(observed!=null && observed!=recoveryUri && observed.startsWith("content://"))
+                    onDestinationIdentityChanged(recoveryUri,observed)
+                throw error
+            }
             if(!uri.startsWith("content://"))
                 throw IOException("A2 published destination did not return a content URI")
+            if(uri!=recoveryUri) {
+                // SAF providers may replace the document ID on rename. Record
+                // the returned identity before refusing AVAILABLE; if this
+                // write fails, the original reservation still fences retries.
+                onDestinationIdentityChanged(recoveryUri,uri)
+                throw IOException("A2 provider changed the reserved destination identity during publication")
+            }
             published=true
             return Published(uri,total,observedDigest,mime)
         }finally{
-            if(!published)runCatching { pending.abort() }
+            if(!published) {
+                val removed=runCatching { pending.abort() }.getOrDefault(false)
+                if(removed)reservedUri?.let { uri ->
+                    runCatching { onDestinationAborted(uri) }
+                }
+            }
         }
     }
 

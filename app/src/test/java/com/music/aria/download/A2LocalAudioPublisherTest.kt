@@ -29,13 +29,18 @@ class A2LocalAudioPublisherTest {
         var aborted=false
         var failAfterBytes=false
         var uri="content://media/external/audio/media/42"
+        var renamedUri:String?=null
+        var abortResult=true
+        var onPublish:()->Unit={}
+        override fun recoveryUri():String=uri
+        override fun currentUri():String=renamedUri ?: uri
         override fun openStream():OutputStream = if(!failAfterBytes) bytes else
             object:OutputStream() {
                 override fun write(b:Int) { throw IOException("sink failed") }
                 override fun write(b:ByteArray,off:Int,len:Int) { throw IOException("sink failed") }
             }
-        override fun publish():String { published=true;return uri }
-        override fun abort() { aborted=true }
+        override fun publish():String { onPublish();published=true;return renamedUri ?: uri }
+        override fun abort():Boolean { aborted=true;return abortResult }
     }
 
     private class RecordingFactory(
@@ -63,6 +68,53 @@ class A2LocalAudioPublisherTest {
         assertArrayEquals(bytes,factory.sink.bytes.toByteArray())
         assertTrue(factory.sink.published)
         assertFalse(factory.sink.aborted)
+    }
+
+    @Test fun changedProviderUriIsRecordedBeforeUncertainAbortAndNeverReportedAsPublished() {
+        val bytes=wav()
+        val factory=RecordingFactory()
+        val reserved=mutableListOf<String>()
+        val aliases=mutableListOf<Pair<String,String>>()
+        val aborted=mutableListOf<String>()
+        factory.sink.renamedUri="content://saf.test/tree/root/document/renamed-42"
+        factory.sink.abortResult=false
+        try {
+            A2LocalAudioPublisher.publish(
+                file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
+                onDestinationReserved={reserved+=it},
+                onDestinationIdentityChanged={before,after->aliases+=before to after},
+                onDestinationAborted={aborted+=it},
+            )
+            fail("Changed SAF document identity must not become AVAILABLE")
+        }catch(error:IOException) {
+            assertTrue(error.message.orEmpty().contains("changed"))
+        }
+        assertEquals(listOf("content://media/external/audio/media/42"),reserved)
+        assertEquals(listOf(
+            "content://media/external/audio/media/42" to
+                "content://saf.test/tree/root/document/renamed-42"),aliases)
+        assertTrue(factory.sink.aborted)
+        assertTrue(aborted.isEmpty()) // deletion was not positively confirmed
+    }
+
+    @Test fun providerIdentityChangeReportedEvenWhenPostRenameVerificationThrows() {
+        val bytes=wav()
+        val factory=RecordingFactory()
+        val aliases=mutableListOf<Pair<String,String>>()
+        factory.sink.renamedUri="content://saf.test/tree/root/document/renamed-after-query"
+        factory.sink.onPublish={ throw IOException("post-rename verification failed") }
+        try {
+            A2LocalAudioPublisher.publish(
+                file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
+                onDestinationIdentityChanged={before,after->aliases+=before to after},
+            )
+            fail("Provider failure after identity change must fail closed")
+        }catch(_:IOException){}
+        // currentUri() is sampled on the exceptional path, so even a provider
+        // verification failure cannot silently erase the changed identity.
+        assertEquals(1,aliases.size)
+        assertEquals("content://media/external/audio/media/42",aliases.single().first)
+        assertEquals(factory.sink.renamedUri,aliases.single().second)
     }
 
     @Test fun cannotPublishWhenObservedReceiptHashDoesNotMatch() {
@@ -190,6 +242,48 @@ class A2LocalAudioPublisherTest {
             assertTrue(e.message.orEmpty().contains("cancelled"))
         }
         assertEquals(0,factory.opened)
+    }
+
+
+    @Test fun exactDestinationIdentityIsDurablyReservedBeforeProviderVisibility() {
+        val bytes=wav()
+        val factory=RecordingFactory()
+        var reserved:String?=null
+        var aborted:String?=null
+        val sink=factory.sink
+        // The fixture models the provider visibility boundary: publish is
+        // forbidden until the durable reservation callback has returned.
+        sink.onPublish={ assertEquals(sink.uri,reserved) }
+        val result=A2LocalAudioPublisher.publish(
+            file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
+            onDestinationReserved={ uri -> reserved=uri },
+            onDestinationAborted={ uri -> aborted=uri },
+        )
+        assertEquals(sink.uri,reserved)
+        assertEquals(reserved,result.contentUri)
+        assertNull(aborted)
+        assertTrue(sink.published)
+    }
+
+    @Test fun confirmedAbortReleasesThePreviouslyReservedDestinationIdentity() {
+        val bytes=wav()
+        val factory=RecordingFactory()
+        var reserved:String?=null
+        var cleared:String?=null
+        var polls=0
+        try {
+            A2LocalAudioPublisher.publish(
+                file(bytes),"Sample.wav",bytes.size.toLong(),sha(bytes),factory,
+                isCancelled={ ++polls>=2 },
+                onDestinationReserved={ reserved=it },
+                onDestinationAborted={ cleared=it },
+            )
+            fail("Cancellation must abort the pending destination")
+        }catch(_:IOException){}
+        assertEquals(factory.sink.uri,reserved)
+        assertEquals(reserved,cleared)
+        assertTrue(factory.sink.aborted)
+        assertFalse(factory.sink.published)
     }
 
     private fun ogg(opus:Boolean)=ByteArray(128).also { bytes ->

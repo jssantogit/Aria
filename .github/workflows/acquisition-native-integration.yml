@@ -4,6 +4,7 @@ on:
     branches: [integration/acquisition-idm-candidate-20261202]
     paths:
       - '.github/workflows/acquisition-native-integration.yml'
+      - '.github/workflows/acquisition-native-worker-android.yml'
       - 'app/build.gradle.kts'
       - 'scripts/aria-robolectric-frameworks.py'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
@@ -17,13 +18,16 @@ on:
       - 'app/src/main/java/com/music/aria/data/providers/ProviderCapabilityPolicy.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/metadata/MusicBrainzCatalogIndex.kt'
       - 'app/src/test/java/com/music/aria/acquisition/a0/**'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A2FixtureDocumentsProvider.kt'
+      - 'app/src/androidTest/AndroidManifest.xml'
       - 'app/src/test/java/com/music/aria/download/**'
       - 'scripts/test_acquisition_v2_*.py'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: acquisition-native-integration
+  group: acquisition-native-integration-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   offline:

@@ -3,6 +3,7 @@ package com.music.aria.download
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
+import android.provider.DocumentsContract
 import java.io.File
 
 /**
@@ -36,20 +37,34 @@ internal object A3AndroidAcquisitionLedger {
             "A3 durable publication must run off the Android main thread"
         }
         val app=context.applicationContext
-        val coordinator=A3AcquisitionPublicationCoordinator(get(app)) { uri ->
+        val journal=get(app)
+        val coordinator=A3AcquisitionPublicationCoordinator(journal) { rawUri ->
             runCatching {
-                app.contentResolver.delete(Uri.parse(uri),null,null)>0
+                val uri=Uri.parse(rawUri)
+                if(DocumentsContract.isDocumentUri(app,uri))
+                    DocumentsContract.deleteDocument(app.contentResolver,uri)
+                else app.contentResolver.delete(uri,null,null)>0
             }.getOrDefault(false)
         }
         return coordinator.publish(
             jobId,
             publishAlreadyStaged={
                 A2AndroidAudioDestination.publishPrivateReceipt(
-                    app,privateFile,safeName,byteCount,observedDigest,isCancelled
+                    app,privateFile,safeName,byteCount,observedDigest,isCancelled,
+                    onDestinationReserved={ uri -> journal.reserveDestination(jobId,uri) },
+                    onDestinationIdentityChanged={ before,after ->
+                        journal.recordDestinationUriAlias(jobId,before,after)
+                    },
+                    onDestinationAborted={ uri -> journal.clearDestinationReservation(jobId,uri) },
                 )
             },
             commitGuard=commitGuard,
         )
+    }
+
+    /** Reset only the in-process cache so instrumentation can simulate a cold start. */
+    internal fun resetForTests() {
+        synchronized(this) { active=null }
     }
 
     fun get(context:Context):A3AcquisitionLedger {
