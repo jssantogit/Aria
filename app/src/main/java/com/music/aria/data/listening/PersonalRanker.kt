@@ -256,7 +256,8 @@ internal class PersonalRanker(
     ): RankedRecordingCandidate {
         // An aggregate cannot separate valid history from future-dated rows. If its
         // latest event is ahead of the ranking cutoff, fail closed for that summary.
-        val summary = if (rawSummary.lastEventAtEpochMs?.let { it > now } == true) {
+        val hasFutureBehavior = rawSummary.lastEventAtEpochMs?.let { it > now } == true
+        val summary = if (hasFutureBehavior) {
             rawSummary.copy(
                 starts = 0L,
                 completions = 0L,
@@ -269,7 +270,9 @@ internal class PersonalRanker(
         } else {
             rawSummary
         }
-        val validRecentEvents = recentEvents.filter { it.occurredAtEpochMs <= now }
+        val validRecentEvents = if (hasFutureBehavior) emptyList() else {
+            recentEvents.filter { it.occurredAtEpochMs <= now }
+        }
         val features = features(recordingId, ratingSignal, summary, validRecentEvents)
         val reasons = linkedSetOf<RecommendationReason>()
 
