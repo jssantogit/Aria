@@ -491,7 +491,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _canonicalGenrePopular =
         MutableStateFlow<CanonicalGenrePopularSnapshot?>(null)
     internal val canonicalGenrePopular = _canonicalGenrePopular.asStateFlow()
-    internal data class MusicBrainzGenreDiscoverySession(
+    internal /**
+ * Editorial MusicBrainz search seeded into the existing Last.fm community-proof path.
+ * This is not the compact signed MusicBrainz tag-index session; keep source ranking and
+ * permission semantics separate from MusicBrainzIndexGenreDiscoverySession.
+ */
+data class MusicBrainzGenreDiscoverySession(
         val snapshot: LastFmGenreDiscoverySnapshot<CanonicalCatalogSearchRow>,
         val lease: ProviderReadLease,
         val generation: Long,
