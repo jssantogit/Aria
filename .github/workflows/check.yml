@@ -100,6 +100,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Build, but do not execute, the physical-device-only Room benchmark.
+      - name: Build recommendation Room device benchmark APK
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/recommendation-v2-20261201'
+        run: ./gradlew --build-cache :app:assembleDevDebugAndroidTest
+
+      - name: Upload recommendation Room device benchmark APKs
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/recommendation-v2-20261201'
+        uses: actions/upload-artifact@v4
+        with:
+          name: recommendation-room-device-benchmark-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/dev/debug/*.apk
+            app/build/outputs/apk/androidTest/dev/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
       # Automix's cueing logic lives in commonMain, and its commonTest
       # regression is not exercised by :app:testDevDebugUnitTest.
       # This checks shared timing semantics on the JVM used by Android,

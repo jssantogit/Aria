@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.room.Room
 import com.music.aria.data.catalog.CanonicalLibraryAvailabilityReader
 import com.music.aria.data.catalog.CanonicalRecordingArtistGroupingReader
+import java.util.Collections
+import java.util.concurrent.Executor
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -13,8 +15,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
-import java.util.Collections
-import java.util.concurrent.Executor
 
 /** Instrument read boundaries, not estimated SQL counts or device latency claims. */
 @RunWith(RobolectricTestRunner::class)
@@ -55,7 +55,8 @@ class LabPersonalRankerReadCostTest {
             assertEquals(ids.size, behavior.summaries)
             assertEquals(ids.size, behavior.recent)
             val pointSqlReads = sqlReads.count { it.trimStart().startsWith("SELECT", ignoreCase = true) }
-            assertEquals(ids.size * 4, pointSqlReads)
+            val pointQueryFamilies = queryFamilies(sqlReads)
+            assertEquals(ids.size * 5, pointSqlReads)
             assertTrue(result.take(10).all { it.score.isFinite() })
             sqlReads.clear()
             val groupedStart = System.nanoTime()
@@ -63,9 +64,10 @@ class LabPersonalRankerReadCostTest {
             val groupedElapsedNs = System.nanoTime() - groupedStart
             assertEquals(result, grouped)
             val groupedSqlReads = sqlReads.count { it.trimStart().startsWith("SELECT", ignoreCase = true) }
-            // Two 64-ID chunks × three aggregate queries, plus one bounded recent-event query
-            // for each of the eight recordings with history.
-            assertEquals(2 * 3 + 8, groupedSqlReads)
+            // Four SELECTs per 64-ID chunk, plus one recent-event query for each
+            // of the eight recordings with history.
+            assertEquals(2 * 4 + 8, groupedSqlReads)
+            println("RecommendationLab SQL read families point=$pointQueryFamilies grouped=${queryFamilies(sqlReads)}")
             // Both arms use the same clock and complete score projection. Timings are
             // diagnostic host observations, not thresholds or claims of device speedup.
             println("RecommendationLab evidence-parity pointElapsedNs=$elapsedNs groupedElapsedNs=$groupedElapsedNs " +
@@ -129,7 +131,7 @@ class LabPersonalRankerReadCostTest {
                 val pointSqlReads = sqlReads.count {
                     it.trimStart().startsWith("SELECT", ignoreCase = true)
                 }
-                assertEquals(size * 4, pointSqlReads)
+                assertEquals(size * 5, pointSqlReads)
 
                 sqlReads.clear()
                 val grouped = ranker.rankWithEvidence(candidates, reader)
@@ -137,7 +139,7 @@ class LabPersonalRankerReadCostTest {
                     it.trimStart().startsWith("SELECT", ignoreCase = true)
                 }
                 val expectedChunks = (size + 499) / 500
-                assertEquals(expectedChunks * 3, groupedSqlReads)
+                assertEquals(expectedChunks * 4, groupedSqlReads)
                 assertEquals(point, grouped)
                 println(
                     "RecommendationLab cold-read-scaling candidates=$size " +
@@ -148,6 +150,11 @@ class LabPersonalRankerReadCostTest {
             db.close()
         }
     }
+
+    private fun queryFamilies(queries: List<String>): Map<String, Int> =
+        queries.groupingBy { query ->
+            query.substringBefore("WHERE").trim().replace(Regex("\\s+"), " ")
+        }.eachCount()
 
     private class CountingBehavior(private val delegate: ListeningBehaviorReader) : ListeningBehaviorReader by delegate {
         var summaries = 0
