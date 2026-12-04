@@ -127,8 +127,8 @@ internal object A0ManualRetainedCandidateTransfer {
         }
         val ledger=A3AndroidAcquisitionLedger.get(app)
         val id=try {
-            val existing=ledger.reservedForExplicitManualReview(
-                entry.trackId,entry.query,entry.album)
+            val existing=// A3 reserves canonical recordings, not provider Track MBIDs.
+            ledger.reservedForExplicitManualReview(entry)
             when {
             existing==null -> UUID.randomUUID().toString().also { newId ->
                 ledger.reserveAutomaticBatch(listOf(
