@@ -25,17 +25,26 @@ class PersonalRankerTemporalBoundaryTest {
         try {
             val now = 1_700_000_000_000L
             val future = now + DAY_MS
+            var writeTime = now - DAY_MS
             var sequence = 0
             val events = RoomListeningEventStore(
                 dao = database.listeningEventDao(),
-                clock = ListeningClock { future },
+                clock = ListeningClock { writeTime },
                 idGenerator = ListeningIdGenerator { "future-${++sequence}" },
             )
             val ratings = RoomRecordingRatingStore(
                 database.recordingRatingDao(),
-                nowEpochMs = { future },
+                nowEpochMs = { writeTime },
             )
 
+            events.recordPlaybackStarted(
+                PlaybackStart(
+                    recordingId = "future-listen",
+                    selectionIntent = SelectionIntent.MANUAL,
+                    selectionOrigin = SelectionOrigin.LIBRARY,
+                ),
+            )
+            writeTime = future
             ratings.setRecordingRating("future-rating", 5.0)
             events.recordPlaybackStarted(
                 PlaybackStart(
@@ -64,12 +73,12 @@ class PersonalRankerTemporalBoundaryTest {
 
             val listened = requireNotNull(ranked["future-listen"])
             assertEquals(0L, listened.features.behaviorSummary.completions)
-            assertEquals(0, listened.features.manualSelections)
+            assertEquals(1, listened.features.manualSelections)
             assertEquals(0.0, listened.components.completionEvidence, 0.0)
-            assertEquals(0.0, listened.components.manualSelectionEvidence, 0.0)
+            assertEquals(2.0, listened.components.manualSelectionEvidence, 0.0)
             assertEquals(0.0, listened.components.recentListeningCooldown, 0.0)
             assertFalse(RecommendationReason.COMPLETION_HEAVY in listened.reasons)
-            assertFalse(RecommendationReason.MANUAL_SELECTION_SIGNAL in listened.reasons)
+            assertTrue(RecommendationReason.MANUAL_SELECTION_SIGNAL in listened.reasons)
             assertFalse(RecommendationReason.RECENT_LISTEN_COOLDOWN in listened.reasons)
         } finally {
             database.close()

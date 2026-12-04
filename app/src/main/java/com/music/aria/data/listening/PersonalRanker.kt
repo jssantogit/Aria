@@ -270,9 +270,7 @@ internal class PersonalRanker(
         } else {
             rawSummary
         }
-        val validRecentEvents = if (hasFutureBehavior) emptyList() else {
-            recentEvents.filter { it.occurredAtEpochMs <= now }
-        }
+        val validRecentEvents = recentEvents.filter { it.occurredAtEpochMs <= now }
         val features = features(recordingId, ratingSignal, summary, validRecentEvents)
         val reasons = linkedSetOf<RecommendationReason>()
 
