@@ -24,10 +24,12 @@ class MusicBrainzShardLookupAdapterTest {
         rec: UUID = recording, rel: UUID = release, status: String = "Official",
         group: String = groupJson, list: String = "tracks", dataTrack: String? = null,
         extra: String = "", position: String? = "1", mediumExtra: String = "",
+        trackCount: String? = "1",
     ): String {
         val dataFlag = dataTrack?.let { ",\"isDataTrack\":$it" }.orEmpty()
         val positionField = position?.let { ",\"position\":$it" }.orEmpty()
-        return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$positionField$dataFlag$extra}]$mediumExtra}]}"""
+        val trackCountField = trackCount?.let { ",\"track-count\":$it" }.orEmpty()
+        return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$positionField$dataFlag$extra}]$mediumExtra$trackCountField}]}"""
     }
     private class Fixture(private val responses: Map<String, String>) : MusicBrainzTransport, BoundedMusicBrainzTransport {
         val calls = mutableListOf<Pair<String,Map<String,String>>>()
@@ -81,17 +83,40 @@ class MusicBrainzShardLookupAdapterTest {
 
     @Test fun dataTrackWrongRecordingBootlegAndNonAudioGroupDoNotProveAudio() = runBlocking {
         for (rel in listOf(
-            releaseJson(list="data-tracks"), releaseJson(rec=id(20)),
+            releaseJson(list="data-tracks", trackCount="0"), releaseJson(rec=id(20)),
             releaseJson(status="Bootleg"), releaseJson(group="""{"id":"$group","primary-type":"Other"}"""),
             releaseJson(dataTrack="true"), releaseJson(dataTrack="null"),
-            releaseJson(dataTrack="\"false\""),
-            releaseJson(position=null), releaseJson(position="0"),
-            releaseJson(position="-1"), releaseJson(position="\"1\""),
-            releaseJson(mediumExtra=""","data-tracks":[{"id":"${id(5)}","position":1,"recording":{"id":"$recording"}}]"""),
-            releaseJson(mediumExtra=""","pregap":{"id":"${id(5)}","position":0,"recording":{"id":"$recording"}}"""),
+            releaseJson(dataTrack="""\"false\""""),
         )) {
             assertNull((adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
         }
+    }
+
+    @Test fun incompleteOrMalformedTrackListsCannotProveAbsence() = runBlocking {
+        for (rel in listOf(
+            releaseJson(rec=id(20), trackCount="2"),
+            releaseJson(rec=id(20), trackCount=null),
+            releaseJson(rec=id(20), trackCount="""\"1\""""),
+            releaseJson(rec=id(20), position=null),
+            releaseJson(rec=id(20), position="0"),
+            releaseJson(rec=id(20), position="-1"),
+            releaseJson(rec=id(20), position="""\"1\""""),
+            releaseJson(mediumExtra=""","data-tracks":[{"id":"${id(5)}","position":1,"recording":{"id":"$recording"}}]"""),
+            releaseJson(mediumExtra=""","pregap":{"id":"${id(5)}","position":0,"recording":{"id":"$recording"}}"""),
+        )) {
+            assertEquals(MusicBrainzShardLookup.Unavailable, adapter(fixture(rel=rel)).lookup(recording,tag))
+        }
+    }
+
+    @Test fun exactTrackInPartialListStillProvesPositiveMembership() = runBlocking {
+        val rel=releaseJson(trackCount="2")
+        assertEquals(release,(adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
+    }
+
+    @Test fun completeTrackListWithoutExactRecordingIsAConclusiveNegative() = runBlocking {
+        val result=adapter(fixture(rel=releaseJson(rec=id(20),trackCount="1"))).lookup(recording,tag)
+        assertTrue(result is MusicBrainzShardLookup.Observed)
+        assertNull((result as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
     }
 
     @Test fun officialWireAudioListWithoutFlagProvesExactTrackInMixedMedium() = runBlocking {

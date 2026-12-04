@@ -106,13 +106,48 @@ internal class MusicBrainzShardLookupAdapter(
             // Entity/Medium.pm blob 196db75). Require the actual wire contract,
             // never infer audio from the absence of an arbitrary field alone.
             val mediaObjects = media.mapNotNull { it as? JsonObject }
+            if (mediaObjects.size != media.size) incomplete = true
             val excludedTrackIds = mediaObjects.flatMap { medium ->
-                medium.array("data-tracks").orEmpty().mapNotNull {
-                    (it as? JsonObject)?.mbid("id")
-                } + listOfNotNull(medium.obj("pregap")?.mbid("id"))
+                val dataTrackValue = medium["data-tracks"]
+                val dataTracks = medium.array("data-tracks")
+                if (dataTrackValue != null && dataTracks == null) incomplete = true
+                if (dataTracks.orEmpty().any { item ->
+                        val track = item as? JsonObject
+                        track == null || track.mbid("id") == null
+                    }) incomplete = true
+                val pregapValue = medium["pregap"]
+                val pregap = medium.obj("pregap")
+                if (pregapValue != null && (pregap == null || pregap.mbid("id") == null))
+                    incomplete = true
+                dataTracks.orEmpty().mapNotNull { (it as? JsonObject)?.mbid("id") } +
+                    listOfNotNull(pregap?.mbid("id"))
             }.toSet()
-            val tracks = mediaObjects.mapNotNull { it.array("tracks") }
-                .flatMap { it }.mapNotNull { it as? JsonObject }
+            val tracks = mediaObjects.flatMap { medium ->
+                val trackCount = (medium["track-count"] as? JsonPrimitive)
+                    ?.takeUnless { it.isString }?.intOrNull
+                val trackValue = medium["tracks"]
+                val trackList = medium.array("tracks")
+                if (trackValue != null && trackList == null) incomplete = true
+                if (trackList == null) {
+                    if (trackCount != 0) incomplete = true
+                    emptyList()
+                } else {
+                    // Medium.pm exposes only cdtoc_tracks in "tracks" and
+                    // publishes their complete expected count separately.
+                    // A partial page cannot prove absence; keep searching but
+                    // classify the result as unavailable if no exact hit appears.
+                    if (trackCount == null || trackCount != trackList.size) incomplete = true
+                    val parsed = trackList.mapNotNull { it as? JsonObject }
+                    if (parsed.size != trackList.size) incomplete = true
+                    if (parsed.any { track ->
+                            track.mbid("id") == null ||
+                                track.obj("recording")?.mbid("id") == null ||
+                                ((track["position"] as? JsonPrimitive)
+                                    ?.takeUnless { it.isString }?.intOrNull ?: 0) <= 0
+                        }) incomplete = true
+                    parsed
+                }
+            }
             if (tracks.any { track ->
                     val trackId = track.mbid("id")
                     val position = (track["position"] as? JsonPrimitive)
