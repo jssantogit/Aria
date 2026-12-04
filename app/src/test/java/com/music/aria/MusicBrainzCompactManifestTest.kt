@@ -217,6 +217,7 @@ class MusicBrainzCompactManifestTest {
                     ))
                 }
             val result=run() as MusicBrainzSignedShardSessionResult.Resolved
+            assertEquals(accepted(data).entries.single().descriptor,result.descriptor)
             assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.result.status)
             assertEquals(3,result.result.candidates.size)
             assertTrue(store.isCurrent(result.floor))
