@@ -40,6 +40,8 @@ internal class LibraryRecommendationPipeline(
     private val controlledExplorationReranker: ControlledExplorationReranker = ControlledExplorationReranker(),
     private val traceReporter: RecommendationTraceReporter = RecommendationTraceReporter.NO_OP,
     private val experimentalPersonalReranker: ExperimentalPersonalReranker? = null,
+    // Opt-in read strategy only; the point-read baseline remains the default.
+    private val recommendationEvidenceReader: RecommendationEvidenceReader? = null,
 ) {
     suspend fun rank(limit: Int? = null): List<ExplorationRankedCandidate> {
         require(limit == null || limit > 0) { "Recommendation limit must be positive" }
@@ -54,7 +56,12 @@ internal class LibraryRecommendationPipeline(
                 stage = RecommendationTraceStage.PERSONAL_RANK,
                 attributes = mapOf("inputCount" to candidates.size.toString()),
             ) {
-                val base = personalRanker.rank(candidates)
+                val evidenceReader = recommendationEvidenceReader
+                val base = if (evidenceReader == null) {
+                    personalRanker.rank(candidates)
+                } else {
+                    personalRanker.rankWithEvidence(candidates, evidenceReader)
+                }
                 val experimental = experimentalPersonalReranker
                 if (experimental == null) base else {
                     val adjusted = experimental.rerank(base)

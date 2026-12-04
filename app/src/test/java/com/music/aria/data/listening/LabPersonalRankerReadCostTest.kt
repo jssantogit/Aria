@@ -2,6 +2,8 @@ package com.music.aria.data.listening
 
 import android.app.Application
 import androidx.room.Room
+import com.music.aria.data.catalog.CanonicalLibraryAvailabilityReader
+import com.music.aria.data.catalog.CanonicalRecordingArtistGroupingReader
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,6 +59,35 @@ class LabPersonalRankerReadCostTest {
             assertEquals(8, ratings.ratedRecordings().size)
             println("RecommendationLab read-cost unique=${ids.size} ratingSignals=${explicit.signals} " +
                 "summaries=${behavior.summaries} recentEventReads=${behavior.recent} hostElapsedNs=$elapsedNs")
+            val source = LibraryRecommendationCandidateSource(
+                CanonicalLibraryAvailabilityReader { ids + ids.take(16) },
+            )
+            val context = SessionContextReranker(
+                object : ListeningSessionContextReader {
+                    override suspend fun currentSession(atEpochMs: Long): ListeningSession? = null
+                    override suspend fun eventsForSession(sessionId: String): List<ListeningEvent> = emptyList()
+                },
+                nowEpochMs = { now },
+            )
+            val diversity = ArtistAwareDiversityReranker(
+                object : CanonicalRecordingArtistGroupingReader {
+                    override suspend fun artistIdsByRecording(recordingIds: List<String>): Map<String, List<String>> =
+                        recordingIds.associateWith { listOf("artist-${it.takeLast(2).toInt() % 4}") }
+                },
+            )
+            val baseline = LibraryRecommendationPipeline(source, ranker, context, diversity)
+            val batched = LibraryRecommendationPipeline(
+                source, ranker, context, diversity,
+                recommendationEvidenceReader = RoomRecommendationEvidenceReader(db, chunkSize = 64),
+            )
+            val full = baseline.rank()
+            val limited = baseline.rank(limit = 10)
+            val pointReadsBefore = listOf(explicit.signals, behavior.summaries, behavior.recent)
+            assertEquals(ids.size, full.size)
+            assertEquals(full.take(10), limited)
+            assertEquals(full, batched.rank())
+            assertEquals(limited, batched.rank(limit = 10))
+            assertEquals(pointReadsBefore, listOf(explicit.signals, behavior.summaries, behavior.recent))
         } finally { db.close() }
     }
 
