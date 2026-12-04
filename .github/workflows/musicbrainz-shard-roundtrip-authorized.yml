@@ -7,7 +7,7 @@ permissions:
   actions: read
 concurrency:
   group: musicbrainz-authorized-roundtrip
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   offline-preflight:
     runs-on: ubuntu-latest
