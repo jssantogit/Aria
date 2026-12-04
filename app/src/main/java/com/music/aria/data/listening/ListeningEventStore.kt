@@ -172,7 +172,7 @@ internal class RoomListeningEventStore(
     override suspend fun behaviorSummaryAtOrBefore(
         recordingId: String,
         cutoffEpochMs: Long,
-    ): RecordingBehaviorSummary {
+    ): TemporalRecordingBehaviorSummary {
         require(recordingId.isNotBlank())
         return dao.behaviorSummaryAtOrBefore(recordingId, cutoffEpochMs).toTemporalSummary()
     }
