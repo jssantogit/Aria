@@ -32,7 +32,8 @@ jobs:
           for attempt in 1 2 3; do
             if ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
               :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest.installedSession*' \
-              --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' >"$log" 2>&1; then
+              --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \\
+              --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' >"$log" 2>&1; then
               cat "$log"
               exit 0
             else
@@ -57,10 +58,11 @@ jobs:
           expected=[
               "installedSessionCannotEnrollOrResolveDifferentScope",
               "installedSessionDropsObservationWhenRequestOrFloorChangesDuringLookup",
+              "cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging",
               "signedSessionResolvesOnlyAuthenticatedCandidates",
           ]
           for name in expected:
               found=[c for c in root.findall("testcase") if c.get("name")==name]
               assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
-          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=3 synthetic_only=true")
+          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=4 synthetic_only=true")
           PY
