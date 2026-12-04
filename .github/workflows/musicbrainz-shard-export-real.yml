@@ -24,6 +24,14 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_catalog_recording_tag_global_eligibility.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
+      - name: Require corrected global and PostgreSQL contracts
+        if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47375365697 | jq -e '.head_sha == "f1f1cec5bafcb0a73e2874e43dc0aa2e270d3b67" and .status == "completed" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47379320799 | jq -e '.head_sha == "35e6a4576fd15d88f8a13e07dbf49173b2159366" and .status == "completed" and .conclusion == "success"'
       # Download is explicitly scoped to the completed global run ID below.
       # The exporter then verifies the snapshot, scope, every scenario and the
       # full independent histogram byte-for-byte before any shard is encoded.
