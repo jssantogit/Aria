@@ -18,18 +18,19 @@ class ShardProjectionTest(unittest.TestCase):
                if r["tag_name"]=="jazz fusion" and r["eligibility"]=="eligible_official_nonvideo" and r["net_votes"]>0}
         db=sqlite3.connect(path)
         db.execute("CREATE TABLE recording_identity(id INTEGER PRIMARY KEY,gid TEXT NOT NULL)")
-        db.executemany("INSERT INTO recording_identity VALUES (?,?)",[(i,str(synthetic_id(i))) for i in range(1,9)])
+        db.executemany("INSERT INTO recording_identity VALUES (?,?)",[(i,str(synthetic_id(i))) for i in range(1,11)])
         return db,query,tiers
 
     def test_same_eligibility_and_ordered_credits_as_aggregate(self):
         with tempfile.TemporaryDirectory() as temp:
             db,query,tiers=self.setup_projection(Path(temp))
             with db:
-                self.assertEqual({3:1,1:1},tiers)
+                self.assertEqual({6:1,3:1,1:1},tiers)
                 r=from_projection(db,query,synthetic_id(999),"jazz fusion",1_800_000_000,12,tiers)
-                self.assertEqual(("underfilled",2,2),(r.status,r.eligible,r.complete_rows))
+                self.assertEqual(("underfilled",3,3),(r.status,r.eligible,r.complete_rows))
                 self.assertIn(synthetic_id(1).bytes,r.payload)
                 self.assertIn(synthetic_id(4).bytes,r.payload)
+                self.assertIn(synthetic_id(10).bytes,r.payload)
                 self.assertNotIn(synthetic_id(2).bytes,r.payload)
                 self.assertNotIn(synthetic_id(3).bytes,r.payload)
                 self.assertIn(synthetic_id(0x10).bytes+synthetic_id(0x11).bytes,r.payload)
