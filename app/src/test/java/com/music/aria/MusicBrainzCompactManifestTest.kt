@@ -303,7 +303,7 @@ class MusicBrainzCompactManifestTest {
                 transport,rateLimiter=MusicBrainzRateLimiter(delayMillis={}),
             ), clock={now})
             val result=resolveMusicBrainzSignedShard(store,data,sign(data),shard,genre,tag,12,2,4,3600,{now},true,{true}) {
-                adapter.lookup(it,tag)
+                adapter.lookup(it,tag) { true }
             } as MusicBrainzSignedShardSessionResult.Resolved
             assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.result.status)
             assertEquals(2,result.result.candidates.size)
