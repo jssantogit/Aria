@@ -1,0 +1,16 @@
+name: MusicBrainz roundtrip report offline contracts
+on:
+  push:
+    branches: [review/musicbrainz-roundtrip-report-offline-20261204]
+permissions:
+  contents: read
+jobs:
+  report-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify report accounting and freshness with synthetic fixtures only
+        run: python3 -m unittest discover -s scripts -p 'test_verify_musicbrainz_roundtrip_report.py' -v

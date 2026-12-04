@@ -9,7 +9,24 @@ INTEGRITY = "MB_ROUNDTRIP_INTEGRITY entries=12 shards=12 signature_verified=true
 AUTHORIZATION = "MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=73 denied=0"
 
 
-def fixture(root, *, live=None):
+LIVE = ("MB_REAL_INDEX_LIVE genres=12 attempts=31 accepted=12 "
+        "unavailable=7 rejected=12 changed_votes=3 identity_rejected=2 evidence_rejected=4")
+
+
+def stage(index):
+    first = index == 0
+    return (
+        f"MB_ROUNDTRIP_STAGE index={index} "
+        f"status={'TARGET_REACHED_WITH_GAPS' if first else 'TARGET_REACHED'} "
+        f"attempts={20 if first else 1} accepted=1 unavailable={7 if first else 0} "
+        f"rejected={12 if first else 0} proof_age_seconds=60 candidate_age_seconds=15 "
+        f"identity_rejected={2 if first else 0} evidence_rejected={4 if first else 0} "
+        f"tag_rejected={1 if first else 0} video_rejected={1 if first else 0} "
+        f"release_rejected={2 if first else 0}"
+    )
+
+
+def fixture(root, *, live=None, stages=None):
     expected = root / "expected.properties"
     expected.write_text(
         "entries=12\n" + "".join(f"entry.{i}.rows=1\n" for i in range(12)),
@@ -20,6 +37,9 @@ def fixture(root, *, live=None):
         INTEGRITY,
         AUTHORIZATION,
     ]
+    if stages is None:
+        stages = [stage(i) for i in range(12)] if live is not None else []
+    lines.extend(stages)
     if live is not None:
         lines.append(live)
     xml = root / "result.xml"
@@ -50,6 +70,40 @@ class RoundtripReportTest(unittest.TestCase):
             count, rows, stats = validate(expected, result, 12, require_live=True)
             self.assertEqual((12, 12, 31, 12), (count, rows, stats["attempts"], stats["accepted"]))
             self.assertEqual((2, 4), (stats["identity_rejected"], stats["evidence_rejected"]))
+
+    def test_live_stage_breakdown_is_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            expected, result = fixture(Path(directory), live=LIVE)
+            _, _, stats = validate(expected, result, 12, require_live=True)
+            self.assertEqual((1, 1, 2), tuple(stats[k] for k in
+                ("tag_rejected", "video_rejected", "release_rejected")))
+
+    def test_live_stages_reject_missing_duplicate_stale_or_inconsistent_proof(self):
+        good = [stage(i) for i in range(12)]
+        variants = [
+            good[:-1],
+            good + [good[-1]],
+            [good[1], good[0], *good[2:]],
+            [good[0].replace("proof_age_seconds=60", "proof_age_seconds=301"), *good[1:]],
+            [good[0].replace("candidate_age_seconds=15", "candidate_age_seconds=-1"), *good[1:]],
+            [good[0].replace("candidate_age_seconds=15", "candidate_age_seconds=61"), *good[1:]],
+            [good[0].replace("release_rejected=2", "release_rejected=3"), *good[1:]],
+            [good[0].replace("identity_rejected=2", "identity_rejected=3"), *good[1:]],
+            [good[0].replace("status=TARGET_REACHED_WITH_GAPS", "status=TARGET_REACHED"), *good[1:]],
+            [good[0].replace("attempts=20", "attempts=21"), *good[1:]],
+            [good[0].replace("accepted=1", "accepted=0"), *good[1:]],
+        ]
+        for stages in variants:
+            with self.subTest(stages=stages), tempfile.TemporaryDirectory() as directory:
+                expected, result = fixture(Path(directory), live=LIVE, stages=stages)
+                with self.assertRaises(ValueError):
+                    validate(expected, result, 12, require_live=True)
+
+    def test_synthetic_report_cannot_claim_live_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            expected, result = fixture(Path(directory), stages=[stage(0)])
+            with self.assertRaisesRegex(ValueError, "unexpected live proof"):
+                validate(expected, result, 12)
 
     def test_live_proof_is_mandatory_when_requested(self):
         with tempfile.TemporaryDirectory() as directory:

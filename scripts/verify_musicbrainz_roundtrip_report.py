@@ -15,6 +15,44 @@ AUTHORIZATION_PATTERN = re.compile(
     r"MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=(\d+) denied=0"
 )
 
+STAGE_PATTERN = re.compile(
+    r"MB_ROUNDTRIP_STAGE index=(\d+) status=([A-Z_]+) attempts=(\d+) "
+    r"accepted=(\d+) unavailable=(\d+) rejected=(\d+) "
+    r"proof_age_seconds=(-?\d+) candidate_age_seconds=(-?\d+) "
+    r"identity_rejected=(\d+) evidence_rejected=(\d+) "
+    r"tag_rejected=(\d+) video_rejected=(\d+) release_rejected=(\d+)"
+)
+
+
+def validate_stages(lines, count, aggregate):
+    """Reconcile each live shard with the final counters and freshness gate."""
+    if len(lines) != count:
+        raise ValueError("live stage count missing or duplicated")
+    totals = dict.fromkeys(
+        ("attempts", "accepted", "unavailable", "rejected", "identity_rejected",
+         "evidence_rejected", "tag_rejected", "video_rejected", "release_rejected"), 0
+    )
+    for expected_index, line in enumerate(lines):
+        match = STAGE_PATTERN.fullmatch(line)
+        if match is None:
+            raise ValueError("invalid live stage format")
+        index, status, *numbers = match.groups()
+        (attempts, accepted, unavailable, rejected, proof_age, candidate_age,
+         identity, evidence, tag, video, release) = map(int, numbers)
+        if (int(index) != expected_index or accepted != 1
+                or not 1 <= attempts <= 24 or attempts != accepted + unavailable + rejected
+                or status != ("TARGET_REACHED_WITH_GAPS" if unavailable else "TARGET_REACHED")
+                or not 0 <= candidate_age <= proof_age <= 300
+                or identity + evidence > rejected or tag + video + release != evidence):
+            raise ValueError("live stage accounting, scope or freshness inconsistent")
+        for key, value in zip(totals, (attempts, accepted, unavailable, rejected,
+                                      identity, evidence, tag, video, release)):
+            totals[key] += value
+    if any(totals[key] != aggregate[key] for key in totals if key in aggregate):
+        raise ValueError("live stages disagree with final aggregate")
+    return {key: totals[key] for key in ("tag_rejected", "video_rejected", "release_rejected")}
+
+
 def validate(expected_path, result_path, required, require_live=False):
     values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="ascii").splitlines())
     count = int(values["entries"])
@@ -55,6 +93,7 @@ def validate(expected_path, result_path, required, require_live=False):
         raise ValueError("authorization denial or revalidation proof inconsistent")
 
     live = [line for line in output_lines if line.startswith("MB_REAL_INDEX_LIVE ")]
+    stages = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_STAGE ")]
     if require_live:
         if len(live) != 1:
             raise ValueError("live MusicBrainz proof missing or duplicated")
@@ -79,8 +118,9 @@ def validate(expected_path, result_path, required, require_live=False):
             "identity_rejected": identity_rejected,
             "evidence_rejected": evidence_rejected,
         }
+        live_result.update(validate_stages(stages, count, live_result))
     else:
-        if live:
+        if live or stages:
             raise ValueError("unexpected live proof in synthetic-only validation")
         live_result = None
     return count, rows, live_result
@@ -100,5 +140,7 @@ if __name__ == "__main__":
             f"genres={live['genres']} attempts={live['attempts']} accepted={live['accepted']} "
             f"unavailable={live['unavailable']} rejected={live['rejected']} "
             f"changed_votes={live['changed_votes']} identity_rejected={live['identity_rejected']} "
-            f"evidence_rejected={live['evidence_rejected']}"
+            f"evidence_rejected={live['evidence_rejected']} "
+            f"tag_rejected={live['tag_rejected']} video_rejected={live['video_rejected']} "
+            f"release_rejected={live['release_rejected']}"
         )
