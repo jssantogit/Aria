@@ -117,17 +117,7 @@ internal class RoomRecordingRatingStore(
 
     override suspend fun explicitRatingSignal(recordingId: String): ExplicitRecordingRatingSignal {
         validateRecordingId(recordingId)
-        val rows = dao.snapshot(recordingId)
-        val current = rows.current
-        val latest = rows.latestChange
-        return ExplicitRecordingRatingSignal(
-            recordingId = recordingId,
-            currentRating = current?.ratingValue,
-            currentRatedAtEpochMs = current?.ratedAtEpochMs,
-            lastChangedAtEpochMs = latest?.changedAtEpochMs,
-            lastChangeDirection = latest?.direction(),
-            hasExplicitFeedback = latest != null,
-        )
+        return dao.snapshot(recordingId).toExplicitRatingSignal(recordingId)
     }
 
     private fun validateRecordingId(recordingId: String) {
@@ -153,12 +143,26 @@ internal class RoomRecordingRatingStore(
         },
     )
 
-    private fun RecordingRatingHistoryEntity.direction(): RecordingRatingDirection = when {
-        operation == RecordingRatingDao.OPERATION_CLEAR -> RecordingRatingDirection.CLEARED
-        previousRatingValue == null -> RecordingRatingDirection.INITIAL_SET
-        newRatingValue == null -> RecordingRatingDirection.CLEARED
-        newRatingValue > previousRatingValue -> RecordingRatingDirection.INCREASED
-        newRatingValue < previousRatingValue -> RecordingRatingDirection.DECREASED
-        else -> RecordingRatingDirection.UNCHANGED
-    }
+}
+
+private fun RecordingRatingHistoryEntity.direction(): RecordingRatingDirection = when {
+    operation == RecordingRatingDao.OPERATION_CLEAR -> RecordingRatingDirection.CLEARED
+    previousRatingValue == null -> RecordingRatingDirection.INITIAL_SET
+    newRatingValue == null -> RecordingRatingDirection.CLEARED
+    newRatingValue > previousRatingValue -> RecordingRatingDirection.INCREASED
+    newRatingValue < previousRatingValue -> RecordingRatingDirection.DECREASED
+    else -> RecordingRatingDirection.UNCHANGED
+}
+
+/** Shared exact projection for point reads and experimental bulk snapshots. */
+internal fun RecordingRatingSnapshotRows.toExplicitRatingSignal(recordingId: String): ExplicitRecordingRatingSignal {
+    val latest = latestChange
+    return ExplicitRecordingRatingSignal(
+        recordingId = recordingId,
+        currentRating = current?.ratingValue,
+        currentRatedAtEpochMs = current?.ratedAtEpochMs,
+        lastChangedAtEpochMs = latest?.changedAtEpochMs,
+        lastChangeDirection = latest?.direction(),
+        hasExplicitFeedback = latest != null,
+    )
 }

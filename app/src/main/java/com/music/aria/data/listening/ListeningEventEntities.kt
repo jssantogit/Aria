@@ -53,6 +53,17 @@ internal data class RecordingBehaviorSummaryRow(
     val lastEventAtEpochMs: Long?,
 )
 
+internal data class TemporalRecordingBehaviorSummaryRow(
+    val recordingId: String,
+    val starts: Long,
+    val completions: Long,
+    val earlySkips: Long,
+    val lateSkips: Long,
+    val interruptions: Long,
+    val totalListenedMs: Long,
+    val lastEventAtEpochMs: Long?,
+    val futureEventsPresent: Long,
+)
 
 /** Aggregates only terminal audible completion facts; never counts PLAYBACK_STARTED. */
 internal data class SmartPlaylistBehaviorEvidenceRow(

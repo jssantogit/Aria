@@ -253,6 +253,132 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "robolectric.dependency.repo.url",
         "https://maven-central.storage-download.googleapis.com/maven2/",
     )
+    // Do not enable arbitrary test stdout: catalog/provider tests can contain
+    // private evidence. Forward only the Lab's synthetic numeric rows.
+    val labOutputClasses = setOf(
+        "com.music.aria.data.listening.LabMatrixEvaluatorTest",
+        "com.music.aria.data.listening.LabRoomPairedEvaluatorTest",
+        "com.music.aria.data.listening.MusicTasteProfileLabTest",
+        "com.music.aria.data.listening.LabLatentFactorModelTest",
+        "com.music.aria.data.listening.LabItemMeanModelTest",
+        "com.music.aria.data.listening.LabAcousticGroupedRegressionTest",
+        "com.music.aria.data.listening.LabDiscoveryFactorProbeTest",
+        "com.music.aria.data.listening.LabPersonalPolarityRoomTest",
+        "com.music.aria.data.listening.LabPersonalArtistEvidenceRoomTest",
+        "com.music.aria.data.listening.LabPersonalOpportunityCalibrationTest",
+    )
+    val labMetricPattern = Regex(
+        """ARIA_LAB_METRIC_V2,(?:stars-vs-production|lexical-vs-rotation|stars-vs-relationships|stars-vs-production-drift|stars-vs-multi-interest|stars-vs-taste-drift|production-vs-taste-(?:clean|sparse|noisy|absent)|taste-inclusive-vs-independent|taste-guard-(?:sparse|noisy)|taste-union-vs-consensus|stars-vs-collaborative-factors|production-vs-collaborative-factors|collaborative-vs-temporal-factors|item-mean-vs-collaborative-factors|temporal-vs-support-weighted-factors|production-vs-temporal-validation-world[12]|temporal-vs-cold-(?:prior|target)-(?:clean|noisy|absent)|(?:temporal|mean|shuffled)-vs-acoustic-cold(?:-target)?|temporal-vs-exposure-rotation|temporal-vs-manual-completion|production-vs-personal-content-(?:clean|sparse|noisy|absent)|taste-vs-personal-content-clean|personal-aggregate-vs-recovery|personal-aggregate-vs-manual-context),[0-9]+,[0-9]+,10,(?:CALIBRATION|VALIDATION|HOLDOUT),[0-9]+,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9eE+.,-]+"""
+    )
+    val labAcousticPattern = Regex(
+        """ARIA_ACOUSTIC_REGRESSION_V1,(?:12345|67890),(?:aligned|independent),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){4}[0-9]+,[0-9]+,[0-9]+"""
+    )
+    val labAblationPattern = Regex(
+        """ARIA_ACOUSTIC_ABLATION_V2,(?:12345|67890),(?:aligned|independent),(?:[0-9]+,){2}(?:[0-9eE+.-]*,){5}[0-9]+,[0-9]+"""
+    )
+    val labDiversityPattern = Regex(
+        """ARIA_LAB_DIVERSITY_V1,34[01],(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){4}(?:[0-9eE+.-]*,){5}[0-9eE+.-]*"""
+    )
+    val labManualReplayPattern = Regex(
+        """ARIA_MANUAL_REPLAY_V1,350,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}[0-9]+,[0-9]+"""
+    )
+    val labManualStrataPattern = Regex(
+        """ARIA_MANUAL_STRATA_V1,350,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:FAMILIARITY,(?:NO_PRIOR_OBSERVATION|OBSERVED_WITHOUT_COMPLETION|PRIOR_COMPLETION)|RATING,(?:UNRATED|NEGATIVE|NEUTRAL|POSITIVE)),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}(?:[0-9]+,){6}[0-9]+"""
+    )
+    val labManualSignalPattern = Regex(
+        """ARIA_MANUAL_SIGNAL_V1,360,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){3}(?:[0-9eE+.-]*,){6}(?:[0-9]+,){8}[0-9]+"""
+    )
+    val labDiscoveryPattern = Regex(
+        """ARIA_DISCOVERY_REPLAY_V1,(?:12345,(?:350|370|371)|67890,37[23]),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9]+,[0-9]+,(?:[0-9eE+.-]*,){10}(?:[0-9]+,){6}[0-9]+"""
+    )
+    val labDiscoveryFactorPattern = Regex(
+        """ARIA_DISCOVERY_FACTOR_V1,(?:12345,38[01]|67890,38[23]),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){4}(?:[0-9eE+.-]*,){2}[0-9]+,(?:[0-9eE+.-]*,){9}(?:[0-9]+,){6}[0-9]+"""
+    )
+    val labPersonalDiscoveryPattern = Regex(
+        """ARIA_PERSONAL_DISCOVERY_V1,(?:12345,391|67890,392),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),[0-9]+,[0-9]+,(?:[0-9eE+.-]*,){10}(?:[0-9]+,){7}[0-9eE+.-]*,[0-9eE+.-]*"""
+    )
+    val labPersonalSessionPattern = Regex(
+        """ARIA_PERSONAL_SESSION_V1,390,(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:clean|sparse|noisy|absent|taste),8,(?:[0-8],){3}[0-5]?,(?:[0-8],){6}[0-5]?,(?:[0-8],){2}[0-8]"""
+    )
+    val labPersonalRecoveryPattern = Regex(
+        """ARIA_PERSONAL_RECOVERY_V1,(?:12345,394|67890,395),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),8,(?:[0-8],){7}[0-5]?,[0-5]?,(?:[0-8],){5}[0-8]"""
+    )
+    val labPersonalLanePattern = Regex(
+        """ARIA_PERSONAL_LANE_V1,(?:12345,396|67890,397),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){6}(?:[0-9eE+.-]*,){10}(?:[0-9]+,){6}[0-9]+"""
+    )
+    val labPersonalContextPattern = Regex(
+        """ARIA_PERSONAL_CONTEXT_V1,(?:12345,(?:398|400)|67890,(?:399|401)),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),8,[02],(?:[0-8],){3}[0-9.]*,[0-9.]*,-?[0-9.]*,[0-9.]+,[0-9.]+,-?[0-9.]+,(?:[0-8],){6}[0-5]?,[0-5]?,(?:[0-8],){5}[0-8]"""
+    )
+    val labPersonalPriorityPattern = Regex(
+        """ARIA_PERSONAL_PRIORITY_V1,(?:12345,402|67890,403),(?:FOCUSED|MULTI_CLUSTER|DRIFT|ECLECTIC|PASSIVE),(?:NONE|SPARSE|ACTIVE),(?:[0-9]+,){6}(?:[0-9eE+.-]*,){10}(?:[0-9]+,){6}[0-9]+"""
+    )
+    val labPersonalSparseLibraryPattern = Regex(
+        """ARIA_PERSONAL_SPARSE_LIBRARY_V1,1,4096,12,8,4,8,140,3956,48,400,16384,(?:[0-9eE+.-]+,){13}[0-9]+"""
+    )
+    val labPersonalSparseNoisePattern = Regex(
+        """ARIA_PERSONAL_SPARSE_NOISE_V2,2,(?:CLEAN|SPARSE|NOISY|ABSENT),1024,16,8,8,(?:[0-9]+,){3}(?:[0-9eE+.-]+,){6}(?:[0-9]+,){12}[0-9]+"""
+    )
+    val labPersonalSparseDepthPattern = Regex(
+        """ARIA_PERSONAL_SPARSE_DEPTH_V2,2,(?:CLEAN|SPARSE|NOISY|ABSENT),(?:SEEDED_STYLE|UNSEEDED_STYLE),1024,4,(?:[0-9]+,){8}[0-9]+"""
+    )
+    val labPersonalSparseExposurePattern = Regex(
+        """ARIA_PERSONAL_SPARSE_EXPOSURE_V2,2,(?:CLEAN|SPARSE|NOISY|ABSENT),1024,8,10,(?:[0-9]+,){13}[0-9]+"""
+    )
+    val labPersonalPolarityPattern = Regex(
+        """ARIA_PERSONAL_POLARITY_V1,1,(?:LIKED_STYLE|DISLIKED_STYLE|UNSEEDED_STYLE),384,164,2,(?:[0-9]+,){6}[0-9]+"""
+    )
+    val labPersonalOpportunityPattern = Regex(
+        """ARIA_PERSONAL_OPPORTUNITY_V1,1,(?:CLEAN|SPARSE|NOISY|ABSENT),1024,8,(?:[0-9]+,){12}[0-9]+"""
+    )
+    val labPersonalOpportunityCalibrationPattern = Regex(
+        """ARIA_PERSONAL_OPPORTUNITY_CAL_V2,1,CLEAN,1024,8,(?:[0-9]+,){26}[0-9]+"""
+    )
+    val labPersonalArtistConcentrationPattern = Regex(
+        """ARIA_PERSONAL_ARTIST_CONCENTRATION_V1,1,162,128,128,0,128,1,4,2,2,2,3,2,1,1"""
+    )
+    val labPersonalArtistMixedPolarityPattern = Regex(
+        """ARIA_PERSONAL_ARTIST_MIXED_POLARITY_V1,1,322,6,2,2,1,1,3,2,0\.6666666666666666"""
+    )
+    val labLogger = logger
+    addTestOutputListener(org.gradle.api.tasks.testing.TestOutputListener { descriptor, event ->
+        if (descriptor.className in labOutputClasses &&
+            event.destination == org.gradle.api.tasks.testing.TestOutputEvent.Destination.StdOut) {
+            event.message.lineSequence().map { it.trim() }
+                .filter { line ->
+                    line.length <= 512 && ((line.split(',').size == 33 && labMetricPattern.matches(line)) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabAcousticGroupedRegressionTest" &&
+                            ((line.split(',').size == 13 && labAcousticPattern.matches(line)) ||
+                                (line.split(',').size == 12 && labAblationPattern.matches(line)))) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabRoomPairedEvaluatorTest" &&
+                            ((line.split(',').size == 14 && labDiversityPattern.matches(line)) ||
+                                (line.split(',').size == 15 && labManualReplayPattern.matches(line)) ||
+                                (line.split(',').size == 22 && labManualStrataPattern.matches(line)) ||
+                                (line.split(',').size == 22 && labManualSignalPattern.matches(line)) ||
+                                (line.split(',').size == 24 && labDiscoveryPattern.matches(line)) ||
+                                (line.split(',').size == 26 && labPersonalDiscoveryPattern.matches(line)) ||
+                                (line.split(',').size == 20 && labPersonalSessionPattern.matches(line)) ||
+                                (line.split(',').size == 21 && labPersonalRecoveryPattern.matches(line)) ||
+                                (line.split(',').size == 28 && labPersonalLanePattern.matches(line)) ||
+                                (line.split(',').size == 28 && labPersonalPriorityPattern.matches(line)) ||
+                                (line.split(',').size == 26 && labPersonalSparseLibraryPattern.matches(line)) ||
+                                (line.split(',').size == 29 && labPersonalSparseNoisePattern.matches(line)) ||
+                                (line.split(',').size == 15 && labPersonalSparseDepthPattern.matches(line)) ||
+                                (line.split(',').size == 20 && labPersonalSparseExposurePattern.matches(line)) ||
+                                (line.split(',').size == 18 && labPersonalOpportunityPattern.matches(line)) ||
+                                (line.split(',').size == 30 && labPersonalContextPattern.matches(line)))) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabPersonalPolarityRoomTest" &&
+                            line.split(',').size == 13 && labPersonalPolarityPattern.matches(line)) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabPersonalOpportunityCalibrationTest" &&
+                            line.split(',').size == 32 && labPersonalOpportunityCalibrationPattern.matches(line)) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabPersonalArtistEvidenceRoomTest" &&
+                            ((line.split(',').size == 16 && labPersonalArtistConcentrationPattern.matches(line)) ||
+                                (line.split(',').size == 11 && labPersonalArtistMixedPolarityPattern.matches(line)))) ||
+                        (descriptor.className == "com.music.aria.data.listening.LabDiscoveryFactorProbeTest" &&
+                            line.split(',').size == 28 && labDiscoveryFactorPattern.matches(line)))
+                }
+                .forEach { labLogger.lifecycle(it) }
+        }
+    })
 }
 
 

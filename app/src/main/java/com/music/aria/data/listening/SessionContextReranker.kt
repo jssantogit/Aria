@@ -50,7 +50,7 @@ internal class SessionContextReranker(
         val latestOutcomes = if (currentSession == null) {
             emptyMap()
         } else {
-            latestAudibleTerminalOutcomes(contextReader.eventsForSession(currentSession.id))
+            latestAudibleTerminalOutcomes(contextReader.eventsForSession(currentSession.id), now)
         }
 
         return baseRanking
@@ -111,9 +111,13 @@ internal class SessionContextReranker(
         return SessionSignal(adjustment, setOf(reason))
     }
 
-    private fun latestAudibleTerminalOutcomes(events: List<ListeningEvent>): Map<String, ListeningEvent> {
+    private fun latestAudibleTerminalOutcomes(
+        events: List<ListeningEvent>,
+        cutoffEpochMs: Long,
+    ): Map<String, ListeningEvent> {
         val latest = LinkedHashMap<String, ListeningEvent>()
         for (event in events) {
+            if (event.occurredAtEpochMs > cutoffEpochMs) continue
             if (!event.isAudibleTerminalOutcome()) continue
             val previous = latest[event.recordingId]
             if (previous == null || EVENT_ORDER.compare(event, previous) > 0) {
@@ -132,7 +136,8 @@ internal class SessionContextReranker(
     }
 
     private fun safeAgeMs(nowEpochMs: Long, eventEpochMs: Long): Long {
-        if (eventEpochMs > nowEpochMs) return 0L
+        // Clock rollback or a malformed timestamp must not turn future evidence into a fresh signal.
+        if (eventEpochMs > nowEpochMs) return Long.MAX_VALUE
         return try {
             Math.subtractExact(nowEpochMs, eventEpochMs)
         } catch (_: ArithmeticException) {

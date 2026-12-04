@@ -80,6 +80,8 @@ internal class ControlledExplorationReranker(
         if (targetRating != null && (targetRating > policy.neutralRating || !targetRating.isFinite())) {
             return result
         }
+        // Unknown target history cannot prove that the slot needs another exploration candidate.
+        if (!target.base.base.features.behaviorSummaryReliable) return result
         // The desired slot is already providing controlled novelty; do not force another.
         if (isUnderexposed(target)) return result
 
@@ -113,6 +115,10 @@ internal class ControlledExplorationReranker(
 
     private fun isUnderexposed(candidate: DiversityRankedCandidate): Boolean {
         val features = candidate.base.base.features
+        // Unknown aggregate history is not proof of underexposure. In particular, a
+        // future-dated row makes the aggregate unusable without proving zero past behavior.
+        if (!features.behaviorSummaryReliable) return false
+
         val rating = features.explicitRating
         if (rating != null && (!rating.isFinite() || rating != policy.neutralRating)) return false
 

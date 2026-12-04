@@ -81,6 +81,30 @@ jobs:
           ORG_GRADLE_PROJECT_ariaRobolectricFrameworkDir: ${{ runner.temp }}/aria-robolectric
         run: ./gradlew --build-cache :app:testDevDebugUnitTest
 
+      # Opt-in recommendation PR only: validate the real JUnit evidence after
+      # the full unit-test task. Do not rerun Android or upload raw test stdout.
+      - name: Validate recommendation lab aggregate evidence
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/recommendation-v2-20261201'
+        run: |
+          python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_android_ci.py'
+          mkdir -p app/build/reports/recommendation-lab-evidence
+          python3 scripts/recommendation/report_personal_android_ci.py app/build/test-results/testDevDebugUnitTest > app/build/reports/recommendation-lab-evidence/report.json
+          echo 'Recommendation V1/V2, Room artist concentration/mixed-polarity, capped-polarity, independent opportunity and semantic contrast calibration (100 seeds across CLEAN/SPARSE/NOISY/RANDOMIZED_NOISY/ABSENT) validated; no production activation.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload recommendation lab aggregate evidence
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/recommendation-v2-20261201'
+        uses: actions/upload-artifact@v4
+        with:
+          name: recommendation-lab-evidence-${{ github.sha }}
+          path: app/build/reports/recommendation-lab-evidence/report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      # Compile the physical-device benchmark source without assembling app APKs.
+      - name: Compile recommendation Room device benchmark test
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/recommendation-v2-20261201'
+        run: ./gradlew --build-cache :app:compileDevDebugAndroidTestKotlin
+
       # Automix's cueing logic lives in commonMain, and its commonTest
       # regression is not exercised by :app:testDevDebugUnitTest.
       # This checks shared timing semantics on the JVM used by Android,
