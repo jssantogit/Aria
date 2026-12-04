@@ -10,7 +10,16 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderCapabilityPolicy
+import com.music.aria.data.providers.ProviderChoice
+import com.music.aria.data.providers.ProviderDescriptor
+import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderReadiness
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -23,6 +32,17 @@ class A0ServerAssociatedTransferTest {
     private val digest=MessageDigest.getInstance("SHA-256").digest(own)
         .joinToString(""){"%02x".format(it.toInt() and 255)}
     private val path="MySongs\\owner-tone.wav"
+    private val soulseek=ProviderKey("soulseek")
+
+    private fun policy()=ProviderCapabilityPolicy(
+        descriptors=listOf(ProviderDescriptor(soulseek,
+            setOf(ProviderCapability.DOWNLOAD),ProviderReadiness.READY)),
+        choices=mapOf(ProviderCapability.DOWNLOAD to listOf(
+            ProviderChoice(soulseek,true,0))),
+    )
+
+    @Before fun setUp() { SoulseekActiveSession.bindDownloadPermission(null) }
+    @After fun cleanUp() { SoulseekActiveSession.bindDownloadPermission(null) }
 
     @Test(timeout=18000)
     fun directAddressPeerInitAndSeparateFVerifyOnlyAuthorizedFile() {
@@ -515,7 +535,8 @@ class A0ServerAssociatedTransferTest {
 
     @Test
     fun revokingAccountClosesRegisteredAutoPeerTransferGeneration() {
-        val epoch=SoulseekActiveSession.generation()
+        val gate=ProviderPolicyGate(policy())
+        val epoch=requireNotNull(SoulseekActiveSession.admitAutoSession(gate))
         val transfer=A0ServerAssociatedTransfer(true)
         org.junit.Assert.assertTrue(
             SoulseekActiveSession.registerAutoTransfer(transfer,epoch))
