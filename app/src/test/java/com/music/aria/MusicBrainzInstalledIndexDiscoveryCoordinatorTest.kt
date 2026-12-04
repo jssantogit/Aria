@@ -1,0 +1,87 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.metadata.MusicBrainzCompactShardDescriptor
+import com.music.aria.data.catalog.metadata.MusicBrainzDurableBundleStore
+import com.music.aria.data.catalog.metadata.MusicBrainzShardLookupAdapter
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderCapabilityPolicy
+import com.music.aria.data.providers.ProviderCapabilityRegistry
+import com.music.aria.data.providers.ProviderChoice
+import com.music.aria.data.providers.ProviderKey
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderReadiness
+import com.music.aria.ui.MusicBrainzIndexGenreDiscoveryRequest
+import com.music.aria.ui.MusicBrainzInstalledIndexDiscoveryCoordinator
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
+import java.util.UUID
+
+class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
+    private val mb = BuiltInProviderKeys.MUSICBRAINZ
+    private val request = MusicBrainzIndexGenreDiscoveryRequest(
+        route = "mb:jazz-fusion",
+        generation = 7,
+        descriptor = MusicBrainzCompactShardDescriptor(
+            UUID(1L, 2L), "jazz fusion", 1_800_000_000L, 12, "a".repeat(64),
+        ),
+    )
+    private fun store(directory: java.nio.file.Path): MusicBrainzDurableBundleStore {
+        val key = KeyPairGenerator.getInstance("EC")
+            .apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        return MusicBrainzDurableBundleStore(directory, key.public)
+    }
+
+    @Test fun registryCapabilityBlocksIndexBeforeAnyDiskOrNetworkRead() = runBlocking {
+        val directory = java.nio.file.Files.createTempDirectory("mb-coordinator-policy")
+        try {
+            val entries = ProviderCapabilityRegistry.inventory()
+            val descriptors = ProviderCapabilityRegistry.descriptorsFrom(entries)
+            val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+                descriptors = descriptors,
+                choices = mapOf(
+                    ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(mb, true, 0)),
+                    ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(mb, true, 0)),
+                ),
+            ))
+            val coordinator = MusicBrainzInstalledIndexDiscoveryCoordinator(
+                store(directory), MusicBrainzShardLookupAdapter(), { gate },
+                clock = { 1_800_000_000L }, maxSnapshotAgeSeconds = 86_400,
+            )
+            val result = coordinator.resolve(request, activeRequest = { request })
+            assertNull(result)
+            assertTrue(java.nio.file.Files.list(directory).use { it.findAny().isEmpty })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun staleRouteGenerationBlocksIndexBeforeAnyDiskOrNetworkRead() = runBlocking {
+        val directory = java.nio.file.Files.createTempDirectory("mb-coordinator-route")
+        try {
+            val capabilities = setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.COMMUNITY_DISCOVERY)
+            val descriptor = com.music.aria.data.providers.ProviderDescriptor(
+                mb, capabilities, readiness = ProviderReadiness.READY,
+            )
+            val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+                descriptors = listOf(descriptor),
+                choices = mapOf(
+                    ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(mb, true, 0)),
+                    ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(mb, true, 0)),
+                ),
+            ))
+            val coordinator = MusicBrainzInstalledIndexDiscoveryCoordinator(
+                store(directory), MusicBrainzShardLookupAdapter(), { gate },
+                clock = { 1_800_000_000L }, maxSnapshotAgeSeconds = 86_400,
+            )
+            assertNull(coordinator.resolve(request, activeRequest = { request.copy(generation = 8) }))
+            assertTrue(java.nio.file.Files.list(directory).use { it.findAny().isEmpty })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+}
