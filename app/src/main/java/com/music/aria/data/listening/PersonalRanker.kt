@@ -2,7 +2,6 @@ package com.music.aria.data.listening
 
 import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 
 /** Caller-supplied canonical Recording candidate. Candidate generation is intentionally external. */
@@ -480,7 +479,10 @@ internal class PersonalRanker(
     }
 
     private fun decayingRecency(now: Long, occurredAt: Long, windowMs: Long): Double {
-        val ageMs = max(0.0, now.toDouble() - occurredAt.toDouble())
+        // A device clock rollback can make a persisted event appear to be in the future.
+        // Future evidence is not fresh evidence: abstain until the local clock catches up.
+        if (occurredAt > now) return 0.0
+        val ageMs = now.toDouble() - occurredAt.toDouble()
         if (ageMs >= windowMs.toDouble()) return 0.0
         return (1.0 - ageMs / windowMs.toDouble()).coerceIn(0.0, 1.0)
     }
