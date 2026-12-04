@@ -1,5 +1,6 @@
 package com.music.aria.ui
 
+import com.music.aria.data.catalog.metadata.MusicBrainzCompactShardDescriptor
 import com.music.aria.data.catalog.metadata.MusicBrainzManifestFloor
 import com.music.aria.data.catalog.metadata.MusicBrainzShardResolution
 import com.music.aria.data.catalog.metadata.MusicBrainzShardResolutionStatus
@@ -79,7 +80,8 @@ internal fun currentMusicBrainzShardResolution(
     val floor = resolved.floor
     val proofStartedAt = resolved.proofStartedAtEpochSeconds
     val resolvedAt = resolved.resolvedAtEpochSeconds
-    if (!authorized || currentFloor != floor || nowEpochSeconds < 0L ||
+    if (!authorized || currentFloor != floor ||
+        resolved.descriptor.snapshotEpochSeconds != floor.snapshotEpochSeconds || nowEpochSeconds < 0L ||
         maxSnapshotAgeSeconds < 0L || maxLiveProofAgeSeconds < 0L ||
         floor.snapshotEpochSeconds < 0L || proofStartedAt < floor.snapshotEpochSeconds ||
         proofStartedAt > resolvedAt || resolvedAt > nowEpochSeconds ||
@@ -126,3 +128,40 @@ internal fun musicBrainzShardCommunityShelf(
 ): HomeShelf? = currentMusicBrainzShardResolution(
     session, currentFloor, nowEpochSeconds, maxSnapshotAgeSeconds, maxLiveProofAgeSeconds, authorized,
 )?.let { musicBrainzShardCommunityShelf(it, existing, visibleRecordingMbids) }
+
+/** Distinct research-only request identity for a signed index, not a Last.fm snapshot. */
+internal data class MusicBrainzIndexGenreDiscoveryRequest(
+    val route: String,
+    val generation: Long,
+    val descriptor: MusicBrainzCompactShardDescriptor,
+)
+
+internal data class MusicBrainzIndexGenreDiscoverySession(
+    val request: MusicBrainzIndexGenreDiscoveryRequest,
+    val signed: MusicBrainzSignedShardSessionResult,
+)
+
+/**
+ * Reject a response for an old route, request generation or signed shard even
+ * if the entire bundle shares a current manifest floor. The caller must obtain
+ * the active request from trusted taxonomy and recheck its actual provider
+ * lease around publication and actions. This pure seam is not a runtime grant.
+ */
+internal fun currentMusicBrainzIndexGenreDiscoveryResolution(
+    session: MusicBrainzIndexGenreDiscoverySession,
+    activeRequest: MusicBrainzIndexGenreDiscoveryRequest?,
+    currentFloor: MusicBrainzManifestFloor?,
+    nowEpochSeconds: Long,
+    maxSnapshotAgeSeconds: Long,
+    maxLiveProofAgeSeconds: Long,
+    authorized: Boolean,
+): MusicBrainzShardResolution? {
+    val request = session.request
+    if (activeRequest != request || request.route.isBlank() || request.generation < 0L)
+        return null
+    val signed = session.signed as? MusicBrainzSignedShardSessionResult.Resolved ?: return null
+    if (signed.descriptor != request.descriptor) return null
+    return currentMusicBrainzShardResolution(
+        signed, currentFloor, nowEpochSeconds, maxSnapshotAgeSeconds, maxLiveProofAgeSeconds, authorized,
+    )
+}
