@@ -800,8 +800,10 @@ class MusicBrainzCompactManifestTest {
                 as MusicBrainzManifestBundleAdmission.Available
             val oldPath=directory.resolve("musicbrainz-bundle-${initial.manifest.floor.manifestSha256}.bin")
             val abandoned=directory.resolve(".mb-bundle-crash.tmp")
+            val abandonedFloor=directory.resolve(".manifest-floor-crash.tmp")
             val unrelated=directory.resolve("operator-note.txt")
             java.nio.file.Files.write(abandoned,byteArrayOf(1,2,3))
+            java.nio.file.Files.write(abandonedFloor,byteArrayOf(7,8,9))
             java.nio.file.Files.write(unrelated,byteArrayOf(4,5,6))
             val next=manifest(generation=2)
             val latest=store.install(next,sign(next),listOf(shard),now,3600){true}
@@ -811,11 +813,12 @@ class MusicBrainzCompactManifestTest {
             assertTrue(java.nio.file.Files.exists(currentPath))
             val cleanup=store.cleanupUnreferencedBundles()!!
             assertEquals(1,cleanup.removedBundles)
-            assertEquals(1,cleanup.removedTemporaryFiles)
+            assertEquals(2,cleanup.removedTemporaryFiles)
             assertEquals(currentPath.fileName.toString(),cleanup.retainedBundleName)
             assertFalse(java.nio.file.Files.exists(oldPath))
             assertTrue(java.nio.file.Files.exists(currentPath))
             assertFalse(java.nio.file.Files.exists(abandoned))
+            assertFalse(java.nio.file.Files.exists(abandonedFloor))
             assertTrue(java.nio.file.Files.exists(unrelated))
             assertEquals(latest.manifest,(store.readCurrent(now,3600){true}
                 as MusicBrainzManifestBundleAdmission.Available).manifest)
