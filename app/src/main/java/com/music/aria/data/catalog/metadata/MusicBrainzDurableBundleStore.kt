@@ -149,6 +149,9 @@ internal class MusicBrainzDurableBundleStore(
             MusicBrainzBundleCleanupResult(removedBundles, removedTemporaryFiles, keep)
         }
 
+    /** Read only the committed floor; no enrollment or mutation is possible. */
+    fun currentFloor(): MusicBrainzManifestFloor? = floors.currentFloor()
+
     fun isCurrent(floor: MusicBrainzManifestFloor): Boolean = floors.isCurrent(floor)
 
     private fun bundlePath(floor: MusicBrainzManifestFloor): Path =
