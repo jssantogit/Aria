@@ -3,6 +3,7 @@ package com.music.aria
 import com.music.aria.data.catalog.metadata.MusicBrainzCompactShardDescriptor
 import com.music.aria.data.catalog.metadata.MusicBrainzDurableBundleStore
 import com.music.aria.data.catalog.metadata.MusicBrainzShardLookupAdapter
+import com.music.aria.data.catalog.metadata.MusicBrainzSignedShardSessionResult
 import com.music.aria.data.catalog.metadata.MusicBrainzTransport
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
@@ -11,7 +12,10 @@ import com.music.aria.data.providers.ProviderCapabilityRegistry
 import com.music.aria.data.providers.ProviderChoice
 import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.data.providers.ProviderReadiness
+import com.music.aria.ui.MusicBrainzIndexGenreDiscoveryLeaseSession
 import com.music.aria.ui.MusicBrainzIndexGenreDiscoveryRequest
+import com.music.aria.ui.MusicBrainzIndexGenreDiscoverySession
+import com.music.aria.ui.acquireMusicBrainzIndexGenreDiscoveryLease
 import com.music.aria.ui.MusicBrainzInstalledIndexDiscoveryCoordinator
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
@@ -94,4 +98,48 @@ class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
             directory.toFile().deleteRecursively()
         }
     }
+    @Test fun heldIndexSessionIsRejectedWhenRuntimePolicyGateInstanceChanges() = runBlocking {
+        val directory = java.nio.file.Files.createTempDirectory("mb-coordinator-gate-replaced")
+        try {
+            fun readyGate(): ProviderPolicyGate {
+                val descriptor = com.music.aria.data.providers.ProviderDescriptor(
+                    mb,
+                    setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.COMMUNITY_DISCOVERY),
+                    readiness = ProviderReadiness.READY,
+                )
+                return ProviderPolicyGate(ProviderCapabilityPolicy(
+                    descriptors = listOf(descriptor),
+                    choices = mapOf(
+                        ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(mb, true, 0)),
+                        ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(mb, true, 0)),
+                    ),
+                ))
+            }
+            val oldGate = readyGate()
+            val newGate = readyGate()
+            val lease = requireNotNull(acquireMusicBrainzIndexGenreDiscoveryLease(oldGate))
+            val state = MusicBrainzIndexGenreDiscoveryLeaseSession(
+                MusicBrainzIndexGenreDiscoverySession(
+                    request,
+                    MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,
+                ),
+                lease,
+                oldGate,
+            )
+            val coordinator = MusicBrainzInstalledIndexDiscoveryCoordinator(
+                store(directory), unusedAdapter(), { newGate },
+                clock = { 1_800_000_000L }, maxSnapshotAgeSeconds = 86_400,
+            )
+            assertNull(coordinator.currentResolution(
+                state, activeRequest = { request }, maxLiveProofAgeSeconds = 300,
+            ))
+            assertNull(coordinator.currentResolution(
+                state, activeRequest = { request.copy(generation = 8) }, maxLiveProofAgeSeconds = 300,
+            ))
+            assertTrue(java.nio.file.Files.list(directory).use { it.count() == 0L })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
 }
