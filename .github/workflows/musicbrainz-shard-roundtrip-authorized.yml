@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 770732d936ca54510930dd3984ffe75ba3c17815
+          ref: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
           path: exporter
           persist-credentials: false
       - name: Projection, taxonomy and roundtrip contracts before bulk access
