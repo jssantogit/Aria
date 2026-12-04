@@ -82,6 +82,28 @@ sealed interface DownloadState {
 object Downloads {
 
     private const val TAG = "BitChord"
+    internal const val SOULSEEK_MANUAL_REVIEW_ACTIVITY_CLASS =
+        "com.music.aria.acquisition.a0.A0RetainedCandidateReviewActivity"
+    internal const val EXTRA_MANUAL_REVIEW_SESSION =
+        "bitchord.soulseek.manual.review_session"
+    internal const val EXTRA_MANUAL_REVIEW_TOKEN =
+        "bitchord.soulseek.manual.review_token"
+    internal const val EXTRA_MANUAL_REVIEW_INDICES =
+        "bitchord.soulseek.manual.review_indices"
+    internal const val EXTRA_MANUAL_QUERY = "bitchord.soulseek.manual.query"
+    internal const val EXTRA_MANUAL_ALBUM = "bitchord.soulseek.manual.album"
+    internal const val EXTRA_MANUAL_DURATION_SECONDS =
+        "bitchord.soulseek.manual.duration_seconds"
+    internal const val EXTRA_BATCH_QUERIES = "bitchord.soulseek.batch.queries"
+    internal const val EXTRA_BATCH_ALBUMS = "bitchord.soulseek.batch.albums"
+    internal const val EXTRA_BATCH_DURATIONS = "bitchord.soulseek.batch.durations"
+
+    internal data class SoulseekManualReviewLaunch(
+        val sessionId:String,
+        val token:String,
+        val originalIndices:List<Int>,
+        val entries:List<SoulseekBatchPlan.Entry>,
+    )
     private const val KEY_SAVED_METADATA = "downloaded_tracks_metadata"
     private const val KEY_SAVED_COLLECTIONS = "downloaded_collections"
 
@@ -251,6 +273,32 @@ object Downloads {
         _manualReviewBusy.asStateFlow()
     internal val soulseekAutoReviews:StateFlow<Map<String,SoulseekAutoReviewPlan>> =
         _autoReviews.asStateFlow()
+
+    /** Reserve a one-use, process-local review lease for the exact remaining
+     * MANUAL_REVIEW slots. The Intent receives only their bounded display data.
+     */
+    internal fun reserveSoulseekManualReview(
+        sessionId:String,
+    ):SoulseekManualReviewLaunch? = synchronized(lock) {
+        if(sessionId.isBlank() || openManualReviews.hasOpen ||
+            autoRequests.isNotEmpty() || sessionId in running || sessionId in pending)
+            return@synchronized null
+        val plan=_autoReviews.value[sessionId] ?:return@synchronized null
+        if(!plan.manualAllowed || !plan.hasRetainedCandidates ||
+            plan.qualityProfile==null)return@synchronized null
+        val token=openManualReviews.reserve(sessionId) ?:return@synchronized null
+        _manualReviewBusy.value=true
+        SoulseekManualReviewLaunch(sessionId,token,
+            plan.manualIndices.toList(),plan.manualEntries.toList())
+    }
+
+    /** Release a reservation only if no Activity has consumed its token. */
+    internal fun cancelSoulseekManualReviewReservation(sessionId:String,token:String) {
+        synchronized(lock) {
+            if(openManualReviews.cancelUnclaimed(sessionId,token))
+                _manualReviewBusy.value=openManualReviews.hasOpen
+        }
+    }
 
     /**
      * Clear only the visual record, never the physical attempt fence.

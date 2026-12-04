@@ -37,9 +37,18 @@ internal class SoulseekManualReviewLeaseGate {
     @Synchronized fun ownsClaimed(sessionId:String,token:String):Boolean =
         leases[sessionId]?.let { it.token==token && it.claimed }==true
 
-    /** A different, recreated or stale Activity cannot release the worker. */
+    /** A failed Activity launch may release only its still-unclaimed reservation. */
+    @Synchronized fun cancelUnclaimed(sessionId:String,token:String):Boolean {
+        val lease=leases[sessionId] ?:return false
+        if(lease.token!=token || lease.claimed)return false
+        leases.remove(sessionId)
+        return true
+    }
+
+    /** A different, recreated or stale Activity cannot release a claimed worker. */
     @Synchronized fun close(sessionId:String,token:String):Boolean {
-        if(leases[sessionId]?.token!=token)return false
+        val lease=leases[sessionId] ?:return false
+        if(lease.token!=token || !lease.claimed)return false
         leases.remove(sessionId)
         return true
     }

@@ -1,5 +1,7 @@
 package com.music.aria.ui.components
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
@@ -10,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.music.aria.BuildConfig
 import com.music.aria.R
 import com.music.aria.data.model.ROW_ART_PX
 import com.music.aria.ui.player.rememberPlaybackArtworkImageModel
@@ -221,6 +225,8 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     // Newest ask last, the order the queue will actually reach them in.
     val items = remember(session.items) { session.items.sortedBy { it.sequence } }
     val autoTracks by Downloads.soulseekAutoTrackRows.collectAsStateWithLifecycle()
+    val autoReviews by Downloads.soulseekAutoReviews.collectAsStateWithLifecycle()
+    val manualReviewBusy by Downloads.soulseekManualReviewBusy.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -327,6 +333,67 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                             })
                             Spacer(Modifier.height(6.dp))
                         }
+                    }
+                }
+
+                val review=autoReviews[item.videoId]
+                if(BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" &&
+                    item.progress.settled && !manualReviewBusy &&
+                    review?.manualAllowed==true && review.hasRetainedCandidates) {
+                    Row(
+                        modifier=Modifier.fillMaxWidth()
+                            .padding(start=82.dp,end=20.dp,bottom=8.dp),
+                        horizontalArrangement=Arrangement.End,
+                        verticalAlignment=Alignment.CenterVertically,
+                    ) {
+                        NativeInlineTextAction(
+                            label="Revisar candidatos (${review.needsManualReview})",
+                            subdued=true,
+                            onClick={
+                                val launch=Downloads.reserveSoulseekManualReview(item.videoId)
+                                if(launch==null) {
+                                    Toast.makeText(context,
+                                        "A revisão não está mais disponível.",
+                                        Toast.LENGTH_SHORT).show()
+                                }else {
+                                    val intent=Intent().apply {
+                                        setClassName(context,
+                                            Downloads.SOULSEEK_MANUAL_REVIEW_ACTIVITY_CLASS)
+                                        putExtra(Downloads.EXTRA_MANUAL_REVIEW_SESSION,
+                                            launch.sessionId)
+                                        putExtra(Downloads.EXTRA_MANUAL_REVIEW_TOKEN,
+                                            launch.token)
+                                        putExtra(Downloads.EXTRA_MANUAL_REVIEW_INDICES,
+                                            launch.originalIndices.toIntArray())
+                                        if(launch.entries.size==1) {
+                                            val entry=launch.entries.single()
+                                            putExtra(Downloads.EXTRA_MANUAL_QUERY,entry.query)
+                                            putExtra(Downloads.EXTRA_MANUAL_ALBUM,
+                                                entry.album.orEmpty())
+                                            putExtra(Downloads.EXTRA_MANUAL_DURATION_SECONDS,
+                                                entry.durationSeconds ?: 0)
+                                        }else {
+                                            putStringArrayListExtra(Downloads.EXTRA_BATCH_QUERIES,
+                                                ArrayList(launch.entries.map { it.query }))
+                                            putStringArrayListExtra(Downloads.EXTRA_BATCH_ALBUMS,
+                                                ArrayList(launch.entries.map { it.album.orEmpty() }))
+                                            putExtra(Downloads.EXTRA_BATCH_DURATIONS,
+                                                launch.entries.map { it.durationSeconds ?: 0 }.toIntArray())
+                                        }
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    try {
+                                        context.startActivity(intent)
+                                    }catch(_:Exception) {
+                                        Downloads.cancelSoulseekManualReviewReservation(
+                                            launch.sessionId,launch.token)
+                                        Toast.makeText(context,
+                                            "Não foi possível abrir a revisão.",
+                                            Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }

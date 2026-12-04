@@ -11,7 +11,8 @@ import java.util.Locale
  * A successful A3 publication is never eligible for another manual transfer.
  * A RECONCILE, CANCELLED or NOT_STARTED state blocks the entire recovery
  * action: the disk/account state must be checked before touching any peer.
- * Peer IDs, remote paths, claims and credentials are NOT retained here.
+ * Peer IDs, remote paths and claims live only in this process-local review plan;
+ * credentials are never retained, and no peer data is persisted or logged.
  */
 internal class SoulseekAutoReviewPlan private constructor(
     val rows:List<Row>,

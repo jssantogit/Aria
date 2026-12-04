@@ -55,6 +55,21 @@ class SoulseekManualReviewLeaseGateTest {
         assertFalse(gate.ownsClaimed("s",token))
     }
 
+    @Test fun unclaimedReservationCanBeCancelledButClaimedLeaseCannot() {
+        val gate=SoulseekManualReviewLeaseGate()
+        val pending=gate.reserve("s")!!
+        assertFalse(gate.close("s",pending))
+        assertTrue(gate.cancelUnclaimed("s",pending))
+        assertFalse(gate.hasOpen)
+
+        val claimed=gate.reserve("s")!!
+        assertTrue(gate.claim("s",claimed))
+        assertFalse(gate.cancelUnclaimed("s",claimed))
+        assertTrue(gate.hasOpen)
+        assertTrue(gate.close("s",claimed))
+        assertFalse(gate.hasOpen)
+    }
+
     @Test fun invalidSessionCannotReserve() {
         val gate=SoulseekManualReviewLeaseGate()
         assertNull(gate.reserve(""))

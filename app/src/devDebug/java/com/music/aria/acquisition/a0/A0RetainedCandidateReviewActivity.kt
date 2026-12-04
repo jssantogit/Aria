@@ -47,29 +47,31 @@ class A0RetainedCandidateReviewActivity:Activity() {
             return
         }
         val session=intent.getStringExtra(
-            "bitchord.soulseek.manual.review_session").orEmpty()
+            Downloads.EXTRA_MANUAL_REVIEW_SESSION).orEmpty()
         val token=intent.getStringExtra(
-            "bitchord.soulseek.manual.review_token").orEmpty()
+            Downloads.EXTRA_MANUAL_REVIEW_TOKEN).orEmpty()
         val indices=intent.getIntArrayExtra(
-            "bitchord.soulseek.manual.review_indices")?.toList().orEmpty()
-        val entries=if(intent.hasExtra("bitchord.soulseek.batch.queries")) {
+            Downloads.EXTRA_MANUAL_REVIEW_INDICES)?.toList().orEmpty()
+        val entries=if(intent.hasExtra(Downloads.EXTRA_BATCH_QUERIES)) {
             SoulseekBatchPayload.decode(
-                intent.getStringArrayListExtra("bitchord.soulseek.batch.queries"),
-                intent.getStringArrayListExtra("bitchord.soulseek.batch.albums"),
-                intent.getIntArrayExtra("bitchord.soulseek.batch.durations"))
+                intent.getStringArrayListExtra(Downloads.EXTRA_BATCH_QUERIES),
+                intent.getStringArrayListExtra(Downloads.EXTRA_BATCH_ALBUMS),
+                intent.getIntArrayExtra(Downloads.EXTRA_BATCH_DURATIONS))
         }else {
             listOf(SoulseekBatchPlan.Entry(
                 "single-review",
-                intent.getStringExtra("bitchord.soulseek.manual.query").orEmpty(),
-                intent.getStringExtra("bitchord.soulseek.manual.album")
+                intent.getStringExtra(Downloads.EXTRA_MANUAL_QUERY).orEmpty(),
+                intent.getStringExtra(Downloads.EXTRA_MANUAL_ALBUM)
                     ?.takeIf { it.isNotBlank() },
-                intent.getIntExtra("bitchord.soulseek.manual.duration_seconds",0)
+                intent.getIntExtra(Downloads.EXTRA_MANUAL_DURATION_SECONDS,0)
                     .takeIf { it in 15..7200 }))
         }
         if(session.isBlank() || token.isBlank() || entries==null ||
             indices.size!=entries.size || indices.distinct().size!=indices.size ||
             !Downloads.validSoulseekManualReview(
                 session,token,indices,entries)) {
+            if(session.isNotBlank() && token.isNotBlank())
+                Downloads.cancelSoulseekManualReviewReservation(session,token)
             Toast.makeText(this,
                 "Revisão expirada. Nenhum arquivo será transferido.",
                 Toast.LENGTH_LONG).show()
