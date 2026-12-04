@@ -172,6 +172,24 @@ class SessionContextRerankerTest {
     }
 
     @Test
+    fun `future terminal event does not mask the latest valid session outcome`() = runTest {
+        val base = ranked("recording-a", 50.0)
+        val reader = FakeSessionContextReader(
+            current = session(lastActivity = NOW),
+            events = listOf(
+                event("past-complete", "recording-a", ListeningEventType.PLAYBACK_COMPLETED, NOW - 1_000L, 180_000L),
+                event("future-early", "recording-a", ListeningEventType.PLAYBACK_SKIPPED_EARLY, NOW + 1_000L, 1_000L),
+            ),
+        )
+
+        val result = reranker(reader, NOW).rerank(listOf(base)).single()
+        val expected = -8.0 * (1.0 - 1_000.0 / (2.0 * 60.0 * 60.0 * 1_000.0))
+
+        assertEquals(expected, result.sessionAdjustment, EPSILON)
+        assertEquals(setOf(SessionContextReason.SESSION_RECENTLY_COMPLETED), result.sessionReasons)
+    }
+
+    @Test
     fun `invalid session policy is rejected deterministically`() {
         assertTrue(runCatching { SessionContextPolicy(contextWindowMs = 0L) }.exceptionOrNull() is IllegalArgumentException)
         assertTrue(runCatching { SessionContextPolicy(completionAdjustment = 1.0) }.exceptionOrNull() is IllegalArgumentException)

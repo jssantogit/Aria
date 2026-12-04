@@ -12,7 +12,11 @@ internal data class RecommendationEvidence(
 )
 
 internal fun interface RecommendationEvidenceReader {
-    suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence>
+    suspend fun read(
+        recordingIds: List<String>,
+        recentEventLimit: Int,
+        cutoffEpochMs: Long? = null,
+    ): Map<String, RecommendationEvidence>
 
     /** Optional scope spanning all ranker chunks; default readers retain their existing contract. */
     suspend fun <T> withReadScope(recordingCount: Int, block: suspend () -> T): T = block()
@@ -53,14 +57,19 @@ internal class RoomRecommendationEvidenceReader(
     override suspend fun read(
         recordingIds: List<String>,
         recentEventLimit: Int,
+        cutoffEpochMs: Long?,
     ): Map<String, RecommendationEvidence> {
         require(recordingIds.all { it.isNotBlank() })
         require(recentEventLimit > 0)
         val unique = recordingIds.distinct()
-        return withReadScope(unique.size) { readChunks(unique, recentEventLimit) }
+        return withReadScope(unique.size) { readChunks(unique, recentEventLimit, cutoffEpochMs) }
     }
 
-    private suspend fun readChunks(unique: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence> {
+    private suspend fun readChunks(
+        unique: List<String>,
+        recentEventLimit: Int,
+        cutoffEpochMs: Long?,
+    ): Map<String, RecommendationEvidence> {
         val result = LinkedHashMap<String, RecommendationEvidence>(unique.size)
         val ratingDao = database.recordingRatingDao()
         val eventDao = database.listeningEventDao()
@@ -85,8 +94,13 @@ internal class RoomRecommendationEvidenceReader(
                     RecommendationEvidence(
                         rating = RecordingRatingSnapshotRows(current[id], latest[id]).toExplicitRatingSignal(id),
                         summary = summary,
-                        recentEvents = if (id in summaries) events.recentEventsForRecording(id, recentEventLimit)
-                            else emptyList(),
+                        recentEvents = if (id !in summaries) {
+                            emptyList()
+                        } else if (cutoffEpochMs == null) {
+                            events.recentEventsForRecording(id, recentEventLimit)
+                        } else {
+                            events.recentEventsForRecordingAtOrBefore(id, cutoffEpochMs, recentEventLimit)
+                        },
                     )
                 }
             }

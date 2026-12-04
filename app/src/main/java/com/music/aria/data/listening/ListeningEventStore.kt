@@ -27,6 +27,13 @@ internal interface ListeningBehaviorReader {
         limit: Int = DEFAULT_RECENT_EVENT_LIMIT,
     ): List<ListeningEvent>
 
+    /** Returns the newest bounded events at or before the ranking decision cutoff. */
+    suspend fun recentEventsForRecordingAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+        limit: Int = DEFAULT_RECENT_EVENT_LIMIT,
+    ): List<ListeningEvent>
+
     suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummary
 
     private companion object {
@@ -136,6 +143,17 @@ internal class RoomListeningEventStore(
         require(recordingId.isNotBlank())
         require(limit > 0)
         return dao.recentEventsForRecording(recordingId, limit).map(ListeningEventEntity::toDomain)
+    }
+
+    override suspend fun recentEventsForRecordingAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+        limit: Int,
+    ): List<ListeningEvent> {
+        require(recordingId.isNotBlank())
+        require(limit > 0)
+        return dao.recentEventsForRecordingAtOrBefore(recordingId, cutoffEpochMs, limit)
+            .map(ListeningEventEntity::toDomain)
     }
 
     override suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummary {

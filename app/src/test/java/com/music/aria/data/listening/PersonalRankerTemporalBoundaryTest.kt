@@ -47,13 +47,15 @@ class PersonalRankerTemporalBoundaryTest {
             )
             writeTime = future
             ratings.setRecordingRating("future-rating", 5.0)
-            events.recordPlaybackStarted(
-                PlaybackStart(
-                    recordingId = "future-listen",
-                    selectionIntent = SelectionIntent.MANUAL,
-                    selectionOrigin = SelectionOrigin.LIBRARY,
-                ),
-            )
+            repeat(55) {
+                events.recordPlaybackStarted(
+                    PlaybackStart(
+                        recordingId = "future-listen",
+                        selectionIntent = SelectionIntent.MANUAL,
+                        selectionOrigin = SelectionOrigin.LIBRARY,
+                    ),
+                )
+            }
             events.recordPlaybackEnded(
                 PlaybackEnd(
                     recordingId = "future-listen",
@@ -63,8 +65,12 @@ class PersonalRankerTemporalBoundaryTest {
                 ),
             )
 
-            val ranked = PersonalRanker(events, ratings, nowEpochMs = { now }).rank(
-                listOf("future-rating", "future-listen").map(::RecommendationCandidate),
+            val ranker = PersonalRanker(events, ratings, nowEpochMs = { now })
+            val candidates = listOf("future-rating", "future-listen").map(::RecommendationCandidate)
+            val ranked = ranker.rank(candidates).associateBy { it.recordingId }
+            val grouped = ranker.rankWithEvidence(
+                candidates,
+                RoomRecommendationEvidenceReader(database),
             ).associateBy { it.recordingId }
 
             val rated = requireNotNull(ranked["future-rating"])
@@ -81,6 +87,10 @@ class PersonalRankerTemporalBoundaryTest {
             assertFalse(RecommendationReason.COMPLETION_HEAVY in listened.reasons)
             assertTrue(RecommendationReason.MANUAL_SELECTION_SIGNAL in listened.reasons)
             assertFalse(RecommendationReason.RECENT_LISTEN_COOLDOWN in listened.reasons)
+
+            val groupedListened = requireNotNull(grouped["future-listen"])
+            assertEquals(1, groupedListened.features.manualSelections)
+            assertEquals(0.0, groupedListened.components.recentListeningCooldown, 0.0)
         } finally {
             database.close()
         }

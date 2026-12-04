@@ -147,6 +147,22 @@ internal interface ListeningEventDao {
         limit: Int,
     ): List<ListeningEventEntity>
 
+    /** Applies the decision cutoff before LIMIT so future rows cannot crowd out valid history. */
+    @Query(
+        """
+        SELECT * FROM listening_event
+        WHERE recordingId = :recordingId
+          AND occurredAtEpochMs <= :cutoffEpochMs
+        ORDER BY occurredAtEpochMs DESC, id DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun recentEventsForRecordingAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+        limit: Int,
+    ): List<ListeningEventEntity>
+
     @Query(
         """
         SELECT

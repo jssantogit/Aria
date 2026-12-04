@@ -433,6 +433,14 @@ class PersonalRankerTest {
             limit: Int,
         ): List<ListeningEvent> = recentEvents[recordingId].orEmpty().take(limit)
 
+        override suspend fun recentEventsForRecordingAtOrBefore(
+            recordingId: String,
+            cutoffEpochMs: Long,
+            limit: Int,
+        ): List<ListeningEvent> = recentEvents[recordingId].orEmpty()
+            .filter { it.occurredAtEpochMs <= cutoffEpochMs }
+            .take(limit)
+
         override suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummary =
             summaries[recordingId] ?: RecordingBehaviorSummary(
                 recordingId = recordingId,

@@ -240,8 +240,9 @@ internal class PersonalRanker(
         val recordingId = candidate.recordingId
         val ratingSignal = ratingReader.explicitRatingSignal(recordingId)
         val summary = behaviorReader.behaviorSummary(recordingId)
-        val recentEvents = behaviorReader.recentEventsForRecording(
+        val recentEvents = behaviorReader.recentEventsForRecordingAtOrBefore(
             recordingId = recordingId,
+            cutoffEpochMs = now,
             limit = policy.recentEventLimit,
         )
         return scoreOne(recordingId, ratingSignal, summary, recentEvents, now)

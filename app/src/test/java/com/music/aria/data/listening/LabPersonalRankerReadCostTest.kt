@@ -169,6 +169,14 @@ class LabPersonalRankerReadCostTest {
             recent++
             return delegate.recentEventsForRecording(recordingId, limit)
         }
+        override suspend fun recentEventsForRecordingAtOrBefore(
+            recordingId: String,
+            cutoffEpochMs: Long,
+            limit: Int,
+        ): List<ListeningEvent> {
+            recent++
+            return delegate.recentEventsForRecordingAtOrBefore(recordingId, cutoffEpochMs, limit)
+        }
     }
 
     private class CountingRating(private val delegate: ExplicitRecordingRatingReader) : ExplicitRecordingRatingReader by delegate {
