@@ -114,6 +114,17 @@ internal object ProviderCapabilityRegistry {
         )
         add(
             ProviderInventoryEntry(
+                key = BuiltInProviderKeys.MUSICBRAINZ,
+                capability = ProviderCapability.COMMUNITY_DISCOVERY,
+                tab = ProviderSettingsTab.CATALOG,
+                displayName = "MusicBrainz (Índice comunitário)",
+                readiness = ProviderReadiness.NOT_IMPLEMENTED,
+                supportsReordering = false,
+                notes = "Índice assinado experimental; aguarda armazenamento Android, chave confiável e consumidor autorizado",
+            ),
+        )
+        add(
+            ProviderInventoryEntry(
                 key = BuiltInProviderKeys.ITUNES,
                 capability = ProviderCapability.CATALOG_SEARCH,
                 tab = ProviderSettingsTab.CATALOG,
