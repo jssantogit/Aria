@@ -32,7 +32,7 @@ jobs:
           for attempt in 1 2 3; do
             if ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
               :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest.installedSession*' \
-              --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \\
+              --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \
               --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' >"$log" 2>&1; then
               cat "$log"
               exit 0
