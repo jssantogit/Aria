@@ -1,6 +1,9 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.ui.MusicBrainzIndexGenreDiscoveryRequest
+import com.music.aria.ui.MusicBrainzIndexGenreDiscoverySession
+import com.music.aria.ui.currentMusicBrainzIndexGenreDiscoveryResolution
 import com.music.aria.ui.musicBrainzShardGenreDiscoveryRows
 import com.music.aria.ui.screens.CanonicalSearchKind
 import org.junit.Assert.*
@@ -142,6 +145,50 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         )
         val rows=musicBrainzShardGenreDiscoveryRows(session,floor,now,3600,300,true)
         assertEquals(listOf(id(2).toString()),rows.map { it.musicBrainzId })
+    }
+
+
+    @Test fun indexSessionRejectsOtherRouteGenerationAndAuthenticatedShardScope() {
+        val floor=MusicBrainzManifestFloor(2,1_800_000_000L,"a".repeat(64))
+        val scope=descriptor(floor.snapshotEpochSeconds)
+        val result=MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED,listOf(verified(1)),1,0,0,
+        )
+        val signed=MusicBrainzSignedShardSessionResult.Resolved(
+            floor,result,floor.snapshotEpochSeconds+50,floor.snapshotEpochSeconds+70,scope,
+        )
+        val request=MusicBrainzIndexGenreDiscoveryRequest("mb:jazz fusion",7,scope)
+        val session=MusicBrainzIndexGenreDiscoverySession(request,signed)
+        fun current(
+            active:MusicBrainzIndexGenreDiscoveryRequest?=request,
+            completed:MusicBrainzIndexGenreDiscoverySession=session,
+            persisted:MusicBrainzManifestFloor?=floor,
+            now:Long=floor.snapshotEpochSeconds+70,
+            authorized:Boolean=true,
+        )=currentMusicBrainzIndexGenreDiscoveryResolution(completed,active,persisted,now,3600,300,authorized)
+        assertEquals(result,current())
+        assertNull(current(active=null))
+        assertNull(current(active=request.copy(route="mb:indie pop")))
+        assertNull(current(active=request.copy(generation=8)))
+        for (wrong in listOf(
+            scope.copy(genreMbid=id(901)),scope.copy(exactTag="indie pop"),
+            scope.copy(target=24),scope.copy(sha256="c".repeat(64)),
+            scope.copy(snapshotEpochSeconds=floor.snapshotEpochSeconds+1),
+        )) {
+            assertNull(current(active=request.copy(descriptor=wrong)))
+            assertNull(current(completed=session.copy(signed=signed.copy(descriptor=wrong))))
+            val wrongRequest=request.copy(descriptor=wrong)
+            if (wrong.snapshotEpochSeconds!=floor.snapshotEpochSeconds) {
+                assertNull(current(active=wrongRequest,completed=MusicBrainzIndexGenreDiscoverySession(
+                    wrongRequest,signed.copy(descriptor=wrong),
+                )))
+            }
+        }
+        assertNull(current(persisted=floor.copy(generation=3)))
+        assertNull(current(authorized=false))
+        assertTrue(current(now=floor.snapshotEpochSeconds+361)!!.candidates.isEmpty())
+        assertNull(current(now=floor.snapshotEpochSeconds+3601))
+        assertNull(current(completed=session.copy(signed=MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded)))
     }
 
 }
