@@ -35,8 +35,8 @@ jobs:
               --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \
               --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' \
               --tests '*MusicBrainzCompactManifestTest.androidIndexStorageIsConfinedToTheProvidedNoBackupRoot' \
-              --tests '*ProviderCapabilityPolicyTest.musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented' \
-              --tests '*MusicBrainzShardLookupAdapterTest.communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup' \
+              --tests '*ProviderCapabilityPolicyTest' \
+              --tests '*MusicBrainzShardLookupAdapterTest' \
               --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest' >"$log" 2>&1; then
               cat "$log"
               exit 0
@@ -79,9 +79,10 @@ jobs:
           coordinator_expected={
               "registryCapabilityBlocksIndexBeforeAnyDiskOrNetworkRead",
               "staleRouteGenerationBlocksIndexBeforeAnyDiskOrNetworkRead",
+              "heldIndexSessionIsRejectedWhenRuntimePolicyGateInstanceChanges",
           }
           for name in coordinator_expected:
               found=[c for c in coordinator.findall("testcase") if c.get("name")==name]
               assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
-          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=9 synthetic_only=true")
+          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=10 synthetic_only=true")
           PY
