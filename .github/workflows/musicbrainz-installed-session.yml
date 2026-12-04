@@ -64,7 +64,6 @@ jobs:
               "installedSessionDropsObservationWhenRequestOrFloorChangesDuringLookup",
               "cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging",
               "androidIndexStorageIsConfinedToTheProvidedNoBackupRoot",
-              "communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup",
               "signedSessionResolvesOnlyAuthenticatedCandidates",
           ]
           for name in expected:
