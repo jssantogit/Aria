@@ -158,9 +158,10 @@ class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
 
     @Test fun installedCoordinatorResolvesOneAuthenticatedCandidateWithExplicitCommunityLease() = runBlocking {
         val properties = Properties().apply {
-            requireNotNull(javaClass.getResourceAsStream("/musicbrainz-compact-shard-synthetic.properties"))
+            requireNotNull(MusicBrainzCompactManifestTest::class.java.getResourceAsStream("/musicbrainz-compact-shard-synthetic.properties"))
                 .use { load(it) }
         }
+        println("MB_POSITIVE_PHASE fixture-loaded")
         val shardBytes = Base64.getDecoder().decode(properties.getProperty("payload_base64"))
         val genre = UUID.fromString(properties.getProperty("genre_mbid"))
         val tag = properties.getProperty("exact_tag")
@@ -190,11 +191,13 @@ class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
         signer.initSign(key.private)
         signer.update(manifest)
         val signature = signer.sign()
+        println("MB_POSITIVE_PHASE manifest-signed")
         val directory = java.nio.file.Files.createTempDirectory("mb-coordinator-positive")
         try {
             val store = MusicBrainzDurableBundleStore(directory, key.public)
             val installed = store.install(manifest, signature, listOf(shardBytes), now, 3600L, true) { true }
                 as MusicBrainzManifestBundleAdmission.Available
+            println("MB_POSITIVE_PHASE bundle-installed")
             val descriptor = installed.manifest.entries.single().descriptor
             val candidates = installed.shards.single().shard.candidates.associateBy { it.recordingMbid }
             val releaseId = UUID(0x5000L, Long.MIN_VALUE + 1L)
@@ -261,15 +264,18 @@ class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
             )
             val request = MusicBrainzIndexGenreDiscoveryRequest("mb:$tag", 11L, descriptor)
             var activeRequest: MusicBrainzIndexGenreDiscoveryRequest? = request
+            println("MB_POSITIVE_PHASE coordinator-ready")
             val state = requireNotNull(coordinator.resolve(
                 request,
                 activeRequest = { activeRequest },
                 limit = 1,
                 maxLookups = 1,
             ))
+            println("MB_POSITIVE_PHASE resolve-returned")
             val signed = state.session.signed as MusicBrainzSignedShardSessionResult.Resolved
             assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED, signed.result.status)
             assertEquals(descriptor, signed.descriptor)
+            println("MB_POSITIVE_PHASE current-resolution-start")
             val projected = requireNotNull(coordinator.currentResolution(
                 state,
                 activeRequest = { activeRequest },
@@ -278,6 +284,7 @@ class MusicBrainzInstalledIndexDiscoveryCoordinatorTest {
             ))
             assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED, projected.status)
             assertEquals(1, projected.candidates.size)
+            println("MB_POSITIVE_PHASE projected calls=${calls.size}")
             assertEquals(2, calls.size)
             assertTrue(calls.first().startsWith("recording/"))
             assertEquals("release/$releaseId", calls.last())
