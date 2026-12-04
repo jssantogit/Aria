@@ -72,9 +72,16 @@ class PersonalRankerTemporalBoundaryTest {
                     endCause = PlaybackEndCause.ENDED,
                 ),
             )
+            events.recordPlaybackStarted(
+                PlaybackStart(
+                    recordingId = "future-only",
+                    selectionIntent = SelectionIntent.MANUAL,
+                    selectionOrigin = SelectionOrigin.LIBRARY,
+                ),
+            )
 
             val ranker = PersonalRanker(events, ratings, nowEpochMs = { now })
-            val candidates = listOf("future-rating", "future-listen").map(::RecommendationCandidate)
+            val candidates = listOf("future-rating", "future-listen", "future-only").map(::RecommendationCandidate)
             val ranked = ranker.rank(candidates).associateBy { it.recordingId }
             val grouped = ranker.rankWithEvidence(
                 candidates,
@@ -106,6 +113,16 @@ class PersonalRankerTemporalBoundaryTest {
             assertFalse(groupedListened.features.behaviorSummaryReliable)
             assertEquals(4.0, groupedListened.components.completionEvidence, 0.0)
             assertEquals(0.0, groupedListened.components.recentListeningCooldown, 0.0)
+
+            val futureOnly = requireNotNull(ranked["future-only"])
+            assertEquals(0L, futureOnly.features.behaviorSummary.starts)
+            assertEquals(0L, futureOnly.features.behaviorSummary.completions)
+            assertEquals(null, futureOnly.features.behaviorSummary.lastEventAtEpochMs)
+            assertFalse(futureOnly.features.behaviorSummaryReliable)
+            val groupedFutureOnly = requireNotNull(grouped["future-only"])
+            assertEquals(0L, groupedFutureOnly.features.behaviorSummary.starts)
+            assertEquals(0L, groupedFutureOnly.features.behaviorSummary.completions)
+            assertFalse(groupedFutureOnly.features.behaviorSummaryReliable)
         } finally {
             database.close()
         }
