@@ -144,6 +144,35 @@ class A0ItunesRoomEditionPreparationTest {
         hydrateMissing = hydrateMissing,
     )
 
+    private fun nativeResolver(
+        reader:A0MusicBrainzAcquisitionCatalogReader,
+        gate:ProviderPolicyGate,
+        onLookup:()->Unit,
+    ):A0NativeEditionPreparation {
+        val source=A0ItunesCatalogPreparation(
+            reader,
+            lookupAlbum={ _,_ -> onLookup(); lookup() },
+            evidenceSource=AppleAlbumEditionEvidenceSource {
+                AppleAlbumEditionEvidence(listOf(mb()),emptyList())
+            },
+            gate={gate},
+        )
+        return A0NativeEditionPreparation { target,revision,quality,current ->
+            assertEquals(A0NativeEditionPreparation.Target.Itunes("br",albumId),target)
+            source.prepare("br",albumId,revision,current,quality)?.let { observed ->
+                A0NativeEditionPreparation.Observation(
+                    trackCount=observed.trackCount,
+                    refresh=observed::revalidate,
+                    evidenceLease=observed.evidenceLease,
+                    workerRefresh=observed::refreshForWorker,
+                    commit={ downloadLease,expectedGeneration,queueCurrent,queue ->
+                        observed.submit(downloadLease,expectedGeneration,queueCurrent,queue)
+                    },
+                )
+            }
+        }
+    }
+
     @Test fun workerRefreshCanRevalidateExactItunesBatchAfterMenuSubmitIsConsumed() = runBlocking {
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
@@ -374,4 +403,95 @@ class A0ItunesRoomEditionPreparationTest {
             assertFalse(second.revalidate(lookup(), listOf(mb()), true))
         } finally { db.close() }
     }
+    @Test fun nativeWorkerTicketRefreshesTheRealItunesRoomEditionBeforeClaim() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao=db.catalogDao()
+            populate(dao)
+            val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
+            val gate=ProviderPolicyGate(policy())
+            val generation=checkNotNull(SoulseekActiveSession.admitAutoSession(gate))
+            val downloadLease=checkNotNull(ProviderReadLease.acquire(gate,
+                listOf(ProviderCapability.DOWNLOAD to downloadKey)))
+            val consent=A0AndroidAutoConsent.Ticket(73L,11L)
+            var reads=0
+            val key="itunes:br:album:$albumId"
+            val resolver=nativeResolver(reader,gate) { reads++ }
+            val preview=checkNotNull(resolver.prepare(key,true,
+                A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+                { SoulseekActiveSession.isCurrent(generation) },
+                commitLease=downloadLease,expectedDownloadGeneration=generation,
+                expectedConsent=consent))
+            var captured:List<com.music.aria.download.SoulseekBatchPlan.Entry>?=null
+            var ticket:A0NativeEditionPreparation.EvidenceTicket?=null
+            assertTrue(preview.submitBound { entries,actualGeneration,sourceKey,evidence ->
+                assertEquals(generation,actualGeneration)
+                assertEquals(key,sourceKey)
+                assertNotNull(evidence)
+                captured=entries
+                ticket=evidence
+                true
+            })
+            val entries=checkNotNull(captured)
+            val admitted=checkNotNull(ticket)
+            assertTrue(admitted.claim(key,gate,entries,generation,consent) {
+                SoulseekActiveSession.isDownloadSessionCurrent(generation)
+            })
+            assertEquals(3,reads)
+            assertTrue(admitted.isClaimedFor(key,gate,entries,generation,consent))
+            assertFalse(admitted.claim(key,gate,entries,generation,consent) { true })
+        } finally {
+            SoulseekActiveSession.bindDownloadPermission(null)
+            db.close()
+        }
+    }
+
+    @Test fun nativeWorkerTicketRejectsRoomEditionChangedAfterQueueAndCannotRetry() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao=db.catalogDao()
+            populate(dao)
+            val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
+            val gate=ProviderPolicyGate(policy())
+            val generation=checkNotNull(SoulseekActiveSession.admitAutoSession(gate))
+            val downloadLease=checkNotNull(ProviderReadLease.acquire(gate,
+                listOf(ProviderCapability.DOWNLOAD to downloadKey)))
+            val consent=A0AndroidAutoConsent.Ticket(73L,11L)
+            var reads=0
+            val key="itunes:br:album:$albumId"
+            val resolver=nativeResolver(reader,gate) { reads++ }
+            val preview=checkNotNull(resolver.prepare(key,true,
+                A0CanonicalAcquisitionIntent.QualityProfileSnapshot(),
+                { SoulseekActiveSession.isCurrent(generation) },
+                commitLease=downloadLease,expectedDownloadGeneration=generation,
+                expectedConsent=consent))
+            var captured:List<com.music.aria.download.SoulseekBatchPlan.Entry>?=null
+            var ticket:A0NativeEditionPreparation.EvidenceTicket?=null
+            assertTrue(preview.submitBound { entries,_,_,evidence ->
+                captured=entries
+                ticket=evidence
+                true
+            })
+            val entries=checkNotNull(captured)
+            val admitted=checkNotNull(ticket)
+            val original=checkNotNull(dao.catalogMusicBrainzTrack(trackIds[1]))
+            dao.upsertCatalogMusicBrainzTrack(original.copy(title="Changed after queue"))
+            assertFalse(admitted.claim(key,gate,entries,generation,consent) {
+                SoulseekActiveSession.isDownloadSessionCurrent(generation)
+            })
+            assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.SOURCE_REFRESH_REJECTED,
+                admitted.claimRefusal)
+            dao.upsertCatalogMusicBrainzTrack(original)
+            assertFalse(admitted.claim(key,gate,entries,generation,consent) { true })
+            assertEquals(A0NativeEditionPreparation.EvidenceTicket.ClaimRefusal.ALREADY_CLAIMED_OR_REVOKED,
+                admitted.claimRefusal)
+            assertEquals(3,reads)
+        } finally {
+            SoulseekActiveSession.bindDownloadPermission(null)
+            db.close()
+        }
+    }
+
 }
