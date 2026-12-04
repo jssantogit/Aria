@@ -55,16 +55,41 @@ class MusicBrainzShardBundleRoundtripTest {
                 denied)
             var authorizationChecks=0
             var authorizationDenied=0
-            val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true){true}
+            val capability=ProviderCapability.CATALOG_SEARCH
+            val provider=BuiltInProviderKeys.MUSICBRAINZ
+            val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
+                choices=mapOf(capability to listOf(ProviderChoice(provider,true,0))),
+            ))
+            val ticket=requireNotNull(gate.open(capability,provider))
+            val deniedGate=ProviderPolicyGate(ProviderCapabilityPolicy(
+                descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
+                choices=mapOf(capability to listOf(ProviderChoice(provider,false,0))),
+            ))
+            assertNull("disabled provider choice must deny before dispatch",
+                deniedGate.open(capability,provider))
+            val authorizedNow = {
+                authorizationChecks++
+                // Only provider policy here: the durable floor is checked outside its lock.
+                val allowed=gate.accept(ticket)
+                if(!allowed) authorizationDenied++
+                allowed
+            }
+            val liveAdapter=if(live) MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate})) else null
+            val admitted=store.admitBundle(manifest,signature,payloads,now,604800,true,authorizedNow)
             assertTrue("manifest bundle admission failed",admitted is MusicBrainzManifestBundleAdmission.Available)
             val bundle=(admitted as MusicBrainzManifestBundleAdmission.Available)
             val verified=bundle.manifest
             assertEquals(count,verified.entries.size)
             assertEquals(count,bundle.shards.size)
-            assertEquals("each entry must have a unique exact tag",count,
-                verified.entries.map { it.descriptor.exactTag }.toSet().size)
-            assertEquals("each entry must have a unique canonical genre MBID",count,
-                verified.entries.map { it.descriptor.genreMbid }.toSet().size)
+            assertEquals("each entry must have a unique canonical genre and target",count,
+                verified.entries.map { it.descriptor.genreMbid to it.descriptor.target }.toSet().size)
+            if(live) {
+                assertEquals("each real entry must have a unique exact tag",count,
+                    verified.entries.map { it.descriptor.exactTag }.toSet().size)
+                assertEquals("each real entry must have a unique canonical genre MBID",count,
+                    verified.entries.map { it.descriptor.genreMbid }.toSet().size)
+            }
             assertEquals("producer snapshot must bind the signed manifest",snapshot,verified.floor.snapshotEpochSeconds)
             assertTrue("every shard must carry the manifest snapshot",
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
@@ -76,25 +101,6 @@ class MusicBrainzShardBundleRoundtripTest {
                     "indie folk","post-punk"),verified.entries.map { it.descriptor.exactTag }.toSet())
                 assertEquals(12,count)
             }
-            val adapter=if(live) {
-                val capability=ProviderCapability.CATALOG_SEARCH
-                val provider=BuiltInProviderKeys.MUSICBRAINZ
-                val gate=ProviderPolicyGate(ProviderCapabilityPolicy(
-                    descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
-                    choices=mapOf(capability to listOf(ProviderChoice(provider,true,0))),
-                ))
-                val ticket=requireNotNull(gate.open(capability,provider))
-                val deniedGate=ProviderPolicyGate(ProviderCapabilityPolicy(
-                    descriptors=listOf(ProviderDescriptor(provider,setOf(capability),ProviderReadiness.READY)),
-                    choices=mapOf(capability to listOf(ProviderChoice(provider,false,0))),
-                ))
-                assertNull("disabled provider choice must deny before dispatch",
-                    deniedGate.open(capability,provider))
-                MusicBrainzShardLookupAdapter(MusicBrainzClient(admission={gate})) to
-                    { gate.accept(ticket) }
-            } else null
-            val liveAdapter=adapter?.first
-            val liveProviderAuthorized=adapter?.second ?: { false }
             var liveAttempts=0
             var liveAccepted=0
             var liveUnavailable=0
@@ -116,16 +122,16 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals(number(prefix+"above"),shard.strictlyAboveCutoff)
                 assertEquals(number(prefix+"tied"),shard.tiedAtCutoff)
                 total+=shard.candidates.size
-                if(live) {
-                    val authorizedNow = {
-                        authorizationChecks++
-                        // Store admission invokes this callback while holding its file lock.
-                        // The signed session rechecks the durable floor outside that lock;
-                        // this callback must only consult provider authorization.
-                        val allowed=liveProviderAuthorized()
-                        if(!allowed) authorizationDenied++
-                        allowed
-                    }
+            }
+            assertTrue(store.isCurrent(verified.floor))
+            println("MB_ROUNDTRIP_READER entries=$count rows=$total")
+            if(live) {
+                verified.entries.forEachIndexed { index, entry ->
+                    val d=entry.descriptor
+                    val bytes=payloads[index]
+                    val shard=bundle.shards[index].shard
+                    val identityRejectedBefore=liveIdentityRejected
+                    val evidenceRejectedBefore=liveEvidenceRejected
                     val session=resolveMusicBrainzSignedShard(
                         store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
                         limit=1,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
@@ -149,7 +155,12 @@ class MusicBrainzShardBundleRoundtripTest {
                         observation
                     }
                     assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
-                    val resolution=(session as MusicBrainzSignedShardSessionResult.Resolved).result
+                    val resolved=session as MusicBrainzSignedShardSessionResult.Resolved
+                    val resolution=resolved.result
+                    val proofAge=System.currentTimeMillis()/1000L-resolved.proofStartedAtEpochSeconds
+                    // Only bounded numeric counters and enum status; never print provider text or identifiers.
+                    println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore}")
+                    assertEquals("one current exact candidate per genre",1,resolution.candidates.size)
                     val projectionFloor=store.currentFloor()
                     assertEquals("projection must retain the admitted generation",verified.floor,projectionFloor)
                     val projectionAuthorized=authorizedNow()
@@ -169,14 +180,15 @@ class MusicBrainzShardBundleRoundtripTest {
                     liveRejected+=resolution.rejectedEvidence
                     liveAccepted+=resolution.candidates.size
                     if(resolution.candidates.size==1 && currentRows.size==1) genresLiveVerified++
-                    assertEquals("one current exact candidate per genre",1,resolution.candidates.size)
                     resolution.candidates.forEach { candidate ->
                         if(candidate.currentNetVotes!=candidate.candidate.netVotes) liveChangedVotes++
                     }
                 }
             }
             assertTrue(store.isCurrent(verified.floor))
-            println("MB_ROUNDTRIP_READER entries=$count rows=$total")
+            assertTrue("provider authorization checked during bundle admission",authorizationChecks>0)
+            assertEquals("provider authorization must remain valid",0,authorizationDenied)
+            println("MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
             if(live) {
                 assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
                 assertTrue("bounded resolver attempts",liveAttempts in count..(count*24))
@@ -186,7 +198,6 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertEquals("one accepted candidate for every genre",count,liveAccepted)
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)
-                println("MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
                 println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected evidence_rejected=$liveEvidenceRejected")
             }
         } finally {

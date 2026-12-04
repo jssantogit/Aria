@@ -9,7 +9,49 @@ concurrency:
   group: musicbrainz-authorized-roundtrip
   cancel-in-progress: false
 jobs:
+  offline-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Generate signed synthetic bundle only
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/mb-roundtrip-synthetic"
+          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py synthetic --output "$bundle"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+      - name: Exercise revised reader and projection without MusicBrainz requests
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-roundtrip-synthetic
+          ARIA_MB_SHARD_BUNDLE_COUNT: '3'
+          ARIA_MB_SHARD_LOOKUP_LIVE: '0'
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest' \
+            --tests '*MusicBrainzShardGenreDiscoveryProjectionTest'
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$RUNNER_TEMP/mb-roundtrip-synthetic/expected.properties" \
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml --count 3
+      - name: Remove ephemeral synthetic data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-roundtrip-synthetic" app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
   authorized-roundtrip:
+    needs: offline-preflight
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
@@ -128,12 +170,22 @@ jobs:
               print("MB_ROUNDTRIP_FAILURE_REPORT missing=true")
               raise SystemExit(0)
           root = ET.parse(report).getroot()
+          # Allow only fixed aggregate markers; never forward arbitrary exception messages or stdout.
+          patterns = [
+              r"MB_ROUNDTRIP_INTEGRITY entries=\d+ shards=\d+ signature_verified=true digests_verified=true",
+              r"MB_ROUNDTRIP_READER entries=\d+ rows=\d+",
+              r"MB_ROUNDTRIP_STAGE index=\d+ status=[A-Z_]+ attempts=\d+ accepted=\d+ unavailable=\d+ rejected=\d+ proof_age_seconds=-?\d+ identity_rejected=\d+ evidence_rejected=\d+",
+              r"MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=\d+ denied=0",
+              r"MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true",
+          ]
+          for output in root.iter("system-out"):
+              for line in (output.text or "").splitlines():
+                  if any(re.fullmatch(pattern, line.strip()) for pattern in patterns):
+                      print(line.strip())
+          cases = {"everySignedBundleEntryMatchesProducerAggregate", "corruptBundleDoesNotAdvanceTheDurableFloor"}
           for case in root.findall("testcase"):
-              for failure in list(case.findall("failure")) + list(case.findall("error")):
-                  message = failure.get("message", "")
-                  message = re.sub(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", "<MBID>", message)
-                  message = re.sub(r"(?i)(token|authorization|cookie|secret)=?[^ ,;]+", r"\1=<redacted>", message)
-                  print("MB_ROUNDTRIP_FAILURE case=" + str(case.get("name")) + " type=" + str(failure.get("type")) + " message=" + message[:1200])
+              if case.get("name") in cases and (case.find("failure") is not None or case.find("error") is not None):
+                  print("MB_ROUNDTRIP_FAILURE case=" + case.get("name"))
           PY
       - name: Verify aggregate-only reader and live proof report
         if: success()
