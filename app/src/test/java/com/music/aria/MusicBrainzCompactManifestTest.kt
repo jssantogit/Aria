@@ -700,4 +700,91 @@ class MusicBrainzCompactManifestTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    @Test fun installedSessionCannotEnrollOrResolveDifferentScope() = kotlinx.coroutines.runBlocking {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed-session")
+        try {
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            val data=manifest()
+            val verified=accepted(data)
+            val descriptor=verified.entries.single().descriptor
+            var lookups=0
+            suspend fun resolve(expected:MusicBrainzCompactShardDescriptor=descriptor,
+                                floor:MusicBrainzManifestFloor=verified.floor,
+                                current:()->Boolean={true},allowed:()->Boolean={true}) =
+                resolveInstalledMusicBrainzShard(store,floor,expected,1,1,3600,{now},allowed,current) {
+                    lookups++
+                    MusicBrainzShardLookup.Unavailable
+                }
+            assertEquals(MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,resolve())
+            assertEquals(0,lookups)
+            assertNull(store.readCurrent(now,3600){true})
+            assertTrue(store.install(data,sign(data),listOf(shard),now,3600,true){true}
+                is MusicBrainzManifestBundleAdmission.Available)
+            for (wrong in listOf(descriptor.copy(exactTag="other"),descriptor.copy(target=24),
+                descriptor.copy(genreMbid=UUID(5,6)),descriptor.copy(sha256="0".repeat(64)))) {
+                assertEquals(MusicBrainzSignedShardSessionResult.ShardRejected(
+                    MusicBrainzCompactShardRejection.SCOPE_MISMATCH),resolve(expected=wrong))
+            }
+            assertEquals(MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,
+                resolve(floor=accepted(manifest(generation=3)).floor))
+            assertEquals(MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,resolve(current={false}))
+            assertEquals(MusicBrainzSignedShardSessionResult.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED),resolve(allowed={false}))
+            assertEquals(0,lookups)
+            assertTrue(store.isCurrent(verified.floor))
+            val observed=resolve() as MusicBrainzSignedShardSessionResult.Resolved
+            assertEquals(descriptor,observed.descriptor)
+            assertEquals(verified.floor,observed.floor)
+            assertEquals(1,lookups)
+            assertEquals(MusicBrainzShardResolutionStatus.PARTIAL_SOURCE,observed.result.status)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun installedSessionDropsObservationWhenRequestOrFloorChangesDuringLookup() = kotlinx.coroutines.runBlocking {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed-session-race")
+        try {
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            val data=manifest(generation=1)
+            val installed=store.install(data,sign(data),listOf(shard),now,3600,true){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            val descriptor=installed.manifest.entries.single().descriptor
+            val candidates=installed.shards.single().shard.candidates.associateBy { it.recordingMbid }
+            var lookups=0
+            suspend fun resolve(current:()->Boolean={true},allowed:()->Boolean={true},change:()->Unit={}) =
+                resolveInstalledMusicBrainzShard(store,installed.manifest.floor,descriptor,2,2,3600,{now},allowed,current) { id ->
+                    lookups++
+                    change()
+                    val row=candidates.getValue(id)
+                    MusicBrainzShardLookup.Observed(MusicBrainzShardCurrentProof(
+                        id,"Song","Artist",row.orderedArtistMbids,
+                        MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,now,
+                    ))
+                }
+            val good=resolve() as MusicBrainzSignedShardSessionResult.Resolved
+            assertEquals(2,good.result.candidates.size)
+            assertEquals(2,lookups)
+            var routeCurrent=true
+            assertEquals(MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,
+                resolve(current={routeCurrent},change={routeCurrent=false}))
+            assertEquals(3,lookups)
+            var authorized=true
+            assertEquals(MusicBrainzSignedShardSessionResult.ManifestRejected(
+                MusicBrainzManifestRejection.NOT_AUTHORIZED),
+                resolve(allowed={authorized},change={authorized=false}))
+            assertEquals(4,lookups)
+            val next=manifest(generation=2)
+            assertEquals(MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded,
+                resolve(change={
+                    assertTrue(store.install(next,sign(next),listOf(shard),now,3600){true}
+                        is MusicBrainzManifestBundleAdmission.Available)
+                }))
+            assertEquals(5,lookups)
+            assertTrue(store.isCurrent(accepted(next).floor))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }
