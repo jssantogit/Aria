@@ -61,14 +61,18 @@ class ControlledExplorationRerankerTest {
     }
 
     @Test
-    fun `unreliable behavior aggregate is not treated as underexposure`() {
-        val upstream = entries(10, underexposed = setOf(6)).toMutableList()
-        upstream[6] = candidate(6, behaviorSummaryReliable = false)
+    fun `unreliable behavior aggregates do not qualify or displace unknown candidates`() {
+        val unknownCandidate = entries(10, underexposed = setOf(6)).toMutableList()
+        unknownCandidate[6] = candidate(6, behaviorSummaryReliable = false)
+        val candidateResult = reranker.rerank(unknownCandidate)
+        assertEquals(unknownCandidate, candidateResult.map { it.diversity })
+        assertTrue(candidateResult.all { it.explorationReasons.isEmpty() })
 
-        val result = reranker.rerank(upstream)
-
-        assertEquals(upstream, result.map { it.diversity })
-        assertTrue(result.all { it.explorationReasons.isEmpty() })
+        val unknownTarget = entries(10, underexposed = setOf(6)).toMutableList()
+        unknownTarget[4] = candidate(4, behaviorSummaryReliable = false)
+        val targetResult = reranker.rerank(unknownTarget)
+        assertEquals(unknownTarget, targetResult.map { it.diversity })
+        assertTrue(targetResult.all { it.explorationReasons.isEmpty() })
     }
 
     @Test

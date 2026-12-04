@@ -80,6 +80,8 @@ internal class ControlledExplorationReranker(
         if (targetRating != null && (targetRating > policy.neutralRating || !targetRating.isFinite())) {
             return result
         }
+        // Unknown target history cannot prove that the slot needs another exploration candidate.
+        if (!target.base.base.features.behaviorSummaryReliable) return result
         // The desired slot is already providing controlled novelty; do not force another.
         if (isUnderexposed(target)) return result
 

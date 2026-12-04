@@ -15,20 +15,16 @@ internal fun interface RecommendationEvidenceReader {
     suspend fun read(recordingIds: List<String>, recentEventLimit: Int): Map<String, RecommendationEvidence>
 
     /**
-     * Generic fallback for non-Room readers. Room overrides this to apply the cutoff in SQL
-     * before LIMIT, so future rows cannot crowd out valid historical evidence.
+     * Readers must enforce the cutoff before applying their per-recording limit. The default
+     * fails closed; Room provides the bounded SQL implementation below.
      */
     suspend fun readAtOrBefore(
         recordingIds: List<String>,
         recentEventLimit: Int,
         cutoffEpochMs: Long,
-    ): Map<String, RecommendationEvidence> = read(recordingIds, recentEventLimit).mapValues { (_, evidence) ->
-        evidence.copy(
-            recentEvents = evidence.recentEvents
-                .filter { it.occurredAtEpochMs <= cutoffEpochMs }
-                .take(recentEventLimit),
-        )
-    }
+    ): Map<String, RecommendationEvidence> = throw UnsupportedOperationException(
+        "Recommendation evidence readers must apply the cutoff before LIMIT",
+    )
 
     /** Optional scope spanning all ranker chunks; default readers retain their existing contract. */
     suspend fun <T> withReadScope(recordingCount: Int, block: suspend () -> T): T = block()
