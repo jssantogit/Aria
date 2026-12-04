@@ -72,24 +72,54 @@ internal class MusicBrainzShardLookupAdapter(
         // hints. Confirm status/type and an actual non-data track by exact
         // release lookup. Never infer track membership from title or group.
         val releases = root.array("releases") ?: return MusicBrainzShardLookup.Unavailable
+        var incomplete = false
         val ids = releases.mapNotNull { item ->
-            val release = item as? JsonObject ?: return@mapNotNull null
-            if (release.string("status") != "Official") return@mapNotNull null
-            val group = release.obj("release-group")
-            if (group != null && !group.eligibleGroup()) return@mapNotNull null
-            release.mbid("id")
+            val release = item as? JsonObject ?: run {
+                incomplete = true
+                return@mapNotNull null
+            }
+            val status = release.string("status")
+            if (status.isNullOrBlank()) {
+                incomplete = true
+                return@mapNotNull null
+            }
+            if (status != "Official") return@mapNotNull null
+            val releaseId = release.mbid("id")
+            if (releaseId == null) {
+                incomplete = true
+                return@mapNotNull null
+            }
+            val groupValue = release["release-group"]
+            if (groupValue != null) {
+                val group = groupValue as? JsonObject
+                if (group == null || group.mbid("id") == null ||
+                    group.string("primary-type").isNullOrBlank()
+                ) {
+                    incomplete = true
+                    return@mapNotNull releaseId
+                }
+                if (!group.eligibleGroup()) return@mapNotNull null
+            }
+            releaseId
         }.distinct().sortedBy(UUID::toString)
-        if (ids.isEmpty()) return observed(null)
-        var incomplete = ids.size > MAX_RELEASE_LOOKUPS
+        if (ids.isEmpty()) return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)
+        if (ids.size > MAX_RELEASE_LOOKUPS) incomplete = true
         for (releaseId in ids.take(MAX_RELEASE_LOOKUPS)) {
             val release = request("release/$releaseId", "recordings+release-groups+media")
             if (release == null || release.mbid("id") != releaseId) {
                 incomplete = true
                 continue
             }
-            if (release.string("status") != "Official") continue
+            val status = release.string("status")
+            if (status.isNullOrBlank()) {
+                incomplete = true
+                continue
+            }
+            if (status != "Official") continue
             val group = release.obj("release-group")
-            if (group == null) {
+            if (group == null || group.mbid("id") == null ||
+                group.string("primary-type").isNullOrBlank()
+            ) {
                 incomplete = true
                 continue
             }

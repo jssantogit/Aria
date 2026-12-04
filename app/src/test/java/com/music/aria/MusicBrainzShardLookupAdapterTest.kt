@@ -133,6 +133,36 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals(1,f.calls.size)
     }
 
+    @Test fun malformedReleaseHintsCannotProveAbsence() = runBlocking {
+        val malformed = listOf(
+            """[null]""",
+            """[{"id":"$release","release-group":$groupJson}]""",
+            """[{"id":"invalid-mbid","status":"Official","release-group":$groupJson}]""",
+        )
+        for (releases in malformed) {
+            val f=fixture(rec=recordingJson(releases=releases),rel=releaseJson(rec=id(20)))
+            assertEquals(MusicBrainzShardLookup.Unavailable,adapter(f).lookup(recording,tag))
+            assertEquals(1,f.calls.size)
+        }
+    }
+
+    @Test fun incompleteReleaseHintCanBeResolvedByExactReleaseLookup() = runBlocking {
+        val hints="""[{"id":"$release","status":"Official","release-group":{"id":"$group"}}]"""
+        val f=fixture(rec=recordingJson(releases=hints))
+        assertEquals(release,(adapter(f).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof.officialAudioRelease)
+        assertEquals(2,f.calls.size)
+    }
+
+    @Test fun incompleteExactReleaseMetadataCannotProveAbsence() = runBlocking {
+        for (rel in listOf(
+            releaseJson(status=""),
+            releaseJson(group="""{"id":"$group"}"""),
+            releaseJson(group="""{"id":"invalid-mbid","primary-type":"Album"}"""),
+        )) {
+            assertEquals(MusicBrainzShardLookup.Unavailable,adapter(fixture(rel=rel)).lookup(recording,tag))
+        }
+    }
+
     @Test fun malformedPayloadAndMissingMediaAreUnavailable() = runBlocking {
         for (f in listOf(fixture(rec="not json"),
             fixture(rel=releaseJson(rel=id(99))),fixture(rel="""{"id":"$release","status":"Official","release-group":$groupJson}"""))) {
