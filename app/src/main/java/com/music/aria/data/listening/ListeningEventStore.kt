@@ -246,7 +246,7 @@ private fun RecordingBehaviorSummaryRow.toDomain(recordingId: String): Recording
         lastEventAtEpochMs = lastEventAtEpochMs,
     )
 
-private fun TemporalRecordingBehaviorSummaryRow.toTemporalSummary(): TemporalRecordingBehaviorSummary =
+internal fun TemporalRecordingBehaviorSummaryRow.toTemporalSummary(): TemporalRecordingBehaviorSummary =
     TemporalRecordingBehaviorSummary(
         summary = RecordingBehaviorSummary(
             recordingId = recordingId,

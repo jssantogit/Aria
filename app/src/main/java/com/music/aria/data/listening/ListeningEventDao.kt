@@ -212,7 +212,7 @@ internal interface ListeningEventDao {
             COALESCE(SUM(CASE WHEN occurredAtEpochMs <= :cutoffEpochMs AND type = 'PLAYBACK_INTERRUPTED' THEN 1 ELSE 0 END), 0) AS interruptions,
             COALESCE(SUM(CASE WHEN occurredAtEpochMs <= :cutoffEpochMs AND listenedDurationMs IS NOT NULL THEN listenedDurationMs ELSE 0 END), 0) AS totalListenedMs,
             MAX(CASE WHEN occurredAtEpochMs <= :cutoffEpochMs THEN occurredAtEpochMs ELSE NULL END) AS lastEventAtEpochMs,
-            MAX(CASE WHEN occurredAtEpochMs > :cutoffEpochMs THEN 1 ELSE 0 END) AS futureEventsPresent
+            COALESCE(MAX(CASE WHEN occurredAtEpochMs > :cutoffEpochMs THEN 1 ELSE 0 END), 0) AS futureEventsPresent
         FROM listening_event
         WHERE recordingId = :recordingId
         """,
