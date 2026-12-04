@@ -31,14 +31,19 @@ class MusicBrainzShardLookupAdapterTest {
         val trackCountField = trackCount?.let { ",\"track-count\":$it" }.orEmpty()
         return """{"id":"$rel","status":"$status","release-group":$group,"media":[{"$list":[{"id":"${id(5)}","recording":{"id":"$rec"}$positionField$dataFlag$extra}]$mediumExtra$trackCountField}]}"""
     }
-    private class Fixture(private val responses: Map<String, String>) : MusicBrainzTransport, BoundedMusicBrainzTransport {
+    private class Fixture(
+        private val responses: Map<String, String>,
+        private val afterRequest: (String) -> Unit = {},
+    ) : MusicBrainzTransport, BoundedMusicBrainzTransport {
         val calls = mutableListOf<Pair<String,Map<String,String>>>()
         override suspend fun get(path: String, parameters: Map<String,String>, userAgent: String): String =
             error("unbounded transport forbidden")
         override suspend fun getLimited(path: String, parameters: Map<String,String>, userAgent: String, maxResponseBytes: Long): String {
             assertEquals(MUSICBRAINZ_BOUNDED_RESPONSE_MAX_BYTES,maxResponseBytes)
             calls += path to parameters
-            return responses[path] ?: error("unexpected request $path")
+            val response = responses[path] ?: error("unexpected request $path")
+            afterRequest(path)
+            return response
         }
     }
     private fun adapter(f: Fixture, clock: () -> Long = { 1_800_000_000L }) =
@@ -62,6 +67,16 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals(listOf("recording/$recording","release/$release"),f.calls.map{it.first})
         assertEquals("artist-credits+tags+releases+release-groups",f.calls[0].second["inc"])
         assertEquals("recordings+release-groups+media",f.calls[1].second["inc"])
+    }
+
+    @Test fun communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup() = runBlocking {
+        var authorized = true
+        val f = Fixture(
+            mapOf("recording/$recording" to recordingJson(), "release/$release" to releaseJson()),
+        ) { path -> if (path == "recording/$recording") authorized = false }
+        assertEquals(MusicBrainzShardLookup.Unavailable,
+            adapter(f).lookup(recording, tag) { authorized })
+        assertEquals(listOf("recording/$recording"), f.calls.map { it.first })
     }
 
     @Test fun absentAmbiguousOrNonpositiveTagAndInvalidCreditDoNotRequestRelease() = runBlocking {
