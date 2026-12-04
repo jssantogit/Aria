@@ -1,4 +1,5 @@
 -- MusicBrainz schema: aggregate only, never return recording identifiers.
+-- Match WS/2 Medium::cdtoc_tracks: pregap position 0 and data tracks are not audio evidence.
 WITH corpus(tag_name) AS (
  VALUES ('indie pop'), ('alternative rock'), ('trap'), ('house'), ('neo soul'),
  ('jazz fusion'), ('death metal'), ('black metal'), ('baroque'), ('indie folk'), ('dark ambient'), ('post-punk')
