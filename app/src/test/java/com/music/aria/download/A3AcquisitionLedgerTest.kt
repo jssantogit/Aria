@@ -201,18 +201,13 @@ class A3AcquisitionLedgerTest {
         val ledger=A3AcquisitionLedger(MemoryStore())
         val entry=exactPreparedEntry()
         assertNotEquals(entry.trackId,entry.recordingIdentity)
-        ledger.reserveAutomaticBatch(listOf(A3AcquisitionLedger.AutomaticSlot(
-            id=id1,
-            recordingId=entry.recordingIdentity,
-            query=entry.query,
-            album=entry.album,
-            canonicalTarget=A3AcquisitionLedger.CanonicalTarget(
-                "11111111-1111-4111-8111-111111111111",
-                "22222222-2222-4222-8222-222222222222",
-                "44444444-4444-4444-8444-444444444444",
-                "33333333-3333-4333-8333-333333333333",
-            ),
-        )))
+        val slot=entry.toA3AutomaticSlot(id1)
+        assertEquals(entry.recordingIdentity,slot.recordingId)
+        assertEquals(entry.trackId,slot.canonicalTarget?.trackMbid)
+        assertEquals("11111111-1111-4111-8111-111111111111",
+            slot.canonicalTarget?.recordingMbid)
+        assertTrue(slot.compatibilityRecordingIds.contains(entry.trackId))
+        ledger.reserveAutomaticBatch(listOf(slot))
         val existing=ledger.reservedForExplicitManualReview(entry)
         assertEquals(id1,existing?.id)
         assertEquals(A3AcquisitionLedger.Phase.REQUESTED,existing?.phase)

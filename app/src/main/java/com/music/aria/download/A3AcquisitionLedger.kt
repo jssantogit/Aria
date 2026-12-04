@@ -246,15 +246,6 @@ internal class A3AcquisitionLedger(private val store:Store) {
      * A partial recording/release hash match is a canonical conflict and
      * cannot be used to create a second physical audio item.
      */
-    /**
-     * Resolve the reservation from the original queue slot. For a canonical
-     * entry, trackId is a Track MBID while A3 is keyed by recordingIdentity
-     * (the Recording MBID); accepting a raw ID here invites mixing those levels.
-     */
-    fun reservedForExplicitManualReview(request:SoulseekBatchPlan.Entry):Entry? =
-        reservedForExplicitManualReview(
-            request.recordingIdentity,request.query,request.album)
-
     fun reservedForExplicitManualReview(
         recordingId:String,query:String,album:String?,
     ):Entry?=synchronized(lock) {
@@ -272,6 +263,15 @@ internal class A3AcquisitionLedger(private val store:Store) {
             throw AutomaticIdentityAlreadyReserved()
         matched.single()
     }
+
+    /**
+     * Resolve the reservation from the original queue slot. For a canonical
+     * entry, trackId is a Track MBID while A3 is keyed by recordingIdentity
+     * (the Recording MBID); accepting a raw ID here invites mixing those levels.
+     */
+    fun reservedForExplicitManualReview(request:SoulseekBatchPlan.Entry):Entry? =
+        reservedForExplicitManualReview(
+            request.recordingIdentity,request.query,request.album)
 
     private fun canonicalDigest(salt:String,target:CanonicalTarget):String =
         // Keep the previous exact-edition digest intact. A recording request

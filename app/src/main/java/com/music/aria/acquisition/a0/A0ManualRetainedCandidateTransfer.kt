@@ -127,13 +127,11 @@ internal object A0ManualRetainedCandidateTransfer {
         }
         val ledger=A3AndroidAcquisitionLedger.get(app)
         val id=try {
-            val existing=// A3 reserves canonical recordings, not provider Track MBIDs.
-            ledger.reservedForExplicitManualReview(entry)
+            // A3 is keyed by the Recording identity, never the provider Track MBID.
+            val existing=ledger.reservedForExplicitManualReview(entry)
             when {
             existing==null -> UUID.randomUUID().toString().also { newId ->
-                ledger.reserveAutomaticBatch(listOf(
-                    A3AcquisitionLedger.AutomaticSlot(
-                        newId,entry.trackId,entry.query,entry.album)),
+                ledger.reserveAutomaticBatch(listOf(entry.toA3AutomaticSlot(newId)),
                     commitGuard={ commit ->
                         if(revoked())throw IOException("Review session revoked")
                         SoulseekActiveSession.commitIfCurrent(generation) {

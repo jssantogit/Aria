@@ -89,6 +89,32 @@ internal object SoulseekBatchPlan {
                 !album.isNullOrBlank() && durationSeconds==intent.expectedDurationSeconds
         }
 
+        /** Build the exact A3 identity record shared by automatic and manual paths. */
+        fun toA3AutomaticSlot(id:String):A3AcquisitionLedger.AutomaticSlot {
+            val catalog=prepared
+            val canonicalTarget=catalog?.let { track ->
+                require(canonicalMetadataMatches()) {
+                    "Cannot reserve a non-canonical prepared queue slot"
+                }
+                val ids=checkNotNull(track.intent.ids)
+                A3AcquisitionLedger.CanonicalTarget(
+                    recordingMbid=checkNotNull(ids.recordingMbid),
+                    releaseMbid=checkNotNull(ids.releaseMbid),
+                    trackMbid=track.trackMbid,
+                    groupMbid=checkNotNull(ids.releaseGroupMbid),
+                    strictExactRelease=track.intent.strictExactRelease,
+                )
+            }
+            return A3AcquisitionLedger.AutomaticSlot(
+                id=id,
+                recordingId=recordingIdentity,
+                query=query,
+                album=album,
+                compatibilityRecordingIds=catalog?.compatibilityRecordingIds.orEmpty(),
+                canonicalTarget=canonicalTarget,
+            )
+        }
+
         fun matchesQuality(profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):Boolean {
             val requested=prepared?.intent?.quality ?: return true
             return requested.preset==profile.preset && requested.strict==profile.strict &&
