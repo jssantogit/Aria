@@ -63,8 +63,13 @@ class PersonalRankerTemporalBoundaryTest {
             assertFalse(RecommendationReason.RECENT_RATING_SET in rated.reasons)
 
             val listened = requireNotNull(ranked["future-listen"])
-            assertEquals(1L, listened.features.behaviorSummary.completions)
+            assertEquals(0L, listened.features.behaviorSummary.completions)
+            assertEquals(0, listened.features.manualSelections)
+            assertEquals(0, listened.components.completionEvidence, 0.0)
+            assertEquals(0, listened.components.manualSelectionEvidence, 0.0)
             assertEquals(0.0, listened.components.recentListeningCooldown, 0.0)
+            assertFalse(RecommendationReason.COMPLETION_HEAVY in listened.reasons)
+            assertFalse(RecommendationReason.MANUAL_SELECTION_SIGNAL in listened.reasons)
             assertFalse(RecommendationReason.RECENT_LISTEN_COOLDOWN in listened.reasons)
         } finally {
             database.close()

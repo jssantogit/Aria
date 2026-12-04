@@ -250,11 +250,27 @@ internal class PersonalRanker(
     private fun scoreOne(
         recordingId: String,
         ratingSignal: ExplicitRecordingRatingSignal,
-        summary: RecordingBehaviorSummary,
+        rawSummary: RecordingBehaviorSummary,
         recentEvents: List<ListeningEvent>,
         now: Long,
     ): RankedRecordingCandidate {
-        val features = features(recordingId, ratingSignal, summary, recentEvents)
+        // An aggregate cannot separate valid history from future-dated rows. If its
+        // latest event is ahead of the ranking cutoff, fail closed for that summary.
+        val summary = if (rawSummary.lastEventAtEpochMs?.let { it > now } == true) {
+            rawSummary.copy(
+                starts = 0L,
+                completions = 0L,
+                earlySkips = 0L,
+                lateSkips = 0L,
+                interruptions = 0L,
+                totalListenedMs = 0L,
+                lastEventAtEpochMs = null,
+            )
+        } else {
+            rawSummary
+        }
+        val validRecentEvents = recentEvents.filter { it.occurredAtEpochMs <= now }
+        val features = features(recordingId, ratingSignal, summary, validRecentEvents)
         val reasons = linkedSetOf<RecommendationReason>()
 
         val explicitPreference = policy.explicitPreference(features.explicitRating)
