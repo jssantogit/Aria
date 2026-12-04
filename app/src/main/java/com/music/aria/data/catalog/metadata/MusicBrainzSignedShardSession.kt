@@ -10,7 +10,7 @@ internal sealed interface MusicBrainzSignedShardSessionResult {
     data class Resolved(
         val floor: MusicBrainzManifestFloor,
         val result: MusicBrainzShardResolution,
-        /** Conservative start of the live proof window; prevents early candidates aging out unnoticed. */
+        /** Lower bound for independently timestamped candidate observations within this live proof session. */
         val proofStartedAtEpochSeconds: Long,
         val resolvedAtEpochSeconds: Long,
     ) : MusicBrainzSignedShardSessionResult

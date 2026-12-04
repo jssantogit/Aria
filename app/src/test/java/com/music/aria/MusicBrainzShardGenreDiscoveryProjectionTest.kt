@@ -10,8 +10,8 @@ import java.util.UUID
 class MusicBrainzShardGenreDiscoveryProjectionTest {
     private fun id(n: Long)=UUID(0x4000L,Long.MIN_VALUE+n)
     private fun candidate(n:Long)=MusicBrainzCompactCandidate(id(n),10,listOf(id(n+100)))
-    private fun verified(n:Long)=MusicBrainzShardRevalidatedCandidate(
-        candidate(n),"Track $n","Artist $n",8,id(999),
+    private fun verified(n:Long, observedAt:Long=1_800_000_060L)=MusicBrainzShardRevalidatedCandidate(
+        candidate(n),"Track $n","Artist $n",8,id(999),observedAt,
     )
 
     @Test fun preservesResolverOrderAndCanonicalRecordingIdentity() {
@@ -92,7 +92,9 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         )
         val proofStarted=floor.snapshotEpochSeconds+50
         val completed=floor.snapshotEpochSeconds+60
-        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result,proofStarted,completed)
+        val session=MusicBrainzSignedShardSessionResult.Resolved(
+            floor,result.copy(candidates=listOf(verified(1,proofStarted+5))),proofStarted,completed,
+        )
         fun rows(
             current:MusicBrainzManifestFloor?=floor,
             now:Long=completed,
@@ -120,6 +122,20 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
             MusicBrainzSignedShardSessionResult.StorageUnavailableOrNotEnrolled,
             floor,completed,3600,300,true,
         ).isEmpty())
+    }
+
+    @Test fun sessionStartMayBeOldWhenEachPublishedCandidateHasItsOwnFreshObservation() {
+        val floor=MusicBrainzManifestFloor(2,1_800_000_000L,"a".repeat(64))
+        val started=floor.snapshotEpochSeconds+10
+        val resolvedAt=started+700
+        val now=resolvedAt+20
+        val result=MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED,
+            listOf(verified(1,started+5),verified(2,resolvedAt-10)),24,3,19,
+        )
+        val session=MusicBrainzSignedShardSessionResult.Resolved(floor,result,started,resolvedAt)
+        val rows=musicBrainzShardGenreDiscoveryRows(session,floor,now,3600,300,true)
+        assertEquals(listOf(id(2).toString()),rows.map { it.musicBrainzId })
     }
 
 }

@@ -29,6 +29,8 @@ internal data class MusicBrainzShardRevalidatedCandidate(
     val artistDisplay: String,
     val currentNetVotes: Int,
     val officialAudioRelease: UUID,
+    /** Time the exact Recording/tag/credit/audio evidence was observed, not the session's first attempt. */
+    val observedAtEpochSeconds: Long = 0L,
 )
 
 internal enum class MusicBrainzShardResolutionStatus {
@@ -70,9 +72,8 @@ internal suspend fun resolveMusicBrainzCompactShard(
     var attempted = 0
     var unavailable = 0
     var rejected = 0
-    fun accessFailure(): MusicBrainzShardResolutionStatus? {
+    fun accessFailure(now: Long): MusicBrainzShardResolutionStatus? {
         if (!isAuthorized()) return MusicBrainzShardResolutionStatus.NOT_AUTHORIZED
-        val now = clock()
         val snapshot = shard.descriptor.snapshotEpochSeconds
         if (now < 0L || snapshot < 0L || snapshot > now || now - snapshot > maxAgeSeconds)
             return MusicBrainzShardResolutionStatus.STALE_OR_FUTURE
@@ -82,7 +83,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
         MusicBrainzShardResolution(status, emptyList(), attempted, unavailable, rejected)
 
     while (accepted.size < limit && remaining.isNotEmpty() && attempted < maxLookups) {
-        accessFailure()?.let { return blocked(it) }
+        accessFailure(clock())?.let { return blocked(it) }
         // Vote-first, with lead-artist diversity ONLY inside equal vote tiers.
         // Failed lookups do not consume an artist's diversity allowance.
         val chosen = remaining.minWithOrNull(
@@ -96,7 +97,8 @@ internal suspend fun resolveMusicBrainzCompactShard(
         // Cancellation and unexpected adapter exceptions propagate. Only an
         // explicitly classified upstream failure is treated as unavailable.
         val observation = lookup(chosen.recordingMbid)
-        accessFailure()?.let { return blocked(it) }
+        val observedAt = clock()
+        accessFailure(observedAt)?.let { return blocked(it) }
         when (observation) {
             MusicBrainzShardLookup.Unavailable -> unavailable++
             is MusicBrainzShardLookup.Observed -> {
@@ -118,7 +120,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 // Snapshot vote and current vote are distinct observations.
                 // A changed positive count does not rewrite the signed tier.
                 accepted += MusicBrainzShardRevalidatedCandidate(
-                    chosen, title.trim(), artistDisplay.trim(), tag.netVotes, release,
+                    chosen, title.trim(), artistDisplay.trim(), tag.netVotes, release, observedAt,
                 )
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1
@@ -126,7 +128,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
             }
         }
     }
-    accessFailure()?.let { return blocked(it) }
+    accessFailure(clock())?.let { return blocked(it) }
     val status = when {
         accepted.size == limit && unavailable > 0 -> MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS
         accepted.size == limit -> MusicBrainzShardResolutionStatus.TARGET_REACHED

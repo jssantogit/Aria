@@ -86,14 +86,21 @@ internal fun currentMusicBrainzShardResolution(
         floor.snapshotEpochSeconds > nowEpochSeconds
     ) return null
     if (nowEpochSeconds - floor.snapshotEpochSeconds > maxSnapshotAgeSeconds ||
-        nowEpochSeconds - proofStartedAt > maxLiveProofAgeSeconds ||
-        nowEpochSeconds - resolvedAt > maxLiveProofAgeSeconds ||
         resolved.result.status in setOf(
             MusicBrainzShardResolutionStatus.NOT_AUTHORIZED,
             MusicBrainzShardResolutionStatus.STALE_OR_FUTURE,
         )
     ) return null
-    return resolved.result
+    // Expire each accepted proof independently. A fresh final candidate must
+    // not be hidden by earlier unavailable/rejected attempts, while an early
+    // candidate cannot borrow freshness from later lookups.
+    val freshCandidates = resolved.result.candidates.filter { candidate ->
+        val observedAt = candidate.observedAtEpochSeconds
+        observedAt >= proofStartedAt && observedAt <= resolvedAt &&
+            observedAt <= nowEpochSeconds &&
+            nowEpochSeconds - observedAt <= maxLiveProofAgeSeconds
+    }
+    return resolved.result.copy(candidates = freshCandidates)
 }
 
 internal fun musicBrainzShardGenreDiscoveryRows(

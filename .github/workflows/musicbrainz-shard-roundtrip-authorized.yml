@@ -181,7 +181,7 @@ jobs:
           patterns = [
               r"MB_ROUNDTRIP_INTEGRITY entries=\d+ shards=\d+ signature_verified=true digests_verified=true",
               r"MB_ROUNDTRIP_READER entries=\d+ rows=\d+",
-              r"MB_ROUNDTRIP_STAGE index=\d+ status=[A-Z_]+ attempts=\d+ accepted=\d+ unavailable=\d+ rejected=\d+ proof_age_seconds=-?\d+ identity_rejected=\d+ evidence_rejected=\d+",
+              r"MB_ROUNDTRIP_STAGE index=\d+ status=[A-Z_]+ attempts=\d+ accepted=\d+ unavailable=\d+ rejected=\d+ proof_age_seconds=-?\d+ candidate_age_seconds=-?\d+ identity_rejected=\d+ evidence_rejected=\d+",
               r"MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=\d+ denied=0",
               r"MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true",
           ]

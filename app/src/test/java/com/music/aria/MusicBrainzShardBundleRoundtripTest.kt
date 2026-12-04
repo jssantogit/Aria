@@ -157,9 +157,12 @@ class MusicBrainzShardBundleRoundtripTest {
                     assertTrue("signed live session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
                     val resolved=session as MusicBrainzSignedShardSessionResult.Resolved
                     val resolution=resolved.result
-                    val proofAge=System.currentTimeMillis()/1000L-resolved.proofStartedAtEpochSeconds
+                    val stageNow=System.currentTimeMillis()/1000L
+                    val proofAge=stageNow-resolved.proofStartedAtEpochSeconds
+                    val candidateAge=resolution.candidates.singleOrNull()
+                        ?.let { stageNow-it.observedAtEpochSeconds } ?: -1L
                     // Only bounded numeric counters and enum status; never print provider text or identifiers.
-                    println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore}")
+                    println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore}")
                     assertEquals("one current exact candidate per genre",1,resolution.candidates.size)
                     val projectionFloor=store.currentFloor()
                     assertEquals("projection must retain the admitted generation",verified.floor,projectionFloor)

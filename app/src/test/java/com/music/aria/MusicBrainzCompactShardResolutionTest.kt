@@ -126,6 +126,24 @@ class MusicBrainzCompactShardResolutionTest {
         assertEquals(2,calls)
     }
 
+    @Test fun acceptedCandidateCarriesItsOwnObservationTimeAfterEarlierUnavailableLookup() = runBlocking {
+        var now=snapshot+1
+        var calls=0
+        val r=resolve(limit=1,budget=3,clock={now}) {
+            calls++
+            if(calls==1) {
+                now+=500
+                MusicBrainzShardLookup.Unavailable
+            } else {
+                now+=10
+                observed(it)
+            }
+        }
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS,r.status)
+        assertEquals(2,calls)
+        assertEquals(now,r.candidates.single().observedAtEpochSeconds)
+    }
+
     @Test fun cancellationIsNotClassifiedAsUpstreamAbsence() = runBlocking {
         var calls=0
         try {
