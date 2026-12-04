@@ -32,15 +32,25 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
             val target=extras?.getString("targetPackage")
                 ?: throw IllegalArgumentException("targetPackage is required")
             val tree=DocumentsContract.buildTreeDocumentUri(AUTHORITY,"root")
-            requireNotNull(context).grantUriPermission(
-                target,
-                tree,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
-            )
-            Bundle().apply { putBoolean("ok",true) }
+            val rootDocument=DocumentsContract.buildDocumentUriUsingTree(tree,"root")
+            val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,"root")
+            val flags=android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            val owner=requireNotNull(context)
+            // Grant the tree prefix and the concrete SAF URIs used by the
+            // target. Some platform/provider combinations do not treat the
+            // synthetic children query URI as covered by the tree grant.
+            listOf(tree,rootDocument,children).forEach { uri ->
+                owner.grantUriPermission(target,uri,flags)
+            }
+            Bundle().apply {
+                putBoolean("ok",true)
+                putString("tree",tree.toString())
+                putString("rootDocument",rootDocument.toString())
+                putString("children",children.toString())
+            }
         }
         "reset" -> {
             synchronized(stateLock) {
