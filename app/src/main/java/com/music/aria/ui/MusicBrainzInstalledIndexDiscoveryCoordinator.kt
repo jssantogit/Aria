@@ -99,7 +99,6 @@ internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
         }
     }
 
-    /** Re-read the floor and lease before projecting or acting on a held card. */
     /**
      * Re-read the floor and request supplier before and after projection. The
      * caller must supply a live route/generation lookup, not a captured value;
