@@ -42,7 +42,7 @@ def validate_stages(lines, count, aggregate):
         if (int(index) != expected_index or accepted != 1
                 or not 1 <= attempts <= 24 or attempts != accepted + unavailable + rejected
                 or status != ("TARGET_REACHED_WITH_GAPS" if unavailable else "TARGET_REACHED")
-                or not 0 <= candidate_age <= proof_age <= 300
+                or not 0 <= candidate_age <= 300 or proof_age < candidate_age
                 or identity + evidence > rejected or tag + video + release != evidence):
             raise ValueError("live stage accounting, scope or freshness inconsistent")
         for key, value in zip(totals, (attempts, accepted, unavailable, rejected,

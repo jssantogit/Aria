@@ -78,13 +78,21 @@ class RoundtripReportTest(unittest.TestCase):
             self.assertEqual((1, 1, 2), tuple(stats[k] for k in
                 ("tag_rejected", "video_rejected", "release_rejected")))
 
+    def test_live_stage_can_finish_after_five_minutes_if_candidate_is_fresh(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stages = [stage(i).replace("proof_age_seconds=60", "proof_age_seconds=900")
+                      for i in range(12)]
+            expected, result = fixture(Path(directory), live=LIVE, stages=stages)
+            _, _, stats = validate(expected, result, 12, require_live=True)
+            self.assertEqual(1, stats["tag_rejected"])
+
     def test_live_stages_reject_missing_duplicate_stale_or_inconsistent_proof(self):
         good = [stage(i) for i in range(12)]
         variants = [
             good[:-1],
             good + [good[-1]],
             [good[1], good[0], *good[2:]],
-            [good[0].replace("proof_age_seconds=60", "proof_age_seconds=301"), *good[1:]],
+            [good[0].replace("candidate_age_seconds=15", "candidate_age_seconds=301"), *good[1:]],
             [good[0].replace("candidate_age_seconds=15", "candidate_age_seconds=-1"), *good[1:]],
             [good[0].replace("candidate_age_seconds=15", "candidate_age_seconds=61"), *good[1:]],
             [good[0].replace("release_rejected=2", "release_rejected=3"), *good[1:]],
