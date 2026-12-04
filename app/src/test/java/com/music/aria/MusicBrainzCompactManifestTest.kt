@@ -819,7 +819,9 @@ class MusicBrainzCompactManifestTest {
             assertTrue(java.nio.file.Files.exists(unrelated))
             assertEquals(latest.manifest,(store.readCurrent(now,3600){true}
                 as MusicBrainzManifestBundleAdmission.Available).manifest)
-            assertNull(store.cleanupUnreferencedBundles()?.let { if (it.removedBundles==0 && it.removedTemporaryFiles==0) it else null }?.let { null })
+            val secondCleanup=store.cleanupUnreferencedBundles()!!
+            assertEquals(0,secondCleanup.removedBundles)
+            assertEquals(0,secondCleanup.removedTemporaryFiles)
         } finally {
             directory.toFile().deleteRecursively()
         }
