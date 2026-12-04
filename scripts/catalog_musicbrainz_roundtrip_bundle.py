@@ -33,8 +33,51 @@ def write_bundle(directory, snapshot, results):
                             ("tied", result.tied), ("bytes", len(result.payload))):
             lines.append(prefix + name + "=" + str(value))
         lines.append(prefix + "target=" + str(result_target))
+        lines.append(prefix + "tag=" + tag)
     (directory / "expected.properties").write_text("\n".join(lines)+"\n", encoding="ascii")
     return len(entries)
+
+def validate_approved_aggregate(expected_path, approved_path):
+    """Match a regenerated ephemeral bundle to the previously approved aggregate."""
+    values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="ascii").splitlines())
+    report = json.loads(approved_path.read_text(encoding="utf-8"))
+    if (report.get("scope") != "ephemeral_fixed_corpus_compact_export_aggregate"
+            or report.get("target") != 12 or report.get("cap") != 1024
+            or report.get("independent_histogram_verified") is not True
+            or report.get("real_payloads_retained") is not False):
+        raise ValueError("approved export aggregate provenance or scope mismatch")
+    snapshot = int(datetime.strptime(report.get("snapshot", ""), "%Y%m%d-%H%M%S")
+                   .replace(tzinfo=timezone.utc).timestamp())
+    if int(values.get("snapshot", "-1")) != snapshot or int(values.get("entries", "0")) != 12:
+        raise ValueError("approved export snapshot or entry count mismatch")
+    approved_rows = {}
+    for row in report.get("scenarios", []):
+        tag = row.get("tag")
+        if not isinstance(tag, str) or not tag or tag in approved_rows or row.get("status") != "fits":
+            raise ValueError("approved export aggregate has missing, duplicate or incomplete scenarios")
+        approved_rows[tag] = row
+    regenerated = {}
+    for index in range(12):
+        prefix = f"entry.{index}."
+        tag = values.get(prefix + "tag")
+        if not tag or tag in regenerated or int(values[prefix + "target"]) != 12:
+            raise ValueError("regenerated bundle has missing, duplicate or unexpected scope")
+        regenerated[tag] = {
+            "eligible": int(values[prefix + "eligible"]),
+            "cutoff": int(values[prefix + "cutoff"]),
+            "above": int(values[prefix + "above"]),
+            "tied": int(values[prefix + "tied"]),
+            "complete_rows": int(values[prefix + "rows"]),
+            "encoded_bytes": int(values[prefix + "bytes"]),
+        }
+    fields = ("eligible", "cutoff", "above", "tied", "complete_rows", "encoded_bytes")
+    if set(regenerated) != set(approved_rows):
+        raise ValueError("approved export tag set differs from regenerated bundle")
+    for tag, expected_row in regenerated.items():
+        if any(int(approved_rows[tag].get(field, -1)) != expected_row[field] for field in fields):
+            raise ValueError("approved export aggregate differs from regenerated shard metrics")
+    return len(regenerated)
+
 
 def synthetic(directory):
     genre, tag, snapshot, candidates, result = synthetic_fixture()
@@ -74,6 +117,10 @@ def real(args):
     count = write_bundle(args.output,timestamp,results)
     if count != 12:
         raise ValueError("unexpected real bundle scope")
+    matched = validate_approved_aggregate(args.output / "expected.properties", args.approved_aggregate)
+    if matched != 12:
+        raise ValueError("approved export aggregate match incomplete")
+    print("MB_ROUNDTRIP_APPROVED_EXPORT_MATCH scenarios=" + str(matched), flush=True)
     # The scratch bundle and database must be deleted by the caller. Only
     # non-identifying counts may be reported by the dedicated CI.
     print("MB_ROUNDTRIP_PRODUCER entries=" + str(count)
@@ -88,6 +135,7 @@ def main():
     for flag in ("exporter","core","derived","database","query","reference","output"):
         live.add_argument("--"+flag,required=True,type=Path)
     live.add_argument("--snapshot",required=True)
+    live.add_argument("--approved-aggregate",required=True,type=Path)
     args = parser.parse_args()
     if args.mode == "synthetic":
         synthetic(args.output)

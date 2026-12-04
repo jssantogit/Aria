@@ -86,6 +86,12 @@ jobs:
           run-id: 47037928156
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47045445933
+          name: musicbrainz-shard-export-real-aggregate
+          path: approved-export
       - name: Validate pinned independent reference identity
         run: |
           python3 - <<'PY'
@@ -130,7 +136,8 @@ jobs:
           python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
             --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
             --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
-            --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json --output "$bundle"
+            --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json \
+            --approved-aggregate approved-export/shard-export-aggregate.json --output "$bundle"
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
@@ -196,6 +203,6 @@ jobs:
       - name: Remove all ephemeral data
         if: always()
         run: |
-          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter \
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter approved-export \
             "$RUNNER_TEMP/mb-roundtrip-authorized" app/build/test-results/testDevDebugUnitTest \
             app/build/reports/tests/testDevDebugUnitTest
