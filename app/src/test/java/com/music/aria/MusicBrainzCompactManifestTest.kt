@@ -603,4 +603,101 @@ class MusicBrainzCompactManifestTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    @Test fun durableBundleInstallsMultipleDistinctAuthenticatedShards() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed-multi")
+        try {
+            val otherGenre=UUID(1L,2L)
+            val otherTag="synthetic second"
+            val recording=UUID(3L,4L)
+            val artist=UUID(5L,6L)
+            val output=ByteArrayOutputStream()
+            DataOutputStream(output).use { out ->
+                out.write("ARIAMBTG".toByteArray(Charsets.US_ASCII))
+                out.writeShort(1)
+                out.writeLong(snapshot)
+                out.writeLong(otherGenre.mostSignificantBits)
+                out.writeLong(otherGenre.leastSignificantBits)
+                val tagBytes=otherTag.toByteArray(Charsets.UTF_8)
+                out.writeShort(tagBytes.size)
+                out.write(tagBytes)
+                out.writeShort(12)
+                out.writeInt(1) // entire eligible population, below target
+                out.writeInt(0) // no cutoff
+                out.writeShort(0)
+                out.writeShort(0)
+                out.writeShort(1)
+                out.writeLong(recording.mostSignificantBits)
+                out.writeLong(recording.leastSignificantBits)
+                out.writeInt(2)
+                out.writeShort(1)
+                out.writeLong(artist.mostSignificantBits)
+                out.writeLong(artist.leastSignificantBits)
+            }
+            val second=output.toByteArray()
+            val other=Entry(otherGenre,otherTag,12,second.size,MessageDigest.getInstance("SHA-256").digest(second))
+            val ordered=listOf(entry() to shard,other to second).sortedBy { it.first.id.toString() }
+            val entries=ordered.map { it.first }
+            val payloads=ordered.map { it.second }
+            val data=manifest(entries=entries)
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            assertTrue(store.install(data,sign(data),payloads.reversed(),now,3600,true){true}
+                is MusicBrainzManifestBundleAdmission.ShardRejected)
+            assertNull(store.readCurrent(now,3600){true})
+            val installed=store.install(data,sign(data),payloads,now,3600,true){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            val read=MusicBrainzDurableBundleStore(directory,key.public).readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            assertEquals(installed.manifest,read.manifest)
+            assertEquals(read.manifest.entries.map { it.descriptor },read.shards.map { it.shard.descriptor })
+            assertEquals(16,read.shards.sumOf { it.shard.candidates.size })
+            val sparse=read.shards.single { it.shard.descriptor.genreMbid==otherGenre }.shard
+            assertTrue(sparse.underfilled)
+            assertEquals(recording,sparse.candidates.single().recordingMbid)
+            assertEquals(listOf(artist),sparse.candidates.single().orderedArtistMbids)
+            assertEquals(2,sparse.candidates.single().netVotes)
+            val next=manifest(generation=3,entries=entries)
+            val damaged=payloads.mapIndexed { index,bytes ->
+                if (index==1) bytes.copyOf().also { it[it.lastIndex]=(it.last().toInt() xor 1).toByte() } else bytes
+            }
+            assertEquals(MusicBrainzManifestBundleAdmission.ShardRejected(1,MusicBrainzCompactShardRejection.DIGEST_MISMATCH),
+                store.install(next,sign(next),damaged,now,3600){true})
+            assertEquals(installed.manifest,(store.readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available).manifest)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun durableBundleFloorSyncFailureAfterPackagePersistenceRetainsPriorGeneration() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed-floor-fault")
+        try {
+            val first=manifest(generation=1)
+            val next=manifest(generation=2)
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            val initial=store.install(first,sign(first),listOf(shard),now,3600,true){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            var floorSyncCalls=0
+            val faulted=MusicBrainzDurableBundleStore(directory,key.public,syncFloorDirectory={ path ->
+                if (++floorSyncCalls==1) throw IOException("injected floor sync after package persistence")
+                java.nio.channels.FileChannel.open(path,java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+            })
+            assertEquals(MusicBrainzManifestBundleAdmission.StorageUnavailableOrNotEnrolled,
+                faulted.install(next,sign(next),listOf(shard),now,3600){true})
+            assertEquals(2,floorSyncCalls)
+            val nextFloor=accepted(next).floor
+            assertTrue(java.nio.file.Files.exists(directory.resolve("musicbrainz-bundle-${nextFloor.manifestSha256}.bin")))
+            val reopened=MusicBrainzDurableBundleStore(directory,key.public)
+            assertTrue(reopened.isCurrent(initial.manifest.floor))
+            assertFalse(reopened.isCurrent(nextFloor))
+            assertEquals(initial.manifest,(reopened.readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available).manifest)
+            assertTrue(reopened.install(next,sign(next),listOf(shard),now,3600){true}
+                is MusicBrainzManifestBundleAdmission.Available)
+            assertEquals(nextFloor,(reopened.readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available).manifest.floor)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }
