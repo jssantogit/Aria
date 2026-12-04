@@ -426,7 +426,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
 
     /**
      * Must be called only after A2 finished publishing and returned an actual
-     * local content URI. The future orchestrator must verify it can still open
+     * local content URI. The Android publication coordinator reopens the destination URI and verifies byte count plus SHA-256 before this transition; callers outside that path must provide equivalent verification. The future playback layer must still verify it can open
      * the published file before exposing it as playable.
      */
     fun available(id:String,contentUri:String,byteCount:Long,observedSha256Hex:String?=null):Entry =

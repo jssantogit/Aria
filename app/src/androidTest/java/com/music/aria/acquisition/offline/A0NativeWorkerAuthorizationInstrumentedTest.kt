@@ -197,7 +197,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         val cacheDir:File,
     )
 
-    private fun safFixture(rejectDeletes:Boolean,renameChangesId:Boolean=true):SafFixture {
+    private fun safFixture(rejectDeletes:Boolean,renameChangesId:Boolean=true,corruptOnRename:Boolean=false):SafFixture {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val app=instrumentation.targetContext
         val testContext=instrumentation.context
@@ -205,7 +205,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         check((sourceDir.isDirectory || sourceDir.mkdirs()) && sourceDir.canWrite()) {
             "Unable to create isolated SAF source directory: ${sourceDir.absolutePath}"
         }
-        A2FixtureDocumentsProvider.reset(rejectDeletes,renameChangesId)
+        A2FixtureDocumentsProvider.reset(rejectDeletes,renameChangesId,corruptOnRename)
         val tree=DocumentsContract.buildTreeDocumentUri(
             A2FixtureDocumentsProvider.AUTHORITY,"root")
         testContext.grantUriPermission(app.packageName,tree,
@@ -532,5 +532,107 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
                 A2FixtureDocumentsProvider.reset(false)
             }
         }
+
+
+    @Test fun stableSafPublicationIsReadBackBeforeAvailable() {
+        val app=InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture=safFixture(rejectDeletes=false,renameChangesId=false)
+        val prefs=app.getSharedPreferences("bitchord_acquisition_jobs_v1",Context.MODE_PRIVATE)
+        val id=UUID.randomUUID().toString()
+        val source=File(fixture.cacheDir,"aria-saf-source-$id.wav")
+        A3AndroidAcquisitionLedger.resetForTests()
+        prefs.edit().clear().commit()
+        try {
+            assertTrue(A1AndroidDownloadDestination.select(app,fixture.tree))
+            val journal=A3AndroidAcquisitionLedger.get(app)
+            journal.create(id)
+            listOf(
+                A3AcquisitionLedger.Phase.SEARCHING,
+                A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+                A3AcquisitionLedger.Phase.SELECTED,
+                A3AcquisitionLedger.Phase.TRANSFERRING,
+                A3AcquisitionLedger.Phase.STAGED,
+            ).forEach { journal.advance(id,it) }
+            val bytes=fixtureWav()
+            source.writeBytes(bytes)
+            val published=A3AndroidAcquisitionLedger.publishStaged(
+                app,id,source,"Fixture Track.wav",bytes.size.toLong(),fixtureSha(bytes))
+            val available=journal.get(id)!!
+            assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,available.phase)
+            assertEquals(published.contentUri,available.contentUri)
+            assertEquals(bytes.size.toLong(),available.byteCount)
+            assertTrue(journal.matchesPublishedBytes(
+                id,published.contentUri,published.byteCount,published.sha256Hex))
+            assertEquals(listOf("Fixture Track.wav"),A2FixtureDocumentsProvider.visibleNames())
+        } finally {
+            source.delete()
+            A1AndroidDownloadDestination.reset(app)
+            runCatching {
+                app.contentResolver.releasePersistableUriPermission(
+                    fixture.tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            A3AndroidAcquisitionLedger.resetForTests()
+            prefs.edit().clear().commit()
+            app.deleteSharedPreferences("bitchord_acquisition_jobs_v1")
+            A2FixtureDocumentsProvider.reset(false)
+        }
+    }
+
+    @Test fun corruptSafPublicationIsReconciledInsteadOfAvailable() {
+        val app=InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture=safFixture(
+            rejectDeletes=true,renameChangesId=false,corruptOnRename=true)
+        val prefs=app.getSharedPreferences("bitchord_acquisition_jobs_v1",Context.MODE_PRIVATE)
+        val id=UUID.randomUUID().toString()
+        val source=File(fixture.cacheDir,"aria-saf-source-$id.wav")
+        A3AndroidAcquisitionLedger.resetForTests()
+        prefs.edit().clear().commit()
+        try {
+            assertTrue(A1AndroidDownloadDestination.select(app,fixture.tree))
+            val journal=A3AndroidAcquisitionLedger.get(app)
+            journal.create(id)
+            listOf(
+                A3AcquisitionLedger.Phase.SEARCHING,
+                A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+                A3AcquisitionLedger.Phase.SELECTED,
+                A3AcquisitionLedger.Phase.TRANSFERRING,
+                A3AcquisitionLedger.Phase.STAGED,
+            ).forEach { journal.advance(id,it) }
+            val bytes=fixtureWav()
+            source.writeBytes(bytes)
+            try {
+                A3AndroidAcquisitionLedger.publishStaged(
+                    app,id,source,"Fixture Track.wav",bytes.size.toLong(),fixtureSha(bytes))
+                fail("A destination whose readback differs from the receipt cannot become AVAILABLE")
+            }catch(error:A3PublicationCommitFailure.ReconciliationRequired) {
+                assertNotNull(error.publishedContentUri)
+                assertTrue(error.cause?.message.orEmpty().contains("readback"))
+            }
+            val quarantined=journal.get(id)!!
+            assertEquals(A3AcquisitionLedger.Phase.RECONCILE,quarantined.phase)
+            assertNotNull(quarantined.contentUri)
+            assertNull(quarantined.pendingContentUri)
+            assertEquals(listOf("Fixture Track.wav"),A2FixtureDocumentsProvider.visibleNames())
+
+            A3AndroidAcquisitionLedger.resetForTests()
+            val recovered=A3AndroidAcquisitionLedger.get(app).get(id)!!
+            assertEquals(A3AcquisitionLedger.Phase.RECONCILE,recovered.phase)
+            assertEquals(quarantined.contentUri,recovered.contentUri)
+            assertEquals(0,A3AndroidAcquisitionLedger.get(app).interruptActiveOnColdStart())
+        } finally {
+            source.delete()
+            A1AndroidDownloadDestination.reset(app)
+            runCatching {
+                app.contentResolver.releasePersistableUriPermission(
+                    fixture.tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            A3AndroidAcquisitionLedger.resetForTests()
+            prefs.edit().clear().commit()
+            app.deleteSharedPreferences("bitchord_acquisition_jobs_v1")
+            A2FixtureDocumentsProvider.reset(false)
+        }
+    }
 
 }

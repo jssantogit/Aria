@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
 import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * A3 store for future Soulseek requests only. SharedPreferences.commit()
@@ -38,7 +40,10 @@ internal object A3AndroidAcquisitionLedger {
         }
         val app=context.applicationContext
         val journal=get(app)
-        val coordinator=A3AcquisitionPublicationCoordinator(journal) { rawUri ->
+        val coordinator=A3AcquisitionPublicationCoordinator(
+            journal,
+            verifyPublished={ published -> verifyPublishedBytes(app,published,isCancelled) },
+        ) { rawUri ->
             runCatching {
                 val uri=Uri.parse(rawUri)
                 if(DocumentsContract.isDocumentUri(app,uri))
@@ -86,4 +91,48 @@ internal object A3AndroidAcquisitionLedger {
             }
         }
     }
+
+    private fun verifyPublishedBytes(
+        context:Context,
+        published:A2LocalAudioPublisher.Published,
+        isCancelled:()->Boolean,
+    ):Boolean {
+        if(published.byteCount<=0) return false
+        val expectedHex=published.sha256Hex.lowercase(Locale.ROOT)
+        if(expectedHex.length!=64 || expectedHex.any { it !in "0123456789abcdef" }) return false
+        return try {
+            val uri=Uri.parse(published.contentUri)
+            if(uri.scheme!="content") return false
+            val input=context.contentResolver.openInputStream(uri) ?: return false
+            val digest=MessageDigest.getInstance("SHA-256")
+            var total=0L
+            var invalid=false
+            input.use { stream ->
+                val buffer=ByteArray(32*1024)
+                while(!invalid) {
+                    if(isCancelled() || Thread.currentThread().isInterrupted) {
+                        invalid=true
+                        break
+                    }
+                    val count=stream.read(buffer)
+                    if(count<0) break
+                    if(count==0) continue
+                    total+=count.toLong()
+                    if(total>published.byteCount) {
+                        invalid=true
+                        break
+                    }
+                    digest.update(buffer,0,count)
+                }
+            }
+            if(invalid || total!=published.byteCount) return false
+            val expected=ByteArray(32) { index ->
+                expectedHex.substring(index*2,index*2+2).toInt(16).toByte()
+            }
+            MessageDigest.isEqual(expected,digest.digest())
+        }catch(_:Exception) {
+            false
+        }
+    }
+
 }

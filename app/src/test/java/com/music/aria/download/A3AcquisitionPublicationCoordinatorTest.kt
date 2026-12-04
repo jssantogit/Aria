@@ -358,4 +358,48 @@ class A3AcquisitionPublicationCoordinatorTest {
             A3AcquisitionLedger(store).get(id)?.phase)
         assertTrue(deleted.isEmpty())
     }
+
+    @Test fun failedReadbackWithConfirmedDeleteRollsBackBeforeAvailable() {
+        val store=MemoryStore();val journal=staged(store)
+        val deleted=mutableListOf<String>()
+        val coordinator=A3AcquisitionPublicationCoordinator(
+            journal,
+            verifyPublished={false},
+        ) { deleted+=it;true }
+        try {
+            coordinator.publish(id,publishAlreadyStaged={
+                journal.reserveDestination(id,uri)
+                result()
+            })
+            fail("A failed readback cannot become AVAILABLE")
+        }catch(_:A3PublicationCommitFailure.RolledBack){}
+        assertEquals(listOf(uri),deleted)
+        assertEquals(A3AcquisitionLedger.Phase.PUBLISHING,journal.get(id)?.phase)
+        assertNull(journal.get(id)?.pendingContentUri)
+        assertNull(journal.get(id)?.contentUri)
+    }
+
+    @Test fun failedReadbackAndFailedDeleteRetainsReconciliationUri() {
+        val store=MemoryStore();val journal=staged(store)
+        val deleted=mutableListOf<String>()
+        val coordinator=A3AcquisitionPublicationCoordinator(
+            journal,
+            verifyPublished={false},
+        ) { deleted+=it;false }
+        try {
+            coordinator.publish(id,publishAlreadyStaged={
+                journal.reserveDestination(id,uri)
+                result()
+            })
+            fail("A failed readback with an undeletable file requires reconciliation")
+        }catch(error:A3PublicationCommitFailure.ReconciliationRequired) {
+            assertEquals(uri,error.publishedContentUri)
+            assertTrue(error.cause is IOException)
+        }
+        assertEquals(listOf(uri),deleted)
+        assertEquals(A3AcquisitionLedger.Phase.RECONCILE,journal.get(id)?.phase)
+        assertEquals(uri,journal.get(id)?.contentUri)
+        assertNull(journal.get(id)?.pendingContentUri)
+    }
+
 }

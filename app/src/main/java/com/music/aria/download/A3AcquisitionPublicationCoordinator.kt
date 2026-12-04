@@ -4,7 +4,7 @@ import java.io.IOException
 
 /**
  * Transaction boundary linking a completed A2 publisher with the durable A3
- * journal. The local URI is only claimed after the provider returned success.
+ * journal. The local URI is only claimed after provider success and verified readback.
  *
  * If the durable journal fails after media becomes visible, attempt to delete
  * that URI. If deletion also fails, surface a distinct rollback error rather
@@ -33,6 +33,7 @@ internal sealed class A3PublicationCommitFailure(
 
 internal class A3AcquisitionPublicationCoordinator(
     private val journal:A3AcquisitionLedger,
+    private val verifyPublished:(A2LocalAudioPublisher.Published)->Boolean={true},
     private val deletePublishedUri:(String)->Boolean,
 ) {
     fun publish(
@@ -43,6 +44,9 @@ internal class A3AcquisitionPublicationCoordinator(
         journal.advance(id,A3AcquisitionLedger.Phase.PUBLISHING)
         val published=publishAlreadyStaged()
         try {
+            if(!verifyPublished(published)) {
+                throw IOException("Published destination readback did not match its byte-count/SHA-256 receipt")
+            }
             // The caller may require an account-generation check synchronized
             // against logout immediately before committing AVAILABLE. The
             // output URI is rolled back if authorization was revoked during A2.

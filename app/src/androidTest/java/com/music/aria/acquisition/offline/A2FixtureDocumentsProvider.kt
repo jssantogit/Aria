@@ -97,6 +97,7 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
             if(renameChangesId) "renamed-$renameCount" else documentId
         }
         docs[id]=old.copy(id=id,name=displayName)
+        if(corruptOnRename) old.file.appendBytes(byteArrayOf(0x5a.toByte()))
         return id
     }
 
@@ -140,14 +141,17 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
         private val stateLock=Any()
         private val docs=linkedMapOf<String,Doc>()
         @Volatile private var rejectDeletes=false
+        @Volatile private var renameChangesId=true
+        @Volatile private var corruptOnRename=false
         private var createCount=0
         private var renameCount=0
 
-        fun reset(rejectDeletes:Boolean,renameChangesId:Boolean=true) = synchronized(stateLock) {
+        fun reset(rejectDeletes:Boolean,renameChangesId:Boolean=true,corruptOnRename:Boolean=false) = synchronized(stateLock) {
             docs.values.forEach { it.file.delete() }
             docs.clear()
             this.rejectDeletes=rejectDeletes
             this.renameChangesId=renameChangesId
+            this.corruptOnRename=corruptOnRename
             createCount=0
             renameCount=0
         }

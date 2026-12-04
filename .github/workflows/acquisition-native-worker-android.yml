@@ -50,13 +50,13 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: adb shell svc wifi disable && adb shell svc data disable && ./gradlew --no-daemon --build-cache -Pandroid.testInstrumentationRunnerArguments.class=com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest :app:connectedDevDebugAndroidTest
-      - name: Require all nine exact test methods to execute successfully
+      - name: Require all eleven exact test methods to execute successfully
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
           klass = "com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest"
-          expected = {"workerCannotUseAnAbsentConsentTicketEvenWhenEnabled", "disabledThenReenabledConsentCannotReviveQueuedWorker", "validConsentDoesNotPermitMalformedBatchOrNativeRouteWithoutProof", "consentOffOnDuringWorkerRefreshCannotClaimOldTicket", "pendingDestinationIdentitySurvivesAndroidJournalRestartBeforeAvailableCommit", "safRenameChangingUriWithFailedDeleteRecoversBothIdentitiesAndBlocksDuplicate", "safRenameIdentityRecordedFailureStillLeavesOriginalFenceAndNoDuplicate", "productionPublisherPersistsSafRenameAliasBeforeFailingClosed", "stableSafRollbackUsesDocumentsContractDeleteAfterRevocation"}
+          expected = {"workerCannotUseAnAbsentConsentTicketEvenWhenEnabled", "disabledThenReenabledConsentCannotReviveQueuedWorker", "validConsentDoesNotPermitMalformedBatchOrNativeRouteWithoutProof", "consentOffOnDuringWorkerRefreshCannotClaimOldTicket", "pendingDestinationIdentitySurvivesAndroidJournalRestartBeforeAvailableCommit", "safRenameChangingUriWithFailedDeleteRecoversBothIdentitiesAndBlocksDuplicate", "safRenameIdentityRecordedFailureStillLeavesOriginalFenceAndNoDuplicate", "productionPublisherPersistsSafRenameAliasBeforeFailingClosed", "stableSafRollbackUsesDocumentsContractDeleteAfterRevocation", "stableSafPublicationIsReadBackBeforeAvailable", "corruptSafPublicationIsReconciledInsteadOfAvailable"}
           seen = set()
           for path in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
               for case in ET.parse(path).getroot().iter("testcase"):
