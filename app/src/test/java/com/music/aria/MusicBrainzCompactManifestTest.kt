@@ -826,4 +826,31 @@ class MusicBrainzCompactManifestTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    @Test fun androidIndexStorageIsConfinedToTheProvidedNoBackupRoot() {
+        val root=java.nio.file.Files.createTempDirectory("mb-no-backup")
+        val external=java.nio.file.Files.createTempDirectory("mb-external")
+        try {
+            val directory=musicBrainzIndexStorageDirectory(root.toFile())
+            assertEquals(root.toRealPath(),directory.parent)
+            assertEquals("musicbrainz-community-index",directory.fileName.toString())
+            assertTrue(java.nio.file.Files.isDirectory(directory))
+            assertFalse(java.nio.file.Files.exists(external.resolve("musicbrainz-community-index")))
+            val linkRoot=java.nio.file.Files.createTempDirectory("mb-no-backup-link")
+            try {
+                java.nio.file.Files.createSymbolicLink(
+                    linkRoot.resolve("musicbrainz-community-index"),external,
+                )
+                try {
+                    musicBrainzIndexStorageDirectory(linkRoot.toFile())
+                    fail("symbolic link must not redirect private index storage")
+                } catch (_: IOException) { }
+            } finally {
+                linkRoot.toFile().deleteRecursively()
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+            external.toFile().deleteRecursively()
+        }
+    }
 }
