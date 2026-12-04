@@ -208,11 +208,7 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         A2FixtureDocumentsProvider.reset(rejectDeletes,renameChangesId,corruptOnRename)
         val tree=DocumentsContract.buildTreeDocumentUri(
             A2FixtureDocumentsProvider.AUTHORITY,"root")
-        testContext.grantUriPermission(app.packageName,tree,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        A2FixtureDocumentsProvider.grantTreeTo(testContext,app.packageName)
         val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,"root")
         app.contentResolver.query(children,
             arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),null,null,null)?.close()

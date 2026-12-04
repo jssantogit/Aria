@@ -1,7 +1,9 @@
 package com.music.aria.acquisition.offline
 
+import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -19,15 +21,26 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
         val id:String,val name:String,val mime:String,val file:File,
     )
 
-    override fun onCreate():Boolean {
-        val app=requireNotNull(context)
+    override fun onCreate():Boolean = true
+
+    /**
+     * Grant tree access from the provider's own UID. The instrumentation target
+     * cannot grant a URI owned by this separate test APK directly.
+     */
+    override fun call(method:String,arg:String?,extras:Bundle?):Bundle? {
+        if(method!="grantTree") return super.call(method,arg,extras)
+        val target=extras?.getString("targetPackage")
+            ?: throw IllegalArgumentException("targetPackage is required")
         val tree=DocumentsContract.buildTreeDocumentUri(AUTHORITY,"root")
-        app.grantUriPermission(app.packageName,tree,
+        requireNotNull(context).grantUriPermission(
+            target,
+            tree,
             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or
-                android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        return true
+                android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+        )
+        return Bundle().apply { putBoolean("granted",true) }
     }
 
     override fun queryRoots(projection:Array<out String>?):Cursor {
@@ -145,6 +158,18 @@ class A2FixtureDocumentsProvider:DocumentsProvider() {
         @Volatile private var corruptOnRename=false
         private var createCount=0
         private var renameCount=0
+
+        fun grantTreeTo(context:Context,targetPackage:String) {
+            val result=context.contentResolver.call(
+                AUTHORITY,
+                "grantTree",
+                null,
+                Bundle().apply { putString("targetPackage",targetPackage) },
+            )
+            check(result?.getBoolean("granted")==true) {
+                "SAF fixture provider did not grant tree access to $targetPackage"
+            }
+        }
 
         fun reset(rejectDeletes:Boolean,renameChangesId:Boolean=true,corruptOnRename:Boolean=false) = synchronized(stateLock) {
             docs.values.forEach { it.file.delete() }
