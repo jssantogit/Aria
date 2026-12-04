@@ -33,6 +33,7 @@ class ShardProjectionTest(unittest.TestCase):
                 self.assertIn(synthetic_id(10).bytes,r.payload)
                 self.assertNotIn(synthetic_id(2).bytes,r.payload)
                 self.assertNotIn(synthetic_id(3).bytes,r.payload)
+                self.assertNotIn(synthetic_id(9).bytes,r.payload)
                 self.assertIn(synthetic_id(0x10).bytes+synthetic_id(0x11).bytes,r.payload)
             db.close()
 
@@ -78,7 +79,7 @@ class ShardProjectionTest(unittest.TestCase):
             with sqlite3.connect(root/"identity.sqlite") as db:
                 self.assertIsNone(db.execute("SELECT gid FROM recording_identity WHERE id=6").fetchone())
                 r=from_projection(db,query,synthetic_id(999),"jazz fusion",1_800_000_000,12,tiers)
-                self.assertEqual(("underfilled",2,2),(r.status,r.eligible,r.complete_rows))
+                self.assertEqual(("underfilled",3,3),(r.status,r.eligible,r.complete_rows))
                 self.assertIn(synthetic_id(1).bytes,r.payload)
                 self.assertIn(synthetic_id(4).bytes,r.payload)
 
@@ -125,7 +126,7 @@ class ShardProjectionTest(unittest.TestCase):
             self.assertFalse(result["real_payloads_retained"])
             self.assertEqual(set(TAGS),{r["tag"] for r in result["scenarios"]})
             jazz=next(r for r in result["scenarios"] if r["tag"]=="jazz fusion")
-            self.assertEqual(("underfilled",2,2),(jazz["status"],jazz["eligible"],jazz["complete_rows"]))
+            self.assertEqual(("underfilled",3,3),(jazz["status"],jazz["eligible"],jazz["complete_rows"]))
             self.assertGreater(jazz["encoded_bytes"],0)
             self.assertEqual({"tag","status","eligible","cutoff","above","tied","complete_rows","encoded_bytes"},set(jazz))
             self.assertNotIn(str(synthetic_id(1)),str(result))
