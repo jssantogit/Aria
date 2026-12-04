@@ -690,6 +690,9 @@ class MusicBrainzCompactManifestTest {
             val reopened=MusicBrainzDurableBundleStore(directory,key.public)
             assertTrue(reopened.isCurrent(initial.manifest.floor))
             assertFalse(reopened.isCurrent(nextFloor))
+            val cleanup=reopened.cleanupUnreferencedBundles()!!
+            assertEquals(1,cleanup.removedBundles)
+            assertFalse(java.nio.file.Files.exists(directory.resolve("musicbrainz-bundle-${nextFloor.manifestSha256}.bin")))
             assertEquals(initial.manifest,(reopened.readCurrent(now,3600){true}
                 as MusicBrainzManifestBundleAdmission.Available).manifest)
             assertTrue(reopened.install(next,sign(next),listOf(shard),now,3600){true}
@@ -783,6 +786,40 @@ class MusicBrainzCompactManifestTest {
                 }))
             assertEquals(5,lookups)
             assertTrue(store.isCurrent(accepted(next).floor))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging() {
+        val directory=java.nio.file.Files.createTempDirectory("mb-installed-cleanup")
+        try {
+            val store=MusicBrainzDurableBundleStore(directory,key.public)
+            val first=manifest(generation=1)
+            val initial=store.install(first,sign(first),listOf(shard),now,3600,true){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            val oldPath=directory.resolve("musicbrainz-bundle-${initial.manifest.floor.manifestSha256}.bin")
+            val abandoned=directory.resolve(".mb-bundle-crash.tmp")
+            val unrelated=directory.resolve("operator-note.txt")
+            java.nio.file.Files.write(abandoned,byteArrayOf(1,2,3))
+            java.nio.file.Files.write(unrelated,byteArrayOf(4,5,6))
+            val next=manifest(generation=2)
+            val latest=store.install(next,sign(next),listOf(shard),now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available
+            val currentPath=directory.resolve("musicbrainz-bundle-${latest.manifest.floor.manifestSha256}.bin")
+            assertTrue(java.nio.file.Files.exists(oldPath))
+            assertTrue(java.nio.file.Files.exists(currentPath))
+            val cleanup=store.cleanupUnreferencedBundles()!!
+            assertEquals(1,cleanup.removedBundles)
+            assertEquals(1,cleanup.removedTemporaryFiles)
+            assertEquals(currentPath.fileName.toString(),cleanup.retainedBundleName)
+            assertFalse(java.nio.file.Files.exists(oldPath))
+            assertTrue(java.nio.file.Files.exists(currentPath))
+            assertFalse(java.nio.file.Files.exists(abandoned))
+            assertTrue(java.nio.file.Files.exists(unrelated))
+            assertEquals(latest.manifest,(store.readCurrent(now,3600){true}
+                as MusicBrainzManifestBundleAdmission.Available).manifest)
+            assertNull(store.cleanupUnreferencedBundles()?.let { if (it.removedBundles==0 && it.removedTemporaryFiles==0) it else null }?.let { null })
         } finally {
             directory.toFile().deleteRecursively()
         }
