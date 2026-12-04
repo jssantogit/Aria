@@ -1345,6 +1345,10 @@ object Downloads {
                         return@withLock
                     }
                 }
+                // Preserve only bounded peer claims eligible for explicit review.
+                // SoulseekAutoReviewPlan retains them in memory for MANUAL_REVIEW slots only.
+                val retainedManualChoices=linkedMapOf<Int,
+                    List<com.music.aria.acquisition.a0.A0ObservedCandidateHandoff.Choice>>()
                 val outcome=A0AndroidAutoAcquisitionEngine.run(
                     context,request.entries,request.quality,
                     userRequested=true,isCancelled={job?.isActive!=true},
@@ -1397,6 +1401,16 @@ object Downloads {
                             " published_folders=${evidence.publishedFolderCount.coerceIn(0,64)}" +
                             " same_peer_offers=${evidence.samePeerOffers.coerceIn(0,512)}" +
                             " same_peer_folder_offers=${evidence.samePeerFolderOffers.coerceIn(0,512)}")
+                    },
+                    onSlotEvidence={index,choices ->
+                        try {
+                            val entry=request.entries.getOrNull(index)
+                            if(entry!=null) {
+                                val retained=com.music.aria.acquisition.a0.A0ManualReviewCandidatePolicy
+                                    .retain(entry,choices,request.quality)
+                                if(retained.isNotEmpty())retainedManualChoices[index]=retained
+                            }
+                        }catch(_:Exception) {}
                     },
                     onSlotResolved={index,status ->
                         Log.d(TAG,"soulseek_auto slot=$index settled=$status")
@@ -1461,7 +1475,7 @@ object Downloads {
                     " unused_reservation_released=${outcome.unusedReservationReleased}")
                 if(job?.isActive!=true)throw CancellationException()
                 val review=SoulseekAutoReviewPlan.from(
-                    request.entries,report.results,emptyMap(),
+                    request.entries,report.results,retainedManualChoices.toMap(),
                     qualityProfile=request.quality)
                 if(review==null) {
                     fail(id,"Resultado incompleto: confira a biblioteca antes de tentar novamente.")
