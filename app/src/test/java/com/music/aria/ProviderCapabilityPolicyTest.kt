@@ -8,6 +8,10 @@ import com.music.aria.data.providers.ProviderKey
 import com.music.aria.data.providers.ProviderOperationalHealth
 import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.data.providers.ProviderReadiness
+import com.music.aria.data.providers.ProviderCapabilityRegistry
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.acquireMusicBrainzIndexGenreDiscoveryLease
+import com.music.aria.ui.musicBrainzIndexGenreDiscoveryCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -234,6 +238,42 @@ class ProviderCapabilityPolicyTest {
         assertFalse(discogsStatus.prerequisitesMet)
         assertTrue(discogsStatus.userAuthorized)
         assertFalse(discogsStatus.effectiveEligible)
+    }
+
+    @Test fun musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented() {
+        val required = musicBrainzIndexGenreDiscoveryCapabilities()
+        assertEquals(setOf(
+            ProviderCapability.COMMUNITY_DISCOVERY,
+            ProviderCapability.CATALOG_SEARCH,
+        ), required.map { it.first }.toSet())
+        assertEquals(setOf(musicBrainz), required.map { it.second }.toSet())
+
+        val inventory = ProviderCapabilityRegistry.inventory()
+        val indexEntry = inventory.single {
+            it.key == BuiltInProviderKeys.MUSICBRAINZ &&
+                it.capability == ProviderCapability.COMMUNITY_DISCOVERY
+        }
+        assertEquals(ProviderReadiness.NOT_IMPLEMENTED, indexEntry.readiness)
+
+        val descriptor = ProviderDescriptor(
+            musicBrainz,
+            setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.COMMUNITY_DISCOVERY),
+            readiness = ProviderReadiness.NOT_IMPLEMENTED,
+            capabilityReadiness = mapOf(
+                ProviderCapability.CATALOG_SEARCH to ProviderReadiness.READY,
+                ProviderCapability.COMMUNITY_DISCOVERY to ProviderReadiness.NOT_IMPLEMENTED,
+            ),
+        )
+        val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors = listOf(descriptor),
+            choices = mapOf(
+                ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(musicBrainz, true, 0)),
+                ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(musicBrainz, true, 0)),
+            ),
+        ))
+        assertNotNull(gate.open(ProviderCapability.CATALOG_SEARCH, musicBrainz))
+        assertNull(gate.open(ProviderCapability.COMMUNITY_DISCOVERY, musicBrainz))
+        assertNull(acquireMusicBrainzIndexGenreDiscoveryLease(gate))
     }
 
     @Test(expected = IllegalArgumentException::class)
