@@ -209,6 +209,14 @@ internal class MusicBrainzManifestFloorStore(
         )
     }
 
+    /**
+     * Run maintenance while installers are excluded and supply the authoritative
+     * floor read under the same OS lock. The callback must not re-enter this store.
+     */
+    internal fun <T> withCurrentFloorExclusive(
+        action: (MusicBrainzManifestFloor?) -> T,
+    ): T? = locked { action(readFloor()) }
+
     /** Null means no enrolled floor or unavailable/corrupt storage; never infer first install. */
     fun currentFloor(): MusicBrainzManifestFloor? = locked { readFloor() }
 
