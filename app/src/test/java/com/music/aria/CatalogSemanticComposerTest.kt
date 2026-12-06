@@ -1,0 +1,73 @@
+package com.music.aria
+
+import com.music.aria.data.model.CatalogShelfRole
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
+import com.music.aria.data.model.UiState
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class CatalogSemanticComposerTest {
+    private fun card(n: Int, credit: String = "Artist $n") =
+        ShelfItem("Release $n", credit, null, null, "itunes:br:album:$n")
+    private fun shelf(role: CatalogShelfRole, title: String, vararg ids: Int) =
+        HomeShelf(title, ids.map { card(it) }, catalogRole = role)
+
+    @Test fun onlyVisibleModulesMayWinProviderSelection() {
+        val apple = BuiltInProviderKeys.ITUNES
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val foreign = shelf(CatalogShelfRole.HOME_RELEASES, "Home", 1)
+        val empty = shelf(CatalogShelfRole.GENRE_DISCOVERY, "Empty")
+        val valid = shelf(CatalogShelfRole.GENRE_RELEASES, "Genre", 2)
+        val selection = selectCatalogEditorial(listOf(apple, mb), mapOf(
+            apple to UiState.Success(listOf(foreign, empty)),
+            mb to UiState.Success(listOf(valid)),
+        ), CatalogEditorialSurface.GENRE)
+        assertEquals(mb, selection.provider)
+        assertEquals(listOf(valid), (selection.state as UiState.Success).data)
+        val pending = selectCatalogEditorial(listOf(apple, mb), mapOf(
+            apple to UiState.Loading, mb to UiState.Success(listOf(valid)),
+        ), CatalogEditorialSurface.GENRE)
+        assertEquals(apple, pending.provider)
+        assertEquals(UiState.Loading, pending.state)
+    }
+
+    @Test fun sameSemanticRoleMergesOnlyExactDestinationAndDeduplicatesRoutes() {
+        val role = CatalogShelfRole.HOME_ALBUMS
+        val first = shelf(role, "Álbuns", 1, 2).copy(moreBrowseId = "native:a")
+        val second = shelf(role, "Albums", 2, 3).copy(moreBrowseId = "native:a")
+        val other = shelf(role, "Another native room", 4).copy(moreBrowseId = "native:b")
+        val result = composeCatalogEditorialModules(BuiltInProviderKeys.ITUNES,
+            CatalogEditorialSurface.HOME, listOf(first, second, other))
+        assertEquals(listOf(first.copy(items = listOf(card(1), card(2), card(3))), other), result)
+    }
+
+    @Test fun anonymousDiscoveryAndMoreCannotCloneExistingTypedModules() {
+        val releases = shelf(CatalogShelfRole.GENRE_RELEASES, "Releases", 1, 2)
+        val albums = shelf(CatalogShelfRole.GENRE_ALBUMS, "Albums", 1, 2, 3)
+        val duplicate = shelf(CatalogShelfRole.GENRE_DISCOVERY, "Discover", 2, 1)
+        val explicit = duplicate.copy(moreBrowseId = "native:discover")
+        val more = shelf(CatalogShelfRole.GENRE_MORE, "More", 3, 4, 4)
+        val result = composeCatalogEditorialModules(BuiltInProviderKeys.ITUNES,
+            CatalogEditorialSurface.GENRE, listOf(releases, albums, duplicate, more))
+        assertEquals(listOf(releases, albums, more.copy(items = listOf(card(4)))), result)
+        val withDestination = composeCatalogEditorialModules(BuiltInProviderKeys.ITUNES,
+            CatalogEditorialSurface.GENRE, listOf(releases, albums, explicit))
+        assertTrue(explicit in withDestination)
+    }
+
+    @Test fun sparseLeadAdaptsToAvailableEvidenceWithoutChangingNativeCardRank() {
+        val sparse = shelf(CatalogShelfRole.HOME_RELEASES, "Releases", 1)
+        val rich = shelf(CatalogShelfRole.HOME_DISCOVERY, "Discover", 5, 3, 4, 2)
+        val input = listOf(sparse, rich)
+        assertEquals(listOf(rich, sparse), composeCatalogEditorialModules(
+            BuiltInProviderKeys.ITUNES, CatalogEditorialSurface.HOME, input))
+        assertEquals(input, composeCatalogEditorialModules(
+            BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, input))
+        val concentrated = rich.copy(items = rich.items.map { it.copy(subtitle = "One credit") })
+        assertEquals(listOf(sparse, concentrated), composeCatalogEditorialModules(
+            BuiltInProviderKeys.ITUNES, CatalogEditorialSurface.HOME, listOf(sparse, concentrated)))
+    }
+}
