@@ -27,8 +27,8 @@ internal data class MusicBrainzIndexGenreDiscoveryLeaseSession(
 /**
  * Orchestrates only the installed signed index. It cannot enroll a key, install
  * payloads, or advance the generation floor. Community permission is distinct
- * from Last.fm and is deliberately NOT_IMPLEMENTED in the provider registry
- * until Android key provisioning and the runtime consumer are homologated.
+ * from Last.fm; the provider registry requires independent configuration
+ * and the runtime gate requires explicit permission.
  */
 internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
     private val store: MusicBrainzDurableBundleStore,
@@ -129,4 +129,22 @@ internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
             return@withContext null
         resolution
     }
+    /** Action-time check without waiting on the installer or doing network I/O. */
+    fun currentResolutionForAction(
+        state: MusicBrainzIndexGenreDiscoveryLeaseSession,
+        activeRequest: () -> MusicBrainzIndexGenreDiscoveryRequest?,
+        maxLiveProofAgeSeconds: Long,
+    ): MusicBrainzShardResolution? {
+        val request = state.session.request
+        fun authorized() = gate() === state.owner && state.lease.isCurrent()
+        if (activeRequest() != request || !authorized()) return null
+        val floor = store.tryCurrentFloor() ?: return null
+        val resolution = currentMusicBrainzIndexGenreDiscoveryResolution(
+            state.session, activeRequest(), floor, clock(),
+            maxSnapshotAgeSeconds, maxLiveProofAgeSeconds, authorized(),
+        ) ?: return null
+        if (activeRequest() != request || !authorized() || store.tryCurrentFloor() != floor) return null
+        return resolution
+    }
+
 }
