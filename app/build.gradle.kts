@@ -58,7 +58,41 @@ val betaSuffix = rootProject.extra["ariaBetaSuffix"] as String
 // Explicit, isolated dev-only physical smoke build; never a release opt-in.
 val amsPhysicalSmoke = providers.gradleProperty("aria.amsPhysicalSmoke").orNull == "true"
 
+// Explicit external deployment inputs. Only the independently pinned public
+// key and a verified signed package are embedded; never a private signing key.
+val mbIndexBundle = providers.gradleProperty("aria.musicBrainzIndexBundle").orNull
+val mbIndexTrust = providers.gradleProperty("aria.musicBrainzIndexTrustKey").orNull
+val mbIndexRequired = providers.gradleProperty("aria.musicBrainzIndexRequired").orNull == "true"
+require((mbIndexBundle == null) == (mbIndexTrust == null)) {
+    "MusicBrainz index bundle and independent trust key must be supplied together"
+}
+require(!mbIndexRequired || mbIndexBundle != null) {
+    "A signed MusicBrainz index package is required for this build"
+}
+val mbIndexAssets = layout.buildDirectory.dir("generated/musicbrainzIndexAssets")
+val stageMusicBrainzIndexAssets = tasks.register("stageMusicBrainzIndexAssets") {
+    outputs.dir(mbIndexAssets)
+    // The package has a wall-clock expiry, even when its input files are unchanged.
+    outputs.upToDateWhen { false }
+    doLast {
+        val output = mbIndexAssets.get().asFile
+        output.deleteRecursively()
+        if (mbIndexBundle != null && mbIndexTrust != null) {
+            val process = ProcessBuilder(
+                "python3", rootProject.file("scripts/stage_musicbrainz_index_assets.py").absolutePath,
+                "--bundle", rootProject.file(mbIndexBundle).absolutePath,
+                "--trusted-key", rootProject.file(mbIndexTrust).absolutePath,
+                "--output", output.absolutePath,
+            ).inheritIO().start()
+            check(process.waitFor() == 0) { "MusicBrainz signed index asset validation failed" }
+        } else {
+            check(output.mkdirs() || output.isDirectory)
+        }
+    }
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(mbIndexAssets)
     namespace = "com.music.aria"
     // InnerTubeX's AAR requires compiling against 37; targetSdk (runtime behaviour) stays 36.
     compileSdk = 37
@@ -440,3 +474,8 @@ val verifyDevInstall = tasks.register("verifyDevInstall") {
     }
 }
 tasks.matching { it.name == "installDevDebug" }.configureEach { finalizedBy(verifyDevInstall) }
+
+// No merge-assets task can consume stale generated index content.
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(stageMusicBrainzIndexAssets)
+}
