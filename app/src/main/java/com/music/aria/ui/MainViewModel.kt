@@ -516,6 +516,46 @@ data class MusicBrainzGenreDiscoverySession(
         val selected = selectMusicBrainzGenreDiscovery(tag, label, state.snapshot, state.snapshot.requested, true)
         return selected.takeIf { currentSession() && state.snapshot.isCurrent() }.orEmpty()
     }
+    private val musicBrainzIndexSession = MusicBrainzIndexCatalogSession()
+
+    internal fun setMusicBrainzIndexVisibleRoute(tag: String?) =
+        musicBrainzIndexSession.setVisibleRoute(tag)
+
+    internal fun clearMusicBrainzIndexVisibleRoute(tag: String) =
+        musicBrainzIndexSession.clearVisibleRoute(tag)
+
+    internal suspend fun refreshMusicBrainzIndexGenreDiscovery(tag: String):
+        com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? {
+        val label = musicBrainzGenreQuery(tag)?.trim()?.lowercase(java.util.Locale.ROOT) ?: return null
+        val nativeId = com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId(tag)
+        val nativeMbid = nativeId?.let {
+            try { java.util.UUID.fromString(it) } catch (_: IllegalArgumentException) { return null }
+        }
+        val generation = canonicalGenreEpoch.current()
+        fun currentRoute(): Boolean =
+            canonicalGenreResultTag == tag && canonicalGenreEpoch.isCurrent(generation) &&
+                _canonicalGenreResults.value is UiState.Success &&
+                (nativeId == null || musicBrainzGenreDirectory.genres.value.singleOrNull {
+                    it.key.nativeId == nativeId
+                }?.title?.trim()?.lowercase(java.util.Locale.ROOT) == label)
+        return musicBrainzIndexSession.refresh(tag, label, nativeMbid, generation, ::currentRoute)
+    }
+
+    /** Keep signed-index and Last.fm action admission separate even when their
+     * metadata cards have an identical visual presentation. */
+    internal fun currentMusicBrainzCommunityActionSelection(
+        tag: String,
+        item: ShelfItem,
+        displayedIndex: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution?,
+    ): CanonicalCatalogSearchRow? {
+        val indexRows = displayedIndex?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
+        val signedCard = musicBrainzGenreDiscoverySelection(item, indexRows) != null
+        val liveRows = if (signedCard) musicBrainzIndexSession.currentResolutionForAction(tag)
+            ?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
+        else currentMusicBrainzGenreDiscovery(tag)
+        return musicBrainzGenreDiscoverySelection(item, liveRows)
+    }
+
     private val musicBrainzCommunityRefreshMutex = kotlinx.coroutines.sync.Mutex()
     private var musicBrainzCommunityRefreshGeneration = -1L
     private var musicBrainzCommunityAttemptMs = -1L
