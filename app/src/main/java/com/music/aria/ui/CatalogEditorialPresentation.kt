@@ -27,13 +27,16 @@ internal fun nonEmptyEditorialShelfState(state: UiState<List<HomeShelf>>?): UiSt
 internal fun selectCatalogEditorial(
     ordered: List<ProviderKey>,
     byProvider: Map<ProviderKey, UiState<List<HomeShelf>>>,
+    surface: CatalogEditorialSurface? = null,
 ): CatalogEditorialSelection {
     var lastError: String? = null
     for (provider in ordered) {
         when (val result = byProvider[provider] ?: continue) {
             UiState.Loading -> return CatalogEditorialSelection(provider, UiState.Loading)
-            is UiState.Success -> if (result.data.isNotEmpty()) {
-                return CatalogEditorialSelection(provider, result)
+            is UiState.Success -> {
+                val shelves = if (surface == null) result.data.filter { it.items.isNotEmpty() }
+                else composeCatalogEditorialModules(provider, surface, result.data)
+                if (shelves.isNotEmpty()) return CatalogEditorialSelection(provider, UiState.Success(shelves))
             }
             is UiState.Error -> lastError = result.message
         }
