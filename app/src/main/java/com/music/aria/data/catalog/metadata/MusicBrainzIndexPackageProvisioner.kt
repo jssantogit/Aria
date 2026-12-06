@@ -65,7 +65,7 @@ internal class MusicBrainzIndexPackageProvisioner(
             manifestBytes, signature, pinnedKey, store.currentFloor(), now, maxAge, isAuthorized,
         ) as? MusicBrainzManifestRead.Available)?.manifest
             ?: return existing?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
-        if (existing?.floor == verified.floor)
+        if (existing != null && existing.floor == verified.floor)
             return existing.takeIf { isAuthorized() && store.isCurrent(it.floor) }
         if (verified.entries.sumOf { it.sizeBytes.toLong() } > 32_000_000L)
             return existing?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
