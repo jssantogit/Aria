@@ -133,6 +133,26 @@ jobs:
           assert report.get("histogram")
           print("MB_GLOBAL_REFERENCE_VERIFIED scenarios=12 histogram_rows=" + str(len(report["histogram"])))
           PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Resolve JVM dependencies on this runner before bulk access
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest'
+      - name: Verify offline dependency resolution before bulk access
+        run: |
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest' --tests '*MusicBrainzShardBundleRoundtripTest'
+          rm -rf app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
       - name: Obtain and verify matching official snapshots
         shell: bash
         run: |
@@ -170,15 +190,8 @@ jobs:
           openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
           openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
           openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
-      - name: Remove bulk data before JVM build
+      - name: Remove bulk data before JVM proof
         run: rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-disabled: true
       - name: Decode, re-query and revalidate exact live MusicBrainz evidence
         id: jvm_roundtrip
         env:
@@ -188,7 +201,7 @@ jobs:
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzShardBundleRoundtripTest' \
             --tests '*MusicBrainzShardLookupAdapterTest'
