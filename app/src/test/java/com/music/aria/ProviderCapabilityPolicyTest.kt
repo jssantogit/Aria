@@ -240,7 +240,7 @@ class ProviderCapabilityPolicyTest {
         assertFalse(discogsStatus.effectiveEligible)
     }
 
-    @Test fun musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented() {
+    @Test fun musicBrainzCommunityIndexRequiresSeparateConfigurationAndOptIn() {
         val required = musicBrainzIndexGenreDiscoveryCapabilities()
         assertEquals(setOf(
             ProviderCapability.COMMUNITY_DISCOVERY,
@@ -253,7 +253,26 @@ class ProviderCapabilityPolicyTest {
             it.key == BuiltInProviderKeys.MUSICBRAINZ &&
                 it.capability == ProviderCapability.COMMUNITY_DISCOVERY
         }
-        assertEquals(ProviderReadiness.NOT_IMPLEMENTED, indexEntry.readiness)
+        assertEquals(ProviderReadiness.NEEDS_CONFIGURATION, indexEntry.readiness)
+        val configuredDescriptors = ProviderCapabilityRegistry.descriptorsFrom(
+            ProviderCapabilityRegistry.inventory(musicBrainzIndexConfigured = true),
+        )
+        val configuredGate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors = configuredDescriptors,
+            choices = mapOf(
+                ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(musicBrainz, true, 0)),
+                ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(musicBrainz, false, 0)),
+            ),
+        ))
+        assertNull(acquireMusicBrainzIndexGenreDiscoveryLease(configuredGate))
+        val admittedGate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors = configuredDescriptors,
+            choices = mapOf(
+                ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(musicBrainz, true, 0)),
+                ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(musicBrainz, true, 0)),
+            ),
+        ))
+        assertNotNull(acquireMusicBrainzIndexGenreDiscoveryLease(admittedGate))
 
         val descriptor = ProviderDescriptor(
             musicBrainz,
