@@ -376,4 +376,59 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(UiState.Loading,session.state.value.home)
         assertTrue(session.state.value.genres.isEmpty())
     }
+    @Test fun genreModulesRetryIndependentlyAndRejectCompletedCursorCycles(): Unit = runBlocking {
+        val g = gate()
+        val curator = AppleMusicWebCuratorRef("976439543", "br", "Apple Music Metal")
+        val extraRoom = room.copy(curatorId = curator.id, title = "Álbuns essenciais")
+        val playlistRoom = room.copy(id = "124", curatorId = curator.id, title = "Playlists")
+        val essentials = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(extraRoom, "albums-cursor"),
+            curator = curator, tag = "metal",
+        )
+        val playlists = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(playlistRoom, "playlists-cursor"),
+            curator = curator, tag = "metal", resourceKind = AppleMusicWebKind.PLAYLIST,
+        )
+        val albumRole = CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS
+        val playlistRole = CatalogShelfRole.GENRE_PLAYLISTS
+        val initialAlbum = shelf.copy(title = "Álbuns essenciais", catalogRole = albumRole)
+        val extraAlbum = initialAlbum.items.single().copy(browseId = "apple_music_web:br:album:11")
+        val playlist = ShelfItem(title = "Playlist", subtitle = "", thumbnailUrl = null, videoId = null,
+            browseId = "apple_music_web:br:playlist:pl.123456")
+        val playlistShelf = HomeShelf("Playlists", listOf(playlist), catalogRole = playlistRole)
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this, { g }, { error("unexpected Home") },
+            { _, _, _ -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(initialAlbum), listOf(essentials, playlists)))) },
+            readNext = { request ->
+                calls += request
+                when {
+                    request == essentials && calls.count { it == essentials } == 1 ->
+                        ProviderCallResult.Failed(java.io.IOException("temporary"))
+                    request == playlists -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                        AmsEditorialPage(listOf(playlistShelf), listOf(playlists))))
+                    else -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                        AmsEditorialPage(listOf(initialAlbum.copy(items = listOf(extraAlbum))))))
+                }
+            })
+        session.loadGenre("metal"); yield()
+        assertEquals(setOf(albumRole, playlistRole), session.state.value.paging["metal"]!!.moduleRoles("metal"))
+        session.loadGenreModuleNext("metal", albumRole); yield()
+        assertTrue(session.state.value.paging["metal"]!!.moduleFailed("metal", albumRole))
+        assertFalse(session.state.value.paging["metal"]!!.moduleFailed("metal", playlistRole))
+        session.loadGenreModuleNext("metal", playlistRole); yield()
+        val afterPlaylist = session.state.value.paging["metal"]!!
+        assertTrue(afterPlaylist.moduleFailed("metal", albumRole))
+        assertEquals(listOf(essentials), afterPlaylist.pending)
+        assertTrue(session.containsCard("metal", playlist))
+        session.loadGenreModuleNext("metal", albumRole); yield()
+        val done = session.state.value.paging["metal"]!!
+        assertFalse(done.hasMore)
+        assertTrue(done.failedRequests.isEmpty())
+        assertTrue(session.containsCard("metal", extraAlbum))
+        assertEquals(listOf(essentials, playlists, essentials), calls)
+        session.loadGenreModuleNext("metal", playlistRole); yield()
+        assertEquals(3, calls.size)
+    }
+
 }
