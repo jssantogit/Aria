@@ -31,6 +31,7 @@ jobs:
           done
           gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890 | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509"' >/dev/null
           gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47651611926 | jq -e '.head_sha == "04a37729c6ca68516f1b59df9f2c2b23857505b9" and .conclusion == "success"' >/dev/null
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47668269135 | jq -e '.head_sha == "5dc52ef382c24e1daaff7df610b40c9e127d9c21" and .conclusion == "success"' >/dev/null
       - name: Verify key configuration before bulk access
         env:
           MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
@@ -63,6 +64,16 @@ jobs:
           run-id: 47426243890
           name: musicbrainz-shard-export-real-aggregate
           path: approved-export
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Resolve Android compilation dependencies before bulk access
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:compileDevDebugUnitTestKotlin
       - name: Obtain and verify matching official snapshots
         shell: bash
         run: |
@@ -113,11 +124,6 @@ jobs:
       - name: Verify production package before Android staging
         run: |
           python3 scripts/stage_musicbrainz_index_assets.py --bundle "$RUNNER_TEMP/mb-production-bundle" --trusted-key "$RUNNER_TEMP/mb-production-public.der" --output "$RUNNER_TEMP/mb-verified-assets"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
       - name: Validate required Android asset staging and consumer
         run: |
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
@@ -129,8 +135,35 @@ jobs:
             :app:stageMusicBrainzIndexAssets :app:testDevDebugUnitTest \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
-          diff -r "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets
+          diff -r "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets app/build/outputs/apk/dev/debug
           echo 'MB_PRODUCTION_ANDROID_ASSETS_VERIFIED'
+      - name: Assemble Android APK with mandatory verified index
+        run: |
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false \
+            -Paria.musicBrainzIndexRequired=true \
+            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-production-bundle" \
+            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-production-public.der" \
+            :app:assembleDevDebug
+      - name: Verify exact signed assets inside every generated APK
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          expected_root = Path(os.environ["RUNNER_TEMP"]) / "mb-verified-assets"
+          expected = {"assets/" + str(p.relative_to(expected_root)): p.read_bytes()
+                      for p in expected_root.rglob("*") if p.is_file()}
+          assert len(expected) == 15, "expected 12 shards plus manifest, signature and trust key"
+          apks = list(Path("app/build/outputs/apk/dev/debug").rglob("*.apk"))
+          assert apks, "no APK produced"
+          for apk in apks:
+              with zipfile.ZipFile(apk) as archive:
+                  names = [name for name in archive.namelist()
+                           if name.startswith(("assets/musicbrainz-index/", "assets/musicbrainz-index-trust/"))
+                           and not name.endswith("/")]
+                  assert len(names) == len(expected) and set(names) == set(expected)
+                  assert all(archive.read(name) == content for name, content in expected.items())
+          print(f"MB_PRODUCTION_APK_ASSETS_VERIFIED apks={len(apks)} entries=12")
+          PY
       - name: Remove ephemeral production data
         if: always()
         run: |
