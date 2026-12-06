@@ -23,6 +23,18 @@ internal fun nonEmptyEditorialShelfState(state: UiState<List<HomeShelf>>?): UiSt
         else -> UiState.Loading
     }
 
+/** Dispatch and selection must inspect the identical composed surface.
+ * A wrong-surface or fully suppressed module is not an editorial hit. */
+internal fun composedEditorialShelfState(
+    provider: ProviderKey,
+    surface: CatalogEditorialSurface,
+    state: UiState<List<HomeShelf>>?,
+): UiState<List<HomeShelf>> = when (state) {
+    is UiState.Success -> UiState.Success(composeCatalogEditorialModules(provider, surface, state.data))
+    is UiState.Error -> state
+    else -> UiState.Loading
+}
+
 /** No backend is mandatory; a loading primary cannot be bypassed by stale secondary data. */
 internal fun selectCatalogEditorial(
     ordered: List<ProviderKey>,
