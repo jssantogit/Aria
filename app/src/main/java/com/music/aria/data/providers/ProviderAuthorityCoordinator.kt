@@ -51,6 +51,7 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = cleanedSources,
                 lastfmConfigured = lastfmConfigured,
                 lastfmPublicConfigured = lastfmPublicConfigured,
@@ -190,6 +191,7 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -222,6 +224,7 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         session.refreshDescriptors(ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -258,6 +261,7 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         session.refreshDescriptors(ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -279,6 +283,7 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = cleanedSources,
                 lastfmConfigured = lastfmReady,
                 lastfmPublicConfigured = lastfmPublicReady,
@@ -355,6 +360,7 @@ internal class ProviderAuthorityCoordinator(
     fun inventoryForSettings(sources: List<SourceConfig>): List<ProviderInventoryEntry> {
         val account = currentOpenSubsonicAccount()
         return ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
             sources = sources.filterNot {
                 it.kind == SourceKind.JIOSAAVN || it.kind == SourceKind.YOUTUBE
             },
