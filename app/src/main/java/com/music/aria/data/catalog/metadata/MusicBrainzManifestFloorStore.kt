@@ -229,15 +229,37 @@ internal class MusicBrainzManifestFloorStore(
     // re-enter this store; they should consult provider policy only. Session-level
     // generation checks call isCurrent after admission releases the lock. No fallback
     // to an in-memory floor on I/O errors; null is an unavailable storage result.
-    private fun <T> locked(action: () -> T?): T? = synchronized(processLock) {
+    private fun <T> locked(action: () -> T?): T? {
+        processLock.lock()
         try {
-            FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+            return FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
                 channel.lock().use { action() }
             }
         } catch (_: IOException) {
-            null
+            return null
         } catch (_: SecurityException) {
-            null
+            return null
+        } finally {
+            processLock.unlock()
+        }
+    }
+
+    /** UI action admission must fail closed rather than wait behind installation.
+     * Reads the same authoritative floor under both locks, without waiting. */
+    fun tryCurrentFloor(): MusicBrainzManifestFloor? {
+        if (!processLock.tryLock()) return null
+        try {
+            return FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+                channel.tryLock()?.use { readFloor() }
+            }
+        } catch (_: IOException) {
+            return null
+        } catch (_: SecurityException) {
+            return null
+        } catch (_: java.nio.channels.OverlappingFileLockException) {
+            return null
+        } finally {
+            processLock.unlock()
         }
     }
 
@@ -304,7 +326,7 @@ internal class MusicBrainzManifestFloorStore(
     }
 
     private companion object {
-        val processLock = Any()
+        val processLock = java.util.concurrent.locks.ReentrantLock()
         const val MAGIC = 0x4d424631 // MBF1
         val digestPattern = Regex("[0-9a-f]{64}")
         const val MAX_BUNDLE_BYTES = 32_000_000
