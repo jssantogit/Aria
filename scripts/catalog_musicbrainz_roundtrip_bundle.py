@@ -9,7 +9,7 @@ from pathlib import Path
 from catalog_musicbrainz_compact_manifest import Entry, encode
 from catalog_musicbrainz_compact_shard import build, synthetic_fixture, synthetic_id
 
-def write_bundle(directory, snapshot, results):
+def write_bundle(directory, snapshot, results, generation=1):
     """All input has already passed its independent eligibility controls."""
     if directory.exists():
         raise ValueError("bundle directory must be new")
@@ -21,7 +21,7 @@ def write_bundle(directory, snapshot, results):
     entries = [Entry(genre, tag, target, len(result.payload),
                     hashlib.sha256(result.payload).digest())
                for genre, tag, target, result in accepted]
-    manifest = encode(1, snapshot, entries)
+    manifest = encode(generation, snapshot, entries)
     directory.mkdir(mode=0o700)
     (directory / "manifest.bin").write_bytes(manifest)
     lines = ["entries=" + str(len(entries)), "snapshot=" + str(snapshot)]
@@ -114,7 +114,7 @@ def real(args):
     # all genres. If the expected coverage is not achieved, fail without output.
     validate_real_results(results, TAGS)
     timestamp = int(datetime.strptime(args.snapshot,"%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc).timestamp())
-    count = write_bundle(args.output,timestamp,results)
+    count = write_bundle(args.output,timestamp,results, generation=args.generation)
     if count != 12:
         raise ValueError("unexpected real bundle scope")
     matched = validate_approved_aggregate(args.output / "expected.properties", args.approved_aggregate)
@@ -136,6 +136,7 @@ def main():
         live.add_argument("--"+flag,required=True,type=Path)
     live.add_argument("--snapshot",required=True)
     live.add_argument("--approved-aggregate",required=True,type=Path)
+    live.add_argument("--generation",type=int,default=1)
     args = parser.parse_args()
     if args.mode == "synthetic":
         synthetic(args.output)
