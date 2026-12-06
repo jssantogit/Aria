@@ -25,10 +25,11 @@ internal sealed interface AmsEditorialRequest {
     data class RefreshGenre(val tag: String,val curator: AppleMusicWebCuratorRef) : AmsEditorialRequest
 }
 
-/** Only Home rooms already projected back into their own rail are targeted.
- * Release album continuations still use the existing supplemental rail. */
+/** Every verified Home room owns its native semantic continuation. */
 private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
     when ((this as? AmsEditorialRequest.Room)?.homeKind) {
+        AppleMusicWebHomeShelf.RECENT_RELEASES -> CatalogShelfRole.HOME_RELEASES
+        AppleMusicWebHomeShelf.NEW_THIS_WEEK -> CatalogShelfRole.HOME_NEW_THIS_WEEK
         AppleMusicWebHomeShelf.TRENDING_SONGS -> CatalogShelfRole.HOME_TRENDING_SONGS
         AppleMusicWebHomeShelf.BEST_NEW_SONGS -> CatalogShelfRole.HOME_BEST_NEW_SONGS
         AppleMusicWebHomeShelf.UPDATED_PLAYLISTS -> CatalogShelfRole.HOME_UPDATED_PLAYLISTS
@@ -38,14 +39,15 @@ private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
         else -> null
     }
 
-/** Only exact curator room requests may target an existing genre module.
- * RefreshGenre and release albums retain their independent supplemental queue. */
+/** Only exact curator room requests may target a genre module.
+ * Whole-curator refresh remains a separate supplemental request. */
 private fun AmsEditorialRequest.genreContinuationRole(): CatalogShelfRole? {
     val request = this as? AmsEditorialRequest.Room ?: return null
     if (request.homeKind != null || request.curator == null || request.tag == null) return null
     val extra = amsCuratorExtraShelf(request.position.room)
     return if (extra != null) amsGenreModuleRole(extra.heading)
         else if (request.resourceKind == AppleMusicWebKind.PLAYLIST) CatalogShelfRole.GENRE_PLAYLISTS
+        else if (request.resourceKind == AppleMusicWebKind.ALBUM) CatalogShelfRole.GENRE_RELEASES
         else null
 }
 
@@ -105,6 +107,8 @@ internal fun amsHomeWithTrendingContinuation(
     // The continuation adapter still emits these canonical source labels.
     // Match explicit semantic roles first; labels only identify legacy shelves.
     val roles = linkedMapOf(
+        "Lançamentos recentes" to CatalogShelfRole.HOME_RELEASES,
+        "Novidades da semana" to CatalogShelfRole.HOME_NEW_THIS_WEEK,
         "Músicas em alta" to CatalogShelfRole.HOME_TRENDING_SONGS,
         "Novas músicas em destaque" to CatalogShelfRole.HOME_BEST_NEW_SONGS,
         "Playlists atualizadas" to CatalogShelfRole.HOME_UPDATED_PLAYLISTS,
@@ -118,7 +122,7 @@ internal fun amsHomeWithTrendingContinuation(
             val route = AppleMusicWebNativeRoute.parse(card.browseId)
             when (heading) {
                 "Músicas em alta","Novas músicas em destaque" -> amsSongStorefront(card.browseId) == "br"
-                "Em breve" -> route?.storefront == "br" && route.kind == AppleMusicWebKind.ALBUM
+                "Em breve","Lançamentos recentes","Novidades da semana" -> route?.storefront == "br" && route.kind == AppleMusicWebKind.ALBUM
                 else -> route?.storefront == "br" && route.kind == AppleMusicWebKind.PLAYLIST
             }
         }
@@ -141,7 +145,7 @@ internal fun amsGenreWithPlaylistContinuation(
 ): List<HomeShelf> {
     var result = initial
     val explicit = paging?.additionalByHeading.orEmpty()
-    val named = explicit.filterKeys { it != "Lançamentos" }
+    val named = explicit
     val alreadyNamed = named.values.flatten().mapNotNull { it.browseId }.toSet()
     val generic = paging?.additional.orEmpty().filter {
         AppleMusicWebNativeRoute.parse(it.browseId)?.kind == AppleMusicWebKind.PLAYLIST &&
@@ -156,7 +160,7 @@ internal fun amsGenreWithPlaylistContinuation(
                     com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(it.appleStoreUrl,it.browseId) != null)
         }
         if (valid.isEmpty()) continue
-        val role = amsGenreModuleRole(heading)
+        val role = if (heading == "Lançamentos") CatalogShelfRole.GENRE_RELEASES else amsGenreModuleRole(heading)
         val index = result.indexOfFirst { shelf ->
             if (role != null) shelf.matchesCatalogRole(role, heading)
             else shelf.catalogRole == null && shelf.title == heading
@@ -336,7 +340,11 @@ internal class AppleMusicWebEditorialUiSession(
         val prior = reads[tag] ?: return
         val paging = _state.value.paging[tag] ?: return
         if (prior.job.isActive || paging.loading || !paging.hasMore) return
-        val index = if (role == null) 0 else paging.pending.indexOfFirst { it.continuationRole(tag) == role }
+        val index = if (role == null) {
+            // A page-wide scroll prefers supplemental work over stealing a
+            // cursor from an independently addressable visible room.
+            paging.pending.indexOfFirst { it.continuationRole(tag) == null }.takeIf { it >= 0 } ?: 0
+        } else paging.pending.indexOfFirst { it.continuationRole(tag) == role }
         if (index < 0) return
         val request = paging.pending[index]
         val remaining = paging.pending.filterIndexed { i, _ -> i != index }
