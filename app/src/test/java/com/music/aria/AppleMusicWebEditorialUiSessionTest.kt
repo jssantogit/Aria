@@ -431,4 +431,51 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(3, calls.size)
     }
 
+
+    @Test fun transientLandingRefreshRetainsFreshContentAndCursorWithoutExtendingAge(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        var clock = 1000L
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                calls++
+                if (calls == 1) ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(shelf),listOf(request))))
+                else ProviderCallResult.Failed(java.io.IOException("temporary"))
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        clock += 14L*60L*1000L
+        session.loadHome(force=true); yield()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        assertEquals(listOf(request),session.state.value.paging[null]!!.pending)
+        assertTrue(session.state.value.paging[null]!!.failed)
+        assertTrue(session.containsCard(null,shelf.items.single()))
+        clock += 60L*1000L
+        session.loadHome(); yield()
+        assertEquals(3,calls)
+        assertTrue(session.state.value.home is UiState.Error)
+        assertFalse(session.containsCard(null,shelf.items.single()))
+        assertNull(session.state.value.paging[null])
+    }
+
+    @Test fun deniedRefreshNeverRetainsLandingOrCursor(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                if (++calls == 1) ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(shelf),listOf(request))))
+                else ProviderCallResult.Denied
+            },{ _,_,_ -> error("unexpected genre") })
+        session.loadHome(); yield()
+        session.loadHome(force=true); yield()
+        assertEquals(UiState.Loading,session.state.value.home)
+        assertNull(session.state.value.paging[null])
+        assertFalse(session.containsCard(null,shelf.items.single()))
+    }
+
 }
