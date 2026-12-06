@@ -430,9 +430,21 @@ internal class AppleMusicWebEditorialUiSession(
         val prior = reads[tag]
         if (!force && prior != null &&
             (prior.job.isActive || started - prior.started in 0L until 15L * 60L * 1000L)) return
+        // Retain only an already admitted, still-fresh snapshot in this exact
+        // route and gate. A new authorization generation never inherits it.
+        val previous = (if (tag == null) _state.value.home else _state.value.genres[tag])
+            as? UiState.Success<List<HomeShelf>>
+        val retained = previous?.takeIf {
+            prior != null && prior.owner === owner && prior.lease.isCurrent() &&
+                started - prior.started in 0L until 15L * 60L * 1000L
+        }
+        val retainedPaging = if (retained != null)
+            _state.value.paging[tag]?.copy(loading=false, activeRequest=null) else null
         reads.remove(tag)?.job?.cancel()
-        publish(tag, UiState.Loading)
-        publishPaging(tag,null)
+        if (retained == null) {
+            publish(tag, UiState.Loading)
+            publishPaging(tag,null)
+        } else publishPaging(tag,retainedPaging)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val result = try {
                 if (tag == null) readHome("br") else readGenre(tag, "br", force)
@@ -444,15 +456,30 @@ internal class AppleMusicWebEditorialUiSession(
                 result == ProviderCallResult.Denied || result == ProviderCallResult.Stale) {
                 reads.remove(tag)
                 publish(tag, null)
+                publishPaging(tag,null)
                 return@launch
             }
-            val page = when (val outcome = (result as? ProviderCallResult.Success)?.value) {
+            val outcome = (result as? ProviderCallResult.Success)?.value
+            val page = when (outcome) {
                 is AppleMusicWebOutcome.Complete -> outcome.value
                 is AppleMusicWebOutcome.Partial -> outcome.value.takeIf { it.shelves.isNotEmpty() }
                 else -> null
             }
+            if (page == null && retained != null && prior != null &&
+                now() - prior.started in 0L until 15L * 60L * 1000L) {
+                // Failure must not extend the old snapshot's age or consume its
+                // cursors. Explicit contradictions still remove old cards.
+                reads[tag]?.let { reads[tag] = it.copy(started=prior.started) }
+                val rejected = (outcome as? AppleMusicWebOutcome.Partial)?.value?.rejectedIds.orEmpty()
+                publishContinuation(tag,retained.data,(retainedPaging ?: AmsEditorialPaging()).let {
+                    it.copy(rejectedIds=it.rejectedIds + rejected,failed=true)
+                })
+                return@launch
+            }
             publish(tag, if (page == null) UiState.Error("Catálogo editorial indisponível.")
-                else UiState.Success(page.shelves))
+                else UiState.Success(page.shelves.map { shelf ->
+                    shelf.copy(items=shelf.items.filterNot { it.browseId in page.rejectedIds })
+                }.filter { it.items.isNotEmpty() }))
             publishPaging(tag,page?.let { AmsEditorialPaging(pending=it.pending,rejectedIds=it.rejectedIds) })
         }
         reads[tag] = Read(owner, lease, started, job)
