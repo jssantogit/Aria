@@ -70,4 +70,32 @@ class CatalogSemanticComposerTest {
         assertEquals(listOf(sparse, concentrated), composeCatalogEditorialModules(
             BuiltInProviderKeys.ITUNES, CatalogEditorialSurface.HOME, listOf(sparse, concentrated)))
     }
+
+    @Test fun homeDispatchDoesNotBlockOnWrongSurfaceModules() {
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val apple = BuiltInProviderKeys.ITUNES
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val wrong = UiState.Success(listOf(shelf(CatalogShelfRole.GENRE_RELEASES,"Wrong",1)))
+        val valid = UiState.Success(listOf(shelf(CatalogShelfRole.HOME_RELEASES,"Home",1)))
+        val order = listOf(discogs,ams,apple)
+        assertTrue(shouldStartAppleHomeEditorial(order,false,emptyList(),"Lançamentos",wrong,wrong))
+        assertFalse(shouldStartAppleHomeEditorial(order,false,emptyList(),"Lançamentos",valid,wrong))
+        assertFalse(shouldStartAppleHomeEditorial(order,false,emptyList(),"Lançamentos",wrong,UiState.Loading))
+    }
+
+    @Test fun genreDispatchDoesNotBlockOnWrongSurfaceModules() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val tag = "rock"
+        val wrong = UiState.Success(listOf(shelf(CatalogShelfRole.HOME_RELEASES,"Wrong",1)))
+        val valid = UiState.Success(listOf(shelf(CatalogShelfRole.GENRE_RELEASES,"Genre",1)))
+        val order = listOf(discogs,mb)
+        assertTrue(shouldDispatchCanonicalGenreSource(tag,mb,order,null,UiState.Loading,
+            emptyMap(),mapOf(tag to wrong)))
+        assertFalse(shouldDispatchCanonicalGenreSource(tag,mb,order,null,UiState.Loading,
+            emptyMap(),mapOf(tag to valid)))
+        assertFalse(shouldDispatchCanonicalGenreSource(tag,mb,order,null,UiState.Loading,
+            emptyMap(),emptyMap()))
+    }
+
 }
