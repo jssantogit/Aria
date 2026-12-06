@@ -401,9 +401,10 @@ internal class AppleMusicWebEditorialUiSession(
             for (shelf in page.shelves) {
                 // Typed editorial roles can legitimately overlap; only
                 // untyped legacy pages retain the global deduplication rule.
-                val existing = if (shelf.catalogRole == null)
+                val shelfRole = shelf.catalogRole
+                val existing = if (shelfRole == null)
                     shown.flatMap { it.items } + paging.additional + additional
-                else shown.filter { it.matchesCatalogRole(shelf.catalogRole, shelf.title) }
+                else shown.filter { it.matchesCatalogRole(shelfRole, shelf.title) }
                     .flatMap { it.items } + byHeading[shelf.title].orEmpty()
                 val seen = existing.mapNotNull { it.browseId }.toHashSet().apply { addAll(rejectedIds) }
                 val accepted = shelf.items.filter { card ->
