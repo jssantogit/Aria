@@ -1719,15 +1719,19 @@ private fun AriaApp(
         genreLabel = discoveryGenreLabel,
     )
     val genreCommunityAccess = com.music.aria.ui.rememberGenreCommunityAccess()
+    val activeMusicBrainzCommunityTag = activeGenrePagingTag?.takeIf { tag ->
+        selectedTab == TAB_EXPLORE &&
+            com.music.aria.ui.shouldDispatchCanonicalGenreSource(
+                tag, catalogMb, catalogEditorialOrder, viewModel.canonicalGenreResultTag,
+                canonicalGenreResults, appleGenreReleases, discogsGenreReleases,
+                catalogRuntime.amsEditorial.genres,
+            )
+    }
     val musicBrainzCommunityRows = com.music.aria.ui.rememberMusicBrainzCommunityRows(
-        viewModel, activeGenrePagingTag?.takeIf { tag ->
-            selectedTab == TAB_EXPLORE &&
-                com.music.aria.ui.shouldDispatchCanonicalGenreSource(
-                    tag, catalogMb, catalogEditorialOrder, viewModel.canonicalGenreResultTag,
-                    canonicalGenreResults, appleGenreReleases, discogsGenreReleases,
-                    catalogRuntime.amsEditorial.genres,
-                )
-        },
+        viewModel, activeMusicBrainzCommunityTag,
+    )
+    val musicBrainzIndexResolution = com.music.aria.ui.rememberMusicBrainzInstalledIndexResolution(
+        viewModel, activeMusicBrainzCommunityTag,
     )
     val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
         tag = activeCanonicalGenre?.tag,
@@ -1760,6 +1764,7 @@ private fun AriaApp(
         discogsCommunity = discogsGenrePopularity.community,
         mbCommunityRows = musicBrainzCommunityRows,
         communityAuthorized = genreCommunityAccess,
+        mbIndexResolution = musicBrainzIndexResolution,
     )
     val genreMbOwnsReleases = com.music.aria.ui
         .canonicalGenreShowsMusicBrainzReleases(canonicalGenreState)
@@ -2870,9 +2875,7 @@ private fun AriaApp(
                     return@click
                 }
                 genreMbOwnsReleases && item.browseId?.startsWith("catalog:RECORDING:") == true -> {
-                    com.music.aria.ui.musicBrainzGenreDiscoverySelection(
-                        item, viewModel.currentMusicBrainzGenreDiscovery(tag),
-                    )?.let { communityMetadataRecording = it }
+                    viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution)?.let { communityMetadataRecording = it }
                     return@click
                 }
                 genreAmsOwnsReleases && label != null &&
@@ -5034,9 +5037,7 @@ private fun AriaApp(
                                                     tag, label, item, discogsGenrePopularity.community,
                                                 )
                                             genreMbOwnsReleases ->
-                                                com.music.aria.ui.musicBrainzGenreDiscoverySelection(
-                                                    item, viewModel.currentMusicBrainzGenreDiscovery(tag),
-                                                )
+                                                viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution)
                                             else -> null
                                         }
                                         if (proof == null) LongPressOrigin.consume()?.releaseLift()
@@ -7683,9 +7684,7 @@ private fun AriaApp(
                         )?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
                             it, "Abrir álbum", com.music.aria.ui.discogsNativeAttributionUrl("discogs:release:${it.releaseId}"),
                         ) }
-                    genreMbOwnsReleases -> com.music.aria.ui.musicBrainzGenreDiscoverySelection(
-                        card, viewModel.currentMusicBrainzGenreDiscovery(tag),
-                    )?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
+                    genreMbOwnsReleases -> viewModel.currentMusicBrainzCommunityActionSelection(tag, card, musicBrainzIndexResolution)?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
                         it, "Ver detalhes", "https://musicbrainz.org/recording/${it.musicBrainzId}",
                     ) }
                     else -> null
