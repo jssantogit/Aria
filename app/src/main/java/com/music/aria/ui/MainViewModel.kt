@@ -3730,7 +3730,12 @@ data class MusicBrainzGenreDiscoverySession(
         val generation = worldwideReleaseEpoch.next()
         canonicalHomePagingJob?.cancel()
         canonicalHomePagingEpoch.invalidateAndNext()
-        _canonicalHomePaging.value = CanonicalHomePageSnapshot()
+        val priorPaging = _canonicalHomePaging.value
+        val retainPaging = worldwideReleaseFetchedAtMs > 0L &&
+            now - worldwideReleaseFetchedAtMs in 0L until 6L * 60L * 60L * 1000L &&
+            priorPaging.todayIsoDate == java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+        _canonicalHomePaging.value = if (retainPaging) priorPaging.copy(loading = false)
+            else CanonicalHomePageSnapshot()
         _canonicalWorldwideLoading.value = true
         worldwideReleaseJob = viewModelScope.launch(Dispatchers.IO) {
             val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
@@ -3775,6 +3780,13 @@ data class MusicBrainzGenreDiscoverySession(
                 return@launch
             if (rows.isEmpty()) {
                 worldwideReleaseRetryAtMs = System.currentTimeMillis() + 15L * 60_000L
+                if (retainPaging && System.currentTimeMillis() - worldwideReleaseFetchedAtMs
+                    in 0L until 6L * 60L * 60L * 1000L) {
+                    _canonicalHomePaging.value = priorPaging.copy(loading = false, failed = true)
+                } else {
+                    _canonicalHomePaging.value = CanonicalHomePageSnapshot()
+                    _canonicalWorldwideReleases.value = emptyList()
+                }
                 _canonicalWorldwideLoading.value = false
                 return@launch
             }
