@@ -452,7 +452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal val appleHomeRevealedCount = _appleHomeRevealedCount.asStateFlow()
     private var appleHomeJob: Job? = null
     private var appleHomeFingerprint: String? = null
-    private var appleHomeLastAttemptAtMs: Long = 0L
+    private var appleHomeRetryAtMs: Long = 0L
     private var appleHomeSnapshotAtMs: Long = 0L
     private var appleHomeSnapshotLease: ProviderReadLease? = null
 
@@ -478,7 +478,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var appleGenreJob: Job? = null
     private var appleGenreActiveTag: String? = null
     private var appleGenreFingerprint: String? = null
-    private var appleGenreFetchedAtMs = 0L
+    private var appleGenreRetryAtMs = 0L
     private var appleGenreSnapshotAtMs = 0L
     private var appleGenreSnapshotTag: String? = null
     private var appleGenreSnapshotLease: ProviderReadLease? = null
@@ -3601,8 +3601,10 @@ data class MusicBrainzGenreDiscoverySession(
         val fingerprint = "itunes-native:br:$today:genre-v2"
         val now = System.currentTimeMillis()
         if (!force && fingerprint == appleHomeFingerprint &&
-            (appleHomeJob?.isActive == true ||
-                now - appleHomeLastAttemptAtMs < 6L * 60L * 60L * 1000L)
+            (appleHomeJob?.isActive == true || now < appleHomeRetryAtMs ||
+                (appleHomeSnapshotLease?.isCurrent() == true &&
+                    now - appleHomeSnapshotAtMs in 0L until 6L * 60L * 60L * 1000L &&
+                    appleHomeRetryAtMs == 0L))
         ) return
         val retainedHome = (_appleHomeReleases.value as? UiState.Success)?.takeIf {
             it.data.isNotEmpty() && appleHomeFingerprint == fingerprint &&
@@ -3614,8 +3616,8 @@ data class MusicBrainzGenreDiscoverySession(
         val retainedAt = appleHomeSnapshotAtMs
         appleHomeJob?.cancel()
         val generation = appleHomeEpoch.next()
+        if (appleHomeFingerprint != fingerprint) appleHomeRetryAtMs = 0L
         appleHomeFingerprint = fingerprint
-        appleHomeLastAttemptAtMs = now
         if (retainedHome == null) {
             _appleHomeVerifiedPool.value = emptyList()
             _appleHomeRevealedCount.value = 0
@@ -3653,6 +3655,7 @@ data class MusicBrainzGenreDiscoverySession(
             ) return@launch
             _appleHomeReleases.value = when (result) {
                 is AppleEditorialLoad.Success -> {
+                    appleHomeRetryAtMs = 0L
                     appleHomeSnapshotAtMs = System.currentTimeMillis()
                     appleHomeSnapshotLease = lease
                     _appleHomeVerifiedPool.value = freshPool
@@ -3669,7 +3672,7 @@ data class MusicBrainzGenreDiscoverySession(
                     _appleHomeProbeReport.value = result.probeReport
                     com.music.aria.data.catalog.metadata
                         .recordAppleEditorialProbeReport("home", result.probeReport)
-                    appleHomeLastAttemptAtMs = 0L
+                    appleHomeRetryAtMs = System.currentTimeMillis() + 30_000L
                     if (retainedHome != null && appleHomeSnapshotLease?.isCurrent() == true &&
                         System.currentTimeMillis() - retainedAt in 0L until 6L * 60L * 60L * 1000L
                     ) {
@@ -4120,8 +4123,10 @@ data class MusicBrainzGenreDiscoverySession(
         val now = System.currentTimeMillis()
         if (!force && appleGenreActiveTag == tag &&
             appleGenreFingerprint == fingerprint &&
-            (appleGenreJob?.isActive == true ||
-                now - appleGenreFetchedAtMs < 6L * 60L * 60L * 1000L)
+            (appleGenreJob?.isActive == true || now < appleGenreRetryAtMs ||
+                (appleGenreSnapshotTag == tag && appleGenreSnapshotLease?.isCurrent() == true &&
+                    now - appleGenreSnapshotAtMs in 0L until 6L * 60L * 60L * 1000L &&
+                    appleGenreRetryAtMs == 0L))
         ) return
         val retainedGenre = (_appleGenreReleases.value[tag] as? UiState.Success)?.takeIf {
             it.data.isNotEmpty() && appleGenreSnapshotTag == tag &&
@@ -4132,9 +4137,9 @@ data class MusicBrainzGenreDiscoverySession(
         appleGenreJob?.cancel()
         val generation = appleGenreEpoch.next()
         if (retainedGenre == null) _appleGenreVisibleCounts.update { it - tag }
+        if (appleGenreActiveTag != tag) appleGenreRetryAtMs = 0L
         appleGenreActiveTag = tag
         appleGenreFingerprint = fingerprint
-        appleGenreFetchedAtMs = now
         // An expired or explicitly refreshed Apple snapshot is no longer a
         // settled answer. Retaining Success(empty) here would let lower-priority
         // Discogs/MB queries bypass this freshly dispatched Apple request.
@@ -4165,7 +4170,8 @@ data class MusicBrainzGenreDiscoverySession(
             if (!lease.isCurrent() || !appleGenreEpoch.isCurrent(generation) ||
                 appleGenreActiveTag != tag
             ) return@launch
-            if (result is AppleEditorialLoad.Failure) appleGenreFetchedAtMs = 0L
+            if (result is AppleEditorialLoad.Failure)
+                appleGenreRetryAtMs = System.currentTimeMillis() + 30_000L
             _appleGenreReleases.update { old ->
                 old + (tag to when (result) {
                     is AppleEditorialLoad.Success -> {
@@ -4193,6 +4199,7 @@ data class MusicBrainzGenreDiscoverySession(
                 })
             }
             if (result is AppleEditorialLoad.Success) {
+                appleGenreRetryAtMs = 0L
                 appleGenreSnapshotAtMs = System.currentTimeMillis()
                 appleGenreSnapshotTag = tag
                 appleGenreSnapshotLease = lease
