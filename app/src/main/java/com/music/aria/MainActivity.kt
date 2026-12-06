@@ -5067,6 +5067,15 @@ private fun AriaApp(
                                 genrePagingHasMore && activeCanonicalGenre?.tag == visibleGenre.tag
                             ) ({ loadNextVerifiedGenrePage(visibleGenre.tag) })
                             else null,
+                            modulePagingRoles = if (genreAmsOwnsReleases &&
+                                activeCanonicalGenre?.tag == visibleGenre.tag)
+                                catalogRuntime.amsEditorial.paging[visibleGenre.tag]
+                                    ?.moduleRoles(visibleGenre.tag).orEmpty() else emptySet(),
+                            onModuleRowEnd = { role ->
+                                if (selectedTab == TAB_EXPLORE && genreAmsOwnsReleases &&
+                                    activeCanonicalGenre?.tag == visibleGenre.tag)
+                                    viewModel.appleMusicWebEditorialUi.loadGenreModuleNext(visibleGenre.tag, role)
+                            },
                             currentSong = player.song,
                             isPlaying = player.isPlaying,
                         )
