@@ -634,6 +634,9 @@ data class MusicBrainzGenreDiscoverySession(
     }
 
     private var canonicalGenreJob: Job? = null
+    private var canonicalGenreSnapshotAtMs = 0L
+    private var canonicalGenreSnapshotQuery: String? = null
+    private var canonicalGenreSnapshotLease: ProviderReadLease? = null
     private val canonicalGenreEpoch = DiscoveryRequestEpoch()
     private val _canonicalGenrePaging = MutableStateFlow(CanonicalGenrePageSnapshot())
     internal val canonicalGenrePaging = _canonicalGenrePaging.asStateFlow()
@@ -4629,11 +4632,20 @@ data class MusicBrainzGenreDiscoverySession(
         val query = musicBrainzGenreQuery(tag) ?: return
         val selected = canonicalAllExploreGenres.firstOrNull { it.tag == tag }
             ?: CanonicalExploreGenre(tag,query)
-        // A refresh, provider switch or genre navigation revokes the previous
-        // continuation. Never append pages from an older tag/request epoch.
+        // Retain a complete, fresh landing only for the exact same admitted
+        // route. Cancel outstanding cursor work before a new generation starts.
+        val now = System.currentTimeMillis()
+        val previousAt = canonicalGenreSnapshotAtMs
+        val retained = (_canonicalGenreResults.value as? UiState.Success)?.takeIf {
+            canonicalGenreResultTag == tag && canonicalGenreSnapshotQuery == query &&
+                canonicalGenreSnapshotLease?.isCurrent() == true && it.data.isNotEmpty() &&
+                now - previousAt in 0L until 6L * 60L * 60L * 1000L
+        }
+        val retainedPaging = _canonicalGenrePaging.value.copy(loading = false)
         canonicalGenrePagingEpoch.invalidateAndNext()
         canonicalGenrePagingJob?.cancel()
-        _canonicalGenrePaging.value = CanonicalGenrePageSnapshot(tag = tag)
+        _canonicalGenrePaging.value = if (retained != null && retainedPaging.tag == tag)
+            retainedPaging else CanonicalGenrePageSnapshot(tag = tag)
         // Full MB fallback owns artist/popularity rows exclusively. A slower
         // Apple-primary supplement from another tag must not overwrite them.
         clearCanonicalGenreSupplement()
@@ -4642,7 +4654,14 @@ data class MusicBrainzGenreDiscoverySession(
         val ticket = gate?.open(
             ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
         )
-        if (ticket == null) {
+        val snapshotLease = ProviderReadLease.acquire(gate, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+        ))
+        if (ticket == null || snapshotLease == null) {
+            canonicalGenreSnapshotAtMs = 0L
+            canonicalGenreSnapshotQuery = null
+            canonicalGenreSnapshotLease = null
+            _canonicalGenrePaging.value = CanonicalGenrePageSnapshot()
             canonicalGenreResultTag = null
             canonicalGenreJob?.cancel()
             canonicalGenreEpoch.invalidateAndNext()
@@ -4659,7 +4678,7 @@ data class MusicBrainzGenreDiscoverySession(
         canonicalGenreJob?.cancel()
         _canonicalGenreArtists.value = null
         _canonicalGenrePopular.value = null
-        _canonicalGenreResults.value = UiState.Loading
+        if (retained == null) _canonicalGenreResults.value = UiState.Loading
         canonicalGenreJob = viewModelScope.launch(Dispatchers.IO) {
             val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
             val todayIso = today.toString()
@@ -4682,9 +4701,16 @@ data class MusicBrainzGenreDiscoverySession(
             val historicalHits = historicalPage?.items
             val recentHits = (recent as? MusicBrainzCatalogSearchResult.Success)
                 ?.page?.items
+            // A recent-only partial read must not silently consume the
+            // historical cursor. Preserve the coherent admitted landing when
+            // either half of a refresh failed, without extending its age.
+            val incomplete = historicalHits == null || recentHits == null
+            val keepLanding = incomplete && retained != null &&
+                canonicalGenreSnapshotLease?.isCurrent() == true &&
+                System.currentTimeMillis() - previousAt in 0L until 6L * 60L * 60L * 1000L
             // The first visible page remains the existing bounded editorial
             // sample. A separate cursor unlocks further raw tag pages on scroll.
-            if (gate.accept(ticket) && canonicalGenreEpoch.isCurrent(generation)) {
+            if (!keepLanding && gate.accept(ticket) && canonicalGenreEpoch.isCurrent(generation)) {
                 // The first source page can contain sixty verified releases
                 // while the landing composer intentionally publishes forty.
                 // Retain the others in the append-only rail: a cursor must
@@ -4696,13 +4722,18 @@ data class MusicBrainzGenreDiscoverySession(
                         canonicalPublicGenreRows(hits, todayIso, maxItems = hits.size)
                     }.orEmpty()
                 _canonicalGenrePaging.value = CanonicalGenrePageSnapshot(
-                    tag = tag, nextOffset = historicalPage?.nextOffset,
-                    rows = firstPageRows,
+                    tag = tag, nextOffset = historicalPage?.nextOffset ?: 0.takeIf { historicalPage == null },
+                    rows = firstPageRows, failed = historicalPage == null,
                 )
             }
             if (!gate.accept(ticket)) return@launch
             val releasesUnavailable = historicalHits == null && recentHits == null
-            if (releasesUnavailable) {
+            if (keepLanding) {
+                _canonicalGenrePaging.value = retainedPaging.copy(failed = true)
+            } else if (releasesUnavailable) {
+                canonicalGenreSnapshotAtMs = 0L
+                canonicalGenreSnapshotQuery = null
+                canonicalGenreSnapshotLease = null
                 _canonicalGenreResults.value = UiState.Error(
                     "Não foi possível carregar os lançamentos deste gênero.",
                 )
@@ -4711,11 +4742,16 @@ data class MusicBrainzGenreDiscoverySession(
                 .distinctBy { it.musicBrainzId }
             var rows = canonicalPublicGenreRows(hits, todayIso)
             if (!gate.accept(ticket)) return@launch
-            if (!releasesUnavailable) _canonicalGenreResults.value = UiState.Success(rows)
+            if (!keepLanding && !releasesUnavailable) {
+                canonicalGenreSnapshotAtMs = System.currentTimeMillis()
+                canonicalGenreSnapshotQuery = query
+                canonicalGenreSnapshotLease = snapshotLease
+                _canonicalGenreResults.value = UiState.Success(rows)
+            }
             // A relevance-ranked MusicBrainz tag result can be all EPs/singles.
             // Publish those immediately, then fetch Album-typed tag evidence
             // separately instead of making the Album shelf disappear.
-            if (!releasesUnavailable && rows.none {
+            if (!keepLanding && !releasesUnavailable && rows.none {
                     canonicalEditorialReleaseType(it) == "Album"
                 }) {
                 val additional = try {
@@ -4843,7 +4879,7 @@ data class MusicBrainzGenreDiscoverySession(
      */
     fun loadMoreCanonicalGenre(tag: String) {
         val query = musicBrainzGenreQuery(tag) ?: return
-        if (canonicalGenreResultTag != tag ||
+        if (canonicalGenreResultTag != tag || canonicalGenreJob?.isActive == true ||
             _canonicalGenreResults.value !is UiState.Success
         ) return
         val current = _canonicalGenrePaging.value
