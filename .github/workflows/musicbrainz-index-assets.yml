@@ -20,3 +20,25 @@ jobs:
           persist-credentials: false
       - name: Run signed package staging regressions
         run: python3 -m unittest discover -s scripts -p 'test_stage_musicbrainz_index_assets.py' -v
+  production-key-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify configured production key pair without exposing credentials
+        env:
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          test -n "$MB_PRIVATE" && test -n "$MB_PUBLIC"
+          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
+          printf '%s' "$MB_PUBLIC" | base64 --decode > "$scratch/public.der"
+          unset MB_PRIVATE MB_PUBLIC
+          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
+          cmp -s "$scratch/public.der" "$scratch/derived.der"
+          openssl pkey -pubin -inform DER -in "$scratch/public.der" -text -noout | grep -Fxq 'ASN1 OID: prime256v1'
+          echo 'MB_PRODUCTION_KEY_PAIR_VERIFIED curve=P-256'
