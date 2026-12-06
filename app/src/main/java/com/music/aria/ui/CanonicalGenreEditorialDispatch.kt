@@ -57,9 +57,9 @@ internal fun shouldDispatchCanonicalGenreSource(
             }
             BuiltInProviderKeys.ITUNES ->
                 appleGenreEditorialMiss(tag, appleByTag[tag])
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsByTag[tag]))
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.GENRE, discogsByTag[tag]))
             BuiltInProviderKeys.APPLE_MUSIC_WEB ->
-                !appleMusicWebGenreSupported(tag) || editorialPrimaryMiss(nonEmptyEditorialShelfState(amsByTag[tag]))
+                !appleMusicWebGenreSupported(tag) || editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.GENRE, amsByTag[tag]))
             else -> false
         }
     }
