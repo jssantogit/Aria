@@ -244,6 +244,7 @@ internal fun projectCanonicalGenreState(
     discogsCommunity: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>? = null,
     mbCommunityRows: List<CanonicalCatalogSearchRow> = emptyList(),
     communityAuthorized: Set<ProviderKey> = emptySet(),
+    mbIndexResolution: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? = null,
 ): UiState<List<HomeShelf>> {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
         ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
@@ -346,7 +347,15 @@ internal fun projectCanonicalGenreState(
     val amsContinuation = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsEditorialContinuationShelf(all,amsPagingByTag[tag],true) else null
     val base = all + listOfNotNull(amsContinuation)
-    val community = if (chosen.state is UiState.Success && chosen.provider in communityAuthorized)
+    // The signed index keeps snapshot vote tiers; Last.fm remains an
+    // independent alternative, never a second ranker over index candidates.
+    val signedIndex = if (chosen.provider == BuiltInProviderKeys.MUSICBRAINZ &&
+        chosen.state is UiState.Success && musicBrainzResultTag == tag &&
+        mbIndexResolution != null)
+        musicBrainzShardCommunityShelf(mbIndexResolution, base,
+            visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence))
+    else null
+    val community = signedIndex ?: if (chosen.state is UiState.Success && chosen.provider in communityAuthorized)
         projectGenreCommunityShelf(
             tag, communityLabel, chosen.provider, releases, base,
             itunesCommunity, nativeRecordingEvidence, amsCommunity, amsRecordingEvidence,
