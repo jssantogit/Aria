@@ -483,6 +483,8 @@ internal class DiscogsNativeCatalogSession(
     private var genrePagingJob: Job? = null
     private var genrePagingEpoch = 0L
     private var homeEditorialAtMs = 0L
+    private var homeSnapshotLease: ProviderReadLease? = null
+    private var genreSnapshotLease: ProviderReadLease? = null
     private var genreEditorialAtMs = 0L
     private var genreEditorialTag: String? = null
     private var activeNativeGenreQuery: com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery? = null
@@ -506,11 +508,11 @@ internal class DiscogsNativeCatalogSession(
     // A two-hour reuse window is not an indefinite right to display API
     // Content. Even a Home or Explore page left open overnight purges its
     // Discogs-owned metadata before the six-hour provider freshness deadline.
-    private fun scheduleHomeEditorialExpiry() {
+    private fun scheduleHomeEditorialExpiry(remainingMs: Long = 5L * 60L * 60L * 1_000L) {
         homeEditorialExpiryJob?.cancel()
         val epoch = ++homeEditorialExpiryEpoch
         homeEditorialExpiryJob = scope.launch {
-            delay(5L * 60L * 60L * 1_000L)
+            delay(remainingMs.coerceAtLeast(0L))
             if (homeEditorialExpiryEpoch == epoch) {
                 ++homeEditorialExpiryEpoch
                 editorialArtworkMemo.clear()
@@ -524,11 +526,11 @@ internal class DiscogsNativeCatalogSession(
         }
     }
 
-    private fun scheduleGenreEditorialExpiry() {
+    private fun scheduleGenreEditorialExpiry(remainingMs: Long = 5L * 60L * 60L * 1_000L) {
         genreEditorialExpiryJob?.cancel()
         val epoch = ++genreEditorialExpiryEpoch
         genreEditorialExpiryJob = scope.launch {
-            delay(5L * 60L * 60L * 1_000L)
+            delay(remainingMs.coerceAtLeast(0L))
             if (genreEditorialExpiryEpoch == epoch) {
                 ++genreEditorialExpiryEpoch
                 editorialArtworkMemo.clear()
@@ -656,16 +658,26 @@ internal class DiscogsNativeCatalogSession(
                 homeEditorialAtMs, now, _homeEditorial.value,
             )
         )) return
+        val priorAt = homeEditorialAtMs
+        val priorShelf = (_homeEditorial.value as? UiState.Success)?.takeIf {
+            homeSnapshotLease?.isCurrent() == true &&
+                discogsEditorialSnapshotReusable(priorAt, now, it) && it.data.isNotEmpty()
+        }
+        val priorPaging = _homePaging.value.copy(loading = false)
         homeEditorialJob?.cancel()
         homePagingJob?.cancel()
         val editorialEpoch = ++homePagingEpoch
-        _homePaging.value = DiscogsHomePageSnapshot()
-        homeEditorialAtMs = now
-        scheduleHomeEditorialExpiry()
-        _homeEditorial.value = UiState.Loading
+        _homePaging.value = if (priorShelf != null) priorPaging else DiscogsHomePageSnapshot()
+        if (priorShelf == null) {
+            homeEditorialAtMs = now
+            scheduleHomeEditorialExpiry()
+            _homeEditorial.value = UiState.Loading
+        }
+        // A retained snapshot keeps its original expiry while a refresh runs.
         val job = scope.launch(Dispatchers.IO) {
             val verified = mutableListOf<DiscogsEditorialCandidate>()
             var failure: String? = null
+            var authorizationFailed = false
             val landingCursors = mutableMapOf<DiscogsEditorialQuery, DiscogsEditorialCursor>()
             val acquisition = com.music.aria.data.catalog.metadata.discogs.DiscogsLandingBudget()
             // Diverse verified catalog slices instead of only Pop and Rock.
@@ -700,7 +712,7 @@ internal class DiscogsNativeCatalogSession(
                                 val preview = discogsEditorialShelves(
                                     verified + inflight, home = true,
                                 )
-                                if (preview.isNotEmpty())
+                                if (priorShelf == null && preview.isNotEmpty())
                                     _homeEditorial.value = UiState.Success(preview)
                             }
                         },
@@ -712,7 +724,7 @@ internal class DiscogsNativeCatalogSession(
                 if (result is DiscogsEditorialResult.Verified) {
                     verified += result.releases
                     val shelves = discogsEditorialShelves(verified, home = true)
-                    if (shelves.isNotEmpty()) _homeEditorial.value = UiState.Success(shelves)
+                    if (priorShelf == null && shelves.isNotEmpty()) _homeEditorial.value = UiState.Success(shelves)
                 }
                 // A partially successful landing still has a terminal reason.
                 // Preserve the cards, but do not enter another predicate after
@@ -722,10 +734,12 @@ internal class DiscogsNativeCatalogSession(
                 when (interruption) {
                     null -> Unit
                     DiscogsEditorialResult.Unauthorized -> {
+                        authorizationFailed = true
                         failure = "Configure o token do Discogs em Conexões."
                         break
                     }
                     DiscogsEditorialResult.Disabled -> {
+                        authorizationFailed = true
                         failure = "Ative Busca e Discografia do Discogs em Provedores."
                         break
                     }
@@ -737,7 +751,18 @@ internal class DiscogsNativeCatalogSession(
                 }
             }
             if (!lease.isCurrent() || homePagingEpoch != editorialEpoch) return@launch
-            val shelves = discogsEditorialShelves(verified, home = true)
+            val shelves = if (authorizationFailed) emptyList() else discogsEditorialShelves(verified, home = true)
+            if (!authorizationFailed && shelves.isEmpty() && failure != null && priorShelf != null &&
+                homeSnapshotLease?.isCurrent() == true &&
+                discogsEditorialSnapshotReusable(priorAt, System.currentTimeMillis(), priorShelf)
+            ) {
+                _homePaging.value = priorPaging.copy(failed = true)
+                return@launch
+            }
+            homeSnapshotLease = lease.takeIf { shelves.isNotEmpty() }
+            homeEditorialAtMs = now
+            scheduleHomeEditorialExpiry(5L * 60L * 60L * 1_000L - (System.currentTimeMillis() - now))
+            _homePaging.value = DiscogsHomePageSnapshot()
             _homeEditorial.value = if (shelves.isNotEmpty()) UiState.Success(shelves)
                 else UiState.Error(failure ?: "Nenhum lançamento Discogs verificado nesta amostra.")
             if (shelves.isNotEmpty()) {
@@ -838,12 +863,18 @@ internal class DiscogsNativeCatalogSession(
                     genreEditorialAtMs, now, _genreEditorial.value[tag],
                 ))
         ) return
+        val priorAt = genreEditorialAtMs
+        val priorShelf = (_genreEditorial.value[tag] as? UiState.Success)?.takeIf {
+            genreEditorialTag == tag && activeNativeGenreQuery == nativeQuery &&
+                genreSnapshotLease?.isCurrent() == true &&
+                discogsEditorialSnapshotReusable(priorAt, now, it) && it.data.isNotEmpty()
+        }
+        val priorPaging = _genrePaging.value.copy(loading = false)
         genreEditorialJob?.cancel()
         genrePagingJob?.cancel()
         val editorialEpoch = ++genrePagingEpoch
-        _genrePaging.value = DiscogsGenrePageSnapshot(tag = tag)
+        _genrePaging.value = if (priorShelf != null) priorPaging else DiscogsGenrePageSnapshot(tag = tag)
         genreEditorialTag = tag
-        genreEditorialAtMs = now
         activeNativeGenreQuery = nativeQuery
         val queries = nativeQuery?.let(::listOf) ?: discogsEditorialQueriesForTag(tag)
         if (queries.isEmpty()) {
@@ -855,8 +886,11 @@ internal class DiscogsNativeCatalogSession(
             ))
             return
         }
-        scheduleGenreEditorialExpiry()
-        _genreEditorial.value = mapOf(tag to UiState.Loading)
+        if (priorShelf == null) {
+            genreEditorialAtMs = now
+            scheduleGenreEditorialExpiry()
+            _genreEditorial.value = mapOf(tag to UiState.Loading)
+        }
         val job = scope.launch(Dispatchers.IO) {
             val landing = scanDiscogsGenreLanding(
                 queries, editorialClient,
@@ -864,7 +898,7 @@ internal class DiscogsNativeCatalogSession(
                     genreEditorialTag == tag },
                 onProgress = { rows ->
                     val preview = discogsEditorialShelves(rows)
-                    if (preview.isNotEmpty()) _genreEditorial.value =
+                    if (priorShelf == null && preview.isNotEmpty()) _genreEditorial.value =
                         mapOf(tag to UiState.Success(preview))
                 },
             ) ?: return@launch
@@ -878,7 +912,20 @@ internal class DiscogsNativeCatalogSession(
                 null -> null
                 else -> "Não foi possível consultar este gênero no Discogs."
             }
-            val shelves = discogsEditorialShelves(landing.releases)
+            val authorizationFailed = landing.failure == DiscogsEditorialResult.Unauthorized ||
+                landing.failure == DiscogsEditorialResult.Disabled
+            val shelves = if (authorizationFailed) emptyList() else discogsEditorialShelves(landing.releases)
+            if (!authorizationFailed && shelves.isEmpty() && failure != null && priorShelf != null &&
+                genreSnapshotLease?.isCurrent() == true &&
+                discogsEditorialSnapshotReusable(priorAt, System.currentTimeMillis(), priorShelf)
+            ) {
+                _genrePaging.value = priorPaging.copy(failed = true)
+                return@launch
+            }
+            genreSnapshotLease = lease.takeIf { shelves.isNotEmpty() }
+            genreEditorialAtMs = now
+            scheduleGenreEditorialExpiry(5L * 60L * 60L * 1_000L - (System.currentTimeMillis() - now))
+            _genrePaging.value = DiscogsGenrePageSnapshot(tag = tag)
             _genreEditorial.value = mapOf(tag to if (shelves.isNotEmpty()) {
                 UiState.Success(shelves)
             } else UiState.Error(failure ?:
