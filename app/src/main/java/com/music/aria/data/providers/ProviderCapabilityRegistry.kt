@@ -77,6 +77,7 @@ internal object ProviderCapabilityRegistry {
         openSubsonicAccountId: String? = null,
         openSubsonicConfigured: Boolean = false,
         lastfmPublicConfigured: Boolean = false,
+        musicBrainzIndexConfigured: Boolean = false,
     ): List<ProviderInventoryEntry> = buildList {
         // 1. Catalog, Identity & Discography
         add(
@@ -118,9 +119,10 @@ internal object ProviderCapabilityRegistry {
                 capability = ProviderCapability.COMMUNITY_DISCOVERY,
                 tab = ProviderSettingsTab.CATALOG,
                 displayName = "MusicBrainz (Índice comunitário)",
-                readiness = ProviderReadiness.NOT_IMPLEMENTED,
+                readiness = if (musicBrainzIndexConfigured) ProviderReadiness.READY
+                    else ProviderReadiness.NEEDS_CONFIGURATION,
                 supportsReordering = false,
-                notes = "Índice assinado experimental; aguarda armazenamento Android, chave confiável e consumidor autorizado",
+                notes = "Índice comunitário assinado; exige chave confiável provisionada e revalidação MusicBrainz",
             ),
         )
         add(
