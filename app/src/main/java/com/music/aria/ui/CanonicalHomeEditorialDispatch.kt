@@ -41,8 +41,8 @@ internal fun shouldStartAppleHomeEditorial(
                 musicBrainzHomeEditorialShelves(
                     visibleHomeShelves, releasesHeading,
                 ).isEmpty()
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
-            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.HOME, discogsState))
+            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, amsState))
             else -> false
         }
     }
@@ -60,8 +60,8 @@ internal fun shouldStartMusicBrainzHomeEditorial(
     return ordered.takeWhile { it != BuiltInProviderKeys.MUSICBRAINZ }.all { source ->
         when (source) {
             BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
-            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.HOME, discogsState))
+            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, amsState))
             else -> false
         }
     }
@@ -84,7 +84,7 @@ internal fun shouldStartDiscogsHomeEditorial(
             BuiltInProviderKeys.MUSICBRAINZ -> !mbLoading &&
                 musicBrainzHomeEditorialShelves(visibleHomeShelves, releasesHeading).isEmpty()
             BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
-            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
+            BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, amsState))
             else -> false
         }
     }
@@ -105,7 +105,7 @@ internal fun shouldStartAmsHomeEditorial(
             BuiltInProviderKeys.MUSICBRAINZ -> !mbLoading &&
                 musicBrainzHomeEditorialShelves(visibleHomeShelves, releasesHeading).isEmpty()
             BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.HOME, discogsState))
             else -> false
         }
     }
@@ -185,7 +185,7 @@ internal object CanonicalHomeEditorialDispatch {
         discogsState: UiState<List<HomeShelf>>,
     ) {
         if (ordered.firstOrNull() != BuiltInProviderKeys.DISCOGS ||
-            !editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))) return
+            !editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.HOME, discogsState))) return
         when (ordered.getOrNull(1)) {
             BuiltInProviderKeys.MUSICBRAINZ -> viewModel.loadCanonicalWorldwideReleases()
             BuiltInProviderKeys.ITUNES -> viewModel.loadAppleHomeEditorial()
