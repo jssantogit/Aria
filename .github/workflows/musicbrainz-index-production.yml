@@ -1,0 +1,139 @@
+name: MusicBrainz · production index provisioning
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/dynamic-catalog-completion-20261206]
+    paths: ['.github/workflows/musicbrainz-index-production.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: musicbrainz-index-production
+  cancel-in-progress: false
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SNAPSHOT: '20261202-002233'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require approved exact export and live roundtrip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 47375365697 47379320799 47426243890 47643274793; do
+            gh api repos/"$GITHUB_REPOSITORY"/actions/runs/"$run" | jq -e '.status == "completed" and .conclusion == "success"' >/dev/null
+          done
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890 | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509"' >/dev/null
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47651611926 | jq -e '.head_sha == "04a37729c6ca68516f1b59df9f2c2b23857505b9" and .conclusion == "success"' >/dev/null
+      - name: Verify key configuration before bulk access
+        env:
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          test -n "$MB_PRIVATE" && test -n "$MB_PUBLIC"
+          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$scratch/public.der"
+          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
+          cmp -s "$scratch/public.der" "$scratch/derived.der"
+          openssl pkey -pubin -inform DER -in "$scratch/public.der" -text -noout | grep -Fxq 'ASN1 OID: prime256v1'
+      - uses: actions/checkout@v4
+        with:
+          ref: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
+          path: exporter
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47375365697
+          name: musicbrainz-recording-global-eligibility-aggregate
+          path: evidence
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47426243890
+          name: musicbrainz-shard-export-real-aggregate
+          path: approved-export
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11811160064
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Regenerate approved index for production provisioning
+        run: |
+          set -euo pipefail
+          generation="$(date -u -d "${SNAPSHOT:0:4}-${SNAPSHOT:4:2}-${SNAPSHOT:6:2} ${SNAPSHOT:9:2}:${SNAPSHOT:11:2}:${SNAPSHOT:13:2}" +%s)"
+          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
+            --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+            --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
+            --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json \
+            --approved-aggregate approved-export/shard-export-aggregate.json \
+            --generation "$generation" --output "$RUNNER_TEMP/mb-production-bundle"
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter
+      - name: Sign verified bundle with configured production key
+        env:
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-production-public.der"
+          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
+          cmp -s "$RUNNER_TEMP/mb-production-public.der" "$scratch/derived.der"
+          openssl dgst -sha256 -sign "$scratch/private.pem" -out "$RUNNER_TEMP/mb-production-bundle/signature.der" "$RUNNER_TEMP/mb-production-bundle/manifest.bin"
+      - name: Verify production package before Android staging
+        run: |
+          python3 scripts/stage_musicbrainz_index_assets.py --bundle "$RUNNER_TEMP/mb-production-bundle" --trusted-key "$RUNNER_TEMP/mb-production-public.der" --output "$RUNNER_TEMP/mb-verified-assets"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate required Android asset staging and consumer
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon -Pbitchord.bundleWear=false \
+            -Paria.musicBrainzIndexRequired=true \
+            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-production-bundle" \
+            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-production-public.der" \
+            :app:stageMusicBrainzIndexAssets :app:testDevDebugUnitTest \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
+          diff -r "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets
+          echo 'MB_PRODUCTION_ANDROID_ASSETS_VERIFIED'
+      - name: Remove ephemeral production data
+        if: always()
+        run: |
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter \
+            "$RUNNER_TEMP/mb-production-bundle" "$RUNNER_TEMP/mb-production-public.der" \
+            "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets
