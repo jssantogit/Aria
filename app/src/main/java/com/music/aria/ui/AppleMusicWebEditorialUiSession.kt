@@ -38,6 +38,20 @@ private fun AmsEditorialRequest.homeContinuationRole(): CatalogShelfRole? =
         else -> null
     }
 
+/** Only exact curator room requests may target an existing genre module.
+ * RefreshGenre and release albums retain their independent supplemental queue. */
+private fun AmsEditorialRequest.genreContinuationRole(): CatalogShelfRole? {
+    val request = this as? AmsEditorialRequest.Room ?: return null
+    if (request.homeKind != null || request.curator == null || request.tag == null) return null
+    val extra = amsCuratorExtraShelf(request.position.room)
+    return if (extra != null) amsGenreModuleRole(extra.heading)
+        else if (request.resourceKind == AppleMusicWebKind.PLAYLIST) CatalogShelfRole.GENRE_PLAYLISTS
+        else null
+}
+
+private fun AmsEditorialRequest.continuationRole(tag: String?): CatalogShelfRole? =
+    if (tag == null) homeContinuationRole() else genreContinuationRole()
+
 internal data class AmsEditorialPage(
     val shelves: List<HomeShelf>,
     val pending: List<AmsEditorialRequest> = emptyList(),
@@ -55,10 +69,19 @@ internal data class AmsEditorialPaging(
     /** Preserve source rail provenance for song continuations. */
     val additionalByHeading: Map<String,List<ShelfItem>> = emptyMap(),
     val rejectedIds: Set<String> = emptySet(),
+    /** Track failures and completed requests per generation, not per title. */
+    val failedRequests: Set<AmsEditorialRequest> = emptySet(),
+    val completedRequests: Set<AmsEditorialRequest> = emptySet(),
+    val activeRequest: AmsEditorialRequest? = null,
 ) {
     val hasMore: Boolean get() = pending.isNotEmpty() && pages < 40
-    val homeModuleRoles: Set<CatalogShelfRole> get() =
-        if (hasMore) pending.mapNotNull { it.homeContinuationRole() }.toSet() else emptySet()
+    fun moduleRoles(tag: String?): Set<CatalogShelfRole> =
+        if (hasMore) pending.mapNotNull { it.continuationRole(tag) }.toSet() else emptySet()
+    val homeModuleRoles: Set<CatalogShelfRole> get() = moduleRoles(null)
+    fun moduleFailed(tag: String?, role: CatalogShelfRole): Boolean =
+        failedRequests.any { it.continuationRole(tag) == role }
+    fun moduleLoading(tag: String?, role: CatalogShelfRole): Boolean =
+        activeRequest?.continuationRole(tag) == role
 }
 
 /** Keep original rails and their scroll keys intact, as in the MB feed. */
@@ -306,18 +329,20 @@ internal class AppleMusicWebEditorialUiSession(
 
     fun loadHomeModuleNext(role: CatalogShelfRole) = loadNext(null, role)
 
+    fun loadGenreModuleNext(tag: String, role: CatalogShelfRole) = loadNext(tag, role)
+
     private fun loadNext(tag: String?, role: CatalogShelfRole?) {
         purgeRevoked()
         val prior = reads[tag] ?: return
         val paging = _state.value.paging[tag] ?: return
         if (prior.job.isActive || paging.loading || !paging.hasMore) return
-        val index = if (role == null) 0 else paging.pending.indexOfFirst { it.homeContinuationRole() == role }
+        val index = if (role == null) 0 else paging.pending.indexOfFirst { it.continuationRole(tag) == role }
         if (index < 0) return
         val request = paging.pending[index]
         val remaining = paging.pending.filterIndexed { i, _ -> i != index }
         val initial = if (tag == null) _state.value.home else _state.value.genres[tag]
         val shown = (initial as? UiState.Success)?.data ?: return
-        publishPaging(tag,paging.copy(loading=true,failed=false))
+        publishPaging(tag,paging.copy(loading=true,failed=false,activeRequest=request))
         val job = scope.launch(start=CoroutineStart.LAZY) {
             val result = try { readNext(request) }
                 catch (cancelled: CancellationException) { throw cancelled }
@@ -333,7 +358,7 @@ internal class AppleMusicWebEditorialUiSession(
             val outcome = (result as? ProviderCallResult.Success)?.value
             val page = (outcome as? AppleMusicWebOutcome.Complete)?.value?.takeIf { page ->
                 role == null || (page.shelves.all { it.catalogRole == role } &&
-                    page.pending.all { it.homeContinuationRole() == role })
+                    page.pending.all { it.continuationRole(tag) == role })
             }
             val observedRejections = when (outcome) {
                 is AppleMusicWebOutcome.Complete -> outcome.value.rejectedIds
@@ -347,7 +372,8 @@ internal class AppleMusicWebEditorialUiSession(
                 publishContinuation(tag,shown,paging.copy(
                     pending=(remaining + request).distinct(),
                     rejectedIds=rejectedIds,
-                    loading=false,failed=true,
+                    loading=false,failed=true,activeRequest=null,
+                    failedRequests=paging.failedRequests + request,
                 ))
                 return@launch
             }
@@ -371,12 +397,16 @@ internal class AppleMusicWebEditorialUiSession(
                 if (accepted.isNotEmpty()) byHeading[shelf.title] =
                     (byHeading[shelf.title].orEmpty() + accepted).distinctBy { it.browseId }
             }
+            val completed = paging.completedRequests + request
+            val pending = (remaining + page.pending).distinct().filterNot { it in completed }
             publishContinuation(tag,shown,paging.copy(
-                pending=(remaining + page.pending).distinct(),
+                pending=pending,
+                completedRequests=completed,
+                failedRequests=(paging.failedRequests - request).intersect(pending.toSet()),
                 additional=paging.additional + additional,
                 additionalByHeading=byHeading,
                 rejectedIds=rejectedIds,
-                loading=false,failed=false,pages=paging.pages+1,
+                loading=false,failed=false,pages=paging.pages+1,activeRequest=null,
             ))
         }
         reads[tag] = prior.copy(job=job)
