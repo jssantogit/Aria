@@ -269,4 +269,29 @@ class CanonicalHomeGranularPagingTest {
             "Lançamentos", "Comunidade", "Explore gêneros", "Mais do catálogo",
         ), combined.map { it.title })
     }
+
+    @Test fun interruptedWindowCannotStarveOtherWindowsAndRetainsExactOffset() {
+        val start = CanonicalHomePageSnapshot(todayIsoDate = date, offsets = listOf(100, 200, 0))
+        val failed = advanceCanonicalHomePage(start, 0, 100, scan(next = 100, failed = true))!!
+        assertEquals(listOf(100, 200, 0), failed.offsets)
+        assertEquals(1, failed.nextWindow)
+        val wide = advanceCanonicalHomePage(failed, 1, 200, scan(listOf(row(1))))!!
+        assertEquals(2, wide.nextWindow)
+        val historic = advanceCanonicalHomePage(wide, 2, 0, scan(listOf(row(2))))!!
+        assertEquals(0, historic.nextWindow)
+        val retry = advanceCanonicalHomePage(historic, 0, 100, scan(listOf(row(3)), next = 200))!!
+        assertEquals(listOf(200, null, null), retry.offsets)
+        assertFalse(retry.failed)
+        assertEquals(listOf(row(1), row(2), row(3)), retry.rows)
+        assertTrue(retry.retryWindows.isEmpty())
+    }
+
+    @Test fun nonAdvancingSuccessfulCursorIsNotAnExhaustedOrConsumedWindow() {
+        val start = CanonicalHomePageSnapshot(todayIsoDate = date, offsets = listOf(100, 0, null))
+        val stalled = advanceCanonicalHomePage(start, 0, 100, scan(next = 100))!!
+        assertTrue(stalled.failed)
+        assertEquals(start.offsets, stalled.offsets)
+        assertEquals(1, stalled.nextWindow)
+    }
+
 }
