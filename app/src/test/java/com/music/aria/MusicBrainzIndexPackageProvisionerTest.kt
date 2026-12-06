@@ -1,0 +1,132 @@
+package com.music.aria
+
+import com.music.aria.data.catalog.metadata.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.nio.file.Files
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+import java.util.Properties
+import java.util.UUID
+
+class MusicBrainzIndexPackageProvisionerTest {
+    private val fixture = Properties().apply {
+        requireNotNull(MusicBrainzCompactManifestTest::class.java
+            .getResourceAsStream("/musicbrainz-compact-shard-synthetic.properties")).use { load(it) }
+    }
+    private val shard = Base64.getDecoder().decode(fixture.getProperty("payload_base64"))
+    private val genre = UUID.fromString(fixture.getProperty("genre_mbid"))
+    private val tag = fixture.getProperty("exact_tag")
+    private val snapshot = fixture.getProperty("snapshot").toLong()
+    private val now = snapshot + 60L
+
+    private fun key() = KeyPairGenerator.getInstance("EC").apply {
+        initialize(ECGenParameterSpec("secp256r1"))
+    }.generateKeyPair()
+
+    private fun signedPackage(key: KeyPair, generation: Long): Map<String, ByteArray> {
+        val manifest = ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use { out ->
+                out.write("ARIAMBMF".toByteArray(Charsets.US_ASCII))
+                out.writeShort(1)
+                out.writeLong(generation)
+                out.writeLong(snapshot)
+                out.writeShort(1)
+                out.writeLong(genre.mostSignificantBits)
+                out.writeLong(genre.leastSignificantBits)
+                val tagBytes = tag.toByteArray(Charsets.UTF_8)
+                out.writeShort(tagBytes.size)
+                out.write(tagBytes)
+                out.writeShort(12)
+                out.writeInt(shard.size)
+                out.write(MessageDigest.getInstance("SHA-256").digest(shard))
+            }
+        }.toByteArray()
+        val signature = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(key.private)
+            update(manifest)
+        }.sign()
+        return mapOf("manifest.bin" to manifest, "signature.der" to signature, "shard-0.bin" to shard)
+    }
+
+    @Test fun noReadBeforePermissionAndOnlyExactSignedPackageCanEnroll() {
+        val directory = Files.createTempDirectory("mb-package-permission")
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            var files = signedPackage(key(), 2)
+            val reads = mutableListOf<String>()
+            val source = MusicBrainzIndexPackageSource { name ->
+                reads += name
+                files[name]?.let(::ByteArrayInputStream)
+            }
+            val provisioner = MusicBrainzIndexPackageProvisioner(store, trusted.public, source)
+            assertNull(provisioner.currentManifest(now, 3600L) { false })
+            assertTrue(reads.isEmpty())
+            assertTrue(Files.list(directory).use { it.count() == 0L })
+            assertNull(provisioner.currentManifest(now, 3600L) { true })
+            assertFalse("Unauthenticated manifest must not cause shard reads", "shard-0.bin" in reads)
+            files = signedPackage(trusted, 2)
+            val installed = requireNotNull(provisioner.currentManifest(now, 3600L) { true })
+            assertEquals(2L, installed.floor.generation)
+            assertEquals(installed.floor, store.currentFloor())
+            assertNotNull(installed.discoveryDescriptor(tag, genre))
+            assertNotNull(installed.discoveryDescriptor(tag, null))
+            assertNull(installed.discoveryDescriptor(tag, UUID(9, 9)))
+            assertNull(installed.discoveryDescriptor("different tag", genre))
+            assertNull(installed.discoveryDescriptor(tag, genre, 24))
+            assertEquals(installed.floor, store.tryCurrentFloor())
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun corruptUpdateRollbackAndRotationRetainDurableFloor() {
+        val directory = Files.createTempDirectory("mb-package-rotation")
+        try {
+            val first = key()
+            var files = signedPackage(first, 2)
+            val source = MusicBrainzIndexPackageSource { files[it]?.let(::ByteArrayInputStream) }
+            val store = MusicBrainzDurableBundleStore(directory, first.public)
+            val provisioner = MusicBrainzIndexPackageProvisioner(store, first.public, source)
+            val initial = requireNotNull(provisioner.currentManifest(now, 3600L) { true })
+            files = signedPackage(first, 3) + ("shard-0.bin" to shard.copyOf().apply {
+                this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte()
+            })
+            assertEquals(initial.floor, provisioner.currentManifest(now, 3600L) { true }?.floor)
+            files = signedPackage(first, 1)
+            assertEquals(initial.floor, provisioner.currentManifest(now, 3600L) { true }?.floor)
+            val rotated = key()
+            val rotatedStore = MusicBrainzDurableBundleStore(directory, rotated.public)
+            val rotatedProvisioner = MusicBrainzIndexPackageProvisioner(rotatedStore, rotated.public, source)
+            assertNull(rotatedProvisioner.currentManifest(now, 3600L) { true })
+            assertEquals(initial.floor, rotatedStore.currentFloor())
+            files = signedPackage(rotated, 3)
+            assertEquals(3L, rotatedProvisioner.currentManifest(now, 3600L) { true }?.floor?.generation)
+            assertEquals(3L, rotatedStore.currentFloor()?.generation)
+            assertNull(rotatedProvisioner.currentManifest(now + 3601L, 3600L) { true })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun boundedSourceAndP256TrustAnchorRejectUnexpectedInputs() {
+        val source = MusicBrainzIndexPackageSource { ByteArrayInputStream(ByteArray(9)) }
+        assertNull(readMusicBrainzIndexFile(source, "signature.der", 8))
+        assertEquals(9, readMusicBrainzIndexFile(source, "signature.der", 9)?.size)
+        assertNull(decodeMusicBrainzIndexTrustKey(ByteArray(8)))
+        val trusted = key()
+        assertArrayEquals(trusted.public.encoded, decodeMusicBrainzIndexTrustKey(trusted.public.encoded)?.encoded)
+        val wrongCurve = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp384r1"))
+        }.generateKeyPair()
+        assertNull(decodeMusicBrainzIndexTrustKey(wrongCurve.public.encoded))
+    }
+}
