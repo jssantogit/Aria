@@ -122,6 +122,7 @@ internal fun projectCanonicalHomeEditorial(
             discogs to nonEmptyEditorialShelfState(discogsEditorial),
             BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsEditorial),
         ),
+        surface = CatalogEditorialSurface.HOME,
     )
 }
 
@@ -287,7 +288,7 @@ internal fun projectCanonicalGenreState(
         BuiltInProviderKeys.ITUNES to appleState,
         BuiltInProviderKeys.DISCOGS to nonEmptyEditorialShelfState(discogsByTag[tag]),
         BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsByTag[tag]),
-    ))
+    ), surface = CatalogEditorialSurface.GENRE)
     val initialReleases = (chosen.state as? UiState.Success)?.data.orEmpty()
     val releases = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsGenreWithPlaylistContinuation(initialReleases,amsPagingByTag[tag]) else initialReleases
