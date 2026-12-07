@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from stage_musicbrainz_index_assets import stage
+from catalog_musicbrainz_compact_shard import MAX_BYTES
 
 REPO = "jssantogit/Aria-Index"
 TAG = re.compile(r"musicbrainz-([1-9][0-9]{0,18})\Z")
@@ -37,7 +38,7 @@ def asset_names(info):
         raise ValueError("unexpected or missing assets")
     total = 0
     for a in assets:
-        cap = 4_000_000 if a["name"] == "manifest.bin" else 80 if a["name"] == "signature.der" else 1_048_576
+        cap = 4_000_000 if a["name"] == "manifest.bin" else 80 if a["name"] == "signature.der" else MAX_BYTES
         size = a["size"]
         if type(size) is not int or not 0 < size <= cap:
             raise ValueError("invalid asset size")
@@ -61,13 +62,26 @@ def download(info, destination, trusted_key, allow_draft=False):
         gh("release", "download", info["tagName"], "--dir", str(raw))
         if {p.name for p in raw.iterdir()} != names:
             raise ValueError("download asset set mismatch")
-        stage(raw, trusted_key, root / "verified", allow_aged=True)
+        count = stage(raw, trusted_key, root / "verified", allow_aged=True)
+        if count != len(names) - 2:
+            raise ValueError("release asset count differs from signed manifest")
         if generation_tag((raw / "manifest.bin").read_bytes()) != info["tagName"]:
             raise ValueError("release generation mismatch")
         os.rename(root / "verified" / "musicbrainz-index", destination)
 
 def latest():
     return json.loads(gh("release", "view", "--json", FIELDS))
+
+def needs_generation(generation):
+    if type(generation) is not int or not 0 < generation < 2**63:
+        raise ValueError("invalid generation")
+    tags = json.loads(gh("release", "list", "--limit", "100", "--json", "tagName,isDraft,isPrerelease"))
+    requested = f"musicbrainz-{generation}"
+    if any(row["tagName"] == requested and row["isDraft"] for row in tags):
+        raise ValueError("incomplete draft for requested generation; inspect before retry")
+    generations = [int(TAG.fullmatch(row["tagName"]).group(1)) for row in tags
+                   if TAG.fullmatch(row["tagName"]) and not row["isDraft"] and not row["isPrerelease"]]
+    return not generations or generation > max(generations)
 
 def publish(bundle, trusted_key, provenance):
     bundle = Path(bundle)
@@ -103,6 +117,8 @@ def publish(bundle, trusted_key, provenance):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
+    check = sub.add_parser("check")
+    check.add_argument("--generation", type=int, required=True)
     read = sub.add_parser("download")
     read.add_argument("--output", type=Path, required=True)
     write = sub.add_parser("publish")
@@ -111,7 +127,9 @@ if __name__ == "__main__":
     for p in (read, write):
         p.add_argument("--trusted-key", type=Path, required=True)
     args = parser.parse_args()
-    if args.mode == "download":
+    if args.mode == "check":
+        print("generate" if needs_generation(args.generation) else "skip")
+    elif args.mode == "download":
         download(latest(), args.output, args.trusted_key)
         print("ARIA_INDEX_REUSED")
     else:
