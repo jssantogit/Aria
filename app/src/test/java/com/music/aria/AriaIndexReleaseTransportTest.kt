@@ -3,15 +3,10 @@ package com.music.aria
 import com.music.aria.data.catalog.metadata.AriaIndexReleaseClient
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-@RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE)
 class AriaIndexReleaseTransportTest {
     private class Connection(url: URL, val code: Int, val bytes: ByteArray, val redirect: String? = null) :
         HttpURLConnection(url) {
@@ -53,6 +48,28 @@ class AriaIndexReleaseTransportTest {
         allowed = false
         assertNull(release.source.open("signature.der"))
         assertEquals(3, opened.size)
+    }
+
+    @Test fun malformedReleaseMetadataNeverCreatesAssetSource() {
+        val valid = metadata().toString(Charsets.UTF_8)
+        val invalid = listOf(
+            valid.replace("\"draft\":false", "\"draft\":\"false\""),
+            valid.replace("\"id\":1", "\"id\":\"1\""),
+            valid.replace("\"size\":3", "\"size\":0"),
+            valid.replace("\"id\":2", "\"id\":1"),
+            valid.replace("shard-0.bin", "shard-1.bin"),
+            valid.replace("\"state\":\"uploaded\"", "\"state\":\"new\""),
+            valid.replace("musicbrainz-2", "musicbrainz-01"),
+        )
+        for (body in invalid) {
+            var calls = 0
+            val client = AriaIndexReleaseClient("github_pat_" + "A".repeat(80), { true }, { url ->
+                calls++
+                Connection(url, 200, body.toByteArray())
+            }, { 0L })
+            assertNull(body, client.latest())
+            assertEquals(1, calls)
+        }
     }
 
     @Test fun unexpectedRedirectIsRejectedWithoutConnecting() {
