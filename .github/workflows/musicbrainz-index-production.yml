@@ -1,6 +1,13 @@
-name: MusicBrainz · production index provisioning
+name: MusicBrainz · private index publication
 on:
   workflow_dispatch:
+    inputs:
+      approved_bootstrap:
+        description: Reuse the already approved 20261202 snapshot if still fresh
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 5 1 * *'
 permissions:
   contents: read
   actions: read
@@ -8,28 +15,42 @@ concurrency:
   group: musicbrainz-index-production
   cancel-in-progress: false
 jobs:
-  provision:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 350
     env:
-      SNAPSHOT: '20261202-002233'
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      EXPORTER_SHA: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Require approved exact export and live roundtrip
+      - name: Select fresh official snapshot and skip already published generation
+        id: select
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+          BOOTSTRAP: ${{ inputs.approved_bootstrap == true }}
         run: |
           set -euo pipefail
-          for run in 47375365697 47379320799 47426243890 47643274793; do
-            gh api repos/"$GITHUB_REPOSITORY"/actions/runs/"$run" | jq -e '.status == "completed" and .conclusion == "success"' >/dev/null
-          done
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890 | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509"' >/dev/null
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47651611926 | jq -e '.head_sha == "04a37729c6ca68516f1b59df9f2c2b23857505b9" and .conclusion == "success"' >/dev/null
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47668269135 | jq -e '.head_sha == "5dc52ef382c24e1daaff7df610b40c9e127d9c21" and .conclusion == "success"' >/dev/null
-      - name: Verify key configuration before bulk access
+          test -n "$GH_TOKEN"
+          if [ "$BOOTSTRAP" = true ]; then
+            snapshot=20261202-002233
+          else
+            snapshot="$(curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 64 https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/LATEST)"
+          fi
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          generation="$(date -u -d "${snapshot:0:4}-${snapshot:4:2}-${snapshot:6:2} ${snapshot:9:2}:${snapshot:11:2}:${snapshot:13:2}" +%s)"
+          test "$(date -u -d "@$generation" +%Y%m%d-%H%M%S)" = "$snapshot"
+          age="$(($(date -u +%s)-generation))"
+          test "$age" -ge 0 && test "$age" -le 1209600
+          action="$(python3 scripts/aria_index_release.py check --generation "$generation")"
+          [[ "$action" == generate || "$action" == skip ]]
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "bootstrap=$BOOTSTRAP" >> "$GITHUB_OUTPUT"
+          echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+          echo "GENERATION=$generation" >> "$GITHUB_ENV"
+      - name: Verify production signing configuration before bulk access
+        if: steps.select.outputs.action == 'generate'
         env:
           MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
           MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
@@ -45,33 +66,58 @@ jobs:
           cmp -s "$scratch/public.der" "$scratch/derived.der"
           openssl pkey -pubin -inform DER -in "$scratch/public.der" -text -noout | grep -Fxq 'ASN1 OID: prime256v1'
       - uses: actions/checkout@v4
+        if: steps.select.outputs.action == 'generate'
         with:
           ref: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
           path: exporter
           persist-credentials: false
+      - name: Require prior approved bootstrap evidence
+        if: steps.select.outputs.action == 'generate' && steps.select.outputs.bootstrap == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 47375365697 47379320799 47426243890 47643274793; do
+            gh api repos/"$GITHUB_REPOSITORY"/actions/runs/"$run" | jq -e '.status == "completed" and .conclusion == "success"' >/dev/null
+          done
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890 | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509"' >/dev/null
       - uses: actions/download-artifact@v4
+        if: steps.select.outputs.action == 'generate' && steps.select.outputs.bootstrap == 'true'
         with:
           github-token: ${{ github.token }}
           run-id: 47375365697
           name: musicbrainz-recording-global-eligibility-aggregate
           path: evidence
       - uses: actions/download-artifact@v4
+        if: steps.select.outputs.action == 'generate' && steps.select.outputs.bootstrap == 'true'
         with:
           github-token: ${{ github.token }}
           run-id: 47426243890
           name: musicbrainz-shard-export-real-aggregate
           path: approved-export
       - uses: actions/setup-java@v4
+        if: steps.select.outputs.action == 'generate'
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Resolve Android compilation dependencies before bulk access
+        if: steps.select.outputs.action == 'generate'
+        with:
+          cache-read-only: true
+      - name: Focused offline contracts before any bulk access
+        if: steps.select.outputs.action == 'generate'
         run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_stage_musicbrainz_index_assets.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_release.py' -v
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
           chmod +x gradlew
-          ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:compileDevDebugUnitTestKotlin
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            --tests '*AriaIndexReleaseClientTest' \
+            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
       - name: Obtain and verify matching official snapshots
+        if: steps.select.outputs.action == 'generate'
         shell: bash
         run: |
           set -euo pipefail
@@ -93,18 +139,56 @@ jobs:
           curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
           curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
           sha256sum --strict -c snapshots.sha256
-      - name: Regenerate approved index for production provisioning
+      - name: Generate candidate against exact official snapshot
+        if: steps.select.outputs.action == 'generate'
+        env:
+          BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}
         run: |
           set -euo pipefail
-          generation="$(date -u -d "${SNAPSHOT:0:4}-${SNAPSHOT:4:2}-${SNAPSHOT:6:2} ${SNAPSHOT:9:2}:${SNAPSHOT:11:2}:${SNAPSHOT:13:2}" +%s)"
-          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
-            --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
-            --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
-            --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json \
-            --approved-aggregate approved-export/shard-export-aggregate.json \
-            --generation "$generation" --output "$RUNNER_TEMP/mb-production-bundle"
-          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter
-      - name: Sign verified bundle with configured production key
+          if [ "$BOOTSTRAP" = true ]; then
+            python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
+              --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+              --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
+              --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json \
+              --approved-aggregate approved-export/shard-export-aggregate.json \
+              --generation "$GENERATION" --output "$RUNNER_TEMP/mb-production-bundle"
+          else
+            python3 scripts/catalog_musicbrainz_refresh_bundle.py \
+              --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+              --snapshot "$SNAPSHOT" --scratch "$RUNNER_TEMP/mb-refresh-scratch" \
+              --output "$RUNNER_TEMP/mb-production-bundle"
+          fi
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter "$RUNNER_TEMP/mb-refresh-scratch"
+      - name: Authenticate candidate for Kotlin proof with ephemeral key
+        if: steps.select.outputs.action == 'generate'
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bundle="$RUNNER_TEMP/mb-production-bundle"
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+      - name: Kotlin roundtrip; new snapshots require current live evidence
+        if: steps.select.outputs.action == 'generate'
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-production-bundle
+          ARIA_MB_SHARD_BUNDLE_COUNT: '12'
+          ARIA_MB_SHARD_LOOKUP_LIVE: ${{ steps.select.outputs.bootstrap == 'true' && '0' || '1' }}
+        run: |
+          set -euo pipefail
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest'
+          proof=()
+          if [ "$ARIA_MB_SHARD_LOOKUP_LIVE" = 1 ]; then proof+=(--require-live); fi
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$ARIA_MB_SHARD_BUNDLE_DIR/expected.properties" \
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml \
+            --count 12 "${proof[@]}"
+          rm -f "$ARIA_MB_SHARD_BUNDLE_DIR/public.der"
+      - name: Sign only validated candidate with production key
+        if: steps.select.outputs.action == 'generate'
         env:
           MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
           MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
@@ -118,52 +202,31 @@ jobs:
           openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
           cmp -s "$RUNNER_TEMP/mb-production-public.der" "$scratch/derived.der"
           openssl dgst -sha256 -sign "$scratch/private.pem" -out "$RUNNER_TEMP/mb-production-bundle/signature.der" "$RUNNER_TEMP/mb-production-bundle/manifest.bin"
-      - name: Verify production package before Android staging
+      - name: Publish verified private draft after complete readback
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
         run: |
-          python3 scripts/stage_musicbrainz_index_assets.py --bundle "$RUNNER_TEMP/mb-production-bundle" --trusted-key "$RUNNER_TEMP/mb-production-public.der" --output "$RUNNER_TEMP/mb-verified-assets"
-      - name: Validate required Android asset staging and consumer
+          set -euo pipefail
+          python3 scripts/aria_index_release.py publish \
+            --bundle "$RUNNER_TEMP/mb-production-bundle" \
+            --trusted-key "$RUNNER_TEMP/mb-production-public.der" \
+            --provenance "Official snapshot $SNAPSHOT; exporter $EXPORTER_SHA; validation $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID; code $GITHUB_SHA."
+      - name: Verify published generation independently with reader credential
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
         run: |
-          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
-          chmod +x gradlew
-          ./gradlew --no-daemon -Pbitchord.bundleWear=false \
-            -Paria.musicBrainzIndexRequired=true \
-            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-production-bundle" \
-            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-production-public.der" \
-            :app:stageMusicBrainzIndexAssets :app:testDevDebugUnitTest \
-            --tests '*MusicBrainzIndexPackageProvisionerTest' \
-            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
-          diff -r "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets
-          echo 'MB_PRODUCTION_ANDROID_ASSETS_VERIFIED'
-      - name: Assemble Android APK with mandatory verified index
-        run: |
-          ./gradlew --no-daemon -Pbitchord.bundleWear=false \
-            -Paria.musicBrainzIndexRequired=true \
-            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-production-bundle" \
-            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-production-public.der" \
-            :app:assembleDevDebug
-      - name: Verify exact signed assets inside every generated APK
-        run: |
-          python3 - <<'PY'
-          import os, zipfile
-          from pathlib import Path
-          expected_root = Path(os.environ["RUNNER_TEMP"]) / "mb-verified-assets"
-          expected = {"assets/" + str(p.relative_to(expected_root)): p.read_bytes()
-                      for p in expected_root.rglob("*") if p.is_file()}
-          assert len(expected) == 15, "expected 12 shards plus manifest, signature and trust key"
-          apks = list(Path("app/build/outputs/apk/dev/debug").rglob("*.apk"))
-          assert apks, "no APK produced"
-          for apk in apks:
-              with zipfile.ZipFile(apk) as archive:
-                  names = [name for name in archive.namelist()
-                           if name.startswith(("assets/musicbrainz-index/", "assets/musicbrainz-index-trust/"))
-                           and not name.endswith("/")]
-                  assert len(names) == len(expected) and set(names) == set(expected)
-                  assert all(archive.read(name) == content for name, content in expected.items())
-          print(f"MB_PRODUCTION_APK_ASSETS_VERIFIED apks={len(apks)} entries=12")
-          PY
-      - name: Remove ephemeral production data
+          set -euo pipefail
+          python3 scripts/aria_index_release.py download \
+            --trusted-key "$RUNNER_TEMP/mb-production-public.der" --output "$RUNNER_TEMP/mb-release-readback"
+          cmp -s "$RUNNER_TEMP/mb-production-bundle/manifest.bin" "$RUNNER_TEMP/mb-release-readback/manifest.bin"
+          cmp -s "$RUNNER_TEMP/mb-production-bundle/signature.der" "$RUNNER_TEMP/mb-release-readback/signature.der"
+          echo 'ARIA_INDEX_PRIVATE_READBACK_VERIFIED'
+      - name: Remove ephemeral data
         if: always()
         run: |
-          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter \
-            "$RUNNER_TEMP/mb-production-bundle" "$RUNNER_TEMP/mb-production-public.der" \
-            "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter evidence approved-export \
+            "$RUNNER_TEMP/mb-refresh-scratch" "$RUNNER_TEMP/mb-production-bundle" \
+            "$RUNNER_TEMP/mb-production-public.der" "$RUNNER_TEMP/mb-release-readback" \
+            app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
