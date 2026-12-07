@@ -440,6 +440,7 @@ fun ProvidersScreen(
                     onOpenAccounts = { accountDetail = ProviderAccountDetail.LASTFM },
                     onOpenSoulseek = { accountDetail = ProviderAccountDetail.SOULSEEK },
                 )
+                if ("musicbrainz" in available) AriaIndexReaderCredentialForm()
             }
         }
         return
