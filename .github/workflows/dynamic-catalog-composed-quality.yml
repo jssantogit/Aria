@@ -1,0 +1,45 @@
+name: Dynamic catalog · composed surface quality
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dynamic-catalog-quality-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  composed-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      AMS_STYLE_RICHNESS_LIVE: '1'
+      AMS_STYLE_RICHNESS_TAGS: 'indie pop|alternative rock|trap|house|neo soul|jazz fusion|death metal|black metal|baroque|indie folk|dark ambient|post-punk'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Measure composed Home and fixed style corpus
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*CatalogSurfaceQualityTest' \
+            --tests '*AmsTrackGenreAndHeroLiveTest.nativeStyleRichnessCorpus' \
+            --tests '*AmsTrackGenreAndHeroLiveTest.composedNativeHomeQuality'
+      - name: Report aggregate composed coverage (no card payload)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(files)==1
+          root=ET.parse(files[0]).getroot()
+          assert int(root.attrib['tests'])==2 and int(root.attrib['skipped'])==0
+          for node in root.iter('system-out'):
+              for line in (node.text or '').splitlines():
+                  if line.startswith(('AMS_COMPOSED_HOME|','AMS_STYLE_RICHNESS|','AMS_STYLE_OVERLAP|')): print(line)
+          PY

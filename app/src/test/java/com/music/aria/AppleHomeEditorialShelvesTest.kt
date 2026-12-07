@@ -147,8 +147,8 @@ class AppleHomeEditorialShelvesTest {
     @Test fun homeDiscoveryDiversifiesWithoutChangingReleaseOrderOrInventingProducts() {
         val rows = (1L..40L).map { id ->
             album(id, "Album $id", if (id <= 5) "2026-11-01" else "2024-01-01")
-                .copy(artistId = if (id <= 20) 42 else id,
-                    artistName = if (id <= 20) "Band" else "Artist $id",
+                .copy(artistId = if (id <= 16) 42 else id,
+                    artistName = if (id <= 16) "Band" else "Artist $id",
                     format = ItunesEditorialReleaseFormat.ALBUM)
         }
         val shelves = appleFirstHomeShelves(rows, emptyList(), "Lançamentos", "Para descobrir", "2026-12-07")

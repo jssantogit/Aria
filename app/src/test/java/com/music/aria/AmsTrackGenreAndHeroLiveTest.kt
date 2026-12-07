@@ -102,26 +102,29 @@ class AmsTrackGenreAndHeroLiveTest {
                 is AppleMusicWebOutcome.Partial -> outcome.value
                 else -> null
             }
-            val shelves=page?.shelves.orEmpty()
+            val source = page?.shelves.orEmpty()
+            val display = com.music.aria.ui.projectCanonicalGenreDisplay(
+                tag=tag, genrePlaylists=emptyList(), playlistHeading="Playlists",
+                appleByTag=emptyMap(), musicBrainzRows=com.music.aria.data.model.UiState.Loading,
+                ordered=listOf(key), releasesHeading="Lançamentos",
+                amsByTag=mapOf(tag to com.music.aria.data.model.UiState.Success(source)),
+            )
+            val shelves=(display.state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
             val cards=shelves.flatMap { it.items }
-            fun ids(kind: AppleMusicWebKind)=cards.mapNotNull {
-                com.music.aria.ui.AppleMusicWebNativeRoute.parse(it.browseId)
-            }.filter { it.storefront=="br" && it.kind==kind }.distinct()
-            val songs=cards.mapNotNull { it.browseId }.filter { com.music.aria.ui.amsSongStorefront(it)=="br" }.distinct()
-            val albums=ids(AppleMusicWebKind.ALBUM)
-            val artists=ids(AppleMusicWebKind.ARTIST)
-            val releases=shelves.filter { it.title.startsWith("Lançamentos") }.flatMap { it.items }
-                .mapNotNull { com.music.aria.ui.AppleMusicWebNativeRoute.parse(it.browseId) }
-                .filter { it.storefront=="br" && it.kind==AppleMusicWebKind.ALBUM }.distinct()
+            val quality=measureCatalogSurface(shelves,::amsQualityKind)
             val elapsed=(System.nanoTime()-start)/1_000_000
-            val passed=songs.size>=12 && albums.size>=12 && artists.size>=8 && releases.size>=4 &&
-                shelves.count { it.items.isNotEmpty() }>=5
+            val passed=display.editorialProvider == key && quality.meetsStyleTarget
+            val readState=when(outcome) {
+                is AppleMusicWebOutcome.Complete -> "complete"
+                is AppleMusicWebOutcome.Partial -> "partial"
+                else -> "unavailable"
+            }
             shelves.forEach { shelf ->
                 println("AMS_STYLE_RICHNESS|tag=$tag|section=${shelf.title}|items=${shelf.items.size}")
                 println("AMS_STYLE_IDS|tag=$tag|section=${shelf.title}|ids=${shelf.items.mapNotNull { it.browseId }.joinToString(",")}")
             }
             observedIds[tag]=cards.mapNotNull { it.browseId }.toSet()
-            println("AMS_STYLE_RICHNESS|tag=$tag|status=${if(passed) "rich" else "sparse"}|songs=${songs.size}|albums=${albums.size}|artists=${artists.size}|releases=${releases.size}|playlists=${ids(AppleMusicWebKind.PLAYLIST).size}|sections=${shelves.size}|artwork=${cards.count { !it.thumbnailUrl.isNullOrBlank() }}|${"ms"}=$elapsed")
+            println("AMS_STYLE_RICHNESS|tag=$tag|status=${if(passed) "rich" else "sparse"}|read=$readState|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
             if(!passed) gaps += tag
         }
         for ((index,entry) in observedIds.entries.withIndex()) {
@@ -135,6 +138,56 @@ class AmsTrackGenreAndHeroLiveTest {
         }
         println("AMS_STYLE_RICHNESS|summary|styles=${tags.size}|passed=${tags.size-gaps.size}|gaps=${gaps.joinToString(",")}")
         assertTrue("Sparse style pages: "+gaps.joinToString(),gaps.isEmpty())
+    }
+
+    private fun amsQualityKind(card: com.music.aria.data.model.ShelfItem): CatalogQualityKind? {
+        if (com.music.aria.ui.amsSongStorefront(card.browseId) == "br" &&
+            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId) != null)
+            return CatalogQualityKind.SONG
+        val route = com.music.aria.ui.AppleMusicWebNativeRoute.parse(card.browseId)
+            ?.takeIf { it.storefront == "br" } ?: return null
+        return when (route.kind) {
+            AppleMusicWebKind.ALBUM -> CatalogQualityKind.ALBUM
+            AppleMusicWebKind.ARTIST -> CatalogQualityKind.ARTIST
+            AppleMusicWebKind.PLAYLIST -> CatalogQualityKind.PLAYLIST
+            else -> null
+        }
+    }
+
+    /** A source-owned Home test; no personal or community signals invented. */
+    @Test fun composedNativeHomeQuality(): Unit = runBlocking {
+        assumeTrue(System.getenv("AMS_STYLE_RICHNESS_LIVE") == "1")
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val caps = setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY, ProviderCapability.CATALOG_SEARCH,
+            ProviderCapability.CHART_MOST_PLAYED)
+        val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            listOf(ProviderDescriptor(key,caps,ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(key,true,0)) }))
+        val session = com.music.aria.ui.AppleMusicWebNativeCatalogSession({ gate }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
+                admission=RateLimitedProviderTransport { gate })),policy)
+        }
+        val start = System.nanoTime()
+        val result = withTimeout(180_000) { session.home("br") }
+        val outcome = (result as? ProviderCallResult.Success)?.value
+        val source = when(outcome) {
+            is AppleMusicWebOutcome.Complete -> outcome.value.shelves
+            is AppleMusicWebOutcome.Partial -> outcome.value.shelves
+            else -> emptyList()
+        }
+        val selected = com.music.aria.ui.projectCanonicalHomeEditorial(
+            canonicalHomeShelves=emptyList(), appleHomeReleases=com.music.aria.data.model.UiState.Loading,
+            catalogEditorialOrder=listOf(key), canonicalWorldwideLoading=false,
+            releasesHeading="Lançamentos", discoveryHeading="Descobrir",
+            todayIsoDate=java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+            amsEditorial=com.music.aria.data.model.UiState.Success(source),
+        )
+        val displayed = com.music.aria.ui.projectCanonicalHomeDisplay(emptyList(),selected,null)
+        val quality = measureCatalogSurface(displayed,::amsQualityKind)
+        val elapsed = (System.nanoTime()-start)/1_000_000
+        println("AMS_COMPOSED_HOME|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+        assertEquals(key,selected.provider)
+        assertTrue("Home must contain a verified native editorial landing",quality.distinctRoutes > 0)
     }
 
     @Test fun allRegisteredStylesFromSongMetadata(): Unit = runBlocking {
