@@ -43,4 +43,20 @@ class DiscogsEditorialFreshnessTest {
         assertFalse(discogsEditorialSnapshotReusable(0L, startedAt, denied))
         assertFalse(discogsEditorialSnapshotReusable(startedAt, startedAt, null))
     }
+
+    @Test fun interruptedRefreshRetainsFreshAuthorizedLandingEvenWithNewPartialContent() {
+        val old = UiState.Success(listOf(one))
+        fun retain(denied: Boolean = false, interrupted: Boolean = true,
+            now: Long = startedAt + 1000L, current: Boolean = true,
+            previous: UiState<List<HomeShelf>>? = old) =
+            com.music.aria.ui.discogsRetainInterruptedLanding(denied, interrupted,
+                startedAt, now, previous, current)
+        assertTrue(retain())
+        assertFalse(retain(denied = true))
+        assertFalse(retain(interrupted = false))
+        assertFalse(retain(current = false))
+        assertFalse(retain(now = startedAt + 2L * 60L * 60L * 1000L))
+        assertFalse(retain(previous = UiState.Success(emptyList())))
+        assertFalse(retain(previous = UiState.Error("old error")))
+    }
 }

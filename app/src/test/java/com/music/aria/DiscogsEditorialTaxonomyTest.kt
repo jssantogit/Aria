@@ -238,4 +238,17 @@ class DiscogsEditorialTaxonomyTest {
         }
     }
 
+
+    @Test fun nativeArtistMembershipHasStableSurfaceRole() {
+        val row = DiscogsEditorialCandidate(10, 100, "Album", "Artist", 2024,
+            listOf("Album"), creditedArtists = listOf(55L to "Artist"))
+        val home = discogsEditorialShelves(listOf(row), home = true)
+        val genre = discogsEditorialShelves(listOf(row))
+        assertEquals("discogs:artist:55", home.single {
+            it.catalogRole == com.music.aria.data.model.CatalogShelfRole.HOME_MEMBER_ARTISTS
+        }.items.single().browseId)
+        assertEquals("discogs:artist:55", genre.single {
+            it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_MEMBER_ARTISTS
+        }.items.single().browseId)
+    }
 }

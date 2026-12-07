@@ -752,9 +752,10 @@ internal class DiscogsNativeCatalogSession(
             }
             if (!lease.isCurrent() || homePagingEpoch != editorialEpoch) return@launch
             val shelves = if (authorizationFailed) emptyList() else discogsEditorialShelves(verified, home = true)
-            if (!authorizationFailed && shelves.isEmpty() && failure != null && priorShelf != null &&
-                homeSnapshotLease?.isCurrent() == true &&
-                discogsEditorialSnapshotReusable(priorAt, System.currentTimeMillis(), priorShelf)
+            if (discogsRetainInterruptedLanding(
+                    authorizationFailed, failure != null, priorAt, System.currentTimeMillis(),
+                    priorShelf, homeSnapshotLease?.isCurrent() == true,
+                )
             ) {
                 _homePaging.value = priorPaging.copy(failed = true)
                 return@launch
@@ -772,7 +773,7 @@ internal class DiscogsNativeCatalogSession(
                     granularQueries.mapIndexedNotNull { index, predicate ->
                         landingCursors[predicate]?.let { index to it }
                     }.toMap(),
-                )
+                ).copy(failed = failure != null)
             }
         }
         homeEditorialJob = job
@@ -915,9 +916,10 @@ internal class DiscogsNativeCatalogSession(
             val authorizationFailed = landing.failure == DiscogsEditorialResult.Unauthorized ||
                 landing.failure == DiscogsEditorialResult.Disabled
             val shelves = if (authorizationFailed) emptyList() else discogsEditorialShelves(landing.releases)
-            if (!authorizationFailed && shelves.isEmpty() && failure != null && priorShelf != null &&
-                genreSnapshotLease?.isCurrent() == true &&
-                discogsEditorialSnapshotReusable(priorAt, System.currentTimeMillis(), priorShelf)
+            if (discogsRetainInterruptedLanding(
+                    authorizationFailed, failure != null, priorAt, System.currentTimeMillis(),
+                    priorShelf, genreSnapshotLease?.isCurrent() == true,
+                )
             ) {
                 _genrePaging.value = priorPaging.copy(failed = true)
                 return@launch
@@ -930,7 +932,7 @@ internal class DiscogsNativeCatalogSession(
                 UiState.Success(shelves)
             } else UiState.Error(failure ?:
                 "Nenhum lançamento com classificação Discogs verificada nesta amostra."))
-            if (shelves.isNotEmpty()) _genrePaging.value = landing.paging(tag)
+            if (shelves.isNotEmpty()) _genrePaging.value = landing.paging(tag).copy(failed = failure != null)
         }
         genreEditorialJob = job
         val unregister = lease.cancelJobOnRevoke(job)

@@ -5,6 +5,7 @@ import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
+import com.music.aria.data.model.UiState
 import com.music.aria.ui.screens.discogsArtistDisplayName
 import java.util.Locale
 
@@ -198,7 +199,8 @@ internal fun discogsEditorialShelves(
             )
         }.toList()
     val artistShelf = artists.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf(if (home) "Artistas para descobrir" else "Artistas", it)
+        HomeShelf(if (home) "Artistas para descobrir" else "Artistas", it,
+            catalogRole = if (home) CatalogShelfRole.HOME_MEMBER_ARTISTS else CatalogShelfRole.GENRE_MEMBER_ARTISTS)
     }
     // Keep the discovery hero even on a genuinely sparse landing, but
     // reserve the "more" rail for works not already represented above.
@@ -222,3 +224,17 @@ internal fun discogsEditorialShelves(
         artistShelf,
     )
 }
+
+/** A failed refresh, even one with a few valid new records, cannot establish
+ * that the previous landing disappeared. Retain its original lease and age;
+ * a definitive authorization failure is never treated as a transient error. */
+internal fun discogsRetainInterruptedLanding(
+    authorizationFailed: Boolean,
+    interrupted: Boolean,
+    previousAt: Long,
+    now: Long,
+    previous: UiState<List<HomeShelf>>?,
+    previousLeaseCurrent: Boolean,
+): Boolean = !authorizationFailed && interrupted && previousLeaseCurrent &&
+    (previous as? UiState.Success)?.data.orEmpty().isNotEmpty() &&
+    discogsEditorialSnapshotReusable(previousAt, now, previous)

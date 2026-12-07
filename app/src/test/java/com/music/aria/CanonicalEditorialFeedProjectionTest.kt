@@ -555,4 +555,24 @@ class CanonicalEditorialFeedProjectionTest {
         val invalid = CatalogEditorialSelection(null,UiState.Success(listOf(rail("Stale","itunes:br:album:1"))))
         assertTrue(projectCanonicalHomeDisplay(emptyList(),invalid,null).none { it.title == "Stale" })
     }
+
+    @Test fun discogsNativeArtistModuleDoesNotCompeteWithIndependentMembershipRail() {
+        val tag = "rock"
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val album = HomeShelf("Albums",listOf(ShelfItem("Album","Artist",null,null,"discogs:release:50")),
+            catalogRole=CatalogShelfRole.GENRE_ALBUMS)
+        val artist = HomeShelf("Artists",listOf(ShelfItem("Source artist","Artista",null,null,"discogs:artist:51")),
+            catalogRole=CatalogShelfRole.GENRE_MEMBER_ARTISTS)
+        val supplement = CanonicalGenreArtistSnapshot(tag,listOf(CanonicalCatalogSearchRow(
+            "11111111-1111-4111-8111-111111111111",CanonicalSearchKind.ARTIST,"Other artist",null)))
+        fun project(source: List<HomeShelf>) = (projectCanonicalGenreDisplay(
+            tag=tag,genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,
+            ordered=listOf(discogs,mb),releasesHeading="Releases",genreArtists=supplement,
+            discogsByTag=mapOf(tag to UiState.Success(source)),
+        ).state as UiState.Success).data.filter { it.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS }
+        assertEquals(listOf(artist),project(listOf(album,artist)))
+        assertEquals("catalog:ARTIST:11111111-1111-4111-8111-111111111111",
+            project(listOf(album)).single().items.single().browseId)
+    }
 }
