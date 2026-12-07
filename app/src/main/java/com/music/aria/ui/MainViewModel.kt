@@ -455,6 +455,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var appleHomeRetryAtMs: Long = 0L
     private var appleHomeSnapshotAtMs: Long = 0L
     private var appleHomeSnapshotLease: ProviderReadLease? = null
+    private var appleHomeRequestLease: ProviderReadLease? = null
 
     private val _canonicalWorldwideLoading = MutableStateFlow(false)
     val canonicalWorldwideLoading: StateFlow<Boolean> =
@@ -482,6 +483,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var appleGenreSnapshotAtMs = 0L
     private var appleGenreSnapshotTag: String? = null
     private var appleGenreSnapshotLease: ProviderReadLease? = null
+    private var appleGenreRequestLease: ProviderReadLease? = null
     private val _appleGenreProbeReports = MutableStateFlow<Map<String,
         com.music.aria.data.catalog.metadata.AppleEditorialProbeReport>>(emptyMap())
     internal val appleGenreProbeReports = _appleGenreProbeReports.asStateFlow()
@@ -3586,8 +3588,38 @@ data class MusicBrainzGenreDiscoverySession(
      * Only Apple release dates determine the "recent" shelf and actual
      * storefront IDs determine navigation. Coverage is explicitly bounded.
      */
+    private fun clearAppleHomeEditorial() {
+        appleHomeEpoch.invalidateAndNext()
+        appleHomeJob?.cancel()
+        appleHomeRequestLease = null
+        appleHomeSnapshotLease = null
+        appleHomeSnapshotAtMs = 0L
+        appleHomeFingerprint = null
+        appleHomeRetryAtMs = 0L
+        _appleHomeVerifiedPool.value = emptyList()
+        _appleHomeRevealedCount.value = 0
+        _appleHomeProbeReport.value = null
+        _appleHomeReleases.value = UiState.Success(emptyList())
+    }
+
+    private fun clearAppleGenreEditorial() {
+        appleGenreEpoch.invalidateAndNext()
+        appleGenreJob?.cancel()
+        appleGenreRequestLease = null
+        appleGenreSnapshotLease = null
+        appleGenreSnapshotAtMs = 0L
+        appleGenreSnapshotTag = null
+        appleGenreFingerprint = null
+        appleGenreActiveTag = null
+        appleGenreRetryAtMs = 0L
+        _appleGenreReleases.value = emptyMap()
+        _appleGenreVisibleCounts.value = emptyMap()
+        _appleGenreProbeReports.value = emptyMap()
+    }
+
     fun loadAppleHomeEditorial(force: Boolean = false) {
         if (!isCanonicalDiscoverySelected()) return
+        if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
         val lease = ProviderReadLease.acquire(
             ProviderRuntime.gateOrNull(),
             listOf(
@@ -3595,21 +3627,21 @@ data class MusicBrainzGenreDiscoverySession(
             ),
         )
         if (lease == null) {
-            appleHomeJob?.cancel()
-            appleHomeEpoch.invalidateAndNext()
-            _appleHomeVerifiedPool.value = emptyList()
-            _appleHomeRevealedCount.value = 0
-            _appleHomeReleases.value = UiState.Success(emptyList())
+            clearAppleHomeEditorial()
             return
         }
         val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
         val fingerprint = "itunes-native:br:$today:genre-v2"
         val now = System.currentTimeMillis()
-        if (!force && fingerprint == appleHomeFingerprint &&
-            (appleHomeJob?.isActive == true || now < appleHomeRetryAtMs ||
-                (appleHomeSnapshotLease?.isCurrent() == true &&
-                    now - appleHomeSnapshotAtMs in 0L until 6L * 60L * 60L * 1000L &&
-                    appleHomeRetryAtMs == 0L))
+        if (!force && appleEditorialRequestReusable(
+                sameScope = fingerprint == appleHomeFingerprint,
+                originalLeaseCurrent = appleHomeRequestLease?.isCurrent() == true,
+                active = appleHomeJob?.isActive == true,
+                retryAt = appleHomeRetryAtMs,
+                snapshotAt = appleHomeSnapshotAtMs,
+                snapshotLeaseCurrent = appleHomeSnapshotLease?.isCurrent() == true,
+                now = now,
+            )
         ) return
         val retainedHome = (_appleHomeReleases.value as? UiState.Success)?.takeIf {
             it.data.isNotEmpty() && appleHomeFingerprint == fingerprint &&
@@ -3623,6 +3655,7 @@ data class MusicBrainzGenreDiscoverySession(
         val generation = appleHomeEpoch.next()
         if (appleHomeFingerprint != fingerprint) appleHomeRetryAtMs = 0L
         appleHomeFingerprint = fingerprint
+        appleHomeRequestLease = lease
         if (retainedHome == null) {
             _appleHomeVerifiedPool.value = emptyList()
             _appleHomeRevealedCount.value = 0
@@ -3741,10 +3774,7 @@ data class MusicBrainzGenreDiscoverySession(
     /** Reveal only already-verified Apple Home products; no extra Search call. */
     fun revealMoreAppleHome() {
         if (!isCanonicalDiscoverySelected()) return
-        val lease = ProviderReadLease.acquire(
-            ProviderRuntime.gateOrNull(),
-            listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES),
-        ) ?: return
+        val lease = appleHomeRequestLease ?: return
         if (!lease.isCurrent() || _appleHomeReleases.value !is UiState.Success)
             return
         val maximum = _appleHomeVerifiedPool.value.size
@@ -4090,7 +4120,7 @@ data class MusicBrainzGenreDiscoverySession(
      * fake iTunes offset, or title-based identity is involved.
      */
     fun revealNextAppleGenrePage(tag: String) {
-        if (appleGenreActiveTag != tag ||
+        if (appleGenreActiveTag != tag || appleGenreRequestLease?.isCurrent() != true ||
             !com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy.supports(tag)
         ) return
         val verified = (_appleGenreReleases.value[tag]
@@ -4115,6 +4145,8 @@ data class MusicBrainzGenreDiscoverySession(
         @Suppress("UNUSED_PARAMETER") rows: List<CanonicalCatalogSearchRow>,
         force: Boolean = false,
     ) {
+        if (appleGenreRequestLease?.isCurrent() == false) clearAppleGenreEditorial()
+        if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
         if (!com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy.supports(tag)) {
             return
         }
@@ -4132,21 +4164,23 @@ data class MusicBrainzGenreDiscoverySession(
             listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES),
         )
         if (lease == null) {
-            appleGenreJob?.cancel()
-            appleGenreEpoch.invalidateAndNext()
-            _appleGenreVisibleCounts.update { it - tag }
+            clearAppleGenreEditorial()
             _appleGenreReleases.update { it + (tag to UiState.Success(emptyList())) }
             return
         }
         // Apple native Explore must never depend on MusicBrainz query seeds.
         val fingerprint = "apple-native:$tag"
         val now = System.currentTimeMillis()
-        if (!force && appleGenreActiveTag == tag &&
-            appleGenreFingerprint == fingerprint &&
-            (appleGenreJob?.isActive == true || now < appleGenreRetryAtMs ||
-                (appleGenreSnapshotTag == tag && appleGenreSnapshotLease?.isCurrent() == true &&
-                    now - appleGenreSnapshotAtMs in 0L until 6L * 60L * 60L * 1000L &&
-                    appleGenreRetryAtMs == 0L))
+        if (!force && appleEditorialRequestReusable(
+                sameScope = appleGenreActiveTag == tag && appleGenreFingerprint == fingerprint,
+                originalLeaseCurrent = appleGenreRequestLease?.isCurrent() == true,
+                active = appleGenreJob?.isActive == true,
+                retryAt = appleGenreRetryAtMs,
+                snapshotAt = appleGenreSnapshotAtMs,
+                snapshotLeaseCurrent = appleGenreSnapshotTag == tag &&
+                    appleGenreSnapshotLease?.isCurrent() == true,
+                now = now,
+            )
         ) return
         val retainedGenre = (_appleGenreReleases.value[tag] as? UiState.Success)?.takeIf {
             it.data.isNotEmpty() && appleGenreSnapshotTag == tag &&
@@ -4160,6 +4194,7 @@ data class MusicBrainzGenreDiscoverySession(
         if (appleGenreActiveTag != tag) appleGenreRetryAtMs = 0L
         appleGenreActiveTag = tag
         appleGenreFingerprint = fingerprint
+        appleGenreRequestLease = lease
         // An expired or explicitly refreshed Apple snapshot is no longer a
         // settled answer. Retaining Success(empty) here would let lower-priority
         // Discogs/MB queries bypass this freshly dispatched Apple request.
@@ -5328,6 +5363,8 @@ data class MusicBrainzGenreDiscoverySession(
                     }
                     val nextEditorial = eligibleEditorialProviders()
                     val currentGate = ProviderRuntime.gateOrNull()
+                    if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
+                    if (appleGenreRequestLease?.isCurrent() == false) clearAppleGenreEditorial()
                     if (genreSupplementTicket?.let { currentGate?.accept(it) != true } == true) {
                         clearCanonicalGenreSupplement()
                     } else if (genreSupplementChartTicket?.let { currentGate?.accept(it) != true } == true) {
@@ -5407,22 +5444,13 @@ data class MusicBrainzGenreDiscoverySession(
                         // revoking MusicBrainz MUST NOT evict Apple cards or
                         // cancel its independent editorial work.
                         if (BuiltInProviderKeys.ITUNES !in nextEditorial) {
-                            appleHomeJob?.cancel()
-                            appleHomeEpoch.invalidateAndNext()
-                            _appleHomeVerifiedPool.value = emptyList()
-                            _appleHomeRevealedCount.value = 0
-                            _appleHomeReleases.value = UiState.Success(emptyList())
+                            clearAppleHomeEditorial()
+                            clearAppleGenreEditorial()
                         }
                         if (restoreMbCache && isCanonicalDiscoverySelected()) {
                             canonicalDiscoveryCatalogJob?.cancel()
                             canonicalDiscoveryCatalogEpoch.invalidateAndNext()
                             loadCanonicalDiscoveryCatalog()
-                        }
-                        if (BuiltInProviderKeys.ITUNES !in nextEditorial) {
-                            appleGenreJob?.cancel()
-                            appleGenreEpoch.invalidateAndNext()
-                            _appleGenreReleases.value = emptyMap()
-                            _appleGenreVisibleCounts.value = emptyMap()
                         }
                     }
                     val next = eligibleCatalogSearchProviders()

@@ -47,3 +47,20 @@ internal fun appleRetainInterruptedEditorialLanding(
     previous.isNotEmpty() &&
     previousAt > 0L &&
     now - previousAt in 0L until 6L * 60L * 60L * 1000L
+
+
+/** Active work, retry throttling and coherent snapshots all belong to the
+ * original request grant. A new consent generation must not inherit any of
+ * those guards, even if its provider and tag are identical. */
+internal fun appleEditorialRequestReusable(
+    sameScope: Boolean,
+    originalLeaseCurrent: Boolean,
+    active: Boolean,
+    retryAt: Long,
+    snapshotAt: Long,
+    snapshotLeaseCurrent: Boolean,
+    now: Long,
+): Boolean = sameScope && originalLeaseCurrent &&
+    (active || now < retryAt ||
+        (snapshotLeaseCurrent && snapshotAt > 0L &&
+            now - snapshotAt in 0L until 6L * 60L * 60L * 1000L && retryAt == 0L))

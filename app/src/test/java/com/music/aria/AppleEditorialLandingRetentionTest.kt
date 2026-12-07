@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.ui.appleEditorialProbeInterrupted
+import com.music.aria.ui.appleEditorialRequestReusable
 import com.music.aria.ui.appleEditorialSnapshotTimestamp
 import com.music.aria.ui.appleRetainInterruptedEditorialLanding
 import org.junit.Assert.*
@@ -72,4 +73,23 @@ class AppleEditorialLandingRetentionTest {
         assertTrue(retain(result=sample(failed=1,rows=listOf(album.copy(
             title="Changed title",genre="Pop",artworkUrl="https://is1-ssl.mzstatic.com/art.jpg")))))
     }
+
+    @Test fun retryAndCacheCannotCrossOriginalAuthorizationOrScope() {
+        fun reuse(scope: Boolean = true, lease: Boolean = true, active: Boolean = false,
+            retryAt: Long = 0L, snapshotAt: Long = 1000L, snapshotCurrent: Boolean = true,
+            now: Long = 2000L) = appleEditorialRequestReusable(
+            scope,lease,active,retryAt,snapshotAt,snapshotCurrent,now,
+        )
+        assertTrue(reuse())
+        assertTrue(reuse(active=true,snapshotCurrent=false))
+        assertTrue(reuse(retryAt=3000L,snapshotCurrent=false))
+        assertFalse(reuse(lease=false,active=true))
+        assertFalse(reuse(lease=false,retryAt=3000L))
+        assertFalse(reuse(lease=false))
+        assertFalse(reuse(scope=false))
+        assertFalse(reuse(snapshotAt=0L))
+        assertFalse(reuse(now=1000L+6L*60L*60L*1000L))
+        assertFalse(reuse(retryAt=1500L))
+    }
+
 }
