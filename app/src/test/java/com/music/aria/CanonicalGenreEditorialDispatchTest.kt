@@ -193,4 +193,27 @@ class CanonicalGenreEditorialDispatchTest {
             })
         }
     }
+
+    @Test fun nativeDynamicGenreUsesSameHistoricalAndTypedCompositionAsStaticGenre() {
+        val nativeTag = "musicbrainz-native:11111111-1111-4111-8111-111111111111"
+        val rows = listOf(
+            CanonicalCatalogSearchRow("11111111-1111-4111-8111-111111111111",CanonicalSearchKind.RELEASE_GROUP,
+                "Historical album","Artist",releaseDate="1998",releaseKind="Album"),
+            CanonicalCatalogSearchRow("22222222-2222-4222-8222-222222222222",CanonicalSearchKind.RELEASE_GROUP,
+                "Unknown date EP","Artist",releaseKind="EP"),
+            CanonicalCatalogSearchRow("33333333-3333-4333-8333-333333333333",CanonicalSearchKind.RELEASE_GROUP,
+                "Future album","Artist",releaseDate="2027-01-01",releaseKind="Album"),
+            CanonicalCatalogSearchRow("44444444-4444-4444-8444-444444444444",CanonicalSearchKind.RELEASE_GROUP,
+                "Uncredited",null,releaseDate="2020",releaseKind="Album"),
+        )
+        val result = com.music.aria.ui.projectedMusicBrainzGenreShelves(nativeTag,rows,"Recentes","2026-12-07")
+        assertEquals(com.music.aria.ui.projectedMusicBrainzGenreShelves("rock",rows,"Recentes","2026-12-07"),result)
+        assertTrue(result.none { it.catalogRole == CatalogShelfRole.GENRE_RELEASES })
+        assertEquals(setOf("Historical album","Unknown date EP"),result.flatMap { it.items }.map { it.title }.toSet())
+        assertTrue(result.any { it.catalogRole == CatalogShelfRole.GENRE_ALBUMS })
+        assertTrue(result.any { it.catalogRole == CatalogShelfRole.GENRE_SINGLES_EPS })
+        val fresh = rows.first().copy(releaseDate="2026-11-01")
+        assertEquals("Recentes",com.music.aria.ui.projectedMusicBrainzGenreShelves(nativeTag,
+            listOf(fresh),"Recentes","2026-12-07").single().title)
+    }
 }

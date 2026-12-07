@@ -20,10 +20,11 @@ internal fun projectedMusicBrainzGenreShelves(
     tag: String, rows: List<CanonicalCatalogSearchRow>, releasesHeading: String,
     todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> =
-    (canonicalExploreGenreForBrowseId("catalog:GENRE:$tag")?.let { genre ->
-        canonicalGenreEditorialShelves(genre, rows, todayIsoDate)
-    } ?: musicBrainzGenreEditorialShelves(rows, releasesHeading))
-        .filter { it.items.isNotEmpty() }
+    canonicalGenreEditorialShelves(
+        canonicalExploreGenreForBrowseId("catalog:GENRE:$tag") ?: CanonicalExploreGenre(tag, tag),
+        rows, todayIsoDate,
+        releasesHeading = releasesHeading,
+    ).filter { it.items.isNotEmpty() }
 
 /**
  * The genre dispatcher follows the SAME ordered provider chain as Home.

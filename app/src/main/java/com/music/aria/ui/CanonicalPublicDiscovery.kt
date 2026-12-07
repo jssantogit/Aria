@@ -253,6 +253,7 @@ internal fun canonicalGenreEditorialShelves(
     rows: List<CanonicalCatalogSearchRow>,
     todayIsoDate: String,
     playlists: List<ListenBrainzPublicPlaylist> = emptyList(),
+    releasesHeading: String = "Lançamentos",
 ): List<HomeShelf> {
     val playlistShelf = canonicalPublicPlaylistShelf("Playlists", playlists)
         ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
@@ -315,7 +316,7 @@ internal fun canonicalGenreEditorialShelves(
     // to each shelf. Missing evidence omits that shelf, not a fake release.
     return listOfNotNull(
         shelf("Para descobrir", discoveries, CatalogShelfRole.GENRE_DISCOVERY),
-        shelf("Lançamentos", launches, CatalogShelfRole.GENRE_RELEASES),
+        shelf(releasesHeading, launches, CatalogShelfRole.GENRE_RELEASES),
         playlistShelf,
         shelf("Álbuns", albumShelf, CatalogShelfRole.GENRE_ALBUMS),
         shelf("Singles e EPs", singleShelf, CatalogShelfRole.GENRE_SINGLES_EPS),
