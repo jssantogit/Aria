@@ -173,7 +173,9 @@ class AmsTrackGenreAndHeroLiveTest {
                 admission=RateLimitedProviderTransport { gate })),policy)
         }
         val start = System.nanoTime()
-        val result = withTimeout(180_000) { session.home("br") }
+        // A timeout is still an observed unavailable scenario. Emit its
+        // zero coverage and elapsed time before the admission assertion fails.
+        val result = kotlinx.coroutines.withTimeoutOrNull(180_000L) { session.home("br") }
         val outcome = (result as? ProviderCallResult.Success)?.value
         val page = when(outcome) {
             is AppleMusicWebOutcome.Complete -> outcome.value
@@ -193,7 +195,7 @@ class AmsTrackGenreAndHeroLiveTest {
         val displayed = com.music.aria.ui.projectCanonicalHomeDisplay(emptyList(),selected,null)
         val quality = measureCatalogSurface(displayed,::amsQualityKind)
         val elapsed = (System.nanoTime()-start)/1_000_000
-        val readState = when(outcome) {
+        val readState = if (result == null) "timeout" else when(outcome) {
             is AppleMusicWebOutcome.Complete -> "complete"
             is AppleMusicWebOutcome.Partial -> "partial"
             else -> "unavailable"
