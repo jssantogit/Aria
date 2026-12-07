@@ -3656,9 +3656,23 @@ data class MusicBrainzGenreDiscoverySession(
             if (!lease.isCurrent() || !appleHomeEpoch.isCurrent(generation) ||
                 !isCanonicalDiscoverySelected()
             ) return@launch
+            if (appleRetainInterruptedEditorialLanding(
+                    result, retainedHome?.data.orEmpty(), retainedAt, System.currentTimeMillis(),
+                    appleHomeSnapshotLease?.isCurrent() == true,
+                )
+            ) {
+                _appleHomeProbeReport.value = result.probeReportForRetention()
+                com.music.aria.data.catalog.metadata
+                    .recordAppleEditorialProbeReport("home", result.probeReportForRetention())
+                appleHomeRetryAtMs = System.currentTimeMillis() + 30_000L
+                // The original landing, pool, reveal count and freshness remain
+                // coherent. No successful-snapshot timestamp or cursor reset.
+                return@launch
+            }
             _appleHomeReleases.value = when (result) {
                 is AppleEditorialLoad.Success -> {
-                    appleHomeRetryAtMs = 0L
+                    appleHomeRetryAtMs = if (appleEditorialProbeInterrupted(result))
+                        System.currentTimeMillis() + 30_000L else 0L
                     appleHomeSnapshotAtMs = System.currentTimeMillis()
                     appleHomeSnapshotLease = lease
                     _appleHomeVerifiedPool.value = freshPool
@@ -4173,7 +4187,20 @@ data class MusicBrainzGenreDiscoverySession(
             if (!lease.isCurrent() || !appleGenreEpoch.isCurrent(generation) ||
                 appleGenreActiveTag != tag
             ) return@launch
-            if (result is AppleEditorialLoad.Failure)
+            if (appleRetainInterruptedEditorialLanding(
+                    result, retainedGenre?.data.orEmpty(), retainedAt, System.currentTimeMillis(),
+                    appleGenreSnapshotLease?.isCurrent() == true,
+                )
+            ) {
+                result.probeReportForRetention()?.let { report ->
+                    _appleGenreProbeReports.update { it + (tag to report) }
+                    com.music.aria.data.catalog.metadata
+                        .recordAppleEditorialProbeReport("genre", report)
+                }
+                appleGenreRetryAtMs = System.currentTimeMillis() + 30_000L
+                return@launch
+            }
+            if (result is AppleEditorialLoad.Failure || appleEditorialProbeInterrupted(result))
                 appleGenreRetryAtMs = System.currentTimeMillis() + 30_000L
             _appleGenreReleases.update { old ->
                 old + (tag to when (result) {
@@ -4202,7 +4229,7 @@ data class MusicBrainzGenreDiscoverySession(
                 })
             }
             if (result is AppleEditorialLoad.Success) {
-                appleGenreRetryAtMs = 0L
+                if (!appleEditorialProbeInterrupted(result)) appleGenreRetryAtMs = 0L
                 appleGenreSnapshotAtMs = System.currentTimeMillis()
                 appleGenreSnapshotTag = tag
                 appleGenreSnapshotLease = lease
