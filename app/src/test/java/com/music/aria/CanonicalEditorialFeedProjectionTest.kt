@@ -575,4 +575,24 @@ class CanonicalEditorialFeedProjectionTest {
         assertEquals("catalog:ARTIST:11111111-1111-4111-8111-111111111111",
             project(listOf(album)).single().items.single().browseId)
     }
+
+    @Test fun nativeGenreCannotDisplayUnprovedMusicBrainzArtistSupplement() {
+        val tag = "discogs-native:style:soul jazz"
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val album = HomeShelf("Albums", listOf(
+            ShelfItem("Native album", "Artist", null, null, "discogs:release:50"),
+        ), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val stale = CanonicalGenreArtistSnapshot(tag, listOf(CanonicalCatalogSearchRow(
+            "11111111-1111-4111-8111-111111111111", CanonicalSearchKind.ARTIST, "Unproved artist", null,
+        )))
+        val result = projectCanonicalGenreDisplay(
+            tag = tag, genrePlaylists = emptyList(), playlistHeading = "Playlists",
+            appleByTag = emptyMap(), musicBrainzRows = UiState.Loading,
+            ordered = listOf(discogs, mb), releasesHeading = "Releases", genreArtists = stale,
+            discogsByTag = mapOf(tag to UiState.Success(listOf(album))),
+        )
+        assertEquals(discogs, result.editorialProvider)
+        assertEquals(listOf(album), (result.state as UiState.Success).data)
+    }
+
 }

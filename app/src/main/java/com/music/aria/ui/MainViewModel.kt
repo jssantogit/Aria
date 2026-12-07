@@ -647,6 +647,8 @@ data class MusicBrainzGenreDiscoverySession(
     private var genreSupplementJob: Job? = null
     private val genreSupplementEpoch = DiscoveryRequestEpoch()
     private var genreSupplementFingerprint: String? = null
+    private var genreSupplementTicket: com.music.aria.data.providers.ProviderRequestTicket? = null
+    private var genreSupplementChartTicket: com.music.aria.data.providers.ProviderRequestTicket? = null
     private var genreSupplementAttemptMs = 0L
     // Verified Cover Art Archive art for the original Explore category tiles.
     // These are optional image previews, not metadata or playable identities.
@@ -4280,6 +4282,8 @@ data class MusicBrainzGenreDiscoverySession(
         genreSupplementEpoch.invalidateAndNext()
         genreSupplementJob = null
         genreSupplementFingerprint = null
+        genreSupplementTicket = null
+        genreSupplementChartTicket = null
         _canonicalGenreArtists.value = null
         _canonicalGenrePopular.value = null
     }
@@ -4291,11 +4295,7 @@ data class MusicBrainzGenreDiscoverySession(
             ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
         )
         if (ticket == null) {
-            genreSupplementJob?.cancel()
-            genreSupplementEpoch.invalidateAndNext()
-            genreSupplementFingerprint = null
-            _canonicalGenreArtists.value = null
-            _canonicalGenrePopular.value = null
+            clearCanonicalGenreSupplement()
             return
         }
         val chartTicket = gate.open(
@@ -4303,7 +4303,11 @@ data class MusicBrainzGenreDiscoverySession(
         )
         val fingerprint = "$tag:popular=${chartTicket != null}"
         val now = System.currentTimeMillis()
+        val previousTicketCurrent = genreSupplementTicket?.let(gate::accept) == true
+        val previousChartCurrent = chartTicket == null ||
+            genreSupplementChartTicket?.let(gate::accept) == true
         if (!force && genreSupplementFingerprint == fingerprint &&
+            previousTicketCurrent && previousChartCurrent &&
             (genreSupplementJob?.isActive == true ||
                 now >= genreSupplementAttemptMs &&
                     now - genreSupplementAttemptMs < 6L * 60L * 60L * 1_000L)
@@ -4311,6 +4315,8 @@ data class MusicBrainzGenreDiscoverySession(
         genreSupplementJob?.cancel()
         val generation = genreSupplementEpoch.next()
         genreSupplementFingerprint = fingerprint
+        genreSupplementTicket = ticket
+        genreSupplementChartTicket = chartTicket
         genreSupplementAttemptMs = now
         _canonicalGenreArtists.value = null
         _canonicalGenrePopular.value = null
@@ -4910,8 +4916,9 @@ data class MusicBrainzGenreDiscoverySession(
      */
     fun loadMoreCanonicalGenre(tag: String) {
         val query = musicBrainzGenreQuery(tag) ?: return
-        if (canonicalGenreResultTag != tag || canonicalGenreJob?.isActive == true ||
-            _canonicalGenreResults.value !is UiState.Success
+        if (canonicalGenreResultTag != tag || canonicalGenreSnapshotQuery != query ||
+            canonicalGenreSnapshotLease?.isCurrent() != true ||
+            canonicalGenreJob?.isActive == true || _canonicalGenreResults.value !is UiState.Success
         ) return
         val current = _canonicalGenrePaging.value
         val offset = current.nextOffset ?: return
@@ -4931,8 +4938,10 @@ data class MusicBrainzGenreDiscoverySession(
                 )
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { null }
-            if (!gate.accept(ticket) || !canonicalGenrePagingEpoch.isCurrent(generation))
-                return@launch
+            if (!gate.accept(ticket) || !canonicalGenrePagingEpoch.isCurrent(generation) ||
+                canonicalGenreSnapshotLease?.isCurrent() != true ||
+                canonicalGenreSnapshotQuery != query
+            ) return@launch
             val page = (result as?
                 MusicBrainzCatalogSearchResult.Success<MusicBrainzReleaseGroupHit>)
                 ?.page
@@ -5318,6 +5327,14 @@ data class MusicBrainzGenreDiscoverySession(
                         }
                     }
                     val nextEditorial = eligibleEditorialProviders()
+                    val currentGate = ProviderRuntime.gateOrNull()
+                    if (genreSupplementTicket?.let { currentGate?.accept(it) != true } == true) {
+                        clearCanonicalGenreSupplement()
+                    } else if (genreSupplementChartTicket?.let { currentGate?.accept(it) != true } == true) {
+                        // The artist membership is still independently authorized.
+                        genreSupplementChartTicket = null
+                        _canonicalGenrePopular.value = null
+                    }
                     val nextDiscogs = ProviderRuntime.gateOrNull()?.open(
                         ProviderCapability.EDITION_METADATA, BuiltInProviderKeys.DISCOGS,
                     ) != null
@@ -5373,6 +5390,16 @@ data class MusicBrainzGenreDiscoverySession(
                             }
                             canonicalGenreJob?.cancel()
                             canonicalGenreEpoch.invalidateAndNext()
+                            canonicalGenrePagingEpoch.invalidateAndNext()
+                            canonicalGenrePagingJob?.cancel()
+                            _canonicalGenrePaging.value = CanonicalGenrePageSnapshot()
+                            canonicalGenreSnapshotAtMs = 0L
+                            canonicalGenreSnapshotQuery = null
+                            canonicalGenreSnapshotLease = null
+                            clearCanonicalGenreSupplement()
+                            _canonicalGenreArtists.value = null
+                            _canonicalGenrePopular.value = null
+                            _musicBrainzGenreDiscovery.value = null
                             _canonicalGenreResults.value = UiState.Success(emptyList())
                             canonicalGenreResultTag = null
                         }

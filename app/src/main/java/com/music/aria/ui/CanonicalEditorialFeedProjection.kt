@@ -388,7 +388,7 @@ internal fun projectCanonicalGenreDisplay(
     // Otherwise retain the independent MusicBrainz membership rail; never
     // merge same-name artists or present two rival membership modules.
     val knownArtists = nativeArtists ?: genreArtists?.takeIf {
-        it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in ordered &&
+        it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in eligibleProviders &&
             releases.none { shelf -> shelf.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS }
     }?.let(::canonicalGenreArtistsShelf)
     val nativePopular = if (chosen.admittedProvider == BuiltInProviderKeys.ITUNES &&
