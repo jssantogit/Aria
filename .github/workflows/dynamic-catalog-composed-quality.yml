@@ -1,6 +1,9 @@
 name: Dynamic catalog · composed surface quality
 on:
   workflow_dispatch:
+  push:
+    branches: [validation/dynamic-catalog-composed-quality-20261207]
+    paths: ['.github/workflows/dynamic-catalog-composed-quality.yml']
 permissions:
   contents: read
 concurrency:
