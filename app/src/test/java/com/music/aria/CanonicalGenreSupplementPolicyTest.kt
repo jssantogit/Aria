@@ -1,5 +1,8 @@
 package com.music.aria.ui
 
+import com.music.aria.data.model.CatalogShelfRole
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.BuiltInProviderKeys
 import org.junit.Assert.*
@@ -64,4 +67,25 @@ class CanonicalGenreSupplementPolicyTest {
         assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(ams, mb), null,
             null, null, miss))
     }
+
+    @Test fun wrongSurfaceDoesNotStartSupplementAlongsideFullMusicBrainzFallback() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val wrong = UiState.Success(listOf(HomeShelf(
+            "Home releases", listOf(ShelfItem("Album", "Artist", null, null, "native:album:1")),
+            catalogRole = CatalogShelfRole.HOME_RELEASES,
+        )))
+        val valid = UiState.Success(wrong.data.map { it.copy(catalogRole = CatalogShelfRole.GENRE_RELEASES) })
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(discogs, mb), null,
+            null, wrong, null))
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(ams, mb), null,
+            null, null, wrong))
+        assertFalse(shouldSupplementCanonicalGenre("jazz", listOf(discogs, ams, mb), null,
+            null, wrong, wrong))
+        assertTrue(shouldSupplementCanonicalGenre("jazz", listOf(discogs, ams, mb), null,
+            null, wrong, valid))
+        assertTrue(shouldSupplementCanonicalGenre("jazz", listOf(discogs, mb), null,
+            null, valid, null))
+    }
+
 }

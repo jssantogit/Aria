@@ -24,6 +24,7 @@ internal fun shouldSupplementAppleGenre(
 /** Any earlier editorial source can own releases while MusicBrainz supplies
  * independent genre membership. This is not a cross-provider native route
  * equivalence. A settled chain reaching MB uses the full MB load instead.
+ * Inspect the same composed genre surface as fallback dispatch, not raw shelves.
  */
 internal fun shouldSupplementCanonicalGenre(
     tag: String,
@@ -39,9 +40,13 @@ internal fun shouldSupplementCanonicalGenre(
     return ordered.takeWhile { it != mb }.any { source ->
         when (source) {
             BuiltInProviderKeys.ITUNES -> !appleGenreEditorialMiss(tag, appleState)
-            BuiltInProviderKeys.DISCOGS -> !editorialPrimaryMiss(nonEmptyEditorialShelfState(discogsState))
+            BuiltInProviderKeys.DISCOGS -> !editorialPrimaryMiss(
+                composedEditorialShelfState(source, CatalogEditorialSurface.GENRE, discogsState),
+            )
             BuiltInProviderKeys.APPLE_MUSIC_WEB -> appleMusicWebGenreSupported(tag) &&
-                !editorialPrimaryMiss(nonEmptyEditorialShelfState(amsState))
+                !editorialPrimaryMiss(
+                    composedEditorialShelfState(source, CatalogEditorialSurface.GENRE, amsState),
+                )
             else -> false
         }
     }
