@@ -44,3 +44,46 @@ jobs:
               for line in (node.text or '').splitlines():
                   if line.startswith(('AMS_COMPOSED_HOME|','AMS_STYLE_RICHNESS|','AMS_STYLE_OVERLAP|')): print(line)
           PY
+
+  native-source-observation:
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [musicbrainz, itunes, discogs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      ARIA_CATALOG_COMPOSED_NATIVE_LIVE: '1'
+      ARIA_CATALOG_COMPOSED_PROVIDER: ${{ matrix.provider }}
+      IDM_CATALOG_DISCOGS_TOKEN: ${{ matrix.provider == 'discogs' && secrets.DISCOGS_TOKEN || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Observe final composition without inventing missing evidence
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*CatalogProviderComposedQualityLiveTest.observeFixedCorpus'
+      - name: Report every scenario (observational, not richness approval)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import xml.etree.ElementTree as ET
+          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*CatalogProviderComposedQualityLiveTest.xml'))
+          assert len(files)==1
+          root=ET.parse(files[0]).getroot()
+          assert int(root.attrib['tests'])==1 and int(root.attrib['skipped'])==0
+          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines()]
+          observations=[line for line in lines if line.startswith('CATALOG_COMPOSED|')]
+          assert len(observations)==13, 'Incomplete corpus observation'
+          assert len({line.split('|surface=',1)[1].split('|',1)[0] for line in observations})==13
+          assert all(line.startswith('CATALOG_COMPOSED|provider='+os.environ['ARIA_CATALOG_COMPOSED_PROVIDER']+'|') for line in observations)
+          for line in observations: print(line)
+          PY

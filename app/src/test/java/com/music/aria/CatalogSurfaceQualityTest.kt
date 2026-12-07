@@ -53,4 +53,20 @@ class CatalogSurfaceQualityTest {
         assertEquals(0,metrics.releases)
         assertEquals(2,metrics.unidentifiedPlacements)
     }
+
+    @Test fun providerClassifierNeverCountsForeignOrMalformedNativeRoutesAsCoverage() {
+        val mb = com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ
+        val apple = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
+        val discogs = com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS
+        val source = card("album",1)
+        val id = "11111111-1111-4111-8111-111111111111"
+        assertEquals(CatalogQualityKind.SONG,catalogProviderQualityKind(mb,source.copy(browseId="catalog:RECORDING:$id")))
+        assertEquals(CatalogQualityKind.ARTIST,catalogProviderQualityKind(apple,source.copy(browseId="itunes:br:artist:7")))
+        assertEquals(CatalogQualityKind.ALBUM,catalogProviderQualityKind(discogs,source.copy(browseId="discogs:release:5")))
+        for (wrong in listOf("itunes:us:album:1","itunes:br:album:0","catalog:GENRE:rock","discogs:release:5")) {
+            assertNull(catalogProviderQualityKind(apple,source.copy(browseId=wrong)))
+        }
+        assertNull(catalogProviderQualityKind(mb,source.copy(browseId="catalog:RECORDING:broken")))
+        assertNull(catalogProviderQualityKind(discogs,source.copy(browseId="discogs:release:9999999999999")))
+    }
 }

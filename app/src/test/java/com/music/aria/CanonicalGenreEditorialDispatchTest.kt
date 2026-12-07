@@ -195,7 +195,8 @@ class CanonicalGenreEditorialDispatchTest {
     }
 
     @Test fun nativeDynamicGenreUsesSameHistoricalAndTypedCompositionAsStaticGenre() {
-        val nativeTag = "musicbrainz-native:11111111-1111-4111-8111-111111111111"
+        val nativeTag = "mb-native:11111111-1111-4111-8111-111111111111"
+        assertEquals(mb, com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(nativeTag))
         val rows = listOf(
             CanonicalCatalogSearchRow("11111111-1111-4111-8111-111111111111",CanonicalSearchKind.RELEASE_GROUP,
                 "Historical album","Artist",releaseDate="1998",releaseKind="Album"),

@@ -82,3 +82,41 @@ internal fun measureCatalogSurface(
         byRoute.values.count { observations -> observations.any { !it.third.thumbnailUrl.isNullOrBlank() } },
     )
 }
+
+/** A provider-owned product route is not interchangeable with a recording
+ * or another source's route. ALBUM denotes the native release container,
+ * which may be an EP or Single; this is not a musical-format assertion. */
+internal fun catalogProviderQualityKind(
+    provider: com.music.aria.data.providers.ProviderKey,
+    card: ShelfItem,
+): CatalogQualityKind? {
+    val id = card.browseId ?: return null
+    return when (provider) {
+        com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ -> {
+            val match = Regex("^catalog:(RECORDING|RELEASE_GROUP|RELEASE|ARTIST):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+                .matchEntire(id) ?: return null
+            when (match.groupValues[1]) {
+                "RECORDING" -> CatalogQualityKind.SONG
+                "ARTIST" -> CatalogQualityKind.ARTIST
+                else -> CatalogQualityKind.ALBUM
+            }
+        }
+        com.music.aria.data.providers.BuiltInProviderKeys.ITUNES -> {
+            val route = com.music.aria.ui.AppleCatalogBrowseRoute.parse(id)
+                ?.takeIf { it.storefront == "br" } ?: return null
+            when (route.kind) {
+                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.ALBUM -> CatalogQualityKind.ALBUM
+                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.ARTIST -> CatalogQualityKind.ARTIST
+                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK -> CatalogQualityKind.SONG
+                else -> null
+            }
+        }
+        com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS -> when {
+            id.matches(Regex("discogs:release:[1-9][0-9]{0,11}")) -> CatalogQualityKind.ALBUM
+            id.matches(Regex("discogs:artist:[1-9][0-9]{0,11}")) -> CatalogQualityKind.ARTIST
+            // A source-only release observation does not grant recording identity.
+            else -> null
+        }
+        else -> null
+    }
+}
