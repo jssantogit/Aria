@@ -554,18 +554,34 @@ internal fun homeReadyEditorialShelves(shelves: List<HomeShelf>): List<HomeShelf
     shelves.filter { it.items.isNotEmpty() }
 
 /**
- * Explicit roles identify migrated shelves across translations, insertion and
- * content updates. Ambiguous roles stay on positional keys until the producer
- * emits a distinct identity; never alias two LazyColumn items.
+ * Explicit native destinations distinguish same-role rooms. Use them even
+ * when the room is currently unique so adding another room does not remount
+ * the existing one. Unknown or conflicting identities remain positional.
  */
 internal fun homeShelfRenderKeys(shelves: List<HomeShelf>, scope: String? = null): List<String> {
-    val counts = shelves.mapNotNull { it.catalogRole }.groupingBy { it }.eachCount()
+    fun field(value: String?): String = if (value == null) "-:" else value.length.toString() + ":" + value
+    val candidates = shelves.map { shelf ->
+        shelf.catalogRole?.let { role ->
+            val destination = shelf.moreBrowseId?.takeIf { it.isNotBlank() }
+            if (destination == null) "catalog-module:" + role.moduleId
+            else "catalog-destination:" + role.moduleId + ":" + field(destination) + field(shelf.moreParams)
+        }
+    }
+    val counts = candidates.filterNotNull().groupingBy { it }.eachCount()
     return shelves.mapIndexed { index, shelf ->
-        val role = shelf.catalogRole
-        val key = if (role != null && counts[role] == 1) "catalog-module:" + role.moduleId
+        val candidate = candidates[index]
+        val key = if (candidate != null && counts[candidate] == 1) candidate
         else "legacy-shelf:" + index + ":" + shelf.title
         if (scope == null) key else "scope:" + scope.length + ":" + scope + ":" + key
     }
+}
+
+/** A role-only continuation cannot safely target one of several rooms. */
+internal fun homeUnambiguousModulePagingRoles(
+    shelves: List<HomeShelf>, requested: Set<CatalogShelfRole>,
+): Set<CatalogShelfRole> {
+    val counts = shelves.mapNotNull { it.catalogRole }.groupingBy { it }.eachCount()
+    return requested.filterTo(mutableSetOf()) { counts[it] == 1 }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
@@ -584,6 +600,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelfIdentityScope: String? = null,
 ) {
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
+    val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
     shelves.forEachIndexed { index, shelf ->
         item(key = renderKeys[index]) {
             CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
@@ -619,7 +636,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     onRowEndReached = when {
-                        moduleRole != null && moduleRole in modulePagingRoles && onModuleRowEnd != null ->
+                        moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
                             ({ onModuleRowEnd(moduleRole) })
                         shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
                         else -> null

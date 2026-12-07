@@ -35,4 +35,27 @@ class NativeHomeShelfKeyTest {
         assertEquals("catalog-module:home/albums", keys.last())
         assertTrue(keys.first().startsWith("legacy-shelf:"))
     }
+
+    @Test fun nativeDestinationKeysSurviveRoomInsertionAndRenaming() {
+        val first = albums.copy(moreBrowseId = "room:a", moreParams = "p")
+        val second = albums.copy(moreBrowseId = "room:b", moreParams = "p")
+        val original = homeShelfRenderKeys(listOf(first)).single()
+        val after = homeShelfRenderKeys(listOf(second, first.copy(title = "Translated")))
+        assertEquals(original, after.last())
+        assertNotEquals(after.first(), after.last())
+        val otherCursor = first.copy(moreParams = "q")
+        assertNotEquals(original, homeShelfRenderKeys(listOf(otherCursor)).single())
+        val collisions = homeShelfRenderKeys(listOf(first, first))
+        assertEquals(2, collisions.distinct().size)
+    }
+
+    @Test fun onlyUniqueModuleRolesCanReceiveRoleOnlyPagingCallbacks() {
+        val requested = setOf(CatalogShelfRole.HOME_ALBUMS, CatalogShelfRole.HOME_RELEASES,
+            CatalogShelfRole.HOME_MORE)
+        assertEquals(setOf(CatalogShelfRole.HOME_RELEASES),
+            homeUnambiguousModulePagingRoles(listOf(albums, albums.copy(moreBrowseId = "other"), releases),
+                requested))
+        assertEquals(setOf(CatalogShelfRole.HOME_ALBUMS),
+            homeUnambiguousModulePagingRoles(listOf(albums), requested))
+    }
 }

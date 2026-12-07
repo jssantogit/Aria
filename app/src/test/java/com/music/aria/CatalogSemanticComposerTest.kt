@@ -98,4 +98,39 @@ class CatalogSemanticComposerTest {
             emptyMap(),emptyMap()))
     }
 
+
+    @Test fun namedAnonymousRoomsOfSameRoleStayIndependent() {
+        val role = CatalogShelfRole.GENRE_STYLE_ALBUMS
+        val first = shelf(role, "Indie essentials", 1, 2)
+        val second = shelf(role, "Recent discoveries", 3, 4)
+        val extra = shelf(role, "Indie essentials", 2, 5)
+        assertEquals(listOf(first.copy(items = listOf(card(1), card(2), card(5))), second),
+            composeCatalogEditorialModules(BuiltInProviderKeys.APPLE_MUSIC_WEB,
+                CatalogEditorialSurface.GENRE, listOf(first, second, extra)))
+    }
+
+    @Test fun discoveryDuplicatingUnionOfTypedModulesIsRedundantButNovelAndUnknownRoutesSurvive() {
+        val albums = shelf(CatalogShelfRole.HOME_ALBUMS, "Albums", 1, 2)
+        val singles = shelf(CatalogShelfRole.HOME_SINGLES_EPS, "Singles", 3, 4)
+        val duplicate = shelf(CatalogShelfRole.HOME_DISCOVERY, "Discover", 1, 3)
+        val novel = duplicate.copy(title = "Other", items = listOf(card(1), card(5)))
+        val unidentified = duplicate.copy(title = "Unknown", items = listOf(card(1).copy(browseId = null)))
+        val legacy = HomeShelf("Legacy", listOf(card(9)))
+        val legacyOverlap = duplicate.copy(title = "Legacy overlap", items = listOf(card(9)))
+        assertEquals(listOf(albums, singles, novel, unidentified, legacy, legacyOverlap),
+            composeCatalogEditorialModules(BuiltInProviderKeys.ITUNES, CatalogEditorialSurface.HOME,
+                listOf(albums, singles, duplicate, novel, unidentified, legacy, legacyOverlap)))
+    }
+
+    @Test fun sparseLeadMayUseRichComplementWithoutMovingChartsOrOtherRooms() {
+        val sparse = shelf(CatalogShelfRole.HOME_RELEASES, "Releases", 1)
+        val chart = shelf(CatalogShelfRole.HOME_TRENDING_SONGS, "Chart", 9, 10)
+        val another = shelf(CatalogShelfRole.HOME_RELEASES, "Other releases", 2)
+        val rich = shelf(CatalogShelfRole.HOME_DISCOVERY, "Discover", 3, 4, 5, 6)
+        val input = listOf(sparse, chart, another, rich)
+        assertEquals(listOf(rich, chart, another, sparse), composeCatalogEditorialModules(
+            BuiltInProviderKeys.ITUNES, CatalogEditorialSurface.HOME, input))
+        assertEquals(input, composeCatalogEditorialModules(
+            BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, input))
+    }
 }

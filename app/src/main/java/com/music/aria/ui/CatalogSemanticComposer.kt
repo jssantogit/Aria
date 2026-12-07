@@ -67,7 +67,11 @@ internal fun composeCatalogEditorialModules(
         val role = shelf.catalogRole
         val index = if (role == null) -1 else modules.indexOfFirst {
             it.catalogRole == role && it.moreBrowseId == shelf.moreBrowseId &&
-                it.moreParams == shelf.moreParams && it.subtitle == shelf.subtitle
+                it.moreParams == shelf.moreParams && it.subtitle == shelf.subtitle &&
+                // With no actual destination, different named source rooms are
+                // not fragments of one module. A translated heading may vary
+                // only when the explicit native destination identifies it.
+                (shelf.moreBrowseId?.isNotBlank() == true || it.title == shelf.title)
         }
         if (index < 0) modules += shelf
         else {
@@ -79,13 +83,15 @@ internal fun composeCatalogEditorialModules(
     // Only anonymous discovery duplicates may be suppressed. Explicit
     // native destinations and semantically distinct ranked/curated sections
     // keep their original membership and order.
-    val stronger = modules.filter { it.catalogRole !in discoveryRoles && it.catalogRole !in moreRoles }
+    val strongerRoutes = modules.filter {
+        it.catalogRole != null && it.catalogRole !in discoveryRoles && it.catalogRole !in moreRoles
+    }.flatMap { it.nativeRoutes() }.toSet()
     val nonRedundant = modules.filterNot { shelf ->
         if (shelf.catalogRole !in discoveryRoles || shelf.moreBrowseId != null ||
             shelf.moreParams != null || shelf.items.any { it.browseId.isNullOrBlank() }) false
         else {
             val routes = shelf.nativeRoutes()
-            routes.isNotEmpty() && stronger.any { it.nativeRoutes().containsAll(routes) }
+            routes.isNotEmpty() && strongerRoutes.containsAll(routes)
         }
     }
     val known = nonRedundant.filter { it.catalogRole !in moreRoles }
@@ -102,16 +108,21 @@ internal fun composeCatalogEditorialModules(
         CatalogEditorialSurface.HOME -> setOf(CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_DISCOVERY)
         CatalogEditorialSurface.GENRE -> setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_DISCOVERY)
     }
+    // Only a sparse leading role can be replaced. Consider all
+    // eligible complementary modules, not exactly two shelves on the page.
+    // Keep native charts and all non-lead positions untouched.
     val leadPositions = composed.indices.filter { composed[it].catalogRole in leadRoles }
-    if (leadPositions.size == 2 && composed[leadPositions[0]].catalogRole != composed[leadPositions[1]].catalogRole) {
-        val first = catalogModuleCoverage(composed[leadPositions[0]])
-        val second = catalogModuleCoverage(composed[leadPositions[1]])
-        // A presentation threshold, not a provider ranking. Never move a
-        // complete native chart or inferred popularity into an editorial slot.
-        if (first.identifiedCards < 4 && second.identifiedCards >= 4 && second.distinctDisplayCredits >= 2) {
-            val old = composed[leadPositions[0]]
-            composed[leadPositions[0]] = composed[leadPositions[1]]
-            composed[leadPositions[1]] = old
+    val lead = leadPositions.firstOrNull()
+    if (lead != null && catalogModuleCoverage(composed[lead]).identifiedCards < 4) {
+        val alternative = leadPositions.drop(1).firstOrNull { index ->
+            val coverage = catalogModuleCoverage(composed[index])
+            composed[index].catalogRole != composed[lead].catalogRole &&
+                coverage.identifiedCards >= 4 && coverage.distinctDisplayCredits >= 2
+        }
+        if (alternative != null) {
+            val old = composed[lead]
+            composed[lead] = composed[alternative]
+            composed[alternative] = old
         }
     }
     return composed
