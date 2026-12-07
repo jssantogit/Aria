@@ -167,12 +167,16 @@ internal fun projectCanonicalHomeDisplay(
     appleRevealedCount: Int = 0,
     discogsPaging: DiscogsHomePageSnapshot = DiscogsHomePageSnapshot(),
     amsPaging: AmsEditorialPaging? = null,
+    todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> {
     val selectedShelves = (selection.state as? UiState.Success)?.data.orEmpty()
     val sourceShelves = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsHomeWithTrendingContinuation(selectedShelves,amsPaging) else selectedShelves
+    val sourceArtists = if (selection.admittedProvider == BuiltInProviderKeys.ITUNES)
+        appleEditorialMemberArtists(sourceShelves, appleHomeEditorialCandidates(appleHomePool, todayIsoDate),
+            CatalogEditorialSurface.HOME) else null
     val editorial = listOfNotNull(countryChartShelf?.takeIf { it.items.isNotEmpty() }) +
-        sourceShelves +
+        sourceShelves + listOfNotNull(sourceArtists) +
         listOfNotNull(communityShelf?.takeIf { it.items.isNotEmpty() &&
             (selection.admittedProvider != BuiltInProviderKeys.APPLE_MUSIC_WEB ||
                 sourceShelves.none { source -> source.title == it.title }) }) +
@@ -194,6 +198,7 @@ internal fun projectCanonicalHomeDisplay(
         initialShelves = original,
         sourcePool = appleHomePool,
         revealedCount = appleRevealedCount,
+        todayIsoDate = todayIsoDate,
     )
     val discogsContinuation = discogsHomeContinuationShelf(
         selection.admittedProvider, original, discogsPaging,
@@ -385,7 +390,14 @@ internal fun projectCanonicalGenreDisplay(
         revealedCount = appleVisibleCount,
         todayIsoDate = todayIsoDate,
     )
-    val knownArtists = genreArtists?.takeIf {
+    val nativeArtists = if (chosen.admittedProvider == BuiltInProviderKeys.ITUNES)
+        appleEditorialMemberArtists(releases, appleSourceGenreCandidates(
+            tag, (appleByTag[tag] as? UiState.Success)?.data.orEmpty(), todayIsoDate,
+        ), CatalogEditorialSurface.GENRE) else null
+    // Use the selected source's actual credited artist IDs when present.
+    // Otherwise retain the independent MusicBrainz membership rail; never
+    // merge same-name artists or present two rival membership modules.
+    val knownArtists = nativeArtists ?: genreArtists?.takeIf {
         it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in ordered
     }?.let(::canonicalGenreArtistsShelf)
     val nativePopular = if (chosen.admittedProvider == BuiltInProviderKeys.ITUNES &&

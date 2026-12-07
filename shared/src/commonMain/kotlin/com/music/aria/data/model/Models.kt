@@ -479,6 +479,7 @@ enum class CatalogShelfRole(val moduleId: String) {
     HOME_ALBUMS("home/albums"),
     HOME_SINGLES_EPS("home/singles-eps"),
     HOME_MORE("home/more"),
+    HOME_MEMBER_ARTISTS("home/member-artists"),
     HOME_NEW_THIS_WEEK("home/new-this-week"),
     HOME_TRENDING_SONGS("home/trending-songs"),
     HOME_BEST_NEW_SONGS("home/best-new-songs"),

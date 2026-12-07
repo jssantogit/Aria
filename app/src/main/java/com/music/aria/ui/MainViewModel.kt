@@ -6647,6 +6647,18 @@ data class MusicBrainzGenreDiscoverySession(
      * Enter the existing Apple detail route without submitting an unrelated
      * search query, resolving any retired legacy playback context.
      */
+    internal fun openAppleShelfArtist(item: ShelfItem, admitted: List<HomeShelf>): Boolean {
+        val row = appleEditorialMemberArtistRow(item, admitted) ?: return false
+        if (ProviderRuntime.gateOrNull()?.open(
+                ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES,
+            ) == null) return false
+        searchSourceExplicitlySelected = true
+        switchSearchSource(SearchSource.CANONICAL, rerunCurrentQuery = false)
+        appleMusicWebDetailNavigation.clear()
+        openAppleEditorialArtist(row)
+        return true
+    }
+
     fun openAppleHomeAlbum(
         browseId: String?,
         title: String,

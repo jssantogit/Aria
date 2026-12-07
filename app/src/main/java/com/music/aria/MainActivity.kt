@@ -1605,7 +1605,7 @@ private fun AriaApp(
     val discogsHomePaging by viewModel.discogsNativeCatalog.homePaging.collectAsStateWithLifecycle()
     val homeAppleEligibleExtras = com.music.aria.ui.appleHomeUnshownVerified(
         appleHomeVerifiedPool,
-        (canonicalHomeEditorialSelection.state as? UiState.Success)?.data.orEmpty(),
+        (canonicalHomeEditorialSelection.state as? UiState.Success)?.data.orEmpty(), canonicalFeedDate,
     ).size
     val homeHasMoreVerified = when (canonicalHomeEditorialSelection.admittedProvider) {
         catalogMb -> canonicalHomePaging.hasMore
@@ -1627,7 +1627,7 @@ private fun AriaApp(
             canonicalHomeShelves, canonicalHomeEditorialSelection, canonicalHomePublicPlaylists,
             authorizedCountryChartShelf, canonicalCommunityShelf, canonicalPersonalShelf,
             weeklyArtistShelf, canonicalHomePaging,
-            appleHomeVerifiedPool, appleHomeRevealedCount, discogsHomePaging, amsHomePaging,
+            appleHomeVerifiedPool, appleHomeRevealedCount, discogsHomePaging, amsHomePaging, canonicalFeedDate,
         )
     val canonicalHomeState = com.music.aria.ui.projectCanonicalHomeState(
         canonicalHomeDisplayShelves, canonicalHomeEditorialSelection,
@@ -2808,6 +2808,7 @@ private fun AriaApp(
         if (origin != null && selectedTab != origin) {
             appleShelfReturnTab = null
             viewModel.backAppleEditorialAlbum()
+            viewModel.backAppleEditorialArtist()
         }
     }
     val backAppleAlbum: () -> Unit = {
@@ -2923,8 +2924,19 @@ private fun AriaApp(
         // Storefront-scoped Apple cards cannot fall through to old MB browse
         // or playback navigation. No title-to-MBID lookup is performed here.
         if (item.browseId?.startsWith("itunes:") == true) {
-            if (com.music.aria.ui.AppleCatalogBrowseRoute.parse(item.browseId)?.kind ==
-                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK) {
+            val kind = com.music.aria.ui.AppleCatalogBrowseRoute.parse(item.browseId)?.kind
+            if (kind == com.music.aria.data.catalog.metadata.ItunesCatalogItemType.ARTIST) {
+                val admitted = when {
+                    selectedTab == TAB_HOME && canonicalHomeEditorialSelection.admittedProvider == catalogApple ->
+                        canonicalHomeDisplayShelves
+                    selectedTab == TAB_EXPLORE && genreAppleOwnsReleases ->
+                        (canonicalGenreState as? UiState.Success)?.data.orEmpty()
+                    else -> emptyList()
+                }
+                if (viewModel.openAppleShelfArtist(item, admitted)) appleShelfReturnTab = selectedTab
+                return@click
+            }
+            if (kind == com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK) {
                 val tag = activeGenrePagingTag ?: return@click
                 if (selectedTab != TAB_EXPLORE || !genreAppleOwnsReleases ||
                     !genrePopularityAuthorized ||
@@ -3852,11 +3864,14 @@ private fun AriaApp(
                     detailActiveShelf == null,
             ) { backAppleAlbum() }
             BackHandler(
-                enabled = selectedTab == TAB_SEARCH && detail == null &&
+                enabled = (selectedTab == TAB_SEARCH || selectedTab == appleShelfReturnTab) && detail == null &&
                     !showSettings && !showReplay && !showSources &&
                     !showSmartPlaylistBuilder && appleAlbumDetail == null &&
-                    appleArtistDetail != null && detailActiveShelf == null,
-            ) { viewModel.backAppleEditorialArtist() }
+                    appleArtistNavigation != null && detailActiveShelf == null,
+            ) {
+                viewModel.backAppleEditorialArtist()
+                appleShelfReturnTab = null
+            }
             BackHandler(
                 enabled = detail == null && appleNativeRouteKey?.startsWith("apple_music_web:") == true &&
                     !showSettings && !showReplay && !showSources &&

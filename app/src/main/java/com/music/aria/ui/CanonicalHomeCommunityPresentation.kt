@@ -61,9 +61,10 @@ internal fun rememberCanonicalHomeDisplayShelves(
     appleRevealedCount: Int = 0,
     discogsPaging: DiscogsHomePageSnapshot = DiscogsHomePageSnapshot(),
     amsPaging: AmsEditorialPaging? = null,
+    todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> = remember(
     local, selected, playlists, territories, community, personal, weeklyArtists,
-    musicBrainzPaging, appleHomePool, appleRevealedCount, discogsPaging, amsPaging,
+    musicBrainzPaging, appleHomePool, appleRevealedCount, discogsPaging, amsPaging, todayIsoDate,
 ) {
     projectCanonicalHomeDisplay(
         canonicalHomeShelves = local,
@@ -78,5 +79,6 @@ internal fun rememberCanonicalHomeDisplayShelves(
         appleRevealedCount = appleRevealedCount,
         discogsPaging = discogsPaging,
         amsPaging = amsPaging,
+        todayIsoDate = todayIsoDate,
     )
 }
