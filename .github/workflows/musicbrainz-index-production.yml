@@ -1,5 +1,8 @@
 name: MusicBrainz · private index publication
 on:
+  push:
+    branches: [feature/musicbrainz-index-lifecycle-20261206]
+    paths: ['.github/aria-index-bootstrap/20261202-approved']
   workflow_dispatch:
     inputs:
       approved_bootstrap:
@@ -24,12 +27,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The first publication consumes the exact code already validated by the synthetic gate.
+          ref: ${{ github.event_name == 'push' && '12a34cb4cf943a58f9c4243b686d09f9469def19' || github.sha }}
           persist-credentials: false
+      - name: Require exact green synthetic bootstrap validation
+        if: github.event_name == 'push' || inputs.approved_bootstrap == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47724399326 | jq -e '.status == "completed" and .conclusion == "success" and .head_sha == "12a34cb4cf943a58f9c4243b686d09f9469def19"' >/dev/null
+          test "$(git rev-parse HEAD)" = "12a34cb4cf943a58f9c4243b686d09f9469def19"
       - name: Select fresh official snapshot and skip already published generation
         id: select
         env:
           GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
-          BOOTSTRAP: ${{ inputs.approved_bootstrap == true }}
+          BOOTSTRAP: ${{ github.event_name == 'push' || inputs.approved_bootstrap == true }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
@@ -49,6 +62,44 @@ jobs:
           echo "bootstrap=$BOOTSTRAP" >> "$GITHUB_OUTPUT"
           echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
           echo "GENERATION=$generation" >> "$GITHUB_ENV"
+      - name: Prove publisher draft upload and readback before bulk access
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          repo=jssantogit/Aria-Index
+          tag="aria-index-preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch="$(mktemp -d)"
+          created=false
+          cleanup() {
+            if [ "$created" = true ]; then
+              gh release delete "$tag" --repo "$repo" --yes || echo '::warning::Preflight draft needs manual cleanup'
+            fi
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+          printf '%s\n' 'synthetic access preflight; no catalog data' > "$scratch/probe.txt"
+          gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes 'Temporary private access preflight; never publish.'
+          created=true
+          gh release upload "$tag" "$scratch/probe.txt" --repo "$repo"
+          gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,assets | jq -e '.isDraft == true and .isPrerelease == false and (.assets | length == 1) and .assets[0].name == "probe.txt"' >/dev/null
+          mkdir "$scratch/readback"
+          gh release download "$tag" --repo "$repo" --dir "$scratch/readback"
+          cmp -s "$scratch/probe.txt" "$scratch/readback/probe.txt"
+          gh release delete "$tag" --repo "$repo" --yes
+          created=false
+          echo 'ARIA_INDEX_PUBLISHER_WRITE_VERIFIED'
+      - name: Reconfirm private reader access before bulk access
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api repos/jssantogit/Aria-Index | jq -e '.full_name == "jssantogit/Aria-Index" and .private == true' >/dev/null
+          gh api repos/jssantogit/Aria-Index/releases --jq 'length' >/dev/null
       - name: Verify production signing configuration before bulk access
         if: steps.select.outputs.action == 'generate'
         env:
@@ -211,7 +262,7 @@ jobs:
           python3 scripts/aria_index_release.py publish \
             --bundle "$RUNNER_TEMP/mb-production-bundle" \
             --trusted-key "$RUNNER_TEMP/mb-production-public.der" \
-            --provenance "Official snapshot $SNAPSHOT; exporter $EXPORTER_SHA; validation $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID; code $GITHUB_SHA."
+            --provenance "Official snapshot $SNAPSHOT; exporter $EXPORTER_SHA; validation $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID; validated code $(git rev-parse HEAD); orchestration $GITHUB_SHA."
       - name: Verify published generation independently with reader credential
         if: steps.select.outputs.action == 'generate'
         env:
