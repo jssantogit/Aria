@@ -30,18 +30,30 @@ internal class AriaIndexCredentialVault(context: Context) {
     }
     fun configured(): Boolean = read() != null
     fun current(credential: Credential): Boolean = synchronized(lock) { credential.revision == revision }
+    fun lastSuccessfulCheck(credential: Credential): Long? = synchronized(lock) {
+        if (credential.revision != revision) return@synchronized null
+        try { prefs?.getLong("last_success", -1L)?.takeIf { it >= 0L } }
+        catch (_: Exception) { null }
+    }
+
+    fun recordSuccessfulCheck(credential: Credential, epochSeconds: Long): Boolean = synchronized(lock) {
+        if (credential.revision != revision || epochSeconds < 0L) return@synchronized false
+        try { prefs?.edit()?.putLong("last_success", epochSeconds)?.commit() == true }
+        catch (_: Exception) { false }
+    }
+
     fun store(raw: String): Boolean = synchronized(lock) {
         val token = raw.trim()
         if (!isValidAriaIndexReaderToken(token)) return@synchronized false
         try {
-            (prefs?.edit()?.putString("reader", token)?.commit() == true).also {
+            (prefs?.edit()?.putString("reader", token)?.remove("last_success")?.commit() == true).also {
                 if (it) revision++
             }
         } catch (_: Exception) { false }
     }
     fun clear(): Boolean = synchronized(lock) {
         try {
-            (prefs?.edit()?.remove("reader")?.commit() == true).also {
+            (prefs?.edit()?.remove("reader")?.remove("last_success")?.commit() == true).also {
                 if (it) revision++
             }
         } catch (_: Exception) { false }
