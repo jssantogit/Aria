@@ -55,6 +55,7 @@ jobs:
           openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$RUNNER_TEMP/mb-lifecycle-trust.der"
           cp "$RUNNER_TEMP/mb-lifecycle-trust.der" "$RUNNER_TEMP/mb-lifecycle-synthetic/public.der"
           openssl dgst -sha256 -sign "$scratch/key.pem" -out "$RUNNER_TEMP/mb-lifecycle-synthetic/signature.der" "$RUNNER_TEMP/mb-lifecycle-synthetic/manifest.bin"
+      # Transport contracts run on the plain JVM; no Android native runtime required.
       - name: Compile Android, exercise consumer and build isolated test APK
         env:
           ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-lifecycle-synthetic
