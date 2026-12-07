@@ -54,11 +54,16 @@ internal object MusicBrainzIndexAndroidRuntime {
             val credential = credentials.read() ?: return local
             fun permitted() = isAuthorized() && credentials.current(credential)
             if (!permitted()) return local?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
-            return updates.refresh(
+            val checkedAt = credentials.lastSuccessfulCheck(credential)
+            if (local != null && checkedAt != null && now - checkedAt in 0L until 86400L)
+                return local.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            val refreshed = updates.refresh(
                 now, maxAge, android.os.SystemClock.elapsedRealtime(), credential.revision,
                 isAuthorized = ::permitted,
                 discover = { AriaIndexReleaseClient(credential.token, ::permitted).latest() },
-            )?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            )?.takeIf { permitted() && store.isCurrent(it.floor) }
+            if (refreshed != null && permitted()) credentials.recordSuccessfulCheck(credential, now)
+            return refreshed?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
                 ?: (store.readCurrent(now, maxAge, isAuthorized)
                     as? MusicBrainzManifestBundleAdmission.Available)?.manifest
                     ?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
