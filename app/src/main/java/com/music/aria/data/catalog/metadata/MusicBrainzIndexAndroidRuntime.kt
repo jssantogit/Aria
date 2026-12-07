@@ -43,6 +43,27 @@ internal object MusicBrainzIndexAndroidRuntime {
             createMusicBrainzDurableBundleStore(app.noBackupFilesDir, pinnedKey)
         }
         val provisioner by lazy { MusicBrainzIndexPackageProvisioner(store, pinnedKey, source) }
+        private val credentials by lazy { AriaIndexCredentialVault(app) }
+        private val updates by lazy { MusicBrainzIndexUpdateCoordinator(store, pinnedKey) }
+
+        /** Local first, then a bounded optional private release check under the same lease. */
+        fun prepareManifest(now: Long, maxAge: Long, isAuthorized: () -> Boolean): MusicBrainzVerifiedManifest? {
+            if (!isAuthorized()) return null
+            val local = provisioner.currentManifest(now, maxAge, isAuthorized)
+            if (!isAuthorized()) return null
+            val credential = credentials.read() ?: return local
+            fun permitted() = isAuthorized() && credentials.current(credential)
+            if (!permitted()) return local?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            return updates.refresh(
+                now, maxAge, android.os.SystemClock.elapsedRealtime(), credential.revision,
+                isAuthorized = ::permitted,
+                discover = { AriaIndexReleaseClient(credential.token, ::permitted).latest() },
+            )?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+                ?: (store.readCurrent(now, maxAge, isAuthorized)
+                    as? MusicBrainzManifestBundleAdmission.Available)?.manifest
+                    ?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+        }
+
     }
 }
 
