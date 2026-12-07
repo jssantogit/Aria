@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 55
     env:
       AMS_STYLE_RICHNESS_LIVE: '1'
+      ARIA_CATALOG_QUALITY_AGGREGATE_ONLY: '1'
       AMS_STYLE_RICHNESS_TAGS: 'indie pop|alternative rock|trap|house|neo soul|jazz fusion|death metal|black metal|baroque|indie folk|dark ambient|post-punk'
     steps:
       - uses: actions/checkout@v4

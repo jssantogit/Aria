@@ -2813,9 +2813,11 @@ private fun AriaApp(
     }
     val backAppleAlbum: () -> Unit = {
         viewModel.backAppleEditorialAlbum()
-        // selectedTab is STILL the originating Home/Explore tab. Unmount the
-        // exact Apple detail instead of navigating the root bar twice.
-        appleShelfReturnTab = null
+        // A nested artist remains the parent; only a root album closes
+        // the originating Home/Explore overlay.
+        appleShelfReturnTab = com.music.aria.ui.screens.appleOriginAfterAlbumBack(
+            appleShelfReturnTab, viewModel.appleArtistNavigation.value,
+        )
     }
     val backAmsDetail: () -> Unit = {
         viewModel.appleMusicWebDetailNavigation.back()
@@ -3858,15 +3860,15 @@ private fun AriaApp(
             // the legacy MusicBrainz/native detail stack. Nested album back
             // returns to its Apple artist before Search, never to Home.
             BackHandler(
-                enabled = selectedTab == TAB_SEARCH && detail == null &&
+                enabled = (selectedTab == TAB_SEARCH || selectedTab == appleShelfReturnTab) && detail == null &&
                     !showSettings && !showReplay && !showSources &&
-                    !showSmartPlaylistBuilder && appleAlbumDetail != null &&
+                    !showSmartPlaylistBuilder && appleAlbumNavigation != null &&
                     detailActiveShelf == null,
             ) { backAppleAlbum() }
             BackHandler(
                 enabled = (selectedTab == TAB_SEARCH || selectedTab == appleShelfReturnTab) && detail == null &&
                     !showSettings && !showReplay && !showSources &&
-                    !showSmartPlaylistBuilder && appleAlbumDetail == null &&
+                    !showSmartPlaylistBuilder && appleAlbumNavigation == null &&
                     appleArtistNavigation != null && detailActiveShelf == null,
             ) {
                 viewModel.backAppleEditorialArtist()

@@ -16,6 +16,7 @@ import com.music.aria.ui.screens.appleNativeDetailRouteKey
 import com.music.aria.ui.screens.appleNativePendingDetail
 import com.music.aria.ui.screens.appleNativeShelfEntry
 import com.music.aria.ui.screens.appleDetailVisibleOnTab
+import com.music.aria.ui.screens.appleOriginAfterAlbumBack
 import com.music.aria.ui.screens.nativeArtistShelfShouldPage
 import com.music.aria.ui.screens.verifiedAppleDetailStoreUrl
 import org.junit.Assert.*
@@ -343,5 +344,17 @@ class AppleNativeDetailNavigationTest {
         assertSame(enriched, com.music.aria.ui.screens.appleArtistDetailWithoutExternalPortrait(
             enriched, artist(99),
         ))
+    }
+
+    @Test fun nestedAlbumBackRetainsHomeOrExploreOnlyForExactParentArtist() {
+        for (tab in listOf(0,1)) {
+            val retained = appleOriginAfterAlbumBack(tab,artist())
+            assertEquals(tab,retained)
+            assertTrue(appleDetailVisibleOnTab(tab,4,retained))
+            assertFalse(appleDetailVisibleOnTab(4,4,retained))
+            assertNull(appleOriginAfterAlbumBack(tab,null))
+            assertNull(appleOriginAfterAlbumBack(tab,album()))
+        }
+        assertNull(appleOriginAfterAlbumBack(null,artist()))
     }
 }

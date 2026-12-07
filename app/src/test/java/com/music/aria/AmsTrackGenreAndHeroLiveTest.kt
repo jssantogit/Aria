@@ -80,7 +80,8 @@ class AmsTrackGenreAndHeroLiveTest {
             AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
                 admission=RateLimitedProviderTransport { gate })),policy)
         }
-        session.styleAudit = { println("AMS_STYLE_DISCOVERY|"+it) }
+        val aggregateOnly = System.getenv("ARIA_CATALOG_QUALITY_AGGREGATE_ONLY") == "1"
+        if (!aggregateOnly) session.styleAudit = { println("AMS_STYLE_DISCOVERY|"+it) }
         val tags=System.getenv("AMS_STYLE_RICHNESS_TAGS")?.split("|")?.filter { it.isNotBlank() }
             ?: amsEditorialStyleParents.keys.sorted()
         assertEquals("Registered style count changed",40,amsEditorialStyleParents.size)
@@ -121,7 +122,7 @@ class AmsTrackGenreAndHeroLiveTest {
             }
             shelves.forEach { shelf ->
                 println("AMS_STYLE_RICHNESS|tag=$tag|section=${shelf.title}|items=${shelf.items.size}")
-                println("AMS_STYLE_IDS|tag=$tag|section=${shelf.title}|ids=${shelf.items.mapNotNull { it.browseId }.joinToString(",")}")
+                if (!aggregateOnly) println("AMS_STYLE_IDS|tag=$tag|section=${shelf.title}|ids=${shelf.items.mapNotNull { it.browseId }.joinToString(",")}")
             }
             observedIds[tag]=cards.mapNotNull { it.browseId }.toSet()
             println("AMS_STYLE_RICHNESS|tag=$tag|status=${if(passed) "rich" else "sparse"}|read=$readState|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
