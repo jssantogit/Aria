@@ -4726,10 +4726,10 @@ data class MusicBrainzGenreDiscoverySession(
               catch (_: Exception) { null }
             if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
             val historicalPage = (historical as? MusicBrainzCatalogSearchResult.Success)
-                ?.page
+                ?.page?.takeIf { canonicalGenreRawPageValid(it, 0, 60) }
             val historicalHits = historicalPage?.items
             val recentHits = (recent as? MusicBrainzCatalogSearchResult.Success)
-                ?.page?.items
+                ?.page?.takeIf { canonicalGenreRawPageValid(it, 0, 40) }?.items
             // A recent-only partial read must not silently consume the
             // historical cursor. Preserve the coherent admitted landing when
             // either half of a refresh failed, without extending its age.
@@ -4755,7 +4755,7 @@ data class MusicBrainzGenreDiscoverySession(
                     rows = firstPageRows, failed = historicalPage == null,
                 )
             }
-            if (!gate.accept(ticket)) return@launch
+            if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
             val releasesUnavailable = historicalHits == null && recentHits == null
             if (keepLanding) {
                 _canonicalGenrePaging.value = retainedPaging.copy(failed = true)
@@ -4770,9 +4770,11 @@ data class MusicBrainzGenreDiscoverySession(
             val hits = (historicalHits.orEmpty() + recentHits.orEmpty())
                 .distinctBy { it.musicBrainzId }
             var rows = canonicalPublicGenreRows(hits, todayIso)
-            if (!gate.accept(ticket)) return@launch
+            if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
             if (!keepLanding && !releasesUnavailable) {
-                canonicalGenreSnapshotAtMs = System.currentTimeMillis()
+                canonicalGenreSnapshotAtMs = canonicalGenreSnapshotTimestamp(
+                    historicalHits != null, recentHits != null, System.currentTimeMillis(),
+                )
                 canonicalGenreSnapshotQuery = query
                 canonicalGenreSnapshotLease = snapshotLease
                 _canonicalGenreResults.value = UiState.Success(rows)
@@ -4796,7 +4798,7 @@ data class MusicBrainzGenreDiscoverySession(
                     )
                     if (enriched.any { canonicalEditorialReleaseType(it) == "Album" }) {
                         rows = enriched
-                        if (!gate.accept(ticket)) return@launch
+                        if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
                         _canonicalGenreResults.value = UiState.Success(rows)
                     }
                 }

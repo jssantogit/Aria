@@ -30,6 +30,27 @@ internal data class CanonicalGenrePageSnapshot(
     val failed: Boolean = false,
 )
 
+/** A page must consume a plausible raw source range; rejected/duplicate
+ * parsed rows may be fewer than the upstream consumed count. */
+internal fun canonicalGenreRawPageValid(
+    page: MusicBrainzCatalogPage<*>,
+    offset: Int,
+    pageSize: Int,
+): Boolean = offset >= 0 && pageSize > 0 &&
+    page.offset == offset && page.total >= offset &&
+    page.consumedCount in 0..pageSize &&
+    page.consumedCount <= page.total - offset &&
+    (page.consumedCount > 0 || page.total == offset) &&
+    page.items.size <= page.consumedCount
+
+/** Only a complete landing earns the freshness window. Partial rows can
+ * remain useful to display, but must not become a reusable coherent snapshot. */
+internal fun canonicalGenreSnapshotTimestamp(
+    historicalComplete: Boolean,
+    recentComplete: Boolean,
+    now: Long,
+): Long = if (historicalComplete && recentComplete) now else 0L
+
 /** A malformed page is retryable at its *raw* offset, not proof of exhaustion. */
 internal fun appendCanonicalGenrePage(
     previous: CanonicalGenrePageSnapshot,
@@ -40,11 +61,7 @@ internal fun appendCanonicalGenrePage(
     todayIsoDate: String,
 ): CanonicalGenrePageSnapshot? {
     if (previous.tag != tag || previous.nextOffset != offset ||
-        page.offset != offset || page.total < offset ||
-        (page.consumedCount == 0 && page.total > offset) ||
-        page.consumedCount !in 0..pageSize ||
-        page.items.size > page.consumedCount ||
-        page.nextOffset?.let { it <= offset } == true
+        !canonicalGenreRawPageValid(page, offset, pageSize)
     ) return null
     // Each raw page may have more valid items than the 40-item landing sample.
     // Preserve all verified, typed entries before deduplication.
