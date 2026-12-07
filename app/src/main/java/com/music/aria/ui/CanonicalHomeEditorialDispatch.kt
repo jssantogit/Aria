@@ -38,7 +38,7 @@ internal fun shouldStartAppleHomeEditorial(
     return ordered.takeWhile { it != BuiltInProviderKeys.ITUNES }.all { source ->
         when (source) {
             BuiltInProviderKeys.MUSICBRAINZ -> !mbLoading &&
-                musicBrainzHomeEditorialShelves(
+                musicBrainzHomeAdmittedShelves(
                     visibleHomeShelves, releasesHeading,
                 ).isEmpty()
             BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.HOME, discogsState))
@@ -82,7 +82,7 @@ internal fun shouldStartDiscogsHomeEditorial(
     return preceding.all { source ->
         when (source) {
             BuiltInProviderKeys.MUSICBRAINZ -> !mbLoading &&
-                musicBrainzHomeEditorialShelves(visibleHomeShelves, releasesHeading).isEmpty()
+                musicBrainzHomeAdmittedShelves(visibleHomeShelves, releasesHeading).isEmpty()
             BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
             BuiltInProviderKeys.APPLE_MUSIC_WEB -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, amsState))
             else -> false
@@ -103,7 +103,7 @@ internal fun shouldStartAmsHomeEditorial(
     return ordered.takeWhile { it != ams }.all { source ->
         when (source) {
             BuiltInProviderKeys.MUSICBRAINZ -> !mbLoading &&
-                musicBrainzHomeEditorialShelves(visibleHomeShelves, releasesHeading).isEmpty()
+                musicBrainzHomeAdmittedShelves(visibleHomeShelves, releasesHeading).isEmpty()
             BuiltInProviderKeys.ITUNES -> appleHomeEditorialMiss(appleState)
             BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.HOME, discogsState))
             else -> false

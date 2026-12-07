@@ -124,6 +124,30 @@ internal fun musicBrainzHomeEditorialShelves(
         shelf.copy(items = rows).takeIf { rows.isNotEmpty() }
     }
 
+/** Historical typed shelves are valid editorial evidence even without a recent launch. */
+internal fun musicBrainzHomeHistoricalShelves(shelves: List<HomeShelf>): List<HomeShelf> =
+    shelves
+        .filter {
+            it.matchesCatalogRole(CatalogShelfRole.HOME_ALBUMS, "Álbuns para descobrir") ||
+                it.matchesCatalogRole(CatalogShelfRole.HOME_SINGLES_EPS, "Singles e EPs")
+        }
+        .mapNotNull { shelf ->
+            // These are independently typed MusicBrainz releases from the
+            // same admitted source, never Apple, local, or server cards.
+            val items = shelf.items.filter { item ->
+                item.browseId.orEmpty().startsWith("catalog:RELEASE_GROUP:") ||
+                    item.browseId.orEmpty().startsWith("catalog:RELEASE:")
+            }
+            shelf.copy(items = items).takeIf { items.isNotEmpty() }
+        }
+
+/** The same evidence boundary is used by dispatch and selection. */
+internal fun musicBrainzHomeAdmittedShelves(
+    shelves: List<HomeShelf>,
+    releasesHeading: String,
+): List<HomeShelf> =
+    musicBrainzHomeEditorialShelves(shelves, releasesHeading) + musicBrainzHomeHistoricalShelves(shelves)
+
 /** Genre membership comes from the typed MusicBrainz tag query, not a title guess. */
 internal fun musicBrainzGenreEditorialShelves(
     rows: List<CanonicalCatalogSearchRow>,

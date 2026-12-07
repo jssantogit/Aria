@@ -39,20 +39,9 @@ internal fun projectCanonicalHomeEditorial(
     val musicBrainzShelves = musicBrainzHomeEditorialShelves(
         canonicalHomeShelves, releasesHeading,
     )
-    val musicBrainzExtraShelves = canonicalHomeShelves
-        .filter {
-            it.matchesCatalogRole(CatalogShelfRole.HOME_ALBUMS, "Álbuns para descobrir") ||
-                it.matchesCatalogRole(CatalogShelfRole.HOME_SINGLES_EPS, "Singles e EPs")
-        }
-        .mapNotNull { shelf ->
-            // These are independently typed MusicBrainz releases from the
-            // same admitted source, never Apple, local, or server cards.
-            val items = shelf.items.filter { item ->
-                item.browseId.orEmpty().startsWith("catalog:RELEASE_GROUP:") ||
-                    item.browseId.orEmpty().startsWith("catalog:RELEASE:")
-            }
-            shelf.copy(items = items).takeIf { items.isNotEmpty() }
-        }
+    val admittedMusicBrainzShelves = musicBrainzHomeAdmittedShelves(
+        canonicalHomeShelves, releasesHeading,
+    )
     // Reuse the existing full native Home composer, retaining real MB IDs.
     // Earlier the projection discarded discovery/album/more shelves even when
     // typed release evidence was already present in the catalog snapshot.
@@ -83,7 +72,7 @@ internal fun projectCanonicalHomeEditorial(
         albumsHeading = albumsHeading,
         singlesHeading = singlesHeading,
         moreHeading = moreHeading,
-    ) else musicBrainzShelves + musicBrainzExtraShelves
+    ) else admittedMusicBrainzShelves
     val nativeAppleState: UiState<List<HomeShelf>> = when (val source = appleHomeReleases) {
         is UiState.Success -> UiState.Success(
             appleFirstHomeShelves(
@@ -114,7 +103,7 @@ internal fun projectCanonicalHomeEditorial(
     )
     return selectCatalogEditorial(
         catalogEditorialOrder, mapOf(
-            mb to if (canonicalWorldwideLoading && musicBrainzShelves.isEmpty())
+            mb to if (canonicalWorldwideLoading && admittedMusicBrainzShelves.isEmpty())
                 UiState.Loading else UiState.Success(
                     nativeMusicBrainzShelves,
                 ),

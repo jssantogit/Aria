@@ -173,4 +173,32 @@ class CanonicalHomeEditorialDispatchTest {
         assertEquals(UiState.Success(listOf(native)), selection.state)
         assertTrue(shouldStartMusicBrainzHomeEditorial(listOf(discogs, mb), UiState.Loading, placeholder))
     }
+
+    @Test fun historicalMusicBrainzShelvesKeepOwnershipAndPreventUnnecessaryFallback() {
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val apple = BuiltInProviderKeys.ITUNES
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val historical = HomeShelf("Álbuns para descobrir", listOf(
+            ShelfItem("Historical album", "Artist", null, null,
+                "catalog:RELEASE_GROUP:11111111-1111-4111-8111-111111111111"),
+        ))
+        val emptyApple = UiState.Success(emptyList<ItunesEditorialRelease>())
+        val shelves = listOf(historical)
+        assertFalse(shouldStartAppleHomeEditorial(listOf(mb, apple), false, shelves, "Releases"))
+        assertFalse(shouldStartDiscogsHomeEditorial(listOf(mb, discogs),
+            false, shelves, "Releases", emptyApple))
+        assertFalse(shouldStartAmsHomeEditorial(listOf(mb, ams),
+            false, shelves, "Releases", emptyApple, UiState.Loading))
+        for (loading in listOf(false, true)) {
+            val selected = projectCanonicalHomeEditorial(shelves, emptyApple,
+                listOf(mb, apple, discogs, ams), loading, "Releases", "Discover", "2026-12-07")
+            assertEquals(mb, selected.admittedProvider)
+            assertEquals(UiState.Success(shelves), selected.state)
+        }
+        val unrelated = historical.copy(items = listOf(
+            ShelfItem("Local", "Artist", null, null, "downloads:album:42")))
+        assertTrue(shouldStartAppleHomeEditorial(listOf(mb, apple),
+            false, listOf(unrelated), "Releases"))
+    }
 }
