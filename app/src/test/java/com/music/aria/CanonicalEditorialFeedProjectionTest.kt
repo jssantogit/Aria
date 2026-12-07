@@ -543,4 +543,16 @@ class CanonicalEditorialFeedProjectionTest {
         assertEquals(UiState.Loading,genre.state)
         assertEquals(null,genre.editorialProvider)
     }
+
+    @Test fun optionalCommunityAndLocalModulesCannotHideNavigationOnAnEditorialMiss() {
+        fun rail(title: String, id: String) = HomeShelf(title,listOf(ShelfItem(title,"Artist",null,null,id)))
+        val selected = CatalogEditorialSelection(null,UiState.Success(emptyList()))
+        val result = projectCanonicalHomeDisplay(listOf(rail("Local","local:track:1")),selected,null,
+            communityShelf=rail("Community","catalog:RECORDING:a"),
+            personalRecommendationShelf=rail("Personal","catalog:RECORDING:b"),
+            chartArtistsShelf=rail("Chart artists","catalog:ARTIST:c"))
+        assertTrue(result.any { it.title == "Explore gêneros" })
+        val invalid = CatalogEditorialSelection(null,UiState.Success(listOf(rail("Stale","itunes:br:album:1"))))
+        assertTrue(projectCanonicalHomeDisplay(emptyList(),invalid,null).none { it.title == "Stale" })
+    }
 }

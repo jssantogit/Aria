@@ -161,18 +161,18 @@ internal fun appleHomeEditorialCandidates(
 ): List<ItunesEditorialRelease> {
     val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
         ?: return emptyList()
-    return appleAlbums.asSequence()
-        .filter { album ->
+    // Resolve duplicate product observations before filtering malformed
+    // records, so a bad duplicate cannot disappear and certify its rival.
+    return appleAlbums.groupBy { it.appleScopedId }
+        .values.mapNotNull { rows ->
+            rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
+        }.filter { album ->
             album.appleCollectionId > 0L && album.artistId?.let { it > 0L } == true &&
                 album.appleScopedId ==
                     "itunes:${album.storefront}:album:${album.appleCollectionId}" &&
                 AppleCatalogBrowseRoute.parse(album.appleScopedId)?.kind ==
                     ItunesCatalogItemType.ALBUM &&
                 album.title.isNotBlank() && album.artistName.isNotBlank()
-        }
-        .groupBy { it.appleScopedId }
-        .values.mapNotNull { rows ->
-            rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
         }
         .filter { album ->
             val releaseDate = album.releaseDate?.takeIf(String::isNotBlank)
@@ -273,8 +273,8 @@ internal fun appleSourceGenreCandidates(
     // Genre and Home share identity, credit and release-date admission.
     // Resolve conflicting snapshots BEFORE filtering the genre: a second,
     // contradictory genre observation must not disappear behind the filter.
-    return appleHomeEditorialCandidates(appleAlbums.filter { it.storefront == "br" }, todayIsoDate)
-        .filter { album -> AppleExploreGenrePolicy.matches(tag, album.genre) }
+    return appleHomeEditorialCandidates(appleAlbums, todayIsoDate)
+        .filter { album -> album.storefront == "br" && AppleExploreGenrePolicy.matches(tag, album.genre) }
 }
 
 /** Reveal additional verified Apple products, without moving existing shelves. */
@@ -367,18 +367,22 @@ internal fun appleFirstGenreShelves(
 internal fun appleExploreGenreCoverMap(
     appleAlbums: List<ItunesEditorialRelease>,
     tags: List<String>,
-): Map<String, String> = tags.distinct().mapNotNull { tag ->
-    val cover = appleAlbums.firstOrNull { release ->
-        AppleExploreGenrePolicy.matches(tag, release.genre) &&
-            release.appleCollectionId > 0L &&
-            release.appleScopedId ==
-                "itunes:${release.storefront}:album:${release.appleCollectionId}" &&
-            AppleCatalogBrowseRoute.parse(release.appleScopedId)?.kind ==
-                ItunesCatalogItemType.ALBUM &&
-            !release.artworkUrl.isNullOrBlank()
-    }?.artworkUrl
-    if (cover == null) null else tag to cover
-}.toMap()
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+): Map<String, String> {
+    // A higher-resolution cover is not a conflicting product observation.
+    // Compare the other fields first, then choose only actual safe Apple art.
+    val verified = appleHomeEditorialCandidates(
+        appleAlbums.map { it.copy(artworkUrl = null) }, todayIsoDate,
+    ).filter { it.storefront == "br" }
+    val byId = appleAlbums.groupBy { it.appleScopedId }
+    return tags.distinct().mapNotNull { tag ->
+        val cover = verified.asSequence().filter { AppleExploreGenrePolicy.matches(tag, it.genre) }
+            .mapNotNull { row ->
+                byId[row.appleScopedId].orEmpty().firstNotNullOfOrNull { safeAppleArtwork(it.artworkUrl) }
+            }.firstOrNull()
+        cover?.let { tag to it }
+    }.toMap()
+}
 
 /**
  * A failed/empty MusicBrainz seed fetch does not imply an Apple catalog

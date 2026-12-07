@@ -169,7 +169,8 @@ internal fun projectCanonicalHomeDisplay(
     amsPaging: AmsEditorialPaging? = null,
     todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> {
-    val selectedShelves = (selection.state as? UiState.Success)?.data.orEmpty()
+    val selectedShelves = (selection.state as? UiState.Success)?.data
+        .takeIf { selection.admittedProvider != null }.orEmpty()
     val sourceShelves = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsHomeWithTrendingContinuation(selectedShelves,amsPaging) else selectedShelves
     val sourceArtists = if (selection.admittedProvider == BuiltInProviderKeys.ITUNES)
@@ -185,7 +186,7 @@ internal fun projectCanonicalHomeDisplay(
     val other = personalHomeShelves(canonicalHomeShelves)
     // Do not mistake an empty chart capability for empty music. Show a small
     // navigation rail rather than an invented ranking/album/stream.
-    val genreDiscovery = if (editorial.size + other.size < 3)
+    val genreDiscovery = if (sourceShelves.isEmpty() || editorial.size + other.size < 3)
         listOf(canonicalHomeGenreDiscoveryShelf()) else emptyList()
     val original = editorial + genreDiscovery + other
     // An append-only rail at the very end preserves the native LazyColumn

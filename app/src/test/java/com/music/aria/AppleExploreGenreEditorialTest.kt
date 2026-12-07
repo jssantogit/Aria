@@ -395,4 +395,20 @@ class AppleExploreGenreEditorialTest {
         assertTrue(com.music.aria.ui.appleGenreEditorialMiss("k-pop",
             com.music.aria.data.model.UiState.Success(onlyInvalid)))
     }
+
+    @Test fun rejectedProductsCannotSupplyExploreCoverAndArtRefreshDoesNotEraseIdentity() {
+        val date = "2026-12-07"
+        val valid = edition(1,"Rock")
+        val invalid = edition(2,"K-Pop").copy(releaseDate="2027-01-01")
+        val conflicted = edition(3,"Jazz")
+        val result = com.music.aria.ui.appleExploreGenreCoverMap(
+            listOf(valid,valid.copy(artworkUrl="https://is1-ssl.mzstatic.com/another.jpg"),
+                invalid,conflicted,conflicted.copy(title=" ")),
+            listOf("rock","k-pop","jazz"),date,
+        )
+        assertEquals(setOf("rock"),result.keys)
+        assertEquals(valid.artworkUrl,result["rock"])
+        assertTrue(com.music.aria.ui.appleSourceGenreCandidates("jazz",
+            listOf(conflicted,conflicted.copy(storefront="us")),date).isEmpty())
+    }
 }
