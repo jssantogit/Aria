@@ -133,4 +133,45 @@ class CatalogSemanticComposerTest {
         assertEquals(input, composeCatalogEditorialModules(
             BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, input))
     }
+
+    @Test fun fragmentedRoomsPreserveFirstCardMetadataAndEncounterOrderAtScale() {
+        val role = CatalogShelfRole.GENRE_STYLE_ALBUMS
+        val first = shelf(role, "First heading", 0, 1).copy(moreBrowseId = "native:a")
+        val distinct = shelf(role, "Other room", 1000).copy(moreBrowseId = "native:b")
+        val fragments = (1..200).map { index ->
+            first.copy(title = "Translation $index", items = listOf(
+                card(index).copy(subtitle = "Later metadata"),
+                card(index + 1),
+            ))
+        }
+        val result = composeCatalogEditorialModules(
+            BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.GENRE,
+            listOf(first, distinct) + fragments,
+        )
+        assertEquals(2, result.size)
+        assertEquals(first.copy(items = (0..201).map { card(it) }), result.first())
+        assertEquals(distinct, result.last())
+    }
+
+    @Test fun fragmentIndexKeepsExactParamsSubtitlesAndUnidentifiedCards() {
+        val role = CatalogShelfRole.GENRE_STYLE_ALBUMS
+        val unknown = card(8).copy(browseId = null)
+        val blank = card(9).copy(browseId = "")
+        val first = shelf(role, "Room", 1).copy(items = listOf(card(1), unknown, blank))
+        val same = first.copy(items = listOf(card(1), card(2), unknown, blank))
+        val params = same.copy(moreParams = "cursor")
+        val subtitle = same.copy(subtitle = "Distinct editorial evidence")
+        val blankDestination = same.copy(moreBrowseId = "")
+        val legacy = HomeShelf("Legacy", listOf(card(3), card(3)))
+        val expected = listOf(
+            first.copy(items = listOf(card(1), unknown, blank, card(2), unknown, blank)),
+            params, subtitle, blankDestination,
+            legacy.copy(items = listOf(card(3))), legacy.copy(items = listOf(card(3))),
+        )
+        assertEquals(expected, composeCatalogEditorialModules(
+            BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.GENRE,
+            listOf(first, params, same, subtitle, blankDestination, legacy, legacy),
+        ))
+    }
+
 }

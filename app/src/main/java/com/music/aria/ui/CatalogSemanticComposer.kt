@@ -27,13 +27,47 @@ internal fun catalogModuleCoverage(shelf: HomeShelf): CatalogModuleCoverage = Ca
 private val discoveryRoles = setOf(CatalogShelfRole.HOME_DISCOVERY, CatalogShelfRole.GENRE_DISCOVERY)
 private val moreRoles = setOf(CatalogShelfRole.HOME_MORE, CatalogShelfRole.GENRE_MORE)
 
-private fun uniqueCards(cards: List<ShelfItem>): List<ShelfItem> {
-    val seen = hashSetOf<String>()
-    return cards.filter { it.browseId?.takeIf(String::isNotBlank)?.let(seen::add) != false }
+/** Exact fragment identity. A native destination permits translated headings;
+ * anonymous rooms still require the same title. Untyped rooms never merge. */
+private data class EditorialFragmentKey(
+    val role: CatalogShelfRole,
+    val destination: String?,
+    val params: String?,
+    val subtitle: String,
+    val anonymousTitle: String?,
+)
+
+private fun HomeShelf.fragmentKey(): EditorialFragmentKey? = catalogRole?.let { role ->
+    EditorialFragmentKey(
+        role, moreBrowseId, moreParams, subtitle,
+        title.takeUnless { moreBrowseId?.isNotBlank() == true },
+    )
 }
 
-private fun HomeShelf.nativeRoutes(): Set<String> =
-    items.mapNotNull { it.browseId?.takeIf(String::isNotBlank) }.toSet()
+/** Accumulate each exact route once, retaining first metadata and unknown cards. */
+private class EditorialFragment(private val first: HomeShelf) {
+    private val seen = hashSetOf<String>()
+    private val cards = mutableListOf<ShelfItem>()
+
+    fun append(items: List<ShelfItem>) {
+        for (item in items) {
+            val route = item.browseId?.takeIf(String::isNotBlank)
+            if (route == null || seen.add(route)) cards += item
+        }
+    }
+
+    fun snapshot(): HomeShelf = first.copy(items = cards.toList())
+}
+
+private fun Iterable<HomeShelf>.nativeRoutes(): MutableSet<String> {
+    val routes = hashSetOf<String>()
+    for (shelf in this) {
+        for (item in shelf.items) {
+            item.browseId?.takeIf(String::isNotBlank)?.let(routes::add)
+        }
+    }
+    return routes
+}
 
 /**
  * The IDM chooses the admitted editorial owner BEFORE this compositor. It
@@ -56,46 +90,39 @@ internal fun composeCatalogEditorialModules(
     candidates: List<HomeShelf>,
 ): List<HomeShelf> {
     if (provider == null) return emptyList()
-    val normalized = candidates.mapNotNull { shelf ->
+    val fragments = mutableListOf<EditorialFragment>()
+    val keyedFragments = hashMapOf<EditorialFragmentKey, EditorialFragment>()
+    for (shelf in candidates) {
         val role = shelf.catalogRole
-        if (role != null && !role.moduleId.startsWith(surface.rolePrefix)) return@mapNotNull null
-        val items = uniqueCards(shelf.items)
-        shelf.copy(items = items).takeIf { items.isNotEmpty() }
-    }
-    val modules = mutableListOf<HomeShelf>()
-    for (shelf in normalized) {
-        val role = shelf.catalogRole
-        val index = if (role == null) -1 else modules.indexOfFirst {
-            it.catalogRole == role && it.moreBrowseId == shelf.moreBrowseId &&
-                it.moreParams == shelf.moreParams && it.subtitle == shelf.subtitle &&
-                // With no actual destination, different named source rooms are
-                // not fragments of one module. A translated heading may vary
-                // only when the explicit native destination identifies it.
-                (shelf.moreBrowseId?.isNotBlank() == true || it.title == shelf.title)
+        if (role != null && !role.moduleId.startsWith(surface.rolePrefix)) continue
+        if (shelf.items.isEmpty()) continue
+        val key = shelf.fragmentKey()
+        val fragment = if (key == null) {
+            EditorialFragment(shelf).also { fragments += it }
+        } else {
+            keyedFragments.getOrPut(key) { EditorialFragment(shelf).also { fragments += it } }
         }
-        if (index < 0) modules += shelf
-        else {
-            val first = modules[index]
-            modules[index] = first.copy(items = uniqueCards(first.items + shelf.items))
-        }
+        fragment.append(shelf.items)
     }
+    val modules = fragments.map { it.snapshot() }
 
     // Only anonymous discovery duplicates may be suppressed. Explicit
     // native destinations and semantically distinct ranked/curated sections
     // keep their original membership and order.
     val strongerRoutes = modules.filter {
         it.catalogRole != null && it.catalogRole !in discoveryRoles && it.catalogRole !in moreRoles
-    }.flatMap { it.nativeRoutes() }.toSet()
+    }.nativeRoutes()
     val nonRedundant = modules.filterNot { shelf ->
         if (shelf.catalogRole !in discoveryRoles || shelf.moreBrowseId != null ||
             shelf.moreParams != null || shelf.items.any { it.browseId.isNullOrBlank() }) false
         else {
-            val routes = shelf.nativeRoutes()
-            routes.isNotEmpty() && strongerRoutes.containsAll(routes)
+            shelf.items.isNotEmpty() && shelf.items.all { item ->
+                item.browseId?.let { it in strongerRoutes } == true
+            }
         }
     }
     val known = nonRedundant.filter { it.catalogRole !in moreRoles }
-        .flatMap { it.nativeRoutes() }.toMutableSet()
+        .nativeRoutes()
     val composed = nonRedundant.mapNotNull { shelf ->
         if (shelf.catalogRole !in moreRoles || shelf.moreBrowseId != null || shelf.moreParams != null) shelf
         else shelf.copy(items = shelf.items.filter {
