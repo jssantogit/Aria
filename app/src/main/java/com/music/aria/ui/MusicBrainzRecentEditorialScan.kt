@@ -51,10 +51,7 @@ internal suspend fun scanMusicBrainzRecentEditorial(
         val page = (result as?
             MusicBrainzCatalogSearchResult.Success<MusicBrainzReleaseGroupHit>)
             ?.page
-        if (page == null || page.offset != offset ||
-            page.consumedCount > pageSize ||
-            (page.consumedCount == 0 && page.total > offset)
-        ) {
+        if (page == null || !canonicalGenreRawPageValid(page, offset, pageSize)) {
             // An interrupted/invalid page is NOT proof of a completed feed.
             // Retry exactly the last requested raw offset, never items.size.
             sourceFailure = true
@@ -200,8 +197,7 @@ internal suspend fun supplementMusicBrainzHomeGenres(
         }
         val page = (result as?
             MusicBrainzCatalogSearchResult.Success<MusicBrainzReleaseGroupHit>)?.page
-        if (page == null || page.offset != 0 || page.consumedCount > 20 ||
-            (page.consumedCount == 0 && page.total > 0)) {
+        if (page == null || !canonicalGenreRawPageValid(page, 0, 20)) {
             failed = true
             break
         }

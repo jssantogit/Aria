@@ -294,4 +294,47 @@ class CanonicalHomeGranularPagingTest {
         assertEquals(1, stalled.nextWindow)
     }
 
+
+    @Test fun inconsistentRawHomePageKeepsTheRetryOffsetAndNeverPublishesRows() = runBlocking {
+        val offsets = mutableListOf<Int>()
+        val source = MusicBrainzCatalogSearch(MusicBrainzClient(
+            transport = object : MusicBrainzTransport {
+                override suspend fun get(
+                    path: String, parameters: Map<String, String>,
+                    userAgent: String,
+                ): String {
+                    offsets += parameters["offset"]!!.toInt()
+                    val second = offsets.size > 1
+                    val count = if (second) 102 else 101
+                    return """{"count":$count,"offset":100,"release-groups":[
+                        {"id":"${id(101)}","title":"First","primary-type":"Album",
+                        "first-release-date":"2026-11-01","artist-credit":[{"name":"Artist"}]},
+                        {"id":"${id(102)}","title":"Second","primary-type":"Album",
+                        "first-release-date":"2026-11-01","artist-credit":[{"name":"Artist"}]}
+                    ]}"""
+                }
+            },
+        ))
+        var published = 0
+        val failed = scanMusicBrainzRecentEditorial(
+            source, "2026-10-24", date, maxPages = 1, startOffset = 100,
+            onSourcePage = { published += it.size },
+        )
+        assertTrue(failed.sourceFailure)
+        assertEquals(100, failed.nextOffset)
+        assertEquals(0, failed.sourcePositions)
+        assertTrue(failed.rows.isEmpty())
+        assertEquals(0, published)
+        val retry = scanMusicBrainzRecentEditorial(
+            source, "2026-10-24", date, maxPages = 1, startOffset = 100,
+            onSourcePage = { published += it.size },
+        )
+        assertFalse(retry.sourceFailure)
+        assertEquals(listOf(100, 100), offsets)
+        assertNull(retry.nextOffset)
+        assertEquals(2, retry.sourcePositions)
+        assertEquals(2, published)
+        assertEquals(setOf(id(101), id(102)), retry.rows.map { it.musicBrainzId }.toSet())
+    }
+
 }
