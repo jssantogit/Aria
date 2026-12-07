@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 from unittest.mock import patch
 from catalog_musicbrainz_compact_manifest import Entry, encode
-from catalog_musicbrainz_compact_shard import synthetic_fixture
+from catalog_musicbrainz_compact_shard import synthetic_fixture, build
 from aria_index_release import publish, download, needs_generation
 from aria_index_release import asset_names, generation_tag
 from catalog_musicbrainz_compact_manifest import fixture_bytes
@@ -55,10 +55,10 @@ class PrivateReleaseTransactionTest(unittest.TestCase):
         self.trust = self.root / "public.der"
         self.openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", self.key)
         self.openssl("pkey", "-in", self.key, "-pubout", "-outform", "DER", "-out", self.trust)
-        genre, tag, _, _, shard = synthetic_fixture()
+        genre, tag, _, candidates, _ = synthetic_fixture()
         import time
         stamp = int(time.time())
-        payload = shard.payload
+        payload = build(genre, tag, stamp, 12, candidates).payload
         (self.bundle / "manifest.bin").write_bytes(encode(2, stamp, [
             Entry(genre, tag, 12, len(payload), hashlib.sha256(payload).digest())]))
         (self.bundle / "shard-0.bin").write_bytes(payload)
