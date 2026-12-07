@@ -181,6 +181,54 @@ class MusicBrainzIndexPackageProvisionerTest {
         } finally { directory.toFile().deleteRecursively() }
     }
 
+    @Test fun remoteRollbackAndRevocationPreserveCommittedGeneration() {
+        val directory = Files.createTempDirectory("mb-remote-revocation")
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            val local = signedPackage(trusted, 2)
+            val initial = requireNotNull(MusicBrainzIndexPackageProvisioner(
+                store, trusted.public,
+                MusicBrainzIndexPackageSource { local[it]?.let(::ByteArrayInputStream) },
+            ).currentManifest(now, Long.MAX_VALUE) { true })
+            val updater = MusicBrainzIndexUpdateCoordinator(store, trusted.public)
+            val reads = mutableListOf<String>()
+            var authorized = true
+            var remote = signedPackage(trusted, 1)
+            val source = MusicBrainzIndexPackageSource { name ->
+                reads += name
+                remote[name]?.let(::ByteArrayInputStream)
+            }
+            assertNull(updater.refresh(now, Long.MAX_VALUE, 0, 1, { authorized }) {
+                AriaIndexReleaseClient.Release(1, 1, source)
+            })
+            assertTrue("Rollback must not open release assets", reads.isEmpty())
+            assertEquals(initial.floor, store.currentFloor())
+
+            remote = signedPackage(trusted, 3)
+            val revokingSource = MusicBrainzIndexPackageSource { name ->
+                reads += name
+                if (name == "signature.der") authorized = false
+                remote[name]?.let(::ByteArrayInputStream)
+            }
+            assertNull(updater.refresh(now, Long.MAX_VALUE, 900_000, 1, { authorized }) {
+                AriaIndexReleaseClient.Release(3, 1, revokingSource)
+            })
+            assertEquals(listOf("manifest.bin", "signature.der"), reads)
+            assertEquals(initial.floor, store.currentFloor())
+
+            // Replacing the credential starts a new attempt independently of the old cooldown.
+            authorized = true
+            reads.clear()
+            val upgraded = updater.refresh(now, Long.MAX_VALUE, 900_001, 2, { authorized }) {
+                AriaIndexReleaseClient.Release(3, 1, source)
+            }
+            assertEquals(3L, upgraded?.floor?.generation)
+            assertEquals(upgraded?.floor, store.currentFloor())
+            assertNotNull(store.readCurrent(now, Long.MAX_VALUE) { true })
+        } finally { directory.toFile().deleteRecursively() }
+    }
+
     @Test fun boundedSourceAndP256TrustAnchorRejectUnexpectedInputs() {
         val source = MusicBrainzIndexPackageSource { ByteArrayInputStream(ByteArray(9)) }
         assertNull(readMusicBrainzIndexFile(source, "signature.der", 8))
