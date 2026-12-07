@@ -117,6 +117,70 @@ class MusicBrainzIndexPackageProvisionerTest {
         }
     }
 
+    @Test fun remoteGenerationRequiresExactSignedScopeAndReusesIdenticalShard() {
+        val directory = Files.createTempDirectory("mb-remote-reuse")
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            var files = signedPackage(trusted, 2)
+            val reads = mutableListOf<String>()
+            val source = MusicBrainzIndexPackageSource { name ->
+                reads += name
+                files[name]?.let(::ByteArrayInputStream)
+            }
+            val initial = MusicBrainzIndexPackageProvisioner(store, trusted.public, source)
+                .currentManifest(now, Long.MAX_VALUE) { true }
+            assertEquals(2L, initial?.floor?.generation)
+            files = signedPackage(trusted, 3)
+            reads.clear()
+            assertNull(MusicBrainzIndexPackageProvisioner(
+                store, trusted.public, source, expectedGeneration = 4, expectedEntries = 1,
+                allowFallback = false, reuseInstalledShards = true,
+            ).currentManifest(now, Long.MAX_VALUE) { true })
+            assertFalse("shard-0.bin" in reads)
+            assertEquals(2L, store.currentFloor()?.generation)
+            reads.clear()
+            files = files - "shard-0.bin"
+            val upgraded = MusicBrainzIndexPackageProvisioner(
+                store, trusted.public, source, expectedGeneration = 3, expectedEntries = 1,
+                allowFallback = false, reuseInstalledShards = true,
+            ).currentManifest(now + 90L * 86400, Long.MAX_VALUE) { true }
+            assertEquals(3L, upgraded?.floor?.generation)
+            assertFalse("shard-0.bin" in reads)
+            assertNotNull(store.readCurrent(now + 90L * 86400, Long.MAX_VALUE) { true })
+            assertNull(store.readCurrent(snapshot - 1, Long.MAX_VALUE) { true })
+        } finally { directory.toFile().deleteRecursively() }
+    }
+
+    @Test fun remoteCheckFailureRetainsFloorAndRetriesWithoutDailyThrottle() {
+        val directory = Files.createTempDirectory("mb-remote-retry")
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            val files = signedPackage(trusted, 2)
+            val source = MusicBrainzIndexPackageSource { files[it]?.let(::ByteArrayInputStream) }
+            val updater = MusicBrainzIndexUpdateCoordinator(store, trusted.public)
+            var calls = 0
+            fun discover(): AriaIndexReleaseClient.Release? {
+                calls++
+                return if (calls == 1) null else AriaIndexReleaseClient.Release(2, 1, source)
+            }
+            assertNull(updater.refresh(now, Long.MAX_VALUE, 0, 1, { false }, ::discover))
+            assertEquals(0, calls)
+            assertNull(updater.refresh(now, Long.MAX_VALUE, 0, 1, { true }, ::discover))
+            assertNull(updater.refresh(now, Long.MAX_VALUE, 1, 1, { true }, ::discover))
+            assertEquals(1, calls)
+            val installed = updater.refresh(now, Long.MAX_VALUE, 900_000, 1, { true }, ::discover)
+            assertEquals(2L, installed?.floor?.generation)
+            assertEquals(2, calls)
+            assertNull(updater.refresh(now, Long.MAX_VALUE, 900_001, 1, { true }, ::discover))
+            assertEquals(2, calls)
+            assertNotNull(updater.refresh(now, Long.MAX_VALUE, 900_002, 2, { true }, ::discover))
+            assertEquals(3, calls)
+            assertEquals(installed?.floor, store.currentFloor())
+        } finally { directory.toFile().deleteRecursively() }
+    }
+
     @Test fun boundedSourceAndP256TrustAnchorRejectUnexpectedInputs() {
         val source = MusicBrainzIndexPackageSource { ByteArrayInputStream(ByteArray(9)) }
         assertNull(readMusicBrainzIndexFile(source, "signature.der", 8))
