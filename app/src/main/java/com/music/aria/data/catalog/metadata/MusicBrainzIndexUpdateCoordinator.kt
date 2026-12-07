@@ -34,7 +34,7 @@ internal class MusicBrainzIndexUpdateCoordinator(
         if (floor != null && release.generation < floor.generation) return null
         val result = MusicBrainzIndexPackageProvisioner(
             store, pinnedKey, release.source, expectedGeneration = release.generation,
-            expectedEntries = release.entryCount, allowFallback = false,
+            expectedEntries = release.entryCount, allowFallback = false, reuseInstalledShards = true,
         ).currentManifest(now, maxAge, isAuthorized)
         if (result == null || !isAuthorized() || !store.isCurrent(result.floor)) return null
         nextCheckAt = elapsedMillis + SUCCESS_MILLIS
