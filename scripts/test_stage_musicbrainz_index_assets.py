@@ -66,6 +66,17 @@ class IndexAssetStagingTest(unittest.TestCase):
         self.assert_rejected(self.snapshot + MAX_AGE_SECONDS + 1)
         self.assert_rejected(self.snapshot - 1)
 
+    def test_aged_reuse_preserves_signature_and_future_rejection(self):
+        self.assertEqual(1, stage(self.bundle, self.trust, self.output,
+                                 self.snapshot + 90 * 86400, allow_aged=True))
+        import shutil
+        shutil.rmtree(self.output)
+        with self.assertRaises(ValueError):
+            stage(self.bundle, self.trust, self.output, self.snapshot - 1, allow_aged=True)
+        (self.bundle / "signature.der").write_bytes(b"x" * 70)
+        with self.assertRaises(subprocess.CalledProcessError):
+            stage(self.bundle, self.trust, self.output, self.snapshot + 90 * 86400, allow_aged=True)
+
     def test_malformed_signature_and_noncanonical_manifest(self):
         (self.bundle / "signature.der").write_bytes(b"x" * 70)
         self.assert_rejected()
