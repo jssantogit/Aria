@@ -46,6 +46,9 @@ internal class MusicBrainzIndexPackageProvisioner(
     private val store: MusicBrainzDurableBundleStore,
     private val pinnedKey: PublicKey,
     private val source: MusicBrainzIndexPackageSource,
+    private val expectedGeneration: Long? = null,
+    private val expectedEntries: Int? = null,
+    private val allowFallback: Boolean = true,
 ) {
     fun currentManifest(
         now: Long, maxAge: Long, isAuthorized: () -> Boolean,
@@ -54,27 +57,31 @@ internal class MusicBrainzIndexPackageProvisioner(
         fun current() = (store.readCurrent(now, maxAge, isAuthorized)
             as? MusicBrainzManifestBundleAdmission.Available)?.manifest
         val existing = current()
+        fun fallback() = existing?.takeIf { allowFallback && isAuthorized() && store.isCurrent(it.floor) }
         if (!isAuthorized()) return null
         val manifestBytes = readMusicBrainzIndexFile(
             source, "manifest.bin", MusicBrainzCompactManifestVerifier.MAX_BYTES,
-        ) ?: return existing?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+        ) ?: return fallback()
         if (!isAuthorized()) return null
         val signature = readMusicBrainzIndexFile(source, "signature.der", 80)
-            ?: return existing?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            ?: return fallback()
         val verified = (MusicBrainzCompactManifestVerifier.verify(
             manifestBytes, signature, pinnedKey, store.currentFloor(), now, maxAge, isAuthorized,
         ) as? MusicBrainzManifestRead.Available)?.manifest
-            ?: return existing?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            ?: return fallback()
+        if ((expectedGeneration != null && verified.floor.generation != expectedGeneration) ||
+            (expectedEntries != null && verified.entries.size != expectedEntries)) return fallback()
         if (existing != null && existing.floor == verified.floor)
             return existing.takeIf { isAuthorized() && store.isCurrent(it.floor) }
         if (verified.entries.sumOf { it.sizeBytes.toLong() } > 32_000_000L)
-            return existing?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            return fallback()
+        val reusable = store.reusablePayloads(verified, now, maxAge, isAuthorized)
         val shards = ArrayList<ByteArray>(verified.entries.size)
         for ((index, entry) in verified.entries.withIndex()) {
             if (!isAuthorized()) return null
-            val bytes = readMusicBrainzIndexFile(source, "shard-$index.bin", entry.sizeBytes)
+            val bytes = reusable[entry.descriptor] ?: readMusicBrainzIndexFile(source, "shard-$index.bin", entry.sizeBytes)
             if (bytes == null || bytes.size != entry.sizeBytes)
-                return existing?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+                return fallback()
             shards += bytes
         }
         if (!isAuthorized()) return null
@@ -82,7 +89,7 @@ internal class MusicBrainzIndexPackageProvisioner(
             manifestBytes, signature, shards, now, maxAge,
             allowInitialEnrollment = true, isAuthorized = isAuthorized,
         ) as? MusicBrainzManifestBundleAdmission.Available
-        val result = installed?.manifest ?: current()
+        val result = installed?.manifest ?: if (allowFallback) current() else null
         return result?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
     }
 }
