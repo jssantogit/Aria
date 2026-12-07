@@ -476,7 +476,13 @@ val verifyDevInstall = tasks.register("verifyDevInstall") {
 }
 tasks.matching { it.name == "installDevDebug" }.configureEach { finalizedBy(verifyDevInstall) }
 
-// No merge-assets task can consume stale generated index content.
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+// Main assets are shared by every variant. AGP also reads this directory
+// directly when building Lint models (including release vital analysis).
+// Declare the producer for every asset merge and Lint consumer; do not rely
+// on mergeAssets running first or disable the release Lint gate.
+tasks.matching {
+    (it.name.startsWith("merge") && it.name.endsWith("Assets")) ||
+        it.name.contains("Lint", ignoreCase = true)
+}.configureEach {
     dependsOn(stageMusicBrainzIndexAssets)
 }
