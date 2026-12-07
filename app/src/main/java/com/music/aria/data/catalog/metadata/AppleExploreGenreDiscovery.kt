@@ -257,6 +257,7 @@ internal class AppleExploreGenreDiscovery(
                 failedRequests = failures,
                 incompleteResponses = incomplete,
                 budgetLimited = anchors.size > probes - 1,
+                conflictingProducts = disputed.size,
             ),
         )
     }

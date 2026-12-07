@@ -3673,8 +3673,9 @@ data class MusicBrainzGenreDiscoverySession(
                 is AppleEditorialLoad.Success -> {
                     appleHomeRetryAtMs = if (appleEditorialProbeInterrupted(result))
                         System.currentTimeMillis() + 30_000L else 0L
-                    appleHomeSnapshotAtMs = System.currentTimeMillis()
-                    appleHomeSnapshotLease = lease
+                    val snapshotAt = appleEditorialSnapshotTimestamp(result, System.currentTimeMillis())
+                    appleHomeSnapshotAtMs = snapshotAt ?: 0L
+                    appleHomeSnapshotLease = snapshotAt?.let { lease }
                     _appleHomeVerifiedPool.value = freshPool
                     _appleHomeRevealedCount.value = 0
                     _appleHomeProbeReport.value = result.probeReport
@@ -4230,9 +4231,10 @@ data class MusicBrainzGenreDiscoverySession(
             }
             if (result is AppleEditorialLoad.Success) {
                 if (!appleEditorialProbeInterrupted(result)) appleGenreRetryAtMs = 0L
-                appleGenreSnapshotAtMs = System.currentTimeMillis()
-                appleGenreSnapshotTag = tag
-                appleGenreSnapshotLease = lease
+                val snapshotAt = appleEditorialSnapshotTimestamp(result, System.currentTimeMillis())
+                appleGenreSnapshotAtMs = snapshotAt ?: 0L
+                appleGenreSnapshotTag = snapshotAt?.let { tag }
+                appleGenreSnapshotLease = snapshotAt?.let { lease }
                 _appleGenreVisibleCounts.update { it - tag }
                 val permits = Semaphore(2)
                 appleSourceGenreCandidates(tag, result.releases).take(24).forEachIndexed { index, album ->

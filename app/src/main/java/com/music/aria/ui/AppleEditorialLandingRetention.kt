@@ -2,6 +2,7 @@ package com.music.aria.ui
 
 import com.music.aria.data.catalog.metadata.AppleEditorialLoad
 import com.music.aria.data.catalog.metadata.AppleEditorialProbeReport
+import com.music.aria.data.catalog.metadata.AppleEditorialReadState
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 
 internal fun AppleEditorialLoad.probeReportForRetention(): AppleEditorialProbeReport? = when (this) {
@@ -9,33 +10,40 @@ internal fun AppleEditorialLoad.probeReportForRetention(): AppleEditorialProbeRe
     is AppleEditorialLoad.Failure -> probeReport
 }
 
-/** Bounded or possibly truncated successful search is not a transport error.
- * Only actual failed requests establish an interrupted successful sample. */
-internal fun appleEditorialProbeInterrupted(result: AppleEditorialLoad): Boolean =
-    (result.probeReportForRetention()?.failedRequests ?: 0) > 0
+/**
+ * A bounded search is not itself a transport failure. Budget limits are
+ * intentional; actual truncation, failed requests and contradictory product
+ * observations are incomplete generations and must not refresh snapshot age.
+ */
+internal fun appleEditorialProbeInterrupted(result: AppleEditorialLoad): Boolean {
+    if (result is AppleEditorialLoad.Failure) return true
+    result as AppleEditorialLoad.Success
+    if (result.state == AppleEditorialReadState.PARTIAL_TRACKLIST) return true
+    val report = result.probeReport ?: return result.state == AppleEditorialReadState.POSSIBLY_TRUNCATED
+    return report.failedRequests > 0 || report.incompleteResponses > 0 ||
+        report.conflictingProducts > 0
+}
 
-/** A nonempty interrupted sample must not evict a coherent fresh landing.
- * Keep only within the original current authorization and freshness window.
- * A newly returned conflicting product is not silently reconciled to the
- * old display; defer to the new verified generation in that case. */
+/** A failed or incomplete observation is never a new six-hour snapshot. */
+internal fun appleEditorialSnapshotTimestamp(
+    result: AppleEditorialLoad,
+    now: Long,
+): Long? = now.takeUnless { appleEditorialProbeInterrupted(result) }
+
+/**
+ * An interrupted response cannot replace a coherent current landing. Keep the
+ * old generation wholesale, including its original timestamp and paging state;
+ * conflicting rows are retried rather than reconciled against stale metadata.
+ */
 internal fun appleRetainInterruptedEditorialLanding(
     result: AppleEditorialLoad,
     previous: List<ItunesEditorialRelease>,
     previousAt: Long,
     now: Long,
     previousLeaseCurrent: Boolean,
-): Boolean {
-    if (!appleEditorialProbeInterrupted(result) ||
-        result !is AppleEditorialLoad.Success ||
-        !previousLeaseCurrent || previous.isEmpty() ||
-        previousAt <= 0L || now - previousAt !in 0L until 6L * 60L * 60L * 1000L
-    ) return false
-    val old = previous.associateBy { it.appleScopedId }
-    return result.releases.none { row ->
-        val prior = old[row.appleScopedId] ?: return@none false
-        row.storefront != prior.storefront || row.appleCollectionId != prior.appleCollectionId ||
-            row.artistId != prior.artistId || row.title != prior.title ||
-            row.artistName != prior.artistName || row.genre != prior.genre ||
-            row.releaseDate != prior.releaseDate || row.format != prior.format
-    }
-}
+): Boolean = appleEditorialProbeInterrupted(result) &&
+    result is AppleEditorialLoad.Success &&
+    previousLeaseCurrent &&
+    previous.isNotEmpty() &&
+    previousAt > 0L &&
+    now - previousAt in 0L until 6L * 60L * 60L * 1000L

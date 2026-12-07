@@ -162,6 +162,7 @@ internal class AppleNativeHomeDiscovery(
             failedRequests = failedProbes,
             incompleteResponses = incomplete,
             budgetLimited = tags.size < GENRES.size,
+            conflictingProducts = disputed.size,
         )
         if (successfulProbes == 0) return AppleEditorialLoad.Failure(
             ItunesCatalogFailure.UNAVAILABLE, report,
