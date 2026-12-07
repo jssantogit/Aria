@@ -117,6 +117,26 @@ class LastFmGenreDiscoveryPresentationTest {
         assertEquals(listOf(first, duplicateCredit), diverseGenreDiscoveryCards(rows.take(2), 4))
     }
 
+    @Test fun diversityDoesNotPromoteArbitrarilyLowRankedCommunityCandidates() {
+        val ranked = (1..45).map { n ->
+            val row = candidate(n)
+            row.copy(card = row.card.copy(subtitle = when (n) {
+                12 -> "Near alternative"
+                13 -> "Beyond boost window"
+                36 -> "Near discovery alternative"
+                37 -> "Beyond discovery window"
+                else -> "Same artist"
+            }))
+        }
+        assertEquals(listOf(ranked[0], ranked[11], ranked[1], ranked[2]),
+            diverseGenreDiscoveryCards(ranked, 4))
+        val discovery = diverseGenreDiscoveryCards(ranked, 12)
+        assertEquals(ranked.first(), discovery.first())
+        assertTrue(ranked[35] in discovery)
+        assertFalse(ranked[36] in discovery)
+        assertEquals(12, discovery.size)
+    }
+
     @Test fun conflictingNativeRouteIsNotSilentlyResolvedAndDisplayedStyleIsExcluded() {
         val first = candidate(1)
         val conflicting = candidate(2, first.card.browseId!!)

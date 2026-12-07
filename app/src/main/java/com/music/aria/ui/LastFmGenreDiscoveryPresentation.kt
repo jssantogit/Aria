@@ -58,26 +58,18 @@ internal fun uniqueGenreDiscoveryCards(candidates: List<GenreDiscoveryCard>): Li
         .distinctBy { it.recordingMbid }
 }
 
-/** Prefer different displayed credits in a first pass. Credit text is used
- * ONLY for presentation diversity, never to assert artist identity.
- * A sparse genre can still fill its quota from the remaining ranked songs. */
+/** Preserve the source-ranked leader and use the common bounded editorial
+ * diversity window. A low-ranked artist cannot jump an arbitrarily long
+ * prefix merely because its displayed credit is novel. Missing credits
+ * never prove diversity and are still eligible for backfill. */
 internal fun diverseGenreDiscoveryCards(
     ranked: List<GenreDiscoveryCard>,
     limit: Int,
 ): List<GenreDiscoveryCard> {
     require(limit in 1..12)
-    val leader = ranked.firstOrNull() ?: return emptyList()
-    val seen = mutableSetOf<String>()
-    fun credit(candidate: GenreDiscoveryCard) = normalizedGenreDiscoveryCredit(candidate.card.subtitle)
-    credit(leader).takeIf { it.isNotBlank() }?.let(seen::add)
-    val varied = mutableListOf(leader)
-    for (candidate in ranked.drop(1)) {
-        if (varied.size >= limit) break
-        val key = credit(candidate)
-        if (key.isNotBlank() && seen.add(key)) varied += candidate
+    return editorialDiversePrefix(ranked, limit) { candidate ->
+        normalizedGenreDiscoveryCredit(candidate.card.subtitle).takeIf { it.isNotBlank() }
     }
-    val selected = varied.toSet()
-    return varied + ranked.drop(1).filterNot { it in selected }.take(limit - varied.size)
 }
 
 /** Only explicit song modules participate in recording deduplication.
@@ -228,11 +220,12 @@ internal fun orderGenreStyleSongsWithCommunity(
     // already visible in another explicit song rail. Album/playlist containers
     // still do not establish recording membership.
     val otherSongRoutes = genreVisibleSongRoutes(shelves.filterNot { it === style }) + popularRoutes
+    val styleByRoute = style.items.groupBy { it.browseId }
     val eligible = uniqueGenreDiscoveryCards(candidates).filter { candidate ->
         val card = candidate.card
         candidate.recordingMbid !in popularRecordingMbids &&
             card.browseId !in otherSongRoutes &&
-            style.items.count { it.browseId == card.browseId } == 1 && card in style.items
+            styleByRoute[card.browseId]?.singleOrNull() == card
     }
     val admitted = diverseGenreDiscoveryCards(eligible, 4).map { it.card }
     if (admitted.size < 2) return shelves
