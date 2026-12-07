@@ -1478,10 +1478,7 @@ private fun AriaApp(
     // Explore is only the genre index. Public and opted-in discovery requests
     // feed Home, and never manufacture a playable MediaAsset.
 
-    val canonicalFeedDate = remember {
-        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
-            .format(java.util.Date())
-    }
+    val canonicalFeedDate = rememberCatalogEditorialUtcDate()
     // Apple-first only queries its eligible secondary if the primary really
     // settled without a usable Apple product. Loading is never a miss.
 
@@ -1917,7 +1914,7 @@ private fun AriaApp(
     // Explore genre thumbnails must belong to an Apple product whose own
     // primary genre is independently compatible with that category.
     val appleExploreGenreCovers = remember(appleHomeReleases, appleGenreReleases,
-        catalogRuntime.amsEditorial.genres, catalogEditorialOrder) {
+        catalogRuntime.amsEditorial.genres, catalogEditorialOrder, canonicalFeedDate) {
         val homeProducts = (appleHomeReleases as? UiState.Success)?.data.orEmpty()
         val genreProducts = appleGenreReleases.values.flatMap { state ->
             (state as? UiState.Success)?.data.orEmpty()
@@ -1927,6 +1924,7 @@ private fun AriaApp(
             com.music.aria.ui.appleExploreGenreCoverMap(
                 appleAlbums = homeProducts + genreProducts,
                 tags = com.music.aria.ui.canonicalExploreGenres.map { it.tag },
+                todayIsoDate = canonicalFeedDate,
             ),
             com.music.aria.ui.amsExploreGenreCoverMap(catalogRuntime.amsEditorial.genres),
         )

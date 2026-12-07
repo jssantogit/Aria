@@ -66,3 +66,24 @@ internal fun rememberCatalogPersonalFreshness(
     }
     return nowMs
 }
+
+/** All editorial date comparisons use UTC, including when the app stays open
+ * across midnight. Updating the same date does not invalidate composition. */
+internal fun catalogEditorialUtcDate(nowMs: Long): String =
+    java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+
+@Composable
+internal fun rememberCatalogEditorialUtcDate(): String {
+    var date by remember { mutableStateOf(catalogEditorialUtcDate(System.currentTimeMillis())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            date = catalogEditorialUtcDate(now)
+            // Wake at the next UTC day, with a bounded delay to tolerate clock changes.
+            val nextDay = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC)
+                .toLocalDate().plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+            delay((nextDay - now).coerceIn(1L, 60_000L))
+        }
+    }
+    return date
+}
