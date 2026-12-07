@@ -80,7 +80,7 @@ class CatalogProviderComposedQualityLiveTest {
         return display.editorialProvider to (display.state as? UiState.Success)?.data.orEmpty()
     }
 
-    private fun report(name: String, provider: ProviderKey, surface: String, data: Observation?) {
+    private fun report(name: String, provider: ProviderKey, surface: String, data: Observation?, elapsedMs: Long) {
         val sample = data ?: Observation("timeout_or_unavailable")
         assertTrue("Wrong editorial owner",sample.owner == null || sample.owner == provider)
         val quality = measureCatalogSurface(sample.shelves) { catalogProviderQualityKind(provider,it) }
@@ -93,7 +93,7 @@ class CatalogProviderComposedQualityLiveTest {
         println("CATALOG_COMPOSED|provider=$name|surface=$surface|status=${sample.status}" +
             "|admitted=${sample.owner==provider}|input=${sample.inputCount}|scope=" +
             (if (provider==mb) "native_with_public_popularity" else "native_only") +
-            "|styleTarget=${quality.meetsStyleTarget}|${quality.summary()}")
+            "|styleTarget=${quality.meetsStyleTarget}|ms=$elapsedMs|${quality.summary()}")
     }
 
     @Test fun observeFixedCorpus(): Unit = runBlocking {
@@ -121,6 +121,7 @@ class CatalogProviderComposedQualityLiveTest {
         val popularity = ListenBrainzPopularityClient(
             transport=KtorListenBrainzPopularityTransport(admission=RateLimitedProviderTransport {chartGate}),
             cacheRead=ProviderCachedReadAccess {chartGate})
+        val homeStart=System.nanoTime()
         val homeSample=observe {
             when(provider) {
                 mb -> {
@@ -178,14 +179,16 @@ class CatalogProviderComposedQualityLiveTest {
                 }
             }
         }
-        report(name,provider,"home",homeSample)
+        report(name,provider,"home",homeSample,(System.nanoTime()-homeStart)/1_000_000L)
         for(tag in styles) {
+            val started=System.nanoTime()
             val sample=observe {
                 when(provider) {
                     mb -> {
-                        val historic=(mbSource.searchReleaseGroupsForTag(tag,60) as? MusicBrainzCatalogSearchResult.Success)?.page
+                        val historic=(mbSource.searchReleaseGroupsForTag(tag,60) as? MusicBrainzCatalogSearchResult.Success)
+                            ?.page?.takeIf { canonicalGenreRawPageValid(it,0,60) }
                         val recent=(mbSource.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,40)
-                            as? MusicBrainzCatalogSearchResult.Success)?.page
+                            as? MusicBrainzCatalogSearchResult.Success)?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
                         val hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
                         var rows=canonicalPublicGenreRows(hits,date)
                         if(rows.isNotEmpty() && rows.none {canonicalEditorialReleaseType(it)=="Album"}) {
@@ -193,18 +196,22 @@ class CatalogProviderComposedQualityLiveTest {
                                 as? MusicBrainzCatalogSearchResult.Success)?.page
                             rows=canonicalPublicGenreRows(hits+albums?.items.orEmpty(),date)
                         }
-                        val artists=(mbSource.searchArtistsForTag(tag,18) as? MusicBrainzCatalogSearchResult.Success)?.page
-                            ?.items.orEmpty().map {CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.ARTIST,
+                        val artistPage=(mbSource.searchArtistsForTag(tag,18) as? MusicBrainzCatalogSearchResult.Success)?.page
+                            ?.takeIf { canonicalGenreRawPageValid(it,0,18) }
+                        val artists=artistPage?.items.orEmpty().map {CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.ARTIST,
                                 it.name,it.disambiguation ?: it.country)}
-                        val recordings=(mbSource.searchRecordingsForTag(tag,40) as? MusicBrainzCatalogSearchResult.Success)?.page
-                            ?.items.orEmpty().filter(::isCuratedMusicBrainzRecording).distinctBy {it.musicBrainzId}.map {
+                        val recordingPage=(mbSource.searchRecordingsForTag(tag,40) as? MusicBrainzCatalogSearchResult.Success)?.page
+                            ?.takeIf { canonicalGenreRawPageValid(it,0,40) }
+                        val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording).distinctBy {it.musicBrainzId}.map {
                                 CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
                             }
                         val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
                             as? ListenBrainzPopularityFetchResult.Success
                         val (owner,shelves)=genre(mb,tag,rows=rows,artists=CanonicalGenreArtistSnapshot(tag,artists),
                             popular=rank?.let {CanonicalGenrePopularSnapshot(tag,recordings,it.observations)})
-                        Observation(if(historic==null || recent==null || rank==null) "partial" else "sampled",shelves,owner,rows.size)
+                        Observation(if(historic==null || recent==null || artistPage==null ||
+                            recordingPage==null || (recordings.isNotEmpty() && rank==null)) "partial" else "sampled",
+                            shelves,owner,rows.size)
                     }
                     apple -> {
                         if(!AppleExploreGenrePolicy.supports(tag)) Observation("no_source_mapping") else {
@@ -231,7 +238,7 @@ class CatalogProviderComposedQualityLiveTest {
                     }
                 }
             }
-            report(name,provider,tag,sample)
+            report(name,provider,tag,sample,(System.nanoTime()-started)/1_000_000L)
         }
         println("CATALOG_COMPOSED_SUMMARY|provider=$name|scenarios=${styles.size+1}")
     }

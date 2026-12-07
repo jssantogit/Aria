@@ -40,9 +40,14 @@ jobs:
           assert len(files)==1
           root=ET.parse(files[0]).getroot()
           assert int(root.attrib['tests'])==2 and int(root.attrib['skipped'])==0
-          for node in root.iter('system-out'):
-              for line in (node.text or '').splitlines():
-                  if line.startswith(('AMS_COMPOSED_HOME|','AMS_STYLE_RICHNESS|','AMS_STYLE_OVERLAP|')): print(line)
+          import os
+          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines()]
+          expected=set(os.environ['AMS_STYLE_RICHNESS_TAGS'].split('|'))
+          styles=[line for line in lines if line.startswith('AMS_STYLE_RICHNESS|tag=') and '|status=' in line]
+          homes=[line for line in lines if line.startswith('AMS_COMPOSED_HOME|')]
+          assert len(homes)==1, 'Missing Home observation'
+          assert len(styles)==len(expected) and {line.split('|tag=',1)[1].split('|',1)[0] for line in styles}==expected, 'Incomplete fixed AMS corpus'
+          for line in homes+styles+[line for line in lines if line.startswith(('AMS_STYLE_RICHNESS|summary|','AMS_STYLE_OVERLAP|'))]: print(line)
           PY
 
   native-source-observation:
@@ -82,8 +87,11 @@ jobs:
           assert int(root.attrib['tests'])==1 and int(root.attrib['skipped'])==0
           lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines()]
           observations=[line for line in lines if line.startswith('CATALOG_COMPOSED|')]
-          assert len(observations)==13, 'Incomplete corpus observation'
-          assert len({line.split('|surface=',1)[1].split('|',1)[0] for line in observations})==13
+          expected={'home','indie pop','alternative rock','trap','house','neo soul','jazz fusion',
+                    'death metal','black metal','baroque','indie folk','dark ambient','post-punk'}
+          assert len(observations)==len(expected), 'Incomplete corpus observation'
+          assert {line.split('|surface=',1)[1].split('|',1)[0] for line in observations}==expected
+          assert all('|ms=' in line for line in observations), 'Missing elapsed measurement'
           assert all(line.startswith('CATALOG_COMPOSED|provider='+os.environ['ARIA_CATALOG_COMPOSED_PROVIDER']+'|') for line in observations)
           for line in observations: print(line)
           PY
