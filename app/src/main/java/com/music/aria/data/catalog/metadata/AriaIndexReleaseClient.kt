@@ -6,7 +6,13 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 
 /** Private GitHub Releases transport. Authorization headers never follow redirects. */
 internal class AriaIndexReleaseClient(
@@ -30,28 +36,29 @@ internal class AriaIndexReleaseClient(
         return try {
             val bytes = get(URI.create("$API/releases/latest"), "application/vnd.github+json", 4_000_000)
                 ?: return null
-            val json = JSONObject(bytes.toString(Charsets.UTF_8))
-            if (json.getBoolean("draft") || json.getBoolean("prerelease")) return null
-            val generation = tagPattern.matchEntire(json.getString("tag_name"))
+            val json = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
+            if (json.flag("draft") != false || json.flag("prerelease") != false) return null
+            val tag = json.string("tag_name") ?: return null
+            val generation = tagPattern.matchEntire(tag)
                 ?.groupValues?.get(1)?.toLongOrNull() ?: return null
-            val array = json.getJSONArray("assets")
-            val count = array.length() - 2
+            val array = json["assets"]?.jsonArray ?: return null
+            val count = array.size - 2
             if (count !in 1..MusicBrainzCompactManifestVerifier.MAX_ENTRIES) return null
             data class Asset(val id: Long, val size: Int)
             val assets = mutableMapOf<String, Asset>()
             val ids = mutableSetOf<Long>()
             var total = 0L
-            for (i in 0 until array.length()) {
-                val row = array.getJSONObject(i)
-                val name = row.getString("name")
-                val id = row.getLong("id")
-                val size = row.getLong("size")
+            for (element in array) {
+                val row = element.jsonObject
+                val name = row.string("name") ?: return null
+                val id = row.number("id") ?: return null
+                val size = row.number("size") ?: return null
                 val limit = when (name) {
                     "manifest.bin" -> MusicBrainzCompactManifestVerifier.MAX_BYTES
                     "signature.der" -> 80
                     else -> if (shardPattern.matches(name)) MusicBrainzCompactShardReader.MAX_BYTES else return null
                 }
-                if (row.getString("state") != "uploaded" || id <= 0 || !ids.add(id) ||
+                if (row.string("state") != "uploaded" || id <= 0 || !ids.add(id) ||
                     size !in 1L..limit.toLong() || assets.put(name, Asset(id, size.toInt())) != null) return null
                 total += size
                 if (total > 36_000_080L) return null
@@ -133,3 +140,13 @@ internal fun isAllowedAriaIndexUri(uri: URI, initial: Boolean): Boolean {
             Regex("/repos/jssantogit/Aria-Index/releases/assets/[1-9][0-9]*").matches(uri.path))
     else uri.host in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com")
 }
+
+/** Metadata types must match the GitHub contract; no string/number coercion. */
+private fun JsonObject.string(key: String): String? =
+    (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.number(key: String): Long? =
+    (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+
+private fun JsonObject.flag(key: String): Boolean? =
+    (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
