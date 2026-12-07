@@ -126,8 +126,8 @@ internal class MusicBrainzIndexCatalogSession(
     }
 
     private companion object {
-        // A signed snapshot and an actual lookup have separate expiry budgets.
-        const val MAX_SNAPSHOT_SECONDS = 14L * 24 * 60 * 60
+        // A signed snapshot is a candidate seed; only live evidence has a time budget.
+        const val MAX_SNAPSHOT_SECONDS = Long.MAX_VALUE
         const val LIVE_PROOF_SECONDS = 15L * 60
         const val RETRY_MILLIS = 15L * 60 * 1000
     }
