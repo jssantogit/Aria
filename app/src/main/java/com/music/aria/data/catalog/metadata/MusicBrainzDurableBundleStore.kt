@@ -117,6 +117,45 @@ internal class MusicBrainzDurableBundleStore(
         }
     }
 
+    /** Reuse only bytes authenticated by BOTH the installed and incoming manifests. */
+    fun reusablePayloads(
+        incoming: MusicBrainzVerifiedManifest, now: Long, maxAge: Long,
+        isAuthorized: () -> Boolean,
+    ): Map<MusicBrainzCompactShardDescriptor, ByteArray> {
+        if (!isAuthorized()) return emptyMap()
+        val floor = floors.currentFloor() ?: return emptyMap()
+        return try {
+            val wanted = incoming.entries.associateBy { it.descriptor }
+            val result = mutableMapOf<MusicBrainzCompactShardDescriptor, ByteArray>()
+            DataInputStream(Files.newInputStream(bundlePath(floor))).use { input ->
+                if (input.readInt() != MAGIC) return emptyMap()
+                val bytes = input.readBounded(MusicBrainzCompactManifestVerifier.MAX_BYTES)
+                val signature = input.readBounded(80)
+                val old = (MusicBrainzCompactManifestVerifier.verify(
+                    bytes, signature, pinnedKey, floor, now, maxAge, isAuthorized,
+                ) as? MusicBrainzManifestRead.Available)?.manifest ?: return emptyMap()
+                if (old.floor != floor || input.readInt() != old.entries.size) return emptyMap()
+                var total = 0L
+                for (entry in old.entries) {
+                    if (!isAuthorized()) return emptyMap()
+                    total += entry.sizeBytes
+                    if (total > MAX_PAYLOAD_BYTES || input.readInt() != entry.sizeBytes) return emptyMap()
+                    val payload = ByteArray(entry.sizeBytes).also { input.readFully(it) }
+                    val target = wanted[entry.descriptor] ?: continue
+                    if (target.sizeBytes != payload.size) continue
+                    val d = target.descriptor
+                    if (MusicBrainzCompactManifestVerifier.readShard(
+                            incoming, d.genreMbid, d.exactTag, d.target, payload,
+                            now, maxAge, isAuthorized,
+                        ) is MusicBrainzCompactShardRead.Available) result[d] = payload
+                }
+                if (input.read() != -1) return emptyMap()
+            }
+            if (isAuthorized() && floors.isCurrent(floor)) result else emptyMap()
+        } catch (_: IOException) { emptyMap() }
+          catch (_: SecurityException) { emptyMap() }
+    }
+
     /**
      * Delete only unreferenced bundle payloads and abandoned staging files.
      * The floor is read under the same cross-process lock used by installers;
