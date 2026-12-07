@@ -49,6 +49,7 @@ internal class MusicBrainzIndexPackageProvisioner(
     private val expectedGeneration: Long? = null,
     private val expectedEntries: Int? = null,
     private val allowFallback: Boolean = true,
+    private val reuseInstalledShards: Boolean = false,
 ) {
     fun currentManifest(
         now: Long, maxAge: Long, isAuthorized: () -> Boolean,
@@ -75,7 +76,8 @@ internal class MusicBrainzIndexPackageProvisioner(
             return existing.takeIf { isAuthorized() && store.isCurrent(it.floor) }
         if (verified.entries.sumOf { it.sizeBytes.toLong() } > 32_000_000L)
             return fallback()
-        val reusable = store.reusablePayloads(verified, now, maxAge, isAuthorized)
+        val reusable = if (reuseInstalledShards) store.reusablePayloads(verified, now, maxAge, isAuthorized)
+            else emptyMap()
         val shards = ArrayList<ByteArray>(verified.entries.size)
         for ((index, entry) in verified.entries.withIndex()) {
             if (!isAuthorized()) return null
