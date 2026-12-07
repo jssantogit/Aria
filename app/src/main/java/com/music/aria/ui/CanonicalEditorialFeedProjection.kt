@@ -383,6 +383,7 @@ internal fun projectCanonicalGenreDisplay(
         original = releases,
         sourceRows = (appleByTag[tag] as? UiState.Success)?.data.orEmpty(),
         revealedCount = appleVisibleCount,
+        todayIsoDate = todayIsoDate,
     )
     val knownArtists = genreArtists?.takeIf {
         it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in ordered

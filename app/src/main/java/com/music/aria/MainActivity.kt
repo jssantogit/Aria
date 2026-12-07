@@ -1773,7 +1773,9 @@ private fun AriaApp(
     val genreAmsOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogAms
     val amsGenrePaging = activeGenrePagingTag?.let { catalogRuntime.amsEditorial.paging[it] }
     val appleGenreAvailable = activeGenrePagingTag?.let { tag ->
-        (appleGenreReleases[tag] as? UiState.Success)?.data?.size
+        com.music.aria.ui.appleSourceGenreCandidates(
+            tag, (appleGenreReleases[tag] as? UiState.Success)?.data.orEmpty(), canonicalFeedDate,
+        ).size
     } ?: 0
     val genrePagingHasMore = when {
         genreMbOwnsReleases -> canonicalGenrePaging.tag == activeCanonicalGenre?.tag &&

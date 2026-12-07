@@ -368,4 +368,31 @@ class AppleExploreGenreEditorialTest {
         ) is AppleEditorialLoad.Failure)
         assertFalse(called)
     }
+
+    @Test fun genreAdmissionAndContinuationShareVerifiedIdentityDatesAndMarket() {
+        val date = "2026-12-07"
+        val eligible = (1L..30L).map { edition(it, "K-Pop") }
+        val conflicting = edition(36, "K-Pop")
+        val input = listOf(
+            edition(31, "K-Pop").copy(releaseDate = "2026-12-08"),
+            edition(32, "K-Pop").copy(releaseDate = "2026-11-31"),
+            edition(33, "K-Pop").copy(title = " "),
+            edition(34, "K-Pop").copy(artistName = ""),
+            edition(35, "K-Pop").copy(storefront = "us", appleScopedId = "itunes:us:album:35"),
+            conflicting, conflicting.copy(genre = "Rock"),
+        ) + eligible
+        val candidates = com.music.aria.ui.appleSourceGenreCandidates("k-pop", input, date)
+        assertEquals(eligible, candidates)
+        val initial = com.music.aria.ui.appleFirstGenreShelves("k-pop", input, null, "Releases", date)
+        val extra = com.music.aria.ui.appleGenreContinuationShelf("k-pop", true, initial, input, 30, date)!!
+        val visible = (initial + extra).flatMap { it.items }.map { it.browseId }
+        assertEquals(30, visible.size)
+        assertEquals(eligible.map { it.appleScopedId }.toSet(), visible.toSet())
+    }
+
+    @Test fun invalidAppleGenreResultsAreSettledMissesRatherThanBlockingFallback() {
+        val onlyInvalid = listOf(edition(101, "K-Pop").copy(title = ""))
+        assertTrue(com.music.aria.ui.appleGenreEditorialMiss("k-pop",
+            com.music.aria.data.model.UiState.Success(onlyInvalid)))
+    }
 }

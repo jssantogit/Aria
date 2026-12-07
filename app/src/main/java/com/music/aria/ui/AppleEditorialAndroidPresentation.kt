@@ -209,10 +209,13 @@ internal fun appleFirstHomeShelves(
     // A format is source-typed or omitted: never infer Album from
     // collectionType=Album or label a sampled catalogue as "Em alta".
     val assigned = mutableSetOf<String>()
-    fun takeUnique(rows: List<ItunesEditorialRelease>, limit: Int): List<ItunesEditorialRelease> {
-        val selected = rows.asSequence()
-            .filter { it.appleScopedId !in assigned }
-            .take(limit).toList()
+    fun takeUnique(
+        rows: List<ItunesEditorialRelease>, limit: Int, diverse: Boolean = false,
+    ): List<ItunesEditorialRelease> {
+        val available = rows.filter { it.appleScopedId !in assigned }
+        val selected = if (diverse) editorialDiversePrefix(available, limit) { row ->
+            row.artistId?.takeIf { it > 0L }?.let { "${row.storefront}:$it" }
+        } else available.take(limit)
         selected.forEach { assigned += it.appleScopedId }
         return selected
     }
@@ -227,11 +230,11 @@ internal fun appleFirstHomeShelves(
     val singleSeed = takeUnique(singlesKind, 1)
     val otherSeed = takeUnique(otherKind, 1)
     val launches = launchSeed + takeUnique(recent, 11 - launchSeed.size)
-    val discovery = takeUnique(clean, if (clean.size >= 12) 5 else 2)
+    val discovery = takeUnique(clean, if (clean.size >= 12) 5 else 2, diverse = true)
     val albums = albumSeed + takeUnique(albumKind, 11)
     val singles = singleSeed + takeUnique(singlesKind, 11)
     val other = otherSeed + takeUnique(otherKind, 11)
-    val more = takeUnique(clean, 16)
+    val more = takeUnique(clean, 16, diverse = true)
 
     val local = existingLocalShelves.mapNotNull { shelf ->
         val items = shelf.items.filter { item ->
@@ -265,21 +268,13 @@ internal fun appleFirstHomeShelves(
 internal fun appleSourceGenreCandidates(
     tag: String,
     appleAlbums: List<ItunesEditorialRelease>,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<ItunesEditorialRelease> {
-    return appleAlbums.asSequence()
-        .filter { album ->
-            AppleExploreGenrePolicy.matches(tag, album.genre) &&
-                album.appleCollectionId > 0L &&
-                album.artistId?.let { it > 0L } == true &&
-                album.appleScopedId ==
-                    "itunes:${album.storefront}:album:${album.appleCollectionId}" &&
-                AppleCatalogBrowseRoute.parse(album.appleScopedId)?.kind ==
-                    ItunesCatalogItemType.ALBUM
-        }
-        .groupBy { it.appleScopedId }
-        .values.mapNotNull { rows ->
-            rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
-        }
+    // Genre and Home share identity, credit and release-date admission.
+    // Resolve conflicting snapshots BEFORE filtering the genre: a second,
+    // contradictory genre observation must not disappear behind the filter.
+    return appleHomeEditorialCandidates(appleAlbums.filter { it.storefront == "br" }, todayIsoDate)
+        .filter { album -> AppleExploreGenrePolicy.matches(tag, album.genre) }
 }
 
 /** Reveal additional verified Apple products, without moving existing shelves. */
@@ -289,11 +284,12 @@ internal fun appleGenreContinuationShelf(
     original: List<HomeShelf>,
     sourceRows: List<ItunesEditorialRelease>,
     revealedCount: Int = 24,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): HomeShelf? {
     if (!selectedProviderIsApple || revealedCount <= 24) return null
     val shownIds = original.flatMap { it.items }
         .mapNotNull { it.browseId }.toMutableSet()
-    val additional = appleSourceGenreCandidates(tag, sourceRows)
+    val additional = appleSourceGenreCandidates(tag, sourceRows, todayIsoDate)
         .drop(24)
         .take((revealedCount - 24).coerceIn(0, 176))
         .map(ItunesEditorialRelease::asAttributableShelfItem)
@@ -313,7 +309,7 @@ internal fun appleFirstGenreShelves(
     todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> {
     // Keep the original curated landing viewport fixed as the source pool grows.
-    val releases = appleSourceGenreCandidates(tag, appleAlbums).take(24)
+    val releases = appleSourceGenreCandidates(tag, appleAlbums, todayIsoDate).take(24)
     val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
     val recentCutoff = today?.minusDays(180)
     val recent = releases.filter { row ->
