@@ -59,4 +59,18 @@ class DiscogsEditorialFreshnessTest {
         assertFalse(retain(previous = UiState.Success(emptyList())))
         assertFalse(retain(previous = UiState.Error("old error")))
     }
+
+    @Test fun partialAndRevokedLandingsNeverReuseTheCompleteSnapshotWindow() {
+        val content = UiState.Success(listOf(one))
+        assertTrue(discogsEditorialSnapshotReusable(
+            startedAt, startedAt + 29_999L, content, completeLanding = false,
+        ))
+        assertFalse(discogsEditorialSnapshotReusable(
+            startedAt, startedAt + 30_000L, content, completeLanding = false,
+        ))
+        assertFalse(discogsEditorialSnapshotReusable(
+            startedAt, startedAt + 1L, content, originalLeaseCurrent = false,
+        ))
+    }
+
 }

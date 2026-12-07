@@ -484,7 +484,9 @@ internal class DiscogsNativeCatalogSession(
     private var genrePagingEpoch = 0L
     private var homeEditorialAtMs = 0L
     private var homeSnapshotLease: ProviderReadLease? = null
+    private var homeLandingComplete = false
     private var genreSnapshotLease: ProviderReadLease? = null
+    private var genreLandingComplete = false
     private var genreEditorialAtMs = 0L
     private var genreEditorialTag: String? = null
     private var activeNativeGenreQuery: com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialQuery? = null
@@ -653,14 +655,16 @@ internal class DiscogsNativeCatalogSession(
             )
             return
         }
-        if (!force && (homeEditorialJob?.isActive == true ||
+        if (!force && (homeEditorialJob?.isActive == true && homeSnapshotLease?.isCurrent() == true ||
             discogsEditorialSnapshotReusable(
                 homeEditorialAtMs, now, _homeEditorial.value,
+                completeLanding = homeLandingComplete,
+                originalLeaseCurrent = homeSnapshotLease?.isCurrent() == true,
             )
         )) return
         val priorAt = homeEditorialAtMs
         val priorShelf = (_homeEditorial.value as? UiState.Success)?.takeIf {
-            homeSnapshotLease?.isCurrent() == true &&
+            homeLandingComplete && homeSnapshotLease?.isCurrent() == true &&
                 discogsEditorialSnapshotReusable(priorAt, now, it) && it.data.isNotEmpty()
         }
         val priorPaging = _homePaging.value.copy(loading = false)
@@ -669,6 +673,8 @@ internal class DiscogsNativeCatalogSession(
         val editorialEpoch = ++homePagingEpoch
         _homePaging.value = if (priorShelf != null) priorPaging else DiscogsHomePageSnapshot()
         if (priorShelf == null) {
+            homeSnapshotLease = lease
+            homeLandingComplete = false
             homeEditorialAtMs = now
             scheduleHomeEditorialExpiry()
             _homeEditorial.value = UiState.Loading
@@ -760,7 +766,8 @@ internal class DiscogsNativeCatalogSession(
                 _homePaging.value = priorPaging.copy(failed = true)
                 return@launch
             }
-            homeSnapshotLease = lease.takeIf { shelves.isNotEmpty() }
+            homeSnapshotLease = lease
+            homeLandingComplete = failure == null
             homeEditorialAtMs = now
             scheduleHomeEditorialExpiry(5L * 60L * 60L * 1_000L - (System.currentTimeMillis() - now))
             _homePaging.value = DiscogsHomePageSnapshot()
@@ -794,7 +801,7 @@ internal class DiscogsNativeCatalogSession(
         ) return
         val queries = discogsHomeGranularQueries()
         if (queries.size != current.cursors.size) return
-        val lease = editorialLease() ?: return
+        val lease = homeSnapshotLease?.takeIf { it.isCurrent() } ?: return
         val epoch = ++homePagingEpoch
         _homePaging.value = current.copy(loading = true, failed = false)
         val job = scope.launch(Dispatchers.IO) {
@@ -803,7 +810,8 @@ internal class DiscogsNativeCatalogSession(
                 stillCurrent = { lease.isCurrent() && homePagingEpoch == epoch },
                 onVerified = { candidate ->
                     val visible = _homePaging.value
-                    if (candidate.masterId !in visible.knownMasterIds) {
+                    if (lease.isCurrent() && homePagingEpoch == epoch &&
+                        candidate.masterId !in visible.knownMasterIds) {
                         _homePaging.value = visible.copy(
                             knownMasterIds = visible.knownMasterIds + candidate.masterId,
                             releases = visible.releases + candidate, loading = true,
@@ -859,15 +867,17 @@ internal class DiscogsNativeCatalogSession(
             return
         }
         if (!force && genreEditorialTag == tag &&
-            (genreEditorialJob?.isActive == true ||
+            (genreEditorialJob?.isActive == true && genreSnapshotLease?.isCurrent() == true ||
                 discogsEditorialSnapshotReusable(
                     genreEditorialAtMs, now, _genreEditorial.value[tag],
+                    completeLanding = genreLandingComplete,
+                    originalLeaseCurrent = genreSnapshotLease?.isCurrent() == true,
                 ))
         ) return
         val priorAt = genreEditorialAtMs
         val priorShelf = (_genreEditorial.value[tag] as? UiState.Success)?.takeIf {
             genreEditorialTag == tag && activeNativeGenreQuery == nativeQuery &&
-                genreSnapshotLease?.isCurrent() == true &&
+                genreLandingComplete && genreSnapshotLease?.isCurrent() == true &&
                 discogsEditorialSnapshotReusable(priorAt, now, it) && it.data.isNotEmpty()
         }
         val priorPaging = _genrePaging.value.copy(loading = false)
@@ -888,6 +898,8 @@ internal class DiscogsNativeCatalogSession(
             return
         }
         if (priorShelf == null) {
+            genreSnapshotLease = lease
+            genreLandingComplete = false
             genreEditorialAtMs = now
             scheduleGenreEditorialExpiry()
             _genreEditorial.value = mapOf(tag to UiState.Loading)
@@ -899,8 +911,9 @@ internal class DiscogsNativeCatalogSession(
                     genreEditorialTag == tag },
                 onProgress = { rows ->
                     val preview = discogsEditorialShelves(rows)
-                    if (priorShelf == null && preview.isNotEmpty()) _genreEditorial.value =
-                        mapOf(tag to UiState.Success(preview))
+                    if (lease.isCurrent() && genrePagingEpoch == editorialEpoch &&
+                        genreEditorialTag == tag && priorShelf == null && preview.isNotEmpty()
+                    ) _genreEditorial.value = mapOf(tag to UiState.Success(preview))
                 },
             ) ?: return@launch
             if (!lease.isCurrent() || genrePagingEpoch != editorialEpoch ||
@@ -924,7 +937,8 @@ internal class DiscogsNativeCatalogSession(
                 _genrePaging.value = priorPaging.copy(failed = true)
                 return@launch
             }
-            genreSnapshotLease = lease.takeIf { shelves.isNotEmpty() }
+            genreSnapshotLease = lease
+            genreLandingComplete = failure == null
             genreEditorialAtMs = now
             scheduleGenreEditorialExpiry(5L * 60L * 60L * 1_000L - (System.currentTimeMillis() - now))
             _genrePaging.value = DiscogsGenrePageSnapshot(tag = tag)
@@ -951,7 +965,7 @@ internal class DiscogsNativeCatalogSession(
         if (current.tag != tag || current.loading ||
             genrePagingJob?.isActive == true
         ) return
-        val lease = editorialLease() ?: return
+        val lease = genreSnapshotLease?.takeIf { it.isCurrent() } ?: return
         val epoch = ++genrePagingEpoch
         _genrePaging.value = current.copy(loading = true, failed = false)
         val job = scope.launch(Dispatchers.IO) {
@@ -960,8 +974,10 @@ internal class DiscogsNativeCatalogSession(
                 stillCurrent = { lease.isCurrent() && genrePagingEpoch == epoch &&
                     genreEditorialTag == tag },
                 onVerified = { candidate ->
-                    appendDiscogsGenreVerified(_genrePaging.value, tag, candidate)?.let {
-                        _genrePaging.value = it
+                    if (lease.isCurrent() && genrePagingEpoch == epoch && genreEditorialTag == tag) {
+                        appendDiscogsGenreVerified(_genrePaging.value, tag, candidate)?.let {
+                            _genrePaging.value = it
+                        }
                     }
                 },
             ) ?: return@launch
@@ -996,23 +1012,30 @@ internal class DiscogsNativeCatalogSession(
                 ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.ITUNES,
             ) == null || editorialLease() == null
         ) editorialArtworkMemo.clear()
-        if (editorialLease() == null) {
+        val editorialDenied = editorialLease() == null
+        if (editorialDenied || homeSnapshotLease?.isCurrent() == false) {
+            homeSnapshotLease = null
+            homeLandingComplete = false
             homeEditorialJob?.cancel()
             homePagingJob?.cancel()
             ++homePagingEpoch
             _homePaging.value = DiscogsHomePageSnapshot()
+            homeEditorialExpiryJob?.cancel()
+            ++homeEditorialExpiryEpoch
+            homeEditorialAtMs = 0L
+            _homeEditorial.value = UiState.Loading
+        }
+        if (editorialDenied || genreSnapshotLease?.isCurrent() == false) {
+            genreSnapshotLease = null
+            genreLandingComplete = false
             genreEditorialJob?.cancel()
             genrePagingJob?.cancel()
             ++genrePagingEpoch
             _genrePaging.value = DiscogsGenrePageSnapshot()
             activeNativeGenreQuery = null
-            homeEditorialExpiryJob?.cancel()
             genreEditorialExpiryJob?.cancel()
-            ++homeEditorialExpiryEpoch
             ++genreEditorialExpiryEpoch
-            homeEditorialAtMs = 0L
             genreEditorialAtMs = 0L
-            _homeEditorial.value = UiState.Loading
             _genreEditorial.value = emptyMap()
         }
         if (lease(ProviderCapability.CATALOG_SEARCH) == null) clearSearch()
