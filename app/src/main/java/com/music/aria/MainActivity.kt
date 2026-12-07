@@ -1733,7 +1733,7 @@ private fun AriaApp(
     val musicBrainzIndexResolution = com.music.aria.ui.rememberMusicBrainzInstalledIndexResolution(
         viewModel, activeMusicBrainzCommunityTag,
     )
-    val canonicalGenreState = com.music.aria.ui.projectCanonicalGenreState(
+    val canonicalGenreDisplay = com.music.aria.ui.projectCanonicalGenreDisplay(
         tag = activeCanonicalGenre?.tag,
         genrePlaylists = activeGenrePlaylists,
         playlistHeading = stringResource(R.string.playlists),
@@ -1766,15 +1766,11 @@ private fun AriaApp(
         communityAuthorized = genreCommunityAccess,
         mbIndexResolution = musicBrainzIndexResolution,
     )
-    val genreMbOwnsReleases = com.music.aria.ui
-        .canonicalGenreShowsMusicBrainzReleases(canonicalGenreState)
-    val genreDiscogsOwnsReleases = com.music.aria.ui
-        .canonicalGenreShowsDiscogsReleases(canonicalGenreState)
-    val genreAppleOwnsReleases = com.music.aria.ui
-        .canonicalGenreShowsAppleReleases(canonicalGenreState)
-    val genreAmsOwnsReleases = com.music.aria.ui.canonicalGenreShowsAmsReleases(canonicalGenreState) ||
-        (!genreMbOwnsReleases && !genreDiscogsOwnsReleases && !genreAppleOwnsReleases &&
-            com.music.aria.ui.canonicalGenreShowsAmsStylePlaylist(canonicalGenreState,activeCanonicalGenre?.tag))
+    val canonicalGenreState = canonicalGenreDisplay.state
+    val genreMbOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogMb
+    val genreDiscogsOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogDiscogs
+    val genreAppleOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogApple
+    val genreAmsOwnsReleases = canonicalGenreDisplay.editorialProvider == catalogAms
     val amsGenrePaging = activeGenrePagingTag?.let { catalogRuntime.amsEditorial.paging[it] }
     val appleGenreAvailable = activeGenrePagingTag?.let { tag ->
         (appleGenreReleases[tag] as? UiState.Success)?.data?.size

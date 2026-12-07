@@ -246,10 +246,83 @@ internal fun projectCanonicalGenreState(
     mbCommunityRows: List<CanonicalCatalogSearchRow> = emptyList(),
     communityAuthorized: Set<ProviderKey> = emptySet(),
     mbIndexResolution: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? = null,
-): UiState<List<HomeShelf>> {
+): UiState<List<HomeShelf>> = projectCanonicalGenreDisplay(
+    tag = tag,
+    genrePlaylists = genrePlaylists,
+    playlistHeading = playlistHeading,
+    appleByTag = appleByTag,
+    musicBrainzRows = musicBrainzRows,
+    ordered = ordered,
+    releasesHeading = releasesHeading,
+    musicBrainzResultTag = musicBrainzResultTag,
+    genreArtists = genreArtists,
+    genrePopular = genrePopular,
+    genrePopularityAuthorized = genrePopularityAuthorized,
+    todayIsoDate = todayIsoDate,
+    discogsByTag = discogsByTag,
+    musicBrainzPaging = musicBrainzPaging,
+    discogsPaging = discogsPaging,
+    appleVisibleCount = appleVisibleCount,
+    amsByTag = amsByTag,
+    amsPagingByTag = amsPagingByTag,
+    nativePopularity = nativePopularity,
+    nativeRecordingEvidence = nativeRecordingEvidence,
+    amsPopularity = amsPopularity,
+    amsRecordingEvidence = amsRecordingEvidence,
+    discogsPopularity = discogsPopularity,
+    discogsRecordingEvidence = discogsRecordingEvidence,
+    communityLabel = communityLabel,
+    itunesCommunity = itunesCommunity,
+    amsCommunity = amsCommunity,
+    discogsCommunity = discogsCommunity,
+    mbCommunityRows = mbCommunityRows,
+    communityAuthorized = communityAuthorized,
+    mbIndexResolution = mbIndexResolution,
+).state
+
+/** Keep the admitted editorial owner separate from the mixed display shelves. */
+internal data class CatalogGenreDisplay(
+    val state: UiState<List<HomeShelf>>,
+    val editorialProvider: ProviderKey?,
+)
+
+internal fun projectCanonicalGenreDisplay(
+    tag: String?,
+    genrePlaylists: List<ListenBrainzPublicPlaylist>,
+    playlistHeading: String,
+    appleByTag: Map<String, UiState<List<ItunesEditorialRelease>>>,
+    musicBrainzRows: UiState<List<CanonicalCatalogSearchRow>>,
+    ordered: List<ProviderKey>,
+    releasesHeading: String,
+    /** The exact requested tag, never inferred from an old MBID row. */
+    musicBrainzResultTag: String? = tag,
+    genreArtists: CanonicalGenreArtistSnapshot? = null,
+    genrePopular: CanonicalGenrePopularSnapshot? = null,
+    genrePopularityAuthorized: Boolean = false,
+    todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+    discogsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
+    musicBrainzPaging: CanonicalGenrePageSnapshot = CanonicalGenrePageSnapshot(),
+    discogsPaging: DiscogsGenrePageSnapshot = DiscogsGenrePageSnapshot(),
+    appleVisibleCount: Int = 24,
+    amsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
+    amsPagingByTag: Map<String?,AmsEditorialPaging> = emptyMap(),
+    nativePopularity: NativeGenrePopularitySnapshot? = null,
+    nativeRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    amsPopularity: NativeGenrePopularitySnapshot? = null,
+    amsRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    discogsPopularity: DiscogsGenrePopularitySnapshot? = null,
+    discogsRecordingEvidence: List<DiscogsGenreRecordingProof> = emptyList(),
+    communityLabel: String? = null,
+    itunesCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    amsCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    discogsCommunity: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>? = null,
+    mbCommunityRows: List<CanonicalCatalogSearchRow> = emptyList(),
+    communityAuthorized: Set<ProviderKey> = emptySet(),
+    mbIndexResolution: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? = null,
+): CatalogGenreDisplay {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
         ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
-    if (tag == null) return UiState.Success(emptyList())
+    if (tag == null) return CatalogGenreDisplay(UiState.Success(emptyList()), null)
     // Do not leave the page forever Loading when Apple's genre contract
     // does not recognize the tag. Only permitted providers can fill releases.
     val appleSupported = AppleExploreGenrePolicy.supports(tag)
@@ -380,10 +453,14 @@ internal fun projectCanonicalGenreState(
         )
     } else base
     val displayed = enrichedBase + listOfNotNull(community)
-    return when {
+    val state = when {
         displayed.isNotEmpty() -> UiState.Success(displayed)
         chosen.state is UiState.Loading -> UiState.Loading
         chosen.state is UiState.Error -> chosen.state
         else -> UiState.Error("Nenhum lançamento disponível nas fontes editoriais habilitadas.")
     }
+    // Optional artist, community and playlist rails are not ownership
+    // evidence. Use exactly the selection that composed the visible landing.
+    val owner = chosen.provider.takeIf { initialReleases.isNotEmpty() && chosen.state is UiState.Success }
+    return CatalogGenreDisplay(state, owner)
 }

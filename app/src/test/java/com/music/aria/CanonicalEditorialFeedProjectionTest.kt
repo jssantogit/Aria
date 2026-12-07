@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -10,6 +11,8 @@ import com.music.aria.ui.projectCanonicalHomeDisplay
 import com.music.aria.ui.projectCanonicalHomeEditorial
 import com.music.aria.ui.projectCanonicalHomeState
 import com.music.aria.ui.projectCanonicalGenreState
+import com.music.aria.ui.projectCanonicalGenreDisplay
+import com.music.aria.ui.CanonicalGenreArtistSnapshot
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import org.junit.Assert.assertEquals
@@ -457,5 +460,34 @@ class CanonicalEditorialFeedProjectionTest {
             ordered = listOf(apple, mb), releasesHeading = "Releases",
         )
         assertEquals(UiState.Loading, pending)
+    }
+
+    @Test fun genrePagingOwnerComesFromSelectionNotTranslatedHeadingOrSupplement() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val source = HomeShelf("Translated editorial room", listOf(
+            ShelfItem("Album", "Artist", null, null, "discogs:release:111"),
+        ), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val artist = CanonicalCatalogSearchRow(
+            musicBrainzId = "11111111-1111-4111-8111-111111111111",
+            kind = CanonicalSearchKind.ARTIST, title = "MusicBrainz member",
+        )
+        fun project(order: List<com.music.aria.data.providers.ProviderKey>, input: UiState<List<HomeShelf>>) =
+            projectCanonicalGenreDisplay(
+                tag = "rock", genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = UiState.Loading, ordered = order,
+                releasesHeading = "Releases", discogsByTag = mapOf("rock" to input),
+                genreArtists = CanonicalGenreArtistSnapshot("rock", listOf(artist)),
+            )
+        val selected = project(listOf(discogs, mb), UiState.Success(listOf(source)))
+        assertEquals(discogs, selected.editorialProvider)
+        assertTrue((selected.state as UiState.Success).data.any {
+            it.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS
+        })
+        val pending = project(listOf(discogs, mb), UiState.Loading)
+        assertEquals(null, pending.editorialProvider)
+        assertTrue(pending.state is UiState.Success) // only the independent artist rail
+        val revoked = project(listOf(mb), UiState.Success(listOf(source)))
+        assertEquals(null, revoked.editorialProvider)
+        assertTrue((revoked.state as UiState.Success).data.none { it == source })
     }
 }
