@@ -13,6 +13,9 @@ import com.music.aria.ui.projectCanonicalHomeState
 import com.music.aria.ui.projectCanonicalGenreState
 import com.music.aria.ui.projectCanonicalGenreDisplay
 import com.music.aria.ui.CanonicalGenreArtistSnapshot
+import com.music.aria.ui.AmsEditorialPaging
+import com.music.aria.ui.CanonicalHomePageSnapshot
+import com.music.aria.ui.CanonicalGenrePageSnapshot
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import org.junit.Assert.assertEquals
@@ -489,5 +492,55 @@ class CanonicalEditorialFeedProjectionTest {
         val revoked = project(listOf(mb), UiState.Success(listOf(source)))
         assertEquals(null, revoked.editorialProvider)
         assertTrue((revoked.state as UiState.Success).data.none { it == source })
+    }
+
+    @Test fun pendingOrEmptyHomeSelectionCannotPublishRetainedPagination() {
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val oldCard = ShelfItem("Old", "Artist", null, null, "apple_music_web:br:album:999")
+        val oldPaging = AmsEditorialPaging(additional=listOf(oldCard),
+            additionalByHeading=mapOf("Lançamentos recentes" to listOf(oldCard)))
+        for (state in listOf(UiState.Loading, UiState.Success(emptyList<HomeShelf>()), UiState.Error("Unavailable"))) {
+            val selected = CatalogEditorialSelection(ams,state)
+            assertEquals(null,selected.admittedProvider)
+            val result = projectCanonicalHomeDisplay(emptyList(),selected,null,amsPaging=oldPaging)
+            assertTrue(result.flatMap { it.items }.none { it == oldCard })
+        }
+        val landing = HomeShelf("Lançamentos recentes",listOf(oldCard.copy(browseId="apple_music_web:br:album:1")),
+            catalogRole=CatalogShelfRole.HOME_RELEASES)
+        val selected = CatalogEditorialSelection(ams,UiState.Success(listOf(landing)))
+        assertEquals(ams,selected.admittedProvider)
+        assertTrue(projectCanonicalHomeDisplay(emptyList(),selected,null,amsPaging=oldPaging)
+            .flatMap { it.items }.contains(oldCard))
+    }
+
+    @Test fun pendingGenreCannotRecreateOldNativeModulesFromRetainedCursor() {
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val tag = "death metal"
+        val stale = ShelfItem("Old", "Artist", null, null, "apple_music_web:br:album:999")
+        val oldPaging = AmsEditorialPaging(additional=listOf(stale),
+            additionalByHeading=mapOf("Lançamentos" to listOf(stale)))
+        val result = projectCanonicalGenreDisplay(
+            tag=tag,genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,ordered=listOf(ams),
+            releasesHeading="Lançamentos",amsByTag=mapOf(tag to UiState.Loading),
+            amsPagingByTag=mapOf(tag to oldPaging),
+        )
+        assertEquals(null,result.editorialProvider)
+        assertEquals(UiState.Loading,result.state)
+    }
+
+    @Test fun pendingMusicBrainzCannotExposeEarlierHomeOrGenreReleasePages() {
+        val row = CanonicalCatalogSearchRow("11111111-1111-4111-8111-111111111111",
+            CanonicalSearchKind.RELEASE_GROUP,"Old release","Artist",releaseKind="Album")
+        val oldHome = CanonicalHomePageSnapshot(todayIsoDate="2026-12-07",rows=listOf(row))
+        val oldGenre = CanonicalGenrePageSnapshot(tag="rock",rows=listOf(row))
+        val home = projectCanonicalHomeDisplay(emptyList(),CatalogEditorialSelection(mb,UiState.Loading),
+            null,musicBrainzPaging=oldHome)
+        assertTrue(home.flatMap { it.items }.none { it.browseId?.contains(row.musicBrainzId) == true })
+        val genre = projectCanonicalGenreDisplay(tag="rock",genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,ordered=listOf(mb),
+            releasesHeading="Lançamentos",musicBrainzPaging=oldGenre)
+        assertEquals(UiState.Loading,genre.state)
+        assertEquals(null,genre.editorialProvider)
     }
 }

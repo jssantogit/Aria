@@ -12,7 +12,12 @@ import com.music.aria.ui.screens.CanonicalSearchKind
 internal data class CatalogEditorialSelection(
     val provider: ProviderKey?,
     val state: UiState<List<HomeShelf>>,
-)
+) {
+    /** Loading is dispatch priority, not permission to expose old page data. */
+    val admittedProvider: ProviderKey? get() = provider.takeIf {
+        (state as? UiState.Success)?.data.orEmpty().any { shelf -> shelf.items.isNotEmpty() }
+    }
+}
 
 /** Selection and dispatch must agree on the same projected content.
  * A successful transport containing only empty shelves is a settled miss. */

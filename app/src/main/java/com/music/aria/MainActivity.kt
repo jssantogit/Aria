@@ -1607,7 +1607,7 @@ private fun AriaApp(
         appleHomeVerifiedPool,
         (canonicalHomeEditorialSelection.state as? UiState.Success)?.data.orEmpty(),
     ).size
-    val homeHasMoreVerified = when (canonicalHomeEditorialSelection.provider) {
+    val homeHasMoreVerified = when (canonicalHomeEditorialSelection.admittedProvider) {
         catalogMb -> canonicalHomePaging.hasMore
         catalogApple -> homeAppleEligibleExtras > appleHomeRevealedCount
         catalogDiscogs -> discogsHomePaging.hasMore
@@ -1615,7 +1615,7 @@ private fun AriaApp(
         else -> false
     }
     val loadNextVerifiedHomePage: () -> Unit = {
-        when (canonicalHomeEditorialSelection.provider) {
+        when (canonicalHomeEditorialSelection.admittedProvider) {
             catalogMb -> viewModel.loadMoreCanonicalHome()
             catalogApple -> viewModel.revealMoreAppleHome()
             catalogDiscogs -> viewModel.discogsNativeCatalog.loadMoreHomeEditorial()
@@ -1938,10 +1938,10 @@ private fun AriaApp(
     com.music.aria.ui.CanonicalGenreGranularPagingEffect(
         tag = "home",
         enabled = selectedTab == TAB_HOME && detail == null &&
-            canonicalHomeEditorialSelection.provider in
+            canonicalHomeEditorialSelection.admittedProvider in
                 setOf(catalogMb, catalogApple, catalogDiscogs, catalogAms),
         hasMore = homeHasMoreVerified,
-        loading = when (canonicalHomeEditorialSelection.provider) {
+        loading = when (canonicalHomeEditorialSelection.admittedProvider) {
             catalogMb -> canonicalHomePaging.loading
             catalogDiscogs -> discogsHomePaging.loading
             catalogAms -> amsHomePaging?.loading == true
@@ -4877,7 +4877,7 @@ private fun AriaApp(
                             editorialArtwork = com.music.aria.ui.rememberDiscogsEditorialArtwork(
                                 viewModel.discogsNativeCatalog,
                                 active = pageRouteKey == "$TAB_KEY$TAB_HOME" &&
-                                    canonicalHomeEditorialSelection.provider == catalogDiscogs,
+                                    canonicalHomeEditorialSelection.admittedProvider == catalogDiscogs,
                                 surfaceKey = "home", state = canonicalHomeState,
                             ),
                             listState = homeListState,
@@ -4910,12 +4910,12 @@ private fun AriaApp(
                             onItemLongPress = onShelfLongPress,
                             signedIn = true,
                             editorialAttribution = if (
-                                canonicalHomeEditorialSelection.provider ==
+                                canonicalHomeEditorialSelection.admittedProvider ==
                                     com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS
                             ) "Dados fornecidos pelo Discogs · Abrir fonte" to
                                 "https://www.discogs.com/" else null,
                             leadHero = true,
-                            loadingMore = when (canonicalHomeEditorialSelection.provider) {
+                            loadingMore = when (canonicalHomeEditorialSelection.admittedProvider) {
                                 catalogMb -> canonicalHomePaging.loading
                                 catalogDiscogs -> discogsHomePaging.loading
                                 catalogAms -> amsHomePaging?.loading == true
@@ -4924,12 +4924,12 @@ private fun AriaApp(
                             onAdditionalGenrePage = if (
                                 homeHasMoreVerified
                             ) ({ loadNextVerifiedHomePage() }) else null,
-                            modulePagingRoles = if (canonicalHomeEditorialSelection.provider == catalogAms)
+                            modulePagingRoles = if (canonicalHomeEditorialSelection.admittedProvider == catalogAms)
                                 amsHomePaging?.homeModuleRoles.orEmpty() else emptySet(),
                             onModuleRowEnd = { role ->
                                 if (pageRouteKey == "$TAB_KEY$TAB_HOME" &&
                                     selectedTab == TAB_HOME && detail == null &&
-                                    canonicalHomeEditorialSelection.provider == catalogAms)
+                                    canonicalHomeEditorialSelection.admittedProvider == catalogAms)
                                     viewModel.appleMusicWebEditorialUi.loadHomeModuleNext(role)
                             },
                             currentSong = player.song,
