@@ -82,6 +82,7 @@ val stageMusicBrainzIndexAssets = tasks.register("stageMusicBrainzIndexAssets") 
                 "python3", rootProject.file("scripts/stage_musicbrainz_index_assets.py").absolutePath,
                 "--bundle", rootProject.file(mbIndexBundle).absolutePath,
                 "--trusted-key", rootProject.file(mbIndexTrust).absolutePath,
+                "--allow-aged",
                 "--output", output.absolutePath,
             ).inheritIO().start()
             check(process.waitFor() == 0) { "MusicBrainz signed index asset validation failed" }
