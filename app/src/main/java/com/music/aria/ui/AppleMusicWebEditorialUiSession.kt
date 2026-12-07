@@ -133,7 +133,11 @@ internal fun amsHomeWithTrendingContinuation(
     for ((heading,extra) in extras) {
         if (extra.isEmpty()) continue
         val role = roles.getValue(heading)
-        val index = result.indexOfFirst { it.matchesCatalogRole(role, heading) }
+        val matches = result.indices.filter { result[it].matchesCatalogRole(role, heading) }
+        // The legacy continuation carries a role/heading, not a room identity.
+        // Never append its contents arbitrarily to the first ambiguous room.
+        if (matches.size > 1) continue
+        val index = matches.singleOrNull() ?: -1
         result = if (index < 0) result + HomeShelf(heading,extra.distinctBy { it.browseId }, catalogRole = role)
         else result.mapIndexed { i,shelf ->
             if (i == index) shelf.copy(items=(shelf.items + extra).distinctBy { it.browseId }, catalogRole = role) else shelf
@@ -163,10 +167,13 @@ internal fun amsGenreWithPlaylistContinuation(
         }
         if (valid.isEmpty()) continue
         val role = if (heading == "Lançamentos") CatalogShelfRole.GENRE_RELEASES else amsGenreModuleRole(heading)
-        val index = result.indexOfFirst { shelf ->
+        val matches = result.indices.filter { index ->
+            val shelf = result[index]
             if (role != null) shelf.matchesCatalogRole(role, heading)
             else shelf.catalogRole == null && shelf.title == heading
         }
+        if (matches.size > 1) continue
+        val index = matches.singleOrNull() ?: -1
         result = if (index < 0) result + HomeShelf(heading,valid.distinctBy { it.browseId }, catalogRole = role)
             else result.mapIndexed { i,shelf ->
                 if (i == index) shelf.copy(items=(shelf.items + valid).distinctBy { it.browseId }, catalogRole = role) else shelf
@@ -292,16 +299,20 @@ internal class AppleMusicWebEditorialUiSession(
         val revoked = reads.filterValues { it.owner !== current || !it.lease.isCurrent() }.keys.toList()
         for (key in revoked) {
             reads.remove(key)?.job?.cancel()
-            publish(key, null)
-            publishPaging(key,null)
+            publishLanding(key, null, null)
         }
     }
 
-    private fun publish(tag: String?, value: UiState<List<HomeShelf>>?) {
+    /** Landing and its cursor generation are one observable transaction. */
+    private fun publishLanding(
+        tag: String?, value: UiState<List<HomeShelf>>?, paging: AmsEditorialPaging?,
+    ) {
         val previous = _state.value
-        _state.value = if (tag == null) previous.copy(home = value ?: UiState.Loading)
+        val updated = if (tag == null) previous.copy(home = value ?: UiState.Loading)
         else previous.copy(genres = if (value == null) previous.genres - tag
             else previous.genres + (tag to value))
+        _state.value = updated.copy(paging = if (paging == null) previous.paging - tag
+            else previous.paging + (tag to paging))
     }
 
     private fun publishPaging(tag: String?, paging: AmsEditorialPaging?) {
@@ -369,8 +380,7 @@ internal class AppleMusicWebEditorialUiSession(
             if (gate() !== prior.owner || !prior.lease.isCurrent() ||
                 result == ProviderCallResult.Denied || result == ProviderCallResult.Stale) {
                 reads.remove(tag)
-                publish(tag,null)
-                publishPaging(tag,null)
+                publishLanding(tag, null, null)
                 return@launch
             }
             val currentPaging = _state.value.paging[tag] ?: return@launch
@@ -479,8 +489,7 @@ internal class AppleMusicWebEditorialUiSession(
             _state.value.paging[tag]?.copy(loading=false, activeRequest=null, queuedRoles=emptySet()) else null
         reads.remove(tag)?.job?.cancel()
         if (retained == null) {
-            publish(tag, UiState.Loading)
-            publishPaging(tag,null)
+            publishLanding(tag, UiState.Loading, null)
         } else publishPaging(tag,retainedPaging)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val result = try {
@@ -492,8 +501,7 @@ internal class AppleMusicWebEditorialUiSession(
             if (gate() !== owner || !lease.isCurrent() ||
                 result == ProviderCallResult.Denied || result == ProviderCallResult.Stale) {
                 reads.remove(tag)
-                publish(tag, null)
-                publishPaging(tag,null)
+                publishLanding(tag, null, null)
                 return@launch
             }
             val outcome = (result as? ProviderCallResult.Success)?.value
@@ -502,7 +510,9 @@ internal class AppleMusicWebEditorialUiSession(
                 is AppleMusicWebOutcome.Partial -> outcome.value.takeIf { it.shelves.isNotEmpty() }
                 else -> null
             }
-            if (page == null && retained != null && prior != null &&
+            // A nonempty partial response still cannot establish that missing
+            // modules disappeared or that the previous cursor was exhausted.
+            if (outcome !is AppleMusicWebOutcome.Complete && retained != null && prior != null &&
                 now() - prior.started in 0L until 15L * 60L * 1000L) {
                 // Failure must not extend the old snapshot's age or consume its
                 // cursors. Explicit contradictions still remove old cards.
@@ -513,11 +523,12 @@ internal class AppleMusicWebEditorialUiSession(
                 })
                 return@launch
             }
-            publish(tag, if (page == null) UiState.Error("Catálogo editorial indisponível.")
+            publishLanding(tag, if (page == null) UiState.Error("Catálogo editorial indisponível.")
                 else UiState.Success(page.shelves.map { shelf ->
                     shelf.copy(items=shelf.items.filterNot { it.browseId in page.rejectedIds })
-                }.filter { it.items.isNotEmpty() }))
-            publishPaging(tag,page?.let { AmsEditorialPaging(pending=it.pending,rejectedIds=it.rejectedIds) })
+                }.filter { it.items.isNotEmpty() }),
+                page?.let { AmsEditorialPaging(pending=it.pending,rejectedIds=it.rejectedIds,
+                    failed=outcome is AppleMusicWebOutcome.Partial) })
         }
         reads[tag] = Read(owner, lease, started, job)
         val unregister = lease.cancelJobOnRevoke(job)

@@ -469,7 +469,7 @@ class CanonicalEditorialFeedProjectionTest {
         ), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
         val artist = CanonicalCatalogSearchRow(
             musicBrainzId = "11111111-1111-4111-8111-111111111111",
-            kind = CanonicalSearchKind.ARTIST, title = "MusicBrainz member",
+            kind = CanonicalSearchKind.ARTIST, title = "MusicBrainz member", subtitle = null,
         )
         fun project(order: List<com.music.aria.data.providers.ProviderKey>, input: UiState<List<HomeShelf>>) =
             projectCanonicalGenreDisplay(

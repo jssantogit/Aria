@@ -478,4 +478,69 @@ class AppleMusicWebEditorialUiSessionTest {
         assertFalse(session.containsCard(null,shelf.items.single()))
     }
 
+
+    @Test fun nonemptyPartialLandingDoesNotReplaceIndependentModulesOrRenewOldProof(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val rejected = shelf.items.single()
+        val valid = rejected.copy(browseId="apple_music_web:br:album:12")
+        val other = HomeShelf("Other",listOf(rejected.copy(browseId="apple_music_web:br:album:13")),
+            catalogRole=CatalogShelfRole.HOME_NEW_THIS_WEEK)
+        val first = shelf.copy(items=listOf(rejected,valid))
+        val partial = shelf.copy(items=listOf(rejected.copy(browseId="apple_music_web:br:album:14")))
+        var clock = 1000L
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                when (++calls) {
+                    1 -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                        AmsEditorialPage(listOf(first,other),listOf(request))))
+                    2 -> ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                        AmsEditorialPage(listOf(partial),rejectedIds=setOf(requireNotNull(rejected.browseId))),
+                        AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
+                    else -> ProviderCallResult.Failed(java.io.IOException("temporary"))
+                }
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        clock += 14L*60L*1000L
+        session.loadHome(force=true); yield()
+        val state = session.state.value
+        assertEquals(listOf(first.copy(items=listOf(valid)),other),(state.home as UiState.Success).data)
+        assertEquals(listOf(request),state.paging[null]!!.pending)
+        assertTrue(state.paging[null]!!.failed)
+        assertFalse(session.containsCard(null,rejected))
+        assertTrue(session.containsCard(null,valid))
+        assertFalse(session.containsCard(null,partial.items.single()))
+        clock += 60L*1000L
+        session.loadHome(); yield()
+        assertEquals(3,calls)
+        assertTrue(session.state.value.home is UiState.Error)
+        assertNull(session.state.value.paging[null])
+    }
+
+    @Test fun coldPartialLandingKeepsVerifiedContentAndMarksIncompleteRead(): Unit = runBlocking {
+        val g = gate()
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            { ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                AmsEditorialPage(listOf(shelf)), AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)) },
+            { _,_,_ -> error("unexpected genre") })
+        session.loadHome(); yield()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        assertTrue(session.state.value.paging[null]!!.failed)
+    }
+
+    @Test fun ambiguousRoomContinuationCannotSilentlyAppendToFirstRoom() {
+        val first = shelf.copy(catalogRole=CatalogShelfRole.HOME_RELEASES,moreBrowseId="room:a")
+        val second = first.copy(moreBrowseId="room:b")
+        val extra = shelf.items.single().copy(browseId="apple_music_web:br:album:11")
+        val paging = AmsEditorialPaging(additional=listOf(extra),
+            additionalByHeading=mapOf(first.title to listOf(extra)))
+        assertEquals(listOf(first,second),amsHomeWithTrendingContinuation(listOf(first,second),paging))
+        assertEquals(listOf(extra),amsEditorialContinuationShelf(listOf(first,second),paging,false)?.items)
+        val genreA = first.copy(title="Lançamentos",catalogRole=CatalogShelfRole.GENRE_RELEASES)
+        val genreB = second.copy(title="Lançamentos",catalogRole=CatalogShelfRole.GENRE_RELEASES)
+        assertEquals(listOf(genreA,genreB),amsGenreWithPlaylistContinuation(listOf(genreA,genreB),
+            paging.copy(additionalByHeading=mapOf("Lançamentos" to listOf(extra)))))
+    }
 }
