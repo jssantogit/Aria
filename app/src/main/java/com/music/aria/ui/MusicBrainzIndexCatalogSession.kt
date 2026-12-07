@@ -83,7 +83,7 @@ internal class MusicBrainzIndexCatalogSession(
             try {
                 val prepared = withContext(Dispatchers.IO) {
                     if (!authorized()) return@withContext null
-                    val manifest = config.provisioner.currentManifest(
+                    val manifest = config.prepareManifest(
                         wallClock(), MAX_SNAPSHOT_SECONDS, ::authorized,
                     ) ?: return@withContext null
                     val descriptor = manifest.discoveryDescriptor(exactTag, nativeGenreMbid) ?: return@withContext null
