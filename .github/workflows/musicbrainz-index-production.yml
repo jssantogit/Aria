@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The first publication consumes the exact code already validated by the synthetic gate.
-          ref: ${{ github.event_name == 'push' && '12a34cb4cf943a58f9c4243b686d09f9469def19' || github.sha }}
+          ref: ${{ (github.event_name == 'push' || inputs.approved_bootstrap == true) && '12a34cb4cf943a58f9c4243b686d09f9469def19' || github.sha }}
           persist-credentials: false
       - name: Require exact green synthetic bootstrap validation
         if: github.event_name == 'push' || inputs.approved_bootstrap == true
