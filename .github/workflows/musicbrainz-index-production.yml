@@ -1,9 +1,6 @@
 name: MusicBrainz · production index provisioning
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/dynamic-catalog-completion-20261206]
-    paths: ['.github/workflows/musicbrainz-index-production.yml']
 permissions:
   contents: read
   actions: read
@@ -135,7 +132,7 @@ jobs:
             :app:stageMusicBrainzIndexAssets :app:testDevDebugUnitTest \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
-          diff -r "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets app/build/outputs/apk/dev/debug
+          diff -r "$RUNNER_TEMP/mb-verified-assets" app/build/generated/musicbrainzIndexAssets
           echo 'MB_PRODUCTION_ANDROID_ASSETS_VERIFIED'
       - name: Assemble Android APK with mandatory verified index
         run: |
