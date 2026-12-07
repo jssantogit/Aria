@@ -380,16 +380,23 @@ internal fun projectCanonicalGenreDisplay(
         revealedCount = appleVisibleCount,
         todayIsoDate = todayIsoDate,
     )
-    val nativeArtists = if (chosen.admittedProvider == BuiltInProviderKeys.ITUNES)
+    // Direct style membership and explicit native member artists already
+    // fulfill the artist-discovery function. Curated playlist credits and
+    // artist essentials do not establish that same direct genre membership.
+    // Never merge artist IDs across providers by displayed name.
+    val hasDirectMemberArtists = releases.any { shelf ->
+        shelf.items.isNotEmpty() && (
+            shelf.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS ||
+                (chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+                    shelf.catalogRole == CatalogShelfRole.GENRE_STYLE_ARTISTS)
+            )
+    }
+    val nativeArtists = if (!hasDirectMemberArtists && chosen.admittedProvider == BuiltInProviderKeys.ITUNES)
         appleEditorialMemberArtists(releases, appleSourceGenreCandidates(
             tag, (appleByTag[tag] as? UiState.Success)?.data.orEmpty(), todayIsoDate,
         ), CatalogEditorialSurface.GENRE) else null
-    // Use the selected source's actual credited artist IDs when present.
-    // Otherwise retain the independent MusicBrainz membership rail; never
-    // merge same-name artists or present two rival membership modules.
-    val knownArtists = nativeArtists ?: genreArtists?.takeIf {
-        it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in eligibleProviders &&
-            releases.none { shelf -> shelf.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS }
+    val knownArtists = if (hasDirectMemberArtists) null else nativeArtists ?: genreArtists?.takeIf {
+        it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in eligibleProviders
     }?.let(::canonicalGenreArtistsShelf)
     val nativePopular = if (chosen.admittedProvider == BuiltInProviderKeys.ITUNES &&
         chosen.state is UiState.Success && releases.isNotEmpty())
