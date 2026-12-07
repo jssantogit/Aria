@@ -31,12 +31,12 @@ def read_bounded(path, cap):
     return data
 
 
-def decode_manifest(data, now):
+def decode_manifest(data, now, allow_aged=False):
     header_size = struct.calcsize(">8sHqqH")
     magic, version, generation, snapshot, count = struct.unpack_from(">8sHqqH", data)
     if magic != b"ARIAMBMF" or version != 1 or not 1 <= count <= 8192:
         raise ValueError("invalid index manifest header")
-    if not 0 <= now - snapshot <= MAX_AGE_SECONDS:
+    if snapshot < 0 or snapshot > now or (not allow_aged and now - snapshot > MAX_AGE_SECONDS):
         raise ValueError("expired or future index snapshot")
     offset, entries = header_size, []
     for _ in range(count):
@@ -58,7 +58,7 @@ def decode_manifest(data, now):
     return entries
 
 
-def stage(bundle, trusted_key, destination, now=None):
+def stage(bundle, trusted_key, destination, now=None, *, allow_aged=False):
     bundle, trusted_key, destination = map(Path, (bundle, trusted_key, destination))
     now = int(time.time()) if now is None else now
     if trusted_key.resolve().is_relative_to(bundle.resolve()):
@@ -92,7 +92,7 @@ def stage(bundle, trusted_key, destination, now=None):
         openssl("dgst", "-sha256", "-verify", pem, "-signature", data / "signature.der",
                 data / "manifest.bin")
         pem.unlink()
-        entries = decode_manifest(manifest, now)
+        entries = decode_manifest(manifest, now, allow_aged)
         for i, entry in enumerate(entries):
             name = f"shard-{i}.bin"
             payload = read_bounded(bundle / name, min(entry.size, MAX_BYTES))
@@ -111,5 +111,6 @@ if __name__ == "__main__":
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--trusted-key", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--allow-aged", action="store_true", help="Reuse authenticated existing snapshot as candidate seed")
     args = parser.parse_args()
-    print("MB_INDEX_ASSETS_VERIFIED entries=" + str(stage(args.bundle, args.trusted_key, args.output)))
+    print("MB_INDEX_ASSETS_VERIFIED entries=" + str(stage(args.bundle, args.trusted_key, args.output, allow_aged=args.allow_aged)))
