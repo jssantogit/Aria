@@ -651,7 +651,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         room: AppleMusicWebRoomRef, kind: AppleMusicWebKind, limit: Int = 25,
         cursor: String? = null,
     ): AppleMusicWebRoomPage {
-        require(kind in setOf(AppleMusicWebKind.SONG, AppleMusicWebKind.ALBUM, AppleMusicWebKind.PLAYLIST))
+        require(kind in setOf(AppleMusicWebKind.SONG, AppleMusicWebKind.ALBUM, AppleMusicWebKind.PLAYLIST, AppleMusicWebKind.ARTIST))
         require(limit in 1..100 && room.id.matches(Regex("[0-9]{1,12}")))
         val sf = storefront(room.storefront)
         val path = "/v1/editorial/$sf/rooms/" + room.id + "/contents"

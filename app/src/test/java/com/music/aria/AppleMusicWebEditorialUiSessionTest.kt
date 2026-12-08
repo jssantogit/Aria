@@ -190,7 +190,7 @@ class AppleMusicWebEditorialUiSessionTest {
                 else ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(songShelf))))
             })
         session.loadHome(); yield()
-        assertEquals(setOf(role), session.state.value.paging[null]!!.homeModuleRoles)
+        assertEquals(setOf(CatalogShelfRole.HOME_RELEASES,role), session.state.value.paging[null]!!.homeModuleRoles)
         session.loadHomeModuleNext(CatalogShelfRole.HOME_ALBUMS); yield()
         assertTrue(calls.isEmpty())
         session.loadHomeModuleNext(role); yield()
@@ -199,7 +199,7 @@ class AppleMusicWebEditorialUiSessionTest {
         session.loadHomeModuleNext(role); yield()
         assertEquals(listOf(trending, trending), calls)
         assertEquals(listOf(release), session.state.value.paging[null]!!.pending)
-        assertEquals(emptySet<CatalogShelfRole>(), session.state.value.paging[null]!!.homeModuleRoles)
+        assertEquals(setOf(CatalogShelfRole.HOME_RELEASES), session.state.value.paging[null]!!.homeModuleRoles)
         assertEquals(songShelf.items, session.state.value.paging[null]!!.additional)
         session.loadHomeModuleNext(role); yield()
         assertEquals(2, calls.size)
@@ -224,13 +224,13 @@ class AppleMusicWebEditorialUiSessionTest {
             readNext = { request ->
                 calls++
                 if (request == next) ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
-                    AmsEditorialPage(listOf(HomeShelf("Lançamentos",listOf(extra))),curator=curator)))
+                    AmsEditorialPage(listOf(HomeShelf("Lançamentos",listOf(extra),catalogRole=CatalogShelfRole.GENRE_RELEASES)),curator=curator)))
                 else ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
                     AmsEditorialPage(emptyList(),curator=curator,rejectedIds=rejected),
                     AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
             })
         session.loadGenre("heavy metal"); yield()
-        session.loadNext("heavy metal"); yield()
+        session.loadGenreModuleNext("heavy metal",CatalogShelfRole.GENRE_RELEASES); yield()
         assertTrue(session.containsCard("heavy metal",original))
         assertTrue(session.containsCard("heavy metal",extra))
         session.loadNext("heavy metal"); yield()

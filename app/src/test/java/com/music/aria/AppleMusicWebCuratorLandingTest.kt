@@ -97,4 +97,27 @@ class AppleMusicWebCuratorLandingTest {
         assertEquals(1,(result as AppleMusicWebOutcome.Partial).value.roomFailures)
         assertTrue(result.value.albums.isEmpty())
     }
+
+    @Test fun curatorArtistRoomAcceptsOnlyArtistResourcesAndNativeCursor() = runBlocking {
+        val gate = ProviderPolicyGate(policy(editorial))
+        val room = AppleMusicWebRoomRef("br","976439585","456","Artistas que amamos")
+        val requests = mutableListOf<Map<String,String>>()
+        val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { cap,path,args ->
+            assertEquals(editorial,cap)
+            assertEquals("/v1/editorial/br/rooms/456/contents",path)
+            requests += args
+            if (args["offset"] == "12") """{"data":[{"id":"3","type":"artists","attributes":{"name":"Second artist"}}]}"""
+            else """{"data":[{"id":"1","type":"artists","attributes":{"name":"Artist"}},{"id":"2","type":"albums","attributes":{"name":"Album"}}],"next":"/v1/editorial/br/rooms/456/contents?offset=12"}"""
+        })
+        val gateway = AppleMusicWebEditorialGateway(catalog,gate)
+        val first = (gateway.roomContents(room,AppleMusicWebKind.ARTIST,12) as ProviderCallResult.Success)
+            .value.outcome as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("1"),first.value.items.map { it.id })
+        assertEquals(AppleMusicWebKind.ARTIST,first.value.items.single().kind)
+        val second = (gateway.roomContents(room,AppleMusicWebKind.ARTIST,12,first.value.nextCursor) as ProviderCallResult.Success)
+            .value.outcome as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("3"),second.value.items.map { it.id })
+        assertEquals(2,requests.size)
+    }
+
 }
