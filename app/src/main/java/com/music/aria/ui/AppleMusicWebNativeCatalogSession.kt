@@ -970,7 +970,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 ?: amsGenreModuleRole(heading))
         }.filter { it.items.isNotEmpty() }
         if (amsStyleCoverage(rails,storefront).needsEnrichment) {
-            val fallback = searchedStylePlaylists(tag,storefront,composition.excludedIds,styleArtistCache)
+            val fallback = searchedStylePlaylists(tag,storefront,composition.excludedIds,styleArtistCache,
+                rejectedIds=composition.rejectedIds,knownReleaseIds=amsStyleCoverage(rails,storefront).releases)
             if (!editorialCurrent() || !gate.accept(searchTicket) || fallback == ProviderCallResult.Stale)
                 return ProviderCallResult.Stale
             if (fallback == ProviderCallResult.Denied) return ProviderCallResult.Denied
@@ -1450,11 +1451,16 @@ internal class AppleMusicWebNativeCatalogSession(
     }
 
     private suspend fun searchedStylePlaylists(tag: String, market: String, existing: Set<String>,
-        artistCache: MutableMap<String,AppleMusicWebArtist>):
+        artistCache: MutableMap<String,AppleMusicWebArtist>,
+        rejectedIds: Set<String>, knownReleaseIds: Set<String>):
         ProviderCallResult<List<HomeShelf>> = admitted(editorial) { gateway ->
             val candidates = mutableListOf<AppleMusicWebItem>()
             val examined=linkedMapOf<String,AppleMusicWebItem>()
-            for (query in (amsStyleDiscoveryQueries(tag)+listOf("$tag essentials","$tag classics")).distinct()) {
+            val queries=if (knownReleaseIds.size<4)
+                listOf("new music $tag","novidades ${amsStyleDiscoveryQueries(tag).last()}") +
+                    amsStyleDiscoveryQueries(tag)+listOf("$tag essentials","$tag classics")
+                else amsStyleDiscoveryQueries(tag)+listOf("$tag essentials","$tag classics")
+            for (query in queries.distinct()) {
                 when (val read = gateway.search(AppleMusicWebKind.PLAYLIST,query,market,limit=25)) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
@@ -1514,7 +1520,10 @@ internal class AppleMusicWebNativeCatalogSession(
                     thumbnailUrl=appleMusicWebArtworkUrl(identity.artworkUrl),videoId=null,
                     browseId=identity.scopedId,appleStoreUrl=appleMusicWebVerifiedStoreUrl(identity))
                 playlistSongs += record.tracks
-                val ids = amsStylePlaylistAlbumIds(record,market,existing + albums.mapNotNull { it.browseId })
+                // Album membership already visible in another module is
+                // not evidence that its recent release placement was admitted.
+                val ids = amsStylePlaylistAlbumIds(record,market,rejectedIds +
+                    playlistAlbumMetadata.map { it.scopedId })
                 val metadata = mutableListOf<AppleMusicWebItem>()
                 for (batch in amsStylePlaylistHydrationIds(record,market,ids).chunked(25)) {
                     when (val read = gateway.linkedAlbumMetadata(batch,market)) {
@@ -1526,9 +1535,10 @@ internal class AppleMusicWebNativeCatalogSession(
                         is ProviderCallResult.Success -> metadata +=
                             (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
                     }
-                    val recent=amsStyleRecentReleaseShelf(ids,market,metadata)?.items?.size ?: 0
+                    val recent=amsStyleRecentReleaseShelf(ids,market,metadata)?.items.orEmpty()
+                        .mapNotNull { it.browseId }.toSet()
                     if ((amsStyleTrackAlbumShelf(ids,market,metadata)?.items?.size ?: 0) >= 24 &&
-                        (recent>=4 || metadata.size>=50)) break
+                        (knownReleaseIds.union(recent).size>=4 || metadata.size>=50)) break
                 }
                 albums += amsStyleTrackAlbumShelf(ids,market,metadata)?.items.orEmpty()
                 playlistAlbumMetadata += metadata.filter { it.id in ids }
@@ -1540,7 +1550,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 "playlist-gap tag=$tag candidates="+examined.values.take(20).joinToString(";") {
                     "${it.id}:${it.title}:${it.artistName}:${it.playlistType}"
                 })
-            val enrichment = when(val result=enrichPlaylistStyle(gateway,tag,market,albums,playlistAlbumMetadata,artistCache=artistCache)) {
+            val enrichment = when(val result=enrichPlaylistStyle(gateway,tag,market,albums,playlistAlbumMetadata,
+                knownReleaseIds=knownReleaseIds,artistCache=artistCache)) {
                 ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                 ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                 is ProviderCallResult.Failed -> return@admitted result
@@ -1548,7 +1559,8 @@ internal class AppleMusicWebNativeCatalogSession(
             }
             ProviderCallResult.Success(listOfNotNull(
                 playlists.distinctBy { it.browseId }.takeIf { it.isNotEmpty() }?.let { HomeShelf("Playlists",it, catalogRole = CatalogShelfRole.GENRE_PLAYLISTS) },
-                albums.distinctBy { it.browseId }.takeIf { it.isNotEmpty() }?.let { HomeShelf("Álbuns das playlists",it, catalogRole = CatalogShelfRole.GENRE_PLAYLIST_ALBUMS) },
+                albums.distinctBy { it.browseId }.filterNot { it.browseId in existing }
+                    .takeIf { it.isNotEmpty() }?.let { HomeShelf("Álbuns das playlists",it, catalogRole = CatalogShelfRole.GENRE_PLAYLIST_ALBUMS) },
                 amsStyleSongShelf(playlistSongs,market,null),
             ) + enrichment.shelves)
         }
