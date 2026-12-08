@@ -198,6 +198,21 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         }
     }
 
+    /** Apple catalog rows may expose artist identity in relationship linkage
+     * rather than the optional attribute. A missing name is not an ID; a
+     * conflicting or ambiguous relationship must not nominate an artist. */
+    private fun nativeArtistId(raw: JsonObject, attr: JsonObject): String? {
+        val explicit=attr.str("artistId")?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) }
+        val relationship=raw.obj("relationships")?.obj("artists") ?: return explicit
+        val data=relationship["data"] as? JsonArray ?: return null
+        if (relationship.str("next") != null || data.size != 1) return null
+        val row=data.singleOrNull() as? JsonObject ?: return null
+        val id=row.str("id")?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) } ?: return null
+        if (row.str("type") != AppleMusicWebKind.ARTIST.apiType ||
+            (explicit != null && explicit != id)) return null
+        return id
+    }
+
     private fun convert(raw: JsonObject, sf: String): AppleMusicWebItem? {
         val kind = AppleMusicWebKind.entries.firstOrNull { it.apiType == raw.str("type") }
             ?: return null
@@ -226,7 +241,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 (attr["previews"] as? JsonArray).orEmpty().firstNotNullOfOrNull {
                     appleMusicWebAudioPreviewUrl((it as? JsonObject)?.str("url"))
                 } else null,
-            artistName = if (kind == AppleMusicWebKind.PLAYLIST) attr.str("curatorName") else attr.str("artistName"), artistId = attr.str("artistId"),
+            artistName = if (kind == AppleMusicWebKind.PLAYLIST) attr.str("curatorName") else attr.str("artistName"), artistId = if (kind in setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.SONG)) nativeArtistId(raw,attr) else attr.str("artistId"),
             albumId = attr.str("albumId"),
             albumName = attr.str("albumName"),
             artworkUrl = attr.obj("artwork")?.str("url")?.takeIf { it.startsWith("https://") },
@@ -935,7 +950,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         val sf = storefront(country)
         ids.forEach { resourceId(it,AppleMusicWebKind.ALBUM) }
         val body = parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY,
-            "/v1/catalog/$sf/albums",mapOf("ids" to ids.joinToString(","))))
+            "/v1/catalog/$sf/albums",mapOf("ids" to ids.joinToString(","),"include" to "artists")))
         if ("errors" in body || body["data"] !is JsonArray)
             throw AppleMusicWebProtocolException("Invalid linked album metadata envelope")
         val seen = hashSetOf<String>()

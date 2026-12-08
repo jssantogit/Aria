@@ -120,4 +120,24 @@ class AppleMusicWebCuratorLandingTest {
         assertEquals(2,requests.size)
     }
 
+
+    @Test fun albumMetadataRequestsAndValidatesNativeArtistLinkage() = runBlocking {
+        val gate=ProviderPolicyGate(policy(editorial))
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { cap,path,args ->
+            assertEquals(editorial,cap)
+            assertEquals("/v1/catalog/br/albums",path)
+            assertEquals("artists",args["include"])
+            assertEquals("1,2,3,4",args["ids"])
+            """{"data":[
+            {"id":"1","type":"albums","attributes":{"name":"First"},"relationships":{"artists":{"data":[{"id":"10","type":"artists"}]}}},
+            {"id":"2","type":"albums","attributes":{"name":"Second","artistId":"11"},"relationships":{"artists":{"data":[{"id":"12","type":"artists"}]}}},
+            {"id":"3","type":"albums","attributes":{"name":"Third"},"relationships":{"artists":{"data":[{"id":"13","type":"artists"},{"id":"14","type":"artists"}]}}},
+            {"id":"4","type":"albums","attributes":{"name":"Fourth","artistId":"15"}}
+            ]}"""
+        })
+        val result=(AppleMusicWebEditorialGateway(catalog,gate).linkedAlbumMetadata(listOf("1","2","3","4"),"br")
+            as ProviderCallResult.Success).value.outcome as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("10",null,null,"15"),result.value.map { it.artistId })
+    }
+
 }
