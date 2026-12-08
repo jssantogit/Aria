@@ -682,6 +682,12 @@ internal class AppleMusicWebNativeCatalogSession(
     private var reader: AppleMusicWebEditorialGateway? = null
     // Optional live-audit sink; no output or allocation of diagnostic rows in production.
     internal var styleAudit: ((String) -> Unit)? = null
+    // Aggregate-only trace: no source titles, IDs, URLs or card payloads.
+    internal var styleQualityAudit: ((String) -> Unit)? = null
+    private fun traceStyle(tag: String, stage: String, status: String, counts: String = "") {
+        styleQualityAudit?.invoke("tag=$tag|stage=$stage|status=$status" +
+            counts.takeIf { it.isNotEmpty() }?.let { "|$it" }.orEmpty())
+    }
 
     constructor(context: Context) : this(
         currentGate = { ProviderRuntime.gateOrNull() },
@@ -933,6 +939,10 @@ internal class AppleMusicWebNativeCatalogSession(
             is AppleMusicWebOutcome.Unavailable -> AmsEditorialPage(emptyList())
         }
         val composition = amsMergeStyleMetadataShelf(discovery?.albums,page.shelves,storefront)
+        traceStyle(tag,"curator","observed",
+            "read=${when(outcome) { is AppleMusicWebOutcome.Complete -> "complete"; is AppleMusicWebOutcome.Partial -> outcome.reason.name; else -> "unavailable" }}|releases=${amsStyleCoverage(page.shelves,storefront).releases.size}|afterMerge=${amsStyleCoverage(composition.shelves,storefront).releases.size}|conflicts=${composition.rejectedIds.size}")
+        traceStyle(tag,"exact-metadata","observed",
+            "releases=${discovery?.releases?.items?.size ?: 0}|relatedReleases=${amsStyleCoverage(discovery?.related.orEmpty(),storefront).releases.size}")
         var rails = listOfNotNull(discovery?.releases,discovery?.songs,discovery?.artists) + composition.shelves + discovery?.related.orEmpty()
         rails = rails.groupBy { it.title }.map { (heading, parts) ->
             HomeShelf(heading,parts.flatMap { it.items }.filterNot {
@@ -979,6 +989,7 @@ internal class AppleMusicWebNativeCatalogSession(
             }
         }
         val knownRecent = amsStyleCoverage(rails,storefront).releases
+        traceStyle(tag,"before-recent-search","observed","releases=${knownRecent.size}")
         if (knownRecent.size < 4) {
             val recent = searchedRecentStyleReleases(tag,storefront,knownRecent + composition.rejectedIds,
                 target = 4 - knownRecent.size)
@@ -1169,6 +1180,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 if ((shelf()?.items?.size ?: 0)>=needed) break
             }
             val projected=shelf()
+            traceStyle(tag,"recent-search","observed","albumRows=${rows.size}|songRows=${songs.size}|exactAlbums=${amsStyleAlbumLabelIds(rows,market,tag).size}|exactSongAlbums=${amsStyleTrackAlbumIds(songs,market,tag).size}|accepted=${projected?.items?.size ?: 0}")
             styleAudit?.invoke("recent-search tag=$tag albums=${rows.size} songs=${songs.size} exactAlbums=${amsStyleAlbumLabelIds(rows,market,tag).size} exactSongs=${amsStyleTrackAlbumIds(songs,market,tag).size} accepted=${projected?.items?.size ?: 0}")
             android.util.Log.d("AMSStyle","recent-search tag=$tag albums=${rows.size} songs=${songs.size} accepted=${projected?.items?.size ?: 0}")
             ProviderCallResult.Success(projected)
@@ -1296,6 +1308,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
         }
+        traceStyle(tag,"artist-releases","observed","candidates=${artistReleases.distinctBy { it.id }.size}|dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }}|recent=${releaseCoverage()}|cursors=${releaseContinuations.size}")
         styleAudit?.invoke("artist-releases tag=$tag candidates=${artistReleases.distinctBy { it.id }.size} dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }} recent=${releaseCoverage()} cursors=${releaseContinuations.size}")
         if (releaseCoverage()<4) styleAudit?.invoke("artist-releases-dates tag=$tag rows="+artistReleases.distinctBy { it.id }.take(80).joinToString(";") { "${it.id}:${it.releaseDate}:${it.artistName}" })
         // Prefer exact metadata for undated latest releases before paying
@@ -1347,6 +1360,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
         }
+        traceStyle(tag,"artist-release-final","observed","candidates=${artistReleases.distinctBy { it.id }.size}|recent=${releaseCoverage()}|incomplete=$incomplete")
         amsStylePlaylistArtistCards(artistEvidence.filterNot { it.id in seedArtistIds },market)?.let {
             shelves += if (exactAlbumEvidence) it.withAmsGenreHeading("Artistas dos álbuns do estilo") else it
         }
@@ -1708,6 +1722,10 @@ internal class AppleMusicWebNativeCatalogSession(
                         val pending = requests.toMutableList()
                         val playlistCards = mutableListOf<ShelfItem>()
                         var playlistIncomplete = false
+                        fun interrupted(stage: String, status: String) {
+                            playlistIncomplete = true
+                            traceStyle(tag,stage,status)
+                        }
                         // A style can have an exact official playlist but no album-level tag.
                         // Never promote playlist tracks to fabricated style release evidence.
                         if (shelves.isNotEmpty() || tag in amsEditorialStyleParents) {
@@ -1729,20 +1747,20 @@ internal class AppleMusicWebNativeCatalogSession(
                                         val failure = result.cause
                                         if (failure is AppleMusicWebHttpException && failure.status in listOf(401,403,429))
                                             return result
-                                        playlistIncomplete = true
+                                        interrupted("playlist-room","failed")
                                         continue
                                     }
                                     is ProviderCallResult.Success -> when (val outcome = result.value.outcome) {
                                         is AppleMusicWebOutcome.Complete -> outcome.value
-                                        is AppleMusicWebOutcome.Partial -> { playlistIncomplete = true; outcome.value }
-                                        is AppleMusicWebOutcome.Unavailable -> { playlistIncomplete = true; continue }
+                                        is AppleMusicWebOutcome.Partial -> { interrupted("playlist-room",outcome.reason.name); outcome.value }
+                                        is AppleMusicWebOutcome.Unavailable -> { interrupted("playlist-room","unavailable"); continue }
                                     }
                                 }
                                 playlistCards += projectAppleMusicWebGenrePlaylistRoom(curator,tag,page)?.items.orEmpty()
                                 if (page.unresolvedReferences != 0) break
                                 val next = page.nextCursor ?: break
                                 if (!visited.add(next)) {
-                                    playlistIncomplete = true
+                                    interrupted("playlist-room","cursor-cycle")
                                     break
                                 }
                                 if (index == budget) pending += AmsEditorialRequest.Room(
@@ -1780,7 +1798,7 @@ internal class AppleMusicWebNativeCatalogSession(
                                     is ProviderCallResult.Success -> when (val outcome = result.value.outcome) {
                                         is AppleMusicWebOutcome.Complete -> outcome.value
                                         is AppleMusicWebOutcome.Partial -> { playlistIncomplete = true; outcome.value }
-                                        else -> { playlistIncomplete = true; continue }
+                                        else -> { interrupted("playlist-detail","unavailable"); continue }
                                     }
                                 }
                                 val identity = record.identity
@@ -1789,7 +1807,7 @@ internal class AppleMusicWebNativeCatalogSession(
                                     // style nomination. That is not a transport failure.
                                     // Only contradicted identity invalidates the room card.
                                     if (!amsStyleCuratorPlaylistIdentityMatches(identity,id,market,card)) {
-                                        playlistIncomplete = true
+                                        interrupted("playlist-detail","identity-conflict")
                                         rejected += "apple_music_web:$market:playlist:$id"
                                     }
                                     continue
@@ -1806,7 +1824,7 @@ internal class AppleMusicWebNativeCatalogSession(
                                         ProviderCallResult.Stale -> return ProviderCallResult.Stale
                                         is ProviderCallResult.Failed -> {
                                             if ((result.cause as? AppleMusicWebHttpException)?.status in listOf(401,403,429)) return result
-                                            playlistIncomplete = true
+                                            interrupted("playlist-album-metadata","failed")
                                         }
                                         is ProviderCallResult.Success -> metadata +=
                                             (result.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
@@ -1835,7 +1853,7 @@ internal class AppleMusicWebNativeCatalogSession(
                             is ProviderCallResult.Failed -> return enriched
                             is ProviderCallResult.Success -> {
                                 shelves += enriched.value.shelves
-                                playlistIncomplete = playlistIncomplete || enriched.value.incomplete
+                                if (enriched.value.incomplete) interrupted("artist-enrichment","partial")
                             }
                         }
                         // Keep first paint bounded; remaining rails use native continuation.
@@ -1875,6 +1893,7 @@ internal class AppleMusicWebNativeCatalogSession(
                         }
                         val page = AmsEditorialPage(shelves.map { it.withAmsGenreRole() },pending,landing.curator.identity)
                         val previous = result.value.outcome as? AppleMusicWebOutcome.Partial<AppleMusicWebCuratorLanding>
+                        if (previous != null) traceStyle(tag,"curator-landing",previous.reason.name)
                         return ProviderCallResult.Success(when {
                             previous != null -> AppleMusicWebOutcome.Partial(page,previous.reason)
                             playlistIncomplete -> AppleMusicWebOutcome.Partial(page,AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)

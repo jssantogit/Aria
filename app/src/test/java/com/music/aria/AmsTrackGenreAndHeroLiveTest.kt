@@ -82,6 +82,7 @@ class AmsTrackGenreAndHeroLiveTest {
         }
         val aggregateOnly = System.getenv("ARIA_CATALOG_QUALITY_AGGREGATE_ONLY") == "1"
         if (!aggregateOnly) session.styleAudit = { println("AMS_STYLE_DISCOVERY|"+it) }
+        session.styleQualityAudit = { println("AMS_STYLE_STAGE|"+it) }
         val tags=System.getenv("AMS_STYLE_RICHNESS_TAGS")?.split("|")?.filter { it.isNotBlank() }
             ?: amsEditorialStyleParents.keys.sorted()
         assertEquals("Registered style count changed",40,amsEditorialStyleParents.size)

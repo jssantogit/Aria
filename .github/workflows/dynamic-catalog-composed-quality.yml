@@ -47,7 +47,7 @@ jobs:
           homes=[line for line in lines if line.startswith('AMS_COMPOSED_HOME|')]
           assert len(homes)==1, 'Missing Home observation'
           assert len(styles)==len(expected) and {line.split('|tag=',1)[1].split('|',1)[0] for line in styles}==expected, 'Incomplete fixed AMS corpus'
-          for line in homes+styles+[line for line in lines if line.startswith(('AMS_STYLE_RICHNESS|summary|','AMS_STYLE_OVERLAP|'))]: print(line)
+          for line in homes+styles+[line for line in lines if line.startswith(('AMS_STYLE_RICHNESS|summary|','AMS_STYLE_OVERLAP|','AMS_STYLE_RETRY|','AMS_STYLE_STAGE|'))]: print(line)
           PY
 
   native-source-observation:
