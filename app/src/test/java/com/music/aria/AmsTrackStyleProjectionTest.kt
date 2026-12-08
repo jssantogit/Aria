@@ -487,4 +487,31 @@ class AmsTrackStyleProjectionTest {
         assertEquals(listOf("102"),amsStyleExactSongArtistIds(listOf(first,second,conflict,broad),"br","drone"))
         assertTrue(amsStyleExactSongArtistIds(listOf(first.copy(artistName=null),first.copy(storefront="us")),"br","drone").isEmpty())
     }
+
+    @Test fun undatedArtistReleaseHydrationOnlyNominatesUnambiguousNativeIds() {
+        val undated=AppleMusicWebItem("20",AppleMusicWebKind.ALBUM,"br","Album",artistName="Artist")
+        val rows=listOf(undated,undated.copy(id="21",releaseDate="2026-11-01"),
+            undated.copy(id="22",storefront="us"),undated.copy(id="23"),
+            undated.copy(id="23",title="Conflict"),undated.copy(id="24"),
+            undated.copy(id="25"),undated.copy(id="25",releaseDate="2025-01-01"))
+        assertEquals(listOf("20"),amsUndatedArtistReleaseHydrationIds(rows,"br",
+            setOf("apple_music_web:br:album:24")))
+        val today=java.time.LocalDate.parse("2026-12-07")
+        assertNull(amsStyleRecentReleaseShelf(listOf("20"),"br",rows,today))
+        val hydrated=undated.copy(releaseDate="2026-12-01")
+        assertEquals(listOf(undated.scopedId),amsStyleRecentReleaseShelf(listOf("20"),"br",
+            rows+hydrated,today)?.items?.map { it.browseId })
+        assertNull(amsStyleRecentReleaseShelf(listOf("20"),"br",
+            rows+hydrated.copy(title="Other"),today))
+    }
+
+    @Test fun recentArtistCursorBudgetVisitsDistinctArtistsBeforeSecondViews() {
+        val singles=AppleMusicWebArtistShelf.SINGLES_AND_EPS
+        val albums=AppleMusicWebArtistShelf.STUDIO_ALBUMS
+        val requests=listOf(Triple("1",singles,"a"),Triple("1",albums,"b"),
+            Triple("2",singles,"c"),Triple("2",albums,"d"),Triple("3",singles,"e"))
+        assertEquals(listOf("a","c","e","b","d"),amsArtistReleaseContinuationOrder(requests+requests.first())
+            .map { it.third })
+    }
+
 }

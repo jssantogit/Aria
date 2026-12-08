@@ -265,6 +265,30 @@ internal fun amsStyleRecentHydrationIds(
     return (dated + ids).distinct().take(25)
 }
 
+/** Artist-owned release views sometimes omit dates. Exact album hydration
+ * can fill missing metadata but must never override an observed date or
+ * conflicting identity. The source-proven artist relationship is retained. */
+internal fun amsUndatedArtistReleaseHydrationIds(
+    rows: List<AppleMusicWebItem>, market: String, excluded: Set<String>,
+    limit: Int = 25,
+): List<String> {
+    val candidates = rows.filter { it.kind == AppleMusicWebKind.ALBUM && it.storefront == market }
+        .groupBy { it.id }
+        .filterValues { observations -> observations.all { it.releaseDate.isNullOrBlank() } }
+    return amsStyleVerifiedLinkedAlbumIds(candidates.values.flatten(),market)
+        .filterNot { "apple_music_web:$market:album:$it" in excluded }
+        .take(limit.coerceIn(0,25))
+}
+
+internal fun amsArtistReleaseContinuationOrder(
+    requests: List<Triple<String,AppleMusicWebArtistShelf,String>>,
+): List<Triple<String,AppleMusicWebArtistShelf,String>> {
+    val perArtist=requests.distinct().groupBy { it.first }.values
+    return (0 until (perArtist.maxOfOrNull { it.size } ?: 0)).flatMap { index ->
+        perArtist.mapNotNull { it.getOrNull(index) }
+    }
+}
+
 /** Date is independent evidence: a popular or remastered old album is not a new release. */
 internal fun amsStyleRecentReleaseShelf(
     ids: List<String>, market: String, albums: List<AppleMusicWebItem>,
@@ -1202,6 +1226,7 @@ internal class AppleMusicWebNativeCatalogSession(
             }
         }
         val artistReleases=mutableListOf<AppleMusicWebItem>()
+        val latestArtistReleases=mutableListOf<AppleMusicWebItem>()
         val releaseContinuations=mutableListOf<Triple<String,AppleMusicWebArtistShelf,String>>()
         val additionalExactSongs=mutableListOf<AppleMusicWebItem>()
         val additionalExactAlbums=mutableListOf<AppleMusicWebItem>()
@@ -1250,9 +1275,14 @@ internal class AppleMusicWebNativeCatalogSession(
                     additionalExactAlbums += (artist.albums+artist.singlesAndEps).filter { row ->
                         row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
                     }
-                        artistReleases += (listOfNotNull(artist.latestRelease)+artist.albums+artist.singlesAndEps+artist.featuredAlbums)
-                            .filter { it.kind==AppleMusicWebKind.ALBUM && it.storefront==market &&
-                                (it.artistId==null || it.artistId==artistId) }
+                val latest = artist.latestRelease?.takeIf {
+                    it.kind==AppleMusicWebKind.ALBUM && it.storefront==market &&
+                        (it.artistId==null || it.artistId==artistId)
+                }
+                latest?.let { latestArtistReleases += it }
+                artistReleases += (listOfNotNull(latest)+artist.albums+artist.singlesAndEps+artist.featuredAlbums)
+                    .filter { it.kind==AppleMusicWebKind.ALBUM && it.storefront==market &&
+                        (it.artistId==null || it.artistId==artistId) }
                 for (view in listOf(AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.STUDIO_ALBUMS)) {
                     artist.nextCursors[view]?.let { releaseContinuations += Triple(artistId,view,it) }
                 }
@@ -1260,9 +1290,34 @@ internal class AppleMusicWebNativeCatalogSession(
         }
         styleAudit?.invoke("artist-releases tag=$tag candidates=${artistReleases.distinctBy { it.id }.size} dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }} recent=${releaseCoverage()} cursors=${releaseContinuations.size}")
         if (releaseCoverage()<4) styleAudit?.invoke("artist-releases-dates tag=$tag rows="+artistReleases.distinctBy { it.id }.take(80).joinToString(";") { "${it.id}:${it.releaseDate}:${it.artistName}" })
+        // Prefer exact metadata for undated latest releases before paying
+        // for more artist pages. Only IDs already observed in artist-owned
+        // collections are eligible; all returned facts must still agree.
+        if (releaseCoverage()<4) {
+            val ids=amsUndatedArtistReleaseHydrationIds(latestArtistReleases+artistReleases,
+                market,knownReleaseIds)
+            if (ids.isNotEmpty()) when(val result=gateway.linkedAlbumMetadata(ids,market)) {
+                ProviderCallResult.Denied -> return ProviderCallResult.Denied
+                ProviderCallResult.Stale -> return ProviderCallResult.Stale
+                is ProviderCallResult.Failed -> {
+                    if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return result
+                    incomplete=true
+                }
+                is ProviderCallResult.Success -> {
+                    val rows=when(val outcome=result.value.outcome) {
+                        is AppleMusicWebOutcome.Complete -> outcome.value
+                        is AppleMusicWebOutcome.Partial -> { incomplete=true; outcome.value }
+                        is AppleMusicWebOutcome.Unavailable -> { incomplete=true; emptyList() }
+                    }
+                    artistReleases += rows.filter { it.id in ids && it.kind==AppleMusicWebKind.ALBUM && it.storefront==market }
+                }
+            }
+        }
         // Only follow provider-issued same-artist/view cursors; no date widening
         // or generic search. One page per selected view, bounded per invocation.
-        for ((artistId,view,cursor) in releaseContinuations.distinct().take(6)) {
+        // Give distinct artists a chance before spending a second view on
+        // the same artist. The fallback remains a bounded six-page scan.
+        for ((artistId,view,cursor) in amsArtistReleaseContinuationOrder(releaseContinuations).take(6)) {
             if (releaseCoverage() >= 4) break
             when (val result = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)) {
                 ProviderCallResult.Denied -> return ProviderCallResult.Denied
