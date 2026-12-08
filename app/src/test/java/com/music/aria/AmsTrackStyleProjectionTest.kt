@@ -550,4 +550,22 @@ class AmsTrackStyleProjectionTest {
         assertEquals(listOf(album.scopedId),amsStyleRecentReleaseShelf(listOf("20"),"br",rows+hydrated,today)?.items?.map { it.browseId })
     }
 
+
+    @Test fun recentArtistNominationsPrioritizeVerifiedDatesAndNeverGuessCredits() {
+        val today=java.time.LocalDate.parse("2026-12-08")
+        val old=AppleMusicWebItem("20",AppleMusicWebKind.ALBUM,"br","Old",artistId="100",releaseDate="2001-01-01")
+        val newer=old.copy(id="21",title="New",artistId="101",releaseDate="2026-11-01")
+        val conflict=old.copy(id="22",artistId="102")
+        val song=AppleMusicWebItem("30",AppleMusicWebKind.SONG,"br","Track",artistName="Artist",
+            artistId="103",albumId="23",releaseDate="2026-12-01",
+            storeUrl="https://music.apple.com/br/album/album/23?i=30")
+        assertEquals(listOf("103","101","100"),amsRecentArtistNominations(
+            listOf(old,newer,conflict,conflict.copy(artistId="104"),old.copy(id="24",storefront="us",artistId="105")),
+            listOf(song,song.copy(id="31",artistId="106",albumId="999",
+                storeUrl="https://music.apple.com/br/album/album/23?i=31")), "br",today))
+        val pool=(1..36).map { n -> old.copy(id=(200+n).toString(),artistId=(300+n).toString()) }
+        assertEquals(24,amsStylePlaylistArtistCandidates(pool,"br").size)
+        assertEquals(36,amsStylePlaylistArtistCandidates(pool,"br",36).size)
+    }
+
 }
