@@ -124,7 +124,7 @@ class AmsTrackStyleProjectionTest {
             com.music.aria.data.model.HomeShelf("Álbuns do estilo",listOf(verified,conflict)),
             rows,"br")
         assertEquals(listOf("Álbuns do estilo","Lançamentos","Álbuns das playlists"),result.shelves.map { it.title })
-        assertEquals(listOf(verified,curated,playlist),result.shelves.flatMap { it.items })
+        assertEquals(listOf(verified,verified,curated,playlist),result.shelves.flatMap { it.items })
         assertEquals(setOf(conflict.browseId),result.rejectedIds)
         assertEquals(setOf(verified.browseId,curated.browseId,playlist.browseId,conflict.browseId),result.excludedIds)
         assertEquals(rows,amsMergeStyleMetadataShelf(null,rows,"br").shelves)
@@ -512,6 +512,24 @@ class AmsTrackStyleProjectionTest {
             Triple("2",singles,"c"),Triple("2",albums,"d"),Triple("3",singles,"e"))
         assertEquals(listOf("a","c","e","b","d"),amsArtistReleaseContinuationOrder(requests+requests.first())
             .map { it.third })
+    }
+
+
+    @Test fun typedReleaseEvidenceSurvivesExactAlbumMembershipButConflictsDoNot() {
+        val album=com.music.aria.data.model.ShelfItem("Album","Artist",null,null,"apple_music_web:br:album:20")
+        val conflict=album.copy(browseId="apple_music_web:br:album:21")
+        val metadata=com.music.aria.data.model.HomeShelf("Style",listOf(album,conflict),
+            catalogRole=com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_ALBUMS)
+        val releases=com.music.aria.data.model.HomeShelf("Localized release rail",
+            listOf(album,conflict.copy(title="Contradiction")),
+            catalogRole=com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES)
+        val merged=amsMergeStyleMetadataShelf(metadata,listOf(releases),"br")
+        assertEquals(listOf(album),merged.shelves.single {
+            it.catalogRole==com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES
+        }.items)
+        assertEquals(1,amsStyleCoverage(merged.shelves,"br").albums.size)
+        assertEquals(1,amsStyleCoverage(merged.shelves,"br").releases.size)
+        assertEquals(setOf(conflict.browseId),merged.rejectedIds)
     }
 
 }

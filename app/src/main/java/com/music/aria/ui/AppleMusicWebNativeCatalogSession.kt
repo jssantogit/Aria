@@ -435,9 +435,17 @@ internal fun amsMergeStyleMetadataShelf(
             },
         )
     }
-    val occupied = verified.mapTo(hashSetOf()) { it.browseId } + conflicted
+    val occupied = verified.mapTo(hashSetOf()) { it.browseId }
+    val releaseRoles = setOf(CatalogShelfRole.GENRE_RELEASES,
+        CatalogShelfRole.GENRE_PLAYLIST_RELEASES,CatalogShelfRole.GENRE_ARTIST_RELEASES)
     val remainder = curated.map { shelf ->
-        shelf.copy(items=shelf.items.filterNot { it.browseId in occupied })
+        // Exact style membership and a verified release placement are
+        // independent editorial functions. Keep both without double-counting
+        // unique albums. Contradictory identities are withdrawn everywhere.
+        val release = (shelf.catalogRole ?: amsGenreModuleRole(shelf.title)) in releaseRoles
+        shelf.copy(items=shelf.items.filterNot {
+            it.browseId in conflicted || (!release && it.browseId in occupied)
+        })
     }.filter { it.items.isNotEmpty() }
     return AmsStyleMetadataMerge(
         listOfNotNull(verified.takeIf { it.isNotEmpty() }?.let { HomeShelf("Álbuns do estilo",it, catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUMS) }) + remainder,
@@ -1777,11 +1785,13 @@ internal class AppleMusicWebNativeCatalogSession(
                                 }
                                 val identity = record.identity
                                 if (!amsStyleCuratorPlaylistDetailMatches(identity,id,market,tag,card)) {
-                                    playlistIncomplete = true
-                                    // A generic title alone does not invalidate the room card.
-                                    // Remove only an actually contradicted identity.
-                                    if (!amsStyleCuratorPlaylistIdentityMatches(identity,id,market,card))
+                                    // A complete response can conclusively reject a
+                                    // style nomination. That is not a transport failure.
+                                    // Only contradicted identity invalidates the room card.
+                                    if (!amsStyleCuratorPlaylistIdentityMatches(identity,id,market,card)) {
+                                        playlistIncomplete = true
                                         rejected += "apple_music_web:$market:playlist:$id"
+                                    }
                                     continue
                                 }
                                 if (card == null) playlistCards += ShelfItem(title=identity.title,
