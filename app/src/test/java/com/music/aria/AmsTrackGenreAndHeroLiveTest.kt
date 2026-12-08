@@ -92,10 +92,22 @@ class AmsTrackGenreAndHeroLiveTest {
         val observedIds=linkedMapOf<String,Set<String>>()
         for (tag in tags) {
             val start=System.nanoTime()
-            val result=try { withTimeout(150_000) { session.genre(tag,"br",refresh=true) } }
-                catch (timeout:kotlinx.coroutines.TimeoutCancellationException) {
+            var attempts=0
+            val result=try { withTimeout(150_000) {
+                attempts++
+                val first=session.genre(tag,"br",refresh=true)
+                val firstOutcome=(first as? ProviderCallResult.Success)?.value
+                if (firstOutcome is AppleMusicWebOutcome.Partial) {
+                    // A second complete generation may recover an interrupted
+                    // upstream read. Never merge the two or upgrade a partial
+                    // result merely because its coverage already meets target.
+                    println("AMS_STYLE_RETRY|tag=$tag|reason=${firstOutcome.reason}")
+                    attempts++
+                    session.genre(tag,"br",refresh=true)
+                } else first
+            } } catch (timeout:kotlinx.coroutines.TimeoutCancellationException) {
                     val elapsed=(System.nanoTime()-start)/1_000_000
-                    println("AMS_STYLE_RICHNESS|tag=$tag|status=timeout|read=unavailable|ms=$elapsed")
+                    println("AMS_STYLE_RICHNESS|tag=$tag|status=timeout|read=unavailable|attempts=$attempts|ms=$elapsed")
                     gaps += tag; continue
                 }
             val outcome=(result as? ProviderCallResult.Success)?.value
@@ -129,7 +141,7 @@ class AmsTrackGenreAndHeroLiveTest {
                 println("AMS_STYLE_IDS|tag=$tag|section=${shelf.title}|ids=${shelf.items.mapNotNull { it.browseId }.joinToString(",")}")
             }
             observedIds[tag]=cards.mapNotNull { it.browseId }.toSet()
-            println("AMS_STYLE_RICHNESS|tag=$tag|status=${if(passed) "rich" else "sparse"}|read=$readState|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+            println("AMS_STYLE_RICHNESS|tag=$tag|status=${if(passed) "rich" else "sparse"}|read=$readState|attempts=$attempts|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
             if(!passed) gaps += tag
         }
         for ((index,entry) in observedIds.entries.withIndex()) {
