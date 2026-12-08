@@ -265,6 +265,25 @@ internal fun amsStyleRecentHydrationIds(
     return (dated + ids).distinct().take(25)
 }
 
+/** Recent broad search hits nominate native album IDs only. An exact
+ * album genre label and its own recent date must still be established
+ * before admission; neither search rank nor the linked track's date suffices. */
+internal fun amsRecentBroadAlbumNominations(
+    albums: List<AppleMusicWebItem>, songs: List<AppleMusicWebItem>,
+    market: String, today: java.time.LocalDate, excluded: Set<String>, hydrated: Set<String>,
+): List<String> {
+    fun recent(row: AppleMusicWebItem): Boolean {
+        val date=row.releaseDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return false
+        return date >= today.minusDays(180) && date <= today
+    }
+    val direct=amsStyleVerifiedLinkedAlbumIds(albums.filter(::recent),market)
+    val linked=amsStyleVerifiedSongRows(songs,market).filter(::recent)
+        .mapNotNull { amsStyleSongAlbumId(it,market) }.distinct()
+    return (0 until maxOf(direct.size,linked.size)).flatMap { index ->
+        listOfNotNull(direct.getOrNull(index),linked.getOrNull(index))
+    }.distinct().filterNot { it in hydrated || "apple_music_web:$market:album:$it" in excluded }.take(25)
+}
+
 /** Artist-owned release views sometimes omit dates. Exact album hydration
  * can fill missing metadata but must never override an observed date or
  * conflicting identity. The source-proven artist relationship is retained. */
@@ -1114,7 +1133,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 return amsStyleRecentReleaseShelf(ids,market,rows,today)
             }
             val needed=target.coerceIn(1,4)
-            val queries=listOf("$tag ${today.year}","$tag new releases","$tag lançamentos").distinct()
+            val localized=amsStyleDiscoveryQueries(tag).last()
+            val queries=listOf("$tag ${today.year}","$tag new releases","$localized lançamentos").distinct()
             suspend fun hydrate(): ProviderCallResult<Unit> {
                 // Prefer exact linked tracks with a recent date as nominations,
                 // but require the album's own verified release date for display.
@@ -1178,6 +1198,28 @@ internal class AppleMusicWebNativeCatalogSession(
                     if ((shelf()?.items?.size ?: 0)>=needed) break
                 }
                 if ((shelf()?.items?.size ?: 0)>=needed) break
+            }
+            // Ranked results may expose only parent labels. Re-read a small
+            // pool of date-nominated native album IDs before giving up. The
+            // same strict shelf projection requires independent exact labels.
+            if ((shelf()?.items?.size ?: 0)<needed) {
+                val nominations=amsRecentBroadAlbumNominations(rows,songs,market,today,excluded,hydrated)
+                if (nominations.isNotEmpty()) when(val result=gateway.linkedAlbumMetadata(nominations,market)) {
+                    ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                    ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                    is ProviderCallResult.Failed -> {
+                        if ((result.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return@admitted result
+                    }
+                    is ProviderCallResult.Success -> {
+                        val metadata=when(val outcome=result.value.outcome) {
+                            is AppleMusicWebOutcome.Complete -> outcome.value
+                            is AppleMusicWebOutcome.Partial -> outcome.value
+                            else -> emptyList()
+                        }
+                        rows += metadata.filter { it.id in nominations && it.storefront==market && it.kind==AppleMusicWebKind.ALBUM }
+                    }
+                }
+                if (styleQualityAudit != null) traceStyle(tag,"recent-hydration","observed","nominated=${nominations.size}|accepted=${shelf()?.items?.size ?: 0}")
             }
             val projected=shelf()
             if (styleQualityAudit != null) traceStyle(tag,"recent-search","observed","albumRows=${rows.size}|songRows=${songs.size}|exactAlbums=${amsStyleAlbumLabelIds(rows,market,tag).size}|exactSongAlbums=${amsStyleTrackAlbumIds(songs,market,tag).size}|accepted=${projected?.items?.size ?: 0}")

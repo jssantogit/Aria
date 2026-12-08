@@ -532,4 +532,22 @@ class AmsTrackStyleProjectionTest {
         assertEquals(setOf(conflict.browseId),merged.rejectedIds)
     }
 
+
+    @Test fun broadRecentSearchRowsNominateOnlyNativeIdsAndCannotAuthorizeStyle() {
+        val today=java.time.LocalDate.parse("2026-12-08")
+        val album=AppleMusicWebItem("20",AppleMusicWebKind.ALBUM,"br","Album",artistName="Artist",
+            genreNames=listOf("Metal"),releaseDate="2026-11-15")
+        val song=AppleMusicWebItem("30",AppleMusicWebKind.SONG,"br","Track",artistName="Artist",
+            albumId="21",genreNames=listOf("Metal"),releaseDate="2026-11-20",
+            storeUrl="https://music.apple.com/br/album/album/21?i=30")
+        val rows=listOf(album,album.copy(id="22",storefront="us"),album.copy(id="23",releaseDate="2024-01-01"),
+            album.copy(id="24"),album.copy(id="25"))
+        assertEquals(listOf("20","21"),amsRecentBroadAlbumNominations(rows,listOf(song),"br",today,
+            setOf("apple_music_web:br:album:24"),setOf("25")))
+        assertTrue(amsStyleAlbumLabelIds(rows,"br","death metal").isEmpty())
+        val hydrated=album.copy(genreNames=listOf("Death Metal"))
+        assertEquals(listOf("20"),amsStyleAlbumLabelIds(rows+hydrated,"br","death metal"))
+        assertEquals(listOf(album.scopedId),amsStyleRecentReleaseShelf(listOf("20"),"br",rows+hydrated,today)?.items?.map { it.browseId })
+    }
+
 }
