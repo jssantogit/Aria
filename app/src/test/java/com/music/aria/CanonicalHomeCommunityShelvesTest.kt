@@ -49,6 +49,23 @@ class CanonicalHomeCommunityShelvesTest {
     }
 
 
+    @Test fun freshChartMetadataIsNotShadowedByOlderCoverlessRow() {
+        val now = 1_800_000_000_000L
+        val song = "11111111-1111-4111-8111-111111111111"
+        val edition = "33333333-3333-4333-8333-333333333333"
+        val old = com.music.aria.ui.screens.CanonicalCatalogSearchRow(song,
+            com.music.aria.ui.screens.CanonicalSearchKind.RECORDING, "Song", "Artist")
+        val state = CanonicalSitewideDiscoveryState(
+            recordings = listOf(com.music.aria.data.catalog.metadata.ListenBrainzSitewideRecording(song, 100)),
+            fetchedAtMs = now, upstreamUpdatedAtSeconds = now / 1000,
+            verifiedRows = listOf(old.copy(coverReleaseMbid = edition)),
+        )
+        val current = projectCanonicalHomeCommunityShelves(listOf(old), emptyList(), state,
+            now, true, "Community", "Trending")
+        assertEquals(edition, current.community!!.items.single().recordingArtworkReleaseMbid)
+        assertEquals("catalog:RECORDING:$song", current.community!!.items.single().browseId)
+    }
+
     @Test fun independentWeeklyArtistsDoNotDependOnAnyRecordingChart() {
         val now=1_800_000_000_000L
         val id="22222222-2222-4222-8222-222222222222"

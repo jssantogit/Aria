@@ -60,6 +60,19 @@ class CanonicalSitewideDiscoveryRowsTest {
             "catalog:RECORDING_ARTWORK:invalid:$edition"))
     }
 
+    @Test fun aKnownRecordingWithoutCoverEvidenceStillQualifiesForBoundedArtworkLookup() {
+        val row = com.music.aria.ui.screens.CanonicalCatalogSearchRow(
+            recording, CanonicalSearchKind.RECORDING, "Song", "Artist")
+        val ranks = listOf(ListenBrainzSitewideRecording(recording, 100L))
+        fun missing(candidate: com.music.aria.ui.screens.CanonicalCatalogSearchRow) =
+            com.music.aria.ui.canonicalSitewideMissingRecordingIds(ranks,
+                com.music.aria.ui.canonicalSitewideKnownArtworkIds(listOf(candidate)))
+        assertEquals(listOf(recording), missing(row))
+        assertEquals(listOf(recording), missing(row.copy(coverReleaseMbid = "invalid")))
+        assertTrue(missing(row.copy(coverReleaseMbid = other)).isEmpty())
+        assertTrue(missing(row.copy(artworkUri = "https://coverartarchive.org/example")).isEmpty())
+    }
+
     @Test fun titleOnlyOrConflictingRecordingIdentityNeverCreatesAPublicChartRow() {
         val rank = listOf(ListenBrainzSitewideRecording(recording, 100L))
         val wrongIdentity = mapOf(recording to RecordingMetadataEnrichment(
