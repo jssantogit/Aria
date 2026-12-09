@@ -51,3 +51,7 @@ internal fun shouldSupplementCanonicalGenre(
         }
     }
 }
+
+/** A failed acquisition is not a six-hour negative cache. */
+internal fun canonicalGenreSupplementFresh(now: Long, started: Long, complete: Boolean): Boolean =
+    now >= started && now - started < if (complete) 6L * 60L * 60L * 1000L else 30_000L

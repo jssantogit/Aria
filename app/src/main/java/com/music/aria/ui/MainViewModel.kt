@@ -652,6 +652,7 @@ data class MusicBrainzGenreDiscoverySession(
     private var genreSupplementTicket: com.music.aria.data.providers.ProviderRequestTicket? = null
     private var genreSupplementChartTicket: com.music.aria.data.providers.ProviderRequestTicket? = null
     private var genreSupplementAttemptMs = 0L
+    private var genreSupplementComplete = false
     // Verified Cover Art Archive art for the original Explore category tiles.
     // These are optional image previews, not metadata or playable identities.
     private val _canonicalExploreGenreCovers = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -4319,6 +4320,7 @@ data class MusicBrainzGenreDiscoverySession(
         genreSupplementFingerprint = null
         genreSupplementTicket = null
         genreSupplementChartTicket = null
+        genreSupplementComplete = false
         _canonicalGenreArtists.value = null
         _canonicalGenrePopular.value = null
     }
@@ -4344,17 +4346,21 @@ data class MusicBrainzGenreDiscoverySession(
         if (!force && genreSupplementFingerprint == fingerprint &&
             previousTicketCurrent && previousChartCurrent &&
             (genreSupplementJob?.isActive == true ||
-                now >= genreSupplementAttemptMs &&
-                    now - genreSupplementAttemptMs < 6L * 60L * 60L * 1_000L)
+                canonicalGenreSupplementFresh(now,genreSupplementAttemptMs,genreSupplementComplete))
         ) return
         genreSupplementJob?.cancel()
         val generation = genreSupplementEpoch.next()
+        val retain=genreSupplementFingerprint == fingerprint &&
+            previousTicketCurrent && previousChartCurrent
         genreSupplementFingerprint = fingerprint
         genreSupplementTicket = ticket
         genreSupplementChartTicket = chartTicket
         genreSupplementAttemptMs = now
-        _canonicalGenreArtists.value = null
-        _canonicalGenrePopular.value = null
+        genreSupplementComplete = false
+        if (!retain) {
+            _canonicalGenreArtists.value = null
+            _canonicalGenrePopular.value = null
+        }
         genreSupplementJob = viewModelScope.launch(Dispatchers.IO) {
             val artists = try {
                 musicBrainzEditorialSearch.searchArtistsForTag(selected.tag, 18)
@@ -4362,16 +4368,22 @@ data class MusicBrainzGenreDiscoverySession(
               catch (_: Exception) { null }
             if (!gate.accept(ticket) || !genreSupplementEpoch.isCurrent(generation))
                 return@launch
-            val taggedArtists = (artists as? MusicBrainzCatalogSearchResult.Success)
-                ?.page?.items.orEmpty().distinctBy { it.musicBrainzId }
+            val artistPage=(artists as? MusicBrainzCatalogSearchResult.Success)?.page
+                ?.takeIf { canonicalGenreRawPageValid(it,0,18) }
+            val taggedArtists = artistPage?.items.orEmpty().distinctBy { it.musicBrainzId }
                 .map { hit ->
                     CanonicalCatalogSearchRow(
                         hit.musicBrainzId, CanonicalSearchKind.ARTIST, hit.name,
                         hit.disambiguation ?: hit.country,
                     )
                 }
-            _canonicalGenreArtists.value =
-                CanonicalGenreArtistSnapshot(selected.tag, taggedArtists)
+            withContext(Dispatchers.Main.immediate) {
+                if (gate.accept(ticket) && genreSupplementEpoch.isCurrent(generation) &&
+                    artistPage != null) {
+                    _canonicalGenreArtists.value = CanonicalGenreArtistSnapshot(selected.tag,taggedArtists)
+                    if (chartTicket == null) genreSupplementComplete = true
+                }
+            }
 
             if (chartTicket == null) return@launch
             val tagged = try {
@@ -4381,8 +4393,9 @@ data class MusicBrainzGenreDiscoverySession(
             if (!gate.accept(ticket) || !gate.accept(chartTicket) ||
                 !genreSupplementEpoch.isCurrent(generation)
             ) return@launch
-            val recordings = (tagged as? MusicBrainzCatalogSearchResult.Success)
-                ?.page?.items.orEmpty()
+            val recordingPage=(tagged as? MusicBrainzCatalogSearchResult.Success)?.page
+                ?.takeIf { canonicalGenreRawPageValid(it,0,40) }
+            val recordings = recordingPage?.items.orEmpty()
                 .filter(::isCuratedMusicBrainzRecording)
                 .distinctBy { it.musicBrainzId }
                 .map { hit ->
@@ -4397,18 +4410,24 @@ data class MusicBrainzGenreDiscoverySession(
                 )
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { ListenBrainzPopularityFetchResult.Unavailable }
-            if (gate.accept(ticket) && gate.accept(chartTicket) &&
-                genreSupplementEpoch.isCurrent(generation)
-            ) {
-                _canonicalGenrePopular.value = CanonicalGenrePopularSnapshot(
-                    selected.tag, recordings,
-                    (popularity as? ListenBrainzPopularityFetchResult.Success)
-                        ?.observations.orEmpty(),
-                )
+            withContext(Dispatchers.Main.immediate) {
+                if (gate.accept(ticket) && gate.accept(chartTicket) &&
+                    genreSupplementEpoch.isCurrent(generation) &&
+                    recordingPage != null &&
+                    (recordings.isEmpty() || popularity is ListenBrainzPopularityFetchResult.Success)
+                ) {
+                    _canonicalGenrePopular.value = CanonicalGenrePopularSnapshot(
+                        selected.tag, recordings,
+                        (popularity as? ListenBrainzPopularityFetchResult.Success)
+                            ?.observations.orEmpty(),
+                    )
+                    genreSupplementComplete = artistPage != null
+                }
             }
         }.also { job ->
             val unregister = gate.onRevoke(ticket) { job.cancel() }
-            job.invokeOnCompletion { unregister() }
+            val unregisterChart = chartTicket?.let { gate.onRevoke(it) { job.cancel() } }
+            job.invokeOnCompletion { unregister(); unregisterChart?.invoke() }
         }
     }
 

@@ -88,4 +88,12 @@ class CanonicalGenreSupplementPolicyTest {
             null, valid, null))
     }
 
+    @Test fun incompleteSupplementRetriesWithoutExtendingCompleteCacheLifetime() {
+        assertTrue(canonicalGenreSupplementFresh(29_999L,0L,false))
+        assertFalse(canonicalGenreSupplementFresh(30_000L,0L,false))
+        assertTrue(canonicalGenreSupplementFresh(30_000L,0L,true))
+        assertFalse(canonicalGenreSupplementFresh(21_600_000L,0L,true))
+        assertFalse(canonicalGenreSupplementFresh(1L,2L,true))
+    }
+
 }
