@@ -568,4 +568,25 @@ class AmsTrackStyleProjectionTest {
         assertEquals(36,amsStylePlaylistArtistCandidates(pool,"br",36).size)
     }
 
+
+    @Test fun complementaryAlternativeRockPlaylistsRequireExactEditorialIdentity() {
+        val christmas=AppleMusicWebItem("pl.0f28c7e423884554bb1e2e74e2145d30",
+            AppleMusicWebKind.PLAYLIST,"br","Rock alternativo natalino",
+            artistName="Apple Music Música de Natal",playlistType="editorial")
+        assertTrue(amsVerifiedFreshnessPlaylist(christmas,"alternative rock","br"))
+        assertFalse(amsVerifiedFreshnessPlaylist(christmas.copy(title="Natal"),"alternative rock","br"))
+        assertFalse(amsVerifiedFreshnessPlaylist(christmas.copy(id="pl.different123"),"alternative rock","br"))
+        assertFalse(amsVerifiedFreshnessPlaylist(christmas.copy(playlistType="user-shared"),"alternative rock","br"))
+        assertFalse(amsVerifiedFreshnessPlaylist(christmas.copy(artistName="Other"),"alternative rock","br"))
+        assertFalse(amsVerifiedFreshnessPlaylist(christmas.copy(storefront="us"),"alternative rock","br"))
+        assertFalse(amsVerifiedFreshnessPlaylist(christmas,"rock","br"))
+        val women=christmas.copy(id="pl.8b2ed13a411a46b38cb306362d2b4b7b",
+            title="As minas do rock alternativo",artistName="Apple Music")
+        assertTrue(amsVerifiedSearchedStylePlaylist(women,"alternative rock","br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(women.copy(title="Música alternativa"),"alternative rock","br"))
+        assertEquals(3,amsStyleFreshnessPlaylistCandidates("alternative rock","br").size)
+        assertTrue(amsStyleFreshnessPlaylistCandidates("alternative rock","us").isEmpty())
+        assertTrue(amsStyleFreshnessPlaylistCandidates("death metal","br").isEmpty())
+    }
+
 }

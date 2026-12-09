@@ -1463,7 +1463,8 @@ internal class AppleMusicWebNativeCatalogSession(
     /** Bounded supplemental discovery for underfilled styles. The playlist's
      * verified editorial membership is not a genre claim for every album. */
     private fun styleEditorialPlaylistMatches(item: AppleMusicWebItem,tag: String,market: String): Boolean {
-        if (amsVerifiedSearchedStylePlaylist(item,tag,market)) return true
+        if (amsVerifiedSearchedStylePlaylist(item,tag,market) ||
+            amsVerifiedFreshnessPlaylist(item,tag,market)) return true
         val title=java.text.Normalizer.normalize(item.title,java.text.Normalizer.Form.NFKD)
             .replace(Regex("\\p{M}+"),"").lowercase(java.util.Locale.ROOT)
             .replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
@@ -1533,11 +1534,24 @@ internal class AppleMusicWebNativeCatalogSession(
                 "drone" -> listOf("pl.61c6956ec0f848dda593a2405a989ead")
                 else -> emptyList()
             }
-            val candidateIds = (candidates.map { it.id }.take(2) + amsStylePublicPlaylistCandidates(tag,market) +
+            val primaryIds = (candidates.map { it.id }.take(2) + amsStylePublicPlaylistCandidates(tag,market) +
                 publicEraSeeds + candidates.map { it.id }.drop(2))
                 .distinct().filter { "apple_music_web:$market:playlist:$it" !in existing }.take(4)
+            val freshnessIds = if (knownReleaseIds.size<4)
+                amsStyleFreshnessPlaylistCandidates(tag,market).filter {
+                    it !in primaryIds && "apple_music_web:$market:playlist:$it" !in existing
+                } else emptyList()
+            // Keep the existing source budget, plus at most three explicitly
+            // verified complementary nominations only for an unresolved deficit.
+            // Never replace the established primary playlist with a new seed.
+            val candidateIds=primaryIds+freshnessIds
             for (candidateId in candidateIds) {
-                if (playlists.size>=2) break
+                if (candidateId in primaryIds && playlists.size>=2) continue
+                if (candidateId in freshnessIds) {
+                    val observed=amsStyleRecentReleaseShelf(playlistAlbumMetadata.map { it.id },market,
+                        playlistAlbumMetadata)?.items.orEmpty().mapNotNull { it.browseId }.toSet()
+                    if ((knownReleaseIds+observed).size>=4 || playlists.size>=3) break
+                }
                 val record = when (val read = gateway.playlist(candidateId,market)) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
@@ -1592,6 +1606,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 "playlist-gap tag=$tag candidates="+examined.values.take(20).joinToString(";") {
                     "${it.id}:${it.title}:${it.artistName}:${it.playlistType}"
                 })
+            if (styleQualityAudit != null) traceStyle(tag,"playlist-sources","observed",
+                "primary=${primaryIds.size}|freshness=${freshnessIds.size}|admitted=${playlists.size}|albumRows=${playlistAlbumMetadata.size}")
             val enrichment = when(val result=enrichPlaylistStyle(gateway,tag,market,albums,playlistAlbumMetadata,
                 knownReleaseIds=knownReleaseIds,artistCache=artistCache,
                 verifiedPlaylistSongs=playlistSongs.filterNot {
