@@ -38,7 +38,7 @@ internal fun rememberCanonicalHomeCommunityShelves(
         rows = cachedRows, evidence = publicPopularity, heading = communityHeading,
     )
     val artists = if (fresh) canonicalWeeklyChartArtistsShelf(
-        rows = cachedRows, rankings = sitewide.recordings,
+        rows = cachedRows + sitewide.verifiedArtistRows, rankings = sitewide.recordings,
     ) else null
     CanonicalHomeCommunityShelves(community, artists, weekly)
 }

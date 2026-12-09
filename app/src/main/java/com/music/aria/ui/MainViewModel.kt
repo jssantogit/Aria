@@ -405,6 +405,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _canonicalExploreSitewide.asStateFlow()
     private val sitewideEpoch = DiscoveryRequestEpoch()
     private var sitewideJob: Job? = null
+    private var sitewideChartLease: ProviderReadLease? = null
+    private var sitewideIdentityLease: ProviderReadLease? = null
     @Volatile private var sitewideRetryAfterMs: Long = 0L
     private val explorePublicPopularityEpoch = DiscoveryRequestEpoch()
     private var explorePublicPopularityJob: Job? = null
@@ -3172,7 +3174,41 @@ data class MusicBrainzGenreDiscoverySession(
         }
     }
 
+    private fun clearCanonicalSitewide() {
+        sitewideEpoch.invalidateAndNext()
+        sitewideJob?.cancel()
+        sitewideJob = null
+        sitewideChartLease = null
+        sitewideIdentityLease = null
+        sitewideRetryAfterMs = 0L
+        _canonicalExploreSitewide.value = CanonicalSitewideDiscoveryState()
+    }
+
+    internal fun currentWeeklyChartArtist(
+        item: ShelfItem, cachedRows: List<CanonicalCatalogSearchRow>,
+    ): CanonicalCatalogSearchRow? {
+        val state = _canonicalExploreSitewide.value
+        if (sitewideChartLease?.isCurrent() != true ||
+            !canonicalSitewideDiscoveryIsFresh(state, System.currentTimeMillis())) return null
+        val rows = cachedRows + state.verifiedArtistRows.takeIf {
+            sitewideIdentityLease?.isCurrent() == true
+        }.orEmpty()
+        if (canonicalWeeklyChartArtistsShelf(rows, state.recordings)?.items?.none {
+                it.browseId == item.browseId
+            } != false) return null
+        return canonicalEditorialRowForCard(rows, item.browseId)
+            ?.takeIf { it.kind == CanonicalSearchKind.ARTIST }
+    }
+
     fun loadCanonicalExploreSitewide() {
+        if (sitewideChartLease?.isCurrent() == false ||
+            sitewideIdentityLease?.isCurrent() == false) clearCanonicalSitewide()
+        val gate = ProviderRuntime.gateOrNull()
+        val chartLease = ProviderReadLease.acquire(gate,
+            listOf(ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ))
+            ?: run { clearCanonicalSitewide(); return }
+        val identityLease = ProviderReadLease.acquire(gate,
+            listOf(ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ))
         val now = System.currentTimeMillis()
         val previous = _canonicalExploreSitewide.value
         val indexed = canonicalPublicPopularityCandidates(
@@ -3181,13 +3217,18 @@ data class MusicBrainzGenreDiscoverySession(
         ).toSet()
         val hasVerifiedRows = previous.verifiedRows.isNotEmpty() ||
             previous.recordings.any { it.recordingMbid in indexed }
-        if ((canonicalSitewideDiscoveryIsFresh(previous, now) && hasVerifiedRows) ||
-            sitewideJob?.isActive == true || now < sitewideRetryAfterMs
+        val newlyAvailableIdentity = identityLease != null && sitewideIdentityLease == null
+        if (!newlyAvailableIdentity && ((canonicalSitewideDiscoveryIsFresh(previous, now) && hasVerifiedRows) ||
+            sitewideJob?.isActive == true || now < sitewideRetryAfterMs)
         ) return
         val generation = sitewideEpoch.next()
         sitewideJob?.cancel()
+        sitewideChartLease = chartLease
+        sitewideIdentityLease = identityLease
         _canonicalExploreSitewide.value = CanonicalSitewideDiscoveryState()
         sitewideJob = viewModelScope.launch(Dispatchers.IO) {
+            fun current() = chartLease.isCurrent() && sitewideEpoch.isCurrent(generation)
+            fun identityCurrent() = current() && identityLease?.isCurrent() == true
             val response = try {
                 listenBrainzPopularityClient.sitewideRecordings(
                     ListenBrainzSitewideRange.WEEK, count = 25,
@@ -3197,7 +3238,7 @@ data class MusicBrainzGenreDiscoverySession(
             } catch (_: Exception) {
                 ListenBrainzSitewideFetchResult.Unavailable
             }
-            if (!sitewideEpoch.isCurrent(generation)) return@launch
+            if (!current()) return@launch
             val success = response as? ListenBrainzSitewideFetchResult.Success
             if (success == null) {
                 sitewideRetryAfterMs = System.currentTimeMillis() + 5L * 60_000L
@@ -3225,6 +3266,7 @@ data class MusicBrainzGenreDiscoverySession(
                 (canonicalDiscoveryCatalog.value as? UiState.Success)?.data.orEmpty(),
                 limit = 100,
             ).toSet()
+            if (!identityCurrent()) return@launch
             val independentlyVerified = mutableMapOf<String, RecordingMetadataEnrichment>()
             val permits = Semaphore(2)
             // Checking just eight serial MBIDs could leave a perfectly valid
@@ -3237,7 +3279,7 @@ data class MusicBrainzGenreDiscoverySession(
                     launch {
                         permits.withPermit {
                             currentCoroutineContext().ensureActive()
-                            if (!sitewideEpoch.isCurrent(generation)) return@withPermit
+                            if (!identityCurrent()) return@withPermit
                             val cached = synchronized(artistTopMetadataCache) {
                                 artistTopMetadataCache[mbid]
                             }
@@ -3250,7 +3292,7 @@ data class MusicBrainzGenreDiscoverySession(
                             } catch (_: Exception) { null }
                             if (metadata != null &&
                                 metadata.musicBrainzId.equals(mbid, ignoreCase = true) &&
-                                sitewideEpoch.isCurrent(generation)
+                                identityCurrent()
                             ) {
                                 synchronized(artistTopMetadataCache) {
                                     if (artistTopMetadataCache.size >= 64)
@@ -3262,9 +3304,13 @@ data class MusicBrainzGenreDiscoverySession(
                                     val verified = canonicalVerifiedSitewideRows(
                                         success.recordings, independentlyVerified,
                                     )
-                                    if (sitewideEpoch.isCurrent(generation)) {
-                                        _canonicalExploreSitewide.value =
-                                            snapshot.copy(verifiedRows = verified)
+                                    if (identityCurrent()) {
+                                        _canonicalExploreSitewide.value = snapshot.copy(
+                                            verifiedRows = verified,
+                                            verifiedArtistRows = canonicalVerifiedSitewideArtistRows(
+                                                success.recordings, independentlyVerified,
+                                            ),
+                                        )
                                     }
                                 }
                             }
@@ -3272,7 +3318,7 @@ data class MusicBrainzGenreDiscoverySession(
                     }
                 }
             }
-            if (sitewideEpoch.isCurrent(generation) &&
+            if (current() &&
                 independentlyVerified.isEmpty() &&
                 success.recordings.none { it.recordingMbid in inCatalog }
             ) {
@@ -3281,6 +3327,10 @@ data class MusicBrainzGenreDiscoverySession(
                 sitewideRetryAfterMs = System.currentTimeMillis() + 15L * 60_000L
                 _canonicalExploreSitewide.value = snapshot.copy(fetchedAtMs = null)
             }
+        }.also { job ->
+            val unregisterChart = chartLease.cancelJobOnRevoke(job)
+            val unregisterIdentity = identityLease?.cancelJobOnRevoke(job)
+            job.invokeOnCompletion { unregisterChart(); unregisterIdentity?.invoke() }
         }
     }
 
@@ -5390,6 +5440,8 @@ data class MusicBrainzGenreDiscoverySession(
                     }
                     val nextEditorial = eligibleEditorialProviders()
                     val currentGate = ProviderRuntime.gateOrNull()
+                    if (sitewideChartLease?.isCurrent() == false ||
+                        sitewideIdentityLease?.isCurrent() == false) clearCanonicalSitewide()
                     if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
                     if (appleGenreRequestLease?.isCurrent() == false) clearAppleGenreEditorial()
                     if (genreSupplementTicket?.let { currentGate?.accept(it) != true } == true) {

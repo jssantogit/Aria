@@ -51,4 +51,45 @@ class CanonicalSitewideDiscoveryRowsTest {
         ))
         assertTrue(canonicalVerifiedSitewideRows(rank, missingArtistProof).isEmpty())
     }
+
+    @Test fun coldHomeArtistCreditsRequireSameRankedRecordingAndExactArtistId() {
+        val otherArtist = "11111111-1111-4111-8111-111111111111"
+        val ranks = listOf(
+            ListenBrainzSitewideRecording(recording, 120L, listOf(artist, otherArtist)),
+            ListenBrainzSitewideRecording(other, 90L, listOf(otherArtist)),
+        )
+        val metadata = mapOf(
+            recording to RecordingMetadataEnrichment(
+                musicBrainzId = recording, title = "Song", artistDisplay = "Artist",
+                artistCredits = listOf(MusicBrainzArtistCredit(artist, "Artist")),
+            ),
+            other to RecordingMetadataEnrichment(
+                musicBrainzId = recording, title = "Another song", artistDisplay = "Other",
+                artistCredits = listOf(MusicBrainzArtistCredit(otherArtist, "Other")),
+            ),
+        )
+        val artists = com.music.aria.ui.canonicalVerifiedSitewideArtistRows(ranks, metadata)
+        assertEquals(listOf(artist), artists.map { it.musicBrainzId })
+        assertEquals(CanonicalSearchKind.ARTIST, artists.single().kind)
+        val shelf = com.music.aria.ui.canonicalWeeklyChartArtistsShelf(artists, ranks)!!
+        assertEquals(listOf("catalog:ARTIST:$artist"), shelf.items.map { it.browseId })
+        assertTrue(shelf.items.all { it.videoId == null })
+        assertTrue(com.music.aria.ui.canonicalVerifiedSitewideArtistRows(
+            ranks.map { it.copy(artistMbids = emptyList()) }, metadata).isEmpty())
+    }
+
+    @Test fun conflictingArtistCreditNamesCannotCreateColdHomeArtistCard() {
+        val ranks = listOf(
+            ListenBrainzSitewideRecording(recording, 120L, listOf(artist)),
+            ListenBrainzSitewideRecording(other, 90L, listOf(artist)),
+        )
+        val metadata = mapOf(
+            recording to RecordingMetadataEnrichment(recording, "Song", artistDisplay = "First",
+                artistCredits = listOf(MusicBrainzArtistCredit(artist, "First"))),
+            other to RecordingMetadataEnrichment(other, "Other song", artistDisplay = "Second",
+                artistCredits = listOf(MusicBrainzArtistCredit(artist, "Second"))),
+        )
+        assertTrue(com.music.aria.ui.canonicalVerifiedSitewideArtistRows(ranks, metadata).isEmpty())
+    }
+
 }

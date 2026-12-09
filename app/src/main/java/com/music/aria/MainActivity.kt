@@ -2957,6 +2957,12 @@ private fun AriaApp(
             // album browse or playback path.
             return@click
         }
+        // Weekly artist credit cards have their own live chart authority.
+        // A stale card must not fall through to the generic album route.
+        if (tabOrigin == PlaybackSourceType.HOME && shelfTitle == "Artistas nas paradas") {
+            viewModel.currentWeeklyChartArtist(item, cachedCanonicalRows)?.let(viewModel::openCanonicalNativeDetail)
+            return@click
+        }
         val selectedLocal = canonicalHomeLocalPicks.firstOrNull {
             isPlayableLocalPick(it) && canonicalLocalPickCardId(it) == item.browseId
         }

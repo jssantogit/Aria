@@ -17,6 +17,8 @@ internal data class CanonicalSitewideDiscoveryState(
     val verifiedRows: List<CanonicalCatalogSearchRow> = emptyList(),
     val fetchedAtMs: Long? = null,
     val upstreamUpdatedAtSeconds: Long? = null,
+    /** Independently corroborated credits of exact ranked recordings. */
+    val verifiedArtistRows: List<CanonicalCatalogSearchRow> = emptyList(),
 )
 
 /** Do not present expired community windows as new weekly trends. */
@@ -94,6 +96,40 @@ internal fun canonicalVerifiedSitewideRows(
                 durationMs = metadata.durationMs?.takeIf { it > 0L },
             )
         }.take(limit.coerceAtMost(12)).toList()
+}
+
+/** Reuse the very same independently verified Recording metadata.
+ * A ListenBrainz artist ID must occur on the SAME recording's MusicBrainz
+ * credits; an aggregate artist list or display-name match is not sufficient.
+ * Keep ambiguous credited names out rather than inventing an artist identity.
+ */
+internal fun canonicalVerifiedSitewideArtistRows(
+    rankings: List<ListenBrainzSitewideRecording>,
+    musicBrainzMetadata: Map<String, RecordingMetadataEnrichment>,
+): List<CanonicalCatalogSearchRow> {
+    val verifiedRecordingIds = canonicalVerifiedSitewideRows(rankings, musicBrainzMetadata)
+        .map { it.musicBrainzId }.toSet()
+    val metadata = musicBrainzMetadata.entries.associate { it.key.lowercase(Locale.ROOT) to it.value }
+    val validMbid = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    val credits = rankings.asSequence().filter { it.listenCount > 0L }
+        .sortedWith(compareByDescending<ListenBrainzSitewideRecording> { it.listenCount }
+            .thenBy { it.recordingMbid })
+        .flatMap { ranking ->
+            val recordingId = ranking.recordingMbid.lowercase(Locale.ROOT)
+            if (recordingId !in verifiedRecordingIds) return@flatMap emptySequence()
+            val independentlyKnown = metadata[recordingId] ?: return@flatMap emptySequence()
+            val rankedArtists = ranking.artistMbids.map { it.lowercase(Locale.ROOT) }.toSet()
+            independentlyKnown.artistCredits.orEmpty().asSequence().mapNotNull { credit ->
+                val id = credit.musicBrainzArtistId.lowercase(Locale.ROOT)
+                val name = credit.name.trim()
+                if (id !in rankedArtists || !validMbid.matches(id)) return@mapNotNull null
+                CanonicalCatalogSearchRow(id, CanonicalSearchKind.ARTIST, name, null)
+                    .takeIf(::canonicalGenreArtistIsDisplayable)
+            }
+        }.toList()
+    return credits.groupBy { it.musicBrainzId }.values.mapNotNull { rows ->
+        rows.firstOrNull()?.takeIf { first -> rows.all { it.title == first.title } }
+    }.take(16)
 }
 
 /** A bounded batch of exact public MBIDs, excluding already catalogued rows.
