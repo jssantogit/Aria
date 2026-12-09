@@ -333,6 +333,7 @@ internal class CoverArtArchive(
             null // A damaged/unavailable cache must not break discovery.
         }
         if (cached != null &&
+            (type != "public-release-group" || cached.entityType == type) &&
             now >= cached.fetchedAtEpochMs &&
             now - cached.fetchedAtEpochMs < if (cached.artworkUri == null) NEGATIVE_TTL_MS else POSITIVE_TTL_MS
         ) {

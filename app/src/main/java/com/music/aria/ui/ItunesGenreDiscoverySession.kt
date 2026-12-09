@@ -81,7 +81,7 @@ internal class ItunesGenreDiscoverySession(
         }
 
         val task = scope.launch(start = CoroutineStart.LAZY) {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO + ItunesSpeculativeRequest) {
                 probeItunesGenreTaxonomy(source, products, completedLabels = completed,
                     communityHintsNow = communityHintsNow)
             }
