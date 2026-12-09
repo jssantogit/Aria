@@ -144,7 +144,8 @@ class CatalogProviderComposedQualityLiveTest {
         val recordingPage=(source.searchRecordingsForTag(tag,40) as? MusicBrainzCatalogSearchResult.Success)?.page
             ?.takeIf { canonicalGenreRawPageValid(it,0,40) }
         val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording).distinctBy {it.musicBrainzId}.map {
-                CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
+                CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay,
+                        coverReleaseMbid=it.coverReleaseMbid,coverGroupMbid=it.coverGroupMbid)
             }
         val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
             as? ListenBrainzPopularityFetchResult.Success
@@ -187,7 +188,8 @@ class CatalogProviderComposedQualityLiveTest {
                 ?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
             val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording)
                 .distinctBy { it.musicBrainzId }.map {
-                    CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
+                    CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay,
+                        coverReleaseMbid=it.coverReleaseMbid,coverGroupMbid=it.coverGroupMbid)
                 }
             val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
                 as? ListenBrainzPopularityFetchResult.Success
@@ -250,7 +252,7 @@ class CatalogProviderComposedQualityLiveTest {
                 return@observe
             }
             val scan=scanCanonicalSitewideMetadata(chart.recordings,emptySet(),
-                lookup={ mbid -> (metadataProvider.lookupRecording(mbid) as? MetadataLookupResult.Success)?.value },
+                lookup={ mbid -> (metadataProvider.lookupOfficialAudioRecording(mbid) as? MetadataLookupResult.Success)?.value },
                 onProgress={ verified ->
                     chartState = snapshot.copy(verifiedRows=canonicalVerifiedSitewideRows(chart.recordings,verified),
                         verifiedArtistRows=canonicalVerifiedSitewideArtistRows(chart.recordings,verified))
@@ -284,7 +286,7 @@ class CatalogProviderComposedQualityLiveTest {
         println("CATALOG_HOME_COMMUNITY|provider=$name|status=${if(result==null && firstChartMs!=null) "partial_timeout" else status}" +
             "|week=$weekStatus|allTime=$cumulativeStatus|range=${if(chartState.fetchedAtMs!=null) chartState.range.apiValue else "none"}" +
             "|independentArtistCandidates=${chartState.independentArtists?.artists?.size ?: 0}|independentArtists=${chartState.independentArtistRows.size}" +
-            "|chartSongs=${chartQuality.songs}|chartArtists=${chartQuality.artists}|firstChartMs=${firstChartMs ?: "none"}" +
+            "|chartSongs=${chartQuality.songs}|chartArtists=${chartQuality.artists}|chartEditionArtwork=${chartQuality.recordingEditionArtworkRoutes}|firstChartMs=${firstChartMs ?: "none"}" +
             "|ms=${(System.nanoTime()-started)/1_000_000L}|${combined.summary()}")
     }
 

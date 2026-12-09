@@ -1,52 +1,134 @@
-name: Dynamic catalog post-smoke — targeted regression
+name: Dynamic catalog post-smoke — composed surface audit
 on:
   push:
     branches: [validate/dynamic-catalog-post-smoke-20261209]
     paths: ['.github/workflows/dynamic-catalog-post-smoke-targeted.yml']
 permissions:
   contents: read
+concurrency:
+  group: dynamic-catalog-quality-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  targeted:
+  composed-quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
+    env:
+      AMS_STYLE_RICHNESS_LIVE: '1'
+      ARIA_CATALOG_QUALITY_AGGREGATE_ONLY: '1'
+      AMS_STYLE_RICHNESS_TAGS: 'indie pop|alternative rock|trap|house|neo soul|jazz fusion|death metal|black metal|baroque|indie folk|dark ambient|post-punk'
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Verify exact candidate source
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor 'fff1a29d86172b7b446dc799ff386473334ce4f3' HEAD
-          test "$(git diff --name-only fff1a29d86172b7b446dc799ff386473334ce4f3 HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+          git merge-base --is-ancestor '5f0bd0448853cd8e451cc6ce65778456c9d82d67' HEAD
+          test "$(git diff --name-only 5f0bd0448853cd8e451cc6ce65778456c9d82d67 HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
       - uses: actions/setup-java@v4
         with:
-          java-version: '17'
           distribution: temurin
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Prepare build
-        env:
-          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+      - name: Measure composed Home and fixed style corpus
         run: |
-          printf 'LASTFM_API_KEY=%s\nLASTFM_SECRET=%s\n' "$LASTFM_API_KEY" "$LASTFM_SECRET" > local.properties
           chmod +x gradlew
-      - name: Compile Android and run focused catalog regressions
-        run: |
-          ./gradlew --build-cache :app:testDevDebugUnitTest \
-            --tests 'com.music.aria.AppleExploreGenreEditorialTest' \
-            --tests 'com.music.aria.ui.ItunesGenreDiscoverySessionTest' \
-            --tests 'com.music.aria.ItunesGenreProbeBatchTest' \
-            --tests 'com.music.aria.CanonicalGenreEditorialDispatchTest' \
-            --tests 'com.music.aria.ui.CanonicalGenreTaxonomyTest'
-      - name: Shared native shelf regressions
-        run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
-      - name: Upload targeted regression reports
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*CatalogSurfaceQualityTest' \
+            --tests '*CanonicalArtistPublicTopRowsTest' \
+            --tests '*AmsTrackGenreAndHeroLiveTest.nativeStyleRichnessCorpus' \
+            --tests '*AmsTrackGenreAndHeroLiveTest.composedNativeHomeQuality'
+      - name: Report aggregate composed coverage (no card payload)
         if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(files)==1
+          root=ET.parse(files[0]).getroot()
+          assert int(root.attrib['tests'])==2 and int(root.attrib['skipped'])==0
+          import os
+          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines()]
+          expected=set(os.environ['AMS_STYLE_RICHNESS_TAGS'].split('|'))
+          styles=[line for line in lines if line.startswith('AMS_STYLE_RICHNESS|tag=') and '|status=' in line]
+          homes=[line for line in lines if line.startswith('AMS_COMPOSED_HOME|')]
+          assert len(homes)==1, 'Missing Home observation'
+          assert len(styles)==len(expected) and {line.split('|tag=',1)[1].split('|',1)[0] for line in styles}==expected, 'Incomplete fixed AMS corpus'
+          for line in homes+styles+[line for line in lines if line.startswith(('AMS_STYLE_RICHNESS|summary|','AMS_STYLE_OVERLAP|','AMS_STYLE_RETRY|','AMS_STYLE_STAGE|'))]: print(line)
+          PY
+
+  native-source-observation:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Discogs native catalog is suspended; offline contracts remain.
+        provider: [musicbrainz, itunes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      ARIA_CATALOG_COMPOSED_NATIVE_LIVE: '1'
+      ARIA_CATALOG_COMPOSED_HYBRID: '1'
+      ARIA_CATALOG_HOME_COMMUNITY_LIVE: '1'
+      ARIA_CATALOG_COMPOSED_PROVIDER: ${{ matrix.provider }}
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: dynamic-catalog-targeted-reports
-          path: |
-            app/build/reports/tests/
-            sharedUi/build/reports/tests/
-          if-no-files-found: ignore
-          retention-days: 3
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact candidate source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor '5f0bd0448853cd8e451cc6ce65778456c9d82d67' HEAD
+          test "$(git diff --name-only 5f0bd0448853cd8e451cc6ce65778456c9d82d67 HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Observe final composition without inventing missing evidence
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*CatalogProviderComposedQualityLiveTest.observeFixedCorpus' \
+            --tests '*ProviderCapabilityPolicyTest' \
+            --tests '*ProviderCapabilitySessionTest' \
+            --tests '*ListenBrainzSitewideClientTest' \
+            --tests '*CanonicalSitewideDiscoveryStateTest' \
+            --tests '*CanonicalHomeCommunityShelvesTest' \
+            --tests '*CanonicalHomeGranularPagingTest' \
+            --tests '*CanonicalSitewideDiscoveryRowsTest' \
+            --tests '*AppleExploreGenreEditorialTest' \
+            --tests '*DiscogsGranularEditorialCursorTest'
+      - name: Report every scenario (observational, not richness approval)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import xml.etree.ElementTree as ET
+          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*CatalogProviderComposedQualityLiveTest.xml'))
+          assert len(files)==1
+          root=ET.parse(files[0]).getroot()
+          assert int(root.attrib['tests'])==1 and int(root.attrib['skipped'])==0
+          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines()]
+          observations=[line for line in lines if line.startswith('CATALOG_COMPOSED|')]
+          expected={'home','indie pop','alternative rock','trap','house','neo soul','jazz fusion',
+                    'death metal','black metal','baroque','indie folk','dark ambient','post-punk'}
+          assert len(observations)==len(expected), 'Incomplete corpus observation'
+          assert {line.split('|surface=',1)[1].split('|',1)[0] for line in observations}==expected
+          assert all('|ms=' in line and '|firstEditorialMs=' in line for line in observations), 'Missing elapsed measurement'
+          home_chart=[line for line in lines if line.startswith('CATALOG_HOME_COMMUNITY|')]
+          assert len(home_chart)==1 and home_chart[0].startswith('CATALOG_HOME_COMMUNITY|provider='+os.environ['ARIA_CATALOG_COMPOSED_PROVIDER']+'|'), 'Missing authorized cold Home chart observation'
+          print(home_chart[0])
+          assert all(line.startswith('CATALOG_COMPOSED|provider='+os.environ['ARIA_CATALOG_COMPOSED_PROVIDER']+'|') for line in observations)
+          for line in observations: print(line)
+          hybrid=[line for line in lines if line.startswith('CATALOG_HYBRID|')]
+          if os.environ['ARIA_CATALOG_COMPOSED_PROVIDER']!='musicbrainz':
+              assert len(hybrid)==12, 'Incomplete supplement observation'
+              assert {line.split('|surface=',1)[1].split('|',1)[0] for line in hybrid}==expected-{'home'}
+              for line in hybrid: print(line)
+          else:
+              assert not hybrid
+          PY

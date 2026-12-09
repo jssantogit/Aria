@@ -23,6 +23,8 @@ internal data class CatalogSurfaceQuality(
     val distinctSongCredits: Int,
     val maxSongsPerDisplayCredit: Int,
     val artworkRoutes: Int,
+    /** A linked edition is a candidate for CAA resolution, not a loaded image. */
+    val recordingEditionArtworkRoutes: Int,
 ) {
     val meetsStyleTarget: Boolean get() =
         songs >= 12 && albums >= 12 && artists >= 8 && releases >= 4 && sections >= 5
@@ -31,7 +33,8 @@ internal data class CatalogSurfaceQuality(
         "songs=$songs|albums=$albums|artists=$artists|releases=$releases|playlists=$playlists" +
             "|sections=$sections|distinctRoutes=$distinctRoutes|repeatedPlacements=$repeatedPlacements" +
             "|unidentifiedPlacements=$unidentifiedPlacements|songCredits=$distinctSongCredits" +
-            "|maxSongsPerDisplayCredit=$maxSongsPerDisplayCredit|artwork=$artworkRoutes"
+            "|maxSongsPerDisplayCredit=$maxSongsPerDisplayCredit|artwork=$artworkRoutes" +
+            "|recordingEditionArtwork=$recordingEditionArtworkRoutes"
 }
 
 private val releaseRoles = setOf(
@@ -80,6 +83,9 @@ internal fun measureCatalogSurface(
         shelves.sumOf { it.items.size } - accepted.size,
         credits.size, credits.values.maxOrNull() ?: 0,
         byRoute.values.count { observations -> observations.any { !it.third.thumbnailUrl.isNullOrBlank() } },
+        byRoute.values.count { observations -> observations.first().second == CatalogQualityKind.SONG &&
+            observations.any { it.third.recordingArtworkReleaseMbid?.matches(
+                Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) == true } },
     )
 }
 
