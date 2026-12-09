@@ -102,6 +102,8 @@ internal fun canonicalVerifiedSitewideRows(
                 title = title,
                 subtitle = artist,
                 durationMs = metadata.durationMs?.takeIf { it > 0L },
+                coverReleaseMbid = metadata.officialAudioReleaseMbid?.lowercase(Locale.ROOT)
+                    ?.takeIf(validMbid::matches),
             )
         }.take(limit.coerceAtMost(12)).toList()
 }

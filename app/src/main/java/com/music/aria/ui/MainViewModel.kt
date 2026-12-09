@@ -3287,8 +3287,11 @@ data class MusicBrainzGenreDiscoverySession(
                 success.recordings, inCatalog, stillCurrent = ::identityCurrent,
                 lookup = { mbid ->
                     val cached = synchronized(artistTopMetadataCache) { artistTopMetadataCache[mbid] }
-                    val metadata = cached ?: (artistTopMetadataProvider.lookupRecording(mbid)
-                        as? MetadataLookupResult.Success)?.value
+                    // Request the exact linked edition in the same cold lookup; no title search
+                    // or separate MusicBrainz request is needed to nominate artwork.
+                    val metadata = cached?.takeIf { it.officialAudioReleaseMbid != null }
+                        ?: (artistTopMetadataProvider.lookupOfficialAudioRecording(mbid)
+                            as? MetadataLookupResult.Success)?.value ?: cached
                     if (metadata != null && metadata.musicBrainzId.equals(mbid, ignoreCase = true) &&
                         identityCurrent()) {
                         synchronized(artistTopMetadataCache) {

@@ -38,6 +38,28 @@ class CanonicalSitewideDiscoveryRowsTest {
         assertEquals(null, rows.single().artworkUri)
     }
 
+    @Test fun rankedRecordingPreservesExactEditionForArtworkWithoutChangingNavigation() {
+        val edition = "11111111-1111-4111-8111-111111111111"
+        val rank = listOf(ListenBrainzSitewideRecording(recording, 120L))
+        val metadata = RecordingMetadataEnrichment(
+            musicBrainzId = recording, title = "Song", artistDisplay = "Artist",
+            artistCredits = listOf(MusicBrainzArtistCredit(artist, "Artist")),
+            officialAudioReleaseMbid = edition,
+        )
+        val rows = canonicalVerifiedSitewideRows(rank, mapOf(recording to metadata))
+        val shelf = com.music.aria.ui.canonicalSitewideCommunityShelf(rows, rank, "Chart")!!
+        assertEquals("catalog:RECORDING:$recording", shelf.items.single().browseId)
+        assertEquals(edition, shelf.items.single().recordingArtworkReleaseMbid)
+        assertEquals(null, shelf.items.single().videoId)
+        val malformed = canonicalVerifiedSitewideRows(rank,
+            mapOf(recording to metadata.copy(officialAudioReleaseMbid = "not-an-edition")))
+        assertEquals(null, malformed.single().coverReleaseMbid)
+        assertEquals(edition, com.music.aria.ui.publicArchiveRecordingArtworkReleaseId(
+            "catalog:RECORDING_ARTWORK:$recording:$edition"))
+        assertEquals(null, com.music.aria.ui.publicArchiveRecordingArtworkReleaseId(
+            "catalog:RECORDING_ARTWORK:invalid:$edition"))
+    }
+
     @Test fun titleOnlyOrConflictingRecordingIdentityNeverCreatesAPublicChartRow() {
         val rank = listOf(ListenBrainzSitewideRecording(recording, 100L))
         val wrongIdentity = mapOf(recording to RecordingMetadataEnrichment(

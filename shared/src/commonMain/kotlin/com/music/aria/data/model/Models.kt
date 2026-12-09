@@ -429,6 +429,8 @@ data class ShelfItem(
     val appleStoreBadgeUrl: String? = null,
     /** Source-observed sample availability, not permission or a full asset. */
     val hasAudioPreview: Boolean = false,
+    /** Display-only exact Recording -> Release evidence; not a navigation or playback ID. */
+    val recordingArtworkReleaseMbid: String? = null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */
