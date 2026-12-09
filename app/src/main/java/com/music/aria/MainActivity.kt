@@ -2972,6 +2972,9 @@ private fun AriaApp(
         val isPublicCommunity = canonicalCommunityCardIsMetadataOnly(
             tabOrigin, shelfTitle, canonicalCommunityHeading, item.browseId,
             allowHome = true,
+        ) || canonicalCommunityCardIsMetadataOnly(
+            tabOrigin, shelfTitle, com.music.aria.ui.CANONICAL_CUMULATIVE_CHART_HEADING,
+            item.browseId, allowHome = true,
         )
         // A stale card must remain metadata-only even if the user disabled the
         // account during a click: disabling removes the shelf, not its safety gate.

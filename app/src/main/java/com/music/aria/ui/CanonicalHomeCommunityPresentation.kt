@@ -8,6 +8,9 @@ import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 
+/** Explicitly different from a weekly trend or a sampled community ranking. */
+internal const val CANONICAL_CUMULATIVE_CHART_HEADING = "Mais ouvidas de todos os tempos · ListenBrainz"
+
 /** Distinct provider-owned signals; no duplication of all-time and WEEK charts. */
 internal data class CanonicalHomeCommunityShelves(
     val community: HomeShelf?,
@@ -48,7 +51,7 @@ internal fun projectCanonicalHomeCommunityShelves(
     val chart = if (fresh) canonicalSitewideCommunityShelf(
         rows = cachedRows + sitewide.verifiedRows,
         rankings = sitewide.recordings,
-        heading = if (weeklyRange) trendingHeading else communityHeading,
+        heading = if (weeklyRange) trendingHeading else CANONICAL_CUMULATIVE_CHART_HEADING,
     ) else null
     val community = chart ?: canonicalPublicPopularityShelf(
         rows = cachedRows, evidence = publicPopularity, heading = communityHeading,

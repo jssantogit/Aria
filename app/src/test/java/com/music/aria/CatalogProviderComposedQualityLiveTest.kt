@@ -280,6 +280,16 @@ class CatalogProviderComposedQualityLiveTest {
             "|ms=${(System.nanoTime()-started)/1_000_000L}|${combined.summary()}")
     }
 
+    /** Focused live verification without repeating the already approved style corpus. */
+    @Test fun observeColdHomeCommunity(): Unit = runBlocking {
+        assumeTrue(System.getenv("ARIA_CATALOG_HOME_COMMUNITY_LIVE")=="1")
+        val chartGate=gate(lb,setOf(ProviderCapability.CHART_MOST_PLAYED))
+        val client=ListenBrainzPopularityClient(
+            transport=KtorListenBrainzPopularityTransport(admission=RateLimitedProviderTransport {chartGate}),
+            cacheRead=ProviderCachedReadAccess {chartGate})
+        observeHomeCommunity(mb,"musicbrainz",null,client)
+    }
+
     @Test fun observeFixedCorpus(): Unit = runBlocking {
         assumeTrue(System.getenv("ARIA_CATALOG_COMPOSED_NATIVE_LIVE") == "1")
         val name = requireNotNull(System.getenv("ARIA_CATALOG_COMPOSED_PROVIDER"))
