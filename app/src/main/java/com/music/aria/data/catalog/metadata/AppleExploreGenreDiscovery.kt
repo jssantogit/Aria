@@ -88,6 +88,13 @@ internal fun appleGenreEditorialRecentDate(row: ItunesEditorialRelease, today: L
         runCatching { LocalDate.parse(raw) }.getOrNull()
     }?.takeIf { it >= today.minusDays(180) && it <= today }
 
+/** Future/malformed dates cannot occupy the bounded editorial pool. Unknown
+ * dates remain eligible for discovery, but never count toward recent releases. */
+private fun appleGenreEditorialDateAdmitted(row: ItunesEditorialRelease, today: LocalDate): Boolean =
+    row.releaseDate?.let { raw ->
+        runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()?.let { it <= today } == true
+    } ?: true
+
 internal class AppleExploreGenreDiscovery(
     private val catalog: AppleHomeEditorialDiscovery = AppleHomeEditorialDiscovery(),
     private val nativeSource: AppleNativeGenreSearchSource = ItunesNativeGenreSearchSource(),
@@ -142,6 +149,7 @@ internal class AppleExploreGenreDiscovery(
         if (!Regex("^[a-z]{2}$").matches(storefront)) {
             return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
         }
+        val date = today()
         return when (val found = nativeSource.search(term, storefront)) {
             is AppleEditorialLoad.Failure -> found
             is AppleEditorialLoad.Success -> {
@@ -152,7 +160,7 @@ internal class AppleExploreGenreDiscovery(
                         row.appleScopedId ==
                             "itunes:$storefront:album:${row.appleCollectionId}" &&
                         row.title.isNotBlank() && row.artistName.isNotBlank() &&
-                        matches(row.genre)
+                        matches(row.genre) && appleGenreEditorialDateAdmitted(row, date)
                 }.map { row ->
                     row.copy(
                         musicBrainzReleaseGroupId = null, musicBrainzReleaseId = null,
@@ -172,7 +180,6 @@ internal class AppleExploreGenreDiscovery(
                 // artist IDs already evidenced in that genre. Home stays at one
                 // request per genre. Every additional album must independently
                 // satisfy the same storefront, ID and primaryGenreName checks.
-                val date = today()
                 if (expandSparseCapacity &&
                     found.state in setOf(AppleEditorialReadState.COMPLETE,
                         AppleEditorialReadState.POSSIBLY_TRUNCATED) &&
@@ -242,7 +249,7 @@ internal class AppleExploreGenreDiscovery(
                     it.appleCollectionId > 0L &&
                     it.appleScopedId == "itunes:$storefront:album:${it.appleCollectionId}" &&
                     it.title.isNotBlank() && it.artistName.isNotBlank() &&
-                    matches(it.genre)
+                    matches(it.genre) && appleGenreEditorialDateAdmitted(it, date)
             }.map {
                 it.copy(
                     musicBrainzReleaseGroupId = null, musicBrainzReleaseId = null,
@@ -261,6 +268,8 @@ internal class AppleExploreGenreDiscovery(
                 val previous = pool[id]
                 if (observations.any { it != row } || previous != null &&
                     (previous.artistId != row.artistId || previous.title != row.title ||
+                        previous.artistName != row.artistName ||
+                        previous.releaseDate != null && row.releaseDate != null && previous.releaseDate != row.releaseDate ||
                         previous.upc != null && row.upc != null && previous.upc != row.upc)
                 ) {
                     pool.remove(id)

@@ -458,6 +458,40 @@ class AppleExploreGenreEditorialTest {
         assertTrue(continuation.items.none { it.browseId in visible })
     }
 
+    @Test fun futureAndMalformedDatesCannotConsumeSparseGenreCapacity() = runBlocking {
+        val date = java.time.LocalDate.parse("2026-12-08")
+        val initial = listOf(edition(1, "House"), edition(2, "House").copy(releaseDate = null))
+        val valid = (100L..111L).map { edition(it, "House").copy(releaseDate = "2026-12-07") }
+        val future = (10L..39L).map { edition(it, "House").copy(releaseDate = "2027-01-01") }
+        val malformed = edition(90, "House").copy(releaseDate = "2026-11-31")
+        val source = object : AppleNativeGenreSearchSource {
+            override suspend fun search(term: String, storefront: String) =
+                AppleEditorialLoad.Success(initial + future + malformed, AppleEditorialReadState.COMPLETE)
+            override suspend fun artistAlbums(artistId: Long, storefront: String) =
+                AppleEditorialLoad.Success(future + malformed + valid, AppleEditorialReadState.COMPLETE)
+        }
+        val result = AppleExploreGenreDiscovery(nativeSource = source, today = { date })
+            .discoverNative("house", expandSparseCapacity = true) as AppleEditorialLoad.Success
+        assertEquals(initial + valid, result.releases)
+        assertEquals(14, result.probeReport?.matchingProducts)
+    }
+
+    @Test fun conflictingSupplementReleaseDateRemovesDisputedIdentity() = runBlocking {
+        val initial = edition(1, "House")
+        val source = object : AppleNativeGenreSearchSource {
+            override suspend fun search(term: String, storefront: String) =
+                AppleEditorialLoad.Success(listOf(initial), AppleEditorialReadState.COMPLETE)
+            override suspend fun artistAlbums(artistId: Long, storefront: String) =
+                AppleEditorialLoad.Success(listOf(initial.copy(releaseDate = "2025-01-01")),
+                    AppleEditorialReadState.COMPLETE)
+        }
+        val result = AppleExploreGenreDiscovery(nativeSource = source,
+            today = { java.time.LocalDate.parse("2026-12-08") })
+            .discoverNative("house", expandSparseCapacity = true) as AppleEditorialLoad.Success
+        assertTrue(result.releases.isEmpty())
+        assertEquals(1, result.probeReport?.conflictingProducts)
+    }
+
     @Test fun fourRecentProductsDoNotDisappearIntoOtherEditorialRoles() {
         val recent = (1L..4L).map { edition(it, "House").copy(releaseDate = "2026-11-01") }
         val historical = (5L..24L).map { edition(it, "House").copy(
