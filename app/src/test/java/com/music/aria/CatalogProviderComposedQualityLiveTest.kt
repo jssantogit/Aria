@@ -232,11 +232,16 @@ class CatalogProviderComposedQualityLiveTest {
         val metadataProvider = MusicBrainzMetadataEnrichmentProvider(MusicBrainzClient(admission={identityGate}))
         var firstChartMs: Long? = null
         var status = "timeout_or_unavailable"
+        var weekStatus = "not_read"
+        var cumulativeStatus = "not_read"
         var chartState = CanonicalSitewideDiscoveryState()
         val result = observe {
-            val chart = popularity.sitewideRecordings(ListenBrainzSitewideRange.WEEK, count=25)
-                as? ListenBrainzSitewideFetchResult.Success
-            if (chart == null) return@observe
+            val read=popularity.homeSitewideRecordings(count=25)
+            weekStatus=read.weekly.auditStatus()
+            cumulativeStatus=read.cumulative?.auditStatus() ?: "not_requested"
+            val chart=read.selected as? ListenBrainzSitewideFetchResult.Success
+            if (chart == null) { status=read.selected.auditStatus(); return@observe }
+            if (chart.recordings.isEmpty()) { status="empty"; return@observe }
             val snapshot = CanonicalSitewideDiscoveryState(range=chart.range,
                 recordings=chart.recordings, fetchedAtMs=chart.fetchedAtMs,
                 upstreamUpdatedAtSeconds=chart.lastUpdatedSeconds)
@@ -251,7 +256,7 @@ class CatalogProviderComposedQualityLiveTest {
                         verifiedArtistRows=canonicalVerifiedSitewideArtistRows(chart.recordings,verified))
                     val projected = projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),chartState,
                         System.currentTimeMillis(),true,"Comunidade","Em alta")
-                    if (firstChartMs==null && projected.weeklyTrending!=null)
+                    if (firstChartMs==null && projected.community!=null)
                         firstChartMs=(System.nanoTime()-started)/1_000_000L
                 })
             status=if(scan.verified.size==scan.requested) "sampled" else "partial"
@@ -270,6 +275,7 @@ class CatalogProviderComposedQualityLiveTest {
         }
         val combined=measureCatalogSurface(shelves) { catalogProviderQualityKind(provider,it) ?: catalogProviderQualityKind(mb,it) }
         println("CATALOG_HOME_COMMUNITY|provider=$name|status=${if(result==null && firstChartMs!=null) "partial_timeout" else status}" +
+            "|week=$weekStatus|allTime=$cumulativeStatus|range=${if(chartState.fetchedAtMs!=null) chartState.range.apiValue else "none"}" +
             "|chartSongs=${chartQuality.songs}|chartArtists=${chartQuality.artists}|firstChartMs=${firstChartMs ?: "none"}" +
             "|ms=${(System.nanoTime()-started)/1_000_000L}|${combined.summary()}")
     }

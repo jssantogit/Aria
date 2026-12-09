@@ -39,6 +39,11 @@ class CanonicalHomeCommunityShelvesTest {
         assertNull(project(state.copy(fetchedAtMs=null)).community)
         assertNull(project(state.copy(fetchedAtMs=null)).weeklyArtists)
         assertNull(project(state.copy(verifiedArtistRows=emptyList())).weeklyArtists)
+        val cumulative=project(state.copy(range=ListenBrainzSitewideRange.ALL_TIME))
+        assertEquals("Community",cumulative.community!!.title)
+        assertNull(cumulative.weeklyTrending)
+        assertTrue(cumulative.weeklyArtists!!.items.single().subtitle.contains("todos os tempos"))
+        assertFalse(cumulative.weeklyArtists!!.items.single().subtitle.contains("semanal"))
     }
 
 }

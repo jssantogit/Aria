@@ -25,7 +25,7 @@ internal fun rememberCatalogSitewideFreshness(
     onExpiry: () -> Unit,
 ): Long {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(selectedTab, snapshot.fetchedAtMs, snapshot.upstreamUpdatedAtSeconds) {
+    LaunchedEffect(active, selectedTab, snapshot.range, snapshot.fetchedAtMs, snapshot.upstreamUpdatedAtSeconds) {
         if (!active) return@LaunchedEffect
         val now = System.currentTimeMillis()
         nowMs = now

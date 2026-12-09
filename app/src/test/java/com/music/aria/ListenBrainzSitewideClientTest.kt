@@ -128,4 +128,32 @@ class ListenBrainzSitewideClientTest {
             client.sitewideRecordings(ListenBrainzSitewideRange.WEEK))
         assertEquals(1, fake.calls.size)
     }
+
+    @Test fun homeFallsBackToCumulativeWithoutChangingTheReturnedRange() = runBlocking {
+        var now=1_800_000_000_000L
+        val fake=Fake().apply {
+            replies += ListenBrainzPopularityHttpResponse(400,"")
+            replies += ListenBrainzPopularityHttpResponse(200,
+                """{"payload":{"range":"all_time","offset":0,"last_updated":${now/1000},
+                "recordings":[{"recording_mbid":"$recording","listen_count":100}]}}""")
+        }
+        val client=ListenBrainzPopularityClient(fake,
+            ListenBrainzRateLimiter(nowMillis={now},waitMillis={now+=it}),nowMillis={now})
+        val read=client.homeSitewideRecordings()
+        assertEquals(ListenBrainzSitewideFetchResult.HttpFailure(400),read.weekly)
+        val selected=read.selected as ListenBrainzSitewideFetchResult.Success
+        assertEquals(ListenBrainzSitewideRange.ALL_TIME,selected.range)
+        assertEquals(listOf("week" to 25,"all_time" to 25),fake.calls)
+    }
+
+    @Test fun homeDoesNotFallBackAfterExplicitAuthorizationDenial() = runBlocking {
+        val fake=Fake().apply { replies+=ListenBrainzPopularityHttpResponse(403,"") }
+        val client=ListenBrainzPopularityClient(fake,
+            ListenBrainzRateLimiter(nowMillis={0L},waitMillis={}))
+        val read=client.homeSitewideRecordings()
+        assertEquals(ListenBrainzSitewideFetchResult.HttpFailure(403),read.selected)
+        assertEquals(null,read.cumulative)
+        assertEquals(listOf("week" to 25),fake.calls)
+    }
+
 }

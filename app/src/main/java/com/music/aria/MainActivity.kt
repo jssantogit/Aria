@@ -603,7 +603,7 @@ private fun CanonicalHomeEditorialEffects(
 ) {
     LaunchedEffect(
         selectedTab, popularityCandidateIds, catalogEditorialOrder,
-        listenBrainzAccountEnabled, listenBrainzAccountToken,
+        listenBrainzAccountEnabled, listenBrainzAccountToken, genrePopularityAuthorized,
     ) {
         if (selectedTab == TAB_HOME) {
             if (catalogEditorialOrder.firstOrNull() in setOf(

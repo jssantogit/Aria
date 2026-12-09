@@ -206,6 +206,7 @@ internal sealed interface ListenBrainzSitewideFetchResult {
         val fetchedAtMs: Long,
         val fromCache: Boolean,
     ) : ListenBrainzSitewideFetchResult
+    data class HttpFailure(val status: Int) : ListenBrainzSitewideFetchResult
     data object InvalidRequest : ListenBrainzSitewideFetchResult
     data object Unavailable : ListenBrainzSitewideFetchResult
     data object Malformed : ListenBrainzSitewideFetchResult
@@ -282,6 +283,19 @@ internal class ListenBrainzPopularityClient(
             sitewideRecordingsUnchecked(range, count)
         }
 
+    /** Weekly may not be computed upstream. Preserve the actual period of
+     * an independently read cumulative fallback, never relabel its counts. */
+    suspend fun homeSitewideRecordings(count: Int = 25): ListenBrainzHomeChartRead {
+        val week = sitewideRecordings(ListenBrainzSitewideRange.WEEK, count)
+        if (week is ListenBrainzSitewideFetchResult.Success && week.recordings.isNotEmpty() &&
+            listenBrainzSitewideSnapshotIsCurrent(week.range, week.lastUpdatedSeconds, nowMillis()))
+            return ListenBrainzHomeChartRead(week, null)
+        if (week == ListenBrainzSitewideFetchResult.InvalidRequest ||
+            week is ListenBrainzSitewideFetchResult.HttpFailure && week.status in setOf(401,403,429))
+            return ListenBrainzHomeChartRead(week,null)
+        return ListenBrainzHomeChartRead(week,sitewideRecordings(ListenBrainzSitewideRange.ALL_TIME,count))
+    }
+
     private suspend fun sitewideRecordingsUnchecked(
         range: ListenBrainzSitewideRange,
         count: Int,
@@ -338,7 +352,7 @@ internal class ListenBrainzPopularityClient(
                     retryDelay((response.retryAfterSeconds ?: 1L).coerceIn(1L, 30L) * 1_000L)
                     continue
                 }
-                return ListenBrainzSitewideFetchResult.Unavailable
+                return ListenBrainzSitewideFetchResult.HttpFailure(response.status)
             }
             return ListenBrainzSitewideFetchResult.Unavailable
         } finally {
@@ -510,4 +524,19 @@ internal class ListenBrainzPopularityClient(
         val MBID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         const val MAX_CACHED_BATCHES = 32
     }
+}
+
+/** Both attempts remain observable; the selected result retains its true range. */
+internal data class ListenBrainzHomeChartRead(
+    val weekly: ListenBrainzSitewideFetchResult,
+    val cumulative: ListenBrainzSitewideFetchResult?,
+) {
+    val selected: ListenBrainzSitewideFetchResult get() = cumulative ?: weekly
+}
+internal fun ListenBrainzSitewideFetchResult.auditStatus(): String = when(this) {
+    is ListenBrainzSitewideFetchResult.Success -> if (recordings.isEmpty()) "empty" else "received"
+    is ListenBrainzSitewideFetchResult.HttpFailure -> "http_$status"
+    ListenBrainzSitewideFetchResult.InvalidRequest -> "invalid_request"
+    ListenBrainzSitewideFetchResult.Malformed -> "malformed"
+    ListenBrainzSitewideFetchResult.Unavailable -> "unavailable"
 }

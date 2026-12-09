@@ -3,6 +3,7 @@ package com.music.aria.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.music.aria.data.catalog.metadata.ListenBrainzPopularityEvidence
+import com.music.aria.data.catalog.metadata.ListenBrainzSitewideRange
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
@@ -43,18 +44,20 @@ internal fun projectCanonicalHomeCommunityShelves(
 ): CanonicalHomeCommunityShelves {
     if (!authorized) return CanonicalHomeCommunityShelves(null, null, null)
     val fresh = canonicalSitewideDiscoveryIsFresh(sitewide, nowMs)
-    val weekly = if (fresh) canonicalSitewideCommunityShelf(
+    val weeklyRange = sitewide.range == ListenBrainzSitewideRange.WEEK
+    val chart = if (fresh) canonicalSitewideCommunityShelf(
         rows = cachedRows + sitewide.verifiedRows,
         rankings = sitewide.recordings,
-        heading = trendingHeading,
+        heading = if (weeklyRange) trendingHeading else communityHeading,
     ) else null
-    val community = weekly ?: canonicalPublicPopularityShelf(
+    val community = chart ?: canonicalPublicPopularityShelf(
         rows = cachedRows, evidence = publicPopularity, heading = communityHeading,
     )
     val artists = if (fresh) canonicalWeeklyChartArtistsShelf(
         rows = cachedRows + sitewide.verifiedArtistRows, rankings = sitewide.recordings,
+        weekly = weeklyRange,
     ) else null
-    return CanonicalHomeCommunityShelves(community, artists, weekly)
+    return CanonicalHomeCommunityShelves(community, artists, chart.takeIf { weeklyRange })
 }
 
 /**

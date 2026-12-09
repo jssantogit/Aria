@@ -17,6 +17,7 @@ internal fun canonicalWeeklyChartArtistsShelf(
     rankings: List<ListenBrainzSitewideRecording>,
     heading: String = "Artistas nas paradas",
     limit: Int = 16,
+    weekly: Boolean = true,
 ): HomeShelf? {
     if (limit !in 1..30 || heading.isBlank()) return null
     val firstAppearance = linkedMapOf<String, Int>()
@@ -40,7 +41,8 @@ internal fun canonicalWeeklyChartArtistsShelf(
         .take(limit)
         .map { row ->
             ShelfItem(
-                row.title, "Na parada semanal · ListenBrainz", row.artworkUri, null,
+                row.title, if (weekly) "Na parada semanal · ListenBrainz"
+                    else "Na parada de todos os tempos · ListenBrainz", row.artworkUri, null,
                 canonicalNativeBrowseId(row),
             )
         }.toList()

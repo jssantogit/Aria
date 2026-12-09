@@ -33,7 +33,7 @@ internal fun canonicalSitewideDiscoveryIsFresh(
     nowMs: Long,
 ): Boolean {
     val fetched = state.fetchedAtMs ?: return false
-    return state.range == ListenBrainzSitewideRange.WEEK &&
+    return state.range in setOf(ListenBrainzSitewideRange.WEEK, ListenBrainzSitewideRange.ALL_TIME) &&
         nowMs >= fetched && nowMs - fetched < LISTENBRAINZ_PUBLIC_TTL_MS &&
         listenBrainzSitewideSnapshotIsCurrent(
             state.range, state.upstreamUpdatedAtSeconds, nowMs,
@@ -49,9 +49,9 @@ internal fun canonicalSitewideDiscoveryIsFresh(
 internal fun canonicalSitewideDiscoveryExpiresAtMs(
     state: CanonicalSitewideDiscoveryState,
 ): Long? {
-    if (state.range != ListenBrainzSitewideRange.WEEK) return null
+    if (state.range !in setOf(ListenBrainzSitewideRange.WEEK, ListenBrainzSitewideRange.ALL_TIME)) return null
     val ttl = LISTENBRAINZ_PUBLIC_TTL_MS
-    val maxUpstreamAge = 14L * 24L * 60L * 60L * 1_000L
+    val maxUpstreamAge = (if (state.range == ListenBrainzSitewideRange.WEEK) 14L else 60L) * 24L * 60L * 60L * 1_000L
     val fetched = state.fetchedAtMs
         ?.takeIf { it >= 0L && it <= Long.MAX_VALUE - ttl } ?: return null
     val updatedSeconds = state.upstreamUpdatedAtSeconds

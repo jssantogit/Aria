@@ -3228,9 +3228,7 @@ data class MusicBrainzGenreDiscoverySession(
             fun current() = chartLease.isCurrent() && sitewideEpoch.isCurrent(generation)
             fun identityCurrent() = current() && identityLease?.isCurrent() == true
             val response = try {
-                listenBrainzPopularityClient.sitewideRecordings(
-                    ListenBrainzSitewideRange.WEEK, count = 25,
-                )
+                listenBrainzPopularityClient.homeSitewideRecordings(count = 25).selected
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
