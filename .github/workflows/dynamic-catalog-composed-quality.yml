@@ -1,6 +1,9 @@
 name: Dynamic catalog · composed surface quality
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'validation/dynamic-catalog-final-home-quality-20261209'
 permissions:
   contents: read
 concurrency:
