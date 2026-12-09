@@ -1027,7 +1027,14 @@ fun HomeTitle(
 internal fun SectionHeader(
     title: String,
     subtitle: String = "",
-    showAllChevron: Boolean = false,
+    onShowAll: (() -> Unit)? = null,
+) = SectionHeader(title, subtitle, showAllChevron = false, onShowAll = onShowAll)
+
+@Composable
+private fun SectionHeader(
+    title: String,
+    subtitle: String = "",
+    showAllChevron: Boolean,
     onShowAll: (() -> Unit)? = null,
 ) {
     val displayTitle = localizeShelfTitle(title)

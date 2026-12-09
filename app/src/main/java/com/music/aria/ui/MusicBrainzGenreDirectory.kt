@@ -46,7 +46,8 @@ internal class MusicBrainzGenreDirectory(
                 val read = withContext(Dispatchers.IO) { search.genreDirectoryPage(offset) }
                     as? MusicBrainzCatalogSearchResult.Success ?: break
                 if (lease !== access || !access.isCurrent() || gate() !== current) return@launch
-                val updated = withContext(Dispatchers.Default) { checkpoint.accept(read.page) }
+                val prior = checkpoint
+                val updated = withContext(Dispatchers.Default) { prior.accept(read.page) }
                 if (lease !== access || !access.isCurrent() || gate() !== current) return@launch
                 if (updated == null) {
                     // Directory changed during traversal: restart on next visit.

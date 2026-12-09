@@ -5842,7 +5842,7 @@ private fun AriaApp(
                 // Home reuses the shared account/profile pill, with no overflow menu.
                 // Never add separate Material 3 actions over its title.
                 val homeRootVisible = pageRouteKey == "$TAB_KEY$TAB_HOME" &&
-                    detail == null &&
+                    catalogExpandedShelf == null && detail == null &&
                     libraryShowAll == null && !showSettings &&
                     !showAccountScrobbling && !showSources && !showListenTogether &&
                     !showEqualizer && !showDiscord &&
