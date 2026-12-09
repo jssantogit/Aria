@@ -147,8 +147,16 @@ internal class AppleNativeHomeDiscovery(
         // the shelf target, and never reintroduce disputed Apple IDs.
         val finalIds = linkedSetOf<String>()
         balancedSample().forEach { finalIds.add(it.appleScopedId) }
-        verified.keys.forEach { id ->
-            if (finalIds.size < requestedHomeSlots) finalIds.add(id)
+        // Redistribute unused reservations to unseen artists first, then to
+        // remaining products ordered by their actual release date. Keep the
+        // already published balanced prefix stable and never drop pool items.
+        val selectedArtists = finalIds.mapNotNull { verified[it]?.artistId }.toMutableSet()
+        val remaining = verified.values.filter { it.appleScopedId !in finalIds }
+            .sortedByDescending { it.releaseDate?.take(10).orEmpty() }
+        val diverseRemainder = remaining.filter { row -> row.artistId?.let(selectedArtists::add) == true }
+        for (row in diverseRemainder + remaining) {
+            if (finalIds.size >= requestedHomeSlots) break
+            finalIds.add(row.appleScopedId)
         }
         val finalSample = finalIds.mapNotNull(verified::get)
         if (finalSample != lastPublished &&

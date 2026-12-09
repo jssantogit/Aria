@@ -852,6 +852,77 @@ private fun RecentTrackRow(
     )
 }
 
+/** Compact rows may use the exact small iTunes thumbnail; the large-card
+ * quality threshold is not a valid reason to hide artwork in a 48dp row. */
+internal fun editorialTrackArtworkModel(browseId: String?, url: String?): String? =
+    if (browseId?.startsWith("apple_music_web:") == true) nativeShelfArtworkModel(browseId, url)
+    else url?.takeIf { it.isNotBlank() }
+
+/** Both the rail and its expanded page consume the same display-only artwork. */
+@Composable
+internal fun CatalogEditorialTrackRow(
+    item: ShelfItem,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)?,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+) {
+    val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
+    val resolved = LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl)
+    CompactTrackRow(
+        title = item.title,
+        subtitle = item.subtitle,
+        thumbnailUrl = editorialTrackArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl),
+        onClick = onClick,
+        onLongPress = onLongPress,
+        isCurrent = isCurrent,
+        isPlaying = isPlaying,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun CatalogEssentialAlbumRow(
+    item: ShelfItem,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)?,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+) {
+    val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
+    val resolved = LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl)
+    Row(
+        Modifier.fillMaxWidth()
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .contextClick(onLongPress)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val shape = RoundedCornerShape(7.dp)
+        Box(Modifier.size(88.dp).clip(shape).thumbnailBorder(shape)) {
+            CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
+            AsyncImage(
+                model = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.title, style = MaterialTheme.typography.titleMedium,
+                color = if (isCurrent) appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (item.subtitle.isNotBlank()) {
+                Text(localizeCardSubtitle(item.subtitle), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 /**
  * One row of Recents' four-to-a-column pager. Public so the desktop artist page
  * can list its top songs the same way.
@@ -1475,35 +1546,15 @@ internal fun Shelf(
                         Column(Modifier.width(columnWidth)) {
                             column.forEach { item ->
                                 if (essential) {
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .longPressMenuClickable(
-                                                onClick = { onItemClick(item) },
-                                                onLongClick = onItemLongPress?.let { { it(item) } },
-                                            )
-                                            .contextClick(onItemLongPress?.let { { it(item) } })
-                                            .padding(vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        val shape = RoundedCornerShape(7.dp)
-                                        Box(Modifier.size(88.dp).clip(shape).thumbnailBorder(shape)) {
-                                            CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
-                                            AsyncImage(
-                                                model = nativeShelfArtworkModel(
-                                                    item.browseId, LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl) ?: item.thumbnailUrl,
-                                                ),
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(item.title, Modifier.weight(1f),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
+                                    CatalogEssentialAlbumRow(
+                                        item = item,
+                                        onClick = { onItemClick(item) },
+                                        onLongPress = onItemLongPress?.let { { it(item) } },
+                                        isCurrent = isCurrentItem(item),
+                                        isPlaying = isCurrentItem(item) && isPlaying,
+                                    )
                                 } else {
-                                    RecentTrackRow(
+                                    CatalogEditorialTrackRow(
                                         item = item,
                                         onClick = { onItemClick(item) },
                                         onLongPress = onItemLongPress?.let { { it(item) } },

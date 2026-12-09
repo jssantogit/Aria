@@ -54,6 +54,13 @@ internal fun resolveCatalogShelfExpansion(
     it.expansionIdentity() == key && it.items.isNotEmpty()
 }
 
+/** Preserve the editorial distinction between track lists, essential albums and grids. */
+internal fun catalogExpansionUsesList(role: CatalogShelfRole?, size: Int): Boolean =
+    when (catalogShelfLayout(role, size)) {
+        CatalogShelfLayout.TRACK_COLUMNS, CatalogShelfLayout.ESSENTIAL_LIST -> true
+        else -> false
+    }
+
 @Composable
 internal fun CatalogExpandedShelfPage(
     shelf: HomeShelf,
@@ -69,7 +76,8 @@ internal fun CatalogExpandedShelfPage(
     val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
     val latestLoad by rememberUpdatedState(onLoadMore)
     CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
-        if (catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.TRACK_COLUMNS) {
+        if (catalogExpansionUsesList(shelf.catalogRole, shelf.items.size)) {
+            val essential = catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.ESSENTIAL_LIST
             val state = rememberLazyListState()
             LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
                 if (onLoadMore == null) return@LaunchedEffect
@@ -86,12 +94,12 @@ internal fun CatalogExpandedShelfPage(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(shelf.items) { item ->
-                    CompactTrackRow(
-                        title = item.title, subtitle = item.subtitle, thumbnailUrl = item.thumbnailUrl,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        isCurrent = isCurrentItem(item),
-                        isPlaying = isCurrentItem(item) && isPlaying,
+                    val click = { onItemClick(item) }
+                    val hold = onItemLongPress?.let { { it(item) } }
+                    if (essential) CatalogEssentialAlbumRow(
+                        item, click, hold, isCurrentItem(item), isCurrentItem(item) && isPlaying,
+                    ) else CatalogEditorialTrackRow(
+                        item, click, hold, isCurrentItem(item), isCurrentItem(item) && isPlaying,
                     )
                 }
             }

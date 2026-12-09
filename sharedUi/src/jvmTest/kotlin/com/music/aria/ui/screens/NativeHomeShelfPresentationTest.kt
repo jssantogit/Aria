@@ -54,6 +54,21 @@ class NativeHomeShelfPresentationTest {
         assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 2))
     }
 
+    @Test fun compactTrackRowsKeepSmallNativeArtworkWithoutRelaxingLargeCardPolicy() {
+        val small = "https://is1-ssl.mzstatic.com/image/100x100bb.jpg"
+        assertEquals(small, editorialTrackArtworkModel("itunes:br:track:1", small))
+        assertNull(nativeShelfArtworkModel("itunes:br:track:1", small))
+        assertEquals(small, editorialTrackArtworkModel("apple_music_web:br:song:1", small))
+        assertNull(editorialTrackArtworkModel("apple_music_web:br:song:1", "https://example.com/image.jpg"))
+    }
+
+    @Test fun expandedEssentialAlbumsAndTracksRetainListPresentation() {
+        org.junit.Assert.assertTrue(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS, 8))
+        org.junit.Assert.assertTrue(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.HOME_TRENDING_SONGS, 8))
+        org.junit.Assert.assertFalse(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS, 8))
+        org.junit.Assert.assertFalse(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 8))
+    }
+
     @Test fun amsArtistsUsePortraitsNotAlbumGeometry() {
         org.junit.Assert.assertTrue(homeShelfUsesArtistPortrait("apple_music_web:br:artist:123"))
         org.junit.Assert.assertFalse(homeShelfUsesArtistPortrait("apple_music_web:br:album:123"))

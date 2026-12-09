@@ -173,6 +173,21 @@ class AppleNativeHomeDiscoveryTest {
         assertEquals(11, result.releases.map { it.artistId }.distinct().size)
     }
 
+    @Test fun vacantHomeReservationsFavorNewArtistsAcrossTheVerifiedPool() = runBlocking {
+        val day = LocalDate.parse("2026-11-17")
+        val tag = AppleNativeHomeDiscovery.sampleTags(day).first()
+        val rows = (1L..80L).map {
+            release(it, tag, date = "2026-11-16").copy(artistId = 7L)
+        } + (81L..120L).map { release(it, tag, date = "2025-01-01") }
+        var pool = emptyList<ItunesEditorialRelease>()
+        val result = AppleNativeHomeDiscovery(AppleNativeHomeGenreSource { requested, _ ->
+            AppleEditorialLoad.Success(if (requested == tag) rows else emptyList(), AppleEditorialReadState.COMPLETE)
+        }).discover("br", day.toString(), onVerifiedPool = { pool = it }) as AppleEditorialLoad.Success
+        assertEquals(120, pool.size)
+        assertEquals(36, result.releases.size)
+        assertEquals(36, result.releases.map { it.artistId }.distinct().size)
+    }
+
     @Test fun malformedDateAndStorefrontNeverIssueAppleRequest() = runBlocking {
         var probed = false
         val home = AppleNativeHomeDiscovery(

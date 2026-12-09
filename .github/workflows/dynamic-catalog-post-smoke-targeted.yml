@@ -16,8 +16,8 @@ jobs:
       - name: Verify exact candidate source
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor '0b3639a12a731e394cf947f8a097d8268516216f' HEAD
-          test "$(git diff --name-only 0b3639a12a731e394cf947f8a097d8268516216f HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+          git merge-base --is-ancestor '1c8597f8872855c64c87911f7c94347e2bdf8faa' HEAD
+          test "$(git diff --name-only 1c8597f8872855c64c87911f7c94347e2bdf8faa HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -33,10 +33,11 @@ jobs:
       - name: Compile Android and run focused catalog regressions
         run: |
           ./gradlew --build-cache :app:testDevDebugUnitTest \
-            --tests 'com.music.aria.ListenBrainzPopularityClientTest' \
-            --tests 'com.music.aria.DynamicGenreTaxonomyTest' \
-            --tests 'com.music.aria.diagnostics.MainThreadStallStateTest' \
-            --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest'
+            --tests 'com.music.aria.AppleNativeHomeDiscoveryTest' \
+            --tests 'com.music.aria.MusicBrainzIndexCatalogRetryTest' \
+            --tests 'com.music.aria.MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
+      - name: Shared native shelf regressions
+        run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
       - name: Upload targeted regression reports
         if: always()
         uses: actions/upload-artifact@v4
