@@ -99,7 +99,9 @@ internal fun observedItunesGenres(
 internal fun observedAmsGenres(
     rows: List<AppleMusicWebGenre>, storefront: String,
 ): List<NativeGenreObservation> = rows.filter {
-    it.storefront == storefront && it.id.matches(Regex("[0-9]{1,12}"))
+    it.storefront == storefront && it.id.matches(Regex("[0-9]{1,12}")) &&
+        // Global music root is not a navigable musical style.
+        nativeGenreLabelKey(it.title) !in setOf("music", "música")
 }.map {
     NativeGenreObservation(
         NativeGenreKey(BuiltInProviderKeys.APPLE_MUSIC_WEB, storefront, it.id, NativeGenreKind.GENRE),

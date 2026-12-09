@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DynamicGenreTaxonomyTest {
+    @Test fun amsGenericMusicRootIsNotAnExploreGenre() {
+        val rows = listOf(
+            AppleMusicWebGenre("34", "br", "Música"),
+            AppleMusicWebGenre("35", "br", "Music"),
+            AppleMusicWebGenre("36", "br", "Música Latina"),
+            AppleMusicWebGenre("37", "br", "Música do mundo"),
+        )
+        assertEquals(setOf("36", "37"), observedAmsGenres(rows, "br").map { it.key.nativeId }.toSet())
+    }
+
     @Test fun nativeIdsNotStaticLabelsOwnAmsCategories() {
         val rows = listOf(AppleMusicWebGenre("1","br","Soul Jazz"),
             AppleMusicWebGenre("2","br","Bossa Nova"),

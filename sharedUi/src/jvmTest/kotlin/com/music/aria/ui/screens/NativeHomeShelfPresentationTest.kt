@@ -9,6 +9,22 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeHomeShelfPresentationTest {
+    @Test fun typedEditorialRolesChooseDifferentLayouts() {
+        assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(null, 12))
+        assertEquals(CatalogShelfLayout.TRACK_COLUMNS, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS, 12))
+        assertEquals(CatalogShelfLayout.ESSENTIAL_LIST, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS, 5))
+        assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS, 5))
+        assertEquals(CatalogShelfLayout.PLAYLIST_COLUMNS, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 6))
+        assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 2))
+    }
+
+    @Test fun amsArtistsUsePortraitsNotAlbumGeometry() {
+        org.junit.Assert.assertTrue(homeShelfUsesArtistPortrait("apple_music_web:br:artist:123"))
+        org.junit.Assert.assertFalse(homeShelfUsesArtistPortrait("apple_music_web:br:album:123"))
+        org.junit.Assert.assertFalse(homeShelfUsesArtistPortrait("apple_music_web:br:artist:0"))
+        org.junit.Assert.assertFalse(homeShelfUsesArtistPortrait("apple_music_web:br:artist:123/extra"))
+    }
+
     @Test fun recentCoversAreSquareWithCaptionsOutsideEvenWhenFirstOrAfterEditorial() {
         assertEquals(HomeShelfPresentation.RECENT_COVERS, homeShelfPresentation("Recents", 0, true))
         assertEquals(HomeShelfPresentation.RECENT_COVERS, homeShelfPresentation("Recents", 2, true))

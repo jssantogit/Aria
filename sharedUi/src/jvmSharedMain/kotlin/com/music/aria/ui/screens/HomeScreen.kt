@@ -619,7 +619,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     viewType = recentsViewType,
                     onViewTypeToggle = onRecentsViewTypeToggle,
                 )
-            } else if (presentation == HomeShelfPresentation.EDITORIAL_HERO) {
+            } else if (presentation == HomeShelfPresentation.EDITORIAL_HERO &&
+                catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STANDARD &&
+                shelf.items.none { homeShelfUsesArtistPortrait(it.browseId) }) {
                 HeroShelf(
                     shelf = shelf,
                     onItemClick = openItem,
@@ -1369,22 +1371,82 @@ internal fun Shelf(
                 latestEndCallback?.invoke()
             }
         }
-        ShelfRow(
-            state = rowState,
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            leadingCard?.let { card -> item(key = "leading") { card() } }
-            items(shelf.items) { item ->
-                EditorialShelfCardFrame(item, Modifier.width(SHELF_CARD_WIDTH)) { onArtworkState ->
-                    ShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        isCurrent = isCurrentItem(item),
-                        isPlaying = isCurrentItem(item) && isPlaying,
-                        onArtworkState = onArtworkState,
-                    )
+        val layout = if (leadingCard == null) catalogShelfLayout(shelf.catalogRole, shelf.items.size)
+            else CatalogShelfLayout.STANDARD
+        if (layout == CatalogShelfLayout.TRACK_COLUMNS || layout == CatalogShelfLayout.ESSENTIAL_LIST) {
+            val essential = layout == CatalogShelfLayout.ESSENTIAL_LIST
+            BoxWithConstraints {
+                val columnWidth = trackColumnWidth(maxWidth)
+                ShelfRow(
+                    state = rowState,
+                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(shelf.items.chunked(if (essential) 3 else 4)) { column ->
+                        Column(Modifier.width(columnWidth)) {
+                            column.forEach { item ->
+                                if (essential) {
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .longPressMenuClickable(
+                                                onClick = { onItemClick(item) },
+                                                onLongClick = onItemLongPress?.let { { it(item) } },
+                                            )
+                                            .contextClick(onItemLongPress?.let { { it(item) } })
+                                            .padding(vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val shape = RoundedCornerShape(7.dp)
+                                        Box(Modifier.size(88.dp).clip(shape).thumbnailBorder(shape)) {
+                                            CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
+                                            AsyncImage(
+                                                model = nativeShelfArtworkModel(item.browseId, item.thumbnailUrl),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(item.title, Modifier.weight(1f),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                } else {
+                                    RecentTrackRow(
+                                        item = item,
+                                        onClick = { onItemClick(item) },
+                                        onLongPress = onItemLongPress?.let { { it(item) } },
+                                        isCurrent = isCurrentItem(item),
+                                        isPlaying = isCurrentItem(item) && isPlaying,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            ShelfRow(
+                state = rowState,
+                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                leadingCard?.let { card -> item(key = "leading") { card() } }
+                items(shelf.items.chunked(if (layout == CatalogShelfLayout.PLAYLIST_COLUMNS) 2 else 1)) { column ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        column.forEach { item ->
+                            EditorialShelfCardFrame(item, Modifier.width(SHELF_CARD_WIDTH)) { onArtworkState ->
+                                ShelfCard(
+                                    item = item,
+                                    onClick = { onItemClick(item) },
+                                    onLongPress = onItemLongPress?.let { { it(item) } },
+                                    isCurrent = isCurrentItem(item),
+                                    isPlaying = isCurrentItem(item) && isPlaying,
+                                    onArtworkState = onArtworkState,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1491,11 +1553,28 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
     }
 }
 
+/** Explicit editorial roles choose layout independently of source or translated heading. */
+internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUMNS, ESSENTIAL_LIST }
+
+internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShelfLayout = when {
+    size <= 0 -> CatalogShelfLayout.STANDARD
+    role in setOf(
+        CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS,
+        CatalogShelfRole.GENRE_STYLE_SONGS, CatalogShelfRole.GENRE_PLAYLIST_SONGS,
+        CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS, CatalogShelfRole.GENRE_POPULAR_SONGS,
+        CatalogShelfRole.GENRE_COMMUNITY_SONGS,
+    ) -> CatalogShelfLayout.TRACK_COLUMNS
+    role == CatalogShelfRole.HOME_UPDATED_PLAYLISTS && size >= 4 -> CatalogShelfLayout.PLAYLIST_COLUMNS
+    role == CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS -> CatalogShelfLayout.ESSENTIAL_LIST
+    else -> CatalogShelfLayout.STANDARD
+}
+
 /** Only typed artist routes choose portrait geometry; labels are not identity. */
 internal fun homeShelfUsesArtistPortrait(browseId: String?): Boolean =
     browseId?.let { id ->
         id.matches(Regex("catalog:ARTIST:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) ||
             id.matches(Regex("itunes:[a-z]{2}:artist:[1-9][0-9]*")) ||
+            id.matches(Regex("apple_music_web:[a-z]{2}:artist:[1-9][0-9]*")) ||
             id.matches(Regex("discogs:artist:[1-9][0-9]{0,11}"))
     } == true
 
