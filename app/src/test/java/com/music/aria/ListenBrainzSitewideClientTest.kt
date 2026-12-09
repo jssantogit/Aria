@@ -17,6 +17,12 @@ class ListenBrainzSitewideClientTest {
     private class Fake : ListenBrainzPopularityTransport {
         val replies = mutableListOf<ListenBrainzPopularityHttpResponse>()
         val calls = mutableListOf<Pair<String, Int>>()
+        val artistCalls = mutableListOf<Pair<String, Int>>()
+        val artistReplies = mutableListOf<ListenBrainzPopularityHttpResponse>()
+        override suspend fun sitewideArtists(range: ListenBrainzSitewideRange,count: Int): ListenBrainzPopularityHttpResponse {
+            artistCalls+=range.apiValue to count
+            return artistReplies.removeAt(0)
+        }
 
         override suspend fun recordingPopularity(recordingMbids: List<String>) =
             ListenBrainzPopularityHttpResponse(503, "")
@@ -173,5 +179,26 @@ class ListenBrainzSitewideClientTest {
         assertEquals(ListenBrainzSitewideRange.WEEK,week.range)
         assertEquals(30L,week.recordings.single().listenCount)
         assertEquals(listOf("week" to 25),fake.calls)
+    }
+
+    @Test fun weeklyArtistsUseSeparateEndpointAndCacheWithExactDeduplication() = runBlocking {
+        val now=1_800_000_000_000L
+        val fake=Fake().apply {
+            replies+=ListenBrainzPopularityHttpResponse(200,
+                """{"payload":{"range":"week","last_updated":${now/1000},"recordings":[{"recording_mbid":"$recording","listen_count":30}]}}""")
+            artistReplies+=ListenBrainzPopularityHttpResponse(200,
+                """{"payload":{"range":"week","last_updated":${now/1000},"artists":[
+                {"artist_mbid":"$recording","listen_count":70},{"artist_mbid":"$recording","listen_count":40},
+                {"artist_name":"unidentified","listen_count":999}]}}""")
+        }
+        val client=ListenBrainzPopularityClient(fake,ListenBrainzRateLimiter(nowMillis={0L},waitMillis={}),nowMillis={now})
+        val songs=client.sitewideRecordings() as ListenBrainzSitewideFetchResult.Success
+        val artists=client.weeklySitewideArtists()!!
+        assertEquals(30L,songs.recordings.single().listenCount)
+        assertEquals(70L,artists.artists.single().listenCount)
+        assertEquals(recording,artists.artists.single().artistMbid)
+        assertEquals(artists,client.weeklySitewideArtists())
+        assertEquals(listOf("week" to 25),fake.calls)
+        assertEquals(listOf("week" to 25),fake.artistCalls)
     }
 }

@@ -14,6 +14,14 @@ internal data class ListenBrainzWeeklyArtistChart(
     fun isFresh(nowMs: Long): Boolean = nowMs >= fetchedAtMs &&
         nowMs - fetchedAtMs < LISTENBRAINZ_PUBLIC_TTL_MS &&
         listenBrainzSitewideSnapshotIsCurrent(ListenBrainzSitewideRange.WEEK,lastUpdatedSeconds,nowMs)
+
+    fun expiresAtMs(): Long? {
+        val ttl=LISTENBRAINZ_PUBLIC_TTL_MS
+        val age=14L*24*60*60*1000
+        if (fetchedAtMs !in 0L..(Long.MAX_VALUE-ttl)) return null
+        val upstream=lastUpdatedSeconds?.takeIf { it in 1L..((Long.MAX_VALUE-age)/1000) } ?: return null
+        return minOf(fetchedAtMs+ttl,upstream*1000+age)
+    }
 }
 
 @Serializable private data class ArtistEnvelope(val payload: ArtistPayload? = null)

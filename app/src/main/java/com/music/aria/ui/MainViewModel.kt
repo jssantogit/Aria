@@ -3216,7 +3216,9 @@ data class MusicBrainzGenreDiscoverySession(
         val hasVerifiedRows = previous.verifiedRows.isNotEmpty() ||
             previous.recordings.any { it.recordingMbid in indexed }
         val newlyAvailableIdentity = identityLease != null && sitewideIdentityLease == null
-        if (!newlyAvailableIdentity && ((canonicalSitewideDiscoveryIsFresh(previous, now) && hasVerifiedRows) ||
+        val artistsFresh = identityLease == null ||
+            (previous.independentArtists?.isFresh(now) == true && previous.independentArtistRows.isNotEmpty())
+        if (!newlyAvailableIdentity && ((canonicalSitewideDiscoveryIsFresh(previous, now) && hasVerifiedRows && artistsFresh) ||
             sitewideJob?.isActive == true || now < sitewideRetryAfterMs)
         ) return
         val generation = sitewideEpoch.next()
@@ -3228,13 +3230,15 @@ data class MusicBrainzGenreDiscoverySession(
             fun current() = chartLease.isCurrent() && sitewideEpoch.isCurrent(generation)
             fun identityCurrent() = current() && identityLease?.isCurrent() == true
             if (identityCurrent()) launch {
-                val chart=listenBrainzPopularityClient.weeklySitewideArtists()
-                    ?.takeIf { it.isFresh(System.currentTimeMillis()) } ?: return@launch
-                val rows=scanCanonicalWeeklyArtists(chart,::identityCurrent) { mbid ->
+                val chart=try { listenBrainzPopularityClient.weeklySitewideArtists() }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                val freshChart=chart?.takeIf { it.isFresh(System.currentTimeMillis()) } ?: return@launch
+                val rows=scanCanonicalWeeklyArtists(freshChart,::identityCurrent) { mbid ->
                     (artistTopMetadataProvider.lookupArtist(mbid) as? MetadataLookupResult.Success)?.value
                 }
                 if (identityCurrent()) _canonicalExploreSitewide.update {
-                    it.copy(independentArtists=chart,independentArtistRows=rows)
+                    it.copy(independentArtists=freshChart,independentArtistRows=rows)
                 }
             }
             val response = try {

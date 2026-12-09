@@ -115,4 +115,17 @@ class CanonicalSitewideDiscoveryRowsTest {
         assertTrue(revoked.verified.isEmpty())
     }
 
+
+    @Test fun independentArtistScannerRejectsWrongIdsAndRevocation() = kotlinx.coroutines.runBlocking {
+        val chart=com.music.aria.data.catalog.metadata.ListenBrainzWeeklyArtistChart(
+            listOf(com.music.aria.data.catalog.metadata.ListenBrainzSitewideArtist(artist,100),
+                com.music.aria.data.catalog.metadata.ListenBrainzSitewideArtist(other,90)),1000L,1L)
+        val rows=com.music.aria.ui.scanCanonicalWeeklyArtists(chart) {
+            com.music.aria.data.catalog.metadata.ArtistMetadataEnrichment(musicBrainzId=artist,name="Artist")
+        }
+        assertEquals(listOf(artist),rows.map { it.musicBrainzId })
+        assertTrue(com.music.aria.ui.scanCanonicalWeeklyArtists(chart,stillCurrent={false}) {
+            error("revoked artist read must not start")
+        }.isEmpty())
+    }
 }

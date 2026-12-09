@@ -25,12 +25,17 @@ internal fun rememberCatalogSitewideFreshness(
     onExpiry: () -> Unit,
 ): Long {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(active, selectedTab, snapshot.range, snapshot.fetchedAtMs, snapshot.upstreamUpdatedAtSeconds) {
+    LaunchedEffect(active, selectedTab, snapshot.range, snapshot.fetchedAtMs,
+        snapshot.upstreamUpdatedAtSeconds, snapshot.independentArtists) {
         if (!active) return@LaunchedEffect
         val now = System.currentTimeMillis()
         nowMs = now
-        if (!canonicalSitewideDiscoveryIsFresh(snapshot, now)) return@LaunchedEffect
-        val expires = canonicalSitewideDiscoveryExpiresAtMs(snapshot) ?: return@LaunchedEffect
+        val expires = listOfNotNull(
+            canonicalSitewideDiscoveryExpiresAtMs(snapshot)
+                ?.takeIf { canonicalSitewideDiscoveryIsFresh(snapshot,now) },
+            snapshot.independentArtists?.expiresAtMs()
+                ?.takeIf { snapshot.independentArtists?.isFresh(now) == true },
+        ).minOrNull() ?: return@LaunchedEffect
         val delayMs = expires - now
         if (delayMs > 0L) delay(delayMs + 1L)
         nowMs = System.currentTimeMillis()
