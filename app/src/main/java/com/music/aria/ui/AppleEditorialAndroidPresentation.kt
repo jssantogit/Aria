@@ -309,17 +309,13 @@ internal fun appleFirstGenreShelves(
     todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> {
     // Keep the original curated landing viewport fixed as the source pool grows.
-    val releases = appleSourceGenreCandidates(tag, appleAlbums, todayIsoDate).take(24)
+    val pool = appleSourceGenreCandidates(tag, appleAlbums, todayIsoDate)
+    val releases = pool.take(24)
     val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
-    val recentCutoff = today?.minusDays(180)
-    val recent = releases.filter { row ->
-        row.releaseDate?.take(10)?.let { raw ->
-            runCatching { LocalDate.parse(raw) }.getOrNull()?.let { date ->
-                today != null && recentCutoff != null &&
-                    date >= recentCutoff && date <= today
-            }
-        } == true
+    val recent = pool.filter { row ->
+        today != null && com.music.aria.data.catalog.metadata.appleGenreEditorialRecentDate(row, today) != null
     }
+    val visibleRecent = recent.filter { it in releases }
     val albums = releases.filter { it.format == ItunesEditorialReleaseFormat.ALBUM }
     val singles = releases.filter {
         it.format == ItunesEditorialReleaseFormat.SINGLE ||
@@ -337,12 +333,16 @@ internal fun appleFirstGenreShelves(
         selected.forEach { assigned += it.appleScopedId }
         return selected
     }
-    val recentSeed = takeUnique(recent, 1)
+    // Protect up to four independently dated releases from generic
+    // discovery/format assignment, including fresh candidates past the
+    // fixed prefix. Paging still uses the original source order and
+    // excludes already displayed routes.
+    val recentSeed = takeUnique(recent, 4)
     val albumSeed = takeUnique(albums, 1)
     val singlesSeed = takeUnique(singles, 1)
     val otherSeed = takeUnique(unclassified, 1)
     val discovery = takeUnique(releases, if (releases.size >= 12) 4 else 2, diverse = true)
-    val launches = recentSeed + takeUnique(recent, 11)
+    val launches = recentSeed + takeUnique(visibleRecent, 12 - recentSeed.size)
     val albumRail = albumSeed + takeUnique(albums, 11, diverse = true)
     val singleRail = singlesSeed + takeUnique(singles, 11, diverse = true)
     val otherRail = otherSeed + takeUnique(unclassified, 11, diverse = true)

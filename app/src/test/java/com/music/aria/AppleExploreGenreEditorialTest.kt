@@ -411,4 +411,64 @@ class AppleExploreGenreEditorialTest {
         assertTrue(com.music.aria.ui.appleSourceGenreCandidates("jazz",
             listOf(conflicted,conflicted.copy(storefront="us")),date).isEmpty())
     }
+
+    @Test fun denseHistoricalPoolStillProbesRecentExactArtistAndKeepsSourcePrefix() = runBlocking {
+        val date = java.time.LocalDate.parse("2026-12-08")
+        val anchors = mutableListOf<Long>()
+        val initial = (1L..32L).map {
+            edition(it, "House").copy(
+                artistId = if (it <= 30) 42L else 77L,
+                releaseDate = if (it <= 30) "2024-01-01" else "2026-10-01",
+                format = ItunesEditorialReleaseFormat.ALBUM,
+            )
+        }
+        val source = object : AppleNativeGenreSearchSource {
+            override suspend fun search(term: String, storefront: String) =
+                AppleEditorialLoad.Success(initial, AppleEditorialReadState.COMPLETE)
+            override suspend fun artistAlbums(artistId: Long, storefront: String): AppleEditorialLoad {
+                anchors += artistId
+                return AppleEditorialLoad.Success(listOf(
+                    edition(101, "House").copy(artistId = 77, releaseDate = "2026-11-01"),
+                    edition(102, "House").copy(artistId = 77, releaseDate = "2026-12-01"),
+                    edition(103, "Electronic").copy(artistId = 77),
+                    edition(104, "House").copy(artistId = 42),
+                    edition(105, "House").copy(artistId = 77, releaseDate = "2027-01-01"),
+                ), AppleEditorialReadState.COMPLETE)
+            }
+        }
+        val discovery = AppleExploreGenreDiscovery(nativeSource = source, today = { date })
+        assertEquals(initial, (discovery.discoverNative("house") as AppleEditorialLoad.Success).releases)
+        assertTrue(anchors.isEmpty())
+        val result = discovery.discoverNative("house", expandSparseCapacity = true) as AppleEditorialLoad.Success
+        assertEquals(listOf(77L), anchors)
+        assertEquals(initial + listOf(
+            edition(101, "House").copy(artistId = 77, releaseDate = "2026-11-01"),
+            edition(102, "House").copy(artistId = 77, releaseDate = "2026-12-01"),
+        ), result.releases)
+        val shelves = com.music.aria.ui.appleFirstGenreShelves("house", result.releases, null,
+            "Lançamentos", date.toString())
+        val recent = shelves.single { it.title == "Lançamentos" }
+        assertEquals(setOf(31L, 32L, 101L, 102L).map { "itunes:br:album:$it" }.toSet(),
+            recent.items.mapNotNull { it.browseId }.toSet())
+        val visible = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(visible.size, visible.distinct().size)
+        assertTrue(visible.containsAll(initial.take(24).map { it.appleScopedId }))
+        val continuation = com.music.aria.ui.appleGenreContinuationShelf("house", true, shelves,
+            result.releases, 34, date.toString())!!
+        assertTrue(continuation.items.none { it.browseId in visible })
+    }
+
+    @Test fun fourRecentProductsDoNotDisappearIntoOtherEditorialRoles() {
+        val recent = (1L..4L).map { edition(it, "House").copy(releaseDate = "2026-11-01") }
+        val historical = (5L..24L).map { edition(it, "House").copy(
+            releaseDate = "2024-01-01", format = ItunesEditorialReleaseFormat.ALBUM) }
+        val shelves = com.music.aria.ui.appleFirstGenreShelves("house", recent + historical, null,
+            "Lançamentos", "2026-12-08")
+        assertEquals(recent.map { it.appleScopedId },
+            shelves.single { it.title == "Lançamentos" }.items.map { it.browseId })
+        val visible = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(24, visible.size)
+        assertEquals(24, visible.distinct().size)
+    }
+
 }
