@@ -65,10 +65,14 @@ internal class AppleNativeHomeDiscovery(
             val ids = linkedSetOf<String>()
             for ((index, tag) in tags.withIndex()) {
                 val share = 36 / tags.size + if (index < 36 % tags.size) 1 else 0
-                sourceIdsByGenre.getValue(tag).asSequence()
-                    .filter { it in verified }
-                    .take(share)
-                    .forEach { ids.add(it) }
+                val candidates = sourceIdsByGenre.getValue(tag).mapNotNull(verified::get)
+                // Prefer genuine recent dates, then distinct credited artists.
+                // Stable source order breaks ties; the remainder stays in the verified pool.
+                val ordered = candidates.sortedByDescending { it.releaseDate?.take(10).orEmpty() }
+                val artists = mutableSetOf<Long?>()
+                val diverse = ordered.filter { artists.add(it.artistId) }
+                val chosen = (diverse + ordered).distinctBy { it.appleScopedId }.take(share)
+                chosen.forEach { ids.add(it.appleScopedId) }
             }
             return ids.mapNotNull(verified::get)
         }

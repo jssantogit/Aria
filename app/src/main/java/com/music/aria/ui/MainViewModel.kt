@@ -3438,6 +3438,15 @@ data class MusicBrainzGenreDiscoverySession(
                         val page = (result as? MusicBrainzCatalogSearchResult.Success)?.page
                             ?: break
                         candidates += page.items.filter(::isCuratedMusicBrainzRecording)
+                        // Render a truthful, unranked list while the popularity sample is built.
+                        unrankedRows = canonicalUnrankedArtistRecordingRows(id, candidates)
+                        if (unrankedRows.isNotEmpty() && artistPublicTopEpoch.isCurrent(generation) &&
+                            _detailStack.value.lastOrNull()?.browseId?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
+                        ) {
+                            _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
+                                artistMbid = id, fallbackRows = unrankedRows,
+                            )
+                        }
                         if (candidates.distinctBy { it.musicBrainzId }.size >= 100) break
                         offset = page.nextOffset ?: break
                     }
@@ -3466,7 +3475,7 @@ data class MusicBrainzGenreDiscoverySession(
                     .catalogDao().musicBrainzRecordingMbidsWithAssets(ids).toSet()
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { emptySet() }
-            val sampled = original.isEmpty() && allTimeRanking.isEmpty() && sampledRanking.isNotEmpty()
+            val sampled = original.isEmpty() && ranked.isNotEmpty()
             if (success != null && ranked.isEmpty() && artistPublicTopEpoch.isCurrent(generation) &&
                 _detailStack.value.lastOrNull()?.browseId
                     ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
@@ -3493,6 +3502,7 @@ data class MusicBrainzGenreDiscoverySession(
                         artistMbid = id,
                         rows = rows,
                         sampled = sampled,
+                        fallbackRows = if (rows.isEmpty()) unrankedRows else emptyList(),
                     )
                     if (!firstVerifiedPublished && rows.isNotEmpty()) {
                         firstVerifiedPublished = true

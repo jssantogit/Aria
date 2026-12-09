@@ -30,7 +30,7 @@ internal data class CanonicalArtistPublicTopState(
     val fallbackRows: List<CanonicalCatalogSearchRow> = emptyList(),
     /** Successful public fetch time, including a verified empty upstream chart. */
     val fetchedAtMs: Long? = null,
-    /** True for a limited MusicBrainz candidate sample, not a complete chart. */
+    /** True for a bounded sitewide or MusicBrainz candidate sample, not a complete chart. */
     val sampled: Boolean = false,
 )
 
@@ -41,9 +41,10 @@ internal fun canonicalArtistPublicTopIsFresh(
     nowMs: Long,
 ): Boolean {
     val fetched = state.fetchedAtMs ?: return false
+    val ttl = if (state.rows.isEmpty() && state.fallbackRows.isNotEmpty()) 90_000L
+        else com.music.aria.data.catalog.metadata.LISTENBRAINZ_PUBLIC_TTL_MS
     return artistMbid.equals(state.artistMbid, ignoreCase = true) &&
-        nowMs >= fetched && nowMs - fetched < 
-            com.music.aria.data.catalog.metadata.LISTENBRAINZ_PUBLIC_TTL_MS
+        nowMs >= fetched && nowMs - fetched < ttl
 }
 
 private val PUBLIC_ARTIST_MBID =
