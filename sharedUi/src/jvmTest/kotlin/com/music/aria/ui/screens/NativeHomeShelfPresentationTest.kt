@@ -69,6 +69,15 @@ class NativeHomeShelfPresentationTest {
         org.junit.Assert.assertFalse(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 8))
     }
 
+    @Test fun shelfPagingRequiresActualScrollAndVisibleItemsNearTheEnd() {
+        org.junit.Assert.assertFalse(catalogShelfNearEnd(0, -1, true))
+        org.junit.Assert.assertFalse(catalogShelfNearEnd(2, -1, true))
+        org.junit.Assert.assertFalse(catalogShelfNearEnd(10, 9, false))
+        org.junit.Assert.assertFalse(catalogShelfNearEnd(10, 6, true))
+        org.junit.Assert.assertTrue(catalogShelfNearEnd(10, 7, true))
+        org.junit.Assert.assertTrue(catalogShelfNearEnd(2, 0, true))
+    }
+
     @Test fun discoveryUsesWideReleasePanelsAndPlaylistSectionsUseTwoRows() {
         val home = com.music.aria.data.model.CatalogShelfRole.HOME_DISCOVERY
         val genre = com.music.aria.data.model.CatalogShelfRole.GENRE_DISCOVERY

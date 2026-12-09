@@ -664,6 +664,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             val expansion = catalogShelfExpansionKey(shelves, shelf)
             val onExpand = if (expansion != null && onExpandedShelfChange != null)
                 ({ onExpandedShelfChange(expansion) }) else null
+            val moduleRole = shelf.catalogRole
+            val onRowEndReached: (() -> Unit)? = when {
+                moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
+                    ({ onModuleRowEnd(moduleRole) })
+                shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
+                else -> null
+            }
             val presentation = homeShelfPresentation(shelf.title, index, firstIsHero)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
@@ -685,9 +692,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     onExpand = onExpand,
+                    onRowEndReached = onRowEndReached,
                 )
             } else {
-                val moduleRole = shelf.catalogRole
                 Shelf(
                     shelf = shelf,
                     onItemClick = openItem,
@@ -695,12 +702,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     onExpand = onExpand,
-                    onRowEndReached = when {
-                        moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
-                            ({ onModuleRowEnd(moduleRole) })
-                        shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
-                        else -> null
-                    },
+                    onRowEndReached = onRowEndReached,
                 )
             }
             }
@@ -1372,10 +1374,13 @@ private fun HeroShelf(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     onExpand: (() -> Unit)? = null,
+    onRowEndReached: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
+        val rowState = rememberLazyListState()
+        ObserveCatalogShelfEnd(rowState, onRowEndReached)
         // Measured rather than taken as a share of the parent, because the card
         // has a ceiling as well as a fraction — see [heroCardWidth]. A fixed
         // width is also the only one of the two the aspect ratio below can turn
@@ -1383,7 +1388,7 @@ private fun HeroShelf(
         BoxWithConstraints {
             val cardWidth = heroCardWidth(maxWidth)
             ShelfRow(
-                state = rememberLazyListState(),
+                state = rowState,
                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -1517,6 +1522,23 @@ private fun HeroCard(
     }
 }
 
+/** Shared pager trigger: changing a rail's geometry cannot disable continuation. */
+internal fun catalogShelfNearEnd(total: Int, lastVisible: Int, scrolling: Boolean): Boolean =
+    scrolling && total > 0 && lastVisible >= 0 && lastVisible >= (total - 3).coerceAtLeast(0)
+
+@Composable
+private fun ObserveCatalogShelfEnd(state: LazyListState, onEnd: (() -> Unit)?) {
+    val latest by rememberUpdatedState(onEnd)
+    LaunchedEffect(state, onEnd != null) {
+        if (onEnd == null) return@LaunchedEffect
+        snapshotFlow {
+            val layout = state.layoutInfo
+            catalogShelfNearEnd(layout.totalItemsCount,
+                layout.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
+        }.distinctUntilChanged().filter { it }.collect { latest?.invoke() }
+    }
+}
+
 /**
  * [leadingCard] rides at the head of the row, ahead of the content — the
  * Library tab's "New playlist" tile, which belongs among the playlists rather
@@ -1540,18 +1562,7 @@ internal fun Shelf(
         SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val rowState = rememberLazyListState()
-        val latestEndCallback by rememberUpdatedState(onRowEndReached)
-        LaunchedEffect(rowState, onRowEndReached != null) {
-            if (onRowEndReached == null) return@LaunchedEffect
-            snapshotFlow {
-                val layout = rowState.layoutInfo
-                rowState.isScrollInProgress && layout.totalItemsCount > 0 &&
-                    (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >=
-                        (layout.totalItemsCount - 3).coerceAtLeast(0)
-            }.distinctUntilChanged().filter { it }.collect {
-                latestEndCallback?.invoke()
-            }
-        }
+        ObserveCatalogShelfEnd(rowState, onRowEndReached)
         val layout = if (leadingCard == null) catalogShelfLayout(shelf.catalogRole, shelf.items.size)
             else CatalogShelfLayout.STANDARD
         if (layout == CatalogShelfLayout.TRACK_COLUMNS || layout == CatalogShelfLayout.ESSENTIAL_LIST) {
