@@ -118,6 +118,7 @@ internal fun canonicalUnrankedArtistRecordingRows(
     if (!PUBLIC_ARTIST_MBID.matches(artist)) return emptyList()
     return hits.asSequence()
         .filter(::isCuratedMusicBrainzRecording)
+        .filter { hit -> hit.artistCreditMbids?.any { it.equals(artist, ignoreCase = true) } != false }
         .filter { PUBLIC_ARTIST_MBID.matches(it.musicBrainzId.lowercase(Locale.ROOT)) }
         .distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }
         .take(8)
@@ -129,6 +130,12 @@ internal fun canonicalUnrankedArtistRecordingRows(
                 subtitle = hit.artistDisplay,
                 artistScopeMbid = artist,
                 hasCatalogedAsset = false,
+                coverReleaseMbid = hit.coverReleaseMbid?.lowercase(Locale.ROOT)
+                    ?.takeIf(PUBLIC_ARTIST_MBID::matches),
+                coverGroupMbid = hit.coverGroupMbid?.lowercase(Locale.ROOT)
+                    ?.takeIf(PUBLIC_ARTIST_MBID::matches),
+                durationMs = hit.durationMs?.takeIf { it > 0L },
+                artistCreditMbids = hit.artistCreditMbids,
             )
         }
         .toList()

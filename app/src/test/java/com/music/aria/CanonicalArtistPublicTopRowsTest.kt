@@ -52,6 +52,22 @@ class CanonicalArtistPublicTopRowsTest {
         ).isEmpty())
     }
 
+    @Test fun unrankedArtistFallbackRetainsExactEditionAndRejectsContradictoryCredit() {
+        val valid = com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit(
+            musicBrainzId = first, title = "Song", artistDisplay = "Artist",
+            durationMs = 180_000L, coverReleaseMbid = officialRelease,
+            hasOfficialAudioRelease = true, isVideo = false,
+        ).also { it.artistCreditMbids = listOf(artist) }
+        val unrelated = valid.copy(musicBrainzId = second).also {
+            it.artistCreditMbids = listOf(otherArtist)
+        }
+        val result = com.music.aria.ui.canonicalUnrankedArtistRecordingRows(artist, listOf(valid, unrelated))
+        assertEquals(listOf(first), result.map { it.musicBrainzId })
+        assertEquals(officialRelease, result.single().coverReleaseMbid)
+        assertEquals(180_000L, result.single().durationMs)
+        assertFalse(result.single().hasCatalogedAsset)
+    }
+
     @Test fun artistFallbackCannotLeakAcrossDifferentArtistPagesOrAlbums() {
         val recording = com.music.aria.ui.screens.CanonicalCatalogSearchRow(
             musicBrainzId = first,
