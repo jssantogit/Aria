@@ -3265,59 +3265,32 @@ data class MusicBrainzGenreDiscoverySession(
                 limit = 100,
             ).toSet()
             if (!identityCurrent()) return@launch
-            val independentlyVerified = mutableMapOf<String, RecordingMetadataEnrichment>()
-            val permits = Semaphore(2)
-            // Checking just eight serial MBIDs could leave a perfectly valid
-            // weekly chart empty for minutes. Probe more exact candidates in
-            // bounded parallel, publishing proven rows as soon as each arrives.
-            coroutineScope {
-                canonicalSitewideMissingRecordingIds(
-                    success.recordings, inCatalog, limit = 16,
-                ).forEach { mbid ->
-                    launch {
-                        permits.withPermit {
-                            currentCoroutineContext().ensureActive()
-                            if (!identityCurrent()) return@withPermit
-                            val cached = synchronized(artistTopMetadataCache) {
-                                artistTopMetadataCache[mbid]
-                            }
-                            val metadata = if (cached != null) cached else try {
-                                (withTimeoutOrNull(12_000L) {
-                                    artistTopMetadataProvider.lookupRecording(mbid)
-                                } as? MetadataLookupResult.Success)?.value
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) { null }
-                            if (metadata != null &&
-                                metadata.musicBrainzId.equals(mbid, ignoreCase = true) &&
-                                identityCurrent()
-                            ) {
-                                synchronized(artistTopMetadataCache) {
-                                    if (artistTopMetadataCache.size >= 64)
-                                        artistTopMetadataCache.clear()
-                                    artistTopMetadataCache[mbid] = metadata
-                                }
-                                synchronized(independentlyVerified) {
-                                    independentlyVerified[mbid] = metadata
-                                    val verified = canonicalVerifiedSitewideRows(
-                                        success.recordings, independentlyVerified,
-                                    )
-                                    if (identityCurrent()) {
-                                        _canonicalExploreSitewide.value = snapshot.copy(
-                                            verifiedRows = verified,
-                                            verifiedArtistRows = canonicalVerifiedSitewideArtistRows(
-                                                success.recordings, independentlyVerified,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
+            val scan = scanCanonicalSitewideMetadata(
+                success.recordings, inCatalog, stillCurrent = ::identityCurrent,
+                lookup = { mbid ->
+                    val cached = synchronized(artistTopMetadataCache) { artistTopMetadataCache[mbid] }
+                    val metadata = cached ?: (artistTopMetadataProvider.lookupRecording(mbid)
+                        as? MetadataLookupResult.Success)?.value
+                    if (metadata != null && metadata.musicBrainzId.equals(mbid, ignoreCase = true) &&
+                        identityCurrent()) {
+                        synchronized(artistTopMetadataCache) {
+                            if (artistTopMetadataCache.size >= 64) artistTopMetadataCache.clear()
+                            artistTopMetadataCache[mbid] = metadata
                         }
                     }
-                }
-            }
+                    metadata
+                },
+                onProgress = { verified ->
+                    if (identityCurrent()) {
+                        _canonicalExploreSitewide.value = snapshot.copy(
+                            verifiedRows = canonicalVerifiedSitewideRows(success.recordings, verified),
+                            verifiedArtistRows = canonicalVerifiedSitewideArtistRows(success.recordings, verified),
+                        )
+                    }
+                },
+            )
             if (current() &&
-                independentlyVerified.isEmpty() &&
+                canonicalVerifiedSitewideRows(success.recordings, scan.verified).isEmpty() &&
                 success.recordings.none { it.recordingMbid in inCatalog }
             ) {
                 // Don't hide a chart for a full 6-hour TTL merely because
@@ -3843,6 +3816,8 @@ data class MusicBrainzGenreDiscoverySession(
         canonicalHomePagingEpoch.invalidateAndNext()
         worldwideReleaseJob?.cancel()
         canonicalHomePagingJob?.cancel()
+        worldwideReleaseJob = null
+        canonicalHomePagingJob = null
         worldwideReleaseRequestLease = null
         worldwideReleaseSnapshotLease = null
         worldwideReleaseFetchedAtMs = 0L
@@ -3867,7 +3842,7 @@ data class MusicBrainzGenreDiscoverySession(
         val priorRows = _canonicalWorldwideReleases.value
         val retain = musicBrainzHomeLandingFresh(previousAt, now, previousLease?.isCurrent() == true) &&
             priorPaging.todayIsoDate == date.toString() && priorRows.isNotEmpty()
-        if (!force && (now < worldwideReleaseRetryAtMs || retain)) return
+        if (!force && !musicBrainzHomeShouldRefresh(now, worldwideReleaseRetryAtMs, retain)) return
         val generation = worldwideReleaseEpoch.next()
         canonicalHomePagingJob?.cancel()
         canonicalHomePagingEpoch.invalidateAndNext()

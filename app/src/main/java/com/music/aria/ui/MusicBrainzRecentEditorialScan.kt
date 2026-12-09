@@ -256,6 +256,11 @@ internal suspend fun scanMusicBrainzHomeLanding(
 }
 
 /** Original snapshot age, never the last failed attempt's time. */
+/** A retained valid landing suppresses normal reloads, but not an explicitly
+ * scheduled retry of an interrupted refresh. */
+internal fun musicBrainzHomeShouldRefresh(now: Long, retryAt: Long, retainedFresh: Boolean): Boolean =
+    if (retryAt > 0L) now >= retryAt else !retainedFresh
+
 internal fun musicBrainzHomeLandingFresh(fetchedAt: Long, now: Long, originalLeaseCurrent: Boolean): Boolean =
     originalLeaseCurrent && fetchedAt > 0L && now >= fetchedAt &&
         now - fetchedAt < 6L * 60L * 60L * 1000L

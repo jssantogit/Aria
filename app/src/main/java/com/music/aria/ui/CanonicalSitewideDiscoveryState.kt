@@ -9,6 +9,12 @@ import com.music.aria.data.catalog.metadata.canonicalStreamingTitleIsSafe
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Current public week-window chart; never mixed with personal listening. */
 internal data class CanonicalSitewideDiscoveryState(
@@ -145,3 +151,46 @@ internal fun canonicalSitewideMissingRecordingIds(
     .distinct()
     .take(limit.coerceIn(0, 25))
     .toList()
+
+/** Shared bounded recording-identity acquisition. The caller owns permission
+ * and cache; this scanner never grants either. Android and live CI use the
+ * same per-ID timeout, candidate count and concurrency. Only a settled exact
+ * MBID can enter the snapshot. */
+internal data class CanonicalSitewideMetadataScan(
+    val requested: Int,
+    val verified: Map<String, RecordingMetadataEnrichment>,
+)
+
+internal suspend fun scanCanonicalSitewideMetadata(
+    rankings: List<ListenBrainzSitewideRecording>,
+    knownRecordingMbids: Set<String>,
+    stillCurrent: () -> Boolean = { true },
+    lookup: suspend (String) -> RecordingMetadataEnrichment?,
+    onProgress: (Map<String, RecordingMetadataEnrichment>) -> Unit = {},
+): CanonicalSitewideMetadataScan {
+    val ids = canonicalSitewideMissingRecordingIds(rankings, knownRecordingMbids, limit = 16)
+    val verified = linkedMapOf<String, RecordingMetadataEnrichment>()
+    val permits = Semaphore(2)
+    coroutineScope {
+        ids.forEach { mbid ->
+            launch {
+                permits.withPermit {
+                    if (!stillCurrent()) return@withPermit
+                    val metadata = try {
+                        withTimeoutOrNull(12_000L) { lookup(mbid) }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                      catch (_: Exception) { null }
+                    if (metadata == null || !metadata.musicBrainzId.equals(mbid, ignoreCase = true) ||
+                        !stillCurrent()) return@withPermit
+                    synchronized(verified) {
+                        if (stillCurrent()) {
+                            verified[mbid] = metadata
+                            onProgress(verified.toMap())
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return CanonicalSitewideMetadataScan(ids.size, verified.toMap().takeIf { stillCurrent() }.orEmpty())
+}

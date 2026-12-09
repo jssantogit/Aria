@@ -96,4 +96,23 @@ class CanonicalSitewideDiscoveryRowsTest {
         assertTrue(com.music.aria.ui.canonicalVerifiedSitewideArtistRows(ranks, metadata).isEmpty())
     }
 
+
+    @Test fun sharedChartScannerNeverPublishesWrongIdentityOrRevokedResult() = kotlinx.coroutines.runBlocking {
+        val ranks = listOf(
+            ListenBrainzSitewideRecording(recording,100L,listOf(artist)),
+            ListenBrainzSitewideRecording(other,90L,listOf(artist)),
+        )
+        val progress=mutableListOf<Map<String,RecordingMetadataEnrichment>>()
+        val scan=com.music.aria.ui.scanCanonicalSitewideMetadata(ranks,emptySet(),
+            lookup={ RecordingMetadataEnrichment(recording,"Song",artistDisplay="Artist",
+                artistCredits=listOf(MusicBrainzArtistCredit(artist,"Artist"))) },
+            onProgress={ progress+=it })
+        assertEquals(2,scan.requested)
+        assertEquals(setOf(recording),scan.verified.keys)
+        assertEquals(1,progress.size)
+        val revoked=com.music.aria.ui.scanCanonicalSitewideMetadata(ranks,emptySet(),
+            stillCurrent={false},lookup={error("revoked lookup must not start")})
+        assertTrue(revoked.verified.isEmpty())
+    }
+
 }

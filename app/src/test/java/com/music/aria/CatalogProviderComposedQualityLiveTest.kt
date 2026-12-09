@@ -244,22 +244,17 @@ class CatalogProviderComposedQualityLiveTest {
                 status="stale_or_undated"
                 return@observe
             }
-            val verified = linkedMapOf<String,RecordingMetadataEnrichment>()
-            val candidates = canonicalSitewideMissingRecordingIds(chart.recordings,emptySet(),limit=16)
-            for (mbid in candidates) {
-                val metadata = withTimeoutOrNull(12_000L) { metadataProvider.lookupRecording(mbid) }
-                    as? MetadataLookupResult.Success
-                val value = metadata?.value ?: continue
-                if (!value.musicBrainzId.equals(mbid,ignoreCase=true)) continue
-                verified[mbid] = value
-                chartState = snapshot.copy(verifiedRows=canonicalVerifiedSitewideRows(chart.recordings,verified),
-                    verifiedArtistRows=canonicalVerifiedSitewideArtistRows(chart.recordings,verified))
-                val projected = projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),chartState,
-                    System.currentTimeMillis(),true,"Comunidade","Em alta")
-                if (firstChartMs==null && projected.weeklyTrending!=null)
-                    firstChartMs=(System.nanoTime()-started)/1_000_000L
-            }
-            status=if(verified.size==candidates.size) "sampled" else "partial"
+            val scan=scanCanonicalSitewideMetadata(chart.recordings,emptySet(),
+                lookup={ mbid -> (metadataProvider.lookupRecording(mbid) as? MetadataLookupResult.Success)?.value },
+                onProgress={ verified ->
+                    chartState = snapshot.copy(verifiedRows=canonicalVerifiedSitewideRows(chart.recordings,verified),
+                        verifiedArtistRows=canonicalVerifiedSitewideArtistRows(chart.recordings,verified))
+                    val projected = projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),chartState,
+                        System.currentTimeMillis(),true,"Comunidade","Em alta")
+                    if (firstChartMs==null && projected.weeklyTrending!=null)
+                        firstChartMs=(System.nanoTime()-started)/1_000_000L
+                })
+            status=if(scan.verified.size==scan.requested) "sampled" else "partial"
         }
         val community=projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),chartState,
             System.currentTimeMillis(),true,"Comunidade","Em alta")

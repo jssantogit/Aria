@@ -371,6 +371,10 @@ class CanonicalHomeGranularPagingTest {
         assertFalse(musicBrainzHomeLandingFresh(now+1,now,true))
         assertFalse(musicBrainzHomeLandingFresh(0,now,true))
         assertFalse(musicBrainzHomeLandingFresh(now-6L*60*60*1000,now,true))
+        assertFalse(musicBrainzHomeShouldRefresh(now,0L,true))
+        assertFalse(musicBrainzHomeShouldRefresh(now,now+1,true))
+        assertTrue(musicBrainzHomeShouldRefresh(now,now,true))
+        assertTrue(musicBrainzHomeShouldRefresh(now,0L,false))
     }
 
 }
