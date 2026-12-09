@@ -46,4 +46,17 @@ class CanonicalHomeCommunityShelvesTest {
         assertFalse(cumulative.weeklyArtists!!.items.single().subtitle.contains("semanal"))
     }
 
+
+    @Test fun independentWeeklyArtistsDoNotDependOnAnyRecordingChart() {
+        val now=1_800_000_000_000L
+        val id="22222222-2222-4222-8222-222222222222"
+        val chart=com.music.aria.data.catalog.metadata.ListenBrainzWeeklyArtistChart(
+            listOf(com.music.aria.data.catalog.metadata.ListenBrainzSitewideArtist(id,42)),now,now/1000)
+        val state=CanonicalSitewideDiscoveryState(independentArtists=chart,
+            independentArtistRows=listOf(com.music.aria.ui.screens.CanonicalCatalogSearchRow(id,
+                com.music.aria.ui.screens.CanonicalSearchKind.ARTIST,"Artist",null)))
+        assertEquals("catalog:ARTIST:$id",canonicalHomeChartArtistsShelf(state,emptyList(),now)!!.items.single().browseId)
+        assertNull(canonicalHomeChartArtistsShelf(state,emptyList(),now+7*60*60*1000L))
+        assertNull(canonicalHomeChartArtistsShelf(state.copy(independentArtistRows=emptyList()),emptyList(),now))
+    }
 }

@@ -56,10 +56,7 @@ internal fun projectCanonicalHomeCommunityShelves(
     val community = chart ?: canonicalPublicPopularityShelf(
         rows = cachedRows, evidence = publicPopularity, heading = communityHeading,
     )
-    val artists = if (fresh) canonicalWeeklyChartArtistsShelf(
-        rows = cachedRows + sitewide.verifiedArtistRows, rankings = sitewide.recordings,
-        weekly = weeklyRange,
-    ) else null
+    val artists = canonicalHomeChartArtistsShelf(sitewide,cachedRows,nowMs)
     return CanonicalHomeCommunityShelves(community, artists, chart.takeIf { weeklyRange })
 }
 

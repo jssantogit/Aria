@@ -33,6 +33,9 @@ internal interface ListenBrainzPopularityTransport {
     suspend fun sitewideRecordings(
         range: ListenBrainzSitewideRange, count: Int,
     ): ListenBrainzPopularityHttpResponse = ListenBrainzPopularityHttpResponse(503, "")
+    suspend fun sitewideArtists(
+        range: ListenBrainzSitewideRange, count: Int,
+    ): ListenBrainzPopularityHttpResponse = ListenBrainzPopularityHttpResponse(503, "")
 }
 
 internal data class ListenBrainzPopularityHttpResponse(
@@ -108,14 +111,19 @@ internal class KtorListenBrainzPopularityTransport(
         range: ListenBrainzSitewideRange, count: Int,
     ): ListenBrainzPopularityHttpResponse = authorized { sitewideRecordingsUnchecked(range, count) }
 
-    private suspend fun sitewideRecordingsUnchecked(
+    override suspend fun sitewideArtists(
         range: ListenBrainzSitewideRange, count: Int,
+    ): ListenBrainzPopularityHttpResponse = authorized { sitewideRecordingsUnchecked(range, count, artists = true) }
+
+    private suspend fun sitewideRecordingsUnchecked(
+        range: ListenBrainzSitewideRange, count: Int, artists: Boolean = false,
     ): ListenBrainzPopularityHttpResponse = measureMetadataHttp(
         provider = "listenbrainz",
-        endpoint = "sitewide_week",
+        endpoint = if (artists) "sitewide_artists" else "sitewide_recordings",
         status = { http: ListenBrainzPopularityHttpResponse -> http.status },
     ) {
-        val response = client.get("https://api.listenbrainz.org/1/stats/sitewide/recordings") {
+        val entity = if (artists) "artists" else "recordings"
+        val response = client.get("https://api.listenbrainz.org/1/stats/sitewide/$entity") {
             header(HttpHeaders.UserAgent,
                 "Aria/${BuildConfig.VERSION_NAME} (https://github.com/jssantogit/Aria)")
             parameter("range", range.apiValue)
@@ -240,7 +248,7 @@ internal class ListenBrainzPopularityClient(
         val atMs: Long,
         val lastUpdatedSeconds: Long?,
     )
-    private val sitewideCache = mutableMapOf<Pair<ListenBrainzSitewideRange, Int>, SitewideCacheValue>()
+    private val sitewideCache = mutableMapOf<Triple<ListenBrainzSitewideRange, Int, Boolean>, SitewideCacheValue>()
     private val cache = mutableMapOf<List<String>, CacheValue>()
     private data class ArtistCacheValue(
         val recordings: List<ListenBrainzArtistTopRecording>,
@@ -296,12 +304,25 @@ internal class ListenBrainzPopularityClient(
         return ListenBrainzHomeChartRead(week,sitewideRecordings(ListenBrainzSitewideRange.ALL_TIME,count))
     }
 
+    /** Typed artist endpoint: never pass artist IDs into a Recording lookup. */
+    suspend fun weeklySitewideArtists(count: Int = 25): ListenBrainzWeeklyArtistChart? =
+        cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
+            BuiltInProviderKeys.LISTENBRAINZ, null as ListenBrainzWeeklyArtistChart?) {
+            val read = sitewideRecordingsUnchecked(ListenBrainzSitewideRange.WEEK, count, artists = true)
+            (read as? ListenBrainzSitewideFetchResult.Success)?.let {
+                ListenBrainzWeeklyArtistChart(it.recordings.map { row ->
+                    ListenBrainzSitewideArtist(row.recordingMbid, row.listenCount)
+                }, it.fetchedAtMs, it.lastUpdatedSeconds)
+            }
+        }
+
     private suspend fun sitewideRecordingsUnchecked(
         range: ListenBrainzSitewideRange,
         count: Int,
+        artists: Boolean = false,
     ): ListenBrainzSitewideFetchResult {
         if (count !in 1..100) return ListenBrainzSitewideFetchResult.InvalidRequest
-        val key = range to count
+        val key = Triple(range, count, artists)
         sitewideFetchMutex.lock()
         try {
             cacheMutex.lock()
@@ -319,7 +340,10 @@ internal class ListenBrainzPopularityClient(
             }
             for (attempt in 0..1) {
                 val response = try {
-                    limiter.run { transport.sitewideRecordings(range, count) }
+                    limiter.run {
+                        if (artists) transport.sitewideArtists(range, count)
+                        else transport.sitewideRecordings(range, count)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -329,7 +353,8 @@ internal class ListenBrainzPopularityClient(
                 if (response.status == 200 || response.status == 204) {
                     val parsed = if (response.status == 204) {
                         ListenBrainzSitewideParseResult.Success(emptyList(), range.apiValue, null)
-                    } else parseListenBrainzSitewideRecordings(response.body, range)
+                    } else if (artists) parseListenBrainzSitewideArtistsForCache(response.body, range)
+                    else parseListenBrainzSitewideRecordings(response.body, range)
                     if (parsed !is ListenBrainzSitewideParseResult.Success) {
                         return ListenBrainzSitewideFetchResult.Malformed
                     }

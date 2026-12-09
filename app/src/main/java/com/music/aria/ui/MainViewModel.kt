@@ -3190,12 +3190,12 @@ data class MusicBrainzGenreDiscoverySession(
         item: ShelfItem, cachedRows: List<CanonicalCatalogSearchRow>,
     ): CanonicalCatalogSearchRow? {
         val state = _canonicalExploreSitewide.value
-        if (sitewideChartLease?.isCurrent() != true ||
-            !canonicalSitewideDiscoveryIsFresh(state, System.currentTimeMillis())) return null
-        val rows = cachedRows + state.verifiedArtistRows.takeIf {
-            sitewideIdentityLease?.isCurrent() == true
-        }.orEmpty()
-        return canonicalWeeklyChartArtistForCard(rows, state.recordings, item.browseId)
+        if (sitewideChartLease?.isCurrent() != true || sitewideIdentityLease?.isCurrent() != true) return null
+        val shelf=canonicalHomeChartArtistsShelf(state,cachedRows,System.currentTimeMillis())
+        if (shelf?.items?.none { it.browseId==item.browseId } != false) return null
+        return (state.independentArtistRows+state.verifiedArtistRows+cachedRows).firstOrNull {
+            it.kind==CanonicalSearchKind.ARTIST && canonicalNativeBrowseId(it)==item.browseId
+        }
     }
 
     fun loadCanonicalExploreSitewide() {
@@ -3227,6 +3227,16 @@ data class MusicBrainzGenreDiscoverySession(
         sitewideJob = viewModelScope.launch(Dispatchers.IO) {
             fun current() = chartLease.isCurrent() && sitewideEpoch.isCurrent(generation)
             fun identityCurrent() = current() && identityLease?.isCurrent() == true
+            if (identityCurrent()) launch {
+                val chart=listenBrainzPopularityClient.weeklySitewideArtists()
+                    ?.takeIf { it.isFresh(System.currentTimeMillis()) } ?: return@launch
+                val rows=scanCanonicalWeeklyArtists(chart,::identityCurrent) { mbid ->
+                    (artistTopMetadataProvider.lookupArtist(mbid) as? MetadataLookupResult.Success)?.value
+                }
+                if (identityCurrent()) _canonicalExploreSitewide.update {
+                    it.copy(independentArtists=chart,independentArtistRows=rows)
+                }
+            }
             val response = try {
                 listenBrainzPopularityClient.homeSitewideRecordings(count = 25).selected
             } catch (cancelled: CancellationException) {
@@ -3247,7 +3257,8 @@ data class MusicBrainzGenreDiscoverySession(
                 fetchedAtMs = success.fetchedAtMs,
                 upstreamUpdatedAtSeconds = success.lastUpdatedSeconds,
             )
-            _canonicalExploreSitewide.value = snapshot
+            _canonicalExploreSitewide.update { snapshot.copy(
+                independentArtists=it.independentArtists,independentArtistRows=it.independentArtistRows) }
             // If ListenBrainz's own snapshot is undated or too old, never
             // spend MusicBrainz requests or advertise it as a weekly chart.
             if (!canonicalSitewideDiscoveryIsFresh(snapshot, System.currentTimeMillis())) {
@@ -3280,10 +3291,10 @@ data class MusicBrainzGenreDiscoverySession(
                 },
                 onProgress = { verified ->
                     if (identityCurrent()) {
-                        _canonicalExploreSitewide.value = snapshot.copy(
+                        _canonicalExploreSitewide.update { it.copy(
                             verifiedRows = canonicalVerifiedSitewideRows(success.recordings, verified),
                             verifiedArtistRows = canonicalVerifiedSitewideArtistRows(success.recordings, verified),
-                        )
+                        ) }
                     }
                 },
             )
@@ -3294,7 +3305,7 @@ data class MusicBrainzGenreDiscoverySession(
                 // Don't hide a chart for a full 6-hour TTL merely because
                 // MusicBrainz verification temporarily failed at startup.
                 sitewideRetryAfterMs = System.currentTimeMillis() + 15L * 60_000L
-                _canonicalExploreSitewide.value = snapshot.copy(fetchedAtMs = null)
+                _canonicalExploreSitewide.update { it.copy(fetchedAtMs = null) }
             }
         }.also { job ->
             val unregisterChart = chartLease.cancelJobOnRevoke(job)

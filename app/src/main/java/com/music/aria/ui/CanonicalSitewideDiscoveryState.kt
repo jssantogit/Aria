@@ -25,6 +25,8 @@ internal data class CanonicalSitewideDiscoveryState(
     val upstreamUpdatedAtSeconds: Long? = null,
     /** Independently corroborated credits of exact ranked recordings. */
     val verifiedArtistRows: List<CanonicalCatalogSearchRow> = emptyList(),
+    val independentArtists: com.music.aria.data.catalog.metadata.ListenBrainzWeeklyArtistChart? = null,
+    val independentArtistRows: List<CanonicalCatalogSearchRow> = emptyList(),
 )
 
 /** Do not present expired community windows as new weekly trends. */
@@ -193,4 +195,34 @@ internal suspend fun scanCanonicalSitewideMetadata(
         }
     }
     return CanonicalSitewideMetadataScan(ids.size, verified.toMap().takeIf { stillCurrent() }.orEmpty())
+}
+
+/** Independent artist ranking: exact MB Artist lookup, no inferred credit or title. */
+internal suspend fun scanCanonicalWeeklyArtists(
+    chart: com.music.aria.data.catalog.metadata.ListenBrainzWeeklyArtistChart,
+    stillCurrent: () -> Boolean = { true },
+    lookup: suspend (String) -> com.music.aria.data.catalog.metadata.ArtistMetadataEnrichment?,
+): List<CanonicalCatalogSearchRow> {
+    val permits=Semaphore(2)
+    val verified=linkedMapOf<String,CanonicalCatalogSearchRow>()
+    coroutineScope {
+        chart.artists.take(12).forEach { rank ->
+            launch {
+                permits.withPermit {
+                    if (!stillCurrent()) return@withPermit
+                    val metadata=try { withTimeoutOrNull(12_000L) { lookup(rank.artistMbid) } }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { null }
+                    val name=metadata?.name?.trim()
+                    if (metadata == null || !metadata.musicBrainzId.equals(rank.artistMbid,true) ||
+                        name.isNullOrBlank() || !stillCurrent()) return@withPermit
+                    val row=CanonicalCatalogSearchRow(rank.artistMbid,CanonicalSearchKind.ARTIST,name,null)
+                    if (canonicalGenreArtistIsDisplayable(row)) synchronized(verified) {
+                        if (stillCurrent()) verified[rank.artistMbid]=row
+                    }
+                }
+            }
+        }
+    }
+    return if (stillCurrent()) chart.artists.mapNotNull { verified[it.artistMbid] }.take(12) else emptyList()
 }

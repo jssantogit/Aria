@@ -260,6 +260,13 @@ class CatalogProviderComposedQualityLiveTest {
                         firstChartMs=(System.nanoTime()-started)/1_000_000L
                 })
             status=if(scan.verified.size==scan.requested) "sampled" else "partial"
+            val artistChart=popularity.weeklySitewideArtists()?.takeIf { it.isFresh(System.currentTimeMillis()) }
+            if (artistChart!=null) {
+                val artists=scanCanonicalWeeklyArtists(artistChart) { mbid ->
+                    (metadataProvider.lookupArtist(mbid) as? MetadataLookupResult.Success)?.value
+                }
+                chartState=chartState.copy(independentArtists=artistChart,independentArtistRows=artists)
+            }
         }
         val community=projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),chartState,
             System.currentTimeMillis(),true,"Comunidade","Em alta")
@@ -267,7 +274,7 @@ class CatalogProviderComposedQualityLiveTest {
             appleResult=native?.nativeApple.orEmpty(),applePool=native?.homeApplePool.orEmpty(),
             discogsShelves=native?.nativeDiscogs.orEmpty(),community=community)
         assertEquals("Community must not change editorial owner",native?.owner,owner)
-        val proved=(chartState.verifiedRows+chartState.verifiedArtistRows).map { canonicalNativeBrowseId(it) }.toSet()
+        val proved=(chartState.verifiedRows+chartState.verifiedArtistRows+chartState.independentArtistRows).map { canonicalNativeBrowseId(it) }.toSet()
         val communityCards=listOfNotNull(community.community,community.weeklyArtists).flatMap { it.items }
         assertTrue(communityCards.all { it.browseId in proved && it.videoId==null })
         val chartQuality=measureCatalogSurface(listOfNotNull(community.community,community.weeklyArtists)) {
@@ -276,6 +283,7 @@ class CatalogProviderComposedQualityLiveTest {
         val combined=measureCatalogSurface(shelves) { catalogProviderQualityKind(provider,it) ?: catalogProviderQualityKind(mb,it) }
         println("CATALOG_HOME_COMMUNITY|provider=$name|status=${if(result==null && firstChartMs!=null) "partial_timeout" else status}" +
             "|week=$weekStatus|allTime=$cumulativeStatus|range=${if(chartState.fetchedAtMs!=null) chartState.range.apiValue else "none"}" +
+            "|independentArtistCandidates=${chartState.independentArtists?.artists?.size ?: 0}|independentArtists=${chartState.independentArtistRows.size}" +
             "|chartSongs=${chartQuality.songs}|chartArtists=${chartQuality.artists}|firstChartMs=${firstChartMs ?: "none"}" +
             "|ms=${(System.nanoTime()-started)/1_000_000L}|${combined.summary()}")
     }
