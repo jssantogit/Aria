@@ -3,6 +3,7 @@ package com.music.aria
 import com.music.aria.data.catalog.metadata.*
 import com.music.aria.data.catalog.metadata.discogs.*
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
 import com.music.aria.ui.*
@@ -40,7 +41,9 @@ class CatalogProviderComposedQualityLiveTest {
         ))
 
     private data class Observation(val status: String, val shelves: List<HomeShelf> = emptyList(),
-        val owner: ProviderKey? = null, val inputCount: Int = 0)
+        val owner: ProviderKey? = null, val inputCount: Int = 0,
+        val nativeApple: List<ItunesEditorialRelease> = emptyList(),
+        val nativeDiscogs: List<HomeShelf> = emptyList())
 
     private suspend fun <T> observe(block: suspend () -> T): T? =
         try { withTimeoutOrNull(110_000L) { block() } }
@@ -71,9 +74,10 @@ class CatalogProviderComposedQualityLiveTest {
         discogsShelves: List<HomeShelf> = emptyList(),
         artists: CanonicalGenreArtistSnapshot? = null,
         popular: CanonicalGenrePopularSnapshot? = null,
+        ordered: List<ProviderKey> = listOf(provider),
     ): Pair<ProviderKey?,List<HomeShelf>> {
         val display = projectCanonicalGenreDisplay(tag,emptyList(),"Playlists",
-            mapOf(tag to UiState.Success(appleRows)),UiState.Success(rows),listOf(provider),
+            mapOf(tag to UiState.Success(appleRows)),UiState.Success(rows),ordered,
             "Lançamentos",todayIsoDate=date,genreArtists=artists,genrePopular=popular,
             genrePopularityAuthorized=popular != null,
             discogsByTag=mapOf(tag to UiState.Success(discogsShelves)))
@@ -96,6 +100,63 @@ class CatalogProviderComposedQualityLiveTest {
             "|styleTarget=${quality.meetsStyleTarget}|ms=$elapsedMs|${quality.summary()}")
     }
 
+    // This intentionally reports the independent MB/LB supplement, not
+    // cross-provider recording equivalence, playback or signed-index coverage.
+    private suspend fun observeSupplement(
+        provider: ProviderKey, tag: String, sample: Observation?,
+        source: MusicBrainzCatalogSearch, popularity: ListenBrainzPopularityClient,
+    ) {
+        val started=System.nanoTime()
+        val native=sample?.takeIf { it.owner==provider }
+        if(native==null) {
+            println("CATALOG_HYBRID|surface=$tag|status=no_native_owner|ms=0")
+            return
+        }
+        val result=observe {
+            val artistPage=(source.searchArtistsForTag(tag,18) as? MusicBrainzCatalogSearchResult.Success)
+                ?.page?.takeIf { canonicalGenreRawPageValid(it,0,18) }
+            val artists=artistPage?.items.orEmpty().map {
+                CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.ARTIST,it.name,it.disambiguation ?: it.country)
+            }
+            val recordingPage=(source.searchRecordingsForTag(tag,40) as? MusicBrainzCatalogSearchResult.Success)
+                ?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
+            val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording)
+                .distinctBy { it.musicBrainzId }.map {
+                    CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
+                }
+            val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
+                as? ListenBrainzPopularityFetchResult.Success
+            val artistSnapshot=artistPage?.let { CanonicalGenreArtistSnapshot(tag,artists) }
+            val popularSnapshot=rank?.let { CanonicalGenrePopularSnapshot(tag,recordings,it.observations) }
+            val (owner,shelves)=genre(provider,tag,appleRows=native.nativeApple,
+                discogsShelves=native.nativeDiscogs,artists=artistSnapshot,popular=popularSnapshot,
+                ordered=listOf(provider,mb))
+            assertEquals("Independent supplements must not replace release owner",provider,owner)
+            val admittedMbIds=(artists.map { "catalog:ARTIST:${it.musicBrainzId}" } +
+                recordings.map { "catalog:RECORDING:${it.musicBrainzId}" }).toSet()
+            assertTrue("Foreign or unproved supplement card",shelves.all { shelf ->
+                shelf.items.all { card ->
+                    val mbKind=catalogProviderQualityKind(mb,card)
+                    card.videoId==null && (catalogProviderQualityKind(provider,card)!=null ||
+                        (card.browseId in admittedMbIds &&
+                            ((mbKind==CatalogQualityKind.ARTIST && shelf.catalogRole==CatalogShelfRole.GENRE_MEMBER_ARTISTS) ||
+                             (mbKind==CatalogQualityKind.SONG && shelf.catalogRole==CatalogShelfRole.GENRE_POPULAR_SONGS))))
+                }
+            })
+            // Native releases remain an independent invariant, not inferred from
+            // an aggregate target reached with unrelated recordings.
+            val nativeQuality=measureCatalogSurface(native.shelves) {catalogProviderQualityKind(provider,it)}
+            val hybridNative=measureCatalogSurface(shelves) {catalogProviderQualityKind(provider,it)}
+            assertEquals(nativeQuality.releases,hybridNative.releases)
+            val quality=measureCatalogSurface(shelves) {catalogProviderQualityKind(provider,it) ?: catalogProviderQualityKind(mb,it)}
+            val mbQuality=measureCatalogSurface(shelves) {catalogProviderQualityKind(mb,it)}
+            val status=if(artistPage==null || recordingPage==null ||
+                (recordings.isNotEmpty() && rank==null)) "partial" else "sampled"
+            "status=$status|nativeSongs=${hybridNative.songs}|nativeAlbums=${hybridNative.albums}|mbArtists=${mbQuality.artists}|mbSongs=${mbQuality.songs}|styleTarget=${quality.meetsStyleTarget}|${quality.summary()}"
+        }
+        println("CATALOG_HYBRID|surface=$tag|ms=${(System.nanoTime()-started)/1_000_000L}|${result ?: "status=timeout_or_unavailable"}")
+    }
+
     @Test fun observeFixedCorpus(): Unit = runBlocking {
         assumeTrue(System.getenv("ARIA_CATALOG_COMPOSED_NATIVE_LIVE") == "1")
         val name = requireNotNull(System.getenv("ARIA_CATALOG_COMPOSED_PROVIDER"))
@@ -107,7 +168,9 @@ class CatalogProviderComposedQualityLiveTest {
         }
         val sourceGate = gate(provider,caps)
         val guard = RateLimitedProviderTransport { sourceGate }
-        val mbSource = MusicBrainzCatalogSearch(MusicBrainzClient(admission={sourceGate}),
+        val hybrid=System.getenv("ARIA_CATALOG_COMPOSED_HYBRID")=="1" && provider!=mb
+        val mbGate=if(hybrid) gate(mb,caps) else sourceGate
+        val mbSource = MusicBrainzCatalogSearch(MusicBrainzClient(admission={mbGate}),
             capability=ProviderCapability.EDITORIAL_DISCOGRAPHY)
         val repo = AppleEditorialCatalogRepository(ItunesCatalogClient(
             transport=KtorItunesCatalogTransport(admission=guard)))
@@ -219,7 +282,8 @@ class CatalogProviderComposedQualityLiveTest {
                             val rows=(result as? AppleEditorialLoad.Success)?.releases.orEmpty()
                             val (owner,shelves)=genre(apple,tag,appleRows=rows)
                             Observation(if(result is AppleEditorialLoad.Failure) "unavailable"
-                                else if(appleEditorialProbeInterrupted(result)) "partial" else "sampled",shelves,owner,rows.size)
+                                else if(appleEditorialProbeInterrupted(result)) "partial" else "sampled",shelves,owner,rows.size,
+                                nativeApple=rows)
                         }
                     }
                     else -> {
@@ -231,14 +295,17 @@ class CatalogProviderComposedQualityLiveTest {
                             val denied=landing?.failure==DiscogsEditorialResult.Unauthorized ||
                                 landing?.failure==DiscogsEditorialResult.Disabled
                             val rows=if(denied) emptyList() else landing?.releases.orEmpty()
-                            val (owner,shelves)=genre(discogs,tag,discogsShelves=discogsEditorialShelves(rows))
+                            val nativeShelves=discogsEditorialShelves(rows)
+                            val (owner,shelves)=genre(discogs,tag,discogsShelves=nativeShelves)
                             Observation(if(denied || landing==null) "unavailable"
-                                else if(landing.failure!=null) "partial" else "sampled",shelves,owner,rows.size)
+                                else if(landing.failure!=null) "partial" else "sampled",shelves,owner,rows.size,
+                                nativeDiscogs=nativeShelves)
                         }
                     }
                 }
             }
             report(name,provider,tag,sample,(System.nanoTime()-started)/1_000_000L)
+            if(hybrid) observeSupplement(provider,tag,sample,mbSource,popularity)
         }
         println("CATALOG_COMPOSED_SUMMARY|provider=$name|scenarios=${styles.size+1}")
     }

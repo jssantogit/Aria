@@ -653,6 +653,7 @@ data class MusicBrainzGenreDiscoverySession(
     private var genreSupplementChartTicket: com.music.aria.data.providers.ProviderRequestTicket? = null
     private var genreSupplementAttemptMs = 0L
     private var genreSupplementComplete = false
+    private var genreSupplementAcceptedMs: Long? = null
     // Verified Cover Art Archive art for the original Explore category tiles.
     // These are optional image previews, not metadata or playable identities.
     private val _canonicalExploreGenreCovers = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -4321,6 +4322,7 @@ data class MusicBrainzGenreDiscoverySession(
         genreSupplementTicket = null
         genreSupplementChartTicket = null
         genreSupplementComplete = false
+        genreSupplementAcceptedMs = null
         _canonicalGenreArtists.value = null
         _canonicalGenrePopular.value = null
     }
@@ -4351,13 +4353,15 @@ data class MusicBrainzGenreDiscoverySession(
         genreSupplementJob?.cancel()
         val generation = genreSupplementEpoch.next()
         val retain=genreSupplementFingerprint == fingerprint &&
-            previousTicketCurrent && previousChartCurrent
+            previousTicketCurrent && previousChartCurrent &&
+            genreSupplementAcceptedMs?.let { canonicalGenreSupplementFresh(now,it,true) } == true
         genreSupplementFingerprint = fingerprint
         genreSupplementTicket = ticket
         genreSupplementChartTicket = chartTicket
         genreSupplementAttemptMs = now
         genreSupplementComplete = false
         if (!retain) {
+            genreSupplementAcceptedMs = null
             _canonicalGenreArtists.value = null
             _canonicalGenrePopular.value = null
         }
@@ -4381,7 +4385,10 @@ data class MusicBrainzGenreDiscoverySession(
                 if (gate.accept(ticket) && genreSupplementEpoch.isCurrent(generation) &&
                     artistPage != null) {
                     _canonicalGenreArtists.value = CanonicalGenreArtistSnapshot(selected.tag,taggedArtists)
-                    if (chartTicket == null) genreSupplementComplete = true
+                    if (chartTicket == null) {
+                        genreSupplementComplete = true
+                        genreSupplementAcceptedMs = now
+                    }
                 }
             }
 
@@ -4422,6 +4429,7 @@ data class MusicBrainzGenreDiscoverySession(
                             ?.observations.orEmpty(),
                     )
                     genreSupplementComplete = artistPage != null
+                    if (genreSupplementComplete) genreSupplementAcceptedMs = now
                 }
             }
         }.also { job ->
