@@ -15,12 +15,59 @@ import com.music.aria.data.catalog.metadata.appleApprovedBadgeForStoreUrl
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import java.util.Locale
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderRequestTicket
+import com.music.aria.data.settings.AppSettings
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+
+/** Rank authorization is an epoch, not just an artist MBID. The token itself
+ * never enters a presentation snapshot. Public fallback remains available. */
+internal data class ArtistPublicTopAccess(
+    val gate: ProviderPolicyGate?,
+    val editorial: ProviderRequestTicket?,
+    val chart: ProviderRequestTicket?,
+    val credentialRevision: Long,
+)
+
+internal fun currentArtistPublicTopAccess(): ArtistPublicTopAccess {
+    val gate = ProviderRuntime.gateOrNull()
+    return ArtistPublicTopAccess(
+        gate,
+        gate?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ),
+        gate?.open(ProviderCapability.CHART_MOST_PLAYED, BuiltInProviderKeys.LISTENBRAINZ),
+        AppSettings.listenBrainzArtistChartRevision.get(),
+    )
+}
+
+@Composable
+internal fun rememberArtistPublicTop(
+    viewModel: MainViewModel, artistMbid: String?,
+): CanonicalArtistPublicTopState {
+    // Subscribe to authorization and credential consent independently.
+    ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    AppSettings.listenBrainzAuthenticatedArtistCharts.collectAsStateWithLifecycle().value
+    val access = currentArtistPublicTopAccess()
+    val state = viewModel.canonicalArtistPublicTop.collectAsStateWithLifecycle().value
+    LaunchedEffect(viewModel, artistMbid, access) {
+        if (artistMbid != null) viewModel.loadCanonicalArtistPublicTop(artistMbid)
+    }
+    return state.takeIf {
+        it.artistMbid == artistMbid && it.access == access && access.editorial != null
+    }?.let {
+        if (access.chart != null) it else it.copy(rows = emptyList(), sampled = false)
+    } ?: CanonicalArtistPublicTopState(artistMbid = artistMbid, access = access)
+}
 
 /** UI may only render a rank for the exact currently opened artist identity. */
 internal data class CanonicalArtistPublicTopState(
@@ -32,6 +79,7 @@ internal data class CanonicalArtistPublicTopState(
     val fetchedAtMs: Long? = null,
     /** True for a bounded sitewide or MusicBrainz candidate sample, not a complete chart. */
     val sampled: Boolean = false,
+    val access: ArtistPublicTopAccess? = null,
 )
 
 /** A visible artist rank cannot outlive the shared public popularity TTL. */

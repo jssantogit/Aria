@@ -3372,7 +3372,8 @@ data class MusicBrainzGenreDiscoverySession(
             Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
                 .matches(it)
         }
-        if (id != null && (
+        val access = currentArtistPublicTopAccess()
+        if (id != null && _canonicalArtistPublicTop.value.access == access && (
             canonicalArtistPublicTopIsFresh(
                 id, _canonicalArtistPublicTop.value, System.currentTimeMillis(),
             ) || (_canonicalArtistPublicTop.value.artistMbid == id &&
@@ -3380,8 +3381,9 @@ data class MusicBrainzGenreDiscoverySession(
         )) return
         val generation = artistPublicTopEpoch.next()
         artistPublicTopJob?.cancel()
-        _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(artistMbid = id)
-        if (id == null) return
+        _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(artistMbid = id, access = access)
+        if (id == null || access.editorial == null) return
+        fun accessCurrent() = currentArtistPublicTopAccess() == access
         artistPublicTopJob = viewModelScope.launch(Dispatchers.IO) {
             val startedNanos = System.nanoTime()
             var firstVerifiedPublished = false
@@ -3440,11 +3442,11 @@ data class MusicBrainzGenreDiscoverySession(
                         candidates += page.items.filter(::isCuratedMusicBrainzRecording)
                         // Render a truthful, unranked list while the popularity sample is built.
                         unrankedRows = canonicalUnrankedArtistRecordingRows(id, candidates)
-                        if (unrankedRows.isNotEmpty() && artistPublicTopEpoch.isCurrent(generation) &&
+                        if (unrankedRows.isNotEmpty() && accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                             _detailStack.value.lastOrNull()?.browseId?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
                         ) {
                             _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
-                                artistMbid = id, fallbackRows = unrankedRows,
+                                artistMbid = id, access = access, fallbackRows = unrankedRows,
                             )
                         }
                         if (candidates.distinctBy { it.musicBrainzId }.size >= 100) break
@@ -3476,12 +3478,12 @@ data class MusicBrainzGenreDiscoverySession(
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { emptySet() }
             val sampled = original.isEmpty() && ranked.isNotEmpty()
-            if (success != null && ranked.isEmpty() && artistPublicTopEpoch.isCurrent(generation) &&
+            if (success != null && ranked.isEmpty() && accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                 _detailStack.value.lastOrNull()?.browseId
                     ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
             ) {
                 _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
-                    artistMbid = id, fetchedAtMs = success.fetchedAtMs,
+                    artistMbid = id, access = access, fetchedAtMs = success.fetchedAtMs,
                     fallbackRows = unrankedRows,
                 )
             }
@@ -3491,7 +3493,7 @@ data class MusicBrainzGenreDiscoverySession(
             // Background workers run on IO and must synchronize publication.
             val verifiedMutex = Mutex()
             fun publishVerified() {
-                if (artistPublicTopEpoch.isCurrent(generation) &&
+                if (accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                     _detailStack.value.lastOrNull()?.browseId
                         ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
                 ) {
@@ -3499,7 +3501,7 @@ data class MusicBrainzGenreDiscoverySession(
                         canonicalVerifiedArtistTopRows(id, ranked, verified), playableMbids,
                     )
                     _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
-                        artistMbid = id,
+                        artistMbid = id, access = access,
                         rows = rows,
                         sampled = sampled,
                         fallbackRows = if (rows.isEmpty()) unrankedRows else emptyList(),
@@ -3514,7 +3516,7 @@ data class MusicBrainzGenreDiscoverySession(
                 candidates = ranked,
                 maxConcurrentCovers = 3,
                 onMetadataComplete = {
-                    if (artistPublicTopEpoch.isCurrent(generation) &&
+                    if (accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                         _detailStack.value.lastOrNull()?.browseId
                             ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
                     ) {
@@ -3569,7 +3571,7 @@ data class MusicBrainzGenreDiscoverySession(
                     val mbid = candidate.recordingMbid
                     val record = verifiedMutex.withLock { verified[mbid] }
                     val releaseId = record?.officialAudioReleaseMbid
-                    if (releaseId != null && artistPublicTopEpoch.isCurrent(generation) &&
+                    if (releaseId != null && accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                         _detailStack.value.lastOrNull()?.browseId
                             ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
                     ) {
@@ -3588,7 +3590,7 @@ data class MusicBrainzGenreDiscoverySession(
                                 .canonicalAppleArtworkFor(proof, releaseId, group)
                         }
                         if (exactArt != null && proof != null &&
-                            artistPublicTopEpoch.isCurrent(generation)
+                            accessCurrent() && artistPublicTopEpoch.isCurrent(generation)
                         ) {
                             verifiedMutex.withLock {
                                 val current = verified[mbid]
@@ -3609,7 +3611,7 @@ data class MusicBrainzGenreDiscoverySession(
                     }
                 },
             )
-            if (artistPublicTopEpoch.isCurrent(generation) &&
+            if (accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                 _detailStack.value.lastOrNull()?.browseId
                     ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
             ) {
@@ -3618,7 +3620,7 @@ data class MusicBrainzGenreDiscoverySession(
                 )
                 recordCanonicalLoadTiming("artist_top_complete", startedNanos, rows.size)
                 _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
-                    artistMbid = id,
+                    artistMbid = id, access = access,
                     rows = rows,
                     sampled = sampled,
                     fallbackRows = if (rows.isEmpty()) unrankedRows else emptyList(),

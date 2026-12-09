@@ -156,10 +156,8 @@ internal fun NativeArtistPublicTopSection(
     val coverIds = if (archiveTicket != null) exact
         .filter { archivePreferred || nativePublicTopVerifiedAppleArtwork(it) == null }
         .mapNotNull { it.coverReleaseMbid }.distinct().take(10) else emptyList()
-    val recoveredCovers by produceState(
-        initialValue = emptyMap<String, String>(), key1 = coverIds, key2 = archiveTicket,
-    ) {
-        value = emptyMap()
+    val recoveredCovers = androidx.compose.runtime.key(artistMbid, gate, archiveTicket, coverIds) {
+        val recovered by produceState(initialValue = emptyMap<String, String>()) {
         if (coverIds.isEmpty() || gate == null || archiveTicket == null) return@produceState
         loadCanonicalCoversProgressively(
             keys = coverIds,
@@ -176,6 +174,8 @@ internal fun NativeArtistPublicTopSection(
                 if (ProviderRuntime.gateOrNull() === gate && gate.accept(archiveTicket)) value = value + batch
             },
         )
+        }
+        recovered
     }
     NativeArtistTracksShelf(
         title = title ?: stringResource(R.string.top_songs),
