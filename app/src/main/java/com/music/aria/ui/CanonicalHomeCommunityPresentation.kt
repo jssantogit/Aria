@@ -27,7 +27,21 @@ internal fun rememberCanonicalHomeCommunityShelves(
     cachedRows, publicPopularity, sitewide, nowMs, authorized, communityHeading,
     trendingHeading,
 ) {
-    if (!authorized) return@remember CanonicalHomeCommunityShelves(null, null, null)
+    projectCanonicalHomeCommunityShelves(cachedRows, publicPopularity, sitewide,
+        nowMs, authorized, communityHeading, trendingHeading)
+}
+
+/** Pure projection used by the UI and the authorized cold-Home audit. */
+internal fun projectCanonicalHomeCommunityShelves(
+    cachedRows: List<CanonicalCatalogSearchRow>,
+    publicPopularity: List<ListenBrainzPopularityEvidence>,
+    sitewide: CanonicalSitewideDiscoveryState,
+    nowMs: Long,
+    authorized: Boolean,
+    communityHeading: String,
+    trendingHeading: String,
+): CanonicalHomeCommunityShelves {
+    if (!authorized) return CanonicalHomeCommunityShelves(null, null, null)
     val fresh = canonicalSitewideDiscoveryIsFresh(sitewide, nowMs)
     val weekly = if (fresh) canonicalSitewideCommunityShelf(
         rows = cachedRows + sitewide.verifiedRows,
@@ -40,7 +54,7 @@ internal fun rememberCanonicalHomeCommunityShelves(
     val artists = if (fresh) canonicalWeeklyChartArtistsShelf(
         rows = cachedRows + sitewide.verifiedArtistRows, rankings = sitewide.recordings,
     ) else null
-    CanonicalHomeCommunityShelves(community, artists, weekly)
+    return CanonicalHomeCommunityShelves(community, artists, weekly)
 }
 
 /**

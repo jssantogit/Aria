@@ -14,4 +14,31 @@ class CanonicalHomeCommunityShelvesTest {
         assertFalse(canonicalSitewideDiscoveryIsFresh(state, System.currentTimeMillis()))
         assertTrue(state.recordings.isEmpty())
     }
+
+    @Test fun coldHomeCommunityProjectionRequiresFreshAuthorizedExactRows() {
+        val now=1_800_000_000_000L
+        val song="11111111-1111-4111-8111-111111111111"
+        val artist="22222222-2222-4222-8222-222222222222"
+        val state=CanonicalSitewideDiscoveryState(
+            recordings=listOf(com.music.aria.data.catalog.metadata.ListenBrainzSitewideRecording(song,100,listOf(artist))),
+            fetchedAtMs=now,upstreamUpdatedAtSeconds=now/1000,
+            verifiedRows=listOf(com.music.aria.ui.screens.CanonicalCatalogSearchRow(song,
+                com.music.aria.ui.screens.CanonicalSearchKind.RECORDING,"Song","Artist")),
+            verifiedArtistRows=listOf(com.music.aria.ui.screens.CanonicalCatalogSearchRow(artist,
+                com.music.aria.ui.screens.CanonicalSearchKind.ARTIST,"Artist",null)),
+        )
+        fun project(snapshot:CanonicalSitewideDiscoveryState, authorized:Boolean=true) =
+            projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),snapshot,now,
+                authorized,"Community","Trending")
+        val valid=project(state)
+        assertEquals("catalog:RECORDING:$song",valid.community!!.items.single().browseId)
+        assertEquals(valid.community,valid.weeklyTrending)
+        assertEquals("catalog:ARTIST:$artist",valid.weeklyArtists!!.items.single().browseId)
+        assertNull(project(state,false).community)
+        assertNull(project(state,false).weeklyArtists)
+        assertNull(project(state.copy(fetchedAtMs=null)).community)
+        assertNull(project(state.copy(fetchedAtMs=null)).weeklyArtists)
+        assertNull(project(state.copy(verifiedArtistRows=emptyList())).weeklyArtists)
+    }
+
 }

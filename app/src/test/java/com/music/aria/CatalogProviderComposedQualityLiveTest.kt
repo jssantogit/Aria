@@ -43,7 +43,23 @@ class CatalogProviderComposedQualityLiveTest {
     private data class Observation(val status: String, val shelves: List<HomeShelf> = emptyList(),
         val owner: ProviderKey? = null, val inputCount: Int = 0,
         val nativeApple: List<ItunesEditorialRelease> = emptyList(),
-        val nativeDiscogs: List<HomeShelf> = emptyList())
+        val nativeDiscogs: List<HomeShelf> = emptyList(),
+        val homeRows: List<CanonicalCatalogSearchRow> = emptyList(),
+        val homeApplePool: List<ItunesEditorialRelease> = emptyList())
+
+    /** Time until a source-owned, projected editorial card is available;
+     * navigation tiles and chart-only cards are not native landing content.
+     * This is not a Compose rendering or physical-device measurement. */
+    private class FirstEditorialCard(private val started: Long) {
+        var ms: Long? = null
+            private set
+        fun observe(provider: ProviderKey, projection: Pair<ProviderKey?, List<HomeShelf>>) {
+            if (ms == null && projection.first == provider && projection.second.any { shelf ->
+                shelf.items.any { catalogProviderQualityKind(provider, it) == CatalogQualityKind.ALBUM &&
+                    it.videoId == null && it.title.isNotBlank() }
+            }) ms = (System.nanoTime() - started) / 1_000_000L
+        }
+    }
 
     private suspend fun <T> observe(block: suspend () -> T): T? =
         try { withTimeoutOrNull(110_000L) { block() } }
@@ -56,6 +72,7 @@ class CatalogProviderComposedQualityLiveTest {
         appleResult: List<ItunesEditorialRelease> = emptyList(),
         applePool: List<ItunesEditorialRelease> = emptyList(),
         discogsShelves: List<HomeShelf> = emptyList(),
+        community: CanonicalHomeCommunityShelves? = null,
     ): Pair<ProviderKey?,List<HomeShelf>> {
         val base = canonicalCuratedHomeShelves(emptyList(),rows,emptyList(),
             trendingRecordingMbids=emptyList(),releasesHeading="Lançamentos",
@@ -64,6 +81,7 @@ class CatalogProviderComposedQualityLiveTest {
             false,"Lançamentos","Descobrir",date,musicBrainzRows=rows,
             discogsEditorial=UiState.Success(discogsShelves))
         return selection.admittedProvider to projectCanonicalHomeDisplay(base,selection,null,
+            communityShelf=community?.community, chartArtistsShelf=community?.weeklyArtists,
             appleHomePool=applePool,todayIsoDate=date)
     }
 
@@ -84,7 +102,8 @@ class CatalogProviderComposedQualityLiveTest {
         return display.editorialProvider to (display.state as? UiState.Success)?.data.orEmpty()
     }
 
-    private fun report(name: String, provider: ProviderKey, surface: String, data: Observation?, elapsedMs: Long) {
+    private fun report(name: String, provider: ProviderKey, surface: String, data: Observation?,
+        elapsedMs: Long, firstEditorialMs: Long?) {
         val sample = data ?: Observation("timeout_or_unavailable")
         assertTrue("Wrong editorial owner",sample.owner == null || sample.owner == provider)
         val quality = measureCatalogSurface(sample.shelves) { catalogProviderQualityKind(provider,it) }
@@ -96,13 +115,14 @@ class CatalogProviderComposedQualityLiveTest {
         })
         println("CATALOG_COMPOSED|provider=$name|surface=$surface|status=${sample.status}" +
             "|admitted=${sample.owner==provider}|input=${sample.inputCount}|scope=" +
-            (if (provider==mb) "native_with_public_popularity" else "native_only") +
-            "|styleTarget=${quality.meetsStyleTarget}|ms=$elapsedMs|${quality.summary()}")
+            (if (provider==mb && surface!="home") "native_with_public_popularity" else "native_only") +
+            "|styleTarget=${quality.meetsStyleTarget}|ms=$elapsedMs|firstEditorialMs=${firstEditorialMs ?: "none"}|${quality.summary()}")
     }
 
     private suspend fun observeMusicBrainzGenre(
         tag: String, source: MusicBrainzCatalogSearch, popularity: ListenBrainzPopularityClient,
         ordered: List<ProviderKey>,
+        onReleaseLanding: (List<CanonicalCatalogSearchRow>) -> Unit = {},
     ): Observation {
         val historic=(source.searchReleaseGroupsForTag(tag,60) as? MusicBrainzCatalogSearchResult.Success)
             ?.page?.takeIf { canonicalGenreRawPageValid(it,0,60) }
@@ -110,10 +130,12 @@ class CatalogProviderComposedQualityLiveTest {
             as? MusicBrainzCatalogSearchResult.Success)?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
         val hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
         var rows=canonicalPublicGenreRows(hits,date)
+        onReleaseLanding(rows)
         if(rows.isNotEmpty() && rows.none {canonicalEditorialReleaseType(it)=="Album"}) {
             val albums=(source.searchAlbumReleaseGroupsForTag(tag,24)
                 as? MusicBrainzCatalogSearchResult.Success)?.page
             rows=canonicalPublicGenreRows(hits+albums?.items.orEmpty(),date)
+            onReleaseLanding(rows)
         }
         val artistPage=(source.searchArtistsForTag(tag,18) as? MusicBrainzCatalogSearchResult.Success)?.page
             ?.takeIf { canonicalGenreRawPageValid(it,0,18) }
@@ -200,6 +222,63 @@ class CatalogProviderComposedQualityLiveTest {
         println("CATALOG_HYBRID|surface=$tag|ms=${(System.nanoTime()-started)/1_000_000L}|${result ?: "status=timeout_or_unavailable"}")
     }
 
+    /** Independently authorized public chart, not an Apple/Discogs recording
+     * crosswalk. Empty local catalog, no personal data and no playback grant.
+     * Its acquisition clock starts separately from the native landing. */
+    private suspend fun observeHomeCommunity(provider: ProviderKey, name: String,
+        native: Observation?, popularity: ListenBrainzPopularityClient) {
+        val started = System.nanoTime()
+        val identityGate = gate(mb, setOf(ProviderCapability.IDENTITY))
+        val metadataProvider = MusicBrainzMetadataEnrichmentProvider(MusicBrainzClient(admission={identityGate}))
+        var firstChartMs: Long? = null
+        var status = "timeout_or_unavailable"
+        var chartState = CanonicalSitewideDiscoveryState()
+        val result = observe {
+            val chart = popularity.sitewideRecordings(ListenBrainzSitewideRange.WEEK, count=25)
+                as? ListenBrainzSitewideFetchResult.Success
+            if (chart == null) return@observe
+            val snapshot = CanonicalSitewideDiscoveryState(range=chart.range,
+                recordings=chart.recordings, fetchedAtMs=chart.fetchedAtMs,
+                upstreamUpdatedAtSeconds=chart.lastUpdatedSeconds)
+            if (!canonicalSitewideDiscoveryIsFresh(snapshot,System.currentTimeMillis())) {
+                status="stale_or_undated"
+                return@observe
+            }
+            val verified = linkedMapOf<String,RecordingMetadataEnrichment>()
+            val candidates = canonicalSitewideMissingRecordingIds(chart.recordings,emptySet(),limit=16)
+            for (mbid in candidates) {
+                val metadata = withTimeoutOrNull(12_000L) { metadataProvider.lookupRecording(mbid) }
+                    as? MetadataLookupResult.Success
+                val value = metadata?.value ?: continue
+                if (!value.musicBrainzId.equals(mbid,ignoreCase=true)) continue
+                verified[mbid] = value
+                chartState = snapshot.copy(verifiedRows=canonicalVerifiedSitewideRows(chart.recordings,verified),
+                    verifiedArtistRows=canonicalVerifiedSitewideArtistRows(chart.recordings,verified))
+                val projected = projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),chartState,
+                    System.currentTimeMillis(),true,"Comunidade","Em alta")
+                if (firstChartMs==null && projected.weeklyTrending!=null)
+                    firstChartMs=(System.nanoTime()-started)/1_000_000L
+            }
+            status=if(verified.size==candidates.size) "sampled" else "partial"
+        }
+        val community=projectCanonicalHomeCommunityShelves(emptyList(),emptyList(),chartState,
+            System.currentTimeMillis(),true,"Comunidade","Em alta")
+        val (owner,shelves)=home(provider, rows=native?.homeRows.orEmpty(),
+            appleResult=native?.nativeApple.orEmpty(),applePool=native?.homeApplePool.orEmpty(),
+            discogsShelves=native?.nativeDiscogs.orEmpty(),community=community)
+        assertEquals("Community must not change editorial owner",native?.owner,owner)
+        val proved=(chartState.verifiedRows+chartState.verifiedArtistRows).map { canonicalNativeBrowseId(it) }.toSet()
+        val communityCards=listOfNotNull(community.community,community.weeklyArtists).flatMap { it.items }
+        assertTrue(communityCards.all { it.browseId in proved && it.videoId==null })
+        val chartQuality=measureCatalogSurface(listOfNotNull(community.community,community.weeklyArtists)) {
+            catalogProviderQualityKind(mb,it)
+        }
+        val combined=measureCatalogSurface(shelves) { catalogProviderQualityKind(provider,it) ?: catalogProviderQualityKind(mb,it) }
+        println("CATALOG_HOME_COMMUNITY|provider=$name|status=${if(result==null && firstChartMs!=null) "partial_timeout" else status}" +
+            "|chartSongs=${chartQuality.songs}|chartArtists=${chartQuality.artists}|firstChartMs=${firstChartMs ?: "none"}" +
+            "|ms=${(System.nanoTime()-started)/1_000_000L}|${combined.summary()}")
+    }
+
     @Test fun observeFixedCorpus(): Unit = runBlocking {
         assumeTrue(System.getenv("ARIA_CATALOG_COMPOSED_NATIVE_LIVE") == "1")
         val name = requireNotNull(System.getenv("ARIA_CATALOG_COMPOSED_PROVIDER"))
@@ -228,6 +307,7 @@ class CatalogProviderComposedQualityLiveTest {
             transport=KtorListenBrainzPopularityTransport(admission=RateLimitedProviderTransport {chartGate}),
             cacheRead=ProviderCachedReadAccess {chartGate})
         val homeStart=System.nanoTime()
+        val homeFirst=FirstEditorialCard(homeStart)
         val homeSample=observe {
             when(provider) {
                 mb -> {
@@ -242,19 +322,24 @@ class CatalogProviderComposedQualityLiveTest {
                     val interrupted=listOfNotNull(narrow,wide,historic).any {it.sourceFailure}
                     val supplemental=if (!interrupted) supplementMusicBrainzHomeGenres(mbSource,initial,date) else null
                     val rows=supplemental?.rows ?: initial
-                    val (owner,shelves)=home(mb,rows=rows)
+                    val projection=home(mb,rows=rows)
+                    homeFirst.observe(mb,projection)
+                    val (owner,shelves)=projection
                     Observation(if(interrupted || supplemental?.sourceFailure==true) "partial" else "sampled",
-                        shelves,owner,rows.size)
+                        shelves,owner,rows.size,homeRows=rows)
                 }
                 apple -> {
                     var pool=emptyList<ItunesEditorialRelease>()
                     val result=AppleNativeHomeDiscovery(AppleNativeHomeGenreSource {tag, market ->
                         appleSource.discoverNative(tag,market)
-                    }).discover("br",date,onVerifiedPool={pool=it})
+                    }).discover("br",date,onProgress={ rows ->
+                        homeFirst.observe(apple,home(apple,appleResult=rows))
+                    },onVerifiedPool={pool=it})
                     val rows=(result as? AppleEditorialLoad.Success)?.releases.orEmpty()
                     val (owner,shelves)=home(apple,appleResult=rows,applePool=pool)
                     Observation(if(result is AppleEditorialLoad.Failure) "unavailable"
-                        else if(appleEditorialProbeInterrupted(result)) "partial" else "sampled",shelves,owner,pool.size)
+                        else if(appleEditorialProbeInterrupted(result)) "partial" else "sampled",shelves,owner,pool.size,
+                        nativeApple=rows,homeApplePool=pool)
                 }
                 else -> {
                     if(token==null) Observation("token_not_configured") else {
@@ -268,9 +353,14 @@ class CatalogProviderComposedQualityLiveTest {
                             val known=rows.map {it.masterId}.toSet()
                             if(known.size>=10 || !acquisition.canStart(later)) break
                             val query=discogsEditorialQueriesForTag(tag).firstOrNull() ?: continue
+                            val inflight=mutableListOf<DiscogsEditorialCandidate>()
                             val result=discogsSource.discoverDistinct(query,
                                 discogsMultiStylePageBudget(known.size,later,10).coerceAtMost(2),known,
-                                landingBudget=acquisition,laterPredicates=later)
+                                landingBudget=acquisition,laterPredicates=later,onVerified={ candidate ->
+                                    inflight+=candidate
+                                    homeFirst.observe(discogs,home(discogs,discogsShelves=
+                                        discogsEditorialShelves(rows+inflight,home=true)))
+                                })
                             if(result is DiscogsEditorialResult.Verified) rows+=result.releases
                             val failure=if(result is DiscogsEditorialResult.Verified) result.interruption else result
                             if(failure!=null) interrupted=true
@@ -279,21 +369,29 @@ class CatalogProviderComposedQualityLiveTest {
                             }
                             if(failure is DiscogsEditorialResult.Throttled) break
                         }
-                        val (owner,shelves)=home(discogs,discogsShelves=discogsEditorialShelves(rows,home=true))
-                        Observation(if(interrupted) "partial" else "sampled",shelves,owner,rows.size)
+                        val nativeShelves=discogsEditorialShelves(rows,home=true)
+                        val (owner,shelves)=home(discogs,discogsShelves=nativeShelves)
+                        Observation(if(interrupted) "partial" else "sampled",shelves,owner,rows.size,
+                            nativeDiscogs=nativeShelves)
                     }
                 }
             }
         }
-        report(name,provider,"home",homeSample,(System.nanoTime()-homeStart)/1_000_000L)
+        report(name,provider,"home",homeSample,(System.nanoTime()-homeStart)/1_000_000L,homeFirst.ms)
+        if(System.getenv("ARIA_CATALOG_HOME_COMMUNITY_LIVE")=="1")
+            observeHomeCommunity(provider,name,homeSample,popularity)
         for(tag in styles) {
             val started=System.nanoTime()
+            val first=FirstEditorialCard(started)
             val sample=observe {
                 when(provider) {
-                    mb -> observeMusicBrainzGenre(tag,mbSource,popularity,listOf(mb))
+                    mb -> observeMusicBrainzGenre(tag,mbSource,popularity,listOf(mb)) { rows ->
+                        first.observe(mb,genre(mb,tag,rows=rows))
+                    }
                     apple -> {
                         if(!AppleExploreGenrePolicy.supports(tag)) Observation("no_source_mapping") else {
-                            val result=appleSource.discoverNative(tag,"br",expandSparseCapacity=true)
+                            val result=appleSource.discoverNative(tag,"br",expandSparseCapacity=true,
+                                onProgress={ rows -> first.observe(apple,genre(apple,tag,appleRows=rows)) })
                             val rows=(result as? AppleEditorialLoad.Success)?.releases.orEmpty()
                             val (owner,shelves)=genre(apple,tag,appleRows=rows)
                             Observation(if(result is AppleEditorialLoad.Failure) "unavailable"
@@ -306,7 +404,9 @@ class CatalogProviderComposedQualityLiveTest {
                         if(token==null) Observation("token_not_configured")
                         else if(queries.isEmpty()) Observation("no_source_mapping")
                         else {
-                            val landing=scanDiscogsGenreLanding(queries,discogsSource,recentDate=today)
+                            val landing=scanDiscogsGenreLanding(queries,discogsSource,recentDate=today,
+                                onProgress={ rows -> first.observe(discogs,genre(discogs,tag,
+                                    discogsShelves=discogsEditorialShelves(rows))) })
                             val denied=landing?.failure==DiscogsEditorialResult.Unauthorized ||
                                 landing?.failure==DiscogsEditorialResult.Disabled
                             val rows=if(denied) emptyList() else landing?.releases.orEmpty()
@@ -319,7 +419,7 @@ class CatalogProviderComposedQualityLiveTest {
                     }
                 }
             }
-            report(name,provider,tag,sample,(System.nanoTime()-started)/1_000_000L)
+            report(name,provider,tag,sample,(System.nanoTime()-started)/1_000_000L,first.ms)
             if(hybrid) observeSupplement(provider,tag,sample,mbSource,popularity)
         }
         println("CATALOG_COMPOSED_SUMMARY|provider=$name|scenarios=${styles.size+1}")
