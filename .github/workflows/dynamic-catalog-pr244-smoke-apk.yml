@@ -1,4 +1,4 @@
-name: Dynamic catalog PR 244 — physical smoke signed APK
+name: Dynamic catalog PR 244 — physical smoke devDebug APK
 
 on:
   push:
@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  build-prod-release:
-    name: Android · signed prod release
+  build-dev-debug:
+    name: Android · isolated devDebug smoke
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -23,14 +23,14 @@ jobs:
         uses: actions/checkout@v4
 
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Verify exact candidate source identity
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = '68d1b166f6fa14441d79aa38c31541755f57f565'
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/dynamic-catalog-pr244-smoke-apk.yml'
+          git merge-base --is-ancestor '68d1b166f6fa14441d79aa38c31541755f57f565' HEAD
+          test "$(git diff --name-only 68d1b166f6fa14441d79aa38c31541755f57f565 HEAD)" = '.github/workflows/dynamic-catalog-pr244-smoke-apk.yml'
           echo 'PR #244 source: 68d1b166f6fa14441d79aa38c31541755f57f565' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 17
@@ -42,24 +42,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Require explicitly approved Aria signing certificate
+      - name: Configure dev build properties
         env:
-          ARIA_EXPECTED_CERT_SHA256: ${{ vars.ARIA_RELEASE_CERT_SHA256 }}
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: |
-          python3 -c 'import os,re; assert re.fullmatch(r"[0-9a-fA-F]{64}", os.environ["ARIA_EXPECTED_CERT_SHA256"]), "Configure ARIA_RELEASE_CERT_SHA256 with the approved Aria certificate fingerprint"'
-
-      - name: Write local.properties and signing config
-        run: |
-          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
-          echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
-
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > aria-release.jks
-          {
-            echo "storeFile=aria-release.jks"
-            echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}"
-            echo "keyAlias=${{ secrets.KEY_ALIAS }}"
-            echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
-          } > keystore.properties
+          printf 'LASTFM_API_KEY=%s\nLASTFM_SECRET=%s\n' "$LASTFM_API_KEY" "$LASTFM_SECRET" > local.properties
 
       - name: Grant Gradle wrapper execute permission
         run: chmod +x gradlew
@@ -73,31 +61,47 @@ jobs:
           test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
           printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-release-public.der"
           python3 scripts/aria_index_release.py download --trusted-key "$RUNNER_TEMP/mb-release-public.der" --output "$RUNNER_TEMP/mb-release-bundle"
-      - name: Build signed prod release APK
+      - name: Build installable devDebug APK
         run: |
-          ./gradlew :app:assembleProdRelease \
+          ./gradlew :app:assembleDevDebug -Pbitchord.bundleWear=false \
             -Paria.musicBrainzIndexRequired=true \
             -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-release-bundle" \
             -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-release-public.der"
-      - name: Verify exact authenticated index inside production APKs
+      - name: Verify exact authenticated index inside smoke APKs
         run: |
-          python3 scripts/verify_musicbrainz_apk_assets.py --bundle "$RUNNER_TEMP/mb-release-bundle" --trusted-key "$RUNNER_TEMP/mb-release-public.der" --apk-dir app/build/outputs/apk/prod/release
+          python3 scripts/verify_musicbrainz_apk_assets.py --bundle "$RUNNER_TEMP/mb-release-bundle" --trusted-key "$RUNNER_TEMP/mb-release-public.der" --apk-dir app/build/outputs/apk/dev/debug
 
 
-      - name: Verify and stage production distribution APKs
-        env:
-          ARIA_EXPECTED_CERT_SHA256: ${{ vars.ARIA_RELEASE_CERT_SHA256 }}
-        run: python3 scripts/verify-aria-production-apks.py app/build/outputs/apk/prod/release production-evidence/identity.json --output verified-release
+      - name: Verify and stage ARM64 smoke APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/dev/debug -maxdepth 1 -type f -name '*arm64-v8a*.apk' -print -quit)"
+          test -n "$apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/smoke-badging.txt"
+          grep -Fq "package: name='com.dev.aria'" "$RUNNER_TEMP/smoke-badging.txt"
+          grep -Fq "application-debuggable" "$RUNNER_TEMP/smoke-badging.txt"
+          "$apksigner" verify "$apk"
+          mkdir -p smoke-output
+          cp "$apk" smoke-output/Aria-Dynamic-Catalog-Smoke-arm64-v8a.apk
+          {
+            echo 'source_sha=68d1b166f6fa14441d79aa38c31541755f57f565'
+            echo "build_sha=$GITHUB_SHA"
+            echo 'package=com.dev.aria; variant=devDebug'
+            sha256sum smoke-output/*.apk
+          } > smoke-output/manifest.txt
+          cat smoke-output/manifest.txt >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Android release APK
+      - name: Upload Android smoke APK
         uses: actions/upload-artifact@v4
         with:
           name: aria-pr244-physical-smoke-${{ github.sha }}
           path: |
-            verified-release/*.apk
-            production-evidence/identity.json
+            smoke-output/
           if-no-files-found: error
           retention-days: 7
-      - name: Remove private index and local signing inputs
+      - name: Remove temporary index and build inputs
         if: always()
-        run: rm -rf "$RUNNER_TEMP/mb-release-bundle" "$RUNNER_TEMP/mb-release-public.der" app/build/generated/musicbrainzIndexAssets aria-release.jks keystore.properties local.properties
+        run: rm -rf "$RUNNER_TEMP/mb-release-bundle" "$RUNNER_TEMP/mb-release-public.der" app/build/generated/musicbrainzIndexAssets local.properties
