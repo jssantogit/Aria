@@ -166,7 +166,13 @@ internal fun canonicalDailyPublicPicks(
         }.toList()
 
 /** Static taxonomy is navigation, not invented audio, release, or chart rows. */
-internal data class CanonicalExploreGenre(val tag: String, val title: String, val parentTag: String? = null)
+internal data class CanonicalExploreGenre(
+    val tag: String,
+    val title: String,
+    val parentTag: String? = null,
+    /** Unclassified native styles remain searchable but are not main genres. */
+    val rootEligible: Boolean = true,
+)
 
 internal val canonicalExploreGenres = listOf(
     CanonicalExploreGenre("pop", "Pop"),
@@ -193,7 +199,7 @@ internal fun canonicalExploreGenreShelf(
     verifiedCovers: Map<String, String> = emptyMap(),
     discovered: List<CanonicalExploreGenre> = emptyList(),
 ): HomeShelf =
-    HomeShelf(heading, (canonicalExploreGenres + discovered.filter { it.parentTag == null }).distinctBy { it.tag }.map { genre ->
+    HomeShelf(heading, (canonicalExploreGenres + discovered.filter { it.parentTag == null && it.rootEligible }).distinctBy { it.tag }.map { genre ->
         ShelfItem(
             title = genre.title,
             subtitle = "",

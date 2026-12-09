@@ -1200,7 +1200,7 @@ internal fun parseMusicBrainzGenreDirectory(raw: String, offset: Int, limit: Int
         val name = row.name ?: return@mapNotNull null
         if (musicBrainzNativeQueryLabel(name) == null) return@mapNotNull null
         NativeGenreObservation(NativeGenreKey(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
-            null,id,NativeGenreKind.GENRE),name,NativeGenreEvidence.NATIVE_TAXONOMY)
+            null,id,NativeGenreKind.UNSPECIFIED),name,NativeGenreEvidence.NATIVE_TAXONOMY)
     }
     // Retain all observations until the full directory resolves conflicting IDs.
     return MusicBrainzCatalogPage(observed,count,offset,rows.size)
