@@ -54,6 +54,19 @@ class CatalogSurfaceQualityTest {
         assertEquals(2,metrics.unidentifiedPlacements)
     }
 
+    @Test fun editionArtworkEvidenceIsNotCountedAsAnAlreadyLoadedImage() {
+        val edition = "11111111-1111-4111-8111-111111111111"
+        val song = card("song", 1).copy(recordingArtworkReleaseMbid = edition)
+        val invalid = card("song", 2).copy(recordingArtworkReleaseMbid = "invalid")
+        val album = card("album", 3).copy(recordingArtworkReleaseMbid = edition)
+        val actual = card("song", 4).copy(thumbnailUrl = "https://example.org/cover.jpg")
+        val result = measureCatalogSurface(listOf(HomeShelf("Music", listOf(song, song, invalid, album, actual))), ::classify)
+        assertEquals(1, result.recordingEditionArtworkRoutes)
+        assertEquals(1, result.artworkRoutes)
+        assertEquals(3, result.songs)
+        assertTrue(result.summary().contains("|recordingEditionArtwork=1"))
+    }
+
     @Test fun providerClassifierNeverCountsForeignOrMalformedNativeRoutesAsCoverage() {
         val mb = com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ
         val apple = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
