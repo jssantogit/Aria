@@ -57,6 +57,8 @@ internal data class DiscogsEditorialCandidate(
     val creditedArtists: List<Pair<Long, String>> = emptyList(),
     val nativeGenres: List<String> = emptyList(),
     val nativeStyles: List<String> = emptyList(),
+    /** Date of a verified main edition, with corroborated Master year. */
+    val mainEditionDate: String? = null,
 ) {
     val browseId: String get() = "discogs:release:$releaseId"
 }
@@ -273,6 +275,23 @@ internal object DiscogsEditorialMasterParsing {
 
     /** Kept for the original first-page contract and callers. */
     fun candidates(body: String): List<Long>? = page(body, 1)?.masterIds
+}
+
+/** A recent pressing of an older work is not a recent original edition.
+ * Require the actual main edition and exact release date, consistent with
+ * both source years, and an explicit non-compilation audio format. */
+internal fun discogsEditorialMainEditionDate(master: DiscogsMasterRecord, release: DiscogsRecord): String? {
+    if (master.link.kind != DiscogsKind.MASTER || release.link.kind != DiscogsKind.RELEASE ||
+        master.mainReleaseId != release.link.id || release.masterId != master.link.id || release.unofficial)
+        return null
+    val date=release.releasedDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return null
+    if (master.year != date.year || release.year != date.year) return null
+    val formats=release.formats.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()
+    if (formats.none { it in setOf("album","single","ep") } ||
+        formats.none { it in setOf("cd","vinyl","file","cassette","digital media","sacd","flac","mp3","wav") } ||
+        formats.any { it in setOf("reissue","repress","remastered","compilation","unofficial release","partially unofficial") })
+        return null
+    return date.toString()
 }
 
 internal fun discogsEditorialMasterMatches(
@@ -552,6 +571,7 @@ internal class DiscogsNativeGenreEditorial(
                 release.artistIds.zip(release.artistNames) else emptyList(),
             nativeGenres = master.genres,
             nativeStyles = master.styles,
+            mainEditionDate = discogsEditorialMainEditionDate(master,release),
         )
     }
 

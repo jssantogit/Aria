@@ -1235,8 +1235,30 @@ class DiscogsGranularEditorialCursorTest {
         assertEquals((1L..12L).toList(),masterReads)
         val prior=landing.paging("rock")
         val next=requireNotNull(scanDiscogsGenreGesture(prior,"rock",listOf(query),client))
-        assertEquals((1L..20L).toList(),next.state.releases.map { it.masterId })
+        assertEquals((13L..20L).toList(),next.state.releases.map { it.masterId })
+        assertEquals((1L..20L).toSet(),next.state.knownMasterIds)
         assertEquals((1L..20L).toList(),masterReads)
+    }
+
+
+    @Test fun recentEditionRequiresExactDateAndMasterYearNotOnlyYearOrReissue() {
+        val today=java.time.LocalDate.parse("2026-12-08")
+        val group=master(1).copy(year=2026)
+        val edition=release(1).copy(year=2026,formats=listOf("CD","Album"),releasedDate="2026-11-30")
+        assertEquals("2026-11-30",discogsEditorialMainEditionDate(group,edition))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(releasedDate="2026-11-00")))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(releasedDate=null)))
+        assertNull(discogsEditorialMainEditionDate(group.copy(year=2020),edition))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(formats=listOf("Vinyl","Album","Reissue"))))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(formats=listOf("DVD","Album"))))
+        val candidate=DiscogsEditorialCandidate(1,1001,"Album","Artist",2026,listOf("CD","Album"),
+            mainEditionDate=discogsEditorialMainEditionDate(group,edition))
+        val future=candidate.copy(masterId=2,releaseId=1002,mainEditionDate="2026-12-09")
+        val undated=candidate.copy(masterId=3,releaseId=1003,mainEditionDate=null)
+        val old=candidate.copy(masterId=4,releaseId=1004,mainEditionDate="2026-01-01")
+        val shelf=discogsEditorialShelves(listOf(candidate,future,undated,old),today=today)
+            .single { it.catalogRole==com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES }
+        assertEquals(listOf(candidate.browseId),shelf.items.map { it.browseId })
     }
 
 }

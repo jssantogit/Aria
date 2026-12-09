@@ -136,6 +136,7 @@ internal fun discogsMultiStylePageBudget(
 internal fun discogsEditorialShelves(
     candidates: List<DiscogsEditorialCandidate>,
     home: Boolean = false,
+    today: java.time.LocalDate = java.time.LocalDate.now(java.time.ZoneOffset.UTC),
 ): List<HomeShelf> {
     val unique = candidates
         .filter { it.releaseId in 1..999_999_999_999L &&
@@ -162,6 +163,7 @@ internal fun discogsEditorialShelves(
             )
         }.toList()
         return items.takeIf { it.isNotEmpty() }?.let { HomeShelf(title, it, catalogRole = if (home) role else when (role) {
+            CatalogShelfRole.HOME_RELEASES -> CatalogShelfRole.GENRE_RELEASES
             CatalogShelfRole.HOME_DISCOVERY -> CatalogShelfRole.GENRE_DISCOVERY
             CatalogShelfRole.HOME_ALBUMS -> CatalogShelfRole.GENRE_ALBUMS
             CatalogShelfRole.HOME_SINGLES_EPS -> CatalogShelfRole.GENRE_SINGLES_EPS
@@ -210,13 +212,19 @@ internal fun discogsEditorialShelves(
             release.creditedArtists.firstOrNull()?.first?.takeIf { it > 0L }?.let { "id:$it" }
                 ?: editorialCreditKey(release.artist)?.let { "credit:$it" }
         }
+    val recent = unique.mapNotNull { candidate ->
+        val date=candidate.mainEditionDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        date?.takeIf { it >= today.minusDays(180) && it <= today }?.let { candidate to it }
+    }.sortedByDescending { it.second }.map { it.first }
     val discovery = diverse(unique, 2)
     val albums = diverse(unique.filter { kind(it) == 1 }, 12)
     val singles = diverse(unique.filter { kind(it) == 2 }, 12)
     val shown = (discovery + albums + singles).map { it.masterId }.toSet()
     val more = unique.filterNot { it.masterId in shown }
     return listOfNotNull(
-        // Year-only Discogs evidence does not prove a recent release date.
+        // Full date evidence for the verified main edition only. Retain
+        // distinct editorial roles, not a generic year-based recent claim.
+        make("Edições recentes", recent, 12, CatalogShelfRole.HOME_RELEASES),
         make("Para descobrir", discovery, 2, CatalogShelfRole.HOME_DISCOVERY),
         make("Álbuns", albums, 12, CatalogShelfRole.HOME_ALBUMS),
         make("Singles e EPs", singles, 12, CatalogShelfRole.HOME_SINGLES_EPS),
