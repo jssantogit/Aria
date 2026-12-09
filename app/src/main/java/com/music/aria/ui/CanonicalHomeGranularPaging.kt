@@ -122,6 +122,6 @@ internal fun canonicalHomeContinuationShelf(
         .filter { item -> item.browseId?.let(visible::add) == true }
         .toList()
     return extra.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do catálogo", it)
+        HomeShelf("Mais do catálogo", it, catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_CONTINUATION)
     }
 }

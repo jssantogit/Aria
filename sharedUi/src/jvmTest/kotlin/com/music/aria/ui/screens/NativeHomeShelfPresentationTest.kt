@@ -32,6 +32,19 @@ class NativeHomeShelfPresentationTest {
         assertNull(catalogShelfExpansionKey(listOf(shelf.copy(items = cards.take(4))), shelf.copy(items = cards.take(4))))
     }
 
+    @Test fun longCountryAndContinuationShelvesCanExpand() {
+        val cards = (1..8).map {
+            com.music.aria.data.model.ShelfItem("Item $it", "", null, null, "itunes:br:album:$it")
+        }
+        for (role in listOf(com.music.aria.data.model.CatalogShelfRole.HOME_COUNTRY_CHARTS,
+            com.music.aria.data.model.CatalogShelfRole.HOME_CONTINUATION,
+            com.music.aria.data.model.CatalogShelfRole.HOME_OTHER_RELEASES)) {
+            val shelf = com.music.aria.data.model.HomeShelf("Shelf", cards, catalogRole = role)
+            assertEquals(shelf, resolveCatalogShelfExpansion(listOf(shelf),
+                requireNotNull(catalogShelfExpansionKey(listOf(shelf), shelf))))
+        }
+    }
+
     @Test fun typedEditorialRolesChooseDifferentLayouts() {
         assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(null, 12))
         assertEquals(CatalogShelfLayout.TRACK_COLUMNS, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS, 12))
