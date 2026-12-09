@@ -201,9 +201,10 @@ fun ProvidersScreen(
         remoteLibraryDetail != null || accountDetail != null) { back() }
 
     // Runtime, not this UI, defines which adapters and accounts are installed.
-    val inventory = ProviderRuntime.inventoryForSettings()
+    val completeInventory = ProviderRuntime.inventoryForSettings()
+    val inventory = ProviderCapabilityRegistry.visibleInventory(completeInventory)
     val policy = ProviderCapabilityPolicy(
-        descriptors = ProviderCapabilityRegistry.descriptorsFrom(inventory),
+        descriptors = ProviderCapabilityRegistry.descriptorsFrom(completeInventory),
         choices = snapshot.configured,
         health = snapshot.health,
     )

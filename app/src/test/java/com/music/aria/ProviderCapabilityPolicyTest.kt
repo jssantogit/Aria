@@ -330,10 +330,14 @@ class ProviderCapabilityPolicyTest {
         assertNull(gate.open(ProviderCapability.EDITION_METADATA,discogs))
         gate.replace(policy(true))
         for (capability in capabilities) assertNull(gate.open(capability,discogs))
-        assertNotNull(gate.open(ProviderCapability.EDITION_METADATA,discogs))
+        assertNull(gate.open(ProviderCapability.EDITION_METADATA,discogs))
+        val inventory=ProviderCapabilityRegistry.inventory(discogsImplemented=true,discogsTokenConfigured=true)
+        assertEquals(3,inventory.count { it.key==discogs })
+        assertTrue(inventory.filter { it.key==discogs }.all { it.readiness==ProviderReadiness.BLOCKED })
+        assertEquals(inventory.filterNot { it.key==discogs },ProviderCapabilityRegistry.visibleInventory(inventory))
     }
 
-    @Test fun suspensionRevokesExistingCatalogTicketsWithoutRevokingEditionEvidence() {
+    @Test fun suspensionRevokesAllExistingDiscogsTickets() {
         val discogs=BuiltInProviderKeys.DISCOGS
         val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
             ProviderCapability.EDITION_METADATA)
@@ -343,12 +347,13 @@ class ProviderCapabilityPolicyTest {
         var cancellations=0
         gate.onRevoke(old.getValue(ProviderCapability.CATALOG_SEARCH)) { cancellations++ }
         gate.onRevoke(old.getValue(ProviderCapability.EDITORIAL_DISCOGRAPHY)) { cancellations++ }
+        gate.onRevoke(old.getValue(ProviderCapability.EDITION_METADATA)) { cancellations++ }
         gate.replace(ProviderCapabilityPolicy(ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(discogsImplemented=true,discogsTokenConfigured=true)),choices))
-        assertEquals(2,cancellations)
+        assertEquals(3,cancellations)
         assertFalse(gate.accept(old.getValue(ProviderCapability.CATALOG_SEARCH)))
         assertFalse(gate.accept(old.getValue(ProviderCapability.EDITORIAL_DISCOGRAPHY)))
-        assertTrue(gate.accept(old.getValue(ProviderCapability.EDITION_METADATA)))
+        assertFalse(gate.accept(old.getValue(ProviderCapability.EDITION_METADATA)))
         // Never silently opt the user into another provider on suspension.
         assertTrue(gate.ordered(ProviderCapability.CATALOG_SEARCH).isEmpty())
         assertTrue(gate.ordered(ProviderCapability.EDITORIAL_DISCOGRAPHY).isEmpty())

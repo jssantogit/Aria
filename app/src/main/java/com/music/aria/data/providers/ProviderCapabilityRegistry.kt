@@ -62,10 +62,14 @@ internal fun amsReadinessForBuild(debug: Boolean, optIn: Boolean, applicationId:
     }
 
 internal object ProviderCapabilityRegistry {
-    // Temporary product decision: keep the adapter and edition evidence,
-    // but do not expose Discogs as a native catalog source in this build.
-    // Persisted opt-ins remain stored, never become eligible while suspended.
-    private const val DISCOGS_CATALOG_SUSPENDED = true
+    // Temporary product decision: suspend the entire Discogs integration.
+    // Saved choices and credentials are retained but cannot authorize reads.
+    private const val DISCOGS_SUSPENDED = true
+
+    /** Same build decision controls visibility and runtime readiness.
+     * The complete inventory remains available for diagnostics and revocation. */
+    fun visibleInventory(entries: List<ProviderInventoryEntry>): List<ProviderInventoryEntry> =
+        entries.filterNot { DISCOGS_SUSPENDED && it.key == BuiltInProviderKeys.DISCOGS }
 
     private fun amsReadiness() = amsReadinessForBuild(
         BuildConfig.DEBUG, BuildConfig.AMS_PHYSICAL_SMOKE, BuildConfig.APPLICATION_ID,
@@ -186,12 +190,12 @@ internal object ProviderCapabilityRegistry {
                 displayName = "Discogs (Busca)",
                 readiness = when {
                     !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
-                    DISCOGS_CATALOG_SUSPENDED -> ProviderReadiness.BLOCKED
+                    DISCOGS_SUSPENDED -> ProviderReadiness.BLOCKED
                     !discogsTokenConfigured -> ProviderReadiness.NEEDS_CONFIGURATION
                     else -> ProviderReadiness.READY
                 },
-                supportsReordering = !DISCOGS_CATALOG_SUSPENDED,
-                notes = if (DISCOGS_CATALOG_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
+                supportsReordering = !DISCOGS_SUSPENDED,
+                notes = if (DISCOGS_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
                     else "Busca de artistas pelo ID Discogs; exige token pessoal",
             ),
         )
@@ -203,11 +207,11 @@ internal object ProviderCapabilityRegistry {
                 displayName = "Discogs (Discografia)",
                 readiness = when {
                     !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
-                    DISCOGS_CATALOG_SUSPENDED -> ProviderReadiness.BLOCKED
+                    DISCOGS_SUSPENDED -> ProviderReadiness.BLOCKED
                     else -> ProviderReadiness.READY
                 },
-                supportsReordering = !DISCOGS_CATALOG_SUSPENDED,
-                notes = if (DISCOGS_CATALOG_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
+                supportsReordering = !DISCOGS_SUSPENDED,
+                notes = if (DISCOGS_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
                     else "Discografia por Artist ID Discogs; sem MusicBrainz ou token",
             ),
         )
@@ -219,6 +223,7 @@ internal object ProviderCapabilityRegistry {
                 displayName = "Discogs (Edições)",
                 readiness = when {
                     !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
+                    DISCOGS_SUSPENDED -> ProviderReadiness.BLOCKED
                     !discogsTokenConfigured -> ProviderReadiness.NEEDS_CONFIGURATION
                     else -> ProviderReadiness.READY
                 },
