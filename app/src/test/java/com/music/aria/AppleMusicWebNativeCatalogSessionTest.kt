@@ -18,6 +18,27 @@ class AppleMusicWebNativeCatalogSessionTest {
             caps.associateWith { listOf(ProviderChoice(provider,true,0)) }),
     )
 
+    @Test fun linkedHomeArtistsUseOneExactBatchAndRejectUnrequestedResources(): Unit = runBlocking {
+        val g = gate(editorial)
+        var calls = 0
+        val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { capability, path, params ->
+            assertEquals(editorial, capability)
+            assertEquals("/v1/catalog/br/artists", path)
+            assertEquals("11,22", params["ids"])
+            calls++
+            """{"data":[{"id":"11","type":"artists","attributes":{"name":"First"}}]}"""
+        })
+        val gateway = AppleMusicWebEditorialGateway(catalog, g)
+        val read = gateway.linkedArtistMetadata(listOf("11", "22"), "br") as ProviderCallResult.Success
+        val rows = (read.value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("11"), rows.map { it.id })
+        assertEquals(1, calls)
+        val foreign = AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ ->
+            """{"data":[{"id":"33","type":"artists","attributes":{"name":"Foreign"}}]}"""
+        }), g)
+        assertTrue(foreign.linkedArtistMetadata(listOf("11", "22"), "br") is ProviderCallResult.Failed)
+    }
+
     @Test fun homeArtistsRequireAdmittedExactLinksAndIndependentNativeMetadata() {
         val a = AppleMusicWebItem("1", AppleMusicWebKind.ALBUM, "br", "Album", artistId = "11")
         val b = AppleMusicWebItem("2", AppleMusicWebKind.SONG, "br", "Song", artistId = "22")
