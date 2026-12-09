@@ -311,21 +311,14 @@ class CatalogProviderComposedQualityLiveTest {
         val homeSample=observe {
             when(provider) {
                 mb -> {
-                    val narrow=scanMusicBrainzRecentEditorial(mbSource,today.minusDays(30).toString(),date,maxPages=3)
-                    val wide=if (canonicalPublicNeedsMoreEditorialRows(narrow.rows))
-                        scanMusicBrainzRecentEditorial(mbSource,today.minusDays(90).toString(),date,maxPages=2) else null
-                    val current=(narrow.rows+wide?.rows.orEmpty()).distinctBy {it.musicBrainzId}
-                    val historic=if(canonicalPublicNeedsMoreEditorialRows(current))
-                        scanMusicBrainzRecentEditorial(mbSource,today.minusDays(365).toString(),
-                            today.minusDays(91).toString(),maxPages=1) else null
-                    val initial=(current+historic?.rows.orEmpty()).distinctBy {it.musicBrainzId}
-                    val interrupted=listOfNotNull(narrow,wide,historic).any {it.sourceFailure}
-                    val supplemental=if (!interrupted) supplementMusicBrainzHomeGenres(mbSource,initial,date) else null
-                    val rows=supplemental?.rows ?: initial
+                    val landing=scanMusicBrainzHomeLanding(mbSource,today) { rows ->
+                        homeFirst.observe(mb,home(mb,rows=rows))
+                    }
+                    val rows=landing.rows
                     val projection=home(mb,rows=rows)
                     homeFirst.observe(mb,projection)
                     val (owner,shelves)=projection
-                    Observation(if(interrupted || supplemental?.sourceFailure==true) "partial" else "sampled",
+                    Observation(if(landing.partial) "partial" else "sampled",
                         shelves,owner,rows.size,homeRows=rows)
                 }
                 apple -> {

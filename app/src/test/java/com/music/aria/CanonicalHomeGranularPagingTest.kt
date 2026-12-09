@@ -337,4 +337,40 @@ class CanonicalHomeGranularPagingTest {
         assertEquals(setOf(id(101), id(102)), retry.rows.map { it.musicBrainzId }.toSet())
     }
 
+
+    @Test fun partialHomeLandingRetainsVerifiedPreviewAndDoesNotClaimComplete() = runBlocking {
+        var calls=0
+        val previews=mutableListOf<List<String>>()
+        val source=MusicBrainzCatalogSearch(MusicBrainzClient(
+            transport=object:MusicBrainzTransport {
+                override suspend fun get(path:String, parameters:Map<String,String>, userAgent:String):String {
+                    calls++
+                    if(calls>1) return "malformed"
+                    return """{"count":1,"offset":0,"release-groups":[
+                        {"id":"${id(1)}","title":"Verified album","primary-type":"Album",
+                         "first-release-date":"2026-11-01","artist-credit":[{"name":"Artist"}]}
+                    ]}"""
+                }
+            },
+        ))
+        val result=scanMusicBrainzHomeLanding(source,java.time.LocalDate.parse(date)) {
+            previews += it.map { row -> row.musicBrainzId }
+        }
+        assertEquals(listOf(listOf(id(1))),previews)
+        assertEquals(listOf(id(1)),result.rows.map { it.musicBrainzId })
+        assertTrue(result.partial)
+        assertTrue(result.paging.failed)
+        assertEquals(listOf(null,0,0),result.paging.offsets)
+        assertEquals(setOf(1,2),result.paging.retryWindows)
+    }
+
+    @Test fun homeSnapshotLifetimeRequiresOriginalAuthorizationAndCannotUseFutureClock() {
+        val now=1_800_000_000_000L
+        assertTrue(musicBrainzHomeLandingFresh(now-1,now,true))
+        assertFalse(musicBrainzHomeLandingFresh(now-1,now,false))
+        assertFalse(musicBrainzHomeLandingFresh(now+1,now,true))
+        assertFalse(musicBrainzHomeLandingFresh(0,now,true))
+        assertFalse(musicBrainzHomeLandingFresh(now-6L*60*60*1000,now,true))
+    }
+
 }

@@ -78,6 +78,7 @@ jobs:
           ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*CatalogProviderComposedQualityLiveTest.observeFixedCorpus' \
             --tests '*CanonicalHomeCommunityShelvesTest' \
+            --tests '*CanonicalHomeGranularPagingTest' \
             --tests '*CanonicalSitewideDiscoveryRowsTest' \
             --tests '*AppleExploreGenreEditorialTest' \
             --tests '*DiscogsGranularEditorialCursorTest'

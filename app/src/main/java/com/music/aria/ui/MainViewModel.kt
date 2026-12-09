@@ -466,6 +466,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val worldwideReleaseEpoch = DiscoveryRequestEpoch()
     private var worldwideReleaseFetchedAtMs: Long = 0L
     private var worldwideReleaseRetryAtMs: Long = 0L
+    private var worldwideReleaseRequestLease: ProviderReadLease? = null
+    private var worldwideReleaseSnapshotLease: ProviderReadLease? = null
 
     private val _appleGenreReleases = MutableStateFlow<Map<String, UiState<List<
         com.music.aria.data.catalog.metadata.ItunesEditorialRelease
@@ -3836,111 +3838,90 @@ data class MusicBrainzGenreDiscoverySession(
      * recordings. A brief absence is not a permanent empty-catalog state.
      * Keep the most recent verified snapshot when the network is unavailable.
      */
+    private fun clearCanonicalWorldwideEditorial() {
+        worldwideReleaseEpoch.invalidateAndNext()
+        canonicalHomePagingEpoch.invalidateAndNext()
+        worldwideReleaseJob?.cancel()
+        canonicalHomePagingJob?.cancel()
+        worldwideReleaseRequestLease = null
+        worldwideReleaseSnapshotLease = null
+        worldwideReleaseFetchedAtMs = 0L
+        worldwideReleaseRetryAtMs = 0L
+        _canonicalHomePaging.value = CanonicalHomePageSnapshot()
+        _canonicalWorldwideReleases.value = emptyList()
+        _canonicalWorldwideLoading.value = false
+    }
+
     fun loadCanonicalWorldwideReleases(force: Boolean = false) {
-        val gate = ProviderRuntime.gateOrNull()
-        val ticket = gate?.open(
-            ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
-        )
-        if (ticket == null) {
-            worldwideReleaseJob?.cancel()
-            canonicalHomePagingJob?.cancel()
-            canonicalHomePagingEpoch.invalidateAndNext()
-            _canonicalHomePaging.value = CanonicalHomePageSnapshot()
-            worldwideReleaseEpoch.invalidateAndNext()
-            _canonicalWorldwideReleases.value = emptyList()
-            _canonicalWorldwideLoading.value = false
-            return
-        }
+        if (worldwideReleaseRequestLease?.isCurrent() == false ||
+            worldwideReleaseSnapshotLease?.isCurrent() == false) clearCanonicalWorldwideEditorial()
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+        )) ?: run { clearCanonicalWorldwideEditorial(); return }
         if (worldwideReleaseJob?.isActive == true) return
         val now = System.currentTimeMillis()
-        if (!force && (now < worldwideReleaseRetryAtMs ||
-                (worldwideReleaseFetchedAtMs > 0L &&
-                    now - worldwideReleaseFetchedAtMs < 6L * 60L * 60L * 1000L)
-            )
-        ) return
+        val date = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+        val previousAt = worldwideReleaseFetchedAtMs
+        val previousLease = worldwideReleaseSnapshotLease
+        val priorPaging = _canonicalHomePaging.value
+        val priorRows = _canonicalWorldwideReleases.value
+        val retain = musicBrainzHomeLandingFresh(previousAt, now, previousLease?.isCurrent() == true) &&
+            priorPaging.todayIsoDate == date.toString() && priorRows.isNotEmpty()
+        if (!force && (now < worldwideReleaseRetryAtMs || retain)) return
         val generation = worldwideReleaseEpoch.next()
         canonicalHomePagingJob?.cancel()
         canonicalHomePagingEpoch.invalidateAndNext()
-        val priorPaging = _canonicalHomePaging.value
-        val retainPaging = worldwideReleaseFetchedAtMs > 0L &&
-            now - worldwideReleaseFetchedAtMs in 0L until 6L * 60L * 60L * 1000L &&
-            priorPaging.todayIsoDate == java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
-        _canonicalHomePaging.value = if (retainPaging) priorPaging.copy(loading = false)
-            else CanonicalHomePageSnapshot()
+        worldwideReleaseRequestLease = lease
+        if (!retain) {
+            worldwideReleaseSnapshotLease = null
+            worldwideReleaseFetchedAtMs = 0L
+            _canonicalHomePaging.value = CanonicalHomePageSnapshot()
+            _canonicalWorldwideReleases.value = emptyList()
+        } else _canonicalHomePaging.value = priorPaging.copy(loading = false)
         _canonicalWorldwideLoading.value = true
         worldwideReleaseJob = viewModelScope.launch(Dispatchers.IO) {
-            val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
-            val until = today.toString()
-            var pendingHomePaging: CanonicalHomePageSnapshot? = null
-            val rows = try {
-                // Use the same source-cursor scanner as CI. Verify candidate
-                // identities/date precision before deciding whether to widen
-                // the window, rather than treating a sparse first page as
-                // proof of low provider capacity.
-                val narrowFrom = today.minusDays(30).toString()
-                val wideFrom = today.minusDays(90).toString()
-                val narrow = scanMusicBrainzRecentEditorial(musicBrainzEditorialSearch,
-                    narrowFrom, until, maxPages = 3)
-                val recentRows = narrow.rows
-                val wide = if (canonicalPublicNeedsMoreEditorialRows(recentRows))
-                    scanMusicBrainzRecentEditorial(musicBrainzEditorialSearch,
-                        wideFrom, until, maxPages = 2)
-                else null
-                val combined = (recentRows + wide?.rows.orEmpty())
-                    .distinctBy { it.musicBrainzId }
-                val historical = if (canonicalPublicNeedsMoreEditorialRows(combined)) {
-                    val historicalFrom = today.minusDays(365).toString()
-                    val historicalThrough = today.minusDays(91).toString()
-                    // Historical metadata remains historical, never a new chart.
-                    scanMusicBrainzRecentEditorial(
-                        musicBrainzEditorialSearch,
-                        historicalFrom, historicalThrough, maxPages = 1,
-                    )
-                } else null
-                pendingHomePaging = initialCanonicalHomePageSnapshot(
-                    until, narrow, wide, historical,
-                )
-                val landing = (combined + historical?.rows.orEmpty()).distinctBy { it.musicBrainzId }
-                if (listOfNotNull(narrow, wide, historical).any { it.sourceFailure }) landing
-                else supplementMusicBrainzHomeGenres(
-                    musicBrainzEditorialSearch, landing, until,
-                ).rows
-            } catch (cancelled: CancellationException) { throw cancelled }
-              catch (_: Exception) { emptyList() }
-            if (!gate.accept(ticket) || !worldwideReleaseEpoch.isCurrent(generation))
-                return@launch
-            if (rows.isEmpty()) {
-                worldwideReleaseRetryAtMs = System.currentTimeMillis() + 15L * 60_000L
-                if (retainPaging && System.currentTimeMillis() - worldwideReleaseFetchedAtMs
-                    in 0L until 6L * 60L * 60L * 1000L) {
-                    _canonicalHomePaging.value = priorPaging.copy(loading = false, failed = true)
-                } else {
-                    _canonicalHomePaging.value = CanonicalHomePageSnapshot()
-                    _canonicalWorldwideReleases.value = emptyList()
+            fun current() = lease.isCurrent() && worldwideReleaseEpoch.isCurrent(generation)
+            val landing = try {
+                scanMusicBrainzHomeLanding(musicBrainzEditorialSearch, date) { preview ->
+                    // Never replace a coherent retained refresh with a partial
+                    // generation; cold previews do not expose a scroll cursor.
+                    if (current() && !retain && preview.isNotEmpty()) {
+                        worldwideReleaseSnapshotLease = lease
+                        _canonicalWorldwideReleases.value = preview
+                    }
                 }
-                _canonicalWorldwideLoading.value = false
-                return@launch
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) { null }
+            if (!current()) return@launch
+            val settledAt = System.currentTimeMillis()
+            val rows = landing?.rows.orEmpty()
+            val incomplete = landing == null || landing.partial
+            val keep = retain && (incomplete || rows.isEmpty()) &&
+                musicBrainzHomeLandingFresh(previousAt, settledAt, previousLease?.isCurrent() == true)
+            if (keep) {
+                _canonicalHomePaging.value = priorPaging.copy(loading = false, failed = true)
+                // Neither age nor original authorization is renewed.
+                worldwideReleaseRetryAtMs = settledAt + 30_000L
+            } else if (rows.isNotEmpty() && landing != null) {
+                _canonicalHomePaging.value = landing.paging
+                worldwideReleaseSnapshotLease = lease
+                _canonicalWorldwideReleases.value = rows
+                worldwideReleaseFetchedAtMs = if (incomplete) 0L else settledAt
+                worldwideReleaseRetryAtMs = if (incomplete) settledAt + 30_000L else 0L
+            } else {
+                // A thrown transport exception after a cold preview may keep
+                // those verified rows briefly, but no cursor or positive TTL.
+                if (retain || landing != null) {
+                    _canonicalWorldwideReleases.value = emptyList()
+                    worldwideReleaseSnapshotLease = null
+                }
+                _canonicalHomePaging.value = CanonicalHomePageSnapshot()
+                worldwideReleaseFetchedAtMs = 0L
+                worldwideReleaseRetryAtMs = settledAt + if (incomplete) 30_000L else 15L * 60_000L
             }
-            // The initial worldwide scanner may admit more source-owned
-            // ReleaseGroups than the fixed native Home shelves can publish.
-            // Preserve that verified overflow in the separate supplemental
-            // rail rather than discarding source positions already scanned.
-            _canonicalHomePaging.value = (pendingHomePaging
-                ?: CanonicalHomePageSnapshot()).copy(rows = rows)
-            _canonicalWorldwideReleases.value = rows
             _canonicalWorldwideLoading.value = false
-            worldwideReleaseFetchedAtMs = System.currentTimeMillis()
-            worldwideReleaseRetryAtMs = 0L
-
-            // Worldwide MB groups are *only* title/artist seed hints for
-            // AppleHomeEditorialDiscovery. The visible Home cards originate
-            // exclusively from Apple storefront products. Resolving CAA Front
-            // images for those invisible seed rows wastes HTTP requests,
-            // delays subsequent MusicBrainz lookups and revives the retired
-            // secondary-cover source without benefiting any displayed card.
-            // Do not start a Cover Art Archive warmup from this path.
         }.also { job ->
-            val unregister = gate.onRevoke(ticket) { job.cancel() }
+            val unregister = lease.cancelJobOnRevoke(job)
             job.invokeOnCompletion {
                 unregister()
                 if (worldwideReleaseEpoch.isCurrent(generation)) {
@@ -3960,6 +3941,7 @@ data class MusicBrainzGenreDiscoverySession(
         if (worldwideReleaseJob?.isActive == true ||
             canonicalHomePagingJob?.isActive == true
         ) return
+        val originalLease = worldwideReleaseSnapshotLease?.takeIf { it.isCurrent() } ?: return
         val current = _canonicalHomePaging.value
         if (!current.hasMore || current.loading ||
             _canonicalWorldwideLoading.value ||
@@ -3995,7 +3977,7 @@ data class MusicBrainzGenreDiscoverySession(
                           sourceFailure = true, nextOffset = offset,
                       )
                   }
-                if (!gate.accept(ticket) ||
+                if (!gate.accept(ticket) || !originalLease.isCurrent() ||
                     !canonicalHomePagingEpoch.isCurrent(generation)
                 ) return@launch
                 progress = advanceCanonicalHomePage(
@@ -4007,7 +3989,7 @@ data class MusicBrainzGenreDiscoverySession(
                 // Rows still overlapping the already published landing source
                 // are not progress to the user. Bound attempts in this gesture.
             }
-            if (gate.accept(ticket) && canonicalHomePagingEpoch.isCurrent(generation))
+            if (gate.accept(ticket) && originalLease.isCurrent() && canonicalHomePagingEpoch.isCurrent(generation))
                 _canonicalHomePaging.value = progress.copy(loading = false)
         }.also { job ->
             val unregister = gate.onRevoke(ticket) {
@@ -5438,6 +5420,8 @@ data class MusicBrainzGenreDiscoverySession(
                     val currentGate = ProviderRuntime.gateOrNull()
                     if (sitewideChartLease?.isCurrent() == false ||
                         sitewideIdentityLease?.isCurrent() == false) clearCanonicalSitewide()
+                    if (worldwideReleaseRequestLease?.isCurrent() == false ||
+                        worldwideReleaseSnapshotLease?.isCurrent() == false) clearCanonicalWorldwideEditorial()
                     if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
                     if (appleGenreRequestLease?.isCurrent() == false) clearAppleGenreEditorial()
                     if (genreSupplementTicket?.let { currentGate?.accept(it) != true } == true) {
@@ -5485,13 +5469,7 @@ data class MusicBrainzGenreDiscoverySession(
                             _detailStack.update { pages ->
                                 pages.filterNot { it.browseId.startsWith("catalog:") }
                             }
-                            worldwideReleaseJob?.cancel()
-                            canonicalHomePagingJob?.cancel()
-                            canonicalHomePagingEpoch.invalidateAndNext()
-                            _canonicalHomePaging.value = CanonicalHomePageSnapshot()
-                            worldwideReleaseEpoch.invalidateAndNext()
-                            _canonicalWorldwideReleases.value = emptyList()
-                            _canonicalWorldwideLoading.value = false
+                            clearCanonicalWorldwideEditorial()
                             _canonicalDiscoveryCatalog.update { current ->
                                 if (current is UiState.Success) UiState.Success(
                                     current.data.filter { row ->

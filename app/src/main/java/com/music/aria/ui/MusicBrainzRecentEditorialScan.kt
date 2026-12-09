@@ -217,3 +217,45 @@ internal suspend fun supplementMusicBrainzHomeGenres(
         known.values.toList(), attempts, positions, parsed, failed,
     )
 }
+
+/** One bounded Home acquisition shared by Android and CI. A cold preview
+ * contains only admitted source rows; its cursor stays private until settled.
+ * A failed source window is not a completed six-hour landing. */
+internal data class MusicBrainzHomeLanding(
+    val rows: List<CanonicalCatalogSearchRow>,
+    val paging: CanonicalHomePageSnapshot,
+    val partial: Boolean,
+)
+
+internal suspend fun scanMusicBrainzHomeLanding(
+    source: MusicBrainzCatalogSearch,
+    date: java.time.LocalDate,
+    onProgress: (List<CanonicalCatalogSearchRow>) -> Unit = {},
+): MusicBrainzHomeLanding {
+    val until = date.toString()
+    val narrow = scanMusicBrainzRecentEditorial(source, date.minusDays(30).toString(),
+        until, maxPages = 3)
+    if (narrow.rows.isNotEmpty()) onProgress(narrow.rows)
+    val wide = if (canonicalPublicNeedsMoreEditorialRows(narrow.rows))
+        scanMusicBrainzRecentEditorial(source, date.minusDays(90).toString(),
+            until, maxPages = 2) else null
+    val combined = (narrow.rows + wide?.rows.orEmpty()).distinctBy { it.musicBrainzId }
+    if (combined.isNotEmpty() && combined != narrow.rows) onProgress(combined)
+    val historical = if (canonicalPublicNeedsMoreEditorialRows(combined))
+        scanMusicBrainzRecentEditorial(source, date.minusDays(365).toString(),
+            date.minusDays(91).toString(), maxPages = 1) else null
+    val landing = (combined + historical?.rows.orEmpty()).distinctBy { it.musicBrainzId }
+    if (landing.isNotEmpty() && landing != combined) onProgress(landing)
+    val interrupted = listOfNotNull(narrow, wide, historical).any { it.sourceFailure }
+    val supplemental = if (!interrupted) supplementMusicBrainzHomeGenres(source, landing, until) else null
+    val rows = supplemental?.rows ?: landing
+    val partial = interrupted || supplemental?.sourceFailure == true
+    return MusicBrainzHomeLanding(rows,
+        initialCanonicalHomePageSnapshot(until, narrow, wide, historical).copy(rows=rows, failed=partial),
+        partial)
+}
+
+/** Original snapshot age, never the last failed attempt's time. */
+internal fun musicBrainzHomeLandingFresh(fetchedAt: Long, now: Long, originalLeaseCurrent: Boolean): Boolean =
+    originalLeaseCurrent && fetchedAt > 0L && now >= fetchedAt &&
+        now - fetchedAt < 6L * 60L * 60L * 1000L
