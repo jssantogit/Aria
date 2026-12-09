@@ -38,7 +38,7 @@ jobs:
             --tests 'com.music.aria.ui.CanonicalHomeCommunityShelvesTest' \
             --tests 'com.music.aria.CanonicalPublicArtworkPriorityTest' \
             --tests 'com.music.aria.CoverArtArchiveFallbackTest' \
-            --tests 'com.music.aria.CanonicalGenrePopularShelfTest'
+            --tests 'com.music.aria.ui.CanonicalGenrePopularShelfTest'
       - name: Shared native shelf regressions
         run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
       - name: Upload targeted regression reports
