@@ -110,6 +110,7 @@ internal fun verifiedFrontCacheType(type: String): String =
         // Fresh public, group-scoped Front evidence. Do not resurrect old
         // edition-specific or less strictly validated image cache entries.
         "public-release-group" -> "release-group:public-front-v1"
+        "public-release" -> "release:public-front-v1"
         // Only the MainViewModel path proving a title-vetted MBID-linked Official Release
         // inside this group's MBID can write this positive v4 evidence.
         "verified-artist-group" -> "release-group:front-v5"
@@ -285,6 +286,13 @@ internal class CoverArtArchive(
             ?.urlFor(CoverArtSize.HERO)?.takeIf { cachePermitted() }
     }
 
+    /** Strict Front from the exact, independently proven Official edition. */
+    suspend fun findPublicReleaseFront(releaseMbid: String): String? {
+        if (!validMbid(releaseMbid) || !cachePermitted()) return null
+        return (fetch("public-release", releaseMbid.lowercase(Locale.ROOT)) as? CoverLookup.Found)
+            ?.urlFor(CoverArtSize.THUMBNAIL)?.takeIf { cachePermitted() }
+    }
+
     private fun CoverLookup.Found.urlFor(size: CoverArtSize): String =
         if (size == CoverArtSize.THUMBNAIL) thumbnailUri ?: uri else uri
 
@@ -333,7 +341,7 @@ internal class CoverArtArchive(
             null // A damaged/unavailable cache must not break discovery.
         }
         if (cached != null &&
-            (type != "public-release-group" || cached.entityType == type) &&
+            (!type.startsWith("public-") || cached.entityType == type) &&
             now >= cached.fetchedAtEpochMs &&
             now - cached.fetchedAtEpochMs < if (cached.artworkUri == null) NEGATIVE_TTL_MS else POSITIVE_TTL_MS
         ) {
@@ -367,7 +375,7 @@ internal class CoverArtArchive(
             // A stalled archive endpoint must not hold a screen's artwork
             // pipeline indefinitely. Timeout is transient, never a cached 404.
             withTimeoutOrNull(requestTimeoutMs) {
-                val endpoint = if (type == "public-release-group") "release-group" else type
+                val endpoint = type.removePrefix("public-")
                 transport.get("$endpoint/$mbid")
             }
         } catch (cancelled: CancellationException) {
@@ -397,7 +405,7 @@ internal class CoverArtArchive(
                             runCatching { it.jsonPrimitive.contentOrNull?.lowercase(Locale.ROOT) }
                                 .getOrNull()
                         }.orEmpty()
-                        val eligible = if (type == "public-release-group")
+                        val eligible = if (type.startsWith("public-"))
                             entry["approved"]?.jsonPrimitive?.booleanOrNull == true && "front" in labels
                         else labels.isEmpty() || "front" in labels
                         eligible && "poster" !in labels && "track" !in labels

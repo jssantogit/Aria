@@ -15,10 +15,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.publicArchiveIsPreferred
+import com.music.aria.data.catalog.metadata.isTrustedArchiveImageUrl
 import androidx.compose.ui.platform.LocalContext
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.metadata.CoverArtArchive
-import com.music.aria.data.catalog.metadata.CoverArtSize
 import com.music.aria.data.catalog.metadata.RoomMusicBrainzCoverArtStore
 import com.music.aria.ui.loadCanonicalCoversProgressively
 import kotlinx.coroutines.CancellationException
@@ -63,6 +68,13 @@ internal fun nativePublicTopVerifiedAppleArtwork(
             approved != null && approved == row.appleStoreBadgeUrl
     }
 }
+
+internal fun nativePublicTopArchiveArtwork(
+    row: CanonicalCatalogSearchRow,
+    preferred: Boolean,
+    exactCovers: Map<String, String>,
+): String? = if (!preferred) null else row.coverReleaseMbid?.let(exactCovers::get)
+    ?.takeIf(::isTrustedArchiveImageUrl)
 
 /** Only a confirmed Release MBID can supply the front for a recording.
  * A title/artist match would risk showing the wrong edition's cover. */
@@ -134,23 +146,35 @@ internal fun NativeArtistPublicTopSection(
             ),
         )
     }
-    val coverIds = nativePublicTopCoverReleaseIds(exact)
+    val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val gate = ProviderRuntime.gateOrNull()
+    val archivePreferred = policy != null && publicArchiveIsPreferred(
+        gate?.ordered(ProviderCapability.RELEASE_ARTWORK).orEmpty().map { it.key },
+    )
+    val archiveTicket = if (archivePreferred) gate?.open(
+        ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.COVER_ART_ARCHIVE,
+    ) else null
+    val coverIds = if (archiveTicket != null) exact.mapNotNull { it.coverReleaseMbid }.distinct().take(10)
+        else emptyList()
     val recoveredCovers by produceState(
-        initialValue = emptyMap<String, String>(), key1 = coverIds,
+        initialValue = emptyMap<String, String>(), key1 = coverIds, key2 = archiveTicket,
     ) {
-        if (coverIds.isEmpty()) return@produceState
+        value = emptyMap()
+        if (coverIds.isEmpty() || gate == null || archiveTicket == null) return@produceState
         loadCanonicalCoversProgressively(
             keys = coverIds,
             maxConcurrent = 2,
             fetch = { edition ->
                 withContext(Dispatchers.IO) {
                     try {
-                        coverArt.findCover(edition, null, CoverArtSize.THUMBNAIL)
+                        if (gate.accept(archiveTicket)) coverArt.findPublicReleaseFront(edition) else null
                     } catch (cancelled: CancellationException) { throw cancelled }
                       catch (_: Exception) { null }
                 }
             },
-            publish = { batch -> value = value + batch },
+            publish = { batch ->
+                if (ProviderRuntime.gateOrNull() === gate && gate.accept(archiveTicket)) value = value + batch
+            },
         )
     }
     NativeArtistTracksShelf(
@@ -174,7 +198,11 @@ internal fun NativeArtistPublicTopSection(
                 Box(Modifier.size(NATIVE_ARTIST_TRACK_COVER_SIZE).clip(shape)
                     .background(palette.onBackground.copy(alpha = 0.08f))) {
                     CoverPlaceholder(Icons.Rounded.MusicNote, Modifier.fillMaxSize())
-                    nativePublicTopVerifiedAppleArtwork(recording)?.let { art ->
+                    val archive = nativePublicTopArchiveArtwork(recording,
+                        archivePreferred && archiveTicket != null && gate?.accept(archiveTicket) == true,
+                        recoveredCovers,
+                    )
+                    (archive ?: nativePublicTopVerifiedAppleArtwork(recording))?.let { art ->
                         AsyncImage(
                             model = art.artworkAt(ROW_ART_PX),
                             contentDescription = null,
