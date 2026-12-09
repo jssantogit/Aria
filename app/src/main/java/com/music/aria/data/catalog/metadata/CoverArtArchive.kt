@@ -107,6 +107,9 @@ internal fun verifiedFrontCacheType(type: String): String =
         // A generic group fallback has no Official-edition provenance and
         // must NEVER poison the verified artist shelf's v4 namespace.
         "release-group" -> "release-group:front-v2"
+        // Fresh public, group-scoped Front evidence. Do not resurrect old
+        // edition-specific or less strictly validated image cache entries.
+        "public-release-group" -> "release-group:public-front-v1"
         // Only the MainViewModel path proving a title-vetted MBID-linked Official Release
         // inside this group's MBID can write this positive v4 evidence.
         "verified-artist-group" -> "release-group:front-v5"
@@ -271,6 +274,17 @@ internal class CoverArtArchive(
         return verified
     }
 
+    /**
+     * The archive's exact ReleaseGroup endpoint is a representative sleeve,
+     * not evidence for any particular edition or recording. Only approved,
+     * explicitly Front-typed art can enter this independent cache namespace.
+     */
+    suspend fun findPublicGroupFront(groupMbid: String): String? {
+        if (!validMbid(groupMbid) || !cachePermitted()) return null
+        return (fetch("public-release-group", groupMbid.lowercase(Locale.ROOT)) as? CoverLookup.Found)
+            ?.urlFor(CoverArtSize.HERO)?.takeIf { cachePermitted() }
+    }
+
     private fun CoverLookup.Found.urlFor(size: CoverArtSize): String =
         if (size == CoverArtSize.THUMBNAIL) thumbnailUri ?: uri else uri
 
@@ -352,7 +366,8 @@ internal class CoverArtArchive(
             // A stalled archive endpoint must not hold a screen's artwork
             // pipeline indefinitely. Timeout is transient, never a cached 404.
             withTimeoutOrNull(requestTimeoutMs) {
-                transport.get("$type/$mbid")
+                val endpoint = if (type == "public-release-group") "release-group" else type
+                transport.get("$endpoint/$mbid")
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -381,8 +396,10 @@ internal class CoverArtArchive(
                             runCatching { it.jsonPrimitive.contentOrNull?.lowercase(Locale.ROOT) }
                                 .getOrNull()
                         }.orEmpty()
-                        (labels.isEmpty() || "front" in labels) &&
-                            "poster" !in labels && "track" !in labels
+                        val eligible = if (type == "public-release-group")
+                            entry["approved"]?.jsonPrimitive?.booleanOrNull == true && "front" in labels
+                        else labels.isEmpty() || "front" in labels
+                        eligible && "poster" !in labels && "track" !in labels
                     }
                 // On ambiguous archives the first `front=true` entry may
                 // be an unreviewed video still. Prefer explicitly approved

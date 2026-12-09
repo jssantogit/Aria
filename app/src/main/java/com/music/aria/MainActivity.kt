@@ -4906,6 +4906,9 @@ private fun AriaApp(
                             },
                         ) { HomeScreen(
                             state = canonicalHomeState,
+                            archiveArtwork = com.music.aria.ui.rememberCatalogArchiveArtwork(
+                                active = pageRouteKey == "$TAB_KEY$TAB_HOME",
+                            ),
                             expandedShelf = catalogExpandedShelf,
                             onExpandedShelfChange = { catalogExpandedShelf = it },
                             editorialArtwork = com.music.aria.ui.rememberDiscogsEditorialArtwork(
@@ -5008,6 +5011,10 @@ private fun AriaApp(
                             )
                         } else HomeScreen(
                             state = canonicalGenreState,
+                            archiveArtwork = com.music.aria.ui.rememberCatalogArchiveArtwork(
+                                active = pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
+                                    activeCanonicalGenre?.tag == visibleGenre.tag,
+                            ),
                             expandedShelf = catalogExpandedShelf,
                             onExpandedShelfChange = { catalogExpandedShelf = it },
                             editorialArtwork = com.music.aria.ui.rememberDiscogsEditorialArtwork(

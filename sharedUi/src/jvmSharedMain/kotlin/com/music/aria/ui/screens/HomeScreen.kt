@@ -239,6 +239,10 @@ data class EditorialShelfArtwork(
 internal val LocalEditorialShelfArtwork =
     compositionLocalOf<Map<String, EditorialShelfArtwork>> { emptyMap() }
 
+/** Display-only artwork; its resolver never modifies the card used for actions. */
+internal val LocalCatalogArchiveArtwork =
+    compositionLocalOf<@Composable (String?) -> String?> { { null } }
+
 internal fun editorialShelfArtworkFor(
     browseId: String?,
     artwork: Map<String, EditorialShelfArtwork>,
@@ -354,6 +358,7 @@ fun HomeScreen(
     /** Preserve semantic shelf identity for catalog navigation, independent of its visible label. */
     onShelfItemClick: ((ShelfItem, HomeShelf) -> Unit)? = null,
     onShelfItemLongPress: ((ShelfItem, HomeShelf) -> Unit)? = null,
+    archiveArtwork: @Composable (String?) -> String? = { null },
     expandedShelf: CatalogShelfExpansionKey? = null,
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
 ) {
@@ -404,6 +409,7 @@ fun HomeScreen(
         } else {
             val safePaging = homeUnambiguousModulePagingRoles(live, modulePagingRoles)
             val role = shelf.catalogRole
+            CompositionLocalProvider(LocalCatalogArchiveArtwork provides archiveArtwork) {
             CatalogExpandedShelfPage(
                 shelf = shelf,
                 contentPadding = contentPadding,
@@ -427,6 +433,7 @@ fun HomeScreen(
                 },
                 modifier = modifier,
             )
+            }
             return
         }
     }
@@ -514,6 +521,7 @@ fun HomeScreen(
                     itemsIndexedShelves(
                         shelves = visibleShelves,
                         editorialArtwork = editorialArtwork,
+                        archiveArtwork = archiveArtwork,
                         onItemClick = { item, shelf ->
                             if (item.browseId == CONTINUE_LISTENING_BROWSE_ID)
                                 onContinue?.invoke(currentSong?.videoId.orEmpty())
@@ -639,12 +647,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
     shelfIdentityScope: String? = null,
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
+    archiveArtwork: @Composable (String?) -> String? = { null },
 ) {
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
     shelves.forEachIndexed { index, shelf ->
         item(key = renderKeys[index]) {
-            CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
+            CompositionLocalProvider(
+                LocalEditorialShelfArtwork provides editorialArtwork,
+                LocalCatalogArchiveArtwork provides archiveArtwork,
+            ) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf) }
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
                 CONTINUE_LISTENING_BROWSE_ID
@@ -1360,7 +1372,9 @@ private fun HeroCard(
         val isAppleCard = item.browseId?.startsWith("itunes:") == true ||
             item.browseId?.startsWith("apple_music_web:") == true
         val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
-        val prominent = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: item.thumbnailUrl)
+        val prominent = nativeShelfArtworkModel(
+            item.browseId, proof?.artworkUrl ?: LocalCatalogArchiveArtwork.current(item.browseId) ?: item.thumbnailUrl,
+        )
         if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
             hero = true, modifier = Modifier.fillMaxSize(),
         )
@@ -1475,7 +1489,9 @@ internal fun Shelf(
                                         Box(Modifier.size(88.dp).clip(shape).thumbnailBorder(shape)) {
                                             CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
                                             AsyncImage(
-                                                model = nativeShelfArtworkModel(item.browseId, item.thumbnailUrl),
+                                                model = nativeShelfArtworkModel(
+                                                    item.browseId, LocalCatalogArchiveArtwork.current(item.browseId) ?: item.thumbnailUrl,
+                                                ),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize(),
@@ -1782,7 +1798,9 @@ internal fun ShelfCard(
                     val isAppleCard = item.browseId?.startsWith("itunes:") == true ||
                         item.browseId?.startsWith("apple_music_web:") == true
                     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
-                    val prominent = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: item.thumbnailUrl)
+                    val prominent = nativeShelfArtworkModel(
+            item.browseId, proof?.artworkUrl ?: LocalCatalogArchiveArtwork.current(item.browseId) ?: item.thumbnailUrl,
+        )
                     if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
                         hero = false, modifier = Modifier.fillMaxSize(),
                     )
