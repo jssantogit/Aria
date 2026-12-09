@@ -13,6 +13,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+/** Retry suppression belongs to the exact authorization/runtime epoch that
+ * performed the attempt, not just a genre label or editorial generation. */
+internal class MusicBrainzIndexRetryWindow(
+    private val attemptedAt: Long,
+    private val scopeIsCurrent: () -> Boolean,
+) {
+    fun blocks(now: Long, intervalMs: Long): Boolean =
+        scopeIsCurrent() && now - attemptedAt in 0L until intervalMs
+}
+
 /**
  * ViewModel-owned optional MusicBrainz index reader. Visibility, editorial
  * generation, the actual provider gate and the installed floor are independent
@@ -33,7 +43,7 @@ internal class MusicBrainzIndexCatalogSession(
     @Volatile private var visibility = Visibility(null, 0)
     @Volatile private var published: Published? = null
     private val mutex = Mutex()
-    private var lastAttempt: Triple<Visibility, Long, Long>? = null
+    private var lastAttempt: MusicBrainzIndexRetryWindow? = null
 
     /** Called by the mounted genre surface, not by every background source. */
     @Synchronized fun setVisibleRoute(route: String?) {
@@ -74,10 +84,10 @@ internal class MusicBrainzIndexCatalogSession(
             }
             published = null
             val now = monotonicClock()
-            val attempt = lastAttempt
-            if (attempt != null && attempt.first == visible && attempt.second == editorialGeneration &&
-                now - attempt.third in 0L until RETRY_MILLIS) return null
-            lastAttempt = Triple(visible, editorialGeneration, now)
+            if (lastAttempt?.blocks(now, RETRY_MILLIS) == true) return null
+            // Capture the old lease/owner/config/route closure. A revoked lease
+            // can never delay an otherwise newly authorized index attempt.
+            lastAttempt = MusicBrainzIndexRetryWindow(now, ::authorized)
             val job = currentCoroutineContext()[Job] ?: return null
             val unregister = lease.cancelJobOnRevoke(job)
             try {
