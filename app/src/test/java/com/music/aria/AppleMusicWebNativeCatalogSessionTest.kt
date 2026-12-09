@@ -18,6 +18,47 @@ class AppleMusicWebNativeCatalogSessionTest {
             caps.associateWith { listOf(ProviderChoice(provider,true,0)) }),
     )
 
+    @Test fun linkedHomeArtistsUseOneExactBatchAndRejectUnrequestedResources(): Unit = runBlocking {
+        val g = gate(editorial)
+        var calls = 0
+        val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { capability, path, params ->
+            assertEquals(editorial, capability)
+            assertEquals("/v1/catalog/br/artists", path)
+            assertEquals("11,22", params["ids"])
+            calls++
+            """{"data":[{"id":"11","type":"artists","attributes":{"name":"First"}}]}"""
+        })
+        val gateway = AppleMusicWebEditorialGateway(catalog, g)
+        val read = gateway.linkedArtistMetadata(listOf("11", "22"), "br") as ProviderCallResult.Success
+        val rows = (read.value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("11"), rows.map { it.id })
+        assertEquals(1, calls)
+        val foreign = AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ ->
+            """{"data":[{"id":"33","type":"artists","attributes":{"name":"Foreign"}}]}"""
+        }), g)
+        assertTrue(foreign.linkedArtistMetadata(listOf("11", "22"), "br") is ProviderCallResult.Failed)
+    }
+
+    @Test fun homeArtistsRequireAdmittedExactLinksAndIndependentNativeMetadata() {
+        val a = AppleMusicWebItem("1", AppleMusicWebKind.ALBUM, "br", "Album", artistId = "11")
+        val b = AppleMusicWebItem("2", AppleMusicWebKind.SONG, "br", "Song", artistId = "22")
+        val hidden = a.copy(id = "3", artistId = "33")
+        val shelves = listOf(
+            HomeShelf("Albums", listOf(com.music.aria.data.model.ShelfItem("Album", "", null, null, a.scopedId)),
+                catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_RELEASES),
+            HomeShelf("Songs", listOf(com.music.aria.data.model.ShelfItem("Song", "", null, null, b.scopedId)),
+                catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_TRENDING_SONGS),
+        )
+        val ids = amsHomeLinkedArtistIds(shelves, listOf(a, b, hidden), "br")
+        assertEquals(listOf("11", "22"), ids)
+        assertEquals(listOf("22"), amsHomeLinkedArtistIds(shelves, listOf(a, a.copy(artistId = "33"), b), "br"))
+        val artist = AppleMusicWebItem("11", AppleMusicWebKind.ARTIST, "br", "Verified")
+        val result = amsHomeLinkedArtistShelf(ids, listOf(artist,
+            artist.copy(id = "22", storefront = "us"), artist.copy(id = "33")), "br")!!
+        assertEquals(listOf("apple_music_web:br:artist:11"), result.items.map { it.browseId })
+        assertTrue(result.items.all { it.videoId == null })
+    }
+
     @Test fun nativeRouteNeverReinterpretsItunesOrMusicBrainz() {
         val id = "apple_music_web:br:album:123"
         assertEquals(id,AppleMusicWebNativeRoute.parse(id)?.browseId)
