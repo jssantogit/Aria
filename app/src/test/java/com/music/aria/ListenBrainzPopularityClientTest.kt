@@ -38,6 +38,35 @@ class ListenBrainzPopularityClientTest {
         }
     }
 
+    @Test fun protectedArtistRouteRequiresConsentAndResetsUnauthorizedCooldownWhenAccessChanges() = runBlocking {
+        val artist = "b7ffd2af-418f-4be2-bdd1-22f8b48613da"
+        var revision: Long? = null
+        var requests = 0
+        val transport = object : ListenBrainzPopularityTransport {
+            override fun artistTopAccessVersion(): Long? = revision
+            override suspend fun recordingPopularity(recordingMbids: List<String>) =
+                ListenBrainzPopularityHttpResponse(503, "")
+            override suspend fun topRecordingsForArtist(artistMbid: String): ListenBrainzPopularityHttpResponse {
+                requests++
+                return if (requests == 1) ListenBrainzPopularityHttpResponse(401, "")
+                else ListenBrainzPopularityHttpResponse(200,
+                    """[{"recording_mbid":"$a","artist_mbids":["$artist"],"total_listen_count":20,"total_user_count":2}]""")
+            }
+        }
+        val client = ListenBrainzPopularityClient(transport, ListenBrainzRateLimiter(waitMillis = {}))
+        assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+        assertEquals(0, requests)
+        revision = 1L
+        assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+        assertEquals(1, requests)
+        revision = 2L
+        assertTrue(client.topRecordingsForArtist(artist) is ListenBrainzArtistTopFetchResult.Success)
+        assertEquals(2, requests)
+        revision = null
+        assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+        assertEquals(2, requests)
+    }
+
     @Test fun chartOptOutSuppressesCachedPopularityAndLeavesListeningSubmissionsIndependent() = runBlocking {
         val provider = BuiltInProviderKeys.LISTENBRAINZ
         val descriptor = ProviderDescriptor(provider,
