@@ -37,6 +37,20 @@ internal object AppleExploreGenrePolicy {
         "trance" to setOf("trance"),
         "smooth jazz" to setOf("smooth jazz"),
         "bluegrass" to setOf("bluegrass"),
+        // Curated navigation styles may be queried as exact hypotheses.
+        // Their inclusion here does NOT claim Apple publishes that label.
+        // Only a matching primaryGenreName from the product can admit it.
+        "indie pop" to setOf("indie pop"),
+        "alternative rock" to setOf("alternative rock", "rock alternativo"),
+        "trap" to setOf("trap"),
+        "neo soul" to setOf("neo soul", "neo-soul"),
+        "jazz fusion" to setOf("jazz fusion"),
+        "death metal" to setOf("death metal"),
+        "black metal" to setOf("black metal"),
+        "baroque" to setOf("baroque", "barroco"),
+        "indie folk" to setOf("indie folk"),
+        "dark ambient" to setOf("dark ambient"),
+        "post-punk" to setOf("post-punk", "post punk"),
     )
     private fun normalized(raw: String): String =
         Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
@@ -159,8 +173,7 @@ internal class AppleExploreGenreDiscovery(
                         row.artistId?.let { it > 0L } == true &&
                         row.appleScopedId ==
                             "itunes:$storefront:album:${row.appleCollectionId}" &&
-                        row.title.isNotBlank() && row.artistName.isNotBlank() &&
-                        matches(row.genre) && appleGenreEditorialDateAdmitted(row, date)
+                        row.title.isNotBlank() && row.artistName.isNotBlank()
                 }.map { row ->
                     row.copy(
                         musicBrainzReleaseGroupId = null, musicBrainzReleaseId = null,
@@ -168,7 +181,7 @@ internal class AppleExploreGenreDiscovery(
                     )
                 }.groupBy { it.appleScopedId }.values.mapNotNull { rows ->
                     rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
-                }
+                }.filter { matches(it.genre) && appleGenreEditorialDateAdmitted(it, date) }
                 // iTunes Search has no offset cursor. Keep the complete
                 // verified 200-response pool instead of discarding every
                 // valid album beyond position 24 before the native pager

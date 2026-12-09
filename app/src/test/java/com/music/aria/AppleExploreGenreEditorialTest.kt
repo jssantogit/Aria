@@ -71,6 +71,51 @@ class AppleExploreGenreEditorialTest {
         }
     }
 
+    @Test fun auditedSparseStylesCanQueryButNeverAdmitBroadParentGenre() = runBlocking {
+        val cases = mapOf(
+            "indie pop" to ("Indie Pop" to "Pop"),
+            "alternative rock" to ("Alternative Rock" to "Rock"),
+            "trap" to ("Trap" to "Hip-Hop/Rap"),
+            "neo soul" to ("Neo Soul" to "R&B/Soul"),
+            "jazz fusion" to ("Jazz Fusion" to "Jazz"),
+            "death metal" to ("Death Metal" to "Metal"),
+            "black metal" to ("Black Metal" to "Metal"),
+            "baroque" to ("Baroque" to "Classical"),
+            "indie folk" to ("Indie Folk" to "Folk"),
+            "dark ambient" to ("Dark Ambient" to "Ambient"),
+            "post-punk" to ("Post-Punk" to "Punk"),
+        )
+        for ((tag, labels) in cases) {
+            var calls = 0
+            val discovery = AppleExploreGenreDiscovery(
+                nativeSource = AppleNativeGenreSearchSource { term, market ->
+                    assertEquals(tag, term)
+                    assertEquals("br", market)
+                    calls++
+                    AppleEditorialLoad.Success(listOf(edition(1, labels.first), edition(2, labels.second)),
+                        AppleEditorialReadState.COMPLETE)
+                },
+                today = { java.time.LocalDate.parse("2026-12-08") },
+            )
+            val result = discovery.discoverNative(tag) as AppleEditorialLoad.Success
+            assertEquals(listOf(1L), result.releases.map { it.appleCollectionId })
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test fun contradictoryGenreOrDateCannotBeHiddenBehindExactMatchFilter() = runBlocking {
+        val first = edition(1, "House")
+        val second = edition(2, "House")
+        val source = AppleNativeGenreSearchSource { _, _ ->
+            AppleEditorialLoad.Success(listOf(first, first.copy(genre = "Electronic"),
+                second, second.copy(releaseDate = "2027-01-01"), edition(3, "House")),
+                AppleEditorialReadState.COMPLETE)
+        }
+        val result = AppleExploreGenreDiscovery(nativeSource = source,
+            today = { java.time.LocalDate.parse("2026-12-08") }).discoverNative("house") as AppleEditorialLoad.Success
+        assertEquals(listOf(3L), result.releases.map { it.appleCollectionId })
+    }
+
     @Test fun cappedRockPoolExpandsOnlyFromExactAppleArtistAndGenre() = runBlocking {
         val artists = mutableListOf<Long>()
         val progress = mutableListOf<Int>()
