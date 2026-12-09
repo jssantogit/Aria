@@ -1,0 +1,75 @@
+name: Dynamic catalog · ListenBrainz Home verification
+on:
+  push:
+    branches:
+      - 'validation/dynamic-catalog-listenbrainz-artists-20261209'
+permissions:
+  contents: read
+jobs:
+  home-community:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ARIA_CATALOG_HOME_COMMUNITY_LIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Observe public endpoint status and range (aggregate only)
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error, time
+          for entity, period in [('recordings','week'),('recordings','all_time'),('artists','week')]:
+              url=f'https://api.listenbrainz.org/1/stats/sitewide/{entity}?range={period}&count=25&offset=0'
+              try:
+                  request=urllib.request.Request(url,headers={'User-Agent':'Aria catalog validation (https://github.com/jssantogit/Aria)'})
+                  with urllib.request.urlopen(request,timeout=15) as response:
+                      status=response.status
+                      raw=response.read(256001)
+                      try:
+                          payload=json.loads(raw).get('payload',{}) if raw and len(raw)<=256000 else {}
+                      except (ValueError, TypeError, AttributeError):
+                          payload={}
+                      rows=payload.get(entity) or []
+                      field='recording_mbid' if entity=='recordings' else 'artist_mbid'
+                      ids=[r.get(field) for r in rows if isinstance(r,dict) and isinstance(r.get(field),str) and r[field]]
+                      print(f'LB_ENDPOINT|entity={entity}|requested={period}|http={status}|range={payload.get("range")}|rows={len(rows)}|uniqueIds={len(set(ids))}|identified={len(ids)}|updated={payload.get("last_updated")}')
+              except urllib.error.HTTPError as error:
+                  print(f'LB_ENDPOINT|entity={entity}|requested={period}|http={error.code}')
+              except Exception as error:
+                  print(f'LB_ENDPOINT|entity={entity}|requested={period}|error={type(error).__name__}')
+              time.sleep(1.1)
+          PY
+      - name: Verify shared Android Home path and suspension regressions
+        run: |
+          chmod +x gradlew
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*CatalogProviderComposedQualityLiveTest.observeColdHomeCommunity' \
+            --tests '*ListenBrainzSitewideClientTest' \
+            --tests '*ListenBrainzSitewideChartTest' \
+            --tests '*CanonicalSitewideDiscoveryStateTest' \
+            --tests '*CanonicalSitewideDiscoveryRowsTest' \
+            --tests '*CanonicalHomeCommunityShelvesTest' \
+            --tests '*ProviderCapabilityPolicyTest' \
+            --tests '*ProviderCapabilitySessionTest' \
+            --tests '*ProviderCapabilitySettingsPresentationTest' \
+            --tests '*ProviderGroupedPresentationTest'
+      - name: Report live Home outcome
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*CatalogProviderComposedQualityLiveTest.xml'))
+          assert len(files)==1, 'Live Home result missing'
+          root=ET.parse(files[0]).getroot()
+          assert int(root.attrib['tests'])==1 and int(root.attrib['skipped'])==0
+          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines() if line.startswith('CATALOG_HOME_COMMUNITY|')]
+          assert len(lines)==1, 'Live Home observation missing'
+          print(lines[0])
+          PY
