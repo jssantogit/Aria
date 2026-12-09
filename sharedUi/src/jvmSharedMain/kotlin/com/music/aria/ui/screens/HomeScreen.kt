@@ -1702,6 +1702,8 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
     size <= 0 -> CatalogShelfLayout.STANDARD
     role in setOf(
         CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS,
+        CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS, CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS,
+        CatalogShelfRole.HOME_PUBLIC_SAMPLE_SONGS,
         CatalogShelfRole.GENRE_STYLE_SONGS, CatalogShelfRole.GENRE_PLAYLIST_SONGS,
         CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS, CatalogShelfRole.GENRE_POPULAR_SONGS,
         CatalogShelfRole.GENRE_COMMUNITY_SONGS,

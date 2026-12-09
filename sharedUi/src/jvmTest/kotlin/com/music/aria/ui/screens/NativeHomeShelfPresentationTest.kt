@@ -69,6 +69,19 @@ class NativeHomeShelfPresentationTest {
         org.junit.Assert.assertFalse(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 8))
     }
 
+    @Test fun publicChartRolesAreDistinctAndExpandAsTrackLists() {
+        val roles = listOf(
+            com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS,
+            com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS,
+            com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_SAMPLE_SONGS,
+        )
+        assertEquals(3, roles.map { it.moduleId }.distinct().size)
+        for (role in roles) {
+            assertEquals(CatalogShelfLayout.TRACK_COLUMNS, catalogShelfLayout(role, 12))
+            org.junit.Assert.assertTrue(catalogExpansionUsesList(role, 12))
+        }
+    }
+
     @Test fun amsArtistsUsePortraitsNotAlbumGeometry() {
         org.junit.Assert.assertTrue(homeShelfUsesArtistPortrait("apple_music_web:br:artist:123"))
         org.junit.Assert.assertFalse(homeShelfUsesArtistPortrait("apple_music_web:br:album:123"))
