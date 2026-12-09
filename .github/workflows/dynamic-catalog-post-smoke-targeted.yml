@@ -1,0 +1,57 @@
+name: Dynamic catalog post-smoke — targeted regression
+on:
+  push:
+    branches: [validate/dynamic-catalog-post-smoke-20261209]
+    paths: ['.github/workflows/dynamic-catalog-post-smoke-targeted.yml']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact candidate source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor '0a2fa9a707d13fd2ab6f33bd8e31ef9a37a8ad0b' HEAD
+          test "$(git diff --name-only 0a2fa9a707d13fd2ab6f33bd8e31ef9a37a8ad0b HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        run: |
+          printf 'LASTFM_API_KEY=%s\nLASTFM_SECRET=%s\n' "$LASTFM_API_KEY" "$LASTFM_SECRET" > local.properties
+          chmod +x gradlew
+      - name: Compile Android and run focused catalog regressions
+        run: |
+          ./gradlew --build-cache :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.AppleHomeVerifiedPoolCapacityTest' \
+            --tests 'com.music.aria.AppleNativeHomeDiscoveryTest' \
+            --tests 'com.music.aria.AppleGenreGranularCapacityTest' \
+            --tests 'com.music.aria.AppleExploreGenreEditorialTest' \
+            --tests 'com.music.aria.ItunesCatalogRateLimiterTest' \
+            --tests 'com.music.aria.CanonicalPublicArtworkPriorityTest' \
+            --tests 'com.music.aria.CoverArtArchiveFallbackTest' \
+            --tests 'com.music.aria.ListenBrainzPopularityClientTest' \
+            --tests 'com.music.aria.CanonicalArtistPublicTopRowsTest' \
+            --tests 'com.music.aria.ui.screens.NativeArtistPublicTopArtworkTest'
+      - name: Shared native shelf regressions
+        run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
+      - name: Upload targeted regression reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dynamic-catalog-targeted-reports
+          path: |
+            app/build/reports/tests/
+            sharedUi/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 3
