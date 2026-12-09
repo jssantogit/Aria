@@ -287,6 +287,18 @@ internal class ListenBrainzPopularityClient(
     private var artistEndpointUnauthorizedAt: Long? = null
     private var artistAccessVersion: Long? = null
 
+    // Only accessed under artistFetchMutex. Bound negative entries like successful charts.
+    private fun rememberArtistUnavailable(id: String) {
+        val now = nowMillis()
+        unavailableArtistAt.entries.removeAll { (_, at) ->
+            now < at || now - at >= artistUnavailableCooldownMs
+        }
+        if (id !in unavailableArtistAt && unavailableArtistAt.size >= MAX_CACHED_BATCHES) {
+            unavailableArtistAt.remove(unavailableArtistAt.keys.first())
+        }
+        unavailableArtistAt[id] = now
+    }
+
     /**
      * Negative, undated or already-outdated charts may recover upstream long
      * before six hours. Keep a short negative TTL rather than pinning absent
@@ -433,7 +445,9 @@ internal class ListenBrainzPopularityClient(
             if (saved != null && nowMillis() >= saved.atMs &&
                 nowMillis() - saved.atMs < LISTENBRAINZ_PUBLIC_TTL_MS
             ) {
-                return ListenBrainzArtistTopFetchResult.Success(saved.recordings, saved.atMs, fromCache = true)
+                return if (transport.artistTopAccessVersion() == version)
+                    ListenBrainzArtistTopFetchResult.Success(saved.recordings, saved.atMs, fromCache = true)
+                else ListenBrainzArtistTopFetchResult.Unavailable
             }
         } finally {
             cacheMutex.unlock()
@@ -451,11 +465,15 @@ internal class ListenBrainzPopularityClient(
         }
         for (attempt in 0..1) {
             val response = try {
-                limiter.run { transport.topRecordingsForArtist(id) }
+                limiter.run {
+                    // The shared budget may suspend after the access epoch was captured.
+                    if (transport.artistTopAccessVersion() != version) null
+                    else transport.topRecordingsForArtist(id)
+                } ?: return ListenBrainzArtistTopFetchResult.Unavailable
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                unavailableArtistAt[id] = nowMillis()
+                rememberArtistUnavailable(id)
                 return ListenBrainzArtistTopFetchResult.Unavailable
             }
             limiter.observeRateLimit(response.rateLimitRemaining, response.rateLimitResetInSeconds)
@@ -475,21 +493,25 @@ internal class ListenBrainzPopularityClient(
                 unavailableArtistAt.remove(id)
                 cacheMutex.lock()
                 try {
+                    if (transport.artistTopAccessVersion() != version)
+                        return ListenBrainzArtistTopFetchResult.Unavailable
                     if (artistCache.size >= MAX_CACHED_BATCHES) artistCache.clear()
                     artistCache[id] = ArtistCacheValue(parsed.recordings, time)
                 } finally {
                     cacheMutex.unlock()
                 }
-                return ListenBrainzArtistTopFetchResult.Success(parsed.recordings, time, fromCache = false)
+                return if (transport.artistTopAccessVersion() == version)
+                    ListenBrainzArtistTopFetchResult.Success(parsed.recordings, time, fromCache = false)
+                else ListenBrainzArtistTopFetchResult.Unavailable
             }
             if (attempt == 0 && response.status in setOf(429, 503)) {
                 retryDelay((response.retryAfterSeconds ?: 1L).coerceIn(1L, 30L) * 1_000L)
                 continue
             }
-            unavailableArtistAt[id] = nowMillis()
+            rememberArtistUnavailable(id)
             return ListenBrainzArtistTopFetchResult.Unavailable
         }
-        unavailableArtistAt[id] = nowMillis()
+        rememberArtistUnavailable(id)
         return ListenBrainzArtistTopFetchResult.Unavailable
         } finally {
             artistFetchMutex.unlock()
