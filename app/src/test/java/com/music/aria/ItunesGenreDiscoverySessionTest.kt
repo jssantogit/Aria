@@ -24,6 +24,30 @@ class ItunesGenreDiscoverySessionTest {
         )),
     )
 
+    @Test fun completedFrontierDoesNotProbeAgainWhenCooldownExpires() = runBlocking {
+        val now = java.util.concurrent.atomic.AtomicLong(0)
+        val requests = java.util.concurrent.atomic.AtomicInteger(0)
+        val gate = ProviderPolicyGate(policy(true))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val session = ItunesGenreDiscoverySession(scope, { gate },
+            AppleNativeGenreSearchSource { _, _ ->
+                requests.incrementAndGet()
+                AppleEditorialLoad.Success(emptyList(), AppleEditorialReadState.COMPLETE)
+            }, now::get)
+        try {
+            val seeds = listOf(edition(1, "Jazz"))
+            session.load(seeds)
+            withTimeout(5000) { session.evidence.first { it.isNotEmpty() } }
+            assertEquals(1, requests.get())
+            now.set(61_000)
+            session.load(seeds)
+            delay(100)
+            assertEquals(1, requests.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun expiredFrontierCannotAuthorizeRoutesAndCanRestart() = runBlocking {
         var now = 0L
         val gate = ProviderPolicyGate(policy(true))

@@ -664,6 +664,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             val expansion = catalogShelfExpansionKey(shelves, shelf)
             val onExpand = if (expansion != null && onExpandedShelfChange != null)
                 ({ onExpandedShelfChange(expansion) }) else null
+            val moduleRole = shelf.catalogRole
+            val onRowEndReached: (() -> Unit)? = when {
+                moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
+                    ({ onModuleRowEnd(moduleRole) })
+                shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
+                else -> null
+            }
             val presentation = homeShelfPresentation(shelf.title, index, firstIsHero)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
@@ -685,9 +692,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     onExpand = onExpand,
+                    onRowEndReached = onRowEndReached,
                 )
             } else {
-                val moduleRole = shelf.catalogRole
                 Shelf(
                     shelf = shelf,
                     onItemClick = openItem,
@@ -695,12 +702,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     onExpand = onExpand,
-                    onRowEndReached = when {
-                        moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
-                            ({ onModuleRowEnd(moduleRole) })
-                        shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
-                        else -> null
-                    },
+                    onRowEndReached = onRowEndReached,
                 )
             }
             }
@@ -894,6 +896,7 @@ internal fun CatalogEditorialTrackRow(
     )
 }
 
+/** Essential lists and discovery panels share the exact same artwork and action path. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CatalogEssentialAlbumRow(
@@ -902,18 +905,24 @@ internal fun CatalogEssentialAlbumRow(
     onLongPress: (() -> Unit)?,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    featured: Boolean = false,
 ) {
     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
     val resolved = LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
+    val panel = if (featured) Modifier
+        .clip(NativeMediaCardMetrics.squareCoverShape)
+        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+        .thumbnailBorder(NativeMediaCardMetrics.squareCoverShape) else Modifier
     Row(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth().then(panel)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress)
-            .padding(vertical = 6.dp),
+            .padding(horizontal = if (featured) 12.dp else 0.dp, vertical = if (featured) 12.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val shape = RoundedCornerShape(7.dp)
-        Box(Modifier.size(88.dp).clip(shape).thumbnailBorder(shape)) {
+        Box(Modifier.size(if (featured) 112.dp else 88.dp).clip(shape).thumbnailBorder(shape)) {
             CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
             AsyncImage(
                 model = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl),
@@ -925,9 +934,9 @@ internal fun CatalogEssentialAlbumRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.title, style = MaterialTheme.typography.titleMedium,
+            Text(item.title, style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 color = if (isCurrent) appleMusicKeyColor() else MaterialTheme.colorScheme.onBackground,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                maxLines = if (featured) 3 else 2, overflow = TextOverflow.Ellipsis)
             if (item.subtitle.isNotBlank()) {
                 Text(localizeCardSubtitle(item.subtitle), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1365,10 +1374,13 @@ private fun HeroShelf(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     onExpand: (() -> Unit)? = null,
+    onRowEndReached: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
+        val rowState = rememberLazyListState()
+        ObserveCatalogShelfEnd(rowState, onRowEndReached)
         // Measured rather than taken as a share of the parent, because the card
         // has a ceiling as well as a fraction — see [heroCardWidth]. A fixed
         // width is also the only one of the two the aspect ratio below can turn
@@ -1376,7 +1388,7 @@ private fun HeroShelf(
         BoxWithConstraints {
             val cardWidth = heroCardWidth(maxWidth)
             ShelfRow(
-                state = rememberLazyListState(),
+                state = rowState,
                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -1510,6 +1522,23 @@ private fun HeroCard(
     }
 }
 
+/** Shared pager trigger: changing a rail's geometry cannot disable continuation. */
+internal fun catalogShelfNearEnd(total: Int, lastVisible: Int, scrolling: Boolean): Boolean =
+    scrolling && total > 0 && lastVisible >= 0 && lastVisible >= (total - 3).coerceAtLeast(0)
+
+@Composable
+private fun ObserveCatalogShelfEnd(state: LazyListState, onEnd: (() -> Unit)?) {
+    val latest by rememberUpdatedState(onEnd)
+    LaunchedEffect(state, onEnd != null) {
+        if (onEnd == null) return@LaunchedEffect
+        snapshotFlow {
+            val layout = state.layoutInfo
+            catalogShelfNearEnd(layout.totalItemsCount,
+                layout.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
+        }.distinctUntilChanged().filter { it }.collect { latest?.invoke() }
+    }
+}
+
 /**
  * [leadingCard] rides at the head of the row, ahead of the content — the
  * Library tab's "New playlist" tile, which belongs among the playlists rather
@@ -1533,18 +1562,7 @@ internal fun Shelf(
         SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val rowState = rememberLazyListState()
-        val latestEndCallback by rememberUpdatedState(onRowEndReached)
-        LaunchedEffect(rowState, onRowEndReached != null) {
-            if (onRowEndReached == null) return@LaunchedEffect
-            snapshotFlow {
-                val layout = rowState.layoutInfo
-                rowState.isScrollInProgress && layout.totalItemsCount > 0 &&
-                    (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >=
-                        (layout.totalItemsCount - 3).coerceAtLeast(0)
-            }.distinctUntilChanged().filter { it }.collect {
-                latestEndCallback?.invoke()
-            }
-        }
+        ObserveCatalogShelfEnd(rowState, onRowEndReached)
         val layout = if (leadingCard == null) catalogShelfLayout(shelf.catalogRole, shelf.items.size)
             else CatalogShelfLayout.STANDARD
         if (layout == CatalogShelfLayout.TRACK_COLUMNS || layout == CatalogShelfLayout.ESSENTIAL_LIST) {
@@ -1578,6 +1596,27 @@ internal fun Shelf(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        } else if (layout == CatalogShelfLayout.FEATURED_RELEASES) {
+            BoxWithConstraints {
+                val cardWidth = catalogFeaturedReleaseWidth(maxWidth)
+                ShelfRow(
+                    state = rowState,
+                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(shelf.items) { item ->
+                        CatalogEssentialAlbumRow(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            isCurrent = isCurrentItem(item),
+                            isPlaying = isCurrentItem(item) && isPlaying,
+                            modifier = Modifier.width(cardWidth),
+                            featured = true,
+                        )
                     }
                 }
             }
@@ -1709,8 +1748,12 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
     }
 }
 
+/** Leave a visible next-card cue on phones, bound the panel on wider screens. */
+internal fun catalogFeaturedReleaseWidth(viewport: Dp): Dp =
+    (viewport * 0.82f).coerceAtMost(360.dp)
+
 /** Explicit editorial roles choose layout independently of source or translated heading. */
-internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUMNS, ESSENTIAL_LIST }
+internal enum class CatalogShelfLayout { STANDARD, TRACK_COLUMNS, PLAYLIST_COLUMNS, ESSENTIAL_LIST, FEATURED_RELEASES }
 
 internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShelfLayout = when {
     size <= 0 -> CatalogShelfLayout.STANDARD
@@ -1722,7 +1765,10 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
         CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS, CatalogShelfRole.GENRE_POPULAR_SONGS,
         CatalogShelfRole.GENRE_COMMUNITY_SONGS,
     ) -> CatalogShelfLayout.TRACK_COLUMNS
-    role == CatalogShelfRole.HOME_UPDATED_PLAYLISTS && size >= 4 -> CatalogShelfLayout.PLAYLIST_COLUMNS
+    role in setOf(CatalogShelfRole.HOME_DISCOVERY, CatalogShelfRole.GENRE_DISCOVERY) -> CatalogShelfLayout.FEATURED_RELEASES
+    role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS, CatalogShelfRole.GENRE_PLAYLISTS,
+        CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS, CatalogShelfRole.GENRE_ARTIST_PLAYLISTS) && size >= 4 ->
+        CatalogShelfLayout.PLAYLIST_COLUMNS
     role == CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS -> CatalogShelfLayout.ESSENTIAL_LIST
     else -> CatalogShelfLayout.STANDARD
 }
