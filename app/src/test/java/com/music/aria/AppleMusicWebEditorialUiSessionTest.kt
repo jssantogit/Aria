@@ -28,6 +28,21 @@ class AppleMusicWebEditorialUiSessionTest {
         ShelfItem(title="Album",subtitle="Artist",thumbnailUrl=null,videoId=null,browseId=album.scopedId)
     ))
 
+    @Test fun explicitlyVideoOnlyPlaylistsDoNotLeakAcrossEditorialShelves() {
+        val video = ShelfItem(title="BTS: vídeos essenciais",subtitle="",thumbnailUrl=null,
+            videoId=null,browseId="apple_music_web:br:playlist:pl.123456")
+        val audio = video.copy(title="BTS: essenciais",browseId="apple_music_web:br:playlist:pl.654321")
+        val mixed = video.copy(title="Songs and videos",browseId="apple_music_web:br:playlist:pl.222222")
+        val albumCard = video.copy(browseId=album.scopedId)
+        assertTrue(amsExplicitVideoPlaylist(video))
+        assertFalse(amsExplicitVideoPlaylist(audio))
+        assertFalse(amsExplicitVideoPlaylist(mixed))
+        assertFalse(amsExplicitVideoPlaylist(albumCard))
+        val shelves = listOf(HomeShelf("Videos",listOf(video)),HomeShelf("Playlists",listOf(
+            video.copy(title="BTS"),audio,mixed,albumCard)))
+        assertEquals(listOf(audio,mixed,albumCard),amsEditorialAudioShelves(shelves).single().items)
+    }
+
     @Test fun roomProjectionUsesOnlyExactGlobalAlbumMembership() {
         val kind = AppleMusicWebHomeShelf.RECENT_RELEASES
         val foreign = album.copy(id="11",storefront="us")
