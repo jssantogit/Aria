@@ -16,8 +16,8 @@ jobs:
       - name: Verify exact candidate source
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor '0a2fa9a707d13fd2ab6f33bd8e31ef9a37a8ad0b' HEAD
-          test "$(git diff --name-only 0a2fa9a707d13fd2ab6f33bd8e31ef9a37a8ad0b HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+          git merge-base --is-ancestor '0b3639a12a731e394cf947f8a097d8268516216f' HEAD
+          test "$(git diff --name-only 0b3639a12a731e394cf947f8a097d8268516216f HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -33,18 +33,10 @@ jobs:
       - name: Compile Android and run focused catalog regressions
         run: |
           ./gradlew --build-cache :app:testDevDebugUnitTest \
-            --tests 'com.music.aria.AppleHomeVerifiedPoolCapacityTest' \
-            --tests 'com.music.aria.AppleNativeHomeDiscoveryTest' \
-            --tests 'com.music.aria.AppleGenreGranularCapacityTest' \
-            --tests 'com.music.aria.AppleExploreGenreEditorialTest' \
-            --tests 'com.music.aria.ItunesCatalogRateLimiterTest' \
-            --tests 'com.music.aria.CanonicalPublicArtworkPriorityTest' \
-            --tests 'com.music.aria.CoverArtArchiveFallbackTest' \
             --tests 'com.music.aria.ListenBrainzPopularityClientTest' \
-            --tests 'com.music.aria.CanonicalArtistPublicTopRowsTest' \
-            --tests 'com.music.aria.ui.screens.NativeArtistPublicTopArtworkTest'
-      - name: Shared native shelf regressions
-        run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
+            --tests 'com.music.aria.DynamicGenreTaxonomyTest' \
+            --tests 'com.music.aria.diagnostics.MainThreadStallStateTest' \
+            --tests 'com.music.aria.AppleMusicWebEditorialUiSessionTest'
       - name: Upload targeted regression reports
         if: always()
         uses: actions/upload-artifact@v4
