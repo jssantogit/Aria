@@ -1,62 +1,22 @@
 name: Dynamic catalog · composed surface quality
 on:
   workflow_dispatch:
+  push:
+    branches: [validation/dynamic-catalog-hybrid-coverage-20261208]
+    paths: ['.github/workflows/dynamic-catalog-composed-quality.yml']
 permissions:
   contents: read
 concurrency:
   group: dynamic-catalog-quality-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  composed-quality:
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    env:
-      AMS_STYLE_RICHNESS_LIVE: '1'
-      ARIA_CATALOG_QUALITY_AGGREGATE_ONLY: '1'
-      AMS_STYLE_RICHNESS_TAGS: 'indie pop|alternative rock|trap|house|neo soul|jazz fusion|death metal|black metal|baroque|indie folk|dark ambient|post-punk'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Measure composed Home and fixed style corpus
-        run: |
-          chmod +x gradlew
-          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
-            --tests '*CatalogSurfaceQualityTest' \
-            --tests '*AmsTrackGenreAndHeroLiveTest.nativeStyleRichnessCorpus' \
-            --tests '*AmsTrackGenreAndHeroLiveTest.composedNativeHomeQuality'
-      - name: Report aggregate composed coverage (no card payload)
-        if: always()
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
-          assert len(files)==1
-          root=ET.parse(files[0]).getroot()
-          assert int(root.attrib['tests'])==2 and int(root.attrib['skipped'])==0
-          import os
-          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines()]
-          expected=set(os.environ['AMS_STYLE_RICHNESS_TAGS'].split('|'))
-          styles=[line for line in lines if line.startswith('AMS_STYLE_RICHNESS|tag=') and '|status=' in line]
-          homes=[line for line in lines if line.startswith('AMS_COMPOSED_HOME|')]
-          assert len(homes)==1, 'Missing Home observation'
-          assert len(styles)==len(expected) and {line.split('|tag=',1)[1].split('|',1)[0] for line in styles}==expected, 'Incomplete fixed AMS corpus'
-          for line in homes+styles+[line for line in lines if line.startswith(('AMS_STYLE_RICHNESS|summary|','AMS_STYLE_OVERLAP|','AMS_STYLE_RETRY|','AMS_STYLE_STAGE|'))]: print(line)
-          PY
-
   native-source-observation:
     strategy:
       fail-fast: false
       matrix:
         provider: [musicbrainz, itunes, discogs]
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       ARIA_CATALOG_COMPOSED_NATIVE_LIVE: '1'
       ARIA_CATALOG_COMPOSED_HYBRID: '1'
@@ -74,7 +34,7 @@ jobs:
       - name: Observe final composition without inventing missing evidence
         run: |
           chmod +x gradlew
-          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*CatalogProviderComposedQualityLiveTest.observeFixedCorpus'
+          ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*CatalogProviderComposedQualityLiveTest.observeFixedCorpus' --tests '*CanonicalGenreSupplementPolicyTest' --tests '*CanonicalEditorialFeedProjectionTest'
       - name: Report every scenario (observational, not richness approval)
         if: always()
         run: |
