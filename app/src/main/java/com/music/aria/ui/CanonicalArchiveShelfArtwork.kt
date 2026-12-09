@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.canvas.AppleArtistArtRepository
+import com.music.aria.data.canvas.exactAppleArtistPageUrl
 import com.music.aria.data.catalog.metadata.CoverArtArchive
 import com.music.aria.data.catalog.metadata.RoomMusicBrainzCoverArtStore
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -29,13 +31,23 @@ internal fun publicArchiveGroupId(browseId: String?): String? =
 internal fun publicArchiveIsPreferred(ordered: List<ProviderKey>): Boolean =
     ordered.firstOrNull() == BuiltInProviderKeys.COVER_ART_ARCHIVE
 
+/** An exact Apple storefront artist ID, never a name lookup or a release ID. */
+internal fun exactItunesShelfArtistUrl(browseId: String?): String? {
+    val match = Regex("itunes:([a-z]{2}):artist:([1-9][0-9]{0,17})")
+        .matchEntire(browseId.orEmpty()) ?: return null
+    return exactAppleArtistPageUrl(
+        requireNotNull(browseId),
+        "https://music.apple.com/${match.groupValues[1]}/artist/${match.groupValues[2]}",
+    )
+}
+
 /** Visible cards independently resolve group-scoped art when CAA is the
  * selected artwork authority. No network work for an offscreen shelf or
  * arbitrary artist/recording ID. A policy change removes the whole
  * composition epoch immediately, including previously loaded covers.
  * Apple-first fallback remains a separate verified-product path. */
 @Composable
-internal fun rememberCatalogArchiveArtwork(active: Boolean): @Composable (String?) -> String? {
+internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?) -> String? {
     val context = LocalContext.current.applicationContext
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val gate = ProviderRuntime.gateOrNull()
@@ -48,6 +60,12 @@ internal fun rememberCatalogArchiveArtwork(active: Boolean): @Composable (String
     val editorialTicket = if (preferred) gate?.open(
         ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
     ) else null
+    val artistArtTicket = if (active && policy != null) gate?.open(
+        ProviderCapability.ARTIST_ARTWORK, BuiltInProviderKeys.APPLE_ARTIST_ART,
+    ) else null
+    val itunesEditorialTicket = if (active && policy != null) gate?.open(
+        ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES,
+    ) else null
     val archive = remember(context) {
         lazy { CoverArtArchive(store = RoomMusicBrainzCoverArtStore(
             CanonicalCatalogDatabase.get(context).catalogDao(),
@@ -56,7 +74,26 @@ internal fun rememberCatalogArchiveArtwork(active: Boolean): @Composable (String
     val workers = remember { Semaphore(3) }
     return { browseId ->
         val id = publicArchiveGroupId(browseId)
-        if (id == null || gate == null || artworkTicket == null || editorialTicket == null ||
+        val artistUrl = exactItunesShelfArtistUrl(browseId)
+        if (artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
+            gate.accept(artistArtTicket) && gate.accept(itunesEditorialTicket)
+        ) key(browseId, gate, artistArtTicket, itunesEditorialTicket) {
+            val image by produceState<String?>(null, browseId) {
+                val resolved = withContext(Dispatchers.IO) {
+                    workers.withPermit {
+                        if (ProviderRuntime.gateOrNull() !== gate ||
+                            !gate.accept(artistArtTicket) || !gate.accept(itunesEditorialTicket)
+                        ) null else AppleArtistArtRepository.artForExactStoreArtist(
+                            requireNotNull(browseId), artistUrl,
+                        )?.heroUrl
+                    }
+                }
+                if (ProviderRuntime.gateOrNull() === gate && gate.accept(artistArtTicket) &&
+                    gate.accept(itunesEditorialTicket)
+                ) value = resolved
+            }
+            image
+        } else if (id == null || gate == null || artworkTicket == null || editorialTicket == null ||
             !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
             !publicArchiveIsPreferred(gate.ordered(ProviderCapability.RELEASE_ARTWORK).map { it.key })
         ) null else key(id, gate, artworkTicket, editorialTicket) {

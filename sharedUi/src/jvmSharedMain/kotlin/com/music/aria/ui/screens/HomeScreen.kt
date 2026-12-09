@@ -240,7 +240,7 @@ internal val LocalEditorialShelfArtwork =
     compositionLocalOf<Map<String, EditorialShelfArtwork>> { emptyMap() }
 
 /** Display-only artwork; its resolver never modifies the card used for actions. */
-internal val LocalCatalogArchiveArtwork =
+internal val LocalCatalogResolvedArtwork =
     compositionLocalOf<@Composable (String?) -> String?> { { null } }
 
 internal fun editorialShelfArtworkFor(
@@ -358,7 +358,7 @@ fun HomeScreen(
     /** Preserve semantic shelf identity for catalog navigation, independent of its visible label. */
     onShelfItemClick: ((ShelfItem, HomeShelf) -> Unit)? = null,
     onShelfItemLongPress: ((ShelfItem, HomeShelf) -> Unit)? = null,
-    archiveArtwork: @Composable (String?) -> String? = { null },
+    catalogArtwork: @Composable (String?) -> String? = { null },
     expandedShelf: CatalogShelfExpansionKey? = null,
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
 ) {
@@ -409,7 +409,7 @@ fun HomeScreen(
         } else {
             val safePaging = homeUnambiguousModulePagingRoles(live, modulePagingRoles)
             val role = shelf.catalogRole
-            CompositionLocalProvider(LocalCatalogArchiveArtwork provides archiveArtwork) {
+            CompositionLocalProvider(LocalCatalogResolvedArtwork provides catalogArtwork) {
             CatalogExpandedShelfPage(
                 shelf = shelf,
                 contentPadding = contentPadding,
@@ -521,7 +521,7 @@ fun HomeScreen(
                     itemsIndexedShelves(
                         shelves = visibleShelves,
                         editorialArtwork = editorialArtwork,
-                        archiveArtwork = archiveArtwork,
+                        catalogArtwork = catalogArtwork,
                         onItemClick = { item, shelf ->
                             if (item.browseId == CONTINUE_LISTENING_BROWSE_ID)
                                 onContinue?.invoke(currentSong?.videoId.orEmpty())
@@ -647,7 +647,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
     shelfIdentityScope: String? = null,
     onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
-    archiveArtwork: @Composable (String?) -> String? = { null },
+    catalogArtwork: @Composable (String?) -> String? = { null },
 ) {
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
@@ -655,7 +655,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
         item(key = renderKeys[index]) {
             CompositionLocalProvider(
                 LocalEditorialShelfArtwork provides editorialArtwork,
-                LocalCatalogArchiveArtwork provides archiveArtwork,
+                LocalCatalogResolvedArtwork provides catalogArtwork,
             ) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf) }
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
@@ -677,7 +677,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 )
             } else if (presentation == HomeShelfPresentation.EDITORIAL_HERO &&
                 catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STANDARD &&
-                shelf.items.none { homeShelfUsesArtistPortrait(it.browseId) }) {
+                shelf.items.none { homeShelfUsesArtistPortrait(it.browseId) || catalogChartTile(it.browseId) != null }) {
                 HeroShelf(
                     shelf = shelf,
                     onItemClick = openItem,
@@ -1373,7 +1373,7 @@ private fun HeroCard(
             item.browseId?.startsWith("apple_music_web:") == true
         val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
         val prominent = nativeShelfArtworkModel(
-            item.browseId, proof?.artworkUrl ?: LocalCatalogArchiveArtwork.current(item.browseId) ?: item.thumbnailUrl,
+            item.browseId, proof?.artworkUrl ?: LocalCatalogResolvedArtwork.current(item.browseId) ?: item.thumbnailUrl,
         )
         if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
             hero = true, modifier = Modifier.fillMaxSize(),
@@ -1490,7 +1490,7 @@ internal fun Shelf(
                                             CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
                                             AsyncImage(
                                                 model = nativeShelfArtworkModel(
-                                                    item.browseId, LocalCatalogArchiveArtwork.current(item.browseId) ?: item.thumbnailUrl,
+                                                    item.browseId, LocalCatalogResolvedArtwork.current(item.browseId) ?: item.thumbnailUrl,
                                                 ),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
@@ -1660,6 +1660,38 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
     else -> CatalogShelfLayout.STANDARD
 }
 
+internal data class CatalogChartTile(val territory: String, val albums: Boolean)
+
+internal fun catalogChartTile(browseId: String?): CatalogChartTile? {
+    val route = Regex("catalog:(CHART|ALBUM_CHART):(itunes|apple_music_web):([a-z]{2})")
+        .matchEntire(browseId.orEmpty()) ?: return null
+    val territory = route.groupValues[3]
+    if (territory !in setOf("br", "us", "jp", "kr", "gb", "fr", "de", "mx", "ca", "au")) return null
+    return CatalogChartTile(territory, route.groupValues[1] == "ALBUM_CHART")
+}
+
+@Composable
+private fun CatalogChartArtwork(chart: CatalogChartTile) {
+    val colors = if (chart.albums) listOf(Color(0xFF713E28), Color(0xFFB67535))
+        else listOf(Color(0xFF372759), Color(0xFF775B9A))
+    val flag = chart.territory.uppercase(Locale.ROOT).map { letter ->
+        String(Character.toChars(0x1F1E6 + (letter - 'A')))
+    }.joinToString("")
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1f)
+            .clip(NativeMediaCardMetrics.squareCoverShape)
+            .background(Brush.linearGradient(colors))
+            .testTag("catalog-chart-tile"),
+    ) {
+        Column(Modifier.align(Alignment.CenterStart).padding(16.dp)) {
+            Text(flag, style = MaterialTheme.typography.headlineMedium)
+            Text("TOP 100", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+            Text(if (chart.albums) "ÁLBUNS" else "MÚSICAS",
+                color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
 /** Only typed artist routes choose portrait geometry; labels are not identity. */
 internal fun homeShelfUsesArtistPortrait(browseId: String?): Boolean =
     browseId?.let { id ->
@@ -1740,7 +1772,10 @@ internal fun ShelfCard(
                 icon = Icons.Rounded.Storage,
             )
             else -> {
-                if (item.browseId?.startsWith("catalog:GENRE:") == true) {
+                val chart = catalogChartTile(item.browseId)
+                if (chart != null) {
+                    CatalogChartArtwork(chart)
+                } else if (item.browseId?.startsWith("catalog:GENRE:") == true) {
                     // Genre is a navigation category. Its typography is
                     // intentional artwork, not a fabricated release sleeve.
                     val palettes = listOf(
@@ -1776,7 +1811,9 @@ internal fun ShelfCard(
                         Icon(Icons.Rounded.Person, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(44.dp))
-                        appleProminentArtworkOrNull(item.thumbnailUrl)?.let { portrait ->
+                        val portrait = appleProminentArtworkOrNull(item.thumbnailUrl)
+                            ?: LocalCatalogResolvedArtwork.current(item.browseId)
+                        portrait?.let { portrait ->
                             ResilientAppleCover(
                                 model = portrait.artworkAt(CARD_ART_PX),
                                 contentDescription = null,
@@ -1799,8 +1836,9 @@ internal fun ShelfCard(
                         item.browseId?.startsWith("apple_music_web:") == true
                     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
                     val prominent = nativeShelfArtworkModel(
-            item.browseId, proof?.artworkUrl ?: LocalCatalogArchiveArtwork.current(item.browseId) ?: item.thumbnailUrl,
-        )
+                        item.browseId, proof?.artworkUrl
+                            ?: LocalCatalogResolvedArtwork.current(item.browseId) ?: item.thumbnailUrl,
+                    )
                     if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
                         hero = false, modifier = Modifier.fillMaxSize(),
                     )

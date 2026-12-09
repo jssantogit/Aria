@@ -9,6 +9,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeHomeShelfPresentationTest {
+    @Test fun chartCardsUseProviderAndTerritoryIdentityNotHeadings() {
+        assertEquals(CatalogChartTile("br", false), catalogChartTile("catalog:CHART:itunes:br"))
+        assertEquals(CatalogChartTile("jp", true), catalogChartTile("catalog:ALBUM_CHART:apple_music_web:jp"))
+        assertNull(catalogChartTile("catalog:CHART:unknown:br"))
+        assertNull(catalogChartTile("catalog:CHART:itunes:xx"))
+        assertNull(catalogChartTile("catalog:CHART:itunes:br/extra"))
+    }
+
     @Test fun expansionResolvesLiveModuleWithoutCopyingOrReorderingCards() {
         val role = com.music.aria.data.model.CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS
         val cards = (1..6).map {
