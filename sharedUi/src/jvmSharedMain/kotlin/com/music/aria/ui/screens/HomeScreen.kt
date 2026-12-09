@@ -852,6 +852,12 @@ private fun RecentTrackRow(
     )
 }
 
+/** Compact rows may use the exact small iTunes thumbnail; the large-card
+ * quality threshold is not a valid reason to hide artwork in a 48dp row. */
+internal fun editorialTrackArtworkModel(browseId: String?, url: String?): String? =
+    if (browseId?.startsWith("apple_music_web:") == true) nativeShelfArtworkModel(browseId, url)
+    else url?.takeIf { it.isNotBlank() }
+
 /** Both the rail and its expanded page consume the same display-only artwork. */
 @Composable
 internal fun CatalogEditorialTrackRow(
@@ -866,7 +872,7 @@ internal fun CatalogEditorialTrackRow(
     CompactTrackRow(
         title = item.title,
         subtitle = item.subtitle,
-        thumbnailUrl = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl),
+        thumbnailUrl = editorialTrackArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl),
         onClick = onClick,
         onLongPress = onLongPress,
         isCurrent = isCurrent,
@@ -874,6 +880,7 @@ internal fun CatalogEditorialTrackRow(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CatalogEssentialAlbumRow(
     item: ShelfItem,
