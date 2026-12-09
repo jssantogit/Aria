@@ -156,4 +156,22 @@ class ListenBrainzSitewideClientTest {
         assertEquals(listOf("week" to 25),fake.calls)
     }
 
+
+    @Test fun weeklyDuplicatesNoLongerTriggerCumulativeFallback() = runBlocking {
+        val now=1_800_000_000_000L
+        val fake=Fake().apply {
+            replies+=ListenBrainzPopularityHttpResponse(200,
+                """{"payload":{"range":"week","offset":0,"last_updated":${now/1000},
+                "recordings":[{"recording_mbid":"$recording","listen_count":30},
+                {"recording_mbid":"$recording","listen_count":22}]}}""")
+        }
+        val client=ListenBrainzPopularityClient(fake,
+            ListenBrainzRateLimiter(nowMillis={0L},waitMillis={}),nowMillis={now})
+        val chart=client.homeSitewideRecordings()
+        assertEquals(null,chart.cumulative)
+        val week=chart.selected as ListenBrainzSitewideFetchResult.Success
+        assertEquals(ListenBrainzSitewideRange.WEEK,week.range)
+        assertEquals(30L,week.recordings.single().listenCount)
+        assertEquals(listOf("week" to 25),fake.calls)
+    }
 }

@@ -96,24 +96,32 @@ internal fun parseListenBrainzSitewideRecordings(
 
     val incoming = payload.recordings ?: return ListenBrainzSitewideParseResult.Invalid
     if (incoming.size > 100) return ListenBrainzSitewideParseResult.Invalid
-    val seen = mutableSetOf<String>()
-    val accepted = mutableListOf<ListenBrainzSitewideRecording>()
+    // The public chart may split one Recording MBID across several metadata
+    // variants. Collapse the exact ID; never sum potentially overlapping
+    // observations. Retain its largest reported count and only artist claims
+    // present on every accepted variant (the MusicBrainz lookup still verifies).
+    val accepted = linkedMapOf<String, ListenBrainzSitewideRecording>()
     for (item in incoming) {
         val id = item.recordingMbid?.lowercase(Locale.ROOT)
             ?.takeIf(SITEWIDE_MUSICBRAINZ_RECORDING_ID::matches)
             ?: continue // The public API explicitly permits missing MBIDs.
-        if (!seen.add(id)) return ListenBrainzSitewideParseResult.Invalid
         val listens = item.listens ?: continue
         if (listens < 0L) return ListenBrainzSitewideParseResult.Invalid
-        if (listens > 0L) accepted += ListenBrainzSitewideRecording(
+        if (listens == 0L) continue
+        val candidate = ListenBrainzSitewideRecording(
             id, listens, item.artistMbids.orEmpty()
                 .map { it.lowercase(Locale.ROOT) }
                 .filter(SITEWIDE_MUSICBRAINZ_RECORDING_ID::matches)
-                .distinct(),
+                .distinct().sorted(),
+        )
+        val previous = accepted[id]
+        accepted[id] = if (previous == null) candidate else previous.copy(
+            listenCount = maxOf(previous.listenCount, candidate.listenCount),
+            artistMbids = previous.artistMbids.intersect(candidate.artistMbids.toSet()).sorted(),
         )
     }
     return ListenBrainzSitewideParseResult.Success(
-        recordings = accepted.sortedWith(
+        recordings = accepted.values.sortedWith(
             compareByDescending<ListenBrainzSitewideRecording> { it.listenCount }
                 .thenBy { it.recordingMbid },
         ),
