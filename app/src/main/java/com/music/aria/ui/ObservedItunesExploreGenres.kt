@@ -3,6 +3,8 @@ package com.music.aria.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebGenre
@@ -64,7 +66,7 @@ internal fun rememberDynamicExploreGenres(
 ): List<CanonicalExploreGenre> {
     val probed = itunes.evidence.collectAsStateWithLifecycle().value
     val policy = com.music.aria.data.providers.ProviderRuntime.state
-    policy?.collectAsStateWithLifecycle()?.value
+    val policySnapshot = policy?.collectAsStateWithLifecycle()?.value
     val communityAuthorized = com.music.aria.data.providers.ProviderRuntime.gateOrNull()?.open(
         com.music.aria.data.providers.ProviderCapability.COMMUNITY_DISCOVERY,
         BuiltInProviderKeys.LASTFM,
@@ -105,8 +107,13 @@ internal fun rememberDynamicExploreGenres(
         if (visible && BuiltInProviderKeys.APPLE_MUSIC_WEB in ordered) session.loadTaxonomy()
         else session.purgeRevoked()
     }
-    return remember(ordered,home,genres,ams.nativeGenres,discogsHome,discogsGenre,mbGenres,
-        probed,admittedProbed,discogsProbed,discogsAdmitted) {
+    // Reset only at the authorization boundary; compute the taxonomy off the UI thread.
+    val projection = remember(ordered, policySnapshot) {
+        androidx.compose.runtime.mutableStateOf(emptyList<CanonicalExploreGenre>())
+    }
+    LaunchedEffect(projection, home, genres, ams.nativeGenres, discogsHome, discogsGenre, mbGenres,
+        probed, admittedProbed, discogsProbed, discogsAdmitted) {
+        projection.value = withContext(Dispatchers.Default) {
         val discovered = observedItunesExploreGenres(ordered,home,genres,admittedProbed) + observedAmsExploreGenres(ordered,ams.nativeGenres) +
             observedDiscogsExploreGenres(ordered,discogsHome,discogsGenre,discogsAdmitted) + observedMusicBrainzExploreGenres(ordered,mbGenres)
         val products = seeds + admittedProbed
@@ -115,7 +122,9 @@ internal fun rememberDynamicExploreGenres(
             discogsTaxonomySeeds(discogsHome,discogsGenre,discogsAdmitted) +
             mbGenres
         projectNativeGenreRelations(discovered, interpretNativeGenres(observations, ordered))
+        }
     }
+    return projection.value
 }
 
 internal fun observedDiscogsExploreGenres(

@@ -535,6 +535,11 @@ data class MusicBrainzGenreDiscoverySession(
     internal fun clearMusicBrainzIndexVisibleRoute(tag: String) =
         musicBrainzIndexSession.clearVisibleRoute(tag)
 
+    internal fun musicBrainzIndexEditorialGeneration(tag: String?): Long? =
+        canonicalGenreEpoch.current().takeIf {
+            tag != null && canonicalGenreResultTag == tag && _canonicalGenreResults.value is UiState.Success
+        }
+
     internal suspend fun refreshMusicBrainzIndexGenreDiscovery(tag: String):
         com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? {
         val label = musicBrainzGenreQuery(tag)?.trim()?.lowercase(java.util.Locale.ROOT) ?: return null
