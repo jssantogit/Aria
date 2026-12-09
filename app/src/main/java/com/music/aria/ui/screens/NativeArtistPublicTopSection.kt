@@ -148,14 +148,14 @@ internal fun NativeArtistPublicTopSection(
     }
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val gate = ProviderRuntime.gateOrNull()
-    val archivePreferred = policy != null && publicArchiveIsPreferred(
-        gate?.ordered(ProviderCapability.RELEASE_ARTWORK).orEmpty().map { it.key },
-    )
-    val archiveTicket = if (archivePreferred) gate?.open(
+    val artworkOrder = gate?.ordered(ProviderCapability.RELEASE_ARTWORK).orEmpty().map { it.key }
+    val archivePreferred = policy != null && publicArchiveIsPreferred(artworkOrder)
+    val archiveTicket = if (policy != null && BuiltInProviderKeys.COVER_ART_ARCHIVE in artworkOrder) gate?.open(
         ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.COVER_ART_ARCHIVE,
     ) else null
-    val coverIds = if (archiveTicket != null) exact.mapNotNull { it.coverReleaseMbid }.distinct().take(10)
-        else emptyList()
+    val coverIds = if (archiveTicket != null) exact
+        .filter { archivePreferred || nativePublicTopVerifiedAppleArtwork(it) == null }
+        .mapNotNull { it.coverReleaseMbid }.distinct().take(10) else emptyList()
     val recoveredCovers by produceState(
         initialValue = emptyMap<String, String>(), key1 = coverIds, key2 = archiveTicket,
     ) {
@@ -183,6 +183,7 @@ internal fun NativeArtistPublicTopSection(
         palette = palette,
         horizontalPadding = PAGE_GUTTER,
         itemKey = { it.musicBrainzId },
+        supportingText = if (sampled && title == null) "Ranking parcial baseado nas contagens disponíveis." else null,
     ) { recording ->
         NativeArtistInformationalTrackRow(
             title = recording.title,
@@ -198,11 +199,15 @@ internal fun NativeArtistPublicTopSection(
                 Box(Modifier.size(NATIVE_ARTIST_TRACK_COVER_SIZE).clip(shape)
                     .background(palette.onBackground.copy(alpha = 0.08f))) {
                     CoverPlaceholder(Icons.Rounded.MusicNote, Modifier.fillMaxSize())
+                    val apple = nativePublicTopVerifiedAppleArtwork(recording)?.takeIf {
+                        gate?.open(ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.ITUNES) != null
+                    }
                     val archive = nativePublicTopArchiveArtwork(recording,
-                        archivePreferred && archiveTicket != null && gate?.accept(archiveTicket) == true,
+                        (archivePreferred || apple == null) && archiveTicket != null &&
+                            gate?.accept(archiveTicket) == true && recording.coverReleaseMbid in coverIds,
                         recoveredCovers,
                     )
-                    (archive ?: nativePublicTopVerifiedAppleArtwork(recording))?.let { art ->
+                    (archive ?: apple)?.let { art ->
                         AsyncImage(
                             model = art.artworkAt(ROW_ART_PX),
                             contentDescription = null,

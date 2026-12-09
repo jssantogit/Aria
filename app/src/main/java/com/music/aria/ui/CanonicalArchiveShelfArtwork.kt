@@ -31,6 +31,19 @@ internal fun publicArchiveGroupId(browseId: String?): String? =
 internal fun publicArchiveIsPreferred(ordered: List<ProviderKey>): Boolean =
     ordered.firstOrNull() == BuiltInProviderKeys.COVER_ART_ARCHIVE
 
+private val publicArchiveEditionRoute =
+    Regex("catalog:RELEASE:([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
+
+internal fun publicArchiveReleaseId(browseId: String?): String? =
+    publicArchiveEditionRoute.matchEntire(browseId.orEmpty())?.groupValues?.get(1)
+        ?.lowercase(java.util.Locale.ROOT)
+
+internal fun publicArchiveMayResolve(ordered: List<ProviderKey>, currentArtwork: String?): Boolean =
+    BuiltInProviderKeys.COVER_ART_ARCHIVE in ordered &&
+        (publicArchiveIsPreferred(ordered) || currentArtwork.isNullOrBlank())
+
+private val publicCatalogArtworkWorkers = Semaphore(3)
+
 /** An exact Apple storefront artist ID, never a name lookup or a release ID. */
 internal fun exactItunesShelfArtistUrl(browseId: String?): String? {
     val match = Regex("itunes:([a-z]{2}):artist:([1-9][0-9]{0,17})")
@@ -47,17 +60,16 @@ internal fun exactItunesShelfArtistUrl(browseId: String?): String? {
  * composition epoch immediately, including previously loaded covers.
  * Apple-first fallback remains a separate verified-product path. */
 @Composable
-internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?) -> String? {
+internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?, String?) -> String? {
     val context = LocalContext.current.applicationContext
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val gate = ProviderRuntime.gateOrNull()
-    val preferred = active && policy != null && publicArchiveIsPreferred(
-        gate?.ordered(ProviderCapability.RELEASE_ARTWORK).orEmpty().map { it.key },
-    )
-    val artworkTicket = if (preferred) gate?.open(
+    val ordered = gate?.ordered(ProviderCapability.RELEASE_ARTWORK).orEmpty().map { it.key }
+    val archiveEnabled = active && policy != null && BuiltInProviderKeys.COVER_ART_ARCHIVE in ordered
+    val artworkTicket = if (archiveEnabled) gate?.open(
         ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.COVER_ART_ARCHIVE,
     ) else null
-    val editorialTicket = if (preferred) gate?.open(
+    val editorialTicket = if (archiveEnabled) gate?.open(
         ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
     ) else null
     val artistArtTicket = if (active && policy != null) gate?.open(
@@ -71,11 +83,13 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?)
             CanonicalCatalogDatabase.get(context).catalogDao(),
         )) }
     }
-    val workers = remember { Semaphore(3) }
-    return { browseId ->
-        val id = publicArchiveGroupId(browseId)
+    val workers = publicCatalogArtworkWorkers
+    return { browseId, currentArtwork ->
+        val group = publicArchiveGroupId(browseId)
+        val release = publicArchiveReleaseId(browseId)
+        val id = group ?: release
         val artistUrl = exactItunesShelfArtistUrl(browseId)
-        if (artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
+        if (currentArtwork.isNullOrBlank() && artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
             gate.accept(artistArtTicket) && gate.accept(itunesEditorialTicket)
         ) key(browseId, gate, artistArtTicket, itunesEditorialTicket) {
             val image by produceState<String?>(null, browseId) {
@@ -95,19 +109,20 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?)
             image
         } else if (id == null || gate == null || artworkTicket == null || editorialTicket == null ||
             !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
-            !publicArchiveIsPreferred(gate.ordered(ProviderCapability.RELEASE_ARTWORK).map { it.key })
-        ) null else key(id, gate, artworkTicket, editorialTicket) {
+            !publicArchiveMayResolve(ordered, currentArtwork)
+        ) null else key(browseId, gate, artworkTicket, editorialTicket, currentArtwork) {
             val image by produceState<String?>(null, id) {
                 val resolved = withContext(Dispatchers.IO) {
                     workers.withPermit {
                         if (ProviderRuntime.gateOrNull() !== gate ||
                             !gate.accept(artworkTicket) || !gate.accept(editorialTicket)
-                        ) null else archive.value.findPublicGroupFront(id)
+                        ) null else if (group != null) archive.value.findPublicGroupFront(group)
+                        else if (release != null) archive.value.findPublicReleaseFront(release) else null
                     }
                 }
                 if (ProviderRuntime.gateOrNull() === gate &&
                     gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
-                    publicArchiveIsPreferred(gate.ordered(ProviderCapability.RELEASE_ARTWORK).map { it.key })
+                    publicArchiveMayResolve(gate.ordered(ProviderCapability.RELEASE_ARTWORK).map { it.key }, currentArtwork)
                 ) value = resolved
             }
             image

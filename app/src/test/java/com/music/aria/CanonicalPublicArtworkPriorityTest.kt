@@ -27,6 +27,12 @@ class CanonicalPublicArtworkPriorityTest {
         assertTrue(com.music.aria.ui.publicArchiveIsPreferred(listOf(caa, apple)))
         org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveIsPreferred(listOf(apple, caa)))
         org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveIsPreferred(emptyList()))
+        assertTrue(com.music.aria.ui.publicArchiveMayResolve(listOf(apple, caa), null))
+        org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveMayResolve(listOf(apple, caa), "verified"))
+        assertTrue(com.music.aria.ui.publicArchiveMayResolve(listOf(caa, apple), "verified"))
+        org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveMayResolve(listOf(apple), null))
+        assertEquals(group, com.music.aria.ui.publicArchiveReleaseId("catalog:RELEASE:$group"))
+        assertEquals(null, com.music.aria.ui.publicArchiveReleaseId("catalog:RELEASE_GROUP:$group"))
     }
 
     private fun row(number: Int): CanonicalCatalogSearchRow =
