@@ -152,8 +152,9 @@ internal suspend fun scanDiscogsGenreLanding(
     val acquisition = DiscogsLandingBudget()
     for ((index, query) in queries.withIndex()) {
         if (!stillCurrent()) return null
-        if (verified.size >= 6 || !acquisition.canStart(queries.size - index - 1)) break
-        val budget = discogsMultiStylePageBudget(verified.size, queries.size - index - 1)
+        if (verified.size >= DISCOGS_GENRE_LANDING_TARGET || !acquisition.canStart(queries.size - index - 1)) break
+        val budget = discogsMultiStylePageBudget(verified.size, queries.size - index - 1,
+            DISCOGS_GENRE_LANDING_TARGET)
         attempted++
         val result = try {
             scanner.discoverDistinct(

@@ -44,6 +44,7 @@ internal data class DiscogsEditorialQuery(
 
 /** Per-gesture verified output target; raw positions remain capped at twelve. */
 internal const val DISCOGS_SCROLL_VERIFIED_TARGET = 8
+internal const val DISCOGS_GENRE_LANDING_TARGET = 12
 
 internal data class DiscogsEditorialCandidate(
     val masterId: Long,
@@ -744,7 +745,7 @@ internal class DiscogsNativeGenreEditorial(
         landingBudget: DiscogsLandingBudget? = null,
         laterPredicates: Int = 0,
     ): DiscogsEditorialResult {
-        if (!query.isValid() || maxReleases !in 1..6)
+        if (!query.isValid() || maxReleases !in 1..DISCOGS_GENRE_LANDING_TARGET)
             return DiscogsEditorialResult.InvalidQuery
         if (!enabled || !admission.permitted(
             ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.DISCOGS,

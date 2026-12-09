@@ -1213,4 +1213,30 @@ class DiscogsGranularEditorialCursorTest {
         assertEquals(0, masterReads)
     }
 
+
+    @Test fun initialGenreLandingFillsTwelveVerifiedReleasesWithoutLosingContinuation() = runBlocking {
+        val masterReads=mutableListOf<Long>()
+        val query=DiscogsEditorialQuery("Rock",false)
+        val client=DiscogsNativeGenreEditorial(
+            enabled=true,tokenProvider={"A".repeat(32)},
+            admission=access(),limiter=DiscogsRateLimiter(minimumIntervalMs=0L),
+            transport=object:DiscogsGenreSearchTransport {
+                override suspend fun search(query:DiscogsEditorialQuery,token:String,userAgent:String,page:Int):DiscogsHttpResponse {
+                    val ids=((page-1)*12+1..page*12).joinToString(",") { """{"id":$it,"type":"master"}""" }
+                    return DiscogsHttpResponse(200,
+                        """{"pagination":{"page":$page,"pages":2,"per_page":12},"results":[$ids]}""")
+                }
+            },
+            editions=reader { id -> masterReads+=id; DiscogsLookupResult.FoundMaster(master(id)) },
+        )
+        val landing=requireNotNull(scanDiscogsGenreLanding(listOf(query),client))
+        assertNull(landing.failure)
+        assertEquals((1L..12L).toList(),landing.releases.map { it.masterId })
+        assertEquals((1L..12L).toList(),masterReads)
+        val prior=landing.paging("rock")
+        val next=requireNotNull(scanDiscogsGenreGesture(prior,"rock",listOf(query),client))
+        assertEquals((1L..20L).toList(),next.state.releases.map { it.masterId })
+        assertEquals((1L..20L).toList(),masterReads)
+    }
+
 }
