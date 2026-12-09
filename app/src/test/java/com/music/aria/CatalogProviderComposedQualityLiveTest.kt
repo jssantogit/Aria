@@ -306,7 +306,7 @@ class CatalogProviderComposedQualityLiveTest {
                         if(token==null) Observation("token_not_configured")
                         else if(queries.isEmpty()) Observation("no_source_mapping")
                         else {
-                            val landing=scanDiscogsGenreLanding(queries,discogsSource)
+                            val landing=scanDiscogsGenreLanding(queries,discogsSource,recentDate=today)
                             val denied=landing?.failure==DiscogsEditorialResult.Unauthorized ||
                                 landing?.failure==DiscogsEditorialResult.Disabled
                             val rows=if(denied) emptyList() else landing?.releases.orEmpty()

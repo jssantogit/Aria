@@ -37,9 +37,12 @@ internal data class DiscogsEditorialQuery(
     val isStyle: Boolean,
     /** Optional exact Discogs Genre required in addition to a Style. */
     val requiredGenre: String? = null,
+    /** Optional source search predicate, not proof of a recent edition. */
+    val releaseYear: Int? = null,
 ) {
     fun isValid(): Boolean = discogsNativeLabelKey(sourceName) != null &&
-        (requiredGenre == null || (isStyle && discogsNativeLabelKey(requiredGenre) != null))
+        (requiredGenre == null || (isStyle && discogsNativeLabelKey(requiredGenre) != null)) &&
+        (releaseYear == null || releaseYear in 1000..9999)
 }
 
 /** Per-gesture verified output target; raw positions remain capped at twelve. */
@@ -121,6 +124,16 @@ internal class DiscogsLandingBudget(
         return true
     }
 
+    /** Reserve one extra index page and a bounded position allowance inside
+     * the SAME landing budget; unused reserved positions are not reclaimed. */
+    fun reserveRecentProbe(maxProbePositions: Int = 8): Int {
+        if (!canStart() || maxProbePositions <= 0) return 0
+        val positions = minOf(maxProbePositions, maxPositions - consumedPositions)
+        if (!takeIndex(0)) return 0
+        consumedPositions += positions
+        return positions
+    }
+
     fun takePosition(laterPredicates: Int): Boolean {
         if (consumedPositions >= maxPositions - laterPredicates.coerceAtLeast(0))
             return false
@@ -179,6 +192,7 @@ internal class KtorDiscogsGenreSearchTransport(
             parameter("type", "master")
             parameter(if (query.isStyle) "style" else "genre", query.sourceName)
             query.requiredGenre?.let { parameter("genre", it) }
+            query.releaseYear?.let { parameter("year", it) }
             parameter("per_page", 12)
             parameter("page", page)
         }
@@ -298,7 +312,7 @@ internal fun discogsEditorialMasterMatches(
     master: DiscogsMasterRecord,
     query: DiscogsEditorialQuery,
 ): Boolean {
-    if (!query.isValid()) return false
+    if (!query.isValid() || (query.releaseYear != null && master.year != query.releaseYear)) return false
     val entries = if (query.isStyle) master.styles else master.genres
     return entries.any { it.trim().equals(query.sourceName, ignoreCase = true) } &&
         (query.requiredGenre == null || master.genres.any {

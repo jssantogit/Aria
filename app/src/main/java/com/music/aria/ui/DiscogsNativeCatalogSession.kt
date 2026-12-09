@@ -907,6 +907,7 @@ internal class DiscogsNativeCatalogSession(
         val job = scope.launch(Dispatchers.IO) {
             val landing = scanDiscogsGenreLanding(
                 queries, editorialClient,
+                recentDate = java.time.LocalDate.now(java.time.ZoneOffset.UTC),
                 stillCurrent = { lease.isCurrent() && genrePagingEpoch == editorialEpoch &&
                     genreEditorialTag == tag },
                 onProgress = { rows ->

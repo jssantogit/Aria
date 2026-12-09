@@ -143,6 +143,7 @@ internal suspend fun scanDiscogsGenreLanding(
     scanner: DiscogsNativeGenreEditorial,
     stillCurrent: () -> Boolean = { true },
     onProgress: suspend (List<DiscogsEditorialCandidate>) -> Unit = {},
+    recentDate: java.time.LocalDate? = null,
 ): DiscogsGenreLanding? {
     if (!stillCurrent()) return null
     val verified = linkedMapOf<Long, DiscogsEditorialCandidate>()
@@ -185,6 +186,57 @@ internal suspend fun scanDiscogsGenreLanding(
                 break
             }
             else -> failure = result
+        }
+    }
+    // A normal search sample can be dominated by historical albums. Probe
+    // a single exact source predicate per year only when it has a valid
+    // baseline but fewer than four independently dated recent editions.
+    // Keep the unfiltered paging checkpoint: year-scoped indexes are not
+    // interchangeable with the historical continuation.
+    if (recentDate != null && failure == null && queries.size == 1 && verified.isNotEmpty()) {
+        fun recent(row: DiscogsEditorialCandidate): Boolean {
+            val date = row.mainEditionDate?.let {
+                runCatching { java.time.LocalDate.parse(it) }.getOrNull()
+            } ?: return false
+            return date >= recentDate.minusDays(180) && date <= recentDate
+        }
+        val years = listOf(recentDate.year, recentDate.minusDays(180).year).distinct()
+        for (year in years) {
+            if (!stillCurrent()) return null
+            val missing = 4 - verified.values.count(::recent)
+            if (missing <= 0) break
+            val allowance = acquisition.reserveRecentProbe()
+            if (allowance == 0) break
+            val probe = try {
+                scanner.discoverGranular(
+                    query = queries.single().copy(releaseYear = year),
+                    knownMasterIds = verified.keys.toSet(),
+                    maxCandidates = allowance,
+                    // Rejected dates must not consume the recent-edition target.
+                    maxVerifiedReleases = allowance,
+                )
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) {
+                  failure = DiscogsEditorialResult.Unavailable
+                  break
+              }
+            if (!stillCurrent()) return null
+            val candidates = when (probe) {
+                is DiscogsGranularRead.Page -> probe.releases
+                is DiscogsGranularRead.Interrupted -> {
+                    failure = probe.failure
+                    probe.releases
+                }
+            }
+            val denied = failure == DiscogsEditorialResult.Unauthorized ||
+                failure == DiscogsEditorialResult.Disabled
+            if (!denied) {
+                candidates.filter(::recent).take(missing).forEach {
+                    verified.putIfAbsent(it.masterId, it)
+                }
+                onProgress(verified.values.toList())
+            }
+            if (failure != null) break
         }
     }
     return DiscogsGenreLanding(verified.values.toList(), checkpoints.toMap(), failure, attempted)
