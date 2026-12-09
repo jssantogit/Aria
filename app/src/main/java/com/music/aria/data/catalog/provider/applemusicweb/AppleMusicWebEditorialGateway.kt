@@ -357,6 +357,14 @@ internal class AppleMusicWebEditorialGateway(
             outcome
         }
 
+    suspend fun linkedArtistMetadata(ids: List<String>, country: String):
+        ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebItem>>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
+            val rows = catalog.linkedArtistMetadata(ids, storefront)
+            validateItems(rows, storefront, setOf(AppleMusicWebKind.ARTIST))
+            AppleMusicWebOutcome.Complete(rows)
+        }
+
     suspend fun linkedAlbumMetadata(ids: List<String>, country: String):
         ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebItem>>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY,country) { storefront ->
