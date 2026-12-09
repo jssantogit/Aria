@@ -54,7 +54,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        provider: [musicbrainz, itunes, discogs]
+        # Discogs native catalog is suspended; offline contracts remain.
+        provider: [musicbrainz, itunes]
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -62,7 +63,6 @@ jobs:
       ARIA_CATALOG_COMPOSED_HYBRID: '1'
       ARIA_CATALOG_HOME_COMMUNITY_LIVE: '1'
       ARIA_CATALOG_COMPOSED_PROVIDER: ${{ matrix.provider }}
-      IDM_CATALOG_DISCOGS_TOKEN: ${{ matrix.provider == 'discogs' && secrets.DISCOGS_TOKEN || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,6 +77,7 @@ jobs:
           chmod +x gradlew
           ./gradlew -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*CatalogProviderComposedQualityLiveTest.observeFixedCorpus' \
+            --tests '*ProviderCapabilityPolicyTest' \
             --tests '*CanonicalHomeCommunityShelvesTest' \
             --tests '*CanonicalHomeGranularPagingTest' \
             --tests '*CanonicalSitewideDiscoveryRowsTest' \

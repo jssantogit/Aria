@@ -62,6 +62,11 @@ internal fun amsReadinessForBuild(debug: Boolean, optIn: Boolean, applicationId:
     }
 
 internal object ProviderCapabilityRegistry {
+    // Temporary product decision: keep the adapter and edition evidence,
+    // but do not expose Discogs as a native catalog source in this build.
+    // Persisted opt-ins remain stored, never become eligible while suspended.
+    private const val DISCOGS_CATALOG_SUSPENDED = true
+
     private fun amsReadiness() = amsReadinessForBuild(
         BuildConfig.DEBUG, BuildConfig.AMS_PHYSICAL_SMOKE, BuildConfig.APPLICATION_ID,
     )
@@ -181,11 +186,13 @@ internal object ProviderCapabilityRegistry {
                 displayName = "Discogs (Busca)",
                 readiness = when {
                     !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
+                    DISCOGS_CATALOG_SUSPENDED -> ProviderReadiness.BLOCKED
                     !discogsTokenConfigured -> ProviderReadiness.NEEDS_CONFIGURATION
                     else -> ProviderReadiness.READY
                 },
-                supportsReordering = true,
-                notes = "Busca de artistas pelo ID Discogs; exige token pessoal",
+                supportsReordering = !DISCOGS_CATALOG_SUSPENDED,
+                notes = if (DISCOGS_CATALOG_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
+                    else "Busca de artistas pelo ID Discogs; exige token pessoal",
             ),
         )
         add(
@@ -194,10 +201,14 @@ internal object ProviderCapabilityRegistry {
                 capability = ProviderCapability.EDITORIAL_DISCOGRAPHY,
                 tab = ProviderSettingsTab.CATALOG,
                 displayName = "Discogs (Discografia)",
-                readiness = if (discogsImplemented) ProviderReadiness.READY
-                    else ProviderReadiness.NOT_IMPLEMENTED,
-                supportsReordering = true,
-                notes = "Discografia por Artist ID Discogs; sem MusicBrainz ou token",
+                readiness = when {
+                    !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
+                    DISCOGS_CATALOG_SUSPENDED -> ProviderReadiness.BLOCKED
+                    else -> ProviderReadiness.READY
+                },
+                supportsReordering = !DISCOGS_CATALOG_SUSPENDED,
+                notes = if (DISCOGS_CATALOG_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
+                    else "Discografia por Artist ID Discogs; sem MusicBrainz ou token",
             ),
         )
         add(

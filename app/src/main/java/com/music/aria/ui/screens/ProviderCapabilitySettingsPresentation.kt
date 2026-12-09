@@ -59,6 +59,10 @@ internal fun ProviderCapability.functionSettingsText(): ProviderFunctionText = w
 internal fun ProviderInventoryEntry.functionSettingsText(): ProviderFunctionText =
     if (key == BuiltInProviderKeys.APPLE_MUSIC_WEB && capability == ProviderCapability.AUDIO_PLAYBACK)
         ProviderFunctionText("Prévias de 30 s", "Reproduz prévias de áudio do Apple Music no player.")
+    else if (key == BuiltInProviderKeys.DISCOGS && readiness == ProviderReadiness.BLOCKED &&
+        capability in setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY))
+        ProviderFunctionText(capability.functionSettingsText().title,
+            "Fonte de catálogo temporariamente desativada. A consulta de edições é independente.")
     else capability.functionSettingsText()
 
 internal fun ProviderReadiness.functionSettingsWarning(): String? = when (this) {

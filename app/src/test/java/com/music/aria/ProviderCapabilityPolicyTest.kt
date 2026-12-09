@@ -304,4 +304,54 @@ class ProviderCapabilityPolicyTest {
             ),
         )
     }
+
+    @Test fun suspendedDiscogsCatalogCannotBeEnabledBySavedChoiceOrTokenRefresh() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val capabilities = listOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        val choices = capabilities.associateWith {
+            listOf(ProviderChoice(discogs,true,0),ProviderChoice(musicBrainz,true,1),
+                ProviderChoice(apple,true,2))
+        } + mapOf(ProviderCapability.EDITION_METADATA to listOf(ProviderChoice(discogs,true,0)))
+        fun policy(token: Boolean): ProviderCapabilityPolicy {
+            val inventory = ProviderCapabilityRegistry.inventory(
+                itunesImplemented=true,discogsImplemented=true,discogsTokenConfigured=token)
+            for (capability in capabilities) {
+                val row=inventory.single { it.key==discogs && it.capability==capability }
+                assertEquals(ProviderReadiness.BLOCKED,row.readiness)
+                assertFalse(row.supportsReordering)
+            }
+            return ProviderCapabilityPolicy(ProviderCapabilityRegistry.descriptorsFrom(inventory),choices)
+        }
+        val gate=ProviderPolicyGate(policy(false))
+        for (capability in capabilities) {
+            assertNull(gate.open(capability,discogs))
+            assertEquals(listOf(musicBrainz,apple),gate.ordered(capability).map { it.key })
+        }
+        assertNull(gate.open(ProviderCapability.EDITION_METADATA,discogs))
+        gate.replace(policy(true))
+        for (capability in capabilities) assertNull(gate.open(capability,discogs))
+        assertNotNull(gate.open(ProviderCapability.EDITION_METADATA,discogs))
+    }
+
+    @Test fun suspensionRevokesExistingCatalogTicketsWithoutRevokingEditionEvidence() {
+        val discogs=BuiltInProviderKeys.DISCOGS
+        val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            ProviderCapability.EDITION_METADATA)
+        val choices=caps.associateWith { listOf(ProviderChoice(discogs,true,0)) }
+        val gate=ProviderPolicyGate(ProviderCapabilityPolicy(listOf(ready(discogs,caps)),choices))
+        val old=caps.associateWith { requireNotNull(gate.open(it,discogs)) }
+        var cancellations=0
+        gate.onRevoke(old.getValue(ProviderCapability.CATALOG_SEARCH)) { cancellations++ }
+        gate.onRevoke(old.getValue(ProviderCapability.EDITORIAL_DISCOGRAPHY)) { cancellations++ }
+        gate.replace(ProviderCapabilityPolicy(ProviderCapabilityRegistry.descriptorsFrom(
+            ProviderCapabilityRegistry.inventory(discogsImplemented=true,discogsTokenConfigured=true)),choices))
+        assertEquals(2,cancellations)
+        assertFalse(gate.accept(old.getValue(ProviderCapability.CATALOG_SEARCH)))
+        assertFalse(gate.accept(old.getValue(ProviderCapability.EDITORIAL_DISCOGRAPHY)))
+        assertTrue(gate.accept(old.getValue(ProviderCapability.EDITION_METADATA)))
+        // Never silently opt the user into another provider on suspension.
+        assertTrue(gate.ordered(ProviderCapability.CATALOG_SEARCH).isEmpty())
+        assertTrue(gate.ordered(ProviderCapability.EDITORIAL_DISCOGRAPHY).isEmpty())
+    }
+
 }
