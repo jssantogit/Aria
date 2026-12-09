@@ -212,8 +212,14 @@ internal suspend fun scanDiscogsGenreLanding(
                     query = queries.single().copy(releaseYear = year),
                     knownMasterIds = verified.keys.toSet(),
                     maxCandidates = allowance,
-                    // Rejected dates must not consume the recent-edition target.
-                    maxVerifiedReleases = allowance,
+                    // Stop at the missing coverage, not at the end of the
+                    // entire reserved raw-position allowance.
+                    maxVerifiedReleases = minOf(missing, allowance),
+                    includeCandidate = ::recent,
+                    onVerified = { candidate ->
+                        if (stillCurrent() && verified.putIfAbsent(candidate.masterId, candidate) == null)
+                            onProgress(verified.values.toList())
+                    },
                 )
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) {
@@ -231,10 +237,14 @@ internal suspend fun scanDiscogsGenreLanding(
             val denied = failure == DiscogsEditorialResult.Unauthorized ||
                 failure == DiscogsEditorialResult.Disabled
             if (!denied) {
+                // Normally every accepted identity was streamed above.
+                // Keep the settled result authoritative without publishing
+                // an identical progress snapshot a second time.
+                var changed = false
                 candidates.filter(::recent).take(missing).forEach {
-                    verified.putIfAbsent(it.masterId, it)
+                    if (verified.putIfAbsent(it.masterId, it) == null) changed = true
                 }
-                onProgress(verified.values.toList())
+                if (changed) onProgress(verified.values.toList())
             }
             if (failure != null) break
         }

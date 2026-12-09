@@ -1266,6 +1266,8 @@ class DiscogsGranularEditorialCursorTest {
         val today = java.time.LocalDate.parse("2026-12-08")
         val query = DiscogsEditorialQuery("Rock", false)
         val requested = mutableListOf<DiscogsEditorialQuery>()
+        val hydrated = mutableListOf<Long>()
+        val progress = mutableListOf<List<Long>>()
         val client = DiscogsNativeGenreEditorial(
             enabled = true, tokenProvider = { "A".repeat(32) },
             admission = access(), limiter = DiscogsRateLimiter(minimumIntervalMs = 0L),
@@ -1273,7 +1275,7 @@ class DiscogsGranularEditorialCursorTest {
                 override suspend fun search(query: DiscogsEditorialQuery, token: String,
                     userAgent: String, page: Int): DiscogsHttpResponse {
                     requested += query
-                    val range = if (query.releaseYear != null) 101..106 else
+                    val range = if (query.releaseYear != null) 101..108 else
                         ((page - 1) * 12 + 1)..(page * 12)
                     val ids = range.joinToString(",") { """{"id":$it,"type":"master"}""" }
                     val pages = if (query.releaseYear != null) 1 else 2
@@ -1282,9 +1284,11 @@ class DiscogsGranularEditorialCursorTest {
                 }
             },
             editions = object : DiscogsNativeEditionReader {
-                override suspend fun master(id: Long): DiscogsLookupResult =
-                    DiscogsLookupResult.FoundMaster(this@DiscogsGranularEditorialCursorTest.master(id)
+                override suspend fun master(id: Long): DiscogsLookupResult {
+                    hydrated += id
+                    return DiscogsLookupResult.FoundMaster(this@DiscogsGranularEditorialCursorTest.master(id)
                         .copy(year = if (id >= 101) 2026 else 2024))
+                }
                 override suspend fun release(id: Long): DiscogsLookupResult {
                     val key = id - 1000
                     val row = this@DiscogsGranularEditorialCursorTest.release(key)
@@ -1296,7 +1300,10 @@ class DiscogsGranularEditorialCursorTest {
                 }
             },
         )
-        val landing = requireNotNull(scanDiscogsGenreLanding(listOf(query), client, recentDate = today))
+        val landing = requireNotNull(scanDiscogsGenreLanding(listOf(query), client,
+            onProgress = { rows -> progress += rows.map { it.masterId } }, recentDate = today))
+        assertEquals((1L..12L).toList() + (101L..106L).toList(), hydrated)
+        assertEquals((1..16).toList(), progress.map { it.size })
         assertNull(landing.failure)
         assertEquals(listOf(query, query.copy(releaseYear = 2026)), requested)
         assertEquals((1L..12L).toList() + (103L..106L).toList(), landing.releases.map { it.masterId })

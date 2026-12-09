@@ -614,6 +614,10 @@ internal class DiscogsNativeGenreEditorial(
         stopAfterVerifiedChunk: Int? = null,
         /** Stop at a verified output target without consuming a later row. */
         maxVerifiedReleases: Int = maxCandidates,
+        /** Optional editorial predicate over already verified identities.
+         * Nonmatching candidates still consume raw positions and are cached
+         * only as ordinary source evidence. The predicate grants no identity. */
+        includeCandidate: (DiscogsEditorialCandidate) -> Boolean = { true },
         /** Fully verified source identity, emitted before the bounded batch ends. */
         onVerified: suspend (DiscogsEditorialCandidate) -> Unit = {},
     ): DiscogsGranularRead {
@@ -677,8 +681,10 @@ internal class DiscogsNativeGenreEditorial(
             }
             val previouslyVerified = cachedCandidate(masterId, query, tokenDigest)
             if (previouslyVerified != null) {
-                releases += previouslyVerified
-                onVerified(previouslyVerified)
+                if (includeCandidate(previouslyVerified)) {
+                    releases += previouslyVerified
+                    onVerified(previouslyVerified)
+                }
                 position++
                 continue
             }
@@ -738,10 +744,12 @@ internal class DiscogsNativeGenreEditorial(
             val verified = release?.let { verifiedCandidate(masterId, master, it, query) }
             if (verified != null && release != null) {
                 rememberVerifiedPair(masterId, master, release, tokenDigest)
-                releases += verified
-                // In-place streaming changes presentation latency, not source
-                // authorization, cursor advancement or HTTP request budget.
-                onVerified(verified)
+                if (includeCandidate(verified)) {
+                    releases += verified
+                    // In-place streaming changes presentation latency, not source
+                    // authorization, cursor advancement or HTTP request budget.
+                    onVerified(verified)
+                }
             }
             position++
         }
