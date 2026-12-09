@@ -116,6 +116,25 @@ class AppleExploreGenreEditorialTest {
         assertEquals(listOf(3L), result.releases.map { it.appleCollectionId })
     }
 
+    @Test fun artistSupplementCannotResurrectDisputedProductOrHideGenreConflict() = runBlocking {
+        val disputed = edition(1, "House")
+        val accepted = edition(2, "House")
+        val other = edition(3, "House")
+        val source = object : AppleNativeGenreSearchSource {
+            override suspend fun search(term: String, storefront: String) =
+                AppleEditorialLoad.Success(listOf(disputed, disputed.copy(genre = "Electronic"), accepted),
+                    AppleEditorialReadState.COMPLETE)
+            override suspend fun artistAlbums(artistId: Long, storefront: String) =
+                AppleEditorialLoad.Success(listOf(disputed, accepted.copy(genre = "Electronic"), other),
+                    AppleEditorialReadState.COMPLETE)
+        }
+        val result = AppleExploreGenreDiscovery(nativeSource = source,
+            today = { java.time.LocalDate.parse("2026-12-08") })
+            .discoverNative("house", expandSparseCapacity = true) as AppleEditorialLoad.Success
+        assertEquals(listOf(3L), result.releases.map { it.appleCollectionId })
+        assertEquals(2, result.probeReport?.conflictingProducts)
+    }
+
     @Test fun cappedRockPoolExpandsOnlyFromExactAppleArtistAndGenre() = runBlocking {
         val artists = mutableListOf<Long>()
         val progress = mutableListOf<Int>()
