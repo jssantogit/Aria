@@ -69,6 +69,30 @@ class NativeHomeShelfPresentationTest {
         org.junit.Assert.assertFalse(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 8))
     }
 
+    @Test fun publicChartRolesAreDistinctAndExpandAsTrackLists() {
+        val roles = listOf(
+            com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS,
+            com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS,
+            com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_SAMPLE_SONGS,
+        )
+        assertEquals(3, roles.map { it.moduleId }.distinct().size)
+        for (role in roles) {
+            assertEquals(CatalogShelfLayout.TRACK_COLUMNS, catalogShelfLayout(role, 12))
+            org.junit.Assert.assertTrue(catalogExpansionUsesList(role, 12))
+        }
+    }
+
+    @Test fun recordingArtworkRouteDoesNotReplaceTheOriginalCardIdentity() {
+        val recording = "11111111-1111-4111-8111-111111111111"
+        val edition = "22222222-2222-4222-8222-222222222222"
+        val card = com.music.aria.data.model.ShelfItem("Song", "Artist", null, null,
+            "catalog:RECORDING:$recording", recordingArtworkReleaseMbid = edition)
+        assertEquals("catalog:RECORDING_ARTWORK:$recording:$edition", catalogShelfArtworkLookupRoute(card))
+        assertEquals("catalog:RECORDING:$recording", card.browseId)
+        assertEquals(card.browseId, catalogShelfArtworkLookupRoute(card.copy(recordingArtworkReleaseMbid = "invalid")))
+        assertEquals("itunes:br:track:1", catalogShelfArtworkLookupRoute(card.copy(browseId = "itunes:br:track:1")))
+    }
+
     @Test fun amsArtistsUsePortraitsNotAlbumGeometry() {
         org.junit.Assert.assertTrue(homeShelfUsesArtistPortrait("apple_music_web:br:artist:123"))
         org.junit.Assert.assertFalse(homeShelfUsesArtistPortrait("apple_music_web:br:album:123"))

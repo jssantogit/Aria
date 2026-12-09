@@ -3278,17 +3278,19 @@ data class MusicBrainzGenreDiscoverySession(
             }
             // Existing catalog rows already carry MusicBrainz identity; only
             // missing top entries need independent direct MB recording reads.
-            val inCatalog = canonicalPublicPopularityCandidates(
-                (canonicalDiscoveryCatalog.value as? UiState.Success)?.data.orEmpty(),
-                limit = 100,
-            ).toSet()
+            val catalogRows = (canonicalDiscoveryCatalog.value as? UiState.Success)?.data.orEmpty()
+            val inCatalog = canonicalPublicPopularityCandidates(catalogRows, limit = 100).toSet()
+            val knownArtwork = canonicalSitewideKnownArtworkIds(catalogRows)
             if (!identityCurrent()) return@launch
             val scan = scanCanonicalSitewideMetadata(
-                success.recordings, inCatalog, stillCurrent = ::identityCurrent,
+                success.recordings, knownArtwork, stillCurrent = ::identityCurrent,
                 lookup = { mbid ->
                     val cached = synchronized(artistTopMetadataCache) { artistTopMetadataCache[mbid] }
-                    val metadata = cached ?: (artistTopMetadataProvider.lookupRecording(mbid)
-                        as? MetadataLookupResult.Success)?.value
+                    // Request the exact linked edition in the same cold lookup; no title search
+                    // or separate MusicBrainz request is needed to nominate artwork.
+                    val metadata = cached?.takeIf { it.officialAudioReleaseMbid != null }
+                        ?: (artistTopMetadataProvider.lookupOfficialAudioRecording(mbid)
+                            as? MetadataLookupResult.Success)?.value ?: cached
                     if (metadata != null && metadata.musicBrainzId.equals(mbid, ignoreCase = true) &&
                         identityCurrent()) {
                         synchronized(artistTopMetadataCache) {

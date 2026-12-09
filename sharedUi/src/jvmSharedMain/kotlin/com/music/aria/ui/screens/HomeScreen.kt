@@ -858,6 +858,20 @@ internal fun editorialTrackArtworkModel(browseId: String?, url: String?): String
     if (browseId?.startsWith("apple_music_web:") == true) nativeShelfArtworkModel(browseId, url)
     else url?.takeIf { it.isNotBlank() }
 
+private val catalogRecordingArtworkId =
+    Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+/** An artwork-only route must never replace the recording's action identity. */
+internal fun catalogShelfArtworkLookupRoute(item: ShelfItem): String? {
+    val browse = item.browseId ?: return null
+    val recording = browse.removePrefix("catalog:RECORDING:")
+    val edition = item.recordingArtworkReleaseMbid
+    return if (browse.startsWith("catalog:RECORDING:") &&
+        catalogRecordingArtworkId.matches(recording) &&
+        edition != null && catalogRecordingArtworkId.matches(edition)
+    ) "catalog:RECORDING_ARTWORK:$recording:$edition" else browse
+}
+
 /** Both the rail and its expanded page consume the same display-only artwork. */
 @Composable
 internal fun CatalogEditorialTrackRow(
@@ -868,7 +882,7 @@ internal fun CatalogEditorialTrackRow(
     isPlaying: Boolean,
 ) {
     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
-    val resolved = LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl)
+    val resolved = LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
     CompactTrackRow(
         title = item.title,
         subtitle = item.subtitle,
@@ -890,7 +904,7 @@ internal fun CatalogEssentialAlbumRow(
     isPlaying: Boolean,
 ) {
     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
-    val resolved = LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl)
+    val resolved = LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
     Row(
         Modifier.fillMaxWidth()
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
@@ -1444,7 +1458,7 @@ private fun HeroCard(
             item.browseId?.startsWith("apple_music_web:") == true
         val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
         val prominent = nativeShelfArtworkModel(
-            item.browseId, proof?.artworkUrl ?: LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl) ?: item.thumbnailUrl,
+            item.browseId, proof?.artworkUrl ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl) ?: item.thumbnailUrl,
         )
         if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
             hero = true, modifier = Modifier.fillMaxSize(),
@@ -1702,6 +1716,8 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
     size <= 0 -> CatalogShelfLayout.STANDARD
     role in setOf(
         CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS,
+        CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS, CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS,
+        CatalogShelfRole.HOME_PUBLIC_SAMPLE_SONGS,
         CatalogShelfRole.GENRE_STYLE_SONGS, CatalogShelfRole.GENRE_PLAYLIST_SONGS,
         CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS, CatalogShelfRole.GENRE_POPULAR_SONGS,
         CatalogShelfRole.GENRE_COMMUNITY_SONGS,
@@ -1863,7 +1879,7 @@ internal fun ShelfCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(44.dp))
                         val portrait = appleProminentArtworkOrNull(item.thumbnailUrl)
-                            ?: LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl)
+                            ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
                         portrait?.let { portrait ->
                             ResilientAppleCover(
                                 model = portrait.artworkAt(CARD_ART_PX),
@@ -1888,7 +1904,7 @@ internal fun ShelfCard(
                     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
                     val prominent = nativeShelfArtworkModel(
                         item.browseId, proof?.artworkUrl
-                            ?: LocalCatalogResolvedArtwork.current(item.browseId, item.thumbnailUrl) ?: item.thumbnailUrl,
+                            ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl) ?: item.thumbnailUrl,
                     )
                     if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
                         hero = false, modifier = Modifier.fillMaxSize(),

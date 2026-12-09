@@ -38,6 +38,13 @@ internal fun publicArchiveReleaseId(browseId: String?): String? =
     publicArchiveEditionRoute.matchEntire(browseId.orEmpty())?.groupValues?.get(1)
         ?.lowercase(java.util.Locale.ROOT)
 
+private val publicArchiveRecordingArtworkRoute =
+    Regex("catalog:RECORDING_ARTWORK:([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}):([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
+
+internal fun publicArchiveRecordingArtworkReleaseId(browseId: String?): String? =
+    publicArchiveRecordingArtworkRoute.matchEntire(browseId.orEmpty())?.groupValues?.get(2)
+        ?.lowercase(java.util.Locale.ROOT)
+
 internal fun publicArchiveMayResolve(ordered: List<ProviderKey>, currentArtwork: String?): Boolean =
     BuiltInProviderKeys.COVER_ART_ARCHIVE in ordered &&
         (publicArchiveIsPreferred(ordered) || currentArtwork.isNullOrBlank())
@@ -72,6 +79,9 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
     val editorialTicket = if (archiveEnabled) gate?.open(
         ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
     ) else null
+    val recordingIdentityTicket = if (archiveEnabled) gate?.open(
+        ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ,
+    ) else null
     val artistArtTicket = if (active && policy != null) gate?.open(
         ProviderCapability.ARTIST_ARTWORK, BuiltInProviderKeys.APPLE_ARTIST_ART,
     ) else null
@@ -86,7 +96,8 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
     val workers = publicCatalogArtworkWorkers
     return { browseId, currentArtwork ->
         val group = publicArchiveGroupId(browseId)
-        val release = publicArchiveReleaseId(browseId)
+        val recordingRelease = publicArchiveRecordingArtworkReleaseId(browseId)
+        val release = publicArchiveReleaseId(browseId) ?: recordingRelease
         val id = group ?: release
         val artistUrl = exactItunesShelfArtistUrl(browseId)
         if (currentArtwork.isNullOrBlank() && artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
@@ -109,19 +120,22 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
             image
         } else if (id == null || gate == null || artworkTicket == null || editorialTicket == null ||
             !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
+            (recordingRelease != null && (recordingIdentityTicket == null || !gate.accept(recordingIdentityTicket))) ||
             !publicArchiveMayResolve(ordered, currentArtwork)
-        ) null else key(browseId, gate, artworkTicket, editorialTicket, currentArtwork) {
+        ) null else key(browseId, gate, artworkTicket, editorialTicket, recordingIdentityTicket, currentArtwork) {
             val image by produceState<String?>(null, id) {
                 val resolved = withContext(Dispatchers.IO) {
                     workers.withPermit {
                         if (ProviderRuntime.gateOrNull() !== gate ||
-                            !gate.accept(artworkTicket) || !gate.accept(editorialTicket)
+                            !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
+                            (recordingRelease != null && (recordingIdentityTicket == null || !gate.accept(recordingIdentityTicket)))
                         ) null else if (group != null) archive.value.findPublicGroupFront(group)
                         else if (release != null) archive.value.findPublicReleaseFront(release) else null
                     }
                 }
                 if (ProviderRuntime.gateOrNull() === gate &&
                     gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
+                    (recordingRelease == null || (recordingIdentityTicket != null && gate.accept(recordingIdentityTicket))) &&
                     publicArchiveMayResolve(gate.ordered(ProviderCapability.RELEASE_ARTWORK).map { it.key }, currentArtwork)
                 ) value = resolved
             }
