@@ -100,6 +100,40 @@ class CatalogProviderComposedQualityLiveTest {
             "|styleTarget=${quality.meetsStyleTarget}|ms=$elapsedMs|${quality.summary()}")
     }
 
+    private suspend fun observeMusicBrainzGenre(
+        tag: String, source: MusicBrainzCatalogSearch, popularity: ListenBrainzPopularityClient,
+        ordered: List<ProviderKey>,
+    ): Observation {
+        val historic=(source.searchReleaseGroupsForTag(tag,60) as? MusicBrainzCatalogSearchResult.Success)
+            ?.page?.takeIf { canonicalGenreRawPageValid(it,0,60) }
+        val recent=(source.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,40)
+            as? MusicBrainzCatalogSearchResult.Success)?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
+        val hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
+        var rows=canonicalPublicGenreRows(hits,date)
+        if(rows.isNotEmpty() && rows.none {canonicalEditorialReleaseType(it)=="Album"}) {
+            val albums=(source.searchAlbumReleaseGroupsForTag(tag,24)
+                as? MusicBrainzCatalogSearchResult.Success)?.page
+            rows=canonicalPublicGenreRows(hits+albums?.items.orEmpty(),date)
+        }
+        val artistPage=(source.searchArtistsForTag(tag,18) as? MusicBrainzCatalogSearchResult.Success)?.page
+            ?.takeIf { canonicalGenreRawPageValid(it,0,18) }
+        val artists=artistPage?.items.orEmpty().map {CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.ARTIST,
+                it.name,it.disambiguation ?: it.country)}
+        val recordingPage=(source.searchRecordingsForTag(tag,40) as? MusicBrainzCatalogSearchResult.Success)?.page
+            ?.takeIf { canonicalGenreRawPageValid(it,0,40) }
+        val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording).distinctBy {it.musicBrainzId}.map {
+                CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
+            }
+        val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
+            as? ListenBrainzPopularityFetchResult.Success
+        val (owner,shelves)=genre(mb,tag,rows=rows,artists=CanonicalGenreArtistSnapshot(tag,artists),
+            popular=rank?.let {CanonicalGenrePopularSnapshot(tag,recordings,it.observations)},
+            ordered=ordered)
+        return Observation(if(historic==null || recent==null || artistPage==null ||
+            recordingPage==null || (recordings.isNotEmpty() && rank==null)) "partial" else "sampled",
+            shelves,owner,rows.size)
+    }
+
     // This intentionally reports the independent MB/LB supplement, not
     // cross-provider recording equivalence, playback or signed-index coverage.
     private suspend fun observeSupplement(
@@ -109,7 +143,16 @@ class CatalogProviderComposedQualityLiveTest {
         val started=System.nanoTime()
         val native=sample?.takeIf { it.owner==provider }
         if(native==null) {
-            println("CATALOG_HYBRID|surface=$tag|status=no_native_owner|ms=0")
+            // Distinguish a missing provider mapping from the actual
+            // authorized fallback surface. Never claim fallback is native.
+            val fallback=observe { observeMusicBrainzGenre(tag,source,popularity,listOf(provider,mb)) }
+            assertTrue(fallback?.owner==null || fallback.owner==mb)
+            val quality=measureCatalogSurface(fallback?.shelves.orEmpty()) {catalogProviderQualityKind(mb,it)}
+            assertTrue(fallback?.shelves.orEmpty().flatMap { it.items }.all {
+                catalogProviderQualityKind(mb,it)!=null && it.videoId==null
+            })
+            println("CATALOG_HYBRID|surface=$tag|mode=fallback|status=${fallback?.status ?: "timeout_or_unavailable"}" +
+                "|admitted=${fallback?.owner==mb}|ms=${(System.nanoTime()-started)/1_000_000L}|styleTarget=${quality.meetsStyleTarget}|${quality.summary()}")
             return
         }
         val result=observe {
@@ -152,7 +195,7 @@ class CatalogProviderComposedQualityLiveTest {
             val mbQuality=measureCatalogSurface(shelves) {catalogProviderQualityKind(mb,it)}
             val status=if(artistPage==null || recordingPage==null ||
                 (recordings.isNotEmpty() && rank==null)) "partial" else "sampled"
-            "status=$status|nativeSongs=${hybridNative.songs}|nativeAlbums=${hybridNative.albums}|mbArtists=${mbQuality.artists}|mbSongs=${mbQuality.songs}|styleTarget=${quality.meetsStyleTarget}|${quality.summary()}"
+            "mode=supplement|status=$status|nativeSongs=${hybridNative.songs}|nativeAlbums=${hybridNative.albums}|mbArtists=${mbQuality.artists}|mbSongs=${mbQuality.songs}|styleTarget=${quality.meetsStyleTarget}|${quality.summary()}"
         }
         println("CATALOG_HYBRID|surface=$tag|ms=${(System.nanoTime()-started)/1_000_000L}|${result ?: "status=timeout_or_unavailable"}")
     }
@@ -247,35 +290,7 @@ class CatalogProviderComposedQualityLiveTest {
             val started=System.nanoTime()
             val sample=observe {
                 when(provider) {
-                    mb -> {
-                        val historic=(mbSource.searchReleaseGroupsForTag(tag,60) as? MusicBrainzCatalogSearchResult.Success)
-                            ?.page?.takeIf { canonicalGenreRawPageValid(it,0,60) }
-                        val recent=(mbSource.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,40)
-                            as? MusicBrainzCatalogSearchResult.Success)?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
-                        val hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
-                        var rows=canonicalPublicGenreRows(hits,date)
-                        if(rows.isNotEmpty() && rows.none {canonicalEditorialReleaseType(it)=="Album"}) {
-                            val albums=(mbSource.searchAlbumReleaseGroupsForTag(tag,24)
-                                as? MusicBrainzCatalogSearchResult.Success)?.page
-                            rows=canonicalPublicGenreRows(hits+albums?.items.orEmpty(),date)
-                        }
-                        val artistPage=(mbSource.searchArtistsForTag(tag,18) as? MusicBrainzCatalogSearchResult.Success)?.page
-                            ?.takeIf { canonicalGenreRawPageValid(it,0,18) }
-                        val artists=artistPage?.items.orEmpty().map {CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.ARTIST,
-                                it.name,it.disambiguation ?: it.country)}
-                        val recordingPage=(mbSource.searchRecordingsForTag(tag,40) as? MusicBrainzCatalogSearchResult.Success)?.page
-                            ?.takeIf { canonicalGenreRawPageValid(it,0,40) }
-                        val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording).distinctBy {it.musicBrainzId}.map {
-                                CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
-                            }
-                        val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
-                            as? ListenBrainzPopularityFetchResult.Success
-                        val (owner,shelves)=genre(mb,tag,rows=rows,artists=CanonicalGenreArtistSnapshot(tag,artists),
-                            popular=rank?.let {CanonicalGenrePopularSnapshot(tag,recordings,it.observations)})
-                        Observation(if(historic==null || recent==null || artistPage==null ||
-                            recordingPage==null || (recordings.isNotEmpty() && rank==null)) "partial" else "sampled",
-                            shelves,owner,rows.size)
-                    }
+                    mb -> observeMusicBrainzGenre(tag,mbSource,popularity,listOf(mb))
                     apple -> {
                         if(!AppleExploreGenrePolicy.supports(tag)) Observation("no_source_mapping") else {
                             val result=appleSource.discoverNative(tag,"br",expandSparseCapacity=true)
