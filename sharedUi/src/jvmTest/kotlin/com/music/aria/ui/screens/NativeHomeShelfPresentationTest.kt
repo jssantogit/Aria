@@ -69,6 +69,23 @@ class NativeHomeShelfPresentationTest {
         org.junit.Assert.assertFalse(catalogExpansionUsesList(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 8))
     }
 
+    @Test fun discoveryUsesWideReleasePanelsAndPlaylistSectionsUseTwoRows() {
+        val home = com.music.aria.data.model.CatalogShelfRole.HOME_DISCOVERY
+        val genre = com.music.aria.data.model.CatalogShelfRole.GENRE_DISCOVERY
+        assertEquals(CatalogShelfLayout.FEATURED_RELEASES, catalogShelfLayout(home, 6))
+        assertEquals(CatalogShelfLayout.FEATURED_RELEASES, catalogShelfLayout(genre, 6))
+        assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(genre, 0))
+        assertEquals(295.2f, catalogFeaturedReleaseWidth(360.dp).value, 0.01f)
+        assertEquals(360.dp, catalogFeaturedReleaseWidth(700.dp))
+        for (role in listOf(com.music.aria.data.model.CatalogShelfRole.GENRE_PLAYLISTS,
+            com.music.aria.data.model.CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS,
+            com.music.aria.data.model.CatalogShelfRole.GENRE_ARTIST_PLAYLISTS)) {
+            assertEquals(CatalogShelfLayout.PLAYLIST_COLUMNS, catalogShelfLayout(role, 4))
+            assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(role, 3))
+        }
+        org.junit.Assert.assertFalse(catalogExpansionUsesList(genre, 6))
+    }
+
     @Test fun publicChartRolesAreDistinctAndExpandAsTrackLists() {
         val roles = listOf(
             com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS,
