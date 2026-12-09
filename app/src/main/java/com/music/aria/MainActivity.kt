@@ -1207,6 +1207,9 @@ private fun AriaApp(
         },
     )
     val activeCanonicalGenre = genreNavigation.current
+    var catalogExpandedShelf by remember(selectedTab, activeCanonicalGenre?.tag, catalogEditorialOrder) {
+        mutableStateOf<com.music.aria.ui.screens.CatalogShelfExpansionKey?>(null)
+    }
     val publicPlaylistUi = com.music.aria.ui.rememberCanonicalPublicPlaylistUi(
         viewModel = viewModel,
         homeSelected = selectedTab == TAB_HOME,
@@ -3851,6 +3854,11 @@ private fun AriaApp(
             BackHandler(enabled = activeCanonicalGenre != null && selectedTab == TAB_EXPLORE &&
                 detail == null && communityMetadataRecording == null && openedPublicPlaylist == null
             ) { genreNavigation.back() }
+            BackHandler(enabled = catalogExpandedShelf != null && detail == null &&
+                appleNativeRouteKey == null && discogsRoute == null && openedPublicPlaylist == null &&
+                communityMetadataRecording == null && amsAlbumChartRoute == null &&
+                !showSettings && !showReplay && !showSources
+            ) { catalogExpandedShelf = null }
             BackHandler(enabled = openedPublicPlaylist != null) { openedPublicPlaylist = null }
             BackHandler(enabled = showCanonicalMyRatings) { showCanonicalMyRatings = false }
             BackHandler(enabled = unifiedLibraryCategory != null) {
@@ -4898,6 +4906,8 @@ private fun AriaApp(
                             },
                         ) { HomeScreen(
                             state = canonicalHomeState,
+                            expandedShelf = catalogExpandedShelf,
+                            onExpandedShelfChange = { catalogExpandedShelf = it },
                             editorialArtwork = com.music.aria.ui.rememberDiscogsEditorialArtwork(
                                 viewModel.discogsNativeCatalog,
                                 active = pageRouteKey == "$TAB_KEY$TAB_HOME" &&
@@ -4998,6 +5008,8 @@ private fun AriaApp(
                             )
                         } else HomeScreen(
                             state = canonicalGenreState,
+                            expandedShelf = catalogExpandedShelf,
+                            onExpandedShelfChange = { catalogExpandedShelf = it },
                             editorialArtwork = com.music.aria.ui.rememberDiscogsEditorialArtwork(
                                 viewModel.discogsNativeCatalog,
                                 active = pageRouteKey == "$TAB_KEY$TAB_EXPLORE" &&
@@ -5888,6 +5900,9 @@ private fun AriaApp(
                     !showAccountScrobbling && !showSources && !showListenTogether &&
                     !showEqualizer && !showSmartPlaylistBuilder &&
                     openedPublicPlaylist == null
+                val catalogExpandedChrome = catalogExpandedShelf != null &&
+                    pageRouteKey == "$TAB_KEY$selectedTab" &&
+                    (selectedTab == TAB_HOME || selectedTab == TAB_EXPLORE)
                 val amsAlbumChartChrome = amsAlbumChartRoute != null && pageRouteKey == amsAlbumChartRoute
                 val appleLibraryRoundChrome = amsAlbumChartChrome || appleLibraryLandingChrome ||
                     appleLibraryCategoryChrome || applePlaylistCategoryChrome ||
@@ -5931,6 +5946,7 @@ private fun AriaApp(
                         discogsRoute != null ->
                             discogsNativeVisual?.page?.title ?: "Discogs"
 
+                        catalogExpandedChrome -> catalogExpandedShelf?.title.orEmpty()
                         amsAlbumChartChrome && amsAlbumChartTerritory != null -> com.music.aria.ui.amsAlbumChartHeading(amsAlbumChartTerritory)
                         selectedTab == TAB_HOME -> stringResource(R.string.home)
                         else -> tabs[selectedTab].label
@@ -5950,7 +5966,7 @@ private fun AriaApp(
                         homeRootVisible = homeRootVisible,
                         homeSettingsOffset = homeSettingsOffset,
                     ),
-                    categoryBackButton = amsAlbumChartChrome || appleLibraryCategoryChrome || applePlaylistCategoryChrome ||
+                    categoryBackButton = catalogExpandedChrome || amsAlbumChartChrome || appleLibraryCategoryChrome || applePlaylistCategoryChrome ||
                         appleExploreGenreChrome || appleDownloadsChrome,
                     backButtonOffset = nativeTopBarBackOffset(),
                     // The generic top bar scroll flag flips after 24px,
@@ -5964,7 +5980,7 @@ private fun AriaApp(
                     // Search has no large in-list header to hand the title back to —
                     // the field takes that space — so its bar title is always up.
                     scrolled = when {
-                        amsAlbumChartChrome -> true
+                        catalogExpandedChrome || amsAlbumChartChrome -> true
                         showSettings || showAccountScrobbling || showSources || showListenTogether ||
                             showEqualizer ||
                             showDiscord || showHistory ||
@@ -6056,6 +6072,7 @@ private fun AriaApp(
                             detailActiveShelf = null
                             viewModel.discogsNativeCatalog.back()
                         })
+                        catalogExpandedChrome -> ({ catalogExpandedShelf = null })
                         amsAlbumChartChrome -> ({ chartNavigation.close() })
                         appleExploreGenreChrome -> ({ genreNavigation.back() })
 
@@ -6439,6 +6456,7 @@ private fun AriaApp(
                     viewModel.clearDetail()
                     viewModel.closeMoodGenre()
                     detailActiveShelf = null
+                    catalogExpandedShelf = null
                     rediscoveryRecordingId = null
                     communityMetadataRecording = null
                     showCanonicalMyRatings = false

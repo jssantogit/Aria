@@ -1,0 +1,135 @@
+package com.music.aria.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.music.aria.data.model.CatalogShelfRole
+import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
+import com.music.aria.data.model.Song
+import com.music.aria.ui.components.PAGE_GUTTER
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+
+/** Expansion identifies a current module, not an obsolete copy of its contents. */
+data class CatalogShelfExpansionKey(
+    val role: CatalogShelfRole,
+    val title: String,
+    val destination: String?,
+    val params: String?,
+)
+
+private fun HomeShelf.expansionIdentity(): CatalogShelfExpansionKey? =
+    catalogRole?.let { CatalogShelfExpansionKey(it, title, moreBrowseId, moreParams) }
+
+internal fun catalogShelfExpansionKey(
+    shelves: List<HomeShelf>, shelf: HomeShelf,
+): CatalogShelfExpansionKey? {
+    val identity = shelf.expansionIdentity() ?: return null
+    if (shelf.items.size <= 4 || shelves.count { it.expansionIdentity() == identity } != 1) return null
+    return identity
+}
+
+internal fun resolveCatalogShelfExpansion(
+    shelves: List<HomeShelf>, key: CatalogShelfExpansionKey,
+): HomeShelf? = shelves.singleOrNull {
+    it.expansionIdentity() == key && it.items.isNotEmpty()
+}
+
+@Composable
+internal fun CatalogExpandedShelfPage(
+    shelf: HomeShelf,
+    contentPadding: PaddingValues,
+    editorialArtwork: Map<String, EditorialShelfArtwork>,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onItemClick: (ShelfItem) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)?,
+    onLoadMore: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
+    val latestLoad by rememberUpdatedState(onLoadMore)
+    CompositionLocalProvider(LocalEditorialShelfArtwork provides editorialArtwork) {
+        if (catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.TRACK_COLUMNS) {
+            val state = rememberLazyListState()
+            LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
+                if (onLoadMore == null) return@LaunchedEffect
+                snapshotFlow {
+                    val info = state.layoutInfo
+                    state.isScrollInProgress && info.totalItemsCount > 0 &&
+                        (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 3
+                }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
+            }
+            LazyColumn(
+                state = state,
+                modifier = modifier.fillMaxSize().padding(horizontal = PAGE_GUTTER),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(shelf.items) { item ->
+                    CompactTrackRow(
+                        title = item.title, subtitle = item.subtitle, thumbnailUrl = item.thumbnailUrl,
+                        onClick = { onItemClick(item) },
+                        onLongPress = onItemLongPress?.let { { it(item) } },
+                        isCurrent = isCurrentItem(item),
+                        isPlaying = isCurrentItem(item) && isPlaying,
+                    )
+                }
+            }
+        } else {
+            val state = rememberLazyGridState()
+            LaunchedEffect(state, shelf.items.size, onLoadMore != null) {
+                if (onLoadMore == null) return@LaunchedEffect
+                snapshotFlow {
+                    val info = state.layoutInfo
+                    state.isScrollInProgress && info.totalItemsCount > 0 &&
+                        (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 4
+                }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
+            }
+            BoxWithConstraints(modifier.fillMaxSize()) {
+                val columns = if (maxWidth >= 600.dp) 3 else 2
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    state = state,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = PAGE_GUTTER),
+                    contentPadding = contentPadding,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    items(shelf.items) { item ->
+                        EditorialShelfCardFrame(item, Modifier.fillMaxWidth()) { artworkState ->
+                            ShelfCard(
+                                item = item,
+                                onClick = { onItemClick(item) },
+                                onLongPress = onItemLongPress?.let { { it(item) } },
+                                modifier = Modifier.fillMaxWidth(),
+                                isCurrent = isCurrentItem(item),
+                                isPlaying = isCurrentItem(item) && isPlaying,
+                                onArtworkState = artworkState,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

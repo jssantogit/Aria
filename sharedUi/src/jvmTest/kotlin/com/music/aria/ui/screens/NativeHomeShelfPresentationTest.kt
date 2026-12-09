@@ -9,6 +9,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeHomeShelfPresentationTest {
+    @Test fun expansionResolvesLiveModuleWithoutCopyingOrReorderingCards() {
+        val role = com.music.aria.data.model.CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS
+        val cards = (1..6).map {
+            com.music.aria.data.model.ShelfItem("Album $it", "Artist", null, null, "itunes:br:album:$it")
+        }
+        val shelf = com.music.aria.data.model.HomeShelf("Essentials", cards, catalogRole = role)
+        val key = requireNotNull(catalogShelfExpansionKey(listOf(shelf), shelf))
+        val updated = shelf.copy(items = cards.reversed())
+        assertEquals(updated, resolveCatalogShelfExpansion(listOf(updated), key))
+        assertNull(resolveCatalogShelfExpansion(emptyList(), key))
+        assertNull(resolveCatalogShelfExpansion(listOf(shelf, updated), key))
+        assertNull(catalogShelfExpansionKey(listOf(shelf, updated), shelf))
+        assertNull(catalogShelfExpansionKey(listOf(shelf.copy(items = cards.take(4))), shelf.copy(items = cards.take(4))))
+    }
+
     @Test fun typedEditorialRolesChooseDifferentLayouts() {
         assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(null, 12))
         assertEquals(CatalogShelfLayout.TRACK_COLUMNS, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.GENRE_POPULAR_SONGS, 12))

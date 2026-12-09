@@ -74,6 +74,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
 import com.music.aria.ui.icons.PlaylistEditorIcons
@@ -187,7 +188,7 @@ internal fun homeShelfPresentation(
     else -> HomeShelfPresentation.SQUARE_SHELF
 }
 
-private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
+internal fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
     song ?: return { false }
     // The card that was played, when the shelf holds it, and only that one —
     // see [com.music.aria.data.model.playingRowMatcher], which rows use.
@@ -235,7 +236,7 @@ data class EditorialShelfArtwork(
     val badgeUrl: String,
 )
 
-private val LocalEditorialShelfArtwork =
+internal val LocalEditorialShelfArtwork =
     compositionLocalOf<Map<String, EditorialShelfArtwork>> { emptyMap() }
 
 internal fun editorialShelfArtworkFor(
@@ -272,7 +273,7 @@ internal fun editorialShelfArtworkLoaded(
  * If both CDN attempts fail, leave the honest native fallback without a badge.
  * Load state belongs to this exact card/proof, never the source ShelfItem. */
 @Composable
-private fun EditorialShelfCardFrame(
+internal fun EditorialShelfCardFrame(
     item: ShelfItem,
     modifier: Modifier,
     content: @Composable (((AsyncImagePainter.State) -> Unit)?) -> Unit,
@@ -353,6 +354,8 @@ fun HomeScreen(
     /** Preserve semantic shelf identity for catalog navigation, independent of its visible label. */
     onShelfItemClick: ((ShelfItem, HomeShelf) -> Unit)? = null,
     onShelfItemLongPress: ((ShelfItem, HomeShelf) -> Unit)? = null,
+    expandedShelf: CatalogShelfExpansionKey? = null,
+    onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
     val sourceUriHandler = LocalUriHandler.current
@@ -389,6 +392,42 @@ fun HomeScreen(
                         if (scrolling) "home_scroll" else "home",
                     )
                 }
+        }
+    }
+
+    if (expandedShelf != null && onExpandedShelfChange != null) {
+        val live = (state as? UiState.Success)?.data.orEmpty() + listOfNotNull(categoryNavigationShelf)
+        val shelf = resolveCatalogShelfExpansion(live, expandedShelf)
+        if (shelf == null) {
+            // Never retain cards from a revoked or replaced catalog snapshot.
+            LaunchedEffect(expandedShelf) { onExpandedShelfChange(null) }
+        } else {
+            val safePaging = homeUnambiguousModulePagingRoles(live, modulePagingRoles)
+            val role = shelf.catalogRole
+            CatalogExpandedShelfPage(
+                shelf = shelf,
+                contentPadding = contentPadding,
+                editorialArtwork = editorialArtwork,
+                currentSong = currentSong,
+                isPlaying = isPlaying,
+                onItemClick = { item ->
+                    if (onShelfItemClick != null) onShelfItemClick(item, shelf)
+                    else onItemClick(item, shelf.title)
+                },
+                onItemLongPress = if (onShelfItemLongPress != null || onItemLongPress != null) {
+                    { item ->
+                        if (onShelfItemLongPress != null) onShelfItemLongPress(item, shelf)
+                        else onItemLongPress?.invoke(item)
+                    }
+                } else null,
+                onLoadMore = when {
+                    role != null && role in safePaging && onModuleRowEnd != null -> ({ onModuleRowEnd(role) })
+                    shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
+                    else -> null
+                },
+                modifier = modifier,
+            )
+            return
         }
     }
 
@@ -497,6 +536,7 @@ fun HomeScreen(
                         modulePagingRoles = modulePagingRoles,
                         onModuleRowEnd = onModuleRowEnd,
                         shelfIdentityScope = shelfIdentityScope,
+                        onExpandedShelfChange = onExpandedShelfChange,
                         onRecentsViewTypeToggle = {
                             AppUi.host.setHomeRecentsViewType(
                                 if (recentsViewType == LibraryViewType.LIST) {
@@ -598,6 +638,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     modulePagingRoles: Set<CatalogShelfRole> = emptySet(),
     onModuleRowEnd: ((CatalogShelfRole) -> Unit)? = null,
     shelfIdentityScope: String? = null,
+    onExpandedShelfChange: ((CatalogShelfExpansionKey?) -> Unit)? = null,
 ) {
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
@@ -608,6 +649,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
                 CONTINUE_LISTENING_BROWSE_ID
             ) null else onItemLongPress?.let { hold -> { item: ShelfItem -> hold(item, shelf) } }
+            val expansion = catalogShelfExpansionKey(shelves, shelf)
+            val onExpand = if (expansion != null && onExpandedShelfChange != null)
+                ({ onExpandedShelfChange(expansion) }) else null
             val presentation = homeShelfPresentation(shelf.title, index, firstIsHero)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
@@ -628,6 +672,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
+                    onExpand = onExpand,
                 )
             } else {
                 val moduleRole = shelf.catalogRole
@@ -637,6 +682,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     onItemLongPress = cardLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
+                    onExpand = onExpand,
                     onRowEndReached = when {
                         moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
                             ({ onModuleRowEnd(moduleRole) })
@@ -978,7 +1024,12 @@ fun HomeTitle(
  * Home and Explore never pass it, so their heading is unchanged.
  */
 @Composable
-internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() -> Unit)? = null) {
+internal fun SectionHeader(
+    title: String,
+    subtitle: String = "",
+    showAllChevron: Boolean = false,
+    onShowAll: (() -> Unit)? = null,
+) {
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
     Row(
@@ -988,13 +1039,28 @@ internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
+            Row(
+                modifier = if (showAllChevron && onShowAll != null)
+                    Modifier.clickable(onClick = onShowAll) else Modifier,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             Text(
                 text = displayTitle,
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (showAllChevron && onShowAll != null) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(Res.string.show_all),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(27.dp),
+                )
+            }
+            }
             if (displaySubtitle.isNotBlank()) {
                 Text(
                     text = displaySubtitle,
@@ -1005,7 +1071,7 @@ internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() 
                 )
             }
         }
-        if (onShowAll != null) {
+        if (onShowAll != null && !showAllChevron) {
             Text(
                 text = stringResource(Res.string.show_all),
                 style = MaterialTheme.typography.titleSmall,
@@ -1194,9 +1260,10 @@ private fun HeroShelf(
     onItemLongPress: ((ShelfItem) -> Unit)? = null,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
+    onExpand: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(shelf.title, shelf.subtitle)
+        SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         // Measured rather than taken as a share of the parent, because the card
         // has a ceiling as well as a fraction — see [heroCardWidth]. A fixed
@@ -1354,9 +1421,10 @@ internal fun Shelf(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     onRowEndReached: (() -> Unit)? = null,
+    onExpand: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(shelf.title, shelf.subtitle)
+        SectionHeader(shelf.title, shelf.subtitle, showAllChevron = true, onShowAll = onExpand)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         val rowState = rememberLazyListState()
         val latestEndCallback by rememberUpdatedState(onRowEndReached)
