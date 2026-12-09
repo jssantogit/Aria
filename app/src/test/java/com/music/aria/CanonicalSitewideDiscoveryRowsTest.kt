@@ -74,6 +74,10 @@ class CanonicalSitewideDiscoveryRowsTest {
         val shelf = com.music.aria.ui.canonicalWeeklyChartArtistsShelf(artists, ranks)!!
         assertEquals(listOf("catalog:ARTIST:$artist"), shelf.items.map { it.browseId })
         assertTrue(shelf.items.all { it.videoId == null })
+        assertEquals(artists.single(), com.music.aria.ui.canonicalWeeklyChartArtistForCard(
+            artists, ranks, shelf.items.single().browseId))
+        assertEquals(null, com.music.aria.ui.canonicalWeeklyChartArtistForCard(
+            artists, emptyList(), shelf.items.single().browseId))
         assertTrue(com.music.aria.ui.canonicalVerifiedSitewideArtistRows(
             ranks.map { it.copy(artistMbids = emptyList()) }, metadata).isEmpty())
     }

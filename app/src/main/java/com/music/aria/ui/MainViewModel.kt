@@ -3193,11 +3193,7 @@ data class MusicBrainzGenreDiscoverySession(
         val rows = cachedRows + state.verifiedArtistRows.takeIf {
             sitewideIdentityLease?.isCurrent() == true
         }.orEmpty()
-        if (canonicalWeeklyChartArtistsShelf(rows, state.recordings)?.items?.none {
-                it.browseId == item.browseId
-            } != false) return null
-        return canonicalEditorialRowForCard(rows, item.browseId)
-            ?.takeIf { it.kind == CanonicalSearchKind.ARTIST }
+        return canonicalWeeklyChartArtistForCard(rows, state.recordings, item.browseId)
     }
 
     fun loadCanonicalExploreSitewide() {

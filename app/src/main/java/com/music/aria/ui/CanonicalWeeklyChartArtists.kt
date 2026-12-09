@@ -46,3 +46,20 @@ internal fun canonicalWeeklyChartArtistsShelf(
         }.toList()
     return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it) }
 }
+
+/** Weekly artist cards must resolve as artists, not through the general
+ * editorial recording/release resolver (which deliberately excludes artists). */
+internal fun canonicalWeeklyChartArtistForCard(
+    rows: List<CanonicalCatalogSearchRow>,
+    rankings: List<ListenBrainzSitewideRecording>,
+    browseId: String?,
+): CanonicalCatalogSearchRow? {
+    if (browseId.isNullOrBlank()) return null
+    if (canonicalWeeklyChartArtistsShelf(rows, rankings)?.items?.none {
+            it.browseId == browseId
+        } != false) return null
+    return rows.firstOrNull {
+        it.kind == CanonicalSearchKind.ARTIST && it.title.isNotBlank() &&
+            canonicalNativeBrowseId(it) == browseId
+    }
+}
