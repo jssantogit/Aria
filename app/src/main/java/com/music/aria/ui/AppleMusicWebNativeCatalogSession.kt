@@ -212,6 +212,18 @@ internal data class AmsStyleCoverage(
         artists.size < 8 || releases.size < 4 || sections < 5
 }
 
+/** Optional artist-owned enrichment is not a prerequisite when existing
+ * verified modules already satisfy every floor. Direct exact evidence still
+ * has its original semantics; combined coverage is only a request budget. */
+internal fun amsNeedsDirectArtistEnrichment(
+    combined: AmsStyleCoverage,
+    exactArtistCount: Int,
+    exactReleaseCount: Int,
+    hasExactAlbumEvidence: Boolean,
+): Boolean = combined.needsEnrichment &&
+    (exactArtistCount < 8 || exactReleaseCount < 4) &&
+    (hasExactAlbumEvidence || exactArtistCount > 0)
+
 internal fun amsStyleCoverage(shelves: List<HomeShelf>, market: String): AmsStyleCoverage {
     val albums = linkedSetOf<String>()
     val songs = linkedSetOf<String>()
@@ -1885,9 +1897,8 @@ internal class AppleMusicWebNativeCatalogSession(
             // Preserve direct search and all proof checks. Only skip the costly
             // artist-owned follow-up when the already observed modules meet
             // every landing floor; final composition still repairs deficits.
-            val enrichRelated = combinedCoverage.needsEnrichment &&
-                (exactArtistIds.size < 8 || exactReleaseIds.size < 4) &&
-                (exactAlbums != null || exactArtistIds.isNotEmpty())
+            val enrichRelated = amsNeedsDirectArtistEnrichment(
+                combinedCoverage,exactArtistIds.size,exactReleaseIds.size,exactAlbums != null)
             traceStyle(tag,"direct-artist-budget",if (enrichRelated) "requested" else "skipped",
                 "albums=${combinedCoverage.albums.size}|songs=${combinedCoverage.songs.size}|artists=${combinedCoverage.artists.size}|releases=${combinedCoverage.releases.size}|sections=${combinedCoverage.sections}")
             val related = if (enrichRelated) {
