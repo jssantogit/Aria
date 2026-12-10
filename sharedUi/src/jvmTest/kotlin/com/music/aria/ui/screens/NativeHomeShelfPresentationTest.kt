@@ -32,6 +32,22 @@ class NativeHomeShelfPresentationTest {
         assertNull(catalogShelfExpansionKey(listOf(shelf.copy(items = cards.take(4))), shelf.copy(items = cards.take(4))))
     }
 
+    @Test fun smallShelfOnlyExpandsWhenItsContinuationIsAvailable() {
+        val role = com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES
+        val cards = (1..3).map {
+            com.music.aria.data.model.ShelfItem("Album $it", "Artist", null, null, "apple_music_web:br:album:$it")
+        }
+        val shelf = com.music.aria.data.model.HomeShelf("Releases", cards, catalogRole = role)
+        assertNull(catalogShelfExpansionKey(listOf(shelf), shelf))
+        val key = requireNotNull(catalogShelfExpansionKey(listOf(shelf), shelf, canContinue = true))
+        assertEquals(shelf, resolveCatalogShelfExpansion(listOf(shelf), key))
+        val updated = shelf.copy(items = cards + cards.first().copy(browseId = "apple_music_web:br:album:4"))
+        assertEquals(updated, resolveCatalogShelfExpansion(listOf(updated), key))
+        assertNull(catalogShelfExpansionKey(listOf(shelf, updated), shelf, canContinue = true))
+        val empty = shelf.copy(items = emptyList())
+        assertNull(catalogShelfExpansionKey(listOf(empty), empty, canContinue = true))
+    }
+
     @Test fun longCountryAndContinuationShelvesCanExpand() {
         val cards = (1..8).map {
             com.music.aria.data.model.ShelfItem("Item $it", "", null, null, "itunes:br:album:$it")
