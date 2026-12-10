@@ -30,7 +30,11 @@ internal fun amsGenreDiscoveryCards(
 internal fun musicBrainzGenreDiscoveryCard(row: CanonicalCatalogSearchRow): ShelfItem? {
     if (admittedMusicBrainzGenreDiscoveryProofs(listOf(row)).isEmpty()) return null
     return ShelfItem(row.title, row.subtitle.orEmpty(), row.artworkUri, null,
-        "catalog:RECORDING:${row.musicBrainzId}")
+        "catalog:RECORDING:${row.musicBrainzId}",
+        recordingArtworkReleaseMbid = row.coverReleaseMbid?.lowercase(java.util.Locale.ROOT)
+            ?.takeIf { it != "00000000-0000-0000-0000-000000000000" &&
+                publicArchiveReleaseId("catalog:RELEASE:$it") == it },
+    )
 }
 
 /** A repeated native route with conflicting identity is not a useful
