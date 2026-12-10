@@ -96,8 +96,12 @@ internal fun canonicalPublicGenreRows(
     // The world-news feed can simply lead with newest releases. A historical
     // genre page must NOT let 40 recent Singles crowd every Album out before
     // the editorial composer ever receives it.
+    // The landing needs twelve distinct Album cards AFTER reserving up to
+    // four real launches. Keep that headroom when the bounded sample permits;
+    // never enlarge the network page or remove the independent Single/EP quota.
+    val albumReserve = if (maxItems >= 28) 16 else 12
     val albumIds = valid.filter { canonicalEditorialReleaseType(it) == "Album" }
-        .take(12).map { it.musicBrainzId }.toSet()
+        .take(albumReserve).map { it.musicBrainzId }.toSet()
     val singleIds = valid.filter {
         canonicalEditorialReleaseType(it) in setOf("Single", "EP")
     }.take(12).map { it.musicBrainzId }.toSet()
@@ -579,6 +583,7 @@ internal fun canonicalHomeWithWorldwideEditorial(
                 id != null && id !in selected
             }
             .distinctBy { it.browseId }
+            .take(36)
             .toList()
         // Discovery and format rails are not observed charts. Keep the
         // reserved lead but prefer different credits inside a bounded window.
