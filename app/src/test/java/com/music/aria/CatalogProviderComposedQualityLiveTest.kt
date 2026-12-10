@@ -128,9 +128,24 @@ class CatalogProviderComposedQualityLiveTest {
             ?.page?.takeIf { canonicalGenreRawPageValid(it,0,60) }
         val recent=(source.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,40)
             as? MusicBrainzCatalogSearchResult.Success)?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
-        val hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
+        var hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
         var rows=canonicalPublicGenreRows(hits,date)
         onReleaseLanding(rows)
+        val recentOffset = recent?.nextOffset
+        if (recentOffset != null && canonicalGenreRecentCount(rows, date) < 4) {
+            val extra=(source.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,
+                limit=40,offset=recentOffset) as? MusicBrainzCatalogSearchResult.Success)
+                ?.page?.takeIf { canonicalGenreRawPageValid(it,recentOffset,40) }
+            if (extra != null) {
+                val combined=(hits+extra.items).distinctBy {it.musicBrainzId}
+                val enriched=canonicalPublicGenreRows(combined,date)
+                if (canonicalGenreRecentCount(enriched,date)>canonicalGenreRecentCount(rows,date)) {
+                    hits=combined
+                    rows=enriched
+                    onReleaseLanding(rows)
+                }
+            }
+        }
         if(rows.isNotEmpty() && rows.none {canonicalEditorialReleaseType(it)=="Album"}) {
             val albums=(source.searchAlbumReleaseGroupsForTag(tag,24)
                 as? MusicBrainzCatalogSearchResult.Success)?.page

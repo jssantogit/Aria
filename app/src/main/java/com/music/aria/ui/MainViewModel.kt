@@ -4839,8 +4839,9 @@ data class MusicBrainzGenreDiscoverySession(
             val historicalPage = (historical as? MusicBrainzCatalogSearchResult.Success)
                 ?.page?.takeIf { canonicalGenreRawPageValid(it, 0, 60) }
             val historicalHits = historicalPage?.items
-            val recentHits = (recent as? MusicBrainzCatalogSearchResult.Success)
-                ?.page?.takeIf { canonicalGenreRawPageValid(it, 0, 40) }?.items
+            val recentPage = (recent as? MusicBrainzCatalogSearchResult.Success)
+                ?.page?.takeIf { canonicalGenreRawPageValid(it, 0, 40) }
+            val recentHits = recentPage?.items
             // A recent-only partial read must not silently consume the
             // historical cursor. Preserve the coherent admitted landing when
             // either half of a refresh failed, without extending its age.
@@ -4878,7 +4879,7 @@ data class MusicBrainzGenreDiscoverySession(
                     "Não foi possível carregar os lançamentos deste gênero.",
                 )
             }
-            val hits = (historicalHits.orEmpty() + recentHits.orEmpty())
+            var hits = (historicalHits.orEmpty() + recentHits.orEmpty())
                 .distinctBy { it.musicBrainzId }
             var rows = canonicalPublicGenreRows(hits, todayIso)
             if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
@@ -4889,6 +4890,35 @@ data class MusicBrainzGenreDiscoverySession(
                 canonicalGenreSnapshotQuery = query
                 canonicalGenreSnapshotLease = snapshotLease
                 _canonicalGenreResults.value = UiState.Success(rows)
+            }
+            // One bounded follow-up at the actual upstream date-query cursor
+            // when the first landing lacks four verified recent releases.
+            // Keep the historical scrolling cursor entirely independent.
+            val recentOffset = recentPage?.nextOffset
+            if (!keepLanding && !releasesUnavailable && recentOffset != null &&
+                canonicalGenreRecentCount(rows, todayIso) < 4
+            ) {
+                val extra = try {
+                    musicBrainzEditorialSearch.searchRecentReleaseGroupsForTag(
+                        query, today.minusDays(180).toString(), todayIso, limit = 40, offset = recentOffset,
+                    )
+                } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (_: Exception) { null }
+                if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
+                val page = (extra as? MusicBrainzCatalogSearchResult.Success)?.page
+                    ?.takeIf { canonicalGenreRawPageValid(it, recentOffset, 40) }
+                if (page != null) {
+                    val combined = (hits + page.items).distinctBy { it.musicBrainzId }
+                    val enriched = canonicalPublicGenreRows(combined, todayIso)
+                    if (canonicalGenreRecentCount(enriched, todayIso) > canonicalGenreRecentCount(rows, todayIso)) {
+                        hits = combined
+                        rows = enriched
+                        _canonicalGenreResults.value = UiState.Success(rows)
+                    }
+                } else {
+                    // A failed supplemental request is not a completed six-hour landing.
+                    canonicalGenreSnapshotAtMs = 0L
+                }
             }
             // A relevance-ranked MusicBrainz tag result can be all EPs/singles.
             // Publish those immediately, then fetch Album-typed tag evidence

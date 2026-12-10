@@ -254,6 +254,12 @@ internal fun canonicalPublicGenreReleaseShelf(
  * Each card occurs in exactly one shelf. A deterministic daily highlight order
  * provides variety without telling the listener it is a measured chart.
  */
+internal fun canonicalGenreRecentCount(rows: List<CanonicalCatalogSearchRow>, todayIsoDate: String): Int =
+    rows.asSequence().filter { it.kind == CanonicalSearchKind.RELEASE_GROUP &&
+        canonicalEditorialReleaseType(it) != null &&
+        canonicalHomeReleaseIsRecent(it.releaseDate, todayIsoDate, maxAgeDays = 180L) }
+        .distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }.count()
+
 internal fun canonicalGenreEditorialShelves(
     genre: CanonicalExploreGenre,
     rows: List<CanonicalCatalogSearchRow>,
