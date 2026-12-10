@@ -458,6 +458,21 @@ class AmsTrackStyleProjectionTest {
         assertTrue(coverage.needsEnrichment)
     }
 
+    @Test fun artistFollowupUsesCombinedCoverageWithoutClaimingPriorExactMembership() {
+        val covered = AmsStyleCoverage(
+            (1..12).map { "album:$it" }.toSet(),
+            (1..12).map { "song:$it" }.toSet(),
+            (1..8).map { "artist:$it" }.toSet(),
+            (1..4).map { "album:$it" }.toSet(),
+            5,
+        )
+        assertFalse(amsNeedsDirectArtistEnrichment(covered, 2, 0, true))
+        assertTrue(amsNeedsDirectArtistEnrichment(covered.copy(releases=emptySet()), 2, 0, true))
+        assertTrue(amsNeedsDirectArtistEnrichment(covered.copy(sections=4), 2, 0, true))
+        assertFalse(amsNeedsDirectArtistEnrichment(covered.copy(releases=emptySet()), 0, 0, false))
+        assertFalse(amsNeedsDirectArtistEnrichment(covered.copy(sections=4), 8, 4, true))
+    }
+
     @Test fun repeatedNativeModulesCannotFulfillDistinctSectionFloor() {
         val album=com.music.aria.data.model.ShelfItem("Album","Artist",null,null,"apple_music_web:br:album:1")
         val role=com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES
