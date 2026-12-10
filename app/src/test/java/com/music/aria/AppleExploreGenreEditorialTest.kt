@@ -40,6 +40,22 @@ class AppleExploreGenreEditorialTest {
         assertNull(found.releases.single().musicBrainzReleaseGroupId)
     }
 
+    @Test fun emptyExactNativeGenreStillReportsCompletedProbe() = runBlocking {
+        val source = AppleExploreGenreDiscovery(
+            nativeSource = AppleNativeGenreSearchSource { _, _ ->
+                AppleEditorialLoad.Success(listOf(edition(1, "Metal")), AppleEditorialReadState.COMPLETE)
+            },
+        )
+        val result = source.discoverNative("death metal") as AppleEditorialLoad.Success
+        assertTrue(result.releases.isEmpty())
+        assertEquals(AppleEditorialReadState.NOT_IN_STOREFRONT, result.state)
+        val report = requireNotNull(result.probeReport)
+        assertEquals(1, report.probesMade)
+        assertEquals(0, report.matchingProducts)
+        assertEquals(1, report.withoutMatchingProducts)
+        assertEquals(0, report.failedRequests)
+    }
+
     @Test fun paritySubgenresRequireExactAppleStorefrontEvidence() = runBlocking {
         val cases = mapOf(
             "hard rock" to ("Hard Rock" to "Rock"),
