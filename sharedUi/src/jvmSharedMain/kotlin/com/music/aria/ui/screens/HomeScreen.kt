@@ -188,6 +188,25 @@ internal fun homeShelfPresentation(
     else -> HomeShelfPresentation.SQUARE_SHELF
 }
 
+/** Country charts and category navigation cannot consume the release hero.
+ * Do not move shelves or alter provider ordering to obtain this layout. */
+internal fun catalogEditorialHeroIndex(shelves: List<HomeShelf>, enabled: Boolean): Int? {
+    if (!enabled || shelves.firstOrNull()?.title?.trim()?.equals(RECENTS_TITLE, ignoreCase = true) == true)
+        return null
+    val releaseRoles = setOf(
+        CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_NEW_THIS_WEEK,
+        CatalogShelfRole.GENRE_RELEASES,
+    )
+    fun suitable(shelf: HomeShelf): Boolean = shelf.items.isNotEmpty() &&
+        catalogShelfLayout(shelf.catalogRole, shelf.items.size) == CatalogShelfLayout.STANDARD &&
+        shelf.items.none { homeShelfUsesArtistPortrait(it.browseId) || catalogChartTile(it.browseId) != null }
+    val index = shelves.indexOfFirst { it.catalogRole in releaseRoles && suitable(it) }
+    if (index >= 0) return index
+    // Preserve pre-existing untyped non-catalog feeds, not typed music charts.
+    return 0.takeIf { shelves.firstOrNull()?.let { it.catalogRole == null && suitable(it) &&
+        it.items.none { card -> card.browseId.orEmpty().startsWith("catalog:GENRE:") } } == true }
+}
+
 internal fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
     song ?: return { false }
     // The card that was played, when the shelf holds it, and only that one —
@@ -651,6 +670,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
 ) {
     val renderKeys = homeShelfRenderKeys(shelves, shelfIdentityScope)
     val safePagingRoles = homeUnambiguousModulePagingRoles(shelves, modulePagingRoles)
+    val heroIndex = catalogEditorialHeroIndex(shelves, firstIsHero)
     shelves.forEachIndexed { index, shelf ->
         item(key = renderKeys[index]) {
             CompositionLocalProvider(
@@ -671,7 +691,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
                 else -> null
             }
-            val presentation = homeShelfPresentation(shelf.title, index, firstIsHero)
+            val presentation = homeShelfPresentation(shelf.title, if (index == heroIndex) 0 else 1, heroIndex != null)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
                     shelf = shelf,

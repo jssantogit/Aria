@@ -83,8 +83,8 @@ internal fun CatalogExpandedShelfPage(
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
                     val info = state.layoutInfo
-                    state.isScrollInProgress && info.totalItemsCount > 0 &&
-                        (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 3
+                    catalogShelfNearEnd(info.totalItemsCount,
+                        info.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
                 }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
             }
             LazyColumn(
@@ -109,8 +109,8 @@ internal fun CatalogExpandedShelfPage(
                 if (onLoadMore == null) return@LaunchedEffect
                 snapshotFlow {
                     val info = state.layoutInfo
-                    state.isScrollInProgress && info.totalItemsCount > 0 &&
-                        (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 4
+                    catalogShelfNearEnd(info.totalItemsCount,
+                        info.visibleItemsInfo.lastOrNull()?.index ?: -1, state.isScrollInProgress)
                 }.distinctUntilChanged().filter { it }.collect { latestLoad?.invoke() }
             }
             BoxWithConstraints(modifier.fillMaxSize()) {

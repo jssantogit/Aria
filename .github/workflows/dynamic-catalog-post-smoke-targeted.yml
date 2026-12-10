@@ -1,4 +1,4 @@
-name: Dynamic catalog post-smoke — Home artists and House release window
+name: Dynamic catalog post-smoke — AMS artist transport and hero geometry
 on:
   push:
     branches: [validate/dynamic-catalog-post-smoke-20261209]
@@ -16,8 +16,8 @@ jobs:
       - name: Verify exact candidate source
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor '1f0fbfa71247769d385bf78cf9a16ae2fe6d749f' HEAD
-          test "$(git diff --name-only 1f0fbfa71247769d385bf78cf9a16ae2fe6d749f HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+          git merge-base --is-ancestor '5dced2865f89d12f77ebeb0921382f6d063dd6a9' HEAD
+          test "$(git diff --name-only 5dced2865f89d12f77ebeb0921382f6d063dd6a9 HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -32,14 +32,13 @@ jobs:
           chmod +x gradlew
       - name: Compile Android and run focused catalog regressions
         run: |
-          AMS_STYLE_RICHNESS_LIVE=1 ARIA_CATALOG_QUALITY_AGGREGATE_ONLY=1 ARIA_CATALOG_HOUSE_RELEASE_LIVE=1 ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+          AMS_STYLE_RICHNESS_LIVE=1 ARIA_CATALOG_QUALITY_AGGREGATE_ONLY=1 ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AppleMusicWebNativeCatalogSessionTest' \
             --tests '*AppleMusicWebEditorialGatewayTest' \
-            --tests '*CanonicalPublicDiscoveryTest' \
-            --tests '*MusicBrainzCatalogSearchTest' \
-            --tests '*CanonicalGenrePopularShelfTest' \
-            --tests '*CatalogProviderComposedQualityLiveTest.observeHouseReleaseWindow' \
+            --tests '*AppleMusicWebTransportPolicyTest' \
             --tests '*AmsTrackGenreAndHeroLiveTest.composedNativeHomeQuality'
+      - name: Shared native shelf regressions
+        run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
       - name: Report exact Home observation
         if: always()
         run: |
@@ -53,13 +52,9 @@ jobs:
           lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines() if line.startswith('AMS_COMPOSED_HOME|')]
           assert len(lines)==1
           print(lines[0])
-          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*CatalogProviderComposedQualityLiveTest.xml'))
-          assert len(files)==1
-          root=ET.parse(files[0]).getroot()
-          assert int(root.attrib['tests'])==1 and int(root.attrib['skipped'])==0
-          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines() if line.startswith('CATALOG_COMPOSED|provider=musicbrainz|surface=house|')]
-          assert len(lines)==1
-          print(lines[0])
+          stages=[line for node in root.iter('system-out') for line in (node.text or '').splitlines() if line.startswith('AMS_HOME_ARTISTS|')]
+          assert any(line.startswith('AMS_HOME_ARTISTS|stage=room_links|') for line in stages), 'Missing aggregate artist trace'
+          for line in stages: print(line)
           PY
       - name: Upload targeted regression reports
         if: always()
