@@ -1794,7 +1794,9 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
     role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS, CatalogShelfRole.GENRE_PLAYLISTS,
         CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS, CatalogShelfRole.GENRE_ARTIST_PLAYLISTS) && size >= 4 ->
         CatalogShelfLayout.PLAYLIST_COLUMNS
-    role == CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS -> CatalogShelfLayout.ESSENTIAL_LIST
+    role == CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS ||
+        (size >= 4 && role in setOf(CatalogShelfRole.HOME_SINGLES_EPS, CatalogShelfRole.GENRE_SINGLES_EPS)) ->
+        CatalogShelfLayout.ESSENTIAL_LIST
     else -> CatalogShelfLayout.STANDARD
 }
 
