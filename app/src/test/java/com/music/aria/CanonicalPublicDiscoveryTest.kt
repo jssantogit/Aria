@@ -348,6 +348,36 @@ class CanonicalPublicDiscoveryTest {
         assertEquals(ids.size, ids.distinct().size)
     }
 
+    @Test fun partiallyFilledAlbumRailTriggersBoundedRepairWithoutLosingRecentOrSingles() {
+        val genre = canonicalExploreGenreForBrowseId("catalog:GENRE:house")!!
+        val singles = (1..16).map { i -> another.copy(
+            musicBrainzId = "85000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Single $i", firstReleaseDate = if (i <= 4) "2026-11-01" else "2020-01-01",
+        ) }
+        val albums = (17..32).map { i -> recent.copy(
+            musicBrainzId = "85000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Album $i", firstReleaseDate = "2020-01-01",
+        ) }
+        val date = "2026-11-05"
+        val hits = singles + albums.take(3)
+        val initial = canonicalPublicGenreRows(hits, date)
+        assertTrue(com.music.aria.ui.canonicalGenreNeedsAlbumRepair(genre, initial, date))
+        val repaired = requireNotNull(com.music.aria.ui.canonicalGenreImprovedAlbumRows(
+            genre, initial, hits, albums.drop(3), date,
+        ))
+        assertFalse(com.music.aria.ui.canonicalGenreNeedsAlbumRepair(genre, repaired, date))
+        val shelves = canonicalGenreEditorialShelves(genre, repaired, date)
+        val byRole = shelves.associateBy { it.catalogRole }
+        assertTrue(byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS]!!.items.size >= 12)
+        assertEquals(4, byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES]!!.items.size)
+        assertTrue(byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_SINGLES_EPS]!!.items.size >= 4)
+        val ids = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(ids.size, ids.distinct().size)
+        assertNull(com.music.aria.ui.canonicalGenreImprovedAlbumRows(
+            genre, initial, hits, hits + singles, date,
+        ))
+    }
+
     @Test fun fullGenreProtectsTwelveAlbumsFromRecentReleaseAndDiscoveryAllocation() {
         val hits = (1..24).map { i ->
             (if (i <= 16) recent else another).copy(
