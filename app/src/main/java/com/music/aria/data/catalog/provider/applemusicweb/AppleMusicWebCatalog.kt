@@ -749,7 +749,35 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             if (editorialOnly && shelf in setOf(AppleMusicWebArtistShelf.SIMILAR_ARTISTS,
                     AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)) return emptyList()
             val block = views?.obj(shelf.endpoint.removePrefix("view/"))
-            val initial = artistShelfItems(block, sf, shelf)
+            val initial = try {
+                artistShelfItems(block, sf, shelf)
+            } catch (malformed: AppleMusicWebProtocolException) {
+                if (!editorialOnly) throw malformed
+                // Discard the entire malformed expanded view. A separate,
+                // same-artist/same-storefront native view can replace it only
+                // after its own strict type, ID, envelope and cursor checks.
+                // No items or cursors from the rejected response survive.
+                val replacement = try {
+                    artistCollection(artistId, sf, shelf, limit = 25)
+                } catch (failure: AppleMusicWebHttpException) {
+                    if (failure.status in setOf(401,403,429)) throw failure
+                    null
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: java.io.IOException) {
+                    null
+                } catch (_: AppleMusicWebProtocolException) {
+                    null
+                }
+                if (replacement == null) {
+                    unresolved[shelf] = 1
+                    return emptyList()
+                }
+                if (replacement.unresolvedReferences > 0)
+                    unresolved[shelf] = replacement.unresolvedReferences
+                replacement.nextCursor?.let { cursors[shelf] = it }
+                return replacement.items
+            }
             if (initial.unresolved.isEmpty()) {
                 if (shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,
                     AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS,
