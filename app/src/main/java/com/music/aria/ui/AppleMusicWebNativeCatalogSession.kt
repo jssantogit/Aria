@@ -393,6 +393,7 @@ internal fun amsStylePlaylistArtistCards(artists: List<AppleMusicWebItem>,market
 private data class AmsStyleMetadataDiscovery(
     val albums: HomeShelf?, val songs: HomeShelf?, val artists: HomeShelf?, val releases: HomeShelf?,
     val related: List<HomeShelf> = emptyList(),
+    val incomplete: Boolean = false,
 )
 
 /** A playlist is already bounded by the catalog's track paging policy.
@@ -1143,8 +1144,12 @@ internal class AppleMusicWebNativeCatalogSession(
         // Keep exclusion evidence even when no cards survive. A refresh may
         // need to withdraw those identities from an earlier visible snapshot.
         val merged = page.copy(shelves=rails.map { it.withAmsGenreRole() },rejectedIds=page.rejectedIds + composition.rejectedIds)
-        return ProviderCallResult.Success(if (outcome is AppleMusicWebOutcome.Partial)
-            AppleMusicWebOutcome.Partial(merged,outcome.reason) else AppleMusicWebOutcome.Complete(merged))
+        return ProviderCallResult.Success(when {
+            outcome is AppleMusicWebOutcome.Partial -> AppleMusicWebOutcome.Partial(merged,outcome.reason)
+            discovery?.incomplete == true || tracks is ProviderCallResult.Failed ->
+                AppleMusicWebOutcome.Partial(merged,AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)
+            else -> AppleMusicWebOutcome.Complete(merged)
+        })
     }
 
     /** Search terms nominate candidates only. A recent date AND an exact
@@ -1880,9 +1885,12 @@ internal class AppleMusicWebNativeCatalogSession(
             // Preserve direct search and all proof checks. Only skip the costly
             // artist-owned follow-up when the already observed modules meet
             // every landing floor; final composition still repairs deficits.
-            val related = if (combinedCoverage.needsEnrichment &&
+            val enrichRelated = combinedCoverage.needsEnrichment &&
                 (exactArtistIds.size < 8 || exactReleaseIds.size < 4) &&
-                (exactAlbums != null || exactArtistIds.isNotEmpty())) {
+                (exactAlbums != null || exactArtistIds.isNotEmpty())
+            traceStyle(tag,"direct-artist-budget",if (enrichRelated) "requested" else "skipped",
+                "albums=${combinedCoverage.albums.size}|songs=${combinedCoverage.songs.size}|artists=${combinedCoverage.artists.size}|releases=${combinedCoverage.releases.size}|sections=${combinedCoverage.sections}")
+            val related = if (enrichRelated) {
                 when (val enriched = enrichPlaylistStyle(gateway,tag,storefront,
                     exactAlbums?.items.orEmpty(),combined, exactArtistIds,
                     exactAlbumEvidence=true, knownReleaseIds=exactReleaseIds + priorCoverage.releases, artistCache=artistCache,
@@ -1891,11 +1899,11 @@ internal class AppleMusicWebNativeCatalogSession(
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                     is ProviderCallResult.Failed -> return@admitted enriched
-                    is ProviderCallResult.Success -> enriched.value.shelves
+                    is ProviderCallResult.Success -> enriched.value
                 }
-            } else emptyList()
+            } else PlaylistStyleEnrichment(emptyList(),false)
             ProviderCallResult.Success(AmsStyleMetadataDiscovery(exactAlbums,
-                directSongs,exactArtists,exactReleases,related))
+                directSongs,exactArtists,exactReleases,related.shelves,related.incomplete))
         }
 
     private suspend fun curatedGenre(tag: String, storefront: String, refresh: Boolean,
