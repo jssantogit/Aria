@@ -64,7 +64,7 @@ internal fun ProviderInventoryEntry.functionSettingsText(): ProviderFunctionText
             ProviderFunctionText("Discografia", "Consulta artistas, álbuns e edições do iTunes; não alimenta Início ou Explorar.")
         key in setOf(BuiltInProviderKeys.APPLE_MUSIC_WEB, BuiltInProviderKeys.MUSICBRAINZ) &&
             capability == ProviderCapability.EDITORIAL_DISCOGRAPHY ->
-            ProviderFunctionText("Discografia e catálogo", "Mostra discografias e alimenta Início e Explorar quando habilitado.")
+            ProviderFunctionText("Discografia", "Mostra discografias e alimenta Início e Explorar quando habilitado.")
         else -> capability.functionSettingsText()
     }
 
