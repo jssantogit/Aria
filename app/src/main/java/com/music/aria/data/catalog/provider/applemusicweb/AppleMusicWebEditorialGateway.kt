@@ -293,9 +293,10 @@ internal class AppleMusicWebEditorialGateway(
     suspend fun artist(
         id: String,
         country: String,
+        editorialOnly: Boolean = false,
     ): ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebArtist>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
-            val result = catalog.artist(id, storefront)
+            val result = catalog.artist(id, storefront, editorialOnly)
             if (result.identity.kind != AppleMusicWebKind.ARTIST ||
                 result.identity.id != id || result.identity.storefront != storefront
             ) throw AppleMusicWebProtocolException("Wrong Apple artist identity")
