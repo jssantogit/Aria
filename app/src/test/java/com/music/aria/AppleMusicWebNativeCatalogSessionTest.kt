@@ -18,6 +18,20 @@ class AppleMusicWebNativeCatalogSessionTest {
             caps.associateWith { listOf(ProviderChoice(provider,true,0)) }),
     )
 
+    @Test fun homeAlbumHydrationNominatesOnlyAdmittedAlbumsWithDiverseCredits() {
+        fun card(id: Int, credit: String, market: String = "br") =
+            com.music.aria.data.model.ShelfItem("Album", credit, null, null, "apple_music_web:$market:album:$id")
+        val shelf = HomeShelf("Releases", (1..30).map { card(it, "Same") } +
+            card(31, "Another") + card(32, "Foreign", "us"),
+            catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_RELEASES)
+        val other = shelf.copy(items = listOf(card(99, "Hidden")),
+            catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_COMING_SOON)
+        val nominations = amsHomeArtistAlbumNominations(listOf(shelf, other), "br")
+        assertEquals(25, nominations.size)
+        assertEquals(listOf("1", "31"), nominations.take(2))
+        assertFalse(nominations.any { it in setOf("32", "99") })
+    }
+
     @Test fun linkedHomeArtistsUseOneExactBatchAndRejectUnrequestedResources(): Unit = runBlocking {
         val g = gate(editorial)
         var calls = 0
