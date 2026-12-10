@@ -18,6 +18,47 @@ class AppleMusicWebNativeCatalogSessionTest {
             caps.associateWith { listOf(ProviderChoice(provider,true,0)) }),
     )
 
+    @Test fun genreArtistReadDoesNotRequestOrRecoverUnconsumedDetailViews(): Unit = runBlocking {
+        val calls=mutableListOf<String>()
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,params ->
+            calls += path
+            when(path) {
+                "/v1/catalog/br/artists/11" -> {
+                    val full=params["views"].orEmpty().split(",").contains("similar-artists")
+                    val optional=if(full) ""","similar-artists":{"data":[{"id":"22","type":"artists"}]}""" else ""
+                    """{"data":[{"id":"11","type":"artists","attributes":{"name":"Artist"},"views":{"full-albums":{"data":[{"id":"33","type":"albums","attributes":{"name":"Album"}}]}$optional}}]}"""
+                }
+                "/v1/catalog/br/artists/11/view/similar-artists" -> """{"data":[]}"""
+                else -> error("Unexpected path $path")
+            }
+        })
+        val gateway=AppleMusicWebEditorialGateway(catalog,gate(editorial))
+        val scoped=gateway.artist("11","br",editorialOnly=true) as ProviderCallResult.Success
+        val scopedArtist=(scoped.value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("33"),scopedArtist.albums.map { it.id })
+        assertTrue(scopedArtist.unresolvedShelves.isEmpty())
+        assertEquals(listOf("/v1/catalog/br/artists/11"),calls)
+        val full=gateway.artist("11","br") as ProviderCallResult.Success
+        val fullArtist=(full.value.outcome as AppleMusicWebOutcome.Partial).value
+        assertEquals(1,fullArtist.unresolvedShelves[AppleMusicWebArtistShelf.SIMILAR_ARTISTS])
+        assertTrue(calls.last().endsWith("/view/similar-artists"))
+    }
+
+    @Test fun genreArtistReadStillReportsMissingConsumedView(): Unit = runBlocking {
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
+            when(path) {
+                "/v1/catalog/br/artists/11" -> """{"data":[{"id":"11","type":"artists","attributes":{"name":"Artist"},"views":{"full-albums":{"data":[{"id":"33","type":"albums"}]}}}]}"""
+                "/v1/catalog/br/artists/11/view/full-albums" -> """{"data":[]}"""
+                else -> error("Unexpected path $path")
+            }
+        })
+        val gateway=AppleMusicWebEditorialGateway(catalog,gate(editorial))
+        val result=gateway.artist("11","br",editorialOnly=true) as ProviderCallResult.Success
+        val partial=result.value.outcome as AppleMusicWebOutcome.Partial
+        assertEquals(AppleMusicWebCompleteness.UNRESOLVED_EDITORIAL_REFERENCES,partial.reason)
+        assertEquals(1,partial.value.unresolvedShelves[AppleMusicWebArtistShelf.STUDIO_ALBUMS])
+    }
+
     @Test fun homeAlbumHydrationNominatesOnlyAdmittedAlbumsWithDiverseCredits() {
         fun card(id: Int, credit: String, market: String = "br") =
             com.music.aria.data.model.ShelfItem("Album", credit, null, null, "apple_music_web:$market:album:$id")
