@@ -1438,7 +1438,26 @@ internal class AppleMusicWebNativeCatalogSession(
                 ProviderCallResult.Denied -> return ProviderCallResult.Denied
                 ProviderCallResult.Stale -> return ProviderCallResult.Stale
                 is ProviderCallResult.Failed -> {
-                    if ((result.cause as? AppleMusicWebHttpException)?.status in listOf(401,403,429)) return result
+                    val http = (result.cause as? AppleMusicWebHttpException)?.status
+                    // Report only bounded categories, not raw response payloads,
+                    // request URLs, tokens or artist identifiers.
+                    val reason = when (result.cause) {
+                        is AppleMusicWebHttpException -> "http_$http"
+                        is AppleMusicWebProtocolException -> when (result.cause.message) {
+                            "Wrong artist shelf resource type" -> "wrong_view_type"
+                            "Duplicate artist shelf resource" -> "duplicate_view_resource"
+                            "Missing or ambiguous Apple detail" -> "missing_or_ambiguous_detail"
+                            "Wrong Apple resource identity" -> "wrong_detail_identity"
+                            "Missing title" -> "missing_title"
+                            "Invalid artist collection envelope" -> "invalid_view_envelope"
+                            else -> "protocol_other"
+                        }
+                        is java.io.IOException -> "io"
+                        is IllegalArgumentException -> "invalid_argument"
+                        else -> "unexpected"
+                    }
+                    traceStyle(tag,"artist-read","failed","reason=$reason")
+                    if (http in listOf(401,403,429)) return result
                     incomplete=true
                     null
                 }
