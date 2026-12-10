@@ -127,11 +127,12 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
         ) null else key(browseId, gate, artworkTicket, editorialTicket, recordingIdentityTicket, currentArtwork) {
             val image by produceState<String?>(null, id) {
                 val resolved = withContext(Dispatchers.IO) {
-                    if (ProviderRuntime.gateOrNull() !== gate ||
-                        !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
-                        (recordingRelease != null && (recordingIdentityTicket == null || !gate.accept(recordingIdentityTicket)))
-                    ) null else if (group != null) archive.value.findPublicGroupFront(group, CoverArtSize.THUMBNAIL)
-                    else if (release != null) archive.value.findPublicReleaseFront(release) else null
+                    fun authorized() = ProviderRuntime.gateOrNull() === gate &&
+                        gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
+                        (recordingRelease == null || (recordingIdentityTicket != null && gate.accept(recordingIdentityTicket)))
+                    if (!authorized()) null
+                    else if (group != null) archive.value.findPublicGroupFront(group, CoverArtSize.THUMBNAIL, ::authorized)
+                    else if (release != null) archive.value.findPublicReleaseFront(release, ::authorized) else null
                 }
                 if (ProviderRuntime.gateOrNull() === gate &&
                     gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
