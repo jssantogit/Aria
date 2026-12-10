@@ -33,6 +33,10 @@ internal fun musicBrainzShardGenreDiscoveryRows(
             title = verified.title,
             subtitle = verified.artistDisplay,
             artworkUri = null,
+            // Exact Official audio edition already proved by the live shard
+            // adapter. Retain the target, not a URL or an artwork grant.
+            coverReleaseMbid = verified.officialAudioRelease
+                .takeUnless { it == java.util.UUID(0L, 0L) }?.toString(),
         )
     }
     return admittedMusicBrainzGenreDiscoveryProofs(rows)
