@@ -29,6 +29,25 @@ class DynamicCatalogProviderPolicyTest {
         }
     }
 
+    @Test fun oldAppleLandingCannotBecomeDynamicOwnerAfterRetirement() {
+        val old = com.music.aria.data.catalog.metadata.ItunesEditorialRelease(
+            appleScopedId = "itunes:br:album:123", appleCollectionId = 123, storefront = "br",
+            title = "Album", artistName = "Artist", artistId = 99, releaseDate = "2020-01-01",
+            genre = "House", format = com.music.aria.data.catalog.metadata.ItunesEditorialReleaseFormat.ALBUM,
+            artworkUrl = null, trackCount = 1, tracks = emptyList(),
+            musicBrainzReleaseGroupId = null, musicBrainzArtistId = null, musicBrainzRecordingIds = emptyMap(),
+        )
+        val oldState = com.music.aria.data.model.UiState.Success(listOf(old))
+        val order = dynamicCatalogEditorialOrder(listOf(apple, mb))
+        val home = projectCanonicalHomeEditorial(emptyList(), oldState, order,
+            false, "Releases", "Discovery", "2026-12-10")
+        assertNull(home.admittedProvider)
+        val genre = projectCanonicalGenreDisplay("house", emptyList(), "Playlists",
+            mapOf("house" to oldState), com.music.aria.data.model.UiState.Success(emptyList()),
+            order, "Releases", todayIsoDate = "2026-12-10")
+        assertNull(genre.editorialProvider)
+    }
+
     @Test fun filteringNeverGrantsNewProviderConsent() {
         assertTrue(dynamicCatalogEditorialOrder(listOf(apple, discogs)).isEmpty())
         assertTrue(dynamicCatalogEditorialOrder(emptyList()).isEmpty())
