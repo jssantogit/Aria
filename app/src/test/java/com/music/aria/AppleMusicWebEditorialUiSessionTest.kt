@@ -43,6 +43,18 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(listOf(audio,mixed,albumCard),amsEditorialAudioShelves(shelves).single().items)
     }
 
+    @Test fun videoExclusionIsIndependentOfRoomOrderAndPreservesOtherCards() {
+        val labeled = ShelfItem("Artist: vídeos essenciais", "", null, null,
+            "apple_music_web:br:playlist:pl.123456")
+        val anonymous = labeled.copy(title = "Artist")
+        val excluded = labeled.copy(title = "Music", browseId = "apple_music_web:br:playlist:pl.222222")
+        val untyped = labeled.copy(title = "Unknown", browseId = null)
+        val input = listOf(HomeShelf("First", listOf(anonymous, excluded, untyped)),
+            HomeShelf("Second", listOf(labeled)))
+        assertEquals(listOf(HomeShelf("First", listOf(untyped))),
+            amsEditorialAudioShelves(input, setOf(requireNotNull(excluded.browseId))))
+    }
+
     @Test fun roomProjectionUsesOnlyExactGlobalAlbumMembership() {
         val kind = AppleMusicWebHomeShelf.RECENT_RELEASES
         val foreign = album.copy(id="11",storefront="us")
