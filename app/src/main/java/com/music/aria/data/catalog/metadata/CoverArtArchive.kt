@@ -16,6 +16,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -176,6 +178,7 @@ internal class CoverArtArchive(
     private val nowEpochMs: () -> Long = System::currentTimeMillis,
     private val requestTimeoutMs: Long = 6_000L,
     private val telemetry: CatalogCoverTelemetry = CatalogCoverTelemetry.process,
+    private val networkPermits: Semaphore? = null,
 ) {
     private fun cachePermitted(): Boolean {
         // Custom transports are used by legacy unit tests; production's
@@ -280,10 +283,12 @@ internal class CoverArtArchive(
      * not evidence for any particular edition or recording. Only approved,
      * explicitly Front-typed art can enter this independent cache namespace.
      */
-    suspend fun findPublicGroupFront(groupMbid: String): String? {
+    suspend fun findPublicGroupFront(
+        groupMbid: String, size: CoverArtSize = CoverArtSize.HERO,
+    ): String? {
         if (!validMbid(groupMbid) || !cachePermitted()) return null
         return (fetch("public-release-group", groupMbid.lowercase(Locale.ROOT)) as? CoverLookup.Found)
-            ?.urlFor(CoverArtSize.HERO)?.takeIf { cachePermitted() }
+            ?.urlFor(size)?.takeIf { cachePermitted() }
     }
 
     /** Strict Front from the exact, independently proven Official edition. */
@@ -371,13 +376,16 @@ internal class CoverArtArchive(
         val started = System.nanoTime()
         fun elapsedMs(): Long = ((System.nanoTime() - started) / 1_000_000L)
             .coerceAtLeast(0L)
+        suspend fun request(): CoverArtArchiveResponse? = withTimeoutOrNull(requestTimeoutMs) {
+            val endpoint = type.removePrefix("public-")
+            transport.get("$endpoint/$mbid")
+        }
         val answer = try {
-            // A stalled archive endpoint must not hold a screen's artwork
-            // pipeline indefinitely. Timeout is transient, never a cached 404.
-            withTimeoutOrNull(requestTimeoutMs) {
-                val endpoint = type.removePrefix("public-")
-                transport.get("$endpoint/$mbid")
-            }
+            // Only actual network misses occupy a worker. Cache reads and
+            // joined lookups must not queue behind slow independent requests.
+            // The timeout starts after admission to the network worker.
+            val permits = networkPermits
+            if (permits == null) request() else permits.withPermit { request() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
