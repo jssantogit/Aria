@@ -264,6 +264,47 @@ internal fun canonicalGenreRecentCount(rows: List<CanonicalCatalogSearchRow>, to
         canonicalHomeReleaseIsRecent(it.releaseDate, todayIsoDate, maxAgeDays = 180L) }
         .distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }.count()
 
+/** The repair trigger measures the actual dedicated album rail, not the raw
+ * count of Album rows that may be consumed by other editorial functions. */
+internal fun canonicalGenreNeedsAlbumRepair(
+    genre: CanonicalExploreGenre,
+    rows: List<CanonicalCatalogSearchRow>,
+    todayIsoDate: String,
+): Boolean = canonicalGenreAlbumCoverage(genre, rows, todayIsoDate) < 12
+
+private fun canonicalGenreAlbumCoverage(
+    genre: CanonicalExploreGenre,
+    rows: List<CanonicalCatalogSearchRow>,
+    todayIsoDate: String,
+): Int = canonicalGenreEditorialShelves(genre, rows, todayIsoDate)
+    .firstOrNull { it.catalogRole == CatalogShelfRole.GENRE_ALBUMS }?.items?.size ?: 0
+
+/** A bounded Album-only follow-up may improve coverage but cannot erase the
+ * verified recent-release floor or lower the prior dedicated singles floor.
+ * Used by both Android and the live diagnostic. */
+internal fun canonicalGenreImprovedAlbumRows(
+    genre: CanonicalExploreGenre,
+    previous: List<CanonicalCatalogSearchRow>,
+    hits: List<MusicBrainzReleaseGroupHit>,
+    albumHits: List<MusicBrainzReleaseGroupHit>,
+    todayIsoDate: String,
+): List<CanonicalCatalogSearchRow>? {
+    val enriched = canonicalPublicGenreRows(hits + albumHits.filter {
+        CanonicalEditorialDiscography.classify(it.primaryType, it.secondaryTypes).isPublishable &&
+            it.primaryType == "Album"
+    }, todayIsoDate)
+    fun coverage(rows: List<CanonicalCatalogSearchRow>, role: CatalogShelfRole): Int =
+        canonicalGenreEditorialShelves(genre, rows, todayIsoDate)
+            .firstOrNull { it.catalogRole == role }?.items?.size ?: 0
+    val previousAlbums = coverage(previous, CatalogShelfRole.GENRE_ALBUMS)
+    if (coverage(enriched, CatalogShelfRole.GENRE_ALBUMS) <= previousAlbums) return null
+    for ((role, floor) in listOf(CatalogShelfRole.GENRE_RELEASES to 4,
+        CatalogShelfRole.GENRE_SINGLES_EPS to 4)) {
+        if (coverage(enriched, role) < minOf(floor, coverage(previous, role))) return null
+    }
+    return enriched
+}
+
 internal fun canonicalGenreEditorialShelves(
     genre: CanonicalExploreGenre,
     rows: List<CanonicalCatalogSearchRow>,
