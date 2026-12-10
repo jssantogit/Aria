@@ -10,9 +10,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +29,9 @@ import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.Song
 import com.music.aria.ui.components.PAGE_GUTTER
+import com.music.aria.sharedui.resources.Res
+import com.music.aria.sharedui.resources.more
+import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
@@ -41,10 +47,12 @@ private fun HomeShelf.expansionIdentity(): CatalogShelfExpansionKey? =
     catalogRole?.let { CatalogShelfExpansionKey(it, title, moreBrowseId, moreParams) }
 
 internal fun catalogShelfExpansionKey(
-    shelves: List<HomeShelf>, shelf: HomeShelf,
+    shelves: List<HomeShelf>, shelf: HomeShelf, canContinue: Boolean = false,
 ): CatalogShelfExpansionKey? {
     val identity = shelf.expansionIdentity() ?: return null
-    if (shelf.items.size <= 4 || shelves.count { it.expansionIdentity() == identity } != 1) return null
+    if (shelf.items.isEmpty() || (shelf.items.size <= 4 && !canContinue) ||
+        shelves.count { it.expansionIdentity() == identity } != 1
+    ) return null
     return identity
 }
 
@@ -102,6 +110,11 @@ internal fun CatalogExpandedShelfPage(
                         item, click, hold, isCurrentItem(item), isCurrentItem(item) && isPlaying,
                     )
                 }
+                if (onLoadMore != null) item {
+                    TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(Res.string.more))
+                    }
+                }
             }
         } else {
             val state = rememberLazyGridState()
@@ -134,6 +147,11 @@ internal fun CatalogExpandedShelfPage(
                                 isPlaying = isCurrentItem(item) && isPlaying,
                                 onArtworkState = artworkState,
                             )
+                        }
+                    }
+                    if (onLoadMore != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                        TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(Res.string.more))
                         }
                     }
                 }
