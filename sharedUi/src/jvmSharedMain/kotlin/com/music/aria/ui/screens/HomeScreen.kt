@@ -426,6 +426,11 @@ fun HomeScreen(
             // Never retain cards from a revoked or replaced catalog snapshot.
             LaunchedEffect(expandedShelf) { onExpandedShelfChange(null) }
         } else {
+            if (expandedShelf.title != shelf.title) {
+                LaunchedEffect(expandedShelf, shelf.title) {
+                    onExpandedShelfChange(expandedShelf.copy(title = shelf.title))
+                }
+            }
             val safePaging = homeUnambiguousModulePagingRoles(live, modulePagingRoles)
             val role = shelf.catalogRole
             CompositionLocalProvider(LocalCatalogResolvedArtwork provides catalogArtwork) {
