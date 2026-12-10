@@ -787,6 +787,7 @@ internal class AppleMusicWebNativeCatalogSession(
     internal var styleAudit: ((String) -> Unit)? = null
     // Aggregate-only trace: no source titles, IDs, URLs or card payloads.
     internal var styleQualityAudit: ((String) -> Unit)? = null
+    internal var homeArtistAudit: ((String) -> Unit)? = null
     private fun traceStyle(tag: String, stage: String, status: String, counts: String = "") {
         styleQualityAudit?.invoke("tag=$tag|stage=$stage|status=$status" +
             counts.takeIf { it.isNotEmpty() }?.let { "|$it" }.orEmpty())
@@ -2155,9 +2156,11 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
             var artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
+            homeArtistAudit?.invoke("stage=room_links|count=${artistIds.size}")
             if (artistIds.size < 8) {
                 val nominations = amsHomeArtistAlbumNominations(shelves, storefront)
                 if (nominations.isNotEmpty()) {
+                    homeArtistAudit?.invoke("stage=album_nominations|count=${nominations.size}")
                     when (val read = gateway.linkedAlbumMetadata(nominations, storefront)) {
                         ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                         ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
@@ -2167,6 +2170,7 @@ internal class AppleMusicWebNativeCatalogSession(
                             val metadata = (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
                             homeSource += metadata.filter { it.id in nominations }
                             artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
+                            homeArtistAudit?.invoke("stage=album_links|rows=${metadata.size}|count=${artistIds.size}")
                         }
                     }
                 }
@@ -2176,11 +2180,14 @@ internal class AppleMusicWebNativeCatalogSession(
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                     is ProviderCallResult.Failed -> {
+                        homeArtistAudit?.invoke("stage=artist_metadata|requested=${artistIds.size}|status=failed")
                         incomplete = incomplete ?: AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED
                     }
                     is ProviderCallResult.Success -> {
                         val rows = (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
-                        amsHomeLinkedArtistShelf(artistIds, rows, storefront)?.let(shelves::add)
+                        val artistShelf = amsHomeLinkedArtistShelf(artistIds, rows, storefront)
+                        homeArtistAudit?.invoke("stage=artist_metadata|requested=${artistIds.size}|returned=${rows.size}|admitted=${artistShelf?.items?.size ?: 0}")
+                        artistShelf?.let(shelves::add)
                     }
                 }
             }
