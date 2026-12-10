@@ -44,6 +44,39 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertTrue(calls.last().endsWith("/view/similar-artists"))
     }
 
+    @Test fun genreArtistMalformedExpandedViewUsesOnlyFreshValidatedReplacement(): Unit = runBlocking {
+        val calls=mutableListOf<String>()
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
+            calls += path
+            when(path) {
+                "/v1/catalog/br/artists/11" -> """{"data":[{"id":"11","type":"artists","attributes":{"name":"Artist"},"views":{"full-albums":{"data":[{"id":"33","type":"albums","attributes":{"name":"Old"}},{"id":"33","type":"albums","attributes":{"name":"Conflict"}}]}}}]}"""
+                "/v1/catalog/br/artists/11/view/full-albums" -> """{"data":[{"id":"44","type":"albums","attributes":{"name":"Replacement"}}]}"""
+                else -> error("Unexpected path $path")
+            }
+        })
+        val gateway=AppleMusicWebEditorialGateway(catalog,gate(editorial))
+        val scoped=gateway.artist("11","br",editorialOnly=true) as ProviderCallResult.Success
+        val artist=(scoped.value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("44"),artist.albums.map { it.id })
+        assertEquals(listOf("/v1/catalog/br/artists/11","/v1/catalog/br/artists/11/view/full-albums"),calls)
+        assertTrue(gateway.artist("11","br") is ProviderCallResult.Failed)
+    }
+
+    @Test fun genreArtistMalformedReplacementRemainsPartialAndDoesNotPublishRejectedRows(): Unit = runBlocking {
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
+            when(path) {
+                "/v1/catalog/br/artists/11" -> """{"data":[{"id":"11","type":"artists","attributes":{"name":"Artist"},"views":{"full-albums":{"data":[{"id":"33","type":"songs","attributes":{"name":"Wrong"}}]}}}]}"""
+                "/v1/catalog/br/artists/11/view/full-albums" -> """{"data":[{"id":"33","type":"songs","attributes":{"name":"Wrong again"}}]}"""
+                else -> error("Unexpected path $path")
+            }
+        })
+        val result=AppleMusicWebEditorialGateway(catalog,gate(editorial))
+            .artist("11","br",editorialOnly=true) as ProviderCallResult.Success
+        val partial=result.value.outcome as AppleMusicWebOutcome.Partial
+        assertTrue(partial.value.albums.isEmpty())
+        assertEquals(1,partial.value.unresolvedShelves[AppleMusicWebArtistShelf.STUDIO_ALBUMS])
+    }
+
     @Test fun genreArtistReadStillReportsMissingConsumedView(): Unit = runBlocking {
         val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
             when(path) {
