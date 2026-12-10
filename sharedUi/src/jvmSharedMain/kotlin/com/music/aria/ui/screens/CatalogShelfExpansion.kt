@@ -41,17 +41,25 @@ data class CatalogShelfExpansionKey(
     val title: String,
     val destination: String?,
     val params: String?,
+    val subtitle: String = "",
 )
 
 private fun HomeShelf.expansionIdentity(): CatalogShelfExpansionKey? =
-    catalogRole?.let { CatalogShelfExpansionKey(it, title, moreBrowseId, moreParams) }
+    catalogRole?.let { CatalogShelfExpansionKey(it, title, moreBrowseId, moreParams, subtitle) }
+
+/** The same identity boundary used by the semantic composer: a verified
+ * native destination survives a translated heading, but anonymous rooms
+ * require their exact title. Distinct editorial evidence must not merge. */
+private fun CatalogShelfExpansionKey.sameModule(other: CatalogShelfExpansionKey): Boolean =
+    role == other.role && destination == other.destination && params == other.params &&
+        subtitle == other.subtitle && (!destination.isNullOrBlank() || title == other.title)
 
 internal fun catalogShelfExpansionKey(
     shelves: List<HomeShelf>, shelf: HomeShelf, canContinue: Boolean = false,
 ): CatalogShelfExpansionKey? {
     val identity = shelf.expansionIdentity() ?: return null
     if (shelf.items.isEmpty() || (shelf.items.size <= 4 && !canContinue) ||
-        shelves.count { it.expansionIdentity() == identity } != 1
+        shelves.count { it.expansionIdentity()?.sameModule(identity) == true } != 1
     ) return null
     return identity
 }
@@ -59,7 +67,7 @@ internal fun catalogShelfExpansionKey(
 internal fun resolveCatalogShelfExpansion(
     shelves: List<HomeShelf>, key: CatalogShelfExpansionKey,
 ): HomeShelf? = shelves.singleOrNull {
-    it.expansionIdentity() == key && it.items.isNotEmpty()
+    it.expansionIdentity()?.sameModule(key) == true && it.items.isNotEmpty()
 }
 
 /** Preserve the editorial distinction between track lists, essential albums and grids. */
