@@ -319,12 +319,17 @@ internal fun canonicalGenreEditorialShelves(
     // Reserve the explicit four-release target before discovery consumes
     // date-verified launches. Never substitute an old release for a recent one.
     val launchSeed = take(fresh, if (eligible.size >= 12) 4 else 1)
-    val albumSeed = take(albums, 1)
-    val singleSeed = take(singles, 1)
+    // A full landing must not spend its album budget on the launch/discovery
+    // rails first. With at least 24 distinct releases there is room for four
+    // launches, twelve albums, four singles/EPs and four discovery cards.
+    // Sparse landings retain the original one-per-format reservation.
+    val fullLanding = eligible.size >= 24
+    val albumSeed = take(albums, if (fullLanding) 12 else 1, diverse = fullLanding)
+    val singleSeed = take(singles, if (fullLanding) 4 else 1, diverse = fullLanding)
     val discoveries = take(featured, if (eligible.size >= 12) 4 else 2, diverse = true)
     val launches = launchSeed + take(fresh, 12 - launchSeed.size)
-    val albumShelf = albumSeed + take(albums, 15, diverse = true)
-    val singleShelf = singleSeed + take(singles, 15, diverse = true)
+    val albumShelf = albumSeed + take(albums, 16 - albumSeed.size, diverse = true)
+    val singleShelf = singleSeed + take(singles, 16 - singleSeed.size, diverse = true)
     val more = take(eligible, 16, diverse = true)
     // The detail heading already names the genre: don't append ' · Rock'
     // to each shelf. Missing evidence omits that shelf, not a fake release.
@@ -574,9 +579,12 @@ internal fun canonicalHomeWithWorldwideEditorial(
                 id != null && id !in selected
             }
             .distinctBy { it.browseId }
-            .take(12)
             .toList()
-        val cards = unique(available)
+        // Discovery and format rails are not observed charts. Keep the
+        // reserved lead but prefer different credits inside a bounded window.
+        val cards = unique(editorialDiversePrefix(available, 12) {
+            editorialCreditKey(it.subtitle)
+        })
         if (cards.isNotEmpty()) shelves.add(HomeShelf(heading, cards, catalogRole = role))
     }
     val unused = publicRows.filterNot {
