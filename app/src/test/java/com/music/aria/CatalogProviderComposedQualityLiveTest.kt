@@ -116,7 +116,7 @@ class CatalogProviderComposedQualityLiveTest {
         println("CATALOG_COMPOSED|provider=$name|surface=$surface|status=${sample.status}" +
             "|admitted=${sample.owner==provider}|input=${sample.inputCount}|scope=" +
             (if (provider==mb && surface!="home") "native_with_public_popularity" else "native_only") +
-            "|styleTarget=${quality.meetsStyleTarget}|ms=$elapsedMs|firstEditorialMs=${firstEditorialMs ?: "none"}|${quality.summary()}")
+            "|signedIndex=not_sampled|styleTarget=${quality.meetsStyleTarget}|ms=$elapsedMs|firstEditorialMs=${firstEditorialMs ?: "none"}|${quality.summary()}")
     }
 
     private suspend fun observeMusicBrainzGenre(
@@ -379,11 +379,15 @@ class CatalogProviderComposedQualityLiveTest {
             cacheRead=ProviderCachedReadAccess {chartGate})
         val homeStart=System.nanoTime()
         val homeFirst=FirstEditorialCard(homeStart)
+        var homeProgress: Observation? = null
         val homeSample=observe {
             when(provider) {
                 mb -> {
                     val landing=scanMusicBrainzHomeLanding(mbSource,today) { rows ->
-                        homeFirst.observe(mb,home(mb,rows=rows))
+                        val projected = home(mb,rows=rows)
+                        homeFirst.observe(mb,projected)
+                        if (projected.first == mb) homeProgress = Observation(
+                            "partial_timeout",projected.second,projected.first,rows.size,homeRows=rows)
                     }
                     val rows=landing.rows
                     val projection=home(mb,rows=rows)
@@ -441,16 +445,21 @@ class CatalogProviderComposedQualityLiveTest {
                 }
             }
         }
-        report(name,provider,"home",homeSample,(System.nanoTime()-homeStart)/1_000_000L,homeFirst.ms)
+        val observedHome = homeSample ?: homeProgress
+        report(name,provider,"home",observedHome,(System.nanoTime()-homeStart)/1_000_000L,homeFirst.ms)
         if(System.getenv("ARIA_CATALOG_HOME_COMMUNITY_LIVE")=="1")
-            observeHomeCommunity(provider,name,homeSample,popularity)
+            observeHomeCommunity(provider,name,observedHome,popularity)
         for(tag in styles) {
             val started=System.nanoTime()
             val first=FirstEditorialCard(started)
+            var genreProgress: Observation? = null
             val sample=observe {
                 when(provider) {
                     mb -> observeMusicBrainzGenre(tag,mbSource,popularity,listOf(mb)) { rows ->
-                        first.observe(mb,genre(mb,tag,rows=rows))
+                        val projected = genre(mb,tag,rows=rows)
+                        first.observe(mb,projected)
+                        if (projected.first == mb) genreProgress = Observation(
+                            "partial_timeout",projected.second,projected.first,rows.size)
                     }
                     apple -> {
                         if(!AppleExploreGenrePolicy.supports(tag)) Observation("no_source_mapping") else {
@@ -483,7 +492,7 @@ class CatalogProviderComposedQualityLiveTest {
                     }
                 }
             }
-            report(name,provider,tag,sample,(System.nanoTime()-started)/1_000_000L,first.ms)
+            report(name,provider,tag,sample ?: genreProgress,(System.nanoTime()-started)/1_000_000L,first.ms)
             if(hybrid) observeSupplement(provider,tag,sample,mbSource,popularity)
         }
         println("CATALOG_COMPOSED_SUMMARY|provider=$name|scenarios=${styles.size+1}")
