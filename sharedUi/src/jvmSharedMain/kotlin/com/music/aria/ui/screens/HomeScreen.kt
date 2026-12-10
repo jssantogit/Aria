@@ -681,9 +681,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             val cardLongPress = if (shelf.items.singleOrNull()?.browseId ==
                 CONTINUE_LISTENING_BROWSE_ID
             ) null else onItemLongPress?.let { hold -> { item: ShelfItem -> hold(item, shelf) } }
-            val expansion = catalogShelfExpansionKey(shelves, shelf)
-            val onExpand = if (expansion != null && onExpandedShelfChange != null)
-                ({ onExpandedShelfChange(expansion) }) else null
             val moduleRole = shelf.catalogRole
             val onRowEndReached: (() -> Unit)? = when {
                 moduleRole != null && moduleRole in safePagingRoles && onModuleRowEnd != null ->
@@ -691,6 +688,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 shelf.title == "Mais do gênero" || shelf.title == "Mais do catálogo" -> onAdditionalGenrePage
                 else -> null
             }
+            val expansion = catalogShelfExpansionKey(shelves, shelf, canContinue = onRowEndReached != null)
+            val onExpand = if (expansion != null && onExpandedShelfChange != null)
+                ({ onExpandedShelfChange(expansion) }) else null
             val presentation = homeShelfPresentation(shelf.title, if (index == heroIndex) 0 else 1, heroIndex != null)
             if (presentation == HomeShelfPresentation.RECENT_COVERS) {
                 RecentShelf(
