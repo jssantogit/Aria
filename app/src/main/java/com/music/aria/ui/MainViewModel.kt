@@ -4836,6 +4836,21 @@ data class MusicBrainzGenreDiscoverySession(
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { null }
             if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
+            // Publish a nonempty, authorized historical landing before the
+            // second rate-limited read. It has no completed snapshot TTL yet.
+            // Never publish an empty interim result (which would trigger fallback).
+            if (retained == null) {
+                val firstPage = (historical as? MusicBrainzCatalogSearchResult.Success)
+                    ?.page?.takeIf { canonicalGenreRawPageValid(it, 0, 60) }
+                val firstRows = canonicalPublicGenreRows(firstPage?.items.orEmpty(), todayIso)
+                if (firstRows.isNotEmpty() && gate.accept(ticket) &&
+                    canonicalGenreEpoch.isCurrent(generation)) {
+                    canonicalGenreSnapshotAtMs = 0L
+                    canonicalGenreSnapshotQuery = query
+                    canonicalGenreSnapshotLease = snapshotLease
+                    _canonicalGenreResults.value = UiState.Success(firstRows)
+                }
+            }
             // The tag-only page can be entirely historical; query the same
             // verified tag over the recent window so 'Lançamentos' isn't
             // accidentally hidden by MusicBrainz relevance ordering.
@@ -4930,24 +4945,26 @@ data class MusicBrainzGenreDiscoverySession(
                     canonicalGenreSnapshotAtMs = 0L
                 }
             }
-            // A relevance-ranked MusicBrainz tag result can be all EPs/singles.
-            // Publish those immediately, then fetch Album-typed tag evidence
-            // separately instead of making the Album shelf disappear.
-            if (!keepLanding && !releasesUnavailable && rows.none {
-                    canonicalEditorialReleaseType(it) == "Album"
-                }) {
+            // Repair the actual dedicated album shelf, not merely an empty
+            // raw Album result. At most one bounded follow-up per landing.
+            if (!keepLanding && !releasesUnavailable &&
+                canonicalGenreNeedsAlbumRepair(selected, rows, todayIso)
+            ) {
                 val additional = try {
                     musicBrainzEditorialSearch.searchAlbumReleaseGroupsForTag(query, 24)
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (_: Exception) { null }
                 if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
-                val albumHits = (additional as? MusicBrainzCatalogSearchResult.Success)
-                    ?.page?.items.orEmpty()
-                if (albumHits.isNotEmpty()) {
-                    val enriched = canonicalPublicGenreRows(
-                        hits + albumHits, todayIso,
+                val albumPage = (additional as? MusicBrainzCatalogSearchResult.Success)
+                    ?.page?.takeIf { canonicalGenreRawPageValid(it, 0, 24) }
+                if (albumPage == null) {
+                    // A failed repair is retryable, not proof of a complete landing.
+                    canonicalGenreSnapshotAtMs = 0L
+                } else {
+                    val enriched = canonicalGenreImprovedAlbumRows(
+                        selected, rows, hits, albumPage.items, todayIso,
                     )
-                    if (enriched.any { canonicalEditorialReleaseType(it) == "Album" }) {
+                    if (enriched != null) {
                         rows = enriched
                         if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
                         _canonicalGenreResults.value = UiState.Success(rows)
