@@ -1790,12 +1790,14 @@ internal fun catalogShelfLayout(role: CatalogShelfRole?, size: Int): CatalogShel
         CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS, CatalogShelfRole.GENRE_POPULAR_SONGS,
         CatalogShelfRole.GENRE_COMMUNITY_SONGS,
     ) -> CatalogShelfLayout.TRACK_COLUMNS
-    role in setOf(CatalogShelfRole.HOME_DISCOVERY, CatalogShelfRole.GENRE_DISCOVERY) -> CatalogShelfLayout.FEATURED_RELEASES
+    role in setOf(CatalogShelfRole.HOME_DISCOVERY, CatalogShelfRole.GENRE_DISCOVERY) ||
+        (size >= 4 && role == CatalogShelfRole.HOME_NEW_THIS_WEEK) -> CatalogShelfLayout.FEATURED_RELEASES
     role in setOf(CatalogShelfRole.HOME_UPDATED_PLAYLISTS, CatalogShelfRole.GENRE_PLAYLISTS,
         CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS, CatalogShelfRole.GENRE_ARTIST_PLAYLISTS) && size >= 4 ->
         CatalogShelfLayout.PLAYLIST_COLUMNS
     role == CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS ||
-        (size >= 4 && role in setOf(CatalogShelfRole.HOME_SINGLES_EPS, CatalogShelfRole.GENRE_SINGLES_EPS)) ->
+        (size >= 4 && role in setOf(CatalogShelfRole.HOME_SINGLES_EPS, CatalogShelfRole.GENRE_SINGLES_EPS,
+            CatalogShelfRole.GENRE_LIVE_ALBUMS)) ->
         CatalogShelfLayout.ESSENTIAL_LIST
     else -> CatalogShelfLayout.STANDARD
 }
