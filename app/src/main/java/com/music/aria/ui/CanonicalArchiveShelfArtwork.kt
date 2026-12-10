@@ -11,6 +11,7 @@ import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.canvas.AppleArtistArtRepository
 import com.music.aria.data.canvas.exactAppleArtistPageUrl
 import com.music.aria.data.catalog.metadata.CoverArtArchive
+import com.music.aria.data.catalog.metadata.CoverArtSize
 import com.music.aria.data.catalog.metadata.RoomMusicBrainzCoverArtStore
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
@@ -89,9 +90,10 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
         ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES,
     ) else null
     val archive = remember(context) {
-        lazy { CoverArtArchive(store = RoomMusicBrainzCoverArtStore(
-            CanonicalCatalogDatabase.get(context).catalogDao(),
-        )) }
+        lazy { CoverArtArchive(
+            store = RoomMusicBrainzCoverArtStore(CanonicalCatalogDatabase.get(context).catalogDao()),
+            networkPermits = publicCatalogArtworkWorkers,
+        ) }
     }
     val workers = publicCatalogArtworkWorkers
     return { browseId, currentArtwork ->
@@ -125,13 +127,11 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
         ) null else key(browseId, gate, artworkTicket, editorialTicket, recordingIdentityTicket, currentArtwork) {
             val image by produceState<String?>(null, id) {
                 val resolved = withContext(Dispatchers.IO) {
-                    workers.withPermit {
-                        if (ProviderRuntime.gateOrNull() !== gate ||
-                            !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
-                            (recordingRelease != null && (recordingIdentityTicket == null || !gate.accept(recordingIdentityTicket)))
-                        ) null else if (group != null) archive.value.findPublicGroupFront(group)
-                        else if (release != null) archive.value.findPublicReleaseFront(release) else null
-                    }
+                    if (ProviderRuntime.gateOrNull() !== gate ||
+                        !gate.accept(artworkTicket) || !gate.accept(editorialTicket) ||
+                        (recordingRelease != null && (recordingIdentityTicket == null || !gate.accept(recordingIdentityTicket)))
+                    ) null else if (group != null) archive.value.findPublicGroupFront(group, CoverArtSize.THUMBNAIL)
+                    else if (release != null) archive.value.findPublicReleaseFront(release) else null
                 }
                 if (ProviderRuntime.gateOrNull() === gate &&
                     gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
