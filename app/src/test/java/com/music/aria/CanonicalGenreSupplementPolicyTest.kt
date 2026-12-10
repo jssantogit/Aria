@@ -18,7 +18,9 @@ class CanonicalGenreSupplementPolicyTest {
     }
 
     @Test fun noSupplementForUnsupportedAppleTagsOrDisabledMusicBrainz() {
-        assertFalse(shouldSupplementAppleGenre("death metal", listOf(apple, mb), UiState.Loading))
+        assertTrue(shouldSupplementAppleGenre("death metal", listOf(apple, mb), UiState.Loading))
+        assertFalse(shouldSupplementAppleGenre("death metal", listOf(apple, mb), UiState.Success(emptyList())))
+        assertFalse(shouldSupplementAppleGenre("soul jazz", listOf(apple, mb), UiState.Loading))
         assertFalse(shouldSupplementAppleGenre("metal", listOf(apple), UiState.Loading))
         assertFalse(shouldSupplementAppleGenre("metal", listOf(mb, apple), UiState.Loading))
         assertFalse(shouldSupplementAppleGenre("invented tag", listOf(apple, mb), UiState.Loading))
