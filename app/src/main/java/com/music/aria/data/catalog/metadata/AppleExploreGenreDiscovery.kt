@@ -212,7 +212,16 @@ internal class AppleExploreGenreDiscovery(
                         matching.isEmpty() -> AppleEditorialReadState.NOT_IN_STOREFRONT
                         else -> found.state
                     },
-                    found.probeReport,
+                    // Even a zero-match native lookup must report an observed
+                    // result rather than disappear from the physical trace.
+                    AppleEditorialProbeReport(
+                        eligibleSeeds = 1, probesMade = 1, matchingProducts = matching.size,
+                        withoutMatchingProducts = if (matching.isEmpty()) 1 else 0,
+                        failedRequests = 0,
+                        incompleteResponses = if (found.state == AppleEditorialReadState.POSSIBLY_TRUNCATED ||
+                            initialDisputed.isNotEmpty()) 1 else 0,
+                        budgetLimited = false, conflictingProducts = initialDisputed.size,
+                    ),
                 )
             }
         }
