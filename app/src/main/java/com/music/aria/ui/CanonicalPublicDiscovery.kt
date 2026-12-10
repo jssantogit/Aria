@@ -293,14 +293,15 @@ internal fun canonicalGenreImprovedAlbumRows(
         CanonicalEditorialDiscography.classify(it.primaryType, it.secondaryTypes).isPublishable &&
             it.primaryType == "Album"
     }, todayIsoDate)
-    fun coverage(rows: List<CanonicalCatalogSearchRow>, role: CatalogShelfRole): Int =
-        canonicalGenreEditorialShelves(genre, rows, todayIsoDate)
-            .firstOrNull { it.catalogRole == role }?.items?.size ?: 0
-    val previousAlbums = coverage(previous, CatalogShelfRole.GENRE_ALBUMS)
-    if (coverage(enriched, CatalogShelfRole.GENRE_ALBUMS) <= previousAlbums) return null
+    val before = canonicalGenreEditorialShelves(genre, previous, todayIsoDate)
+        .associate { it.catalogRole to it.items.size }
+    val after = canonicalGenreEditorialShelves(genre, enriched, todayIsoDate)
+        .associate { it.catalogRole to it.items.size }
+    fun count(counts: Map<CatalogShelfRole?, Int>, role: CatalogShelfRole): Int = counts[role] ?: 0
+    if (count(after, CatalogShelfRole.GENRE_ALBUMS) <= count(before, CatalogShelfRole.GENRE_ALBUMS)) return null
     for ((role, floor) in listOf(CatalogShelfRole.GENRE_RELEASES to 4,
         CatalogShelfRole.GENRE_SINGLES_EPS to 4)) {
-        if (coverage(enriched, role) < minOf(floor, coverage(previous, role))) return null
+        if (count(after, role) < minOf(floor, count(before, role))) return null
     }
     return enriched
 }
