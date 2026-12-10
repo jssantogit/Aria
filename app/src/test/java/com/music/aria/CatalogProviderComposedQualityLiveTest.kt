@@ -315,6 +315,27 @@ class CatalogProviderComposedQualityLiveTest {
         observeHomeCommunity(mb,"musicbrainz",null,client)
     }
 
+    /** Re-observe the one failing MusicBrainz style without replaying all twelve. */
+    @Test fun observeHouseReleaseWindow(): Unit = runBlocking {
+        assumeTrue(System.getenv("ARIA_CATALOG_HOUSE_RELEASE_LIVE") == "1")
+        val sourceGate = gate(mb, caps)
+        val source = MusicBrainzCatalogSearch(MusicBrainzClient(admission = { sourceGate }),
+            capability = ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        val chartGate = gate(lb, setOf(ProviderCapability.CHART_MOST_PLAYED))
+        val popularity = ListenBrainzPopularityClient(
+            transport = KtorListenBrainzPopularityTransport(admission = RateLimitedProviderTransport { chartGate }),
+            cacheRead = ProviderCachedReadAccess { chartGate },
+        )
+        val started = System.nanoTime()
+        val first = FirstEditorialCard(started)
+        val result = observe {
+            observeMusicBrainzGenre("house", source, popularity, listOf(mb)) { rows ->
+                first.observe(mb, genre(mb, "house", rows = rows))
+            }
+        }
+        report("musicbrainz", mb, "house", result, (System.nanoTime() - started) / 1_000_000L, first.ms)
+    }
+
     @Test fun observeFixedCorpus(): Unit = runBlocking {
         assumeTrue(System.getenv("ARIA_CATALOG_COMPOSED_NATIVE_LIVE") == "1")
         val name = requireNotNull(System.getenv("ARIA_CATALOG_COMPOSED_PROVIDER"))
