@@ -725,12 +725,13 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         return resource
     }
 
-    suspend fun artist(id: String, country: String): AppleMusicWebArtist {
+    suspend fun artist(id: String, country: String, editorialOnly: Boolean = false): AppleMusicWebArtist {
         val sf = storefront(country)
         val artistId = resourceId(id, AppleMusicWebKind.ARTIST)
         val raw = detail(sf, AppleMusicWebKind.ARTIST, artistId, mapOf(
-            "views" to listOf("latest-release", "top-songs", "featured-albums",
-                "full-albums", "singles", "similar-artists", "playlists").joinToString(","),
+            "views" to (listOf("latest-release", "top-songs", "featured-albums",
+                "full-albums", "singles") + if (editorialOnly) emptyList()
+                else listOf("similar-artists", "playlists")).joinToString(","),
             "extend" to "artistBio,editorialArtwork,plainEditorialNotes",
             "include" to "genres,station",
         ))
@@ -743,6 +744,10 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         val unresolved = linkedMapOf<AppleMusicWebArtistShelf, Int>()
         val cursors = linkedMapOf<AppleMusicWebArtistShelf,String>()
         suspend fun shelf(shelf: AppleMusicWebArtistShelf): List<AppleMusicWebItem> {
+            // These views belong to the full artist detail, not the genre
+            // acquisition contract. Do not read or recover them in that scope.
+            if (editorialOnly && shelf in setOf(AppleMusicWebArtistShelf.SIMILAR_ARTISTS,
+                    AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)) return emptyList()
             val block = views?.obj(shelf.endpoint.removePrefix("view/"))
             val initial = artistShelfItems(block, sf, shelf)
             if (initial.unresolved.isEmpty()) {
