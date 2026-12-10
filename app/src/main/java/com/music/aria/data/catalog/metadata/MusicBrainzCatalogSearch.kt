@@ -606,6 +606,7 @@ internal class MusicBrainzCatalogSearch(
         fromIsoDate: String,
         throughIsoDate: String,
         limit: Int = 40,
+        offset: Int = 0,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseGroupHit> {
         val musicBrainzTag = safeMusicBrainzGenreTag(tag)
         val date = Regex("^\\d{4}-\\d{2}-\\d{2}$")
@@ -619,7 +620,7 @@ internal class MusicBrainzCatalogSearch(
             "tag:\"$musicBrainzTag\" AND " +
                 "firstreleasedate:[$fromIsoDate TO $throughIsoDate] AND " +
                 "(primarytype:album OR primarytype:ep OR primarytype:single)",
-            limit, 0, fieldedQuery = true,
+            limit, offset, fieldedQuery = true,
         )
     }
 

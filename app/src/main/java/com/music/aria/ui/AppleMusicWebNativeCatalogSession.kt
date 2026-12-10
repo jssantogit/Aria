@@ -707,6 +707,20 @@ internal fun amsHomeLinkedArtistIds(
     return result.toList()
 }
 
+/** Hydrate only displayed, exact album IDs. Credits are used for diversity
+ * of nominations, not for artist identity or cross-catalog matching. */
+internal fun amsHomeArtistAlbumNominations(shelves: List<HomeShelf>, market: String): List<String> {
+    val albums = shelves.filter { it.catalogRole in setOf(
+        CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_NEW_THIS_WEEK,
+    ) }.flatMap { it.items }.mapNotNull { card ->
+        val route = AppleMusicWebNativeRoute.parse(card.browseId) ?: return@mapNotNull null
+        if (route.storefront != market || route.kind != AppleMusicWebKind.ALBUM) return@mapNotNull null
+        route.id to card.subtitle.trim().lowercase(java.util.Locale.ROOT)
+    }.distinctBy { it.first }
+    val diverse = albums.distinctBy { (id, credit) -> credit.ifBlank { id } }
+    return (diverse + albums).distinctBy { it.first }.take(25).map { it.first }
+}
+
 internal fun amsHomeLinkedArtistShelf(
     ids: List<String>, artists: List<AppleMusicWebItem>, market: String,
 ): HomeShelf? {
@@ -2140,7 +2154,23 @@ internal class AppleMusicWebNativeCatalogSession(
                     homeSource += page.items
                 }
             }
-            val artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
+            var artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
+            if (artistIds.size < 8) {
+                val nominations = amsHomeArtistAlbumNominations(shelves, storefront)
+                if (nominations.isNotEmpty()) {
+                    when (val read = gateway.linkedAlbumMetadata(nominations, storefront)) {
+                        ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                        ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                        is ProviderCallResult.Failed ->
+                            incomplete = incomplete ?: AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED
+                        is ProviderCallResult.Success -> {
+                            val metadata = (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+                            homeSource += metadata.filter { it.id in nominations }
+                            artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
+                        }
+                    }
+                }
+            }
             if (artistIds.isNotEmpty()) {
                 when (val read = gateway.linkedArtistMetadata(artistIds, storefront)) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
