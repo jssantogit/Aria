@@ -285,23 +285,28 @@ internal class CoverArtArchive(
      */
     suspend fun findPublicGroupFront(
         groupMbid: String, size: CoverArtSize = CoverArtSize.HERO,
+        requestAllowed: () -> Boolean = { true },
     ): String? {
-        if (!validMbid(groupMbid) || !cachePermitted()) return null
-        return (fetch("public-release-group", groupMbid.lowercase(Locale.ROOT)) as? CoverLookup.Found)
-            ?.urlFor(size)?.takeIf { cachePermitted() }
+        if (!validMbid(groupMbid) || !cachePermitted() || !requestAllowed()) return null
+        return (fetch("public-release-group", groupMbid.lowercase(Locale.ROOT), requestAllowed) as? CoverLookup.Found)
+            ?.urlFor(size)?.takeIf { cachePermitted() && requestAllowed() }
     }
 
     /** Strict Front from the exact, independently proven Official edition. */
-    suspend fun findPublicReleaseFront(releaseMbid: String): String? {
-        if (!validMbid(releaseMbid) || !cachePermitted()) return null
-        return (fetch("public-release", releaseMbid.lowercase(Locale.ROOT)) as? CoverLookup.Found)
-            ?.urlFor(CoverArtSize.THUMBNAIL)?.takeIf { cachePermitted() }
+    suspend fun findPublicReleaseFront(
+        releaseMbid: String, requestAllowed: () -> Boolean = { true },
+    ): String? {
+        if (!validMbid(releaseMbid) || !cachePermitted() || !requestAllowed()) return null
+        return (fetch("public-release", releaseMbid.lowercase(Locale.ROOT), requestAllowed) as? CoverLookup.Found)
+            ?.urlFor(CoverArtSize.THUMBNAIL)?.takeIf { cachePermitted() && requestAllowed() }
     }
 
     private fun CoverLookup.Found.urlFor(size: CoverArtSize): String =
         if (size == CoverArtSize.THUMBNAIL) thumbnailUri ?: uri else uri
 
-    private suspend fun fetch(type: String, mbid: String): CoverLookup {
+    private suspend fun fetch(
+        type: String, mbid: String, requestAllowed: () -> Boolean = { true },
+    ): CoverLookup {
         val key = type to mbid
         while (true) {
             val proposed = CompletableDeferred<CoverLookup>()
@@ -321,7 +326,7 @@ internal class CoverArtArchive(
                 }
             }
             try {
-                val result = fetchUnshared(type, mbid)
+                val result = fetchUnshared(type, mbid, requestAllowed)
                 proposed.complete(result)
                 return result
             } catch (cancelled: CancellationException) {
@@ -336,7 +341,9 @@ internal class CoverArtArchive(
         }
     }
 
-    private suspend fun fetchUnshared(type: String, mbid: String): CoverLookup {
+    private suspend fun fetchUnshared(
+        type: String, mbid: String, requestAllowed: () -> Boolean,
+    ): CoverLookup {
         val now = nowEpochMs()
         val cached = try {
             store.read(type, mbid)
@@ -376,9 +383,12 @@ internal class CoverArtArchive(
         val started = System.nanoTime()
         fun elapsedMs(): Long = ((System.nanoTime() - started) / 1_000_000L)
             .coerceAtLeast(0L)
-        suspend fun request(): CoverArtArchiveResponse? = withTimeoutOrNull(requestTimeoutMs) {
-            val endpoint = type.removePrefix("public-")
-            transport.get("$endpoint/$mbid")
+        suspend fun request(): CoverArtArchiveResponse? {
+            if (!requestAllowed() || !cachePermitted()) return null
+            return withTimeoutOrNull(requestTimeoutMs) {
+                val endpoint = type.removePrefix("public-")
+                transport.get("$endpoint/$mbid")
+            }
         }
         val answer = try {
             // Only actual network misses occupy a worker. Cache reads and
