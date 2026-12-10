@@ -1,0 +1,66 @@
+name: Dynamic catalog — balanced editorial composition
+on:
+  push:
+    branches: [validate/dynamic-catalog-composition-20261210]
+    paths: ['.github/workflows/dynamic-catalog-post-smoke-targeted.yml']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact candidate source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 'a7c8cdc4c16692dc703bf773fdcfd1af9dd2a76c' HEAD
+          test "$(git diff --name-only a7c8cdc4c16692dc703bf773fdcfd1af9dd2a76c HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        run: |
+          printf 'LASTFM_API_KEY=%s\nLASTFM_SECRET=%s\n' "$LASTFM_API_KEY" "$LASTFM_SECRET" > local.properties
+          chmod +x gradlew
+      - name: Compile Android and run focused catalog regressions
+        run: |
+          ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*DynamicCatalogProviderPolicyTest' \
+            --tests '*ProviderCapabilitySettingsPresentationTest' \
+            --tests '*CanonicalGenreTaxonomyTest' \
+            --tests '*AppleExploreGenreEditorialTest' \
+            --tests '*AppleEditorialAndroidPresentationTest' \
+            --tests '*CanonicalHomeEditorialDispatchTest' \
+            --tests '*CanonicalGenreEditorialDispatchTest' \
+            --tests '*CanonicalGenreSupplementPolicyTest' \
+            --tests '*CanonicalSubgenreProviderRoutingTest' \
+            --tests '*CoverArtArchiveFallbackTest' \
+            --tests '*CanonicalPublicArtworkPriorityTest' \
+            --tests '*MusicBrainzShardGenreDiscoveryProjectionTest' \
+            --tests '*LastFmGenreDiscoveryPresentationTest' \
+            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest' \
+            --tests '*AppleMusicWebEditorialUiSessionTest' \
+            --tests '*CatalogSemanticComposerTest' \
+            --tests '*CanonicalPublicDiscoveryTest' \
+            --tests '*EditorialDiversityTest' \
+            --tests '*CatalogSurfaceQualityTest'
+      - name: Shared native shelf regressions
+        run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
+      - name: Upload targeted regression reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dynamic-catalog-targeted-reports
+          path: |
+            app/build/reports/tests/
+            sharedUi/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 3
