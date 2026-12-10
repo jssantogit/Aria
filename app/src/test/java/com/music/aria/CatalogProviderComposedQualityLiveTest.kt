@@ -126,6 +126,10 @@ class CatalogProviderComposedQualityLiveTest {
     ): Observation {
         val historic=(source.searchReleaseGroupsForTag(tag,60) as? MusicBrainzCatalogSearchResult.Success)
             ?.page?.takeIf { canonicalGenreRawPageValid(it,0,60) }
+        // Same progressive publication as Android: first admitted tag page
+        // need not wait for the subsequent recent-window read.
+        val firstRows = canonicalPublicGenreRows(historic?.items.orEmpty(), date)
+        if (firstRows.isNotEmpty()) onReleaseLanding(firstRows)
         val recent=(source.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,40)
             as? MusicBrainzCatalogSearchResult.Success)?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
         var hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
@@ -146,11 +150,21 @@ class CatalogProviderComposedQualityLiveTest {
                 }
             }
         }
-        if(rows.isNotEmpty() && rows.none {canonicalEditorialReleaseType(it)=="Album"}) {
+        val selected = canonicalAllExploreGenres.firstOrNull { it.tag == tag }
+            ?: CanonicalExploreGenre(tag, tag)
+        var repairFailed = false
+        if ((historic != null || recent != null) && canonicalGenreNeedsAlbumRepair(selected, rows, date)) {
             val albums=(source.searchAlbumReleaseGroupsForTag(tag,24)
                 as? MusicBrainzCatalogSearchResult.Success)?.page
-            rows=canonicalPublicGenreRows(hits+albums?.items.orEmpty(),date)
-            onReleaseLanding(rows)
+                ?.takeIf { canonicalGenreRawPageValid(it,0,24) }
+            repairFailed = albums == null
+            val enriched = albums?.let {
+                canonicalGenreImprovedAlbumRows(selected, rows, hits, it.items, date)
+            }
+            if (enriched != null) {
+                rows = enriched
+                onReleaseLanding(rows)
+            }
         }
         val artistPage=(source.searchArtistsForTag(tag,18) as? MusicBrainzCatalogSearchResult.Success)?.page
             ?.takeIf { canonicalGenreRawPageValid(it,0,18) }
@@ -167,7 +181,7 @@ class CatalogProviderComposedQualityLiveTest {
         val (owner,shelves)=genre(mb,tag,rows=rows,artists=CanonicalGenreArtistSnapshot(tag,artists),
             popular=rank?.let {CanonicalGenrePopularSnapshot(tag,recordings,it.observations)},
             ordered=ordered)
-        return Observation(if(historic==null || recent==null || artistPage==null ||
+        return Observation(if(historic==null || recent==null || repairFailed || artistPage==null ||
             recordingPage==null || (recordings.isNotEmpty() && rank==null)) "partial" else "sampled",
             shelves,owner,rows.size)
     }
