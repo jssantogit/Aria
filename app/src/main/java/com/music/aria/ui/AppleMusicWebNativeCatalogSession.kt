@@ -1028,7 +1028,16 @@ internal class AppleMusicWebNativeCatalogSession(
         if (curated is ProviderCallResult.Failed &&
             (curated.cause as? AppleMusicWebHttpException)?.status in setOf(401,403,429)) return curated
         if (!editorialCurrent() || !gate.accept(searchTicket)) return ProviderCallResult.Stale
-        val tracks = trackStyleShelf(tag,storefront,styleArtistCache)
+        // Curator modules already prove releases and artists. Use their
+        // coverage only to budget the optional direct-metadata enrichment,
+        // never to claim exact style membership for their native items.
+        val curatedOutcome = (curated as? ProviderCallResult.Success)?.value
+        val curatedShelves = when (curatedOutcome) {
+            is AppleMusicWebOutcome.Complete -> curatedOutcome.value.shelves
+            is AppleMusicWebOutcome.Partial -> curatedOutcome.value.shelves
+            else -> emptyList()
+        }
+        val tracks = trackStyleShelf(tag,storefront,styleArtistCache,curatedShelves)
         if (!editorialCurrent() || !gate.accept(searchTicket) || tracks == ProviderCallResult.Stale)
             return ProviderCallResult.Stale
         if (tracks is ProviderCallResult.Failed &&
@@ -1687,7 +1696,8 @@ internal class AppleMusicWebNativeCatalogSession(
         }
 
     private suspend fun trackStyleShelf(tag: String, storefront: String,
-        artistCache: MutableMap<String,AppleMusicWebArtist>):
+        artistCache: MutableMap<String,AppleMusicWebArtist>,
+        priorShelves: List<HomeShelf> = emptyList()):
         ProviderCallResult<AmsStyleMetadataDiscovery> = admitted(editorial) { gateway ->
             val songs = mutableListOf<AppleMusicWebItem>()
             val albums = mutableListOf<AppleMusicWebItem>()
@@ -1860,11 +1870,19 @@ internal class AppleMusicWebNativeCatalogSession(
                 AppleMusicWebNativeRoute.parse(it.browseId)?.id
             }.toSet()
             val exactReleaseIds = exactReleases?.items.orEmpty().mapNotNull { it.browseId }.toSet()
-            val related = if ((exactArtistIds.size < 8 || exactReleaseIds.size < 4) &&
+            val directSongs = amsStyleSongShelf(songs,storefront,tag)
+            val priorCoverage = amsStyleCoverage(priorShelves,storefront)
+            val combinedCoverage = amsStyleCoverage(
+                priorShelves + listOfNotNull(exactAlbums,exactArtists,exactReleases,directSongs),storefront)
+            // Preserve direct search and all proof checks. Only skip the costly
+            // artist-owned follow-up when the already observed modules meet
+            // every landing floor; final composition still repairs deficits.
+            val related = if (combinedCoverage.needsEnrichment &&
+                (exactArtistIds.size < 8 || exactReleaseIds.size < 4) &&
                 (exactAlbums != null || exactArtistIds.isNotEmpty())) {
                 when (val enriched = enrichPlaylistStyle(gateway,tag,storefront,
                     exactAlbums?.items.orEmpty(),combined, exactArtistIds,
-                    exactAlbumEvidence=true, knownReleaseIds=exactReleaseIds, artistCache=artistCache,
+                    exactAlbumEvidence=true, knownReleaseIds=exactReleaseIds + priorCoverage.releases, artistCache=artistCache,
                     exactAlbumIds=amsStyleVerifiedLinkedAlbumIds(combined.filter { it.id in provenIds },storefront),
                     exactSongArtistIds=amsStyleExactSongArtistIds(songs,storefront,tag))) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
@@ -1874,7 +1892,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             } else emptyList()
             ProviderCallResult.Success(AmsStyleMetadataDiscovery(exactAlbums,
-                amsStyleSongShelf(songs,storefront,tag),exactArtists,exactReleases,related))
+                directSongs,exactArtists,exactReleases,related))
         }
 
     private suspend fun curatedGenre(tag: String, storefront: String, refresh: Boolean,
