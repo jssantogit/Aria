@@ -48,6 +48,26 @@ class NativeHomeShelfPresentationTest {
         assertNull(catalogShelfExpansionKey(listOf(empty), empty, canContinue = true))
     }
 
+    @Test fun expansionFollowsNativeDestinationAcrossHeadingUpdatesButNeverAmbiguousEvidence() {
+        val role = com.music.aria.data.model.CatalogShelfRole.GENRE_STYLE_ALBUMS
+        val cards = (1..6).map {
+            com.music.aria.data.model.ShelfItem("Album $it", "Artist", null, null, "apple_music_web:br:album:$it")
+        }
+        val shelf = com.music.aria.data.model.HomeShelf("Albums", cards, catalogRole = role)
+            .copy(moreBrowseId = "native:room", moreParams = "exact", subtitle = "Evidence")
+        val key = requireNotNull(catalogShelfExpansionKey(listOf(shelf), shelf))
+        val translated = shelf.copy(title = "Álbuns")
+        assertEquals(translated, resolveCatalogShelfExpansion(listOf(translated), key))
+        assertNull(resolveCatalogShelfExpansion(listOf(shelf, translated), key))
+        assertNull(catalogShelfExpansionKey(listOf(shelf, translated), shelf))
+        assertNull(resolveCatalogShelfExpansion(listOf(translated.copy(subtitle = "Other")), key))
+        assertNull(resolveCatalogShelfExpansion(listOf(translated.copy(moreParams = "other")), key))
+        assertNull(resolveCatalogShelfExpansion(listOf(translated.copy(moreBrowseId = "native:other")), key))
+        val anonymous = shelf.copy(moreBrowseId = null)
+        val anonymousKey = requireNotNull(catalogShelfExpansionKey(listOf(anonymous), anonymous))
+        assertNull(resolveCatalogShelfExpansion(listOf(anonymous.copy(title = "Álbuns")), anonymousKey))
+    }
+
     @Test fun longCountryAndContinuationShelvesCanExpand() {
         val cards = (1..8).map {
             com.music.aria.data.model.ShelfItem("Item $it", "", null, null, "itunes:br:album:$it")
