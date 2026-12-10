@@ -30,6 +30,27 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         assertEquals(listOf("Track 1","Track 2"),rows.map { it.title })
         assertEquals(listOf("Artist 1","Artist 2"),rows.map { it.subtitle })
         assertTrue(rows.all { it.kind==CanonicalSearchKind.RECORDING && it.artworkUri==null })
+        assertTrue(rows.all { it.coverReleaseMbid == id(999).toString() })
+    }
+
+    @Test fun exactIndexArtworkTargetPreservesRecordingNavigationAndActionEvidence() {
+        val result = MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED,
+            listOf(verified(1)), 1, 0, 0,
+        )
+        val rows = musicBrainzShardGenreDiscoveryRows(result)
+        val card = requireNotNull(com.music.aria.ui.musicBrainzShardCommunityShelf(
+            result, emptyList(), emptySet(),
+        )).items.single()
+        assertEquals("catalog:RECORDING:${id(1)}", card.browseId)
+        assertEquals(id(999).toString(), card.recordingArtworkReleaseMbid)
+        assertNull(card.thumbnailUrl)
+        assertEquals(rows.single(), com.music.aria.ui.musicBrainzGenreDiscoverySelection(card, rows))
+        assertNull(com.music.aria.ui.musicBrainzGenreDiscoverySelection(
+            card.copy(recordingArtworkReleaseMbid = id(998).toString()), rows,
+        ))
+        val nil = result.copy(candidates = listOf(verified(1).copy(officialAudioRelease = UUID(0, 0))))
+        assertNull(musicBrainzShardGenreDiscoveryRows(nil).single().coverReleaseMbid)
     }
 
     @Test fun unauthorizedOrExpiredResolutionCannotBecomeUiRows() {
