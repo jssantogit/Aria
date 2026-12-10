@@ -17,18 +17,28 @@ import kotlinx.coroutines.launch
 /** Explicitly labelled video-only playlists are not audio collections.
  * Do not reject a mixed playlist, an album title, or a song containing "video".
  * This conservative label rule is supplemental to native resource-kind admission. */
+private val amsPlaylistCombiningMarks = Regex("\\p{M}+")
+
 internal fun amsExplicitVideoPlaylist(item: ShelfItem): Boolean {
     if (AppleMusicWebNativeRoute.parse(item.browseId)?.kind != AppleMusicWebKind.PLAYLIST) return false
     val title = java.text.Normalizer.normalize(item.title, java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "").trim().lowercase(java.util.Locale.ROOT)
+        .replace(amsPlaylistCombiningMarks, "").trim().lowercase(java.util.Locale.ROOT)
     return title == "videos essenciais" || title.endsWith(": videos essenciais") ||
         title == "essential videos" || title.endsWith(": essential videos")
 }
 
 internal fun amsEditorialAudioShelves(shelves: List<HomeShelf>, excluded: Set<String> = emptySet()): List<HomeShelf> {
-    val rejected = excluded + shelves.flatMap { it.items }.filter(::amsExplicitVideoPlaylist).mapNotNull { it.browseId }
+    // Collect exclusions once across the full landing. A duplicate playlist
+    // route inherits its explicit video-only rejection, even in another room.
+    // Native route parsing and Unicode normalization are not repeated on the
+    // second pass; a positive video classification necessarily has a route.
+    val rejected = excluded.toMutableSet()
+    for (shelf in shelves) for (item in shelf.items) {
+        val route = item.browseId ?: continue
+        if (route !in rejected && amsExplicitVideoPlaylist(item)) rejected += route
+    }
     return shelves.map { shelf -> shelf.copy(items = shelf.items.filterNot {
-        it.browseId in rejected || amsExplicitVideoPlaylist(it)
+        it.browseId in rejected
     }) }.filter { it.items.isNotEmpty() }
 }
 
