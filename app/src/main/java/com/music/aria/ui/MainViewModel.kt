@@ -937,7 +937,9 @@ data class MusicBrainzGenreDiscoverySession(
             BuiltInProviderKeys.DISCOGS, BuiltInProviderKeys.APPLE_MUSIC_WEB),
     )
 
-    private val _catalogEditorialOrder = MutableStateFlow(eligibleEditorialProviders())
+    // Discovery has a narrower authority than source-native detail reads.
+    // Keep full discography eligibility for independent revocation below.
+    private val _catalogEditorialOrder = MutableStateFlow(dynamicCatalogEditorialOrder(eligibleEditorialProviders()))
     val catalogEditorialOrder: StateFlow<List<ProviderKey>> =
         _catalogEditorialOrder.asStateFlow()
 
@@ -3677,6 +3679,10 @@ data class MusicBrainzGenreDiscoverySession(
     }
 
     fun loadAppleHomeEditorial(force: Boolean = false) {
+        if (BuiltInProviderKeys.ITUNES !in _catalogEditorialOrder.value) {
+            clearAppleHomeEditorial()
+            return
+        }
         if (!isCanonicalDiscoverySelected()) return
         if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
         val lease = ProviderReadLease.acquire(
@@ -4186,6 +4192,10 @@ data class MusicBrainzGenreDiscoverySession(
         @Suppress("UNUSED_PARAMETER") rows: List<CanonicalCatalogSearchRow>,
         force: Boolean = false,
     ) {
+        if (BuiltInProviderKeys.ITUNES !in _catalogEditorialOrder.value) {
+            clearAppleGenreEditorial()
+            return
+        }
         if (appleGenreRequestLease?.isCurrent() == false) clearAppleGenreEditorial()
         if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
         if (!com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy.supports(tag)) {
@@ -5510,7 +5520,7 @@ data class MusicBrainzGenreDiscoverySession(
                             previousEditorial &&
                             BuiltInProviderKeys.MUSICBRAINZ in nextEditorial
                         previousEditorial = nextEditorial
-                        _catalogEditorialOrder.value = nextEditorial
+                        _catalogEditorialOrder.value = dynamicCatalogEditorialOrder(nextEditorial)
                         if (BuiltInProviderKeys.MUSICBRAINZ !in nextEditorial) {
                             // These pages contain source-owned MB discography,
                             // never the personal MediaAssets that share MBIDs.

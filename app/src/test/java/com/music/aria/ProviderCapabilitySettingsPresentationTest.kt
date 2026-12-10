@@ -31,6 +31,20 @@ class ProviderCapabilitySettingsPresentationTest {
         assertEquals("Reprodução",ProviderCapability.AUDIO_PLAYBACK.functionSettingsText().title)
     }
 
+    @Test fun dynamicEditorialOwnerDescriptionDoesNotPromiseDiscoveryFromItunes() {
+        val entries = com.music.aria.data.providers.ProviderCapabilityRegistry.inventory()
+        val keys = com.music.aria.data.providers.BuiltInProviderKeys
+        val itunes = entries.single { it.key == keys.ITUNES &&
+            it.capability == ProviderCapability.EDITORIAL_DISCOGRAPHY }
+        assertEquals("Discografia", itunes.functionSettingsText().title)
+        assertTrue(itunes.functionSettingsText().description.contains("não alimenta Início ou Explorar"))
+        for (key in listOf(keys.MUSICBRAINZ, keys.APPLE_MUSIC_WEB)) {
+            val source = entries.single { it.key == key &&
+                it.capability == ProviderCapability.EDITORIAL_DISCOGRAPHY }
+            assertTrue(source.functionSettingsText().description.contains("alimenta Início e Explorar"))
+        }
+    }
+
     @Test fun unavailableFunctionsNeverMasqueradeAsConfigurableReadyControls() {
         assertNull(ProviderReadiness.READY.functionSettingsWarning())
         assertEquals("Configuração necessária",

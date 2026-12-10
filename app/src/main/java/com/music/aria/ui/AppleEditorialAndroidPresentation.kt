@@ -423,12 +423,18 @@ internal fun appleExploreGenreCoverMap(
         appleAlbums.map { it.copy(artworkUrl = null) }, todayIsoDate,
     ).filter { it.storefront == "br" }
     val byId = appleAlbums.groupBy { it.appleScopedId }
+    // Keep the first verified cover for each distinct source label in
+    // candidate order. Classification no longer scans every album per tag.
+    val coversByLabel = linkedMapOf<String?, String>()
+    for (row in verified) {
+        if (coversByLabel.containsKey(row.genre)) continue
+        val cover = byId[row.appleScopedId].orEmpty()
+            .firstNotNullOfOrNull { safeAppleArtwork(it.artworkUrl) } ?: continue
+        coversByLabel[row.genre] = cover
+    }
     return tags.distinct().mapNotNull { tag ->
-        val cover = verified.asSequence().filter { AppleExploreGenrePolicy.matches(tag, it.genre) }
-            .mapNotNull { row ->
-                byId[row.appleScopedId].orEmpty().firstNotNullOfOrNull { safeAppleArtwork(it.artworkUrl) }
-            }.firstOrNull()
-        cover?.let { tag to it }
+        coversByLabel.entries.firstOrNull { AppleExploreGenrePolicy.matches(tag, it.key) }
+            ?.let { tag to it.value }
     }.toMap()
 }
 

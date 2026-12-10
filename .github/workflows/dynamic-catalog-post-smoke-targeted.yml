@@ -1,4 +1,4 @@
-name: Dynamic catalog post-smoke — AMS artist transport and hero geometry
+name: Dynamic catalog — AMS/MusicBrainz ownership boundary
 on:
   push:
     branches: [validate/dynamic-catalog-post-smoke-20261209]
@@ -16,8 +16,8 @@ jobs:
       - name: Verify exact candidate source
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor '5dced2865f89d12f77ebeb0921382f6d063dd6a9' HEAD
-          test "$(git diff --name-only 5dced2865f89d12f77ebeb0921382f6d063dd6a9 HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
+          git merge-base --is-ancestor 'baecbcb0125692b0495c06ce87638f5255d4180f' HEAD
+          test "$(git diff --name-only baecbcb0125692b0495c06ce87638f5255d4180f HEAD)" = '.github/workflows/dynamic-catalog-post-smoke-targeted.yml'
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -32,30 +32,18 @@ jobs:
           chmod +x gradlew
       - name: Compile Android and run focused catalog regressions
         run: |
-          AMS_STYLE_RICHNESS_LIVE=1 ARIA_CATALOG_QUALITY_AGGREGATE_ONLY=1 ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
-            --tests '*AppleMusicWebNativeCatalogSessionTest' \
-            --tests '*AppleMusicWebEditorialGatewayTest' \
-            --tests '*AppleMusicWebTransportPolicyTest' \
-            --tests '*AmsTrackGenreAndHeroLiveTest.composedNativeHomeQuality'
+          ./gradlew --build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*DynamicCatalogProviderPolicyTest' \
+            --tests '*ProviderCapabilitySettingsPresentationTest' \
+            --tests '*CanonicalGenreTaxonomyTest' \
+            --tests '*AppleExploreGenreEditorialTest' \
+            --tests '*AppleEditorialAndroidPresentationTest' \
+            --tests '*CanonicalHomeEditorialDispatchTest' \
+            --tests '*CanonicalGenreEditorialDispatchTest' \
+            --tests '*CanonicalGenreSupplementPolicyTest' \
+            --tests '*CanonicalSubgenreProviderRoutingTest'
       - name: Shared native shelf regressions
         run: ./gradlew --build-cache :sharedUi:jvmTest --tests 'com.music.aria.ui.screens.NativeHomeShelfPresentationTest'
-      - name: Report exact Home observation
-        if: always()
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
-          assert len(files)==1
-          root=ET.parse(files[0]).getroot()
-          assert int(root.attrib['tests'])==1 and int(root.attrib['skipped'])==0
-          lines=[line for node in root.iter('system-out') for line in (node.text or '').splitlines() if line.startswith('AMS_COMPOSED_HOME|')]
-          assert len(lines)==1
-          print(lines[0])
-          stages=[line for node in root.iter('system-out') for line in (node.text or '').splitlines() if line.startswith('AMS_HOME_ARTISTS|')]
-          assert any(line.startswith('AMS_HOME_ARTISTS|stage=room_links|') for line in stages), 'Missing aggregate artist trace'
-          for line in stages: print(line)
-          PY
       - name: Upload targeted regression reports
         if: always()
         uses: actions/upload-artifact@v4
