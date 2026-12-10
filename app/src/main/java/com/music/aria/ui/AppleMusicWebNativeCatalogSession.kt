@@ -1433,7 +1433,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 releaseCoverage() >= 4) break
             val cached = artistCache[artistId]
             // Cache complete, verified results only, scoped to this genre load.
-            val result = if (cached == null) gateway.artist(artistId,market) else null
+            val result = if (cached == null) gateway.artist(artistId,market,editorialOnly=true) else null
             val artist = if (cached != null) cached else when (result) {
                 ProviderCallResult.Denied -> return ProviderCallResult.Denied
                 ProviderCallResult.Stale -> return ProviderCallResult.Stale
@@ -1446,7 +1446,12 @@ internal class AppleMusicWebNativeCatalogSession(
                     is AppleMusicWebOutcome.Complete -> value.value.also {
                         if (it.identity.id==artistId && it.identity.storefront==market) artistCache[artistId]=it
                     }
-                    is AppleMusicWebOutcome.Partial -> { incomplete=true; value.value }
+                    is AppleMusicWebOutcome.Partial -> {
+                        incomplete=true
+                        traceStyle(tag,"artist-read","partial",
+                            "reason=${value.reason.name}|views=${value.value.unresolvedShelves.entries.joinToString(",") { "${it.key.name}:${it.value}" }}")
+                        value.value
+                    }
                     else -> null
                 }
                 null -> null
