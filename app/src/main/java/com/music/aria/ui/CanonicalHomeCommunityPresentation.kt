@@ -6,6 +6,7 @@ import com.music.aria.data.catalog.metadata.ListenBrainzPopularityEvidence
 import com.music.aria.data.catalog.metadata.ListenBrainzSitewideRange
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 
 /** Explicitly different from a weekly trend or a sampled community ranking. */
@@ -49,13 +50,15 @@ internal fun projectCanonicalHomeCommunityShelves(
     val fresh = canonicalSitewideDiscoveryIsFresh(sitewide, nowMs)
     val weeklyRange = sitewide.range == ListenBrainzSitewideRange.WEEK
     val chart = if (fresh) canonicalSitewideCommunityShelf(
-        rows = cachedRows + sitewide.verifiedRows,
+        // Fresh exact Recording evidence wins over a duplicate local projection.
+        rows = sitewide.verifiedRows + cachedRows,
         rankings = sitewide.recordings,
         heading = if (weeklyRange) trendingHeading else CANONICAL_CUMULATIVE_CHART_HEADING,
-    ) else null
+    )?.copy(catalogRole = if (weeklyRange) CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS
+        else CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS) else null
     val community = chart ?: canonicalPublicPopularityShelf(
         rows = cachedRows, evidence = publicPopularity, heading = communityHeading,
-    )
+    )?.copy(catalogRole = CatalogShelfRole.HOME_PUBLIC_SAMPLE_SONGS)
     val artists = canonicalHomeChartArtistsShelf(sitewide,cachedRows,nowMs)
     return CanonicalHomeCommunityShelves(community, artists, chart.takeIf { weeklyRange })
 }

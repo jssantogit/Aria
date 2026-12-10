@@ -606,6 +606,7 @@ internal class MusicBrainzCatalogSearch(
         fromIsoDate: String,
         throughIsoDate: String,
         limit: Int = 40,
+        offset: Int = 0,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseGroupHit> {
         val musicBrainzTag = safeMusicBrainzGenreTag(tag)
         val date = Regex("^\\d{4}-\\d{2}-\\d{2}$")
@@ -619,7 +620,7 @@ internal class MusicBrainzCatalogSearch(
             "tag:\"$musicBrainzTag\" AND " +
                 "firstreleasedate:[$fromIsoDate TO $throughIsoDate] AND " +
                 "(primarytype:album OR primarytype:ep OR primarytype:single)",
-            limit, 0, fieldedQuery = true,
+            limit, offset, fieldedQuery = true,
         )
     }
 
@@ -1200,7 +1201,7 @@ internal fun parseMusicBrainzGenreDirectory(raw: String, offset: Int, limit: Int
         val name = row.name ?: return@mapNotNull null
         if (musicBrainzNativeQueryLabel(name) == null) return@mapNotNull null
         NativeGenreObservation(NativeGenreKey(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
-            null,id,NativeGenreKind.GENRE),name,NativeGenreEvidence.NATIVE_TAXONOMY)
+            null,id,NativeGenreKind.UNSPECIFIED),name,NativeGenreEvidence.NATIVE_TAXONOMY)
     }
     // Retain all observations until the full directory resolves conflicting IDs.
     return MusicBrainzCatalogPage(observed,count,offset,rows.size)

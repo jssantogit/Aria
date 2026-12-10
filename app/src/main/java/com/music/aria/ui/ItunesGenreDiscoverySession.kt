@@ -64,11 +64,12 @@ internal class ItunesGenreDiscoverySession(
         val access = ProviderReadLease.acquire(current, listOf(
             ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
         )) ?: return
-        val products = (seeds + currentEvidence()).distinct()
-        if (observedItunesGenres(products, "br").none { it.key.nativeId !in completed }) return
         if (job?.isActive == true) return
         val now = nowMillis()
         if (lastAttempt?.let { now - it in 0L until 60_000L } == true) return
+        val previousEvidence = currentEvidence()
+        if (seeds.isEmpty() && previousEvidence.isEmpty()) return
+        val completedSnapshot = completed
         owner = current
         lease = access
         lastAttempt = now
@@ -81,15 +82,22 @@ internal class ItunesGenreDiscoverySession(
         }
 
         val task = scope.launch(start = CoroutineStart.LAZY) {
-            val result = withContext(Dispatchers.IO) {
-                probeItunesGenreTaxonomy(source, products, completedLabels = completed,
+            val result = withContext(Dispatchers.IO + ItunesSpeculativeRequest) {
+                // Merging, identity grouping and taxonomy interpretation can
+                // traverse thousands of rows. Never do this on the UI scope.
+                val products = (seeds + previousEvidence).distinct()
+                if (!access.isCurrent() || current !== gate() ||
+                    observedItunesGenres(products, "br").none { it.key.nativeId !in completedSnapshot }
+                ) return@withContext null
+                val batch = probeItunesGenreTaxonomy(source, products, completedLabels = completedSnapshot,
                     communityHintsNow = communityHintsNow)
-            }
+                batch.copy(evidence = batch.evidence.distinct())
+            } ?: return@launch
             if (owner !== current || lease !== access || !isCurrent()) return@launch
             // Raw rows are retained for conflict detection, never used as a
             // replacement for the existing exact-match album shelf.
-            _evidence.value = result.evidence.distinct()
-            completed = completed + (result.attemptedLabels - result.failedLabels)
+            completed = completedSnapshot + (result.attemptedLabels - result.failedLabels)
+            _evidence.value = result.evidence
         }
         job = task
         val unregister = access.cancelJobOnRevoke(task)

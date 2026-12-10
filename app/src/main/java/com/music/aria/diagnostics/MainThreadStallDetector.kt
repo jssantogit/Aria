@@ -58,6 +58,11 @@ internal class MainThreadStallState(
     }
 }
 
+/** A bounded symbolic stack, never arguments, file paths or user payloads. */
+internal fun stallStackSummary(frames: Array<StackTraceElement>): String =
+    frames.take(12).joinToString(" | ") { frame -> "${frame.className}.${frame.methodName}" }
+        .take(1200)
+
 /**
  * Debug-only process watchdog. A main-thread heartbeat is observed from a dedicated
  * lightweight worker. Diagnostics are emitted only when a stalled episode recovers,
@@ -94,10 +99,18 @@ internal object MainThreadStallDetector {
                 }
             }
             val sampler = object : Runnable {
+                private var capturedStack: String? = null
                 override fun run() {
                     val now = SystemClock.elapsedRealtimeNanos()
                     val heartbeatAt = lastMainHeartbeatNanos.get()
                     val delay = (now - heartbeatAt).coerceAtLeast(0L)
+                    // Capture while the UI is blocked, once per episode, not
+                    // after recovery (when the interesting frame is gone).
+                    if (delay >= STALL_THRESHOLD_NANOS && capturedStack == null) {
+                        capturedStack = runCatching {
+                            stallStackSummary(Looper.getMainLooper().thread.stackTrace)
+                        }.getOrDefault("")
+                    }
                     state.sample(delay)?.let { observation ->
                         Diagnostics.event(
                             category = DiagnosticCategory.UI,
@@ -105,8 +118,10 @@ internal object MainThreadStallDetector {
                             level = DiagnosticLevel.WARN,
                             durationNanos = observation.durationNanos,
                             metadata = mapOf("severity" to observation.severity.wireName) +
-                                RuntimeUiStallCorrelation.metadata(now),
+                                RuntimeUiStallCorrelation.metadata(now) +
+                                mapOf("mainStack" to capturedStack.orEmpty()),
                         )
+                        capturedStack = null
                     }
                     workerHandler.postDelayed(this, HEARTBEAT_INTERVAL_MILLIS)
                 }

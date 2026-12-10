@@ -166,7 +166,13 @@ internal fun canonicalDailyPublicPicks(
         }.toList()
 
 /** Static taxonomy is navigation, not invented audio, release, or chart rows. */
-internal data class CanonicalExploreGenre(val tag: String, val title: String, val parentTag: String? = null)
+internal data class CanonicalExploreGenre(
+    val tag: String,
+    val title: String,
+    val parentTag: String? = null,
+    /** Unclassified native styles remain searchable but are not main genres. */
+    val rootEligible: Boolean = true,
+)
 
 internal val canonicalExploreGenres = listOf(
     CanonicalExploreGenre("pop", "Pop"),
@@ -193,7 +199,7 @@ internal fun canonicalExploreGenreShelf(
     verifiedCovers: Map<String, String> = emptyMap(),
     discovered: List<CanonicalExploreGenre> = emptyList(),
 ): HomeShelf =
-    HomeShelf(heading, (canonicalExploreGenres + discovered.filter { it.parentTag == null }).distinctBy { it.tag }.map { genre ->
+    HomeShelf(heading, (canonicalExploreGenres + discovered.filter { it.parentTag == null && it.rootEligible }).distinctBy { it.tag }.map { genre ->
         ShelfItem(
             title = genre.title,
             subtitle = "",
@@ -248,6 +254,12 @@ internal fun canonicalPublicGenreReleaseShelf(
  * Each card occurs in exactly one shelf. A deterministic daily highlight order
  * provides variety without telling the listener it is a measured chart.
  */
+internal fun canonicalGenreRecentCount(rows: List<CanonicalCatalogSearchRow>, todayIsoDate: String): Int =
+    rows.asSequence().filter { it.kind == CanonicalSearchKind.RELEASE_GROUP &&
+        canonicalEditorialReleaseType(it) != null &&
+        canonicalHomeReleaseIsRecent(it.releaseDate, todayIsoDate, maxAgeDays = 180L) }
+        .distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }.count()
+
 internal fun canonicalGenreEditorialShelves(
     genre: CanonicalExploreGenre,
     rows: List<CanonicalCatalogSearchRow>,
@@ -304,11 +316,13 @@ internal fun canonicalGenreEditorialShelves(
             .thenBy { (it.musicBrainzId + todayIsoDate).hashCode() }
             .thenBy { it.musicBrainzId },
     )
-    val launchSeed = take(fresh, 1)
+    // Reserve the explicit four-release target before discovery consumes
+    // date-verified launches. Never substitute an old release for a recent one.
+    val launchSeed = take(fresh, if (eligible.size >= 12) 4 else 1)
     val albumSeed = take(albums, 1)
     val singleSeed = take(singles, 1)
     val discoveries = take(featured, if (eligible.size >= 12) 4 else 2, diverse = true)
-    val launches = launchSeed + take(fresh, 11)
+    val launches = launchSeed + take(fresh, 12 - launchSeed.size)
     val albumShelf = albumSeed + take(albums, 15, diverse = true)
     val singleShelf = singleSeed + take(singles, 15, diverse = true)
     val more = take(eligible, 16, diverse = true)

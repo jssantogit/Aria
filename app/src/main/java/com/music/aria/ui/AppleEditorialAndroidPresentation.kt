@@ -72,8 +72,58 @@ internal fun appleHomeUnshownVerified(
 ): List<ItunesEditorialRelease> {
     val shownIds = initialShelves.flatMap { it.items }
         .mapNotNull { it.browseId }.toSet()
-    return appleHomeEditorialCandidates(sourcePool, todayIsoDate)
-        .filterNot { it.appleScopedId in shownIds }
+    return distinctAppleEditorialEditions(appleHomeEditorialCandidates(sourcePool, todayIsoDate), shownIds)
+}
+
+/** Only exact same-edition evidence can collapse two commercial products.
+ * The raw catalog and direct product routes remain unchanged. No title-only,
+ * release-group-only or UPC-only grouping. Editions with differing track
+ * identities, dates, credits or formats remain individually accessible. */
+private data class AppleEditorialEditionKey(
+    val storefront: String,
+    val artistId: Long,
+    val title: String,
+    val artist: String,
+    val date: String?,
+    val format: ItunesEditorialReleaseFormat,
+    val upc: String?,
+    val exactEdition: String?,
+    val tracks: List<Triple<Int, Int, String>>,
+)
+
+private fun appleEditorialEditionKey(row: ItunesEditorialRelease): AppleEditorialEditionKey? {
+    val artist = row.artistId?.takeIf { it > 0 } ?: return null
+    val count = row.trackCount?.takeIf { it > 0 } ?: return null
+    if (row.tracks.size != count) return null
+    val upc = row.upc?.takeIf { it.matches(Regex("[0-9]{8,14}")) }
+    val edition = row.musicBrainzReleaseId?.lowercase(java.util.Locale.ROOT)?.takeIf {
+        it.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"))
+    }
+    if (upc == null && edition == null) return null
+    val tracks = row.tracks.map { track ->
+        if (track.type != ItunesCatalogItemType.TRACK || track.storefront != row.storefront ||
+            track.collectionId != row.appleCollectionId || track.id <= 0
+        ) return null
+        val disc = track.discNumber?.takeIf { it > 0 } ?: return null
+        val number = track.trackNumber?.takeIf { it > 0 } ?: return null
+        val mbid = row.musicBrainzRecordingIds[track.scopedId]?.lowercase(java.util.Locale.ROOT)
+            ?.takeIf { it.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) }
+        Triple(disc, number, mbid?.let { "mb:$it" } ?: track.scopedId)
+    }.sortedWith(compareBy<Triple<Int, Int, String>> { it.first }.thenBy { it.second })
+    if (tracks.map { it.first to it.second }.distinct().size != count ||
+        row.tracks.map { it.scopedId }.distinct().size != count) return null
+    return AppleEditorialEditionKey(row.storefront, artist, row.title, row.artistName,
+        row.releaseDate, row.displayFormat, upc, edition, tracks)
+}
+
+internal fun distinctAppleEditorialEditions(
+    rows: List<ItunesEditorialRelease>,
+    visibleIds: Set<String> = emptySet(),
+): List<ItunesEditorialRelease> {
+    val seen = rows.filter { it.appleScopedId in visibleIds }.mapNotNull(::appleEditorialEditionKey).toMutableSet()
+    return rows.filter { row ->
+        row.appleScopedId !in visibleIds && (appleEditorialEditionKey(row)?.let(seen::add) != false)
+    }
 }
 
 /** One immutable additional rail; source pool is verified, not a new API page. */
@@ -90,7 +140,7 @@ internal fun appleHomeContinuationShelf(
         .map(ItunesEditorialRelease::asAttributableShelfItem)
         .toList()
     return items.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do catálogo", it)
+        HomeShelf("Mais do catálogo", it, catalogRole = CatalogShelfRole.HOME_CONTINUATION)
     }
 }
 
@@ -191,7 +241,7 @@ internal fun appleFirstHomeShelves(
 ): List<HomeShelf> {
     val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
         ?: return emptyList()
-    val clean = appleHomeEditorialCandidates(appleAlbums, todayIsoDate)
+    val clean = distinctAppleEditorialEditions(appleHomeEditorialCandidates(appleAlbums, todayIsoDate))
         // Source-order is append-stable while public Apple probes complete.
         // Do not re-sort whole shelves every time a newly found album arrives.
     fun cards(releases: List<ItunesEditorialRelease>): List<ShelfItem> =
@@ -249,7 +299,7 @@ internal fun appleFirstHomeShelves(
         if (discovery.isNotEmpty()) add(HomeShelf(discoveryHeading, cards(discovery), catalogRole = CatalogShelfRole.HOME_DISCOVERY))
         if (albums.isNotEmpty()) add(HomeShelf("Álbuns", cards(albums), catalogRole = CatalogShelfRole.HOME_ALBUMS))
         if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", cards(singles), catalogRole = CatalogShelfRole.HOME_SINGLES_EPS))
-        if (other.isNotEmpty()) add(HomeShelf("Outros lançamentos", cards(other)))
+        if (other.isNotEmpty()) add(HomeShelf("Outros lançamentos", cards(other), catalogRole = CatalogShelfRole.HOME_OTHER_RELEASES))
         if (more.isNotEmpty()) add(HomeShelf("Mais para explorar", cards(more), catalogRole = CatalogShelfRole.HOME_MORE))
         addAll(local)
     }
@@ -273,8 +323,8 @@ internal fun appleSourceGenreCandidates(
     // Genre and Home share identity, credit and release-date admission.
     // Resolve conflicting snapshots BEFORE filtering the genre: a second,
     // contradictory genre observation must not disappear behind the filter.
-    return appleHomeEditorialCandidates(appleAlbums, todayIsoDate)
-        .filter { album -> album.storefront == "br" && AppleExploreGenrePolicy.matches(tag, album.genre) }
+    return distinctAppleEditorialEditions(appleHomeEditorialCandidates(appleAlbums, todayIsoDate)
+        .filter { album -> album.storefront == "br" && AppleExploreGenrePolicy.matches(tag, album.genre) })
 }
 
 /** Reveal additional verified Apple products, without moving existing shelves. */
@@ -291,11 +341,9 @@ internal fun appleGenreContinuationShelf(
         .mapNotNull { it.browseId }.toMutableSet()
     val additional = appleSourceGenreCandidates(tag, sourceRows, todayIsoDate)
         .drop(24)
+        .filter { it.appleScopedId !in shownIds }
         .take((revealedCount - 24).coerceIn(0, 176))
         .map(ItunesEditorialRelease::asAttributableShelfItem)
-        .filter { item ->
-            item.browseId?.let(shownIds::add) == true
-        }
     return additional.takeIf { it.isNotEmpty() }?.let {
         HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }

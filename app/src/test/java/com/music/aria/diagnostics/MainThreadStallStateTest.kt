@@ -5,6 +5,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MainThreadStallStateTest {
+    @org.junit.Test fun stackSummaryContainsOnlyBoundedSymbolicFrames() {
+        val frames = Array(30) { StackTraceElement("example.Class$it", "work", "private-file.kt", 123) }
+        val summary = stallStackSummary(frames)
+        org.junit.Assert.assertTrue(summary.contains("example.Class0.work"))
+        org.junit.Assert.assertFalse(summary.contains("private-file"))
+        org.junit.Assert.assertFalse(summary.contains("Class12"))
+        org.junit.Assert.assertTrue(summary.length <= 1200)
+    }
+
     @Test
     fun `delay below threshold never emits a stall`() {
         val state = MainThreadStallState(thresholdNanos = 250_000_000L)

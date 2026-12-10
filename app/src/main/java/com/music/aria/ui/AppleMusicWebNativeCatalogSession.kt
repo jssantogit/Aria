@@ -681,6 +681,65 @@ internal fun projectAppleMusicWebHomeRoom(
     return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it, catalogRole = role) }
 }
 
+/** Nominate only exact linked artists from cards admitted on this Home.
+ * Round-robin room order avoids dedicating the entire batch to one release rail. */
+internal fun amsHomeLinkedArtistIds(
+    shelves: List<HomeShelf>, source: List<AppleMusicWebItem>, market: String,
+): List<String> {
+    val admitted = shelves.filter { it.catalogRole in setOf(
+        CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_NEW_THIS_WEEK,
+        CatalogShelfRole.HOME_TRENDING_SONGS, CatalogShelfRole.HOME_BEST_NEW_SONGS,
+    ) }
+    val linked = source.filter { it.storefront == market &&
+        it.kind in setOf(AppleMusicWebKind.ALBUM, AppleMusicWebKind.SONG) }
+        .groupBy { it.scopedId }.mapValues { (_, rows) ->
+            rows.mapNotNull { it.artistId }.distinct().singleOrNull()
+                ?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) }
+        }
+    val result = linkedSetOf<String>()
+    for (index in 0 until (admitted.maxOfOrNull { it.items.size } ?: 0)) {
+        for (shelf in admitted) {
+            val route = shelf.items.getOrNull(index)?.browseId
+            linked[route]?.let(result::add)
+            if (result.size >= 12) return result.toList()
+        }
+    }
+    return result.toList()
+}
+
+/** Hydrate only displayed, exact album IDs. Credits are used for diversity
+ * of nominations, not for artist identity or cross-catalog matching. */
+internal fun amsHomeArtistAlbumNominations(shelves: List<HomeShelf>, market: String): List<String> {
+    val albums = shelves.filter { it.catalogRole in setOf(
+        CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_NEW_THIS_WEEK,
+    ) }.flatMap { it.items }.mapNotNull { card ->
+        val route = AppleMusicWebNativeRoute.parse(card.browseId) ?: return@mapNotNull null
+        if (route.storefront != market || route.kind != AppleMusicWebKind.ALBUM) return@mapNotNull null
+        route.id to card.subtitle.trim().lowercase(java.util.Locale.ROOT)
+    }.distinctBy { it.first }
+    val diverse = albums.distinctBy { (id, credit) -> credit.ifBlank { id } }
+    return (diverse + albums).distinctBy { it.first }.take(25).map { it.first }
+}
+
+internal fun amsHomeLinkedArtistShelf(
+    ids: List<String>, artists: List<AppleMusicWebItem>, market: String,
+): HomeShelf? {
+    val accepted = artists.filter { it.id in ids && it.storefront == market &&
+        it.kind == AppleMusicWebKind.ARTIST }.groupBy { it.id }
+        .mapNotNull { (id, rows) -> rows.first().takeIf { first ->
+            first.title.isNotBlank() && rows.all { it == first }
+        }?.let { id to it } }.toMap()
+    val cards = ids.distinct().take(12).mapNotNull { id ->
+        val item = accepted[id] ?: return@mapNotNull null
+        val route = AppleMusicWebNativeRoute.parse(item.scopedId) ?: return@mapNotNull null
+        ShelfItem(item.title, "", appleMusicWebArtworkUrl(item.artworkUrl), null,
+            route.browseId, appleStoreUrl = appleMusicWebVerifiedStoreUrl(item))
+    }
+    return cards.takeIf { it.isNotEmpty() }?.let {
+        HomeShelf("Artistas em destaque no catálogo", it, catalogRole = CatalogShelfRole.HOME_MEMBER_ARTISTS)
+    }
+}
+
 /** A provider-native label is exact evidence; no substring or parent fallback. */
 internal fun projectNativeAmsGenreShelf(
     label: String, market: String, kind: AppleMusicWebKind, rows: List<AppleMusicWebItem>,
@@ -728,6 +787,7 @@ internal class AppleMusicWebNativeCatalogSession(
     internal var styleAudit: ((String) -> Unit)? = null
     // Aggregate-only trace: no source titles, IDs, URLs or card payloads.
     internal var styleQualityAudit: ((String) -> Unit)? = null
+    internal var homeArtistAudit: ((String) -> Unit)? = null
     private fun traceStyle(tag: String, stage: String, status: String, counts: String = "") {
         styleQualityAudit?.invoke("tag=$tag|stage=$stage|status=$status" +
             counts.takeIf { it.isNotEmpty() }?.let { "|$it" }.orEmpty())
@@ -2049,6 +2109,7 @@ internal class AppleMusicWebNativeCatalogSession(
             }
             val shelves = mutableListOf<HomeShelf>()
             val continuations = mutableListOf<AmsEditorialRequest>()
+            val homeSource = mutableListOf<AppleMusicWebItem>()
             val seen = hashSetOf<String>()
             var incomplete: AppleMusicWebCompleteness? = null
             for (kind in listOf(AppleMusicWebHomeShelf.RECENT_RELEASES,
@@ -2091,6 +2152,43 @@ internal class AppleMusicWebNativeCatalogSession(
                 projectAppleMusicWebHomeRoom(room, page, storefront, kind, seen)?.let { shelf ->
                     shelves += shelf
                     seen += shelf.items.mapNotNull { it.browseId }
+                    homeSource += page.items
+                }
+            }
+            var artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
+            homeArtistAudit?.invoke("stage=room_links|count=${artistIds.size}")
+            if (artistIds.size < 8) {
+                val nominations = amsHomeArtistAlbumNominations(shelves, storefront)
+                if (nominations.isNotEmpty()) {
+                    homeArtistAudit?.invoke("stage=album_nominations|count=${nominations.size}")
+                    when (val read = gateway.linkedAlbumMetadata(nominations, storefront)) {
+                        ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                        ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                        is ProviderCallResult.Failed ->
+                            incomplete = incomplete ?: AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED
+                        is ProviderCallResult.Success -> {
+                            val metadata = (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+                            homeSource += metadata.filter { it.id in nominations }
+                            artistIds = amsHomeLinkedArtistIds(shelves, homeSource, storefront)
+                            homeArtistAudit?.invoke("stage=album_links|rows=${metadata.size}|count=${artistIds.size}")
+                        }
+                    }
+                }
+            }
+            if (artistIds.isNotEmpty()) {
+                when (val read = gateway.linkedArtistMetadata(artistIds, storefront)) {
+                    ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
+                    ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
+                    is ProviderCallResult.Failed -> {
+                        homeArtistAudit?.invoke("stage=artist_metadata|requested=${artistIds.size}|status=failed")
+                        incomplete = incomplete ?: AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED
+                    }
+                    is ProviderCallResult.Success -> {
+                        val rows = (read.value.outcome as? AppleMusicWebOutcome.Complete)?.value.orEmpty()
+                        val artistShelf = amsHomeLinkedArtistShelf(artistIds, rows, storefront)
+                        homeArtistAudit?.invoke("stage=artist_metadata|requested=${artistIds.size}|returned=${rows.size}|admitted=${artistShelf?.items?.size ?: 0}")
+                        artistShelf?.let(shelves::add)
+                    }
                 }
             }
             ProviderCallResult.Success(when {

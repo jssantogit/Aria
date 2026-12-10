@@ -65,10 +65,14 @@ internal class AppleNativeHomeDiscovery(
             val ids = linkedSetOf<String>()
             for ((index, tag) in tags.withIndex()) {
                 val share = 36 / tags.size + if (index < 36 % tags.size) 1 else 0
-                sourceIdsByGenre.getValue(tag).asSequence()
-                    .filter { it in verified }
-                    .take(share)
-                    .forEach { ids.add(it) }
+                val candidates = sourceIdsByGenre.getValue(tag).mapNotNull(verified::get)
+                // Prefer genuine recent dates, then distinct credited artists.
+                // Stable source order breaks ties; the remainder stays in the verified pool.
+                val ordered = candidates.sortedByDescending { it.releaseDate?.take(10).orEmpty() }
+                val artists = mutableSetOf<Long?>()
+                val diverse = ordered.filter { artists.add(it.artistId) }
+                val chosen = (diverse + ordered).distinctBy { it.appleScopedId }.take(share)
+                chosen.forEach { ids.add(it.appleScopedId) }
             }
             return ids.mapNotNull(verified::get)
         }
@@ -143,8 +147,16 @@ internal class AppleNativeHomeDiscovery(
         // the shelf target, and never reintroduce disputed Apple IDs.
         val finalIds = linkedSetOf<String>()
         balancedSample().forEach { finalIds.add(it.appleScopedId) }
-        verified.keys.forEach { id ->
-            if (finalIds.size < requestedHomeSlots) finalIds.add(id)
+        // Redistribute unused reservations to unseen artists first, then to
+        // remaining products ordered by their actual release date. Keep the
+        // already published balanced prefix stable and never drop pool items.
+        val selectedArtists = finalIds.mapNotNull { verified[it]?.artistId }.toMutableSet()
+        val remaining = verified.values.filter { it.appleScopedId !in finalIds }
+            .sortedByDescending { it.releaseDate?.take(10).orEmpty() }
+        val diverseRemainder = remaining.filter { row -> row.artistId?.let(selectedArtists::add) == true }
+        for (row in diverseRemainder + remaining) {
+            if (finalIds.size >= requestedHomeSlots) break
+            finalIds.add(row.appleScopedId)
         }
         val finalSample = finalIds.mapNotNull(verified::get)
         if (finalSample != lastPublished &&

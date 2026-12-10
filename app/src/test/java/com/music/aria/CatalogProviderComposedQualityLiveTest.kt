@@ -128,9 +128,24 @@ class CatalogProviderComposedQualityLiveTest {
             ?.page?.takeIf { canonicalGenreRawPageValid(it,0,60) }
         val recent=(source.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,40)
             as? MusicBrainzCatalogSearchResult.Success)?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
-        val hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
+        var hits=(historic?.items.orEmpty()+recent?.items.orEmpty()).distinctBy {it.musicBrainzId}
         var rows=canonicalPublicGenreRows(hits,date)
         onReleaseLanding(rows)
+        val recentOffset = recent?.nextOffset
+        if (recentOffset != null && canonicalGenreRecentCount(rows, date) < 4) {
+            val extra=(source.searchRecentReleaseGroupsForTag(tag,today.minusDays(180).toString(),date,
+                limit=40,offset=recentOffset) as? MusicBrainzCatalogSearchResult.Success)
+                ?.page?.takeIf { canonicalGenreRawPageValid(it,recentOffset,40) }
+            if (extra != null) {
+                val combined=(hits+extra.items).distinctBy {it.musicBrainzId}
+                val enriched=canonicalPublicGenreRows(combined,date)
+                if (canonicalGenreRecentCount(enriched,date)>canonicalGenreRecentCount(rows,date)) {
+                    hits=combined
+                    rows=enriched
+                    onReleaseLanding(rows)
+                }
+            }
+        }
         if(rows.isNotEmpty() && rows.none {canonicalEditorialReleaseType(it)=="Album"}) {
             val albums=(source.searchAlbumReleaseGroupsForTag(tag,24)
                 as? MusicBrainzCatalogSearchResult.Success)?.page
@@ -144,7 +159,8 @@ class CatalogProviderComposedQualityLiveTest {
         val recordingPage=(source.searchRecordingsForTag(tag,40) as? MusicBrainzCatalogSearchResult.Success)?.page
             ?.takeIf { canonicalGenreRawPageValid(it,0,40) }
         val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording).distinctBy {it.musicBrainzId}.map {
-                CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
+                CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay,
+                        coverReleaseMbid=it.coverReleaseMbid,coverGroupMbid=it.coverGroupMbid)
             }
         val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
             as? ListenBrainzPopularityFetchResult.Success
@@ -187,7 +203,8 @@ class CatalogProviderComposedQualityLiveTest {
                 ?.page?.takeIf { canonicalGenreRawPageValid(it,0,40) }
             val recordings=recordingPage?.items.orEmpty().filter(::isCuratedMusicBrainzRecording)
                 .distinctBy { it.musicBrainzId }.map {
-                    CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay)
+                    CanonicalCatalogSearchRow(it.musicBrainzId,CanonicalSearchKind.RECORDING,it.title,it.artistDisplay,
+                        coverReleaseMbid=it.coverReleaseMbid,coverGroupMbid=it.coverGroupMbid)
                 }
             val rank=if(recordings.isEmpty()) null else popularity.recordingPopularity(recordings.map {it.musicBrainzId})
                 as? ListenBrainzPopularityFetchResult.Success
@@ -250,7 +267,7 @@ class CatalogProviderComposedQualityLiveTest {
                 return@observe
             }
             val scan=scanCanonicalSitewideMetadata(chart.recordings,emptySet(),
-                lookup={ mbid -> (metadataProvider.lookupRecording(mbid) as? MetadataLookupResult.Success)?.value },
+                lookup={ mbid -> (metadataProvider.lookupOfficialAudioRecording(mbid) as? MetadataLookupResult.Success)?.value },
                 onProgress={ verified ->
                     chartState = snapshot.copy(verifiedRows=canonicalVerifiedSitewideRows(chart.recordings,verified),
                         verifiedArtistRows=canonicalVerifiedSitewideArtistRows(chart.recordings,verified))
@@ -284,7 +301,7 @@ class CatalogProviderComposedQualityLiveTest {
         println("CATALOG_HOME_COMMUNITY|provider=$name|status=${if(result==null && firstChartMs!=null) "partial_timeout" else status}" +
             "|week=$weekStatus|allTime=$cumulativeStatus|range=${if(chartState.fetchedAtMs!=null) chartState.range.apiValue else "none"}" +
             "|independentArtistCandidates=${chartState.independentArtists?.artists?.size ?: 0}|independentArtists=${chartState.independentArtistRows.size}" +
-            "|chartSongs=${chartQuality.songs}|chartArtists=${chartQuality.artists}|firstChartMs=${firstChartMs ?: "none"}" +
+            "|chartSongs=${chartQuality.songs}|chartArtists=${chartQuality.artists}|chartEditionArtwork=${chartQuality.recordingEditionArtworkRoutes}|firstChartMs=${firstChartMs ?: "none"}" +
             "|ms=${(System.nanoTime()-started)/1_000_000L}|${combined.summary()}")
     }
 
@@ -296,6 +313,27 @@ class CatalogProviderComposedQualityLiveTest {
             transport=KtorListenBrainzPopularityTransport(admission=RateLimitedProviderTransport {chartGate}),
             cacheRead=ProviderCachedReadAccess {chartGate})
         observeHomeCommunity(mb,"musicbrainz",null,client)
+    }
+
+    /** Re-observe the one failing MusicBrainz style without replaying all twelve. */
+    @Test fun observeHouseReleaseWindow(): Unit = runBlocking {
+        assumeTrue(System.getenv("ARIA_CATALOG_HOUSE_RELEASE_LIVE") == "1")
+        val sourceGate = gate(mb, caps)
+        val source = MusicBrainzCatalogSearch(MusicBrainzClient(admission = { sourceGate }),
+            capability = ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        val chartGate = gate(lb, setOf(ProviderCapability.CHART_MOST_PLAYED))
+        val popularity = ListenBrainzPopularityClient(
+            transport = KtorListenBrainzPopularityTransport(admission = RateLimitedProviderTransport { chartGate }),
+            cacheRead = ProviderCachedReadAccess { chartGate },
+        )
+        val started = System.nanoTime()
+        val first = FirstEditorialCard(started)
+        val result = observe {
+            observeMusicBrainzGenre("house", source, popularity, listOf(mb)) { rows ->
+                first.observe(mb, genre(mb, "house", rows = rows))
+            }
+        }
+        report("musicbrainz", mb, "house", result, (System.nanoTime() - started) / 1_000_000L, first.ms)
     }
 
     @Test fun observeFixedCorpus(): Unit = runBlocking {

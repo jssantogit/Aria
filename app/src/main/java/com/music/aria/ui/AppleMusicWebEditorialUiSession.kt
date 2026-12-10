@@ -14,6 +14,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** Explicitly labelled video-only playlists are not audio collections.
+ * Do not reject a mixed playlist, an album title, or a song containing "video".
+ * This conservative label rule is supplemental to native resource-kind admission. */
+internal fun amsExplicitVideoPlaylist(item: ShelfItem): Boolean {
+    if (AppleMusicWebNativeRoute.parse(item.browseId)?.kind != AppleMusicWebKind.PLAYLIST) return false
+    val title = java.text.Normalizer.normalize(item.title, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").trim().lowercase(java.util.Locale.ROOT)
+    return title == "videos essenciais" || title.endsWith(": videos essenciais") ||
+        title == "essential videos" || title.endsWith(": essential videos")
+}
+
+internal fun amsEditorialAudioShelves(shelves: List<HomeShelf>, excluded: Set<String> = emptySet()): List<HomeShelf> {
+    val rejected = excluded + shelves.flatMap { it.items }.filter(::amsExplicitVideoPlaylist).mapNotNull { it.browseId }
+    return shelves.map { shelf -> shelf.copy(items = shelf.items.filterNot {
+        it.browseId in rejected || amsExplicitVideoPlaylist(it)
+    }) }.filter { it.items.isNotEmpty() }
+}
+
 internal sealed interface AmsEditorialRequest {
     data class Room(
         val position: AppleMusicWebRoomContinuation,
@@ -309,11 +327,18 @@ internal class AppleMusicWebEditorialUiSession(
         tag: String?, value: UiState<List<HomeShelf>>?, paging: AmsEditorialPaging?,
     ) {
         val previous = _state.value
-        val updated = if (tag == null) previous.copy(home = value ?: UiState.Loading)
-        else previous.copy(genres = if (value == null) previous.genres - tag
-            else previous.genres + (tag to value))
-        _state.value = updated.copy(paging = if (paging == null) previous.paging - tag
-            else previous.paging + (tag to paging))
+        val landing = (value as? UiState.Success)?.data
+        val rejected = landing.orEmpty().flatMap { it.items }
+            .filter(::amsExplicitVideoPlaylist).mapNotNull { it.browseId }.toSet()
+        val safePaging = paging?.copy(rejectedIds = paging.rejectedIds + rejected)
+        val safeValue = if (landing != null) UiState.Success(
+            amsEditorialAudioShelves(landing, safePaging?.rejectedIds.orEmpty())
+        ) else value
+        val updated = if (tag == null) previous.copy(home = safeValue ?: UiState.Loading)
+        else previous.copy(genres = if (safeValue == null) previous.genres - tag
+            else previous.genres + (tag to safeValue))
+        _state.value = updated.copy(paging = if (safePaging == null) previous.paging - tag
+            else previous.paging + (tag to safePaging))
     }
 
     private fun publishPaging(tag: String?, paging: AmsEditorialPaging?) {
@@ -325,13 +350,15 @@ internal class AppleMusicWebEditorialUiSession(
     /** Withdraw newly contradicted IDs from the whole generation in one
      * state publication, including held actions and already paged rails. */
     private fun publishContinuation(tag: String?, shown: List<HomeShelf>, paging: AmsEditorialPaging) {
-        val safeShelves = shown.map { shelf ->
-            shelf.copy(items=shelf.items.filterNot { it.browseId in paging.rejectedIds })
-        }.filter { it.items.isNotEmpty() }
+        val rejected = paging.rejectedIds +
+            (shown.flatMap { it.items } + paging.additional + paging.additionalByHeading.values.flatten())
+                .filter(::amsExplicitVideoPlaylist).mapNotNull { it.browseId }
+        val safeShelves = amsEditorialAudioShelves(shown, rejected)
         val safePaging = paging.copy(
-            additional=paging.additional.filterNot { it.browseId in paging.rejectedIds },
+            rejectedIds = rejected,
+            additional=paging.additional.filterNot { it.browseId in rejected || amsExplicitVideoPlaylist(it) },
             additionalByHeading=paging.additionalByHeading.mapValues { (_,items) ->
-                items.filterNot { it.browseId in paging.rejectedIds }
+                items.filterNot { it.browseId in rejected || amsExplicitVideoPlaylist(it) }
             }.filterValues { it.isNotEmpty() },
         )
         val previous = _state.value

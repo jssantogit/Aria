@@ -429,6 +429,8 @@ data class ShelfItem(
     val appleStoreBadgeUrl: String? = null,
     /** Source-observed sample availability, not permission or a full asset. */
     val hasAudioPreview: Boolean = false,
+    /** Display-only exact Recording -> Release evidence; not a navigation or playback ID. */
+    val recordingArtworkReleaseMbid: String? = null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */
@@ -482,11 +484,17 @@ enum class CatalogShelfRole(val moduleId: String) {
     HOME_MEMBER_ARTISTS("home/member-artists"),
     HOME_NEW_THIS_WEEK("home/new-this-week"),
     HOME_TRENDING_SONGS("home/trending-songs"),
+    HOME_PUBLIC_WEEKLY_SONGS("home/public-weekly-songs"),
+    HOME_PUBLIC_CUMULATIVE_SONGS("home/public-cumulative-songs"),
+    HOME_PUBLIC_SAMPLE_SONGS("home/public-sample-songs"),
     HOME_BEST_NEW_SONGS("home/best-new-songs"),
     HOME_UPDATED_PLAYLISTS("home/updated-playlists"),
     HOME_CITY_CHARTS("home/city-charts"),
     HOME_ON_TOUR("home/on-tour"),
     HOME_COMING_SOON("home/coming-soon"),
+    HOME_COUNTRY_CHARTS("home/country-charts"),
+    HOME_CONTINUATION("home/continuation"),
+    HOME_OTHER_RELEASES("home/other-releases"),
     GENRE_DISCOVERY("genre/discovery"),
     GENRE_RELEASES("genre/releases"),
     GENRE_ALBUMS("genre/albums"),

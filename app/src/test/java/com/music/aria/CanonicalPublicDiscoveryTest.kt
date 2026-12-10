@@ -294,6 +294,25 @@ class CanonicalPublicDiscoveryTest {
         assertTrue(shelves.none { it.title == "Lançamentos" })
     }
 
+    @Test fun fullGenreReservesFourRealRecentReleasesBeforeDiscoveryAndFormatShelves() {
+        val fresh = (1..4).map { i -> recent.copy(
+            musicBrainzId = "81000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Recent album $i", firstReleaseDate = "2026-11-01",
+        ) }
+        val historical = (5..20).map { i -> another.copy(
+            musicBrainzId = "81000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Historical single $i", firstReleaseDate = "2020-01-01",
+        ) }
+        val rows = canonicalPublicGenreRows(fresh + historical, "2026-11-05")
+        val genre = canonicalExploreGenreForBrowseId("catalog:GENRE:house")!!
+        val shelves = canonicalGenreEditorialShelves(genre, rows, "2026-11-05")
+        val releases = shelves.single { it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES }
+        assertEquals(fresh.map { "catalog:RELEASE_GROUP:${it.musicBrainzId}" }.toSet(),
+            releases.items.map { it.browseId }.toSet())
+        val ids = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(ids.distinct().size, ids.size)
+    }
+
     @Test fun nativeGenreDetailBuildsDistinctEditorialSectionsWithoutInventedCharts() {
         val sample = buildList {
             repeat(5) { index ->

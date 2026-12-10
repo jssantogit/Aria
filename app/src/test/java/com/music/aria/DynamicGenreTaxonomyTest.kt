@@ -7,6 +7,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DynamicGenreTaxonomyTest {
+    @Test fun flatMusicBrainzDirectoryDoesNotPromoteUnknownStylesToMainGenres() {
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        fun row(index: Int, name: String) = NativeGenreObservation(
+            NativeGenreKey(mb, null, "12345678-1234-1234-1234-" + index.toString().padStart(12, '0'),
+                NativeGenreKind.UNSPECIFIED), name, NativeGenreEvidence.NATIVE_TAXONOMY,
+        )
+        val observations = listOf(row(1, "country"), row(2, "country pop"), row(3, "cantu a tenore"))
+        val categories = com.music.aria.ui.projectNativeGenreRelations(
+            com.music.aria.ui.observedMusicBrainzExploreGenres(listOf(mb), observations),
+            interpretNativeGenres(observations, listOf(mb)),
+        )
+        val country = categories.single { it.title == "country" }
+        assertEquals(country.tag, categories.single { it.title == "country pop" }.parentTag)
+        val root = com.music.aria.ui.canonicalExploreGenreShelf("Genres", discovered = categories)
+        assertTrue(root.items.any { it.title == "country" })
+        assertFalse(root.items.any { it.title == "country pop" || it.title == "cantu a tenore" })
+        assertTrue(com.music.aria.ui.canonicalExploreGenreRelationsShelf(country, categories)!!.items
+            .any { it.title == "country pop" })
+        assertTrue(com.music.aria.ui.canonicalExploreGenreSearchHits("cantu a tenore", discovered = categories)
+            .any { it.title == "cantu a tenore" })
+    }
+
+    @Test fun amsGenericMusicRootIsNotAnExploreGenre() {
+        val rows = listOf(
+            AppleMusicWebGenre("34", "br", "Música"),
+            AppleMusicWebGenre("35", "br", "Music"),
+            AppleMusicWebGenre("36", "br", "Música Latina"),
+            AppleMusicWebGenre("37", "br", "Música do mundo"),
+        )
+        assertEquals(setOf("36", "37"), observedAmsGenres(rows, "br").map { it.key.nativeId }.toSet())
+    }
+
     @Test fun nativeIdsNotStaticLabelsOwnAmsCategories() {
         val rows = listOf(AppleMusicWebGenre("1","br","Soul Jazz"),
             AppleMusicWebGenre("2","br","Bossa Nova"),
@@ -80,6 +112,7 @@ class DynamicGenreTaxonomyTest {
         val page=requireNotNull(parseMusicBrainzGenreDirectory(raw,0,2))
         assertEquals(2,page.nextOffset)
         assertEquals(id,page.items.single().key.nativeId)
+        assertEquals(NativeGenreKind.UNSPECIFIED,page.items.single().key.kind)
         assertEquals(BuiltInProviderKeys.MUSICBRAINZ,nativeGenreRouteProvider(musicBrainzNativeGenreTag(page.items.single())))
         assertNull(parseMusicBrainzGenreDirectory(raw,1,2))
         assertEquals("soul jazz",musicBrainzNativeQueryLabel("Soul Jazz"))

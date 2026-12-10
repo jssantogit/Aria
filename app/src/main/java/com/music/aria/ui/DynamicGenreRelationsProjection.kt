@@ -24,12 +24,16 @@ internal fun projectNativeGenreRelations(
         rows.singleOrNull()?.let { tag to it.second }
     }.toMap()
     val available = discovered.map { it.tag }.toSet()
+    val editorialAvailable = available + canonicalAllExploreGenres.map { it.tag }
     val tagsByKey = routes.filterKeys { it in available }.entries.associate { it.value to it.key }
     val parentByChild = taxonomy.childrenByParent.entries.flatMap { (parent, children) ->
         children.map { it to parent }
     }.toMap()
     return discovered.distinctBy { it.tag }.map { genre ->
         val parent = routes[genre.tag]?.let(parentByChild::get)?.let(tagsByKey::get)
-        genre.copy(parentTag = parent?.takeIf { it != genre.tag })
+        // Existing editorial edges are navigation only; native relationships
+        // take precedence and an unavailable editorial destination is dropped.
+        val editorialParent = genre.parentTag?.takeIf { it in editorialAvailable && it != genre.tag }
+        genre.copy(parentTag = parent?.takeIf { it != genre.tag } ?: editorialParent)
     }
 }

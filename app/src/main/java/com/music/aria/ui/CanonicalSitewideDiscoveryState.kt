@@ -102,6 +102,8 @@ internal fun canonicalVerifiedSitewideRows(
                 title = title,
                 subtitle = artist,
                 durationMs = metadata.durationMs?.takeIf { it > 0L },
+                coverReleaseMbid = metadata.officialAudioReleaseMbid?.lowercase(Locale.ROOT)
+                    ?.takeIf(validMbid::matches),
             )
         }.take(limit.coerceAtMost(12)).toList()
 }
@@ -138,6 +140,17 @@ internal fun canonicalVerifiedSitewideArtistRows(
     return credits.groupBy { it.musicBrainzId }.values.mapNotNull { rows ->
         rows.firstOrNull()?.takeIf { first -> rows.all { it.title == first.title } }
     }.take(16)
+}
+
+/** Known recording IDs alone do not establish an edition or a usable image.
+ * Within the existing bounded metadata scan, revisit such rows for exact
+ * artwork evidence. Never interpret a missing cover as a different recording. */
+internal fun canonicalSitewideKnownArtworkIds(rows: List<CanonicalCatalogSearchRow>): Set<String> {
+    val editionId = Regex("^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+    return canonicalPublicPopularityCandidates(
+        rows.filter { !it.artworkUri.isNullOrBlank() || it.coverReleaseMbid?.let(editionId::matches) == true },
+        limit = 100,
+    ).toSet()
 }
 
 /** A bounded batch of exact public MBIDs, excluding already catalogued rows.

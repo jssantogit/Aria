@@ -944,6 +944,24 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         return partial?.let { AppleMusicWebOutcome.Partial(result,it) } ?: AppleMusicWebOutcome.Complete(result)
     }
 
+    /** One bounded request for independently linked artist identities. */
+    suspend fun linkedArtistMetadata(ids: List<String>, country: String): List<AppleMusicWebItem> {
+        require(ids.size in 1..12 && ids.distinct().size == ids.size)
+        val sf = storefront(country)
+        ids.forEach { resourceId(it, AppleMusicWebKind.ARTIST) }
+        val body = parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            "/v1/catalog/$sf/artists", mapOf("ids" to ids.joinToString(","))))
+        if ("errors" in body || body["data"] !is JsonArray)
+            throw AppleMusicWebProtocolException("Invalid linked artist metadata envelope")
+        val seen = hashSetOf<String>()
+        return body.objects("data").map { raw ->
+            val id = raw.str("id") ?: throw AppleMusicWebProtocolException("Missing linked artist ID")
+            if (id !in ids || raw.str("type") != "artists" || !seen.add(id))
+                throw AppleMusicWebProtocolException("Wrong linked artist identity")
+            convert(raw, sf) ?: throw AppleMusicWebProtocolException("Invalid linked artist")
+        }
+    }
+
     /** One bounded public metadata batch for already linked albums. */
     suspend fun linkedAlbumMetadata(ids: List<String>, country: String): List<AppleMusicWebItem> {
         require(ids.size in 1..25 && ids.distinct().size == ids.size)

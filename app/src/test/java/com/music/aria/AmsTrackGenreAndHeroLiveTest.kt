@@ -185,6 +185,7 @@ class AmsTrackGenreAndHeroLiveTest {
             AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
                 admission=RateLimitedProviderTransport { gate })),policy)
         }
+        session.homeArtistAudit = { println("AMS_HOME_ARTISTS|$it") }
         val start = System.nanoTime()
         // A timeout is still an observed unavailable scenario. Emit its
         // zero coverage and elapsed time before the admission assertion fails.

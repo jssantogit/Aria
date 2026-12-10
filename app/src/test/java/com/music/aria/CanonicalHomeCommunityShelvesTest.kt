@@ -33,6 +33,7 @@ class CanonicalHomeCommunityShelvesTest {
         val valid=project(state)
         assertEquals("catalog:RECORDING:$song",valid.community!!.items.single().browseId)
         assertEquals(valid.community,valid.weeklyTrending)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_WEEKLY_SONGS, valid.community!!.catalogRole)
         assertEquals("catalog:ARTIST:$artist",valid.weeklyArtists!!.items.single().browseId)
         assertNull(project(state,false).community)
         assertNull(project(state,false).weeklyArtists)
@@ -41,11 +42,29 @@ class CanonicalHomeCommunityShelvesTest {
         assertNull(project(state.copy(verifiedArtistRows=emptyList())).weeklyArtists)
         val cumulative=project(state.copy(range=ListenBrainzSitewideRange.ALL_TIME))
         assertEquals(CANONICAL_CUMULATIVE_CHART_HEADING,cumulative.community!!.title)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.HOME_PUBLIC_CUMULATIVE_SONGS, cumulative.community!!.catalogRole)
         assertNull(cumulative.weeklyTrending)
         assertTrue(cumulative.weeklyArtists!!.items.single().subtitle.contains("todos os tempos"))
         assertFalse(cumulative.weeklyArtists!!.items.single().subtitle.contains("semanal"))
     }
 
+
+    @Test fun freshChartMetadataIsNotShadowedByOlderCoverlessRow() {
+        val now = 1_800_000_000_000L
+        val song = "11111111-1111-4111-8111-111111111111"
+        val edition = "33333333-3333-4333-8333-333333333333"
+        val old = com.music.aria.ui.screens.CanonicalCatalogSearchRow(song,
+            com.music.aria.ui.screens.CanonicalSearchKind.RECORDING, "Song", "Artist")
+        val state = CanonicalSitewideDiscoveryState(
+            recordings = listOf(com.music.aria.data.catalog.metadata.ListenBrainzSitewideRecording(song, 100)),
+            fetchedAtMs = now, upstreamUpdatedAtSeconds = now / 1000,
+            verifiedRows = listOf(old.copy(coverReleaseMbid = edition)),
+        )
+        val current = projectCanonicalHomeCommunityShelves(listOf(old), emptyList(), state,
+            now, true, "Community", "Trending")
+        assertEquals(edition, current.community!!.items.single().recordingArtworkReleaseMbid)
+        assertEquals("catalog:RECORDING:$song", current.community!!.items.single().browseId)
+    }
 
     @Test fun independentWeeklyArtistsDoNotDependOnAnyRecordingChart() {
         val now=1_800_000_000_000L

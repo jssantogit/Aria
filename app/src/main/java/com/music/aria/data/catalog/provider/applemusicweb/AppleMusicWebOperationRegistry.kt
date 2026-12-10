@@ -50,7 +50,8 @@ internal object AppleMusicWebOperationRegistry {
                     "genres" -> parts.size == 4
                     "apple-curators" -> parts.size == 5 && id.matches(parts[4])
                     "artists" -> {
-                        if (parts.size < 5 || !id.matches(parts[4])) false
+                        if (parts.size == 4) true
+                        else if (parts.size < 5 || !id.matches(parts[4])) false
                         else when (parts.size) {
                             5 -> true
                             6 -> parts[5] == "albums"
