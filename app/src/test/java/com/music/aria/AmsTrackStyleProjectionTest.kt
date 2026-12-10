@@ -458,6 +458,18 @@ class AmsTrackStyleProjectionTest {
         assertTrue(coverage.needsEnrichment)
     }
 
+    @Test fun repeatedNativeModulesCannotFulfillDistinctSectionFloor() {
+        val album=com.music.aria.data.model.ShelfItem("Album","Artist",null,null,"apple_music_web:br:album:1")
+        val role=com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES
+        val shelves=(1..5).map { n ->
+            com.music.aria.data.model.HomeShelf("Room $n",listOf(album),catalogRole=role)
+        }
+        val coverage=amsStyleCoverage(shelves,"br")
+        assertEquals(1,coverage.sections)
+        assertEquals(1,coverage.releases.size)
+        assertTrue(coverage.needsEnrichment)
+    }
+
     @Test fun recentHydrationPrefersDatedExactLinkedTracksWithoutTreatingTheirDatesAsAlbumEvidence() {
         val today=java.time.LocalDate.parse("2026-12-01")
         fun track(n: Int)=AppleMusicWebItem(n.toString(),AppleMusicWebKind.SONG,"br","Track $n",
