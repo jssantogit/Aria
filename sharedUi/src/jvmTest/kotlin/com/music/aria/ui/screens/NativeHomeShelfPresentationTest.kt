@@ -134,6 +134,19 @@ class NativeHomeShelfPresentationTest {
         assertEquals(NativeMediaCardMetrics.shelfWidth, NativeMediaCardMetrics.recentCoverWidth)
     }
 
+    @Test fun leadingChartsCannotConsumeTheActualReleaseHero() {
+        fun shelf(role: com.music.aria.data.model.CatalogShelfRole, id: String) =
+            com.music.aria.data.model.HomeShelf("Section", listOf(
+                com.music.aria.data.model.ShelfItem("Card", "", null, null, id)), catalogRole = role)
+        val chart = shelf(com.music.aria.data.model.CatalogShelfRole.HOME_COUNTRY_CHARTS, "catalog:CHART:itunes:br")
+        val artist = shelf(com.music.aria.data.model.CatalogShelfRole.HOME_MEMBER_ARTISTS, "apple_music_web:br:artist:2")
+        val release = shelf(com.music.aria.data.model.CatalogShelfRole.HOME_RELEASES, "apple_music_web:br:album:3")
+        assertEquals(2, catalogEditorialHeroIndex(listOf(chart, artist, release), true))
+        assertNull(catalogEditorialHeroIndex(listOf(chart, artist), true))
+        assertNull(catalogEditorialHeroIndex(listOf(chart, release), false))
+        assertNull(catalogEditorialHeroIndex(listOf(chart.copy(title = "Recents"), release), true))
+    }
+
     @Test fun onlyTheFirstNonRecentShelfCanBeEditorialHero() {
         assertEquals(HomeShelfPresentation.EDITORIAL_HERO, homeShelfPresentation("Lançamentos", 0, true))
         assertEquals(HomeShelfPresentation.SQUARE_SHELF, homeShelfPresentation("Lançamentos", 0, false))
