@@ -313,6 +313,31 @@ class CanonicalPublicDiscoveryTest {
         assertEquals(ids.distinct().size, ids.size)
     }
 
+    @Test fun fullGenreProtectsTwelveAlbumsFromRecentReleaseAndDiscoveryAllocation() {
+        val hits = (1..24).map { i ->
+            (if (i <= 16) recent else another).copy(
+                musicBrainzId = "82000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+                title = "Verified release $i",
+                firstReleaseDate = if (i <= 16) "2026-11-01" else "2020-01-01",
+            )
+        }
+        val rows = canonicalPublicGenreRows(hits, "2026-11-05")
+        val genre = canonicalExploreGenreForBrowseId("catalog:GENRE:house")!!
+        val shelves = canonicalGenreEditorialShelves(genre, rows, "2026-11-05")
+        val byRole = shelves.associateBy { it.catalogRole }
+        val albums = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS]!!.items
+        val releases = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES]!!.items
+        val singles = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_SINGLES_EPS]!!.items
+        val discovery = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_DISCOVERY]!!.items
+        assertEquals(12, albums.size)
+        assertEquals(4, releases.size)
+        assertEquals(4, discovery.size)
+        assertEquals(4, singles.size)
+        val ids = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(24, ids.distinct().size)
+        assertEquals(ids.distinct().size, ids.size)
+    }
+
     @Test fun nativeGenreDetailBuildsDistinctEditorialSectionsWithoutInventedCharts() {
         val sample = buildList {
             repeat(5) { index ->
