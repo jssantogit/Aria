@@ -219,19 +219,19 @@ internal fun amsStyleCoverage(shelves: List<HomeShelf>, market: String): AmsStyl
     val releases = linkedSetOf<String>()
     val releaseRoles = setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_PLAYLIST_RELEASES,
         CatalogShelfRole.GENRE_ARTIST_RELEASES)
-    var sections = 0
+    val sectionIdentities = hashSetOf<Set<String>>()
     for (shelf in shelves) {
-        var valid = false
+        val valid = linkedSetOf<String>()
         for (card in shelf.items) {
             if (card.videoId != null || card.title.isBlank()) continue
             val id = card.browseId ?: continue
             if (amsSongStorefront(id) == market) {
                 songs += id
-                valid = true
+                valid += id
                 continue
             }
             val route = AppleMusicWebNativeRoute.parse(id)?.takeIf { it.storefront == market } ?: continue
-            valid = true
+            valid += id
             when (route.kind) {
                 AppleMusicWebKind.ALBUM -> {
                     albums += id
@@ -241,9 +241,9 @@ internal fun amsStyleCoverage(shelves: List<HomeShelf>, market: String): AmsStyl
                 else -> Unit
             }
         }
-        if (valid) sections++
+        if (valid.isNotEmpty()) sectionIdentities += valid
     }
-    return AmsStyleCoverage(albums, songs, artists, releases, sections)
+    return AmsStyleCoverage(albums, songs, artists, releases, sectionIdentities.size)
 }
 
 /** At most 25 exact linked album nominations per search page. Dates on songs
@@ -1871,9 +1871,12 @@ internal class AppleMusicWebNativeCatalogSession(
             }.toSet()
             val exactReleaseIds = exactReleases?.items.orEmpty().mapNotNull { it.browseId }.toSet()
             val directSongs = amsStyleSongShelf(songs,storefront,tag)
-            val priorCoverage = amsStyleCoverage(priorShelves,storefront)
+            val mergedPrior = amsMergeStyleMetadataShelf(exactAlbums,priorShelves,storefront)
+            val priorCoverage = amsStyleCoverage(mergedPrior.shelves,storefront)
             val combinedCoverage = amsStyleCoverage(
-                priorShelves + listOfNotNull(exactAlbums,exactArtists,exactReleases,directSongs),storefront)
+                (mergedPrior.shelves + listOfNotNull(exactArtists,exactReleases,directSongs))
+                    .map { shelf -> shelf.copy(items=shelf.items.filterNot { it.browseId in mergedPrior.rejectedIds }) },
+                storefront)
             // Preserve direct search and all proof checks. Only skip the costly
             // artist-owned follow-up when the already observed modules meet
             // every landing floor; final composition still repairs deficits.
