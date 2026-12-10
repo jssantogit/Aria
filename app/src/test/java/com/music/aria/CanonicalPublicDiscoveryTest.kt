@@ -313,6 +313,41 @@ class CanonicalPublicDiscoveryTest {
         assertEquals(ids.distinct().size, ids.size)
     }
 
+    @Test fun boundedGenreSampleReservesAlbumHeadroomBehindRecentSingles() {
+        val albums = (1..16).map { i -> recent.copy(
+            musicBrainzId = "83000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Historical album $i", firstReleaseDate = "2020-01-01",
+        ) }
+        val singles = (17..76).map { i -> another.copy(
+            musicBrainzId = "83000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Recent single $i", firstReleaseDate = "2026-11-01",
+        ) }
+        val rows = canonicalPublicGenreRows(singles + albums, "2026-11-05")
+        assertEquals(40, rows.size)
+        assertEquals(16, rows.count { it.releaseKind == "Album" })
+        assertEquals(24, rows.count { it.releaseKind == "Single" })
+    }
+
+    @Test fun homeAlbumRailDiversifiesWithinAdmittedBoundedCreditWindow() {
+        val hits = (1..60).map { i -> recent.copy(
+            musicBrainzId = "84000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Historical album $i",
+            artistDisplay = if (i <= 18) "Repeated artist" else "Artist $i",
+            firstReleaseDate = "2020-01-01",
+        ) }
+        val rows = hits.chunked(40).flatMap {
+            canonicalPublicReleaseRows(it, "2019-01-01", "2026-11-05")
+        }
+        val home = canonicalHomeWithWorldwideEditorial(
+            emptyList(), rows, "Lançamentos", "Escolha a dedo", "Em alta", null, "2026-11-05",
+        )
+        val albums = home.first { it.title == "Álbuns" }.items
+        assertEquals(12, albums.size)
+        assertEquals(12, albums.map { it.subtitle }.distinct().size)
+        val ids = home.flatMap { it.items }.map { it.browseId }
+        assertEquals(ids.size, ids.distinct().size)
+    }
+
     @Test fun fullGenreProtectsTwelveAlbumsFromRecentReleaseAndDiscoveryAllocation() {
         val hits = (1..24).map { i ->
             (if (i <= 16) recent else another).copy(
