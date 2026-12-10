@@ -52,10 +52,12 @@ internal object AppleExploreGenrePolicy {
         "dark ambient" to setOf("dark ambient"),
         "post-punk" to setOf("post-punk", "post punk"),
     )
+    private val accents = Regex("""\p{M}+""")
+    private val whitespace = Regex("""\s+""")
     private fun normalized(raw: String): String =
         Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
-            .replace(Regex("""\p{M}+"""), "")
-            .lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ")
+            .replace(accents, "")
+            .lowercase(Locale.ROOT).replace(whitespace, " ")
 
     fun supports(tag: String): Boolean = tag in known || itunesNativeGenreLabel(tag) != null
 

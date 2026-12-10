@@ -1916,21 +1916,28 @@ private fun AriaApp(
 
     // Explore genre thumbnails must belong to an Apple product whose own
     // primary genre is independently compatible with that category.
-    val appleExploreGenreCovers = remember(appleHomeReleases, appleGenreReleases,
-        catalogRuntime.amsEditorial.genres, catalogEditorialOrder, canonicalFeedDate) {
-        val homeProducts = (appleHomeReleases as? UiState.Success)?.data.orEmpty()
-        val genreProducts = appleGenreReleases.values.flatMap { state ->
-            (state as? UiState.Success)?.data.orEmpty()
+    val appleExploreGenreCovers = androidx.compose.runtime.key(
+        appleHomeReleases, appleGenreReleases, catalogRuntime.amsEditorial.genres,
+        catalogEditorialOrder, canonicalFeedDate,
+    ) {
+        val covers by produceState<Map<String, String>>(emptyMap()) {
+            value = withContext(Dispatchers.Default) {
+                val homeProducts = (appleHomeReleases as? UiState.Success)?.data.orEmpty()
+                val genreProducts = appleGenreReleases.values.flatMap { state ->
+                    (state as? UiState.Success)?.data.orEmpty()
+                }
+                com.music.aria.ui.orderedAppleExploreGenreCovers(
+                    catalogEditorialOrder,
+                    com.music.aria.ui.appleExploreGenreCoverMap(
+                        appleAlbums = homeProducts + genreProducts,
+                        tags = com.music.aria.ui.canonicalExploreGenres.map { it.tag },
+                        todayIsoDate = canonicalFeedDate,
+                    ),
+                    com.music.aria.ui.amsExploreGenreCoverMap(catalogRuntime.amsEditorial.genres),
+                )
+            }
         }
-        com.music.aria.ui.orderedAppleExploreGenreCovers(
-            catalogEditorialOrder,
-            com.music.aria.ui.appleExploreGenreCoverMap(
-                appleAlbums = homeProducts + genreProducts,
-                tags = com.music.aria.ui.canonicalExploreGenres.map { it.tag },
-                todayIsoDate = canonicalFeedDate,
-            ),
-            com.music.aria.ui.amsExploreGenreCoverMap(catalogRuntime.amsEditorial.genres),
-        )
+        covers
     }
 
     val homeListState = rememberLazyListState()
