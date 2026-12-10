@@ -310,11 +310,13 @@ internal fun canonicalGenreEditorialShelves(
             .thenBy { (it.musicBrainzId + todayIsoDate).hashCode() }
             .thenBy { it.musicBrainzId },
     )
-    val launchSeed = take(fresh, 1)
+    // Reserve the explicit four-release target before discovery consumes
+    // date-verified launches. Never substitute an old release for a recent one.
+    val launchSeed = take(fresh, if (eligible.size >= 12) 4 else 1)
     val albumSeed = take(albums, 1)
     val singleSeed = take(singles, 1)
     val discoveries = take(featured, if (eligible.size >= 12) 4 else 2, diverse = true)
-    val launches = launchSeed + take(fresh, 11)
+    val launches = launchSeed + take(fresh, 12 - launchSeed.size)
     val albumShelf = albumSeed + take(albums, 15, diverse = true)
     val singleShelf = singleSeed + take(singles, 15, diverse = true)
     val more = take(eligible, 16, diverse = true)

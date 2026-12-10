@@ -623,7 +623,11 @@ data class MusicBrainzGenreDiscoverySession(
                     (tagged as? MusicBrainzCatalogSearchResult.Success)?.page?.items.orEmpty()
                         .filter(::isCuratedMusicBrainzRecording).map { hit ->
                             CanonicalCatalogSearchRow(hit.musicBrainzId, CanonicalSearchKind.RECORDING,
-                                hit.title, hit.artistDisplay, artworkUri = null)
+                                hit.title, hit.artistDisplay, artworkUri = null,
+                        coverReleaseMbid = hit.coverReleaseMbid,
+                        coverGroupMbid = hit.coverGroupMbid,
+                        durationMs = hit.durationMs,
+                        artistCreditMbids = hit.artistCreditMbids)
                         },
                 )
             }
@@ -4444,6 +4448,10 @@ data class MusicBrainzGenreDiscoverySession(
                     CanonicalCatalogSearchRow(
                         hit.musicBrainzId, CanonicalSearchKind.RECORDING,
                         hit.title, hit.artistDisplay, artworkUri = null,
+                        coverReleaseMbid = hit.coverReleaseMbid,
+                        coverGroupMbid = hit.coverGroupMbid,
+                        durationMs = hit.durationMs,
+                        artistCreditMbids = hit.artistCreditMbids,
                     )
                 }
             val popularity = if (recordings.isEmpty()) null else try {
@@ -4951,6 +4959,10 @@ data class MusicBrainzGenreDiscoverySession(
                         CanonicalCatalogSearchRow(
                             hit.musicBrainzId, CanonicalSearchKind.RECORDING,
                             hit.title, hit.artistDisplay, artworkUri = null,
+                        coverReleaseMbid = hit.coverReleaseMbid,
+                        coverGroupMbid = hit.coverGroupMbid,
+                        durationMs = hit.durationMs,
+                        artistCreditMbids = hit.artistCreditMbids,
                         )
                     }
                 val admitted = admittedMusicBrainzGenreDiscoveryProofs(recordings)
