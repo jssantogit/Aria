@@ -90,6 +90,22 @@ class NativeHomeShelfPresentationTest {
         assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(com.music.aria.data.model.CatalogShelfRole.HOME_UPDATED_PLAYLISTS, 2))
     }
 
+    @Test fun weeklyReleasesAndLongFormatRailsUseDistinctSharedLayouts() {
+        val weekly = com.music.aria.data.model.CatalogShelfRole.HOME_NEW_THIS_WEEK
+        assertEquals(CatalogShelfLayout.FEATURED_RELEASES, catalogShelfLayout(weekly, 6))
+        assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(weekly, 2))
+        org.junit.Assert.assertFalse(catalogExpansionUsesList(weekly, 6))
+        for (role in listOf(
+            com.music.aria.data.model.CatalogShelfRole.HOME_SINGLES_EPS,
+            com.music.aria.data.model.CatalogShelfRole.GENRE_SINGLES_EPS,
+            com.music.aria.data.model.CatalogShelfRole.GENRE_LIVE_ALBUMS,
+        )) {
+            assertEquals(CatalogShelfLayout.ESSENTIAL_LIST, catalogShelfLayout(role, 6))
+            assertEquals(CatalogShelfLayout.STANDARD, catalogShelfLayout(role, 2))
+            org.junit.Assert.assertTrue(catalogExpansionUsesList(role, 6))
+        }
+    }
+
     @Test fun compactTrackRowsKeepSmallNativeArtworkWithoutRelaxingLargeCardPolicy() {
         val small = "https://is1-ssl.mzstatic.com/image/100x100bb.jpg"
         assertEquals(small, editorialTrackArtworkModel("itunes:br:track:1", small))
