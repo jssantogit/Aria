@@ -44,6 +44,50 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertTrue(calls.last().endsWith("/view/similar-artists"))
     }
 
+    @Test fun genreArtistAbsenceRequiresTwoExactRoot404sInSameStorefront(): Unit = runBlocking {
+        val calls=mutableListOf<Map<String,String>>()
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { capability,path,params ->
+            assertEquals(editorial,capability)
+            assertEquals("/v1/catalog/br/artists/11",path)
+            calls += params
+            throw AppleMusicWebHttpException(404)
+        })
+        val gateway=AppleMusicWebEditorialGateway(catalog,gate(editorial))
+        val result=gateway.artist("11","br",editorialOnly=true) as ProviderCallResult.Success
+        assertTrue(result.value.outcome is AppleMusicWebOutcome.Unavailable)
+        assertEquals(2,calls.size)
+        assertTrue(calls.first().containsKey("views"))
+        assertTrue(calls.last().isEmpty())
+        val full=gateway.artist("11","br")
+        assertTrue(full is ProviderCallResult.Failed)
+        assertEquals(3,calls.size)
+    }
+
+    @Test fun expanded404WithAvailableRootIsNotConfirmedArtistAbsence(): Unit = runBlocking {
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,params ->
+            assertEquals("/v1/catalog/br/artists/11",path)
+            if(params.containsKey("views")) throw AppleMusicWebHttpException(404)
+            """{"data":[{"id":"11","type":"artists","attributes":{"name":"Artist"}}]}"""
+        })
+        val result=AppleMusicWebEditorialGateway(catalog,gate(editorial))
+            .artist("11","br",editorialOnly=true) as ProviderCallResult.Failed
+        assertEquals(404,(result.cause as AppleMusicWebHttpException).status)
+    }
+
+    @Test fun genreArtistConfirmationDoesNotMaskAuthorizationOrTransportFailures(): Unit = runBlocking {
+        for(status in listOf(401,403,429,500)) {
+            val calls=mutableListOf<Map<String,String>>()
+            val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,_,params ->
+                calls += params
+                throw AppleMusicWebHttpException(if(params.containsKey("views")) 404 else status)
+            })
+            val result=AppleMusicWebEditorialGateway(catalog,gate(editorial))
+                .artist("11","br",editorialOnly=true) as ProviderCallResult.Failed
+            assertEquals(status,(result.cause as AppleMusicWebHttpException).status)
+            assertEquals(2,calls.size)
+        }
+    }
+
     @Test fun genreArtistMalformedExpandedViewUsesOnlyFreshValidatedReplacement(): Unit = runBlocking {
         val calls=mutableListOf<String>()
         val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { _,path,_ ->
