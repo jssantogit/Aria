@@ -293,9 +293,15 @@ internal class AppleMusicWebEditorialGateway(
     suspend fun artist(
         id: String,
         country: String,
+        editorialOnly: Boolean = false,
     ): ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebArtist>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
-            val result = catalog.artist(id, storefront)
+            val result = try {
+                catalog.artist(id, storefront, editorialOnly)
+            } catch (unavailable: AppleMusicWebArtistUnavailableException) {
+                if (!editorialOnly) throw unavailable
+                return@guarded AppleMusicWebOutcome.Unavailable("Artist unavailable in storefront")
+            }
             if (result.identity.kind != AppleMusicWebKind.ARTIST ||
                 result.identity.id != id || result.identity.storefront != storefront
             ) throw AppleMusicWebProtocolException("Wrong Apple artist identity")
@@ -355,6 +361,14 @@ internal class AppleMusicWebEditorialGateway(
                 record.tracks.any { it.kind != AppleMusicWebKind.SONG || it.storefront != storefront })
                 throw AppleMusicWebProtocolException("Wrong playlist identity")
             outcome
+        }
+
+    suspend fun linkedArtistMetadata(ids: List<String>, country: String):
+        ProviderCallResult<AppleMusicWebEditorialResult<List<AppleMusicWebItem>>> =
+        guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
+            val rows = catalog.linkedArtistMetadata(ids, storefront)
+            validateItems(rows, storefront, setOf(AppleMusicWebKind.ARTIST))
+            AppleMusicWebOutcome.Complete(rows)
         }
 
     suspend fun linkedAlbumMetadata(ids: List<String>, country: String):

@@ -25,6 +25,7 @@ internal fun canonicalCountryChartShelf(
     provider: ProviderKey = BuiltInProviderKeys.ITUNES,
 ): HomeShelf? = if (!authorized) null else HomeShelf(
     title = heading,
+    catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_COUNTRY_CHARTS,
     items = appleChartTerritories.flatMap { territory ->
         listOf(
             ShelfItem(

@@ -2,6 +2,7 @@ package com.music.aria.data.providers
 
 import android.content.Context
 import android.os.Build
+import com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime
 import com.music.aria.data.lyrics.LyricsSource
 import com.music.aria.data.catalog.provider.opensubsonic.AndroidKeystoreOpenSubsonicCredentialStore
 import com.music.aria.data.catalog.provider.opensubsonic.OpenSubsonicAccountRepository
@@ -79,7 +80,8 @@ internal object ProviderRuntime {
 
     private fun installedDescriptors(sources: List<SourceConfig>): List<ProviderDescriptor> =
         ProviderCapabilityRegistry.descriptorsFrom(
-            ProviderCapabilityRegistry.inventory(sources = sources),
+            ProviderCapabilityRegistry.inventory(sources = sources,
+                musicBrainzIndexConfigured = MusicBrainzIndexAndroidRuntime.configured),
         )
 
     /** Source identity only. This must be evaluated AFTER SourceRegistry.init. */
@@ -105,6 +107,7 @@ internal object ProviderRuntime {
         if (session != null) return
         synchronized(this) {
             if (session != null) return
+            MusicBrainzIndexAndroidRuntime.configure(context)
             val prefs = context.applicationContext.getSharedPreferences(
                 "bit_chord_provider_capabilities", Context.MODE_PRIVATE,
             )
@@ -256,6 +259,9 @@ internal object ProviderRuntime {
             authority.updateListeningSettings(
                 lastfmConfigured = AppSettings.lastfmSessionKey.value.isNotBlank() &&
                     AppSettings.lastfmApiKey.value.isNotBlank(),
+                lastfmPublicConfigured = com.music.aria.data.catalog.metadata.isOfficialLastFmPublicConfiguration(
+                    AppSettings.lastfmEndpoint.value, AppSettings.lastfmApiKey.value,
+                ),
                 listenBrainzConfigured = AppSettings.listenBrainzToken.value.isNotBlank(),
                 lastfmEnabled = lastfmEnabled,
                 listenBrainzEnabled = listenBrainzEnabled,

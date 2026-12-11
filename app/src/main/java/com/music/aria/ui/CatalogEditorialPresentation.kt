@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.ProviderKey
@@ -11,19 +12,48 @@ import com.music.aria.ui.screens.CanonicalSearchKind
 internal data class CatalogEditorialSelection(
     val provider: ProviderKey?,
     val state: UiState<List<HomeShelf>>,
-)
+) {
+    /** Loading is dispatch priority, not permission to expose old page data. */
+    val admittedProvider: ProviderKey? get() = provider.takeIf {
+        (state as? UiState.Success)?.data.orEmpty().any { shelf -> shelf.items.isNotEmpty() }
+    }
+}
+
+/** Selection and dispatch must agree on the same projected content.
+ * A successful transport containing only empty shelves is a settled miss. */
+internal fun nonEmptyEditorialShelfState(state: UiState<List<HomeShelf>>?): UiState<List<HomeShelf>> =
+    when (state) {
+        is UiState.Success -> UiState.Success(state.data.filter { it.items.isNotEmpty() })
+        is UiState.Error -> state
+        else -> UiState.Loading
+    }
+
+/** Dispatch and selection must inspect the identical composed surface.
+ * A wrong-surface or fully suppressed module is not an editorial hit. */
+internal fun composedEditorialShelfState(
+    provider: ProviderKey,
+    surface: CatalogEditorialSurface,
+    state: UiState<List<HomeShelf>>?,
+): UiState<List<HomeShelf>> = when (state) {
+    is UiState.Success -> UiState.Success(composeCatalogEditorialModules(provider, surface, state.data))
+    is UiState.Error -> state
+    else -> UiState.Loading
+}
 
 /** No backend is mandatory; a loading primary cannot be bypassed by stale secondary data. */
 internal fun selectCatalogEditorial(
     ordered: List<ProviderKey>,
     byProvider: Map<ProviderKey, UiState<List<HomeShelf>>>,
+    surface: CatalogEditorialSurface? = null,
 ): CatalogEditorialSelection {
     var lastError: String? = null
     for (provider in ordered) {
         when (val result = byProvider[provider] ?: continue) {
             UiState.Loading -> return CatalogEditorialSelection(provider, UiState.Loading)
-            is UiState.Success -> if (result.data.isNotEmpty()) {
-                return CatalogEditorialSelection(provider, result)
+            is UiState.Success -> {
+                val shelves = if (surface == null) result.data.filter { it.items.isNotEmpty() }
+                else composeCatalogEditorialModules(provider, surface, result.data)
+                if (shelves.isNotEmpty()) return CatalogEditorialSelection(provider, UiState.Success(shelves))
             }
             is UiState.Error -> lastError = result.message
         }
@@ -71,14 +101,21 @@ internal fun personalHomeShelves(shelves: List<HomeShelf>): List<HomeShelf> =
             id.startsWith("local:") || id.startsWith("server:") ||
                 id.startsWith("downloads:")
         }
-        shelf.copy(items = own).takeIf { own.isNotEmpty() }
+        shelf.copy(items = own, catalogRole = null).takeIf { own.isNotEmpty() }
     }
+
+/**
+ * Legacy headings are accepted only for unmigrated shelves during rollout.
+ * An explicit role always wins, even when a different slot shares the title.
+ */
+internal fun HomeShelf.matchesCatalogRole(role: CatalogShelfRole, legacyHeading: String): Boolean =
+    catalogRole?.let { it == role } ?: (title == legacyHeading)
 
 /** MusicBrainz-native public release groups; never turn them into iTunes IDs. */
 internal fun musicBrainzHomeEditorialShelves(
     shelves: List<HomeShelf>,
     releasesHeading: String,
-): List<HomeShelf> = shelves.filter { it.title == releasesHeading }
+): List<HomeShelf> = shelves.filter { it.matchesCatalogRole(CatalogShelfRole.HOME_RELEASES, releasesHeading) }
     .mapNotNull { shelf ->
         val rows = shelf.items.filter { item ->
             item.browseId.orEmpty().startsWith("catalog:RELEASE_GROUP:") ||
@@ -86,6 +123,30 @@ internal fun musicBrainzHomeEditorialShelves(
         }
         shelf.copy(items = rows).takeIf { rows.isNotEmpty() }
     }
+
+/** Historical typed shelves are valid editorial evidence even without a recent launch. */
+internal fun musicBrainzHomeHistoricalShelves(shelves: List<HomeShelf>): List<HomeShelf> =
+    shelves
+        .filter {
+            it.matchesCatalogRole(CatalogShelfRole.HOME_ALBUMS, "Álbuns para descobrir") ||
+                it.matchesCatalogRole(CatalogShelfRole.HOME_SINGLES_EPS, "Singles e EPs")
+        }
+        .mapNotNull { shelf ->
+            // These are independently typed MusicBrainz releases from the
+            // same admitted source, never Apple, local, or server cards.
+            val items = shelf.items.filter { item ->
+                item.browseId.orEmpty().startsWith("catalog:RELEASE_GROUP:") ||
+                    item.browseId.orEmpty().startsWith("catalog:RELEASE:")
+            }
+            shelf.copy(items = items).takeIf { items.isNotEmpty() }
+        }
+
+/** The same evidence boundary is used by dispatch and selection. */
+internal fun musicBrainzHomeAdmittedShelves(
+    shelves: List<HomeShelf>,
+    releasesHeading: String,
+): List<HomeShelf> =
+    musicBrainzHomeEditorialShelves(shelves, releasesHeading) + musicBrainzHomeHistoricalShelves(shelves)
 
 /** Genre membership comes from the typed MusicBrainz tag query, not a title guess. */
 internal fun musicBrainzGenreEditorialShelves(
@@ -106,5 +167,5 @@ internal fun musicBrainzGenreEditorialShelves(
                 browseId = canonicalNativeBrowseId(row),
             )
         }.toList()
-    return if (cards.isEmpty()) emptyList() else listOf(HomeShelf(releasesHeading, cards))
+    return if (cards.isEmpty()) emptyList() else listOf(HomeShelf(releasesHeading, cards, catalogRole = CatalogShelfRole.GENRE_RELEASES))
 }

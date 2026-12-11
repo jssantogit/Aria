@@ -28,6 +28,33 @@ class AppleMusicWebEditorialUiSessionTest {
         ShelfItem(title="Album",subtitle="Artist",thumbnailUrl=null,videoId=null,browseId=album.scopedId)
     ))
 
+    @Test fun explicitlyVideoOnlyPlaylistsDoNotLeakAcrossEditorialShelves() {
+        val video = ShelfItem(title="BTS: vídeos essenciais",subtitle="",thumbnailUrl=null,
+            videoId=null,browseId="apple_music_web:br:playlist:pl.123456")
+        val audio = video.copy(title="BTS: essenciais",browseId="apple_music_web:br:playlist:pl.654321")
+        val mixed = video.copy(title="Songs and videos",browseId="apple_music_web:br:playlist:pl.222222")
+        val albumCard = video.copy(browseId=album.scopedId)
+        assertTrue(amsExplicitVideoPlaylist(video))
+        assertFalse(amsExplicitVideoPlaylist(audio))
+        assertFalse(amsExplicitVideoPlaylist(mixed))
+        assertFalse(amsExplicitVideoPlaylist(albumCard))
+        val shelves = listOf(HomeShelf("Videos",listOf(video)),HomeShelf("Playlists",listOf(
+            video.copy(title="BTS"),audio,mixed,albumCard)))
+        assertEquals(listOf(audio,mixed,albumCard),amsEditorialAudioShelves(shelves).single().items)
+    }
+
+    @Test fun videoExclusionIsIndependentOfRoomOrderAndPreservesOtherCards() {
+        val labeled = ShelfItem("Artist: vídeos essenciais", "", null, null,
+            "apple_music_web:br:playlist:pl.123456")
+        val anonymous = labeled.copy(title = "Artist")
+        val excluded = labeled.copy(title = "Music", browseId = "apple_music_web:br:playlist:pl.222222")
+        val untyped = labeled.copy(title = "Unknown", browseId = null)
+        val input = listOf(HomeShelf("First", listOf(anonymous, excluded, untyped)),
+            HomeShelf("Second", listOf(labeled)))
+        assertEquals(listOf(HomeShelf("First", listOf(untyped))),
+            amsEditorialAudioShelves(input, setOf(requireNotNull(excluded.browseId))))
+    }
+
     @Test fun roomProjectionUsesOnlyExactGlobalAlbumMembership() {
         val kind = AppleMusicWebHomeShelf.RECENT_RELEASES
         val foreign = album.copy(id="11",storefront="us")
@@ -53,6 +80,7 @@ class AppleMusicWebEditorialUiSessionTest {
             listOf(song,wrong,album,song.copy(storefront="us")),4,0,0,null)
         val shelf = projectAppleMusicWebHomeRoom(ref,page,"br",kind)!!
         assertEquals("Músicas em alta",shelf.title)
+        assertEquals(CatalogShelfRole.HOME_TRENDING_SONGS, shelf.catalogRole)
         assertEquals(listOf(song.scopedId),shelf.items.map { it.browseId })
         assertTrue(shelf.items.all { it.videoId == null })
         val foreign = ref.copy(curatorId="10")
@@ -61,6 +89,14 @@ class AppleMusicWebEditorialUiSessionTest {
         val paging = AmsEditorialPaging(additional=extra,additionalByHeading=mapOf("Músicas em alta" to extra))
         val combined = amsHomeWithTrendingContinuation(listOf(shelf),paging).single()
         assertEquals(listOf(song.scopedId,other.scopedId),combined.items.map { it.browseId })
+        val translated = shelf.copy(title = "Trending songs")
+        val translatedCombined = amsHomeWithTrendingContinuation(listOf(translated), paging).single()
+        assertEquals("Trending songs", translatedCombined.title)
+        assertEquals(combined.items, translatedCombined.items)
+        val wrongRole = shelf.copy(catalogRole = CatalogShelfRole.HOME_BEST_NEW_SONGS)
+        val separated = amsHomeWithTrendingContinuation(listOf(wrongRole), paging)
+        assertEquals(wrongRole, separated.first())
+        assertEquals(CatalogShelfRole.HOME_TRENDING_SONGS, separated.last().catalogRole)
         assertNull(amsEditorialContinuationShelf(listOf(shelf),paging,false))
     }
 
@@ -85,6 +121,7 @@ class AppleMusicWebEditorialUiSessionTest {
         val page = roomPage(ref,listOf(album,album.copy(storefront="us")))
         val projected = projectAmsCuratorExtraRoom(curator,"metal",page)!!
         assertEquals("Álbuns essenciais",projected.title)
+        assertEquals(CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS, projected.catalogRole)
         assertEquals(listOf(album.scopedId),projected.items.map { it.browseId })
         assertNull(projectAmsCuratorExtraRoom(curator,"pop",page))
         assertNull(projectAmsCuratorExtraRoom(curator,"metal",page.copy(room=ref.copy(curatorId="999"))))
@@ -92,6 +129,10 @@ class AppleMusicWebEditorialUiSessionTest {
         val paging = AmsEditorialPaging(additional=projected.items,
             additionalByHeading=mapOf(projected.title to projected.items))
         assertEquals(listOf(projected),amsGenreWithPlaylistContinuation(emptyList(),paging))
+        val translated = projected.copy(title = "Essential albums", items = emptyList())
+        assertEquals(listOf(translated.copy(items = projected.items)), amsGenreWithPlaylistContinuation(listOf(translated), paging))
+        val otherEvidence = projected.copy(catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUMS)
+        assertEquals(listOf(otherEvidence, projected), amsGenreWithPlaylistContinuation(listOf(otherEvidence), paging))
         assertNull(amsEditorialContinuationShelf(listOf(projected),paging,true))
         val shared = AppleMusicWebCuratorRef("976439585","br","Apple Music Soul e Funk")
         assertNull(projectAmsCuratorExtraRoom(shared,"soul",page.copy(room=ref.copy(curatorId=shared.id))))
@@ -154,6 +195,43 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(3,calls)
     }
 
+    @Test fun targetedHomeContinuationConsumesOnlyTheRequestedRoom(): Unit = runBlocking {
+        val g = gate()
+        val release = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room, "release-cursor"),
+            homeKind = AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val trending = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room.copy(title = "Músicas em alta"), "song-cursor"),
+            homeKind = AppleMusicWebHomeShelf.TRENDING_SONGS, resourceKind = AppleMusicWebKind.SONG)
+        val role = CatalogShelfRole.HOME_TRENDING_SONGS
+        val song = AppleMusicWebItem("30", AppleMusicWebKind.SONG, "br", "Song",
+            storeUrl = "https://music.apple.com/br/song/title/30")
+        val songShelf = projectAppleMusicWebHomeRoom(trending.position.room,
+            AppleMusicWebRoomPage(trending.position.room, AppleMusicWebKind.SONG, listOf(song), 1, 0, 0, null),
+            "br", AppleMusicWebHomeShelf.TRENDING_SONGS)!!
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this, { g },
+            { ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(shelf), listOf(release, trending)))) },
+            { _, _, _ -> error("unexpected genre") },
+            readNext = { request ->
+                calls += request
+                if (calls.size == 1) ProviderCallResult.Failed(java.io.IOException("temporary"))
+                else ProviderCallResult.Success(AppleMusicWebOutcome.Complete(AmsEditorialPage(listOf(songShelf))))
+            })
+        session.loadHome(); yield()
+        assertEquals(setOf(CatalogShelfRole.HOME_RELEASES,role), session.state.value.paging[null]!!.homeModuleRoles)
+        session.loadHomeModuleNext(CatalogShelfRole.HOME_ALBUMS); yield()
+        assertTrue(calls.isEmpty())
+        session.loadHomeModuleNext(role); yield()
+        assertEquals(listOf(trending), calls)
+        assertEquals(listOf(release, trending), session.state.value.paging[null]!!.pending)
+        session.loadHomeModuleNext(role); yield()
+        assertEquals(listOf(trending, trending), calls)
+        assertEquals(listOf(release), session.state.value.paging[null]!!.pending)
+        assertEquals(setOf(CatalogShelfRole.HOME_RELEASES), session.state.value.paging[null]!!.homeModuleRoles)
+        assertEquals(songShelf.items, session.state.value.paging[null]!!.additional)
+        session.loadHomeModuleNext(role); yield()
+        assertEquals(2, calls.size)
+    }
+
     @Test fun partialRefreshWithdrawsPreviouslyVisibleConflictingCards(): Unit = runBlocking {
         val g = gate()
         val curator = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
@@ -173,13 +251,13 @@ class AppleMusicWebEditorialUiSessionTest {
             readNext = { request ->
                 calls++
                 if (request == next) ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
-                    AmsEditorialPage(listOf(HomeShelf("Lançamentos",listOf(extra))),curator=curator)))
+                    AmsEditorialPage(listOf(HomeShelf("Lançamentos",listOf(extra),catalogRole=CatalogShelfRole.GENRE_RELEASES)),curator=curator)))
                 else ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
                     AmsEditorialPage(emptyList(),curator=curator,rejectedIds=rejected),
                     AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
             })
         session.loadGenre("heavy metal"); yield()
-        session.loadNext("heavy metal"); yield()
+        session.loadGenreModuleNext("heavy metal",CatalogShelfRole.GENRE_RELEASES); yield()
         assertTrue(session.containsCard("heavy metal",original))
         assertTrue(session.containsCard("heavy metal",extra))
         session.loadNext("heavy metal"); yield()
@@ -325,4 +403,203 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(UiState.Loading,session.state.value.home)
         assertTrue(session.state.value.genres.isEmpty())
     }
+    @Test fun genreModulesRetryIndependentlyAndRejectCompletedCursorCycles(): Unit = runBlocking {
+        val g = gate()
+        val curator = AppleMusicWebCuratorRef("976439543", "br", "Apple Music Metal")
+        val extraRoom = room.copy(curatorId = curator.id, title = "Álbuns essenciais")
+        val playlistRoom = room.copy(id = "124", curatorId = curator.id, title = "Playlists")
+        val essentials = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(extraRoom, "albums-cursor"),
+            curator = curator, tag = "metal",
+        )
+        val playlists = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(playlistRoom, "playlists-cursor"),
+            curator = curator, tag = "metal", resourceKind = AppleMusicWebKind.PLAYLIST,
+        )
+        val albumRole = CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS
+        val playlistRole = CatalogShelfRole.GENRE_PLAYLISTS
+        val initialAlbum = shelf.copy(title = "Álbuns essenciais", catalogRole = albumRole)
+        val extraAlbum = initialAlbum.items.single().copy(browseId = "apple_music_web:br:album:11")
+        val playlist = ShelfItem(title = "Playlist", subtitle = "", thumbnailUrl = null, videoId = null,
+            browseId = "apple_music_web:br:playlist:pl.123456")
+        val playlistShelf = HomeShelf("Playlists", listOf(playlist), catalogRole = playlistRole)
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this, { g }, { error("unexpected Home") },
+            { _, _, _ -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(initialAlbum), listOf(essentials, playlists)))) },
+            readNext = { request ->
+                calls += request
+                when {
+                    request == essentials && calls.count { it == essentials } == 1 ->
+                        ProviderCallResult.Failed(java.io.IOException("temporary"))
+                    request == playlists -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                        AmsEditorialPage(listOf(playlistShelf), listOf(playlists))))
+                    else -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                        AmsEditorialPage(listOf(initialAlbum.copy(items = listOf(extraAlbum))))))
+                }
+            })
+        session.loadGenre("metal"); yield()
+        assertEquals(setOf(albumRole, playlistRole), session.state.value.paging["metal"]!!.moduleRoles("metal"))
+        session.loadGenreModuleNext("metal", albumRole); yield()
+        assertTrue(session.state.value.paging["metal"]!!.moduleFailed("metal", albumRole))
+        assertFalse(session.state.value.paging["metal"]!!.moduleFailed("metal", playlistRole))
+        session.loadGenreModuleNext("metal", playlistRole); yield()
+        val afterPlaylist = session.state.value.paging["metal"]!!
+        assertTrue(afterPlaylist.moduleFailed("metal", albumRole))
+        assertEquals(listOf(essentials), afterPlaylist.pending)
+        assertTrue(session.containsCard("metal", playlist))
+        session.loadGenreModuleNext("metal", albumRole); yield()
+        val done = session.state.value.paging["metal"]!!
+        assertFalse(done.hasMore)
+        assertTrue(done.failedRequests.isEmpty())
+        assertTrue(session.containsCard("metal", extraAlbum))
+        assertEquals(listOf(essentials, playlists, essentials), calls)
+        session.loadGenreModuleNext("metal", playlistRole); yield()
+        assertEquals(3, calls.size)
+    }
+
+
+    @Test fun transientLandingRefreshRetainsFreshContentAndCursorWithoutExtendingAge(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        var clock = 1000L
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                calls++
+                if (calls == 1) ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(shelf),listOf(request))))
+                else ProviderCallResult.Failed(java.io.IOException("temporary"))
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        clock += 14L*60L*1000L
+        session.loadHome(force=true); yield()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        assertEquals(listOf(request),session.state.value.paging[null]!!.pending)
+        assertTrue(session.state.value.paging[null]!!.failed)
+        assertTrue(session.containsCard(null,shelf.items.single()))
+        clock += 60L*1000L
+        session.loadHome(); yield()
+        assertEquals(3,calls)
+        assertTrue(session.state.value.home is UiState.Error)
+        assertFalse(session.containsCard(null,shelf.items.single()))
+        assertNull(session.state.value.paging[null])
+    }
+
+    @Test fun deniedRefreshNeverRetainsLandingOrCursor(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                if (++calls == 1) ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(shelf),listOf(request))))
+                else ProviderCallResult.Denied
+            },{ _,_,_ -> error("unexpected genre") })
+        session.loadHome(); yield()
+        session.loadHome(force=true); yield()
+        assertEquals(UiState.Loading,session.state.value.home)
+        assertNull(session.state.value.paging[null])
+        assertFalse(session.containsCard(null,shelf.items.single()))
+    }
+
+
+    @Test fun nonemptyPartialLandingDoesNotReplaceIndependentModulesOrRenewOldProof(): Unit = runBlocking {
+        val g = gate()
+        val request = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"cursor"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val rejected = shelf.items.single()
+        val valid = rejected.copy(browseId="apple_music_web:br:album:12")
+        val other = HomeShelf("Other",listOf(rejected.copy(browseId="apple_music_web:br:album:13")),
+            catalogRole=CatalogShelfRole.HOME_NEW_THIS_WEEK)
+        val first = shelf.copy(items=listOf(rejected,valid))
+        val partial = shelf.copy(items=listOf(rejected.copy(browseId="apple_music_web:br:album:14")))
+        var clock = 1000L
+        var calls = 0
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                when (++calls) {
+                    1 -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                        AmsEditorialPage(listOf(first,other),listOf(request))))
+                    2 -> ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                        AmsEditorialPage(listOf(partial),rejectedIds=setOf(requireNotNull(rejected.browseId))),
+                        AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
+                    else -> ProviderCallResult.Failed(java.io.IOException("temporary"))
+                }
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        clock += 14L*60L*1000L
+        session.loadHome(force=true); yield()
+        val state = session.state.value
+        assertEquals(listOf(first.copy(items=listOf(valid)),other),(state.home as UiState.Success).data)
+        assertEquals(listOf(request),state.paging[null]!!.pending)
+        assertTrue(state.paging[null]!!.failed)
+        assertFalse(session.containsCard(null,rejected))
+        assertTrue(session.containsCard(null,valid))
+        assertFalse(session.containsCard(null,partial.items.single()))
+        clock += 60L*1000L
+        session.loadHome(); yield()
+        assertEquals(3,calls)
+        assertTrue(session.state.value.home is UiState.Error)
+        assertNull(session.state.value.paging[null])
+    }
+
+    @Test fun coldPartialLandingKeepsVerifiedContentAndMarksIncompleteRead(): Unit = runBlocking {
+        val g = gate()
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            { ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                AmsEditorialPage(listOf(shelf)), AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)) },
+            { _,_,_ -> error("unexpected genre") })
+        session.loadHome(); yield()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        assertTrue(session.state.value.paging[null]!!.failed)
+    }
+
+    @Test fun ambiguousRoomContinuationCannotSilentlyAppendToFirstRoom() {
+        val first = shelf.copy(catalogRole=CatalogShelfRole.HOME_RELEASES,moreBrowseId="room:a")
+        val second = first.copy(moreBrowseId="room:b")
+        val extra = shelf.items.single().copy(browseId="apple_music_web:br:album:11")
+        val paging = AmsEditorialPaging(additional=listOf(extra),
+            additionalByHeading=mapOf(first.title to listOf(extra)))
+        assertEquals(listOf(first,second),amsHomeWithTrendingContinuation(listOf(first,second),paging))
+        assertEquals(listOf(extra),amsEditorialContinuationShelf(listOf(first,second),paging,false)?.items)
+        val genreA = first.copy(title="Lançamentos",catalogRole=CatalogShelfRole.GENRE_RELEASES)
+        val genreB = second.copy(title="Lançamentos",catalogRole=CatalogShelfRole.GENRE_RELEASES)
+        assertEquals(listOf(genreA,genreB),amsGenreWithPlaylistContinuation(listOf(genreA,genreB),
+            paging.copy(additionalByHeading=mapOf("Lançamentos" to listOf(extra)))))
+    }
+
+    @Test fun coldPartialLandingRetriesSoonAndCannotMasqueradeAsCompleteSnapshot(): Unit = runBlocking {
+        val g = gate()
+        var clock = 1000L
+        var calls = 0
+        val replacement = shelf.copy(items=listOf(shelf.items.single().copy(
+            browseId="apple_music_web:br:album:123")))
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            {
+                when (++calls) {
+                    1 -> ProviderCallResult.Success(AppleMusicWebOutcome.Partial(
+                        AmsEditorialPage(listOf(shelf)),AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED))
+                    2 -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                        AmsEditorialPage(listOf(replacement))))
+                    else -> error("Unexpected request")
+                }
+            },{ _,_,_ -> error("unexpected genre") },now={ clock })
+        session.loadHome(); yield()
+        assertEquals(listOf(shelf),(session.state.value.home as UiState.Success).data)
+        clock += 29_999L
+        session.loadHome(); yield()
+        assertEquals(1,calls)
+        clock += 1L
+        session.loadHome(); yield()
+        assertEquals(2,calls)
+        assertEquals(listOf(replacement),(session.state.value.home as UiState.Success).data)
+        assertFalse(session.state.value.paging[null]!!.failed)
+        clock += 30_000L
+        session.loadHome(); yield()
+        assertEquals(2,calls)
+    }
+
 }

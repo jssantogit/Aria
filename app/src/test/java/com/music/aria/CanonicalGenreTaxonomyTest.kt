@@ -36,6 +36,8 @@ class CanonicalGenreTaxonomyTest {
         val death = canonicalExploreGenreForBrowseId("catalog:GENRE:death metal")!!
         val children = canonicalExploreGenreRelationsShelf(metal)!!
         val siblings = canonicalExploreGenreRelationsShelf(death)!!
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_RELATIONS, children.catalogRole)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_RELATIONS, siblings.catalogRole)
         assertEquals("Subgêneros", children.title)
         assertEquals("Estilos relacionados", siblings.title)
         assertTrue(children.items.any { it.browseId == canonicalGenreBrowseId(death) })

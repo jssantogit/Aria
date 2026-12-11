@@ -8,6 +8,24 @@ import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 
+internal fun appleGenreEditorialMiss(
+    tag: String, state: UiState<List<ItunesEditorialRelease>>?,
+): Boolean = !AppleExploreGenrePolicy.supports(tag) || when (state) {
+    is UiState.Success -> appleSourceGenreCandidates(tag, state.data).isEmpty()
+    is UiState.Error -> true
+    else -> false
+}
+
+internal fun projectedMusicBrainzGenreShelves(
+    tag: String, rows: List<CanonicalCatalogSearchRow>, releasesHeading: String,
+    todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+): List<HomeShelf> =
+    canonicalGenreEditorialShelves(
+        canonicalExploreGenreForBrowseId("catalog:GENRE:$tag") ?: CanonicalExploreGenre(tag, tag),
+        rows, todayIsoDate,
+        releasesHeading = releasesHeading,
+    ).filter { it.items.isNotEmpty() }
+
 /**
  * The genre dispatcher follows the SAME ordered provider chain as Home.
  * In particular, first -> second -> third is valid for every permutation;
@@ -24,6 +42,7 @@ internal fun shouldDispatchCanonicalGenreSource(
     amsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
 ): Boolean {
     if (target !in ordered) return false
+    com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag)?.let { return target == it }
     val preceding = ordered.takeWhile { it != target }
     return preceding.all { source ->
         when (source) {
@@ -31,18 +50,17 @@ internal fun shouldDispatchCanonicalGenreSource(
                 if (mbResultTag != tag) false
                 else when (mbState) {
                     is UiState.Error -> true
-                    is UiState.Success -> musicBrainzGenreEditorialShelves(
-                        mbState.data, releasesHeading = "Lançamentos",
+                    is UiState.Success -> projectedMusicBrainzGenreShelves(
+                        tag, mbState.data, releasesHeading = "Lançamentos",
                     ).isEmpty()
                     UiState.Loading -> false
                 }
             }
             BuiltInProviderKeys.ITUNES ->
-                !AppleExploreGenrePolicy.supports(tag) ||
-                    editorialPrimaryMiss(appleByTag[tag])
-            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(discogsByTag[tag])
+                appleGenreEditorialMiss(tag, appleByTag[tag])
+            BuiltInProviderKeys.DISCOGS -> editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.DISCOGS, CatalogEditorialSurface.GENRE, discogsByTag[tag]))
             BuiltInProviderKeys.APPLE_MUSIC_WEB ->
-                !appleMusicWebGenreSupported(tag) || editorialPrimaryMiss(amsByTag[tag])
+                !appleMusicWebGenreSupported(tag) || editorialPrimaryMiss(composedEditorialShelfState(BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.GENRE, amsByTag[tag]))
             else -> false
         }
     }

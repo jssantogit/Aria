@@ -1,0 +1,249 @@
+name: MusicBrainz · authorized real shard Kotlin roundtrip
+on:
+  push:
+    branches: [audit/musicbrainz-shard-roundtrip-authorized-20261203]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: musicbrainz-authorized-roundtrip
+  cancel-in-progress: true
+jobs:
+  offline-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Generate signed synthetic bundle only
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/mb-roundtrip-synthetic"
+          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py synthetic --output "$bundle"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+      - name: Exercise revised reader and projection without MusicBrainz requests
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-roundtrip-synthetic
+          ARIA_MB_SHARD_BUNDLE_COUNT: '3'
+          ARIA_MB_SHARD_LOOKUP_LIVE: '0'
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest' \
+            --tests '*MusicBrainzShardGenreDiscoveryProjectionTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest' --tests '*MusicBrainzCompactManifestTest'
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$RUNNER_TEMP/mb-roundtrip-synthetic/expected.properties" \
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml --count 3
+      - name: Remove ephemeral synthetic data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-roundtrip-synthetic" app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
+  wait-corrected-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Wait for the pinned corrected export proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47375365697 | jq -e '.head_sha == "f1f1cec5bafcb0a73e2874e43dc0aa2e270d3b67" and .status == "completed" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47379320799 | jq -e '.head_sha == "35e6a4576fd15d88f8a13e07dbf49173b2159366" and .status == "completed" and .conclusion == "success"'
+          for attempt in $(seq 1 480); do
+            run="$(gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890)"
+            echo "$run" | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509"' >/dev/null
+            status="$(echo "$run" | jq -r '.status')"
+            conclusion="$(echo "$run" | jq -r '.conclusion // empty')"
+            if [ "$status" = "completed" ]; then
+              [ "$conclusion" = "success" ]
+              exit $?
+            fi
+            sleep 30
+          done
+          echo "Timed out waiting for corrected MusicBrainz export proof" >&2
+          exit 1
+  authorized-roundtrip:
+    if: ${{ !contains(github.event.head_commit.message, '[offline-only]') }}
+    needs: [offline-preflight, wait-corrected-export]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SNAPSHOT: '20261202-002233'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
+          path: exporter
+          persist-credentials: false
+      - name: Projection, taxonomy and roundtrip contracts before bulk access
+        run: |
+          python3 -m unittest discover -s exporter/scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
+          python3 -m unittest discover -s exporter/scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_compact_manifest.py' -v
+          python3 -m unittest discover -s scripts -p 'test_verify_musicbrainz_roundtrip_report.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_roundtrip_bundle.py' -v
+      - name: Require corrected global, SQL and pregap-aware export
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47375365697 | jq -e '.head_sha == "f1f1cec5bafcb0a73e2874e43dc0aa2e270d3b67" and .status == "completed" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47379320799 | jq -e '.head_sha == "35e6a4576fd15d88f8a13e07dbf49173b2159366" and .status == "completed" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890 | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509" and .status == "completed" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47375365697
+          name: musicbrainz-recording-global-eligibility-aggregate
+          path: evidence
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47426243890
+          name: musicbrainz-shard-export-real-aggregate
+          path: approved-export
+      - name: Validate pinned independent reference identity
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("evidence/recording-eligibility.json").read_text(encoding="utf-8"))
+          assert report.get("snapshot") == "20261202-002233"
+          assert report.get("scope") == "complete_fixed_corpus_recording_tag_join_to_core_snapshot"
+          assert report.get("target") == 12
+          assert len(report.get("scenarios", [])) == 12
+          assert len({row.get("tag") for row in report["scenarios"]}) == 12
+          assert report.get("histogram")
+          print("MB_GLOBAL_REFERENCE_VERIFIED scenarios=12 histogram_rows=" + str(len(report["histogram"])))
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Resolve JVM dependencies on this runner before bulk access
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest'
+      - name: Verify offline dependency resolution before bulk access
+        run: |
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest' --tests '*MusicBrainzShardBundleRoundtripTest'
+          rm -rf app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11811160064
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Encode and sign ephemeral real proof bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/mb-roundtrip-authorized"
+          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
+            --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+            --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
+            --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json \
+            --approved-aggregate approved-export/shard-export-aggregate.json --output "$bundle"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+      - name: Remove bulk data before JVM proof
+        run: rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter
+      - name: Decode, re-query and revalidate exact live MusicBrainz evidence
+        id: jvm_roundtrip
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-roundtrip-authorized
+          ARIA_MB_SHARD_BUNDLE_COUNT: '12'
+          ARIA_MB_SHARD_LOOKUP_LIVE: '1'
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzShardBundleRoundtripTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest'
+      - name: Diagnose failed JVM proof without exposing payloads
+        if: always() && steps.jvm_roundtrip.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          report = Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml")
+          if not report.is_file():
+              print("MB_ROUNDTRIP_FAILURE_REPORT missing=true")
+              raise SystemExit(0)
+          root = ET.parse(report).getroot()
+          # Allow only fixed aggregate markers; never forward arbitrary exception messages or stdout.
+          patterns = [
+              r"MB_ROUNDTRIP_INTEGRITY entries=\d+ shards=\d+ signature_verified=true digests_verified=true",
+              r"MB_ROUNDTRIP_READER entries=\d+ rows=\d+",
+              r"MB_ROUNDTRIP_STAGE index=\d+ status=[A-Z_]+ attempts=\d+ accepted=\d+ unavailable=\d+ rejected=\d+ proof_age_seconds=-?\d+ candidate_age_seconds=-?\d+ identity_rejected=\d+ evidence_rejected=\d+ tag_rejected=\d+ video_rejected=\d+ release_rejected=\d+",
+              r"MB_ROUNDTRIP_PROJECTION index=\d+ expected=\d+ actual=\d+ identity_matches=(true|false)",
+              r"MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=\d+ denied=0",
+              r"MB_BUNDLE_CORRUPTION_GUARD rejected_index=1 floor_unchanged=true",
+          ]
+          for output in root.iter("system-out"):
+              for line in (output.text or "").splitlines():
+                  if any(re.fullmatch(pattern, line.strip()) for pattern in patterns):
+                      print(line.strip())
+          cases = {"everySignedBundleEntryMatchesProducerAggregate", "corruptBundleDoesNotAdvanceTheDurableFloor"}
+          for case in root.findall("testcase"):
+              if case.get("name") in cases and (case.find("failure") is not None or case.find("error") is not None):
+                  print("MB_ROUNDTRIP_FAILURE case=" + case.get("name"))
+          PY
+      - name: Verify aggregate-only reader and live proof report
+        if: success()
+        run: |
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$RUNNER_TEMP/mb-roundtrip-authorized/expected.properties" \
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml --count 12 --require-live
+      - name: Remove all ephemeral data
+        if: always()
+        run: |
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter approved-export \
+            "$RUNNER_TEMP/mb-roundtrip-authorized" app/build/test-results/testDevDebugUnitTest \
+            app/build/reports/tests/testDevDebugUnitTest

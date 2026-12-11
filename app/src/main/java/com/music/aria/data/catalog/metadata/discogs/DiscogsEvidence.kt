@@ -145,6 +145,8 @@ internal data class DiscogsRecord(
     /** null only for older/programmatically constructed records. */
     val nativeTracklist: List<DiscogsNativeTrack>? = null,
     val nativeTracklistIncomplete: Boolean = false,
+    /** Exact edition date only; incomplete dates never become January 1. */
+    val releasedDate: String? = null,
 ) {
     val attributionUrl: String get() = link.attributionUrl
     val displayTracks: List<DiscogsNativeTrack> get() =
@@ -297,6 +299,10 @@ internal object DiscogsRecordParser {
                 title = title,
                 nativeTracklist = nativeTracks.tracks,
                 nativeTracklistIncomplete = nativeTracks.incomplete,
+                releasedDate = obj.clean("released", 10)?.takeIf { value ->
+                    value.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) &&
+                        runCatching { java.time.LocalDate.parse(value) }.isSuccess
+                },
                 artistNames = names,
                 artistIds = artistIds,
                 country = obj.clean("country", 80),

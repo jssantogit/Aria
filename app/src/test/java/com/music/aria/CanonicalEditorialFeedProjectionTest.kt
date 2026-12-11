@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -10,6 +11,11 @@ import com.music.aria.ui.projectCanonicalHomeDisplay
 import com.music.aria.ui.projectCanonicalHomeEditorial
 import com.music.aria.ui.projectCanonicalHomeState
 import com.music.aria.ui.projectCanonicalGenreState
+import com.music.aria.ui.projectCanonicalGenreDisplay
+import com.music.aria.ui.CanonicalGenreArtistSnapshot
+import com.music.aria.ui.AmsEditorialPaging
+import com.music.aria.ui.CanonicalHomePageSnapshot
+import com.music.aria.ui.CanonicalGenrePageSnapshot
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import org.junit.Assert.assertEquals
@@ -458,4 +464,165 @@ class CanonicalEditorialFeedProjectionTest {
         )
         assertEquals(UiState.Loading, pending)
     }
+
+    @Test fun genrePagingOwnerComesFromSelectionNotTranslatedHeadingOrSupplement() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val source = HomeShelf("Translated editorial room", listOf(
+            ShelfItem("Album", "Artist", null, null, "discogs:release:111"),
+        ), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val artist = CanonicalCatalogSearchRow(
+            musicBrainzId = "11111111-1111-4111-8111-111111111111",
+            kind = CanonicalSearchKind.ARTIST, title = "MusicBrainz member", subtitle = null,
+        )
+        fun project(order: List<com.music.aria.data.providers.ProviderKey>, input: UiState<List<HomeShelf>>) =
+            projectCanonicalGenreDisplay(
+                tag = "rock", genrePlaylists = emptyList(), playlistHeading = "Playlists",
+                appleByTag = emptyMap(), musicBrainzRows = UiState.Loading, ordered = order,
+                releasesHeading = "Releases", discogsByTag = mapOf("rock" to input),
+                genreArtists = CanonicalGenreArtistSnapshot("rock", listOf(artist)),
+            )
+        val selected = project(listOf(discogs, mb), UiState.Success(listOf(source)))
+        assertEquals(discogs, selected.editorialProvider)
+        assertTrue((selected.state as UiState.Success).data.any {
+            it.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS
+        })
+        val pending = project(listOf(discogs, mb), UiState.Loading)
+        assertEquals(null, pending.editorialProvider)
+        assertTrue(pending.state is UiState.Success) // only the independent artist rail
+        val revoked = project(listOf(mb), UiState.Success(listOf(source)))
+        assertEquals(null, revoked.editorialProvider)
+        assertTrue((revoked.state as UiState.Success).data.none { it == source })
+    }
+
+    @Test fun pendingOrEmptyHomeSelectionCannotPublishRetainedPagination() {
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val oldCard = ShelfItem("Old", "Artist", null, null, "apple_music_web:br:album:999")
+        val oldPaging = AmsEditorialPaging(additional=listOf(oldCard),
+            additionalByHeading=mapOf("Lançamentos recentes" to listOf(oldCard)))
+        for (state in listOf(UiState.Loading, UiState.Success(emptyList<HomeShelf>()), UiState.Error("Unavailable"))) {
+            val selected = CatalogEditorialSelection(ams,state)
+            assertEquals(null,selected.admittedProvider)
+            val result = projectCanonicalHomeDisplay(emptyList(),selected,null,amsPaging=oldPaging)
+            assertTrue(result.flatMap { it.items }.none { it == oldCard })
+        }
+        val landing = HomeShelf("Lançamentos recentes",listOf(oldCard.copy(browseId="apple_music_web:br:album:1")),
+            catalogRole=CatalogShelfRole.HOME_RELEASES)
+        val selected = CatalogEditorialSelection(ams,UiState.Success(listOf(landing)))
+        assertEquals(ams,selected.admittedProvider)
+        assertTrue(projectCanonicalHomeDisplay(emptyList(),selected,null,amsPaging=oldPaging)
+            .flatMap { it.items }.contains(oldCard))
+    }
+
+    @Test fun pendingGenreCannotRecreateOldNativeModulesFromRetainedCursor() {
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val tag = "death metal"
+        val stale = ShelfItem("Old", "Artist", null, null, "apple_music_web:br:album:999")
+        val oldPaging = AmsEditorialPaging(additional=listOf(stale),
+            additionalByHeading=mapOf("Lançamentos" to listOf(stale)))
+        val result = projectCanonicalGenreDisplay(
+            tag=tag,genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,ordered=listOf(ams),
+            releasesHeading="Lançamentos",amsByTag=mapOf(tag to UiState.Loading),
+            amsPagingByTag=mapOf(tag to oldPaging),
+        )
+        assertEquals(null,result.editorialProvider)
+        assertEquals(UiState.Loading,result.state)
+    }
+
+    @Test fun pendingMusicBrainzCannotExposeEarlierHomeOrGenreReleasePages() {
+        val row = CanonicalCatalogSearchRow("11111111-1111-4111-8111-111111111111",
+            CanonicalSearchKind.RELEASE_GROUP,"Old release","Artist",releaseKind="Album")
+        val oldHome = CanonicalHomePageSnapshot(todayIsoDate="2026-12-07",rows=listOf(row))
+        val oldGenre = CanonicalGenrePageSnapshot(tag="rock",rows=listOf(row))
+        val home = projectCanonicalHomeDisplay(emptyList(),CatalogEditorialSelection(mb,UiState.Loading),
+            null,musicBrainzPaging=oldHome)
+        assertTrue(home.flatMap { it.items }.none { it.browseId?.contains(row.musicBrainzId) == true })
+        val genre = projectCanonicalGenreDisplay(tag="rock",genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,ordered=listOf(mb),
+            releasesHeading="Lançamentos",musicBrainzPaging=oldGenre)
+        assertEquals(UiState.Loading,genre.state)
+        assertEquals(null,genre.editorialProvider)
+    }
+
+    @Test fun optionalCommunityAndLocalModulesCannotHideNavigationOnAnEditorialMiss() {
+        fun rail(title: String, id: String) = HomeShelf(title,listOf(ShelfItem(title,"Artist",null,null,id)))
+        val selected = CatalogEditorialSelection(null,UiState.Success(emptyList()))
+        val result = projectCanonicalHomeDisplay(listOf(rail("Local","local:track:1")),selected,null,
+            communityShelf=rail("Community","catalog:RECORDING:a"),
+            personalRecommendationShelf=rail("Personal","catalog:RECORDING:b"),
+            chartArtistsShelf=rail("Chart artists","catalog:ARTIST:c"))
+        assertTrue(result.any { it.title == "Explore gêneros" })
+        val invalid = CatalogEditorialSelection(null,UiState.Success(listOf(rail("Stale","itunes:br:album:1"))))
+        assertTrue(projectCanonicalHomeDisplay(emptyList(),invalid,null).none { it.title == "Stale" })
+    }
+
+    @Test fun discogsNativeArtistModuleDoesNotCompeteWithIndependentMembershipRail() {
+        val tag = "rock"
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val album = HomeShelf("Albums",listOf(ShelfItem("Album","Artist",null,null,"discogs:release:50")),
+            catalogRole=CatalogShelfRole.GENRE_ALBUMS)
+        val artist = HomeShelf("Artists",listOf(ShelfItem("Source artist","Artista",null,null,"discogs:artist:51")),
+            catalogRole=CatalogShelfRole.GENRE_MEMBER_ARTISTS)
+        val supplement = CanonicalGenreArtistSnapshot(tag,listOf(CanonicalCatalogSearchRow(
+            "11111111-1111-4111-8111-111111111111",CanonicalSearchKind.ARTIST,"Other artist",null)))
+        fun project(source: List<HomeShelf>) = (projectCanonicalGenreDisplay(
+            tag=tag,genrePlaylists=emptyList(),playlistHeading="Playlists",
+            appleByTag=emptyMap(),musicBrainzRows=UiState.Loading,
+            ordered=listOf(discogs,mb),releasesHeading="Releases",genreArtists=supplement,
+            discogsByTag=mapOf(tag to UiState.Success(source)),
+        ).state as UiState.Success).data.filter { it.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS }
+        assertEquals(listOf(artist),project(listOf(album,artist)))
+        assertEquals("catalog:ARTIST:11111111-1111-4111-8111-111111111111",
+            project(listOf(album)).single().items.single().browseId)
+    }
+
+    @Test fun nativeGenreCannotDisplayUnprovedMusicBrainzArtistSupplement() {
+        val tag = "discogs-native:style:soul jazz"
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val album = HomeShelf("Albums", listOf(
+            ShelfItem("Native album", "Artist", null, null, "discogs:release:50"),
+        ), catalogRole = CatalogShelfRole.GENRE_ALBUMS)
+        val stale = CanonicalGenreArtistSnapshot(tag, listOf(CanonicalCatalogSearchRow(
+            "11111111-1111-4111-8111-111111111111", CanonicalSearchKind.ARTIST, "Unproved artist", null,
+        )))
+        val result = projectCanonicalGenreDisplay(
+            tag = tag, genrePlaylists = emptyList(), playlistHeading = "Playlists",
+            appleByTag = emptyMap(), musicBrainzRows = UiState.Loading,
+            ordered = listOf(discogs, mb), releasesHeading = "Releases", genreArtists = stale,
+            discogsByTag = mapOf(tag to UiState.Success(listOf(album))),
+        )
+        assertEquals(discogs, result.editorialProvider)
+        assertEquals(listOf(album), (result.state as UiState.Success).data)
+    }
+
+
+    @Test fun directAmsStyleArtistsDoNotCompeteWithIndependentMusicBrainzMembership() {
+        val tag = "death metal"
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val albums = HomeShelf("Style albums", listOf(
+            ShelfItem("Native album", "Artist", null, null, "apple_music_web:br:album:50"),
+        ), catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUMS)
+        val direct = HomeShelf("Style artists", listOf(
+            ShelfItem("Native artist", "Artist", null, null, "apple_music_web:br:artist:51"),
+        ), catalogRole = CatalogShelfRole.GENRE_STYLE_ARTISTS)
+        val playlistArtists = direct.copy(title = "Playlist credits",
+            catalogRole = CatalogShelfRole.GENRE_PLAYLIST_ARTISTS)
+        val supplement = CanonicalGenreArtistSnapshot(tag, listOf(CanonicalCatalogSearchRow(
+            "11111111-1111-4111-8111-111111111111", CanonicalSearchKind.ARTIST, "Independent artist", null,
+        )))
+        fun project(source: List<HomeShelf>) = (projectCanonicalGenreDisplay(
+            tag = tag, genrePlaylists = emptyList(), playlistHeading = "Playlists",
+            appleByTag = emptyMap(), musicBrainzRows = UiState.Loading,
+            ordered = listOf(ams, mb), releasesHeading = "Releases", genreArtists = supplement,
+            amsByTag = mapOf(tag to UiState.Success(source)),
+        ).state as UiState.Success).data
+        assertEquals(listOf(albums, direct, playlistArtists),
+            project(listOf(albums, direct, playlistArtists)))
+        val independent = project(listOf(albums, playlistArtists))
+        assertTrue(playlistArtists in independent)
+        assertEquals("catalog:ARTIST:11111111-1111-4111-8111-111111111111",
+            independent.single { it.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS }
+                .items.single().browseId)
+    }
+
 }

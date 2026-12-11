@@ -1,0 +1,88 @@
+name: MusicBrainz · index lifecycle validation (synthetic only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/musicbrainz-index-lifecycle-20261206]
+    paths: ['.github/workflows/musicbrainz-index-lifecycle-validation.yml']
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-index-lifecycle-validation
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release transaction, staging, manifest and APK contracts offline
+        run: |
+          set -euo pipefail
+          for suite in test_stage_musicbrainz_index_assets.py test_aria_index_release.py test_verify_musicbrainz_apk_assets.py test_catalog_musicbrainz_compact_manifest.py test_catalog_musicbrainz_roundtrip_bundle.py test_verify_musicbrainz_roundtrip_report.py; do
+            python3 -m unittest discover -s scripts -p "$suite" -v
+          done
+          python3 -m py_compile scripts/catalog_musicbrainz_refresh_bundle.py scripts/aria_index_release.py scripts/verify_musicbrainz_apk_assets.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare isolated synthetic signed bundle
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import os, sys, time
+          from pathlib import Path
+          sys.path.insert(0,"scripts")
+          from catalog_musicbrainz_roundtrip_bundle import write_bundle
+          from catalog_musicbrainz_compact_shard import synthetic_fixture, synthetic_id, build
+          genre,tag,_,candidates,_=synthetic_fixture()
+          now=int(time.time())
+          sparse_genre=synthetic_id(901)
+          sparse_tag="synthetic sparse"
+          write_bundle(Path(os.environ["RUNNER_TEMP"])/"mb-lifecycle-synthetic",now,[
+              (sparse_genre,sparse_tag,12,build(sparse_genre,sparse_tag,now,12,candidates[:2])),
+              (genre,tag,12,build(genre,tag,now,12,candidates)),
+              (genre,tag,24,build(genre,tag,now,24,candidates)),
+          ])
+          PY
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$RUNNER_TEMP/mb-lifecycle-trust.der"
+          cp "$RUNNER_TEMP/mb-lifecycle-trust.der" "$RUNNER_TEMP/mb-lifecycle-synthetic/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$RUNNER_TEMP/mb-lifecycle-synthetic/signature.der" "$RUNNER_TEMP/mb-lifecycle-synthetic/manifest.bin"
+      # Transport contracts run on the plain JVM; no Android native runtime required.
+      - name: Compile Android, exercise consumer and build isolated test APK
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-lifecycle-synthetic
+          ARIA_MB_SHARD_BUNDLE_COUNT: '3'
+          ARIA_MB_SHARD_LOOKUP_LIVE: '0'
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          common=(--no-daemon --no-build-cache -Pbitchord.bundleWear=false
+            -Paria.musicBrainzIndexRequired=true
+            "-Paria.musicBrainzIndexBundle=$RUNNER_TEMP/mb-lifecycle-synthetic"
+            "-Paria.musicBrainzIndexTrustKey=$RUNNER_TEMP/mb-lifecycle-trust.der")
+          ./gradlew "${common[@]}" :app:testDevDebugUnitTest \
+            --tests '*AriaIndexRelease*Test' \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest' \
+            --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzCompactShardContractTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzShardBundleRoundtripTest' \
+            --tests '*MusicBrainzShardGenreDiscoveryProjectionTest'
+          python3 scripts/verify_musicbrainz_roundtrip_report.py "$ARIA_MB_SHARD_BUNDLE_DIR/expected.properties" app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml --count 3
+          ./gradlew "${common[@]}" :app:assembleDevDebug
+          python3 scripts/verify_musicbrainz_apk_assets.py --bundle "$ARIA_MB_SHARD_BUNDLE_DIR" --trusted-key "$RUNNER_TEMP/mb-lifecycle-trust.der" --apk-dir app/build/outputs/apk/dev/debug
+          echo 'ARIA_INDEX_LIFECYCLE_SYNTHETIC_VERIFIED'
+      - name: Clean test packages and build output
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-lifecycle-synthetic" "$RUNNER_TEMP/mb-lifecycle-trust.der" app/build/generated/musicbrainzIndexAssets app/build/outputs/apk/dev/debug

@@ -632,6 +632,10 @@ object AppSettings {
     val scrobbleDelaySeconds = MutableStateFlow(180)
     val listenBrainzEnabled = MutableStateFlow(false)
     val listenBrainzToken = MutableStateFlow("")
+    // The expensive artist ranking API now requires a user token. This
+    // permission is independent of scrobbling and personal recommendations.
+    val listenBrainzAuthenticatedArtistCharts = MutableStateFlow(false)
+    val listenBrainzArtistChartRevision = java.util.concurrent.atomic.AtomicLong(0L)
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val spotifySpdcToken = MutableStateFlow("")
 
@@ -932,6 +936,9 @@ object AppSettings {
         scrobbleDelaySeconds.value = prefs.getInt(KEY_SCROBBLE_DELAY_SECONDS, 180)
         listenBrainzEnabled.value = prefs.getBoolean(KEY_LISTENBRAINZ_ENABLED, false)
         listenBrainzToken.value = prefs.getString(KEY_LISTENBRAINZ_TOKEN, "").orEmpty()
+        listenBrainzAuthenticatedArtistCharts.value = listenBrainzToken.value.isNotBlank() &&
+            prefs.getBoolean(KEY_LISTENBRAINZ_AUTH_ARTIST_CHARTS, false)
+        listenBrainzArtistChartRevision.incrementAndGet()
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = prefs.getString(KEY_SPOTIFY_SPDC_TOKEN, "").orEmpty()
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
@@ -1712,6 +1719,7 @@ object AppSettings {
 
     fun setListenBrainzToken(value: String) {
         val changed = listenBrainzToken.value != value
+        if (changed) setListenBrainzAuthenticatedArtistCharts(false)
         listenBrainzToken.value = value
         prefs.edit().putString(KEY_LISTENBRAINZ_TOKEN, value).apply()
         if (changed) {
@@ -1720,6 +1728,15 @@ object AppSettings {
                 com.music.aria.data.scrobbling.ListenBrainzOutbox.forget(it)
             }
         }
+    }
+
+    fun setListenBrainzAuthenticatedArtistCharts(value: Boolean) {
+        val accepted = value && listenBrainzToken.value.isNotBlank()
+        if (listenBrainzAuthenticatedArtistCharts.value != accepted) {
+            listenBrainzArtistChartRevision.incrementAndGet()
+            listenBrainzAuthenticatedArtistCharts.value = accepted
+        }
+        prefs.edit().putBoolean(KEY_LISTENBRAINZ_AUTH_ARTIST_CHARTS, accepted).apply()
     }
 
     fun setListenBrainzPrimaryArtistOnly(value: Boolean) {
@@ -2228,6 +2245,7 @@ object AppSettings {
     private const val KEY_SCROBBLE_DELAY_SECONDS = "scrobble_delay_seconds"
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
+    private const val KEY_LISTENBRAINZ_AUTH_ARTIST_CHARTS = "listenbrainz_auth_artist_charts"
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
 

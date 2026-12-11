@@ -4,6 +4,7 @@ import com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy
 import com.music.aria.data.catalog.metadata.ItunesEditorialRelease
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
@@ -38,17 +39,9 @@ internal fun projectCanonicalHomeEditorial(
     val musicBrainzShelves = musicBrainzHomeEditorialShelves(
         canonicalHomeShelves, releasesHeading,
     )
-    val musicBrainzExtraShelves = canonicalHomeShelves
-        .filter { it.title in setOf("Álbuns para descobrir", "Singles e EPs") }
-        .mapNotNull { shelf ->
-            // These are independently typed MusicBrainz releases from the
-            // same admitted source, never Apple, local, or server cards.
-            val items = shelf.items.filter { item ->
-                item.browseId.orEmpty().startsWith("catalog:RELEASE_GROUP:") ||
-                    item.browseId.orEmpty().startsWith("catalog:RELEASE:")
-            }
-            shelf.copy(items = items).takeIf { items.isNotEmpty() }
-        }
+    val admittedMusicBrainzShelves = musicBrainzHomeAdmittedShelves(
+        canonicalHomeShelves, releasesHeading,
+    )
     // Reuse the existing full native Home composer, retaining real MB IDs.
     // Earlier the projection discarded discovery/album/more shelves even when
     // typed release evidence was already present in the catalog snapshot.
@@ -79,7 +72,7 @@ internal fun projectCanonicalHomeEditorial(
         albumsHeading = albumsHeading,
         singlesHeading = singlesHeading,
         moreHeading = moreHeading,
-    ) else musicBrainzShelves + musicBrainzExtraShelves
+    ) else admittedMusicBrainzShelves
     val nativeAppleState: UiState<List<HomeShelf>> = when (val source = appleHomeReleases) {
         is UiState.Success -> UiState.Success(
             appleFirstHomeShelves(
@@ -110,14 +103,15 @@ internal fun projectCanonicalHomeEditorial(
     )
     return selectCatalogEditorial(
         catalogEditorialOrder, mapOf(
-            mb to if (canonicalWorldwideLoading && musicBrainzShelves.isEmpty())
+            mb to if (canonicalWorldwideLoading && admittedMusicBrainzShelves.isEmpty())
                 UiState.Loading else UiState.Success(
                     nativeMusicBrainzShelves,
                 ),
             apple to appleState,
-            discogs to discogsEditorial,
-            BuiltInProviderKeys.APPLE_MUSIC_WEB to amsEditorial,
+            discogs to nonEmptyEditorialShelfState(discogsEditorial),
+            BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsEditorial),
         ),
+        surface = CatalogEditorialSurface.HOME,
     )
 }
 
@@ -162,38 +156,44 @@ internal fun projectCanonicalHomeDisplay(
     appleRevealedCount: Int = 0,
     discogsPaging: DiscogsHomePageSnapshot = DiscogsHomePageSnapshot(),
     amsPaging: AmsEditorialPaging? = null,
+    todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> {
-    val selectedShelves = (selection.state as? UiState.Success)?.data.orEmpty()
-    val sourceShelves = if (selection.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
+    val selectedShelves = (selection.state as? UiState.Success)?.data
+        .takeIf { selection.admittedProvider != null }.orEmpty()
+    val sourceShelves = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsHomeWithTrendingContinuation(selectedShelves,amsPaging) else selectedShelves
+    val sourceArtists = if (selection.admittedProvider == BuiltInProviderKeys.ITUNES)
+        appleEditorialMemberArtists(sourceShelves, appleHomeEditorialCandidates(appleHomePool, todayIsoDate),
+            CatalogEditorialSurface.HOME) else null
     val editorial = listOfNotNull(countryChartShelf?.takeIf { it.items.isNotEmpty() }) +
-        sourceShelves +
+        sourceShelves + listOfNotNull(sourceArtists) +
         listOfNotNull(communityShelf?.takeIf { it.items.isNotEmpty() &&
-            (selection.provider != BuiltInProviderKeys.APPLE_MUSIC_WEB ||
+            (selection.admittedProvider != BuiltInProviderKeys.APPLE_MUSIC_WEB ||
                 sourceShelves.none { source -> source.title == it.title }) }) +
         listOfNotNull(personalRecommendationShelf?.takeIf { it.items.isNotEmpty() }) +
         listOfNotNull(chartArtistsShelf?.takeIf { it.items.isNotEmpty() })
     val other = personalHomeShelves(canonicalHomeShelves)
     // Do not mistake an empty chart capability for empty music. Show a small
     // navigation rail rather than an invented ranking/album/stream.
-    val genreDiscovery = if (editorial.size + other.size < 3)
+    val genreDiscovery = if (sourceShelves.isEmpty() || editorial.size + other.size < 3)
         listOf(canonicalHomeGenreDiscoveryShelf()) else emptyList()
     val original = editorial + genreDiscovery + other
     // An append-only rail at the very end preserves the native LazyColumn
     // index-based keys of ALL existing editorial, community and local shelves.
     val continuation = canonicalHomeContinuationShelf(
-        selection.provider, original, musicBrainzPaging,
+        selection.admittedProvider, original, musicBrainzPaging,
     )
     val appleContinuation = appleHomeContinuationShelf(
-        selectedProviderIsApple = selection.provider == BuiltInProviderKeys.ITUNES,
+        selectedProviderIsApple = selection.admittedProvider == BuiltInProviderKeys.ITUNES,
         initialShelves = original,
         sourcePool = appleHomePool,
         revealedCount = appleRevealedCount,
+        todayIsoDate = todayIsoDate,
     )
     val discogsContinuation = discogsHomeContinuationShelf(
-        selection.provider, original, discogsPaging,
+        selection.admittedProvider, original, discogsPaging,
     )
-    val amsContinuation = if (selection.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
+    val amsContinuation = if (selection.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsEditorialContinuationShelf(original,amsPaging,false) else null
     return original + listOfNotNull(continuation, appleContinuation, discogsContinuation, amsContinuation)
 }
@@ -228,9 +228,96 @@ internal fun projectCanonicalGenreState(
     appleVisibleCount: Int = 24,
     amsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
     amsPagingByTag: Map<String?,AmsEditorialPaging> = emptyMap(),
-): UiState<List<HomeShelf>> {
+    nativePopularity: NativeGenrePopularitySnapshot? = null,
+    nativeRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    amsPopularity: NativeGenrePopularitySnapshot? = null,
+    amsRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    discogsPopularity: DiscogsGenrePopularitySnapshot? = null,
+    discogsRecordingEvidence: List<DiscogsGenreRecordingProof> = emptyList(),
+    communityLabel: String? = null,
+    itunesCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    amsCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    discogsCommunity: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>? = null,
+    mbCommunityRows: List<CanonicalCatalogSearchRow> = emptyList(),
+    communityAuthorized: Set<ProviderKey> = emptySet(),
+    mbIndexResolution: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? = null,
+): UiState<List<HomeShelf>> = projectCanonicalGenreDisplay(
+    tag = tag,
+    genrePlaylists = genrePlaylists,
+    playlistHeading = playlistHeading,
+    appleByTag = appleByTag,
+    musicBrainzRows = musicBrainzRows,
+    ordered = ordered,
+    releasesHeading = releasesHeading,
+    musicBrainzResultTag = musicBrainzResultTag,
+    genreArtists = genreArtists,
+    genrePopular = genrePopular,
+    genrePopularityAuthorized = genrePopularityAuthorized,
+    todayIsoDate = todayIsoDate,
+    discogsByTag = discogsByTag,
+    musicBrainzPaging = musicBrainzPaging,
+    discogsPaging = discogsPaging,
+    appleVisibleCount = appleVisibleCount,
+    amsByTag = amsByTag,
+    amsPagingByTag = amsPagingByTag,
+    nativePopularity = nativePopularity,
+    nativeRecordingEvidence = nativeRecordingEvidence,
+    amsPopularity = amsPopularity,
+    amsRecordingEvidence = amsRecordingEvidence,
+    discogsPopularity = discogsPopularity,
+    discogsRecordingEvidence = discogsRecordingEvidence,
+    communityLabel = communityLabel,
+    itunesCommunity = itunesCommunity,
+    amsCommunity = amsCommunity,
+    discogsCommunity = discogsCommunity,
+    mbCommunityRows = mbCommunityRows,
+    communityAuthorized = communityAuthorized,
+    mbIndexResolution = mbIndexResolution,
+).state
+
+/** Keep the admitted editorial owner separate from the mixed display shelves. */
+internal data class CatalogGenreDisplay(
+    val state: UiState<List<HomeShelf>>,
+    val editorialProvider: ProviderKey?,
+)
+
+internal fun projectCanonicalGenreDisplay(
+    tag: String?,
+    genrePlaylists: List<ListenBrainzPublicPlaylist>,
+    playlistHeading: String,
+    appleByTag: Map<String, UiState<List<ItunesEditorialRelease>>>,
+    musicBrainzRows: UiState<List<CanonicalCatalogSearchRow>>,
+    ordered: List<ProviderKey>,
+    releasesHeading: String,
+    /** The exact requested tag, never inferred from an old MBID row. */
+    musicBrainzResultTag: String? = tag,
+    genreArtists: CanonicalGenreArtistSnapshot? = null,
+    genrePopular: CanonicalGenrePopularSnapshot? = null,
+    genrePopularityAuthorized: Boolean = false,
+    todayIsoDate: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+    discogsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
+    musicBrainzPaging: CanonicalGenrePageSnapshot = CanonicalGenrePageSnapshot(),
+    discogsPaging: DiscogsGenrePageSnapshot = DiscogsGenrePageSnapshot(),
+    appleVisibleCount: Int = 24,
+    amsByTag: Map<String, UiState<List<HomeShelf>>> = emptyMap(),
+    amsPagingByTag: Map<String?,AmsEditorialPaging> = emptyMap(),
+    nativePopularity: NativeGenrePopularitySnapshot? = null,
+    nativeRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    amsPopularity: NativeGenrePopularitySnapshot? = null,
+    amsRecordingEvidence: List<NativeGenreRecordingEvidence> = emptyList(),
+    discogsPopularity: DiscogsGenrePopularitySnapshot? = null,
+    discogsRecordingEvidence: List<DiscogsGenreRecordingProof> = emptyList(),
+    communityLabel: String? = null,
+    itunesCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    amsCommunity: LastFmGenreDiscoverySnapshot<NativeGenreRecordingEvidence>? = null,
+    discogsCommunity: LastFmGenreDiscoverySnapshot<DiscogsGenreRecordingProof>? = null,
+    mbCommunityRows: List<CanonicalCatalogSearchRow> = emptyList(),
+    communityAuthorized: Set<ProviderKey> = emptySet(),
+    mbIndexResolution: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? = null,
+): CatalogGenreDisplay {
     val playlistShelf = canonicalPublicPlaylistShelf(playlistHeading, genrePlaylists)
-    if (tag == null) return UiState.Success(emptyList())
+        ?.copy(catalogRole = CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS)
+    if (tag == null) return CatalogGenreDisplay(UiState.Success(emptyList()), null)
     // Do not leave the page forever Loading when Apple's genre contract
     // does not recognize the tag. Only permitted providers can fill releases.
     val appleSupported = AppleExploreGenrePolicy.supports(tag)
@@ -253,51 +340,85 @@ internal fun projectCanonicalGenreState(
         val source = if (musicBrainzResultTag == tag) musicBrainzRows else UiState.Loading
     ) {
         is UiState.Success -> UiState.Success(
-            canonicalExploreGenreForBrowseId("catalog:GENRE:$tag")?.let { genre ->
-                canonicalGenreEditorialShelves(genre, source.data, todayIsoDate)
-            } ?: musicBrainzGenreEditorialShelves(source.data, releasesHeading),
+            projectedMusicBrainzGenreShelves(tag, source.data, releasesHeading, todayIsoDate),
         )
         UiState.Loading -> UiState.Loading
         is UiState.Error -> source
     }
-    val eligibleProviders = ordered.filterNot {
+    val eligibleProviders = ordered.filter {
+        com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag)?.let { owner -> owner == it } ?: true
+    }.filterNot {
         (it == BuiltInProviderKeys.ITUNES && !appleSupported) ||
             (it == BuiltInProviderKeys.APPLE_MUSIC_WEB && !appleMusicWebGenreSupported(tag))
     }
     val chosen = selectCatalogEditorial(eligibleProviders, mapOf(
         BuiltInProviderKeys.MUSICBRAINZ to mbState,
         BuiltInProviderKeys.ITUNES to appleState,
-        BuiltInProviderKeys.DISCOGS to (discogsByTag[tag] ?: UiState.Loading),
-        BuiltInProviderKeys.APPLE_MUSIC_WEB to (amsByTag[tag] ?: UiState.Loading),
-    ))
+        BuiltInProviderKeys.DISCOGS to nonEmptyEditorialShelfState(discogsByTag[tag]),
+        BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsByTag[tag]),
+    ), surface = CatalogEditorialSurface.GENRE)
     val initialReleases = (chosen.state as? UiState.Success)?.data.orEmpty()
-    val releases = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
+    val releases = if (chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsGenreWithPlaylistContinuation(initialReleases,amsPagingByTag[tag]) else initialReleases
     val continuation = canonicalGenreContinuationShelf(
         tag = tag,
-        selectedProviderIsMusicBrainz = chosen.provider == BuiltInProviderKeys.MUSICBRAINZ,
+        selectedProviderIsMusicBrainz = chosen.admittedProvider == BuiltInProviderKeys.MUSICBRAINZ,
         original = releases,
         paging = musicBrainzPaging,
     )
     val discogsContinuation = discogsGenreContinuationShelf(
         tag = tag,
-        selectedProviderIsDiscogs = chosen.provider == BuiltInProviderKeys.DISCOGS,
+        selectedProviderIsDiscogs = chosen.admittedProvider == BuiltInProviderKeys.DISCOGS,
         original = releases,
         paging = discogsPaging,
     )
     val appleContinuation = appleGenreContinuationShelf(
         tag = tag,
-        selectedProviderIsApple = chosen.provider == BuiltInProviderKeys.ITUNES,
+        selectedProviderIsApple = chosen.admittedProvider == BuiltInProviderKeys.ITUNES,
         original = releases,
         sourceRows = (appleByTag[tag] as? UiState.Success)?.data.orEmpty(),
         revealedCount = appleVisibleCount,
+        todayIsoDate = todayIsoDate,
     )
-    val knownArtists = genreArtists?.takeIf {
-        it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in ordered
+    // Direct style membership and explicit native member artists already
+    // fulfill the artist-discovery function. Curated playlist credits and
+    // artist essentials do not establish that same direct genre membership.
+    // Never merge artist IDs across providers by displayed name.
+    val hasDirectMemberArtists = releases.any { shelf ->
+        shelf.items.isNotEmpty() && (
+            shelf.catalogRole == CatalogShelfRole.GENRE_MEMBER_ARTISTS ||
+                (chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+                    shelf.catalogRole == CatalogShelfRole.GENRE_STYLE_ARTISTS)
+            )
+    }
+    val nativeArtists = if (!hasDirectMemberArtists && chosen.admittedProvider == BuiltInProviderKeys.ITUNES)
+        appleEditorialMemberArtists(releases, appleSourceGenreCandidates(
+            tag, (appleByTag[tag] as? UiState.Success)?.data.orEmpty(), todayIsoDate,
+        ), CatalogEditorialSurface.GENRE) else null
+    val knownArtists = if (hasDirectMemberArtists) null else nativeArtists ?: genreArtists?.takeIf {
+        it.tag == tag && BuiltInProviderKeys.MUSICBRAINZ in eligibleProviders
     }?.let(::canonicalGenreArtistsShelf)
-    val popular = genrePopular?.takeIf {
+    val nativePopular = if (chosen.admittedProvider == BuiltInProviderKeys.ITUNES &&
+        chosen.state is UiState.Success && releases.isNotEmpty())
+        nativeItunesGenrePopularityShelf(currentNativeItunesGenreRanking(
+            tag, nativePopularity, nativeRecordingEvidence, genrePopularityAuthorized,
+        )) else null
+    val amsPopular = if (chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+        chosen.state is UiState.Success && genrePopularityAuthorized && amsPopularity?.tag == tag)
+        amsGenrePopularityShelf(releases, rankNativeGenreRecordings(
+            amsPopularity.requested, amsRecordingEvidence, BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            amsPopularity.observations,
+        )) else null
+    val discogsPopular = if (chosen.admittedProvider == BuiltInProviderKeys.DISCOGS &&
+        chosen.state is UiState.Success && releases.isNotEmpty())
+        discogsGenrePopularityShelf(currentDiscogsGenreRanking(
+            tag, discogsPopularity, discogsRecordingEvidence, genrePopularityAuthorized,
+        )) else null
+    val popular = nativePopular ?: amsPopular ?: discogsPopular ?: genrePopular?.takeIf {
         genrePopularityAuthorized && it.tag == tag &&
-            BuiltInProviderKeys.MUSICBRAINZ in ordered
+            BuiltInProviderKeys.MUSICBRAINZ in ordered &&
+            (com.music.aria.data.catalog.metadata.nativeGenreRouteProvider(tag) == null ||
+                chosen.admittedProvider == BuiltInProviderKeys.MUSICBRAINZ)
     }?.let(::canonicalGenrePopularShelf)
     // Append the continuation AFTER every pre-existing shelf. HomeScreen's
     // native LazyColumn keys include each shelf's index; inserting a new rail
@@ -305,15 +426,51 @@ internal fun projectCanonicalGenreState(
     val all = releases + listOfNotNull(popular) +
         listOfNotNull(knownArtists) +
         listOfNotNull(playlistShelf?.takeIf { it.items.isNotEmpty() &&
-            releases.none { shelf -> shelf.title == "Playlists" } }) +
+            releases.none { shelf -> shelf.matchesCatalogRole(CatalogShelfRole.GENRE_PLAYLISTS, "Playlists") ||
+                shelf.catalogRole == CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS } }) +
         listOfNotNull(continuation, discogsContinuation, appleContinuation)
-    val amsContinuation = if (chosen.provider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
+    val amsContinuation = if (chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsEditorialContinuationShelf(all,amsPagingByTag[tag],true) else null
-    val displayed = all + listOfNotNull(amsContinuation)
-    return when {
+    val base = all + listOfNotNull(amsContinuation)
+    // The signed index keeps snapshot vote tiers; Last.fm remains an
+    // independent alternative, never a second ranker over index candidates.
+    val signedIndex = if (chosen.admittedProvider == BuiltInProviderKeys.MUSICBRAINZ &&
+        chosen.state is UiState.Success && musicBrainzResultTag == tag &&
+        mbIndexResolution != null)
+        musicBrainzShardCommunityShelf(mbIndexResolution, base,
+            visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence))
+    else null
+    val community = signedIndex ?: if (chosen.state is UiState.Success && chosen.admittedProvider in communityAuthorized)
+        projectGenreCommunityShelf(
+            tag, communityLabel, chosen.admittedProvider, releases, base,
+            itunesCommunity, nativeRecordingEvidence, amsCommunity, amsRecordingEvidence,
+            discogsCommunity, discogsRecordingEvidence,
+            mbCommunityRows.takeIf { musicBrainzResultTag == tag }.orEmpty(),
+        ) else null
+    // For native song rails, community evidence usually names songs already
+    // visible. Apply it as a bounded ordering signal, not a duplicate rail.
+    val enrichedBase = if (community == null && communityLabel != null &&
+        chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+        chosen.admittedProvider in communityAuthorized && chosen.state is UiState.Success) {
+        val selected = selectAppleGenreDiscovery(tag, communityLabel,
+            BuiltInProviderKeys.APPLE_MUSIC_WEB, amsCommunity, amsRecordingEvidence, true)
+        orderGenreStyleSongsWithCommunity(
+            base, amsGenreDiscoveryCards(releases, selected),
+            popular?.items.orEmpty().mapNotNull { it.browseId }.toSet(),
+            visibleGenreRecordingMbids(
+                base.filterNot { it.catalogRole == CatalogShelfRole.GENRE_STYLE_SONGS },
+                amsRecordingEvidence, emptyList(),
+            ),
+        )
+    } else base
+    val displayed = enrichedBase + listOfNotNull(community)
+    val state = when {
         displayed.isNotEmpty() -> UiState.Success(displayed)
         chosen.state is UiState.Loading -> UiState.Loading
         chosen.state is UiState.Error -> chosen.state
         else -> UiState.Error("Nenhum lançamento disponível nas fontes editoriais habilitadas.")
     }
+    // Optional artist, community and playlist rails are not ownership
+    // evidence. Use exactly the selection that composed the visible landing.
+    return CatalogGenreDisplay(state, chosen.admittedProvider)
 }

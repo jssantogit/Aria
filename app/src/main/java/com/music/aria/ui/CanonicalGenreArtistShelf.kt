@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
@@ -38,6 +39,6 @@ internal fun canonicalGenreArtistsShelf(
             )
         }.toList()
     return cards.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Artistas do gênero", it)
+        HomeShelf("Artistas do gênero", it, catalogRole = CatalogShelfRole.GENRE_MEMBER_ARTISTS)
     }
 }

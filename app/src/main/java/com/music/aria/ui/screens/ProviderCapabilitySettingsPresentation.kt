@@ -39,6 +39,8 @@ internal fun ProviderCapability.functionSettingsText(): ProviderFunctionText = w
         "Rankings de vendas", "Consulta classificações de vendas de músicas e lançamentos.")
     ProviderCapability.LISTENING_STATISTICS -> ProviderFunctionText(
         "Scrobbling", "Registra na sua conta as músicas que você escuta.")
+    ProviderCapability.COMMUNITY_DISCOVERY -> ProviderFunctionText(
+        "Descoberta comunitária", "Consulta tags públicas para descobrir gêneros, sem enviar seu histórico.")
     ProviderCapability.PERSONAL_RECOMMENDATIONS -> ProviderFunctionText(
         "Recomendações", "Sugere músicas com base no seu histórico de escuta.")
     ProviderCapability.PUBLIC_PLAYLISTS -> ProviderFunctionText(
@@ -55,9 +57,16 @@ internal fun ProviderCapability.functionSettingsText(): ProviderFunctionText = w
 
 /** A source may implement only a restricted rendition of a shared capability. */
 internal fun ProviderInventoryEntry.functionSettingsText(): ProviderFunctionText =
-    if (key == BuiltInProviderKeys.APPLE_MUSIC_WEB && capability == ProviderCapability.AUDIO_PLAYBACK)
-        ProviderFunctionText("Prévias de 30 s", "Reproduz prévias de áudio do Apple Music no player.")
-    else capability.functionSettingsText()
+    when {
+        key == BuiltInProviderKeys.APPLE_MUSIC_WEB && capability == ProviderCapability.AUDIO_PLAYBACK ->
+            ProviderFunctionText("Prévias de 30 s", "Reproduz prévias de áudio do Apple Music no player.")
+        key == BuiltInProviderKeys.ITUNES && capability == ProviderCapability.EDITORIAL_DISCOGRAPHY ->
+            ProviderFunctionText("Discografia", "Consulta artistas, álbuns e edições do iTunes; não alimenta Início ou Explorar.")
+        key in setOf(BuiltInProviderKeys.APPLE_MUSIC_WEB, BuiltInProviderKeys.MUSICBRAINZ) &&
+            capability == ProviderCapability.EDITORIAL_DISCOGRAPHY ->
+            ProviderFunctionText("Discografia", "Mostra discografias e alimenta Início e Explorar quando habilitado.")
+        else -> capability.functionSettingsText()
+    }
 
 internal fun ProviderReadiness.functionSettingsWarning(): String? = when (this) {
     ProviderReadiness.READY -> null

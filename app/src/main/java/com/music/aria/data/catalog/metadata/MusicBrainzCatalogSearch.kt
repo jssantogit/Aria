@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import java.util.Locale
 
 /**
@@ -132,6 +133,8 @@ internal data class MusicBrainzRecordingHit(
     @Ignore var searchOfficialAudioReleaseMbids: Set<String> = emptySet()
     /** Complete live source credit; never a name-to-MBID inference. */
     @Ignore var artistCreditMbids: List<String>? = null
+    /** Exact query-scoped community evidence. Never persisted by Room. */
+    @Ignore var recordingTagEvidence: MusicBrainzRecordingTagEvidence? = null
 }
 
 /**
@@ -335,6 +338,24 @@ internal class MusicBrainzCatalogSearch(
     }
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Official genre entities, not arbitrary community tags. Read the raw
+     * cursor using the existing rate-limited, policy-scoped client. */
+    suspend fun genreDirectoryPage(offset: Int = 0, limit: Int = 100):
+        MusicBrainzCatalogSearchResult<NativeGenreObservation> {
+        if (offset < 0 || limit !in 1..100)
+            return MusicBrainzCatalogSearchResult.Failure(MusicBrainzCatalogSearchFailure.INVALID_PAGE)
+        val body = try {
+            client.get("genre/all",mapOf("fmt" to "json","limit" to limit.toString(),
+                "offset" to offset.toString()),capability=capability)
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) {
+            return MusicBrainzCatalogSearchResult.Failure(MusicBrainzCatalogSearchFailure.UNAVAILABLE)
+        }
+        val page = parseMusicBrainzGenreDirectory(body,offset,limit)
+            ?: return MusicBrainzCatalogSearchResult.Failure(MusicBrainzCatalogSearchFailure.MALFORMED_RESPONSE)
+        return MusicBrainzCatalogSearchResult.Success(page)
+    }
 
     suspend fun searchArtists(
         query: String,
@@ -546,7 +567,7 @@ internal class MusicBrainzCatalogSearch(
      */
     private fun safeMusicBrainzGenreTag(tag: String): String? {
         val normalized = tag.trim().lowercase(Locale.ROOT)
-        if (!Regex("^[a-z][a-z0-9 &-]{1,48}$").matches(normalized) ||
+        if (musicBrainzNativeQueryLabel(normalized) == null ||
             normalized.contains("  ") || normalized.contains("&&") ||
             normalized.endsWith("-") || normalized.endsWith("&")
         ) return null
@@ -585,6 +606,7 @@ internal class MusicBrainzCatalogSearch(
         fromIsoDate: String,
         throughIsoDate: String,
         limit: Int = 40,
+        offset: Int = 0,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseGroupHit> {
         val musicBrainzTag = safeMusicBrainzGenreTag(tag)
         val date = Regex("^\\d{4}-\\d{2}-\\d{2}$")
@@ -598,7 +620,7 @@ internal class MusicBrainzCatalogSearch(
             "tag:\"$musicBrainzTag\" AND " +
                 "firstreleasedate:[$fromIsoDate TO $throughIsoDate] AND " +
                 "(primarytype:album OR primarytype:ep OR primarytype:single)",
-            limit, 0, fieldedQuery = true,
+            limit, offset, fieldedQuery = true,
         )
     }
 
@@ -669,6 +691,7 @@ internal class MusicBrainzCatalogSearch(
      */
     suspend fun searchReleasesByBarcode(
         barcode: String, limit: Int = 12, offset: Int = 0,
+        identityOnly: Boolean = false,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseHit> {
         if (!Regex("^[0-9]{8,14}$").matches(barcode) || limit !in 1..100 ||
             offset < 0
@@ -678,7 +701,7 @@ internal class MusicBrainzCatalogSearch(
             )
         }
         return searchReleasesInternal(
-            "barcode:$barcode", limit, offset, fieldedQuery = true,
+            "barcode:$barcode", limit, offset, fieldedQuery = true, identityOnly = identityOnly,
         )
     }
 
@@ -694,6 +717,7 @@ internal class MusicBrainzCatalogSearch(
         artist: String,
         limit: Int = 12,
         offset: Int = 0,
+        identityOnly: Boolean = false,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseHit> {
         if (title.length !in 2..100 || artist.length !in 1..100 ||
             title.isBlank() || artist.isBlank() || limit !in 1..12 || offset < 0 ||
@@ -706,7 +730,7 @@ internal class MusicBrainzCatalogSearch(
                 .replace("\"", "\\\"") + "\""
         return searchReleasesInternal(
             "release:${quote(title)} AND artist:${quote(artist)} AND status:official",
-            limit, offset, fieldedQuery = true,
+            limit, offset, fieldedQuery = true, identityOnly = identityOnly,
         )
     }
 
@@ -722,8 +746,10 @@ internal class MusicBrainzCatalogSearch(
 
     private suspend fun searchReleasesInternal(
         query: String, limit: Int, offset: Int, fieldedQuery: Boolean = false,
+        identityOnly: Boolean = false,
     ): MusicBrainzCatalogSearchResult<MusicBrainzReleaseHit> =
-        search("release", query, limit, offset, fieldedQuery) { raw ->
+        search("release", query, limit, offset, fieldedQuery,
+            if (identityOnly) ProviderCapability.IDENTITY else capability) { raw ->
             val result = json.decodeFromString<ReleaseSearchEnvelope>(raw)
             result.pageOrNull(result.releases?.size, MusicBrainzReleaseHit::musicBrainzId) {
                 result.releases?.mapNotNull { release ->
@@ -863,13 +889,15 @@ internal class MusicBrainzCatalogSearch(
     suspend fun searchRecordingsForTag(
         tag: String,
         limit: Int = 40,
+        offset: Int = 0,
     ): MusicBrainzCatalogSearchResult<MusicBrainzRecordingHit> {
         val safe = safeMusicBrainzGenreTag(tag)
             ?: return MusicBrainzCatalogSearchResult.Failure(
                 MusicBrainzCatalogSearchFailure.INVALID_QUERY,
             )
         return searchRecordingsInternal(
-            "tag:\"$safe\" AND status:official", limit, 0, fieldedQuery = true,
+            "tag:\"$safe\" AND status:official", limit, offset, fieldedQuery = true,
+            exactRecordingTag = safe,
         )
     }
 
@@ -885,9 +913,15 @@ internal class MusicBrainzCatalogSearch(
 
     private suspend fun searchRecordingsInternal(
         query: String, limit: Int, offset: Int, fieldedQuery: Boolean = false,
+        exactRecordingTag: String? = null,
     ): MusicBrainzCatalogSearchResult<MusicBrainzRecordingHit> =
         search("recording", query, limit, offset, fieldedQuery) { raw ->
             val result = json.decodeFromString<RecordingSearchEnvelope>(raw)
+            // pageOrNull deduplicates display hits; never let that erase contradictory
+            // recording identity/tag rows before admitting community evidence.
+            val duplicateMbids = if (exactRecordingTag == null) emptySet() else
+                result.recordings.orEmpty().mapNotNull { it.id.validSearchMbidOrNull() }
+                    .groupingBy { it }.eachCount().filterValues { it > 1 }.keys
             result.pageOrNull(result.recordings?.size, MusicBrainzRecordingHit::musicBrainzId) {
                 result.recordings?.mapNotNull { recording ->
                     val mbid = recording.id.validSearchMbidOrNull() ?: return@mapNotNull null
@@ -929,6 +963,9 @@ internal class MusicBrainzCatalogSearch(
                         isVideo = recording.video,
                     ).also { hit ->
                         hit.artistCreditMbids = recording.artistCredit.completeArtistMbids()
+                        if (exactRecordingTag != null && mbid !in duplicateMbids) {
+                            hit.recordingTagEvidence = exactRecordingTagEvidence(recording.tags, exactRecordingTag)
+                        }
                         if (recording.video != true) {
                             hit.searchOfficialAudioReleaseMbids = audioReleases
                                 .mapNotNull { it.id.validSearchMbidOrNull() }.toSet()
@@ -944,6 +981,7 @@ internal class MusicBrainzCatalogSearch(
         limit: Int,
         offset: Int,
         fieldedQuery: Boolean = false,
+        readCapability: ProviderCapability = capability,
         decode: (String) -> MusicBrainzCatalogPage<T>?,
     ): MusicBrainzCatalogSearchResult<T> {
         val query = rawQuery.trim().replace(Regex("\\s+"), " ")
@@ -962,7 +1000,7 @@ internal class MusicBrainzCatalogSearch(
                 "dismax" to if (fieldedQuery) "false" else "true",
                 "limit" to limit.toString(),
                 "offset" to offset.toString(),
-            ), capability = capability)
+            ), capability = readCapability)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1106,6 +1144,9 @@ private data class SearchRecordingEntry(
     val video: Boolean? = null,
     @SerialName("artist-credit") val artistCredit: List<SearchArtistCredit>? = null,
     val releases: List<SearchRecordingRelease>? = null,
+    // JsonElement keeps malformed/quoted vote counts from becoming positive proof
+    // or failing ordinary search responses unrelated to community discovery.
+    val tags: JsonElement? = null,
 )
 
 @Serializable
@@ -1135,3 +1176,33 @@ private class RecordingSearchEnvelope(
     override val offset: Int? = null,
     val recordings: List<SearchRecordingEntry>? = null,
 ) : SearchEnvelope
+
+@Serializable
+private data class NativeMusicBrainzGenreEnvelope(
+    @SerialName("genre-count") val count: Int? = null,
+    @SerialName("genre-offset") val offset: Int? = null,
+    val genres: List<NativeMusicBrainzGenreRow>? = null,
+)
+@Serializable
+private data class NativeMusicBrainzGenreRow(val id: String? = null, val name: String? = null)
+
+internal fun parseMusicBrainzGenreDirectory(raw: String, offset: Int, limit: Int):
+    MusicBrainzCatalogPage<NativeGenreObservation>? {
+    val parsed = runCatching { Json { ignoreUnknownKeys = true }
+        .decodeFromString<NativeMusicBrainzGenreEnvelope>(raw) }.getOrNull() ?: return null
+    val count = parsed.count?.takeIf { it >= 0 } ?: return null
+    val rows = parsed.genres ?: return null
+    if (parsed.offset != offset || offset < 0 || limit !in 1..100 ||
+        rows.size > limit || rows.size > (count-offset).coerceAtLeast(0) ||
+        (offset < count && rows.isEmpty())) return null
+    val observed = rows.mapNotNull { row ->
+        val id = row.id?.lowercase(Locale.ROOT) ?: return@mapNotNull null
+        if (musicBrainzNativeGenreId(MB_NATIVE_GENRE_PREFIX+id) != id) return@mapNotNull null
+        val name = row.name ?: return@mapNotNull null
+        if (musicBrainzNativeQueryLabel(name) == null) return@mapNotNull null
+        NativeGenreObservation(NativeGenreKey(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+            null,id,NativeGenreKind.UNSPECIFIED),name,NativeGenreEvidence.NATIVE_TAXONOMY)
+    }
+    // Retain all observations until the full directory resolves conflicting IDs.
+    return MusicBrainzCatalogPage(observed,count,offset,rows.size)
+}

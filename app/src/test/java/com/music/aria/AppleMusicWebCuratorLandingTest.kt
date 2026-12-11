@@ -97,4 +97,47 @@ class AppleMusicWebCuratorLandingTest {
         assertEquals(1,(result as AppleMusicWebOutcome.Partial).value.roomFailures)
         assertTrue(result.value.albums.isEmpty())
     }
+
+    @Test fun curatorArtistRoomAcceptsOnlyArtistResourcesAndNativeCursor() = runBlocking {
+        val gate = ProviderPolicyGate(policy(editorial))
+        val room = AppleMusicWebRoomRef("br","976439585","456","Artistas que amamos")
+        val requests = mutableListOf<Map<String,String>>()
+        val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { cap,path,args ->
+            assertEquals(editorial,cap)
+            assertEquals("/v1/editorial/br/rooms/456/contents",path)
+            requests += args
+            if (args["offset"] == "12") """{"data":[{"id":"3","type":"artists","attributes":{"name":"Second artist"}}]}"""
+            else """{"data":[{"id":"1","type":"artists","attributes":{"name":"Artist"}},{"id":"2","type":"albums","attributes":{"name":"Album"}}],"next":"/v1/editorial/br/rooms/456/contents?offset=12"}"""
+        })
+        val gateway = AppleMusicWebEditorialGateway(catalog,gate)
+        val first = (gateway.roomContents(room,AppleMusicWebKind.ARTIST,12) as ProviderCallResult.Success)
+            .value.outcome as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("1"),first.value.items.map { it.id })
+        assertEquals(AppleMusicWebKind.ARTIST,first.value.items.single().kind)
+        val second = (gateway.roomContents(room,AppleMusicWebKind.ARTIST,12,first.value.nextCursor) as ProviderCallResult.Success)
+            .value.outcome as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("3"),second.value.items.map { it.id })
+        assertEquals(2,requests.size)
+    }
+
+
+    @Test fun albumMetadataRequestsAndValidatesNativeArtistLinkage() = runBlocking {
+        val gate=ProviderPolicyGate(policy(editorial))
+        val catalog=AppleMusicWebCatalog(AppleMusicWebTransport { cap,path,args ->
+            assertEquals(editorial,cap)
+            assertEquals("/v1/catalog/br/albums",path)
+            assertEquals("artists",args["include"])
+            assertEquals("1,2,3,4",args["ids"])
+            """{"data":[
+            {"id":"1","type":"albums","attributes":{"name":"First"},"relationships":{"artists":{"data":[{"id":"10","type":"artists"}]}}},
+            {"id":"2","type":"albums","attributes":{"name":"Second","artistId":"11"},"relationships":{"artists":{"data":[{"id":"12","type":"artists"}]}}},
+            {"id":"3","type":"albums","attributes":{"name":"Third"},"relationships":{"artists":{"data":[{"id":"13","type":"artists"},{"id":"14","type":"artists"}]}}},
+            {"id":"4","type":"albums","attributes":{"name":"Fourth","artistId":"15"}}
+            ]}"""
+        })
+        val result=(AppleMusicWebEditorialGateway(catalog,gate).linkedAlbumMetadata(listOf("1","2","3","4"),"br")
+            as ProviderCallResult.Success).value.outcome as AppleMusicWebOutcome.Complete
+        assertEquals(listOf("10",null,null,"15"),result.value.map { it.artistId })
+    }
+
 }

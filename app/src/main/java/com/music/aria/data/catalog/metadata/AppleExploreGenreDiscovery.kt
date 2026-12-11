@@ -1,6 +1,8 @@
 package com.music.aria.data.catalog.metadata
 
 import java.text.Normalizer
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 import com.music.aria.data.providers.ProviderCapability
 import kotlinx.coroutines.CancellationException
@@ -35,13 +37,29 @@ internal object AppleExploreGenrePolicy {
         "trance" to setOf("trance"),
         "smooth jazz" to setOf("smooth jazz"),
         "bluegrass" to setOf("bluegrass"),
+        // Curated navigation styles may be queried as exact hypotheses.
+        // Their inclusion here does NOT claim Apple publishes that label.
+        // Only a matching primaryGenreName from the product can admit it.
+        "indie pop" to setOf("indie pop"),
+        "alternative rock" to setOf("alternative rock", "rock alternativo"),
+        "trap" to setOf("trap"),
+        "neo soul" to setOf("neo soul", "neo-soul"),
+        "jazz fusion" to setOf("jazz fusion"),
+        "death metal" to setOf("death metal"),
+        "black metal" to setOf("black metal"),
+        "baroque" to setOf("baroque", "barroco"),
+        "indie folk" to setOf("indie folk"),
+        "dark ambient" to setOf("dark ambient"),
+        "post-punk" to setOf("post-punk", "post punk"),
     )
+    private val accents = Regex("""\p{M}+""")
+    private val whitespace = Regex("""\s+""")
     private fun normalized(raw: String): String =
         Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
-            .replace(Regex("""\p{M}+"""), "")
-            .lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ")
+            .replace(accents, "")
+            .lowercase(Locale.ROOT).replace(whitespace, " ")
 
-    fun supports(tag: String): Boolean = tag in known
+    fun supports(tag: String): Boolean = tag in known || itunesNativeGenreLabel(tag) != null
 
     /** Search term is only a discovery hint; the Apple genre claim is verified below. */
     fun nativeSearchTerm(tag: String): String? = if (!supports(tag)) null else when (tag) {
@@ -52,6 +70,7 @@ internal object AppleExploreGenrePolicy {
     }
 
     fun matches(tag: String, applePrimaryGenre: String?): Boolean {
+        itunesNativeGenreLabel(tag)?.let { return nativeGenreLabelKey(applePrimaryGenre) == it }
         val allowed = known[tag] ?: return false
         if (applePrimaryGenre.isNullOrBlank()) return false
         return normalized(applePrimaryGenre) in allowed
@@ -79,41 +98,93 @@ internal class ItunesNativeGenreSearchSource(
         repository.artistDiscography(artistId, storefront, limit = 200)
 }
 
+/** Only the actual source date can qualify a storefront product as recent. */
+internal fun appleGenreEditorialRecentDate(row: ItunesEditorialRelease, today: LocalDate): LocalDate? =
+    row.releaseDate?.take(10)?.let { raw ->
+        runCatching { LocalDate.parse(raw) }.getOrNull()
+    }?.takeIf { it >= today.minusDays(180) && it <= today }
+
+/** Future/malformed dates cannot occupy the bounded editorial pool. Unknown
+ * dates remain eligible for discovery, but never count toward recent releases. */
+private fun appleGenreEditorialDateAdmitted(row: ItunesEditorialRelease, today: LocalDate): Boolean =
+    row.releaseDate?.let { raw ->
+        runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()?.let { it <= today } == true
+    } ?: true
+
 internal class AppleExploreGenreDiscovery(
     private val catalog: AppleHomeEditorialDiscovery = AppleHomeEditorialDiscovery(),
     private val nativeSource: AppleNativeGenreSearchSource = ItunesNativeGenreSearchSource(),
+    private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
 ) {
     /** Independent Apple search. No MusicBrainz call, seed, MBID or title crosswalk. */
     suspend fun discoverNative(
         tag: String,
         storefront: String = "br",
         expandSparseCapacity: Boolean = false,
+        observedCategory: NativeGenreObservation? = null,
         onProgress: suspend (List<ItunesEditorialRelease>) -> Unit = {},
     ): AppleEditorialLoad {
+        if (itunesNativeGenreLabel(tag) != null) {
+            val category = observedCategory?.takeIf { itunesNativeGenreTag(it) == tag }
+                ?: return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
+            return discoverNativeObserved(category, storefront, expandSparseCapacity, onProgress)
+        }
         val term = AppleExploreGenrePolicy.nativeSearchTerm(tag)
             ?: return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
+        return discoverNativeMatching(term, storefront, expandSparseCapacity, onProgress) {
+            AppleExploreGenrePolicy.matches(tag, it)
+        }
+    }
+
+    /** Caller supplies a category from the current admitted taxonomy snapshot.
+     * Every result must still independently match the native genre label. */
+    suspend fun discoverNativeObserved(
+        category: NativeGenreObservation,
+        storefront: String = "br",
+        expandSparseCapacity: Boolean = false,
+        onProgress: suspend (List<ItunesEditorialRelease>) -> Unit = {},
+    ): AppleEditorialLoad {
+        val label = nativeGenreLabelKey(category.title)
+        if (category.key.provider != com.music.aria.data.providers.BuiltInProviderKeys.ITUNES ||
+            category.key.storefront != storefront || label == null ||
+            category.key.nativeId != label || category.key.kind != NativeGenreKind.UNSPECIFIED ||
+            category.evidence != NativeGenreEvidence.VERIFIED_METADATA
+        ) return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
+        return discoverNativeMatching(category.title.trim(), storefront, expandSparseCapacity, onProgress) {
+            nativeGenreLabelKey(it) == label
+        }
+    }
+
+    private suspend fun discoverNativeMatching(
+        term: String,
+        storefront: String,
+        expandSparseCapacity: Boolean,
+        onProgress: suspend (List<ItunesEditorialRelease>) -> Unit,
+        matches: (String?) -> Boolean,
+    ): AppleEditorialLoad {
         if (!Regex("^[a-z]{2}$").matches(storefront)) {
             return AppleEditorialLoad.Failure(ItunesCatalogFailure.INVALID_QUERY)
         }
+        val date = today()
         return when (val found = nativeSource.search(term, storefront)) {
             is AppleEditorialLoad.Failure -> found
             is AppleEditorialLoad.Success -> {
-                val matching = found.releases.asSequence().filter { row ->
+                val grouped = found.releases.asSequence().filter { row ->
                     row.storefront == storefront &&
                         row.appleCollectionId > 0L &&
                         row.artistId?.let { it > 0L } == true &&
                         row.appleScopedId ==
                             "itunes:$storefront:album:${row.appleCollectionId}" &&
-                        row.title.isNotBlank() && row.artistName.isNotBlank() &&
-                        AppleExploreGenrePolicy.matches(tag, row.genre)
+                        row.title.isNotBlank() && row.artistName.isNotBlank()
                 }.map { row ->
                     row.copy(
                         musicBrainzReleaseGroupId = null, musicBrainzReleaseId = null,
                         musicBrainzArtistId = null, musicBrainzRecordingIds = emptyMap(),
                     )
-                }.groupBy { it.appleScopedId }.values.mapNotNull { rows ->
-                    rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
-                }
+                }.groupBy { it.appleScopedId }
+                val initialDisputed = grouped.filterValues { rows -> rows.any { it != rows.first() } }.keys
+                val matching = grouped.filterKeys { it !in initialDisputed }.values.map { it.first() }
+                    .filter { matches(it.genre) && appleGenreEditorialDateAdmitted(it, date) }
                 // iTunes Search has no offset cursor. Keep the complete
                 // verified 200-response pool instead of discarding every
                 // valid album beyond position 24 before the native pager
@@ -128,40 +199,63 @@ internal class AppleExploreGenreDiscovery(
                 if (expandSparseCapacity &&
                     found.state in setOf(AppleEditorialReadState.COMPLETE,
                         AppleEditorialReadState.POSSIBLY_TRUNCATED) &&
-                    matching.isNotEmpty() && matching.size < 30
+                    matching.isNotEmpty() && (matching.size < 30 ||
+                        matching.count { appleGenreEditorialRecentDate(it, date) != null } < 4)
                 ) return expandNativePool(
-                    tag, storefront, matching, found.state, onProgress,
+                    storefront, matching, found.state, onProgress, matches, date, initialDisputed,
                 )
                 AppleEditorialLoad.Success(
                     matching,
                     when {
-                        found.state == AppleEditorialReadState.POSSIBLY_TRUNCATED ->
+                        initialDisputed.isNotEmpty() || found.state == AppleEditorialReadState.POSSIBLY_TRUNCATED ->
                             AppleEditorialReadState.POSSIBLY_TRUNCATED
                         matching.isEmpty() -> AppleEditorialReadState.NOT_IN_STOREFRONT
                         else -> found.state
                     },
-                    found.probeReport,
+                    // Even a zero-match native lookup must report an observed
+                    // result rather than disappear from the physical trace.
+                    AppleEditorialProbeReport(
+                        eligibleSeeds = 1, probesMade = 1, matchingProducts = matching.size,
+                        withoutMatchingProducts = if (matching.isEmpty()) 1 else 0,
+                        failedRequests = 0,
+                        incompleteResponses = if (found.state == AppleEditorialReadState.POSSIBLY_TRUNCATED ||
+                            initialDisputed.isNotEmpty()) 1 else 0,
+                        budgetLimited = false, conflictingProducts = initialDisputed.size,
+                    ),
                 )
             }
         }
     }
 
     private suspend fun expandNativePool(
-        tag: String,
         storefront: String,
         initial: List<ItunesEditorialRelease>,
         initialState: AppleEditorialReadState,
         onProgress: suspend (List<ItunesEditorialRelease>) -> Unit,
+        matches: (String?) -> Boolean,
+        date: LocalDate,
+        initialDisputed: Set<String>,
     ): AppleEditorialLoad.Success {
-        val anchors = initial.mapNotNull { it.artistId }.distinct()
+        fun recent(row: ItunesEditorialRelease) = appleGenreEditorialRecentDate(row, date) != null
+        val initialRecent = initial.count(::recent)
+        // Only a sparse recent rail changes nomination order. Stable ties
+        // retain source order; no new artist identity or popularity inferred.
+        val anchors = (if (initialRecent < 4) initial.sortedByDescending { row ->
+            row.releaseDate?.take(10)?.let {
+                runCatching { LocalDate.parse(it) }.getOrNull()
+            }?.takeIf { it <= date }
+        } else initial).mapNotNull { it.artistId }.distinct()
         val pool = initial.associateByTo(linkedMapOf()) { it.appleScopedId }
-        val disputed = mutableSetOf<String>()
+        val historicalCap = maxOf(30, initial.size)
+        val totalCap = historicalCap + (4 - initialRecent).coerceAtLeast(0)
+        fun recentDeficit() = (4 - pool.values.count(::recent)).coerceAtLeast(0)
+        val disputed = initialDisputed.toMutableSet()
         var probes = 1
         var empty = 0
         var failures = 0
         var incomplete = if (initialState == AppleEditorialReadState.POSSIBLY_TRUNCATED) 1 else 0
         for (artistId in anchors.take(3)) {
-            if (pool.size >= 30) break
+            if (pool.size >= historicalCap && recentDeficit() == 0) break
             val response = try {
                 nativeSource.artistAlbums(artistId, storefront)
             } catch (cancelled: CancellationException) {
@@ -180,8 +274,7 @@ internal class AppleExploreGenreDiscovery(
                 it.artistId == artistId && it.storefront == storefront &&
                     it.appleCollectionId > 0L &&
                     it.appleScopedId == "itunes:$storefront:album:${it.appleCollectionId}" &&
-                    it.title.isNotBlank() && it.artistName.isNotBlank() &&
-                    AppleExploreGenrePolicy.matches(tag, it.genre)
+                    it.title.isNotBlank() && it.artistName.isNotBlank()
             }.map {
                 it.copy(
                     musicBrainzReleaseGroupId = null, musicBrainzReleaseId = null,
@@ -189,19 +282,29 @@ internal class AppleExploreGenreDiscovery(
                 )
             }.groupBy { it.appleScopedId }
             var added = 0
-            for ((id, observations) in rows) {
+            // For a deficient release rail, spend existing per-artist
+            // capacity on verified recent products before historical ones.
+            val nominations = if (recentDeficit() > 0)
+                rows.entries.sortedByDescending { recent(it.value.first()) }
+                else rows.entries.toList()
+            for ((id, observations) in nominations) {
                 if (id in disputed) continue
                 val row = observations.first()
                 val previous = pool[id]
                 if (observations.any { it != row } || previous != null &&
                     (previous.artistId != row.artistId || previous.title != row.title ||
+                        previous.artistName != row.artistName ||
+                        !matches(row.genre) && !row.genre.isNullOrBlank() ||
+                        previous.releaseDate != null && row.releaseDate != null && previous.releaseDate != row.releaseDate ||
                         previous.upc != null && row.upc != null && previous.upc != row.upc)
                 ) {
                     pool.remove(id)
                     disputed += id
                     continue
                 }
-                if (previous == null && added < 12 && pool.size < 30) {
+                if (!matches(row.genre) || !appleGenreEditorialDateAdmitted(row, date)) continue
+                val recentRoom = recent(row) && recentDeficit() > 0 && pool.size < totalCap
+                if (previous == null && added < 12 && (pool.size < historicalCap || recentRoom)) {
                     pool[id] = row
                     added++
                 }
@@ -219,6 +322,7 @@ internal class AppleExploreGenreDiscovery(
                 failedRequests = failures,
                 incompleteResponses = incomplete,
                 budgetLimited = anchors.size > probes - 1,
+                conflictingProducts = disputed.size,
             ),
         )
     }

@@ -294,6 +294,115 @@ class CanonicalPublicDiscoveryTest {
         assertTrue(shelves.none { it.title == "Lançamentos" })
     }
 
+    @Test fun fullGenreReservesFourRealRecentReleasesBeforeDiscoveryAndFormatShelves() {
+        val fresh = (1..4).map { i -> recent.copy(
+            musicBrainzId = "81000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Recent album $i", firstReleaseDate = "2026-11-01",
+        ) }
+        val historical = (5..20).map { i -> another.copy(
+            musicBrainzId = "81000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Historical single $i", firstReleaseDate = "2020-01-01",
+        ) }
+        val rows = canonicalPublicGenreRows(fresh + historical, "2026-11-05")
+        val genre = canonicalExploreGenreForBrowseId("catalog:GENRE:house")!!
+        val shelves = canonicalGenreEditorialShelves(genre, rows, "2026-11-05")
+        val releases = shelves.single { it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES }
+        assertEquals(fresh.map { "catalog:RELEASE_GROUP:${it.musicBrainzId}" }.toSet(),
+            releases.items.map { it.browseId }.toSet())
+        val ids = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(ids.distinct().size, ids.size)
+    }
+
+    @Test fun boundedGenreSampleReservesAlbumHeadroomBehindRecentSingles() {
+        val albums = (1..16).map { i -> recent.copy(
+            musicBrainzId = "83000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Historical album $i", firstReleaseDate = "2020-01-01",
+        ) }
+        val singles = (17..76).map { i -> another.copy(
+            musicBrainzId = "83000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Recent single $i", firstReleaseDate = "2026-11-01",
+        ) }
+        val rows = canonicalPublicGenreRows(singles + albums, "2026-11-05")
+        assertEquals(40, rows.size)
+        assertEquals(16, rows.count { it.releaseKind == "Album" })
+        assertEquals(24, rows.count { it.releaseKind == "Single" })
+    }
+
+    @Test fun homeAlbumRailDiversifiesWithinAdmittedBoundedCreditWindow() {
+        val hits = (1..60).map { i -> recent.copy(
+            musicBrainzId = "84000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Historical album $i",
+            artistDisplay = if (i <= 18) "Repeated artist" else "Artist $i",
+            firstReleaseDate = "2020-01-01",
+        ) }
+        val rows = hits.chunked(40).flatMap {
+            canonicalPublicReleaseRows(it, "2019-01-01", "2026-11-05")
+        }
+        val home = canonicalHomeWithWorldwideEditorial(
+            emptyList(), rows, "Lançamentos", "Escolha a dedo", "Em alta", null, "2026-11-05",
+        )
+        val albums = home.first { it.title == "Álbuns" }.items
+        assertEquals(12, albums.size)
+        assertEquals(12, albums.map { it.subtitle }.distinct().size)
+        val ids = home.flatMap { it.items }.map { it.browseId }
+        assertEquals(ids.size, ids.distinct().size)
+    }
+
+    @Test fun partiallyFilledAlbumRailTriggersBoundedRepairWithoutLosingRecentOrSingles() {
+        val genre = canonicalExploreGenreForBrowseId("catalog:GENRE:house")!!
+        val singles = (1..16).map { i -> another.copy(
+            musicBrainzId = "85000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Single $i", firstReleaseDate = if (i <= 4) "2026-11-01" else "2020-01-01",
+        ) }
+        val albums = (17..32).map { i -> recent.copy(
+            musicBrainzId = "85000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+            title = "Album $i", firstReleaseDate = "2020-01-01",
+        ) }
+        val date = "2026-11-05"
+        val hits = singles + albums.take(3)
+        val initial = canonicalPublicGenreRows(hits, date)
+        assertTrue(com.music.aria.ui.canonicalGenreNeedsAlbumRepair(genre, initial, date))
+        val repaired = requireNotNull(com.music.aria.ui.canonicalGenreImprovedAlbumRows(
+            genre, initial, hits, albums.drop(3), date,
+        ))
+        assertFalse(com.music.aria.ui.canonicalGenreNeedsAlbumRepair(genre, repaired, date))
+        val shelves = canonicalGenreEditorialShelves(genre, repaired, date)
+        val byRole = shelves.associateBy { it.catalogRole }
+        assertTrue(byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS]!!.items.size >= 12)
+        assertEquals(4, byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES]!!.items.size)
+        assertTrue(byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_SINGLES_EPS]!!.items.size >= 4)
+        val ids = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(ids.size, ids.distinct().size)
+        assertNull(com.music.aria.ui.canonicalGenreImprovedAlbumRows(
+            genre, initial, hits, hits + singles, date,
+        ))
+    }
+
+    @Test fun fullGenreProtectsTwelveAlbumsFromRecentReleaseAndDiscoveryAllocation() {
+        val hits = (1..24).map { i ->
+            (if (i <= 16) recent else another).copy(
+                musicBrainzId = "82000000-0000-4000-8000-${i.toString().padStart(12, '0')}",
+                title = "Verified release $i",
+                firstReleaseDate = if (i <= 16) "2026-11-01" else "2020-01-01",
+            )
+        }
+        val rows = canonicalPublicGenreRows(hits, "2026-11-05")
+        val genre = canonicalExploreGenreForBrowseId("catalog:GENRE:house")!!
+        val shelves = canonicalGenreEditorialShelves(genre, rows, "2026-11-05")
+        val byRole = shelves.associateBy { it.catalogRole }
+        val albums = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS]!!.items
+        val releases = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES]!!.items
+        val singles = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_SINGLES_EPS]!!.items
+        val discovery = byRole[com.music.aria.data.model.CatalogShelfRole.GENRE_DISCOVERY]!!.items
+        assertEquals(12, albums.size)
+        assertEquals(4, releases.size)
+        assertEquals(4, discovery.size)
+        assertEquals(4, singles.size)
+        val ids = shelves.flatMap { it.items }.map { it.browseId }
+        assertEquals(24, ids.distinct().size)
+        assertEquals(ids.distinct().size, ids.size)
+    }
+
     @Test fun nativeGenreDetailBuildsDistinctEditorialSectionsWithoutInventedCharts() {
         val sample = buildList {
             repeat(5) { index ->

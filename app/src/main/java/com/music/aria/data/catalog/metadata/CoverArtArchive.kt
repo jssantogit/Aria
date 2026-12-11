@@ -16,6 +16,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -107,6 +109,10 @@ internal fun verifiedFrontCacheType(type: String): String =
         // A generic group fallback has no Official-edition provenance and
         // must NEVER poison the verified artist shelf's v4 namespace.
         "release-group" -> "release-group:front-v2"
+        // Fresh public, group-scoped Front evidence. Do not resurrect old
+        // edition-specific or less strictly validated image cache entries.
+        "public-release-group" -> "release-group:public-front-v1"
+        "public-release" -> "release:public-front-v1"
         // Only the MainViewModel path proving a title-vetted MBID-linked Official Release
         // inside this group's MBID can write this positive v4 evidence.
         "verified-artist-group" -> "release-group:front-v5"
@@ -172,6 +178,7 @@ internal class CoverArtArchive(
     private val nowEpochMs: () -> Long = System::currentTimeMillis,
     private val requestTimeoutMs: Long = 6_000L,
     private val telemetry: CatalogCoverTelemetry = CatalogCoverTelemetry.process,
+    private val networkPermits: Semaphore? = null,
 ) {
     private fun cachePermitted(): Boolean {
         // Custom transports are used by legacy unit tests; production's
@@ -271,10 +278,35 @@ internal class CoverArtArchive(
         return verified
     }
 
+    /**
+     * The archive's exact ReleaseGroup endpoint is a representative sleeve,
+     * not evidence for any particular edition or recording. Only approved,
+     * explicitly Front-typed art can enter this independent cache namespace.
+     */
+    suspend fun findPublicGroupFront(
+        groupMbid: String, size: CoverArtSize = CoverArtSize.HERO,
+        requestAllowed: () -> Boolean = { true },
+    ): String? {
+        if (!validMbid(groupMbid) || !cachePermitted() || !requestAllowed()) return null
+        return (fetch("public-release-group", groupMbid.lowercase(Locale.ROOT), requestAllowed) as? CoverLookup.Found)
+            ?.urlFor(size)?.takeIf { cachePermitted() && requestAllowed() }
+    }
+
+    /** Strict Front from the exact, independently proven Official edition. */
+    suspend fun findPublicReleaseFront(
+        releaseMbid: String, requestAllowed: () -> Boolean = { true },
+    ): String? {
+        if (!validMbid(releaseMbid) || !cachePermitted() || !requestAllowed()) return null
+        return (fetch("public-release", releaseMbid.lowercase(Locale.ROOT), requestAllowed) as? CoverLookup.Found)
+            ?.urlFor(CoverArtSize.THUMBNAIL)?.takeIf { cachePermitted() && requestAllowed() }
+    }
+
     private fun CoverLookup.Found.urlFor(size: CoverArtSize): String =
         if (size == CoverArtSize.THUMBNAIL) thumbnailUri ?: uri else uri
 
-    private suspend fun fetch(type: String, mbid: String): CoverLookup {
+    private suspend fun fetch(
+        type: String, mbid: String, requestAllowed: () -> Boolean = { true },
+    ): CoverLookup {
         val key = type to mbid
         while (true) {
             val proposed = CompletableDeferred<CoverLookup>()
@@ -294,7 +326,7 @@ internal class CoverArtArchive(
                 }
             }
             try {
-                val result = fetchUnshared(type, mbid)
+                val result = fetchUnshared(type, mbid, requestAllowed)
                 proposed.complete(result)
                 return result
             } catch (cancelled: CancellationException) {
@@ -309,7 +341,9 @@ internal class CoverArtArchive(
         }
     }
 
-    private suspend fun fetchUnshared(type: String, mbid: String): CoverLookup {
+    private suspend fun fetchUnshared(
+        type: String, mbid: String, requestAllowed: () -> Boolean,
+    ): CoverLookup {
         val now = nowEpochMs()
         val cached = try {
             store.read(type, mbid)
@@ -319,6 +353,7 @@ internal class CoverArtArchive(
             null // A damaged/unavailable cache must not break discovery.
         }
         if (cached != null &&
+            (!type.startsWith("public-") || cached.entityType == type) &&
             now >= cached.fetchedAtEpochMs &&
             now - cached.fetchedAtEpochMs < if (cached.artworkUri == null) NEGATIVE_TTL_MS else POSITIVE_TTL_MS
         ) {
@@ -348,12 +383,19 @@ internal class CoverArtArchive(
         val started = System.nanoTime()
         fun elapsedMs(): Long = ((System.nanoTime() - started) / 1_000_000L)
             .coerceAtLeast(0L)
-        val answer = try {
-            // A stalled archive endpoint must not hold a screen's artwork
-            // pipeline indefinitely. Timeout is transient, never a cached 404.
-            withTimeoutOrNull(requestTimeoutMs) {
-                transport.get("$type/$mbid")
+        suspend fun request(): CoverArtArchiveResponse? {
+            if (!requestAllowed() || !cachePermitted()) return null
+            return withTimeoutOrNull(requestTimeoutMs) {
+                val endpoint = type.removePrefix("public-")
+                transport.get("$endpoint/$mbid")
             }
+        }
+        val answer = try {
+            // Only actual network misses occupy a worker. Cache reads and
+            // joined lookups must not queue behind slow independent requests.
+            // The timeout starts after admission to the network worker.
+            val permits = networkPermits
+            if (permits == null) request() else permits.withPermit { request() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -381,8 +423,10 @@ internal class CoverArtArchive(
                             runCatching { it.jsonPrimitive.contentOrNull?.lowercase(Locale.ROOT) }
                                 .getOrNull()
                         }.orEmpty()
-                        (labels.isEmpty() || "front" in labels) &&
-                            "poster" !in labels && "track" !in labels
+                        val eligible = if (type.startsWith("public-"))
+                            entry["approved"]?.jsonPrimitive?.booleanOrNull == true && "front" in labels
+                        else labels.isEmpty() || "front" in labels
+                        eligible && "poster" !in labels && "track" !in labels
                     }
                 // On ambiguous archives the first `front=true` entry may
                 // be an unreviewed video still. Prefer explicitly approved

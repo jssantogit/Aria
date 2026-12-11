@@ -1,0 +1,108 @@
+name: Aria · Last.fm public genre observations
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/dynamic-catalog-20261130
+      - 'validation/dynamic-catalog-lastfm-*'
+    paths:
+      - '.github/workflows/aria-lastfm-live.yml'
+      - 'app/src/test/java/com/music/aria/LastFm*Test.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/metadata/LastFm*'
+      - 'app/src/main/java/com/music/aria/ui/LastFm*'
+      - 'app/src/main/java/com/music/aria/ui/screens/AmsSearchHeldMenu.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalEditorialFeedProjection.kt'
+      - 'app/src/main/java/com/music/aria/ui/AppleMusicWebNativeCatalogSession.kt'
+      - 'app/src/test/java/com/music/aria/AmsTrackStyleProjectionTest.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalHomeEditorialDispatch.kt'
+      - 'app/src/main/java/com/music/aria/ui/CatalogEditorialPresentation.kt'
+      - 'app/src/main/java/com/music/aria/ui/AppleEditorialAndroidPresentation.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalHomeEditorialDispatchTest.kt'
+      - 'app/src/test/java/com/music/aria/AppleHomeVerifiedPoolCapacityTest.kt'
+      - 'app/src/test/java/com/music/aria/CatalogEditorialPresentationTest.kt'
+      - 'app/src/test/java/com/music/aria/AmsStyleArtworkLiveTest.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalGenreEditorialDispatch.kt'
+      - 'app/src/main/java/com/music/aria/ui/CanonicalGenreSupplementPolicy.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalGenreEditorialDispatchTest.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalGenreSupplementPolicyTest.kt'
+      - 'app/src/main/java/com/music/aria/ui/DiscogsNativeCatalogSession.kt'
+      - 'app/src/main/java/com/music/aria/ui/*GenrePopularity*.kt'
+      - 'app/src/main/java/com/music/aria/ui/NativeGenreRecordingEvidence.kt'
+      - 'app/src/test/java/com/music/aria/NativeGenreRecordingEvidenceTest.kt'
+      - 'app/src/test/java/com/music/aria/*GenrePopularity*Test.kt'
+      - 'app/src/main/java/com/music/aria/ui/GenreIdentityDemand.kt'
+      - 'app/src/test/java/com/music/aria/GenreIdentityDemandTest.kt'
+      - 'app/src/test/java/com/music/aria/CanonicalEditorialFeedProjectionTest.kt'
+      - 'app/src/main/java/com/music/aria/ui/MainViewModel.kt'
+      - 'app/src/main/java/com/music/aria/MainActivity.kt'
+      - 'sharedUi/src/jvmSharedMain/kotlin/com/music/aria/ui/screens/HomeScreen.kt'
+      - 'sharedUi/src/jvmTest/kotlin/com/music/aria/ui/screens/NativeHomeShelfPresentationTest.kt'
+      - 'scripts/lastfm_live_summary.py'
+      - 'scripts/test_lastfm_live_summary.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aria-lastfm-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  observations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare build
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+      - name: Verify focused discovery contracts
+        run: |
+          python3 scripts/test_lastfm_live_summary.py
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest \
+            --tests '*LastFm*Test' \
+            --tests '*GenreIdentityDemandTest' \
+            --tests '*CanonicalEditorialFeedProjectionTest' \
+            --tests '*AmsTrackStyleProjectionTest' \
+            --tests '*AppleMusicWebNativeCatalogSessionTest' \
+            --tests '*CanonicalHomeEditorialDispatchTest' \
+            --tests '*AppleHomeVerifiedPoolCapacityTest' \
+            --tests '*CatalogEditorialPresentationTest' \
+            --tests '*CanonicalGenreEditorialDispatchTest' \
+            --tests '*CanonicalGenreSupplementPolicyTest' \
+            --tests '*NativeGenrePopularityRankingTest' \
+            --tests '*NativeGenreRecordingEvidenceTest' \
+            --tests '*DiscogsGenrePopularityRankingTest' \
+            --tests '*AmsGenrePopularityEvidenceTest'
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :sharedUi:jvmTest --tests '*NativeHomeShelfPresentationTest'
+      - name: Observe public tag coverage and canonical membership
+        env:
+          ARIA_LASTFM_LIVE: '1'
+          ARIA_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          ARIA_LASTFM_METRICS_DIR: ${{ github.workspace }}/lastfm-live-metrics
+        run: |
+          ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest \
+            --tests 'com.music.aria.LastFmGenreLiveObservationTest.observePublicTagCoverageAgainstEditorialMembership'
+      - name: Summarize aggregate evidence
+        if: always()
+        shell: bash
+        run: |
+          python3 scripts/lastfm_live_summary.py lastfm-live-metrics "$GITHUB_STEP_SUMMARY" | tee lastfm-live-report.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lastfm-public-genre-observations
+          # Publish only the allowlisted aggregate report, not the input JSON.
+          path: lastfm-live-report.md
+          if-no-files-found: warn
+          retention-days: 7

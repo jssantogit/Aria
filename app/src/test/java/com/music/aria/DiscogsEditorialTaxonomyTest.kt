@@ -186,6 +186,10 @@ class DiscogsEditorialTaxonomyTest {
             DiscogsEditorialCandidate(43, 503, "2024 release", "Artist", 2024, listOf("EP")),
         )
         val shelves = discogsEditorialShelves(candidates, home = false)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_DISCOVERY,
+            shelves.single { it.title == "Para descobrir" }.catalogRole)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_ALBUMS,
+            shelves.single { it.title == "Álbuns" }.catalogRole)
         assertTrue(shelves.any { it.title == "Para descobrir" })
         assertTrue(shelves.any { it.title == "Álbuns" })
         assertTrue(shelves.any { it.title == "Singles e EPs" })
@@ -234,4 +238,17 @@ class DiscogsEditorialTaxonomyTest {
         }
     }
 
+
+    @Test fun nativeArtistMembershipHasStableSurfaceRole() {
+        val row = DiscogsEditorialCandidate(10, 100, "Album", "Artist", 2024,
+            listOf("Album"), creditedArtists = listOf(55L to "Artist"))
+        val home = discogsEditorialShelves(listOf(row), home = true)
+        val genre = discogsEditorialShelves(listOf(row))
+        assertEquals("discogs:artist:55", home.single {
+            it.catalogRole == com.music.aria.data.model.CatalogShelfRole.HOME_MEMBER_ARTISTS
+        }.items.single().browseId)
+        assertEquals("discogs:artist:55", genre.single {
+            it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_MEMBER_ARTISTS
+        }.items.single().browseId)
+    }
 }

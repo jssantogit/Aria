@@ -114,7 +114,9 @@ internal fun amsExactStylePlaylistTitle(title: String,tag: String): Boolean {
         (tag == "thrash metal" && name == "thrash") ||
         (tag == "trap" && labels.any { it in setOf("trap stars brasil","trap stars brazil") }) ||
         (tag == "drill" && labels.any { it in setOf("drill de nova york","new york drill","drill atual") }) ||
-        (tag == "alternative rock" && labels.any { it in setOf("rock alternativo para malhar","rock alternativo da madrugada") })
+        (tag == "alternative rock" && labels.any { it in setOf("rock alternativo para malhar",
+            "rock alternativo da madrugada","as minas do rock alternativo","women of alternative rock",
+            "rock alternativo natalino","alt rock christmas","alternative rock christmas") })
 }
 
 /** Explicit public Brazilian reference for traditional heavy metal, only a
@@ -254,6 +256,30 @@ internal fun amsVerifiedSearchedStylePlaylist(item: AppleMusicWebItem, tag: Stri
             (parent == "punk" && label in setOf("rock","punk","alternative","alternativo","indie","alternative indie")) ||
             (parent == "folk" && label in setOf("folk","indie","cantores compositores"))))
 }
+
+/** Additional public editorial nominations for a release deficit.
+ * These are verified public BR playlist identities, not release IDs. Runtime
+ * still requires exact title, editorial type, curator credit and native links.
+ * The holiday list is optional: its tracks do not bypass the release window.
+ */
+internal fun amsStyleFreshnessPlaylistCandidates(tag: String, market: String): List<String> =
+    if (market == "br" && tag == "alternative rock") listOf(
+        // music.apple.com/br/playlist/rock-alternativo-natalino/
+        "pl.0f28c7e423884554bb1e2e74e2145d30",
+        // music.apple.com/br/playlist/rock-alternativo-da-madrugada/
+        "pl.e8f2eadb14584ec2a614b273ef819c57",
+        // music.apple.com/br/playlist/as-minas-do-rock-alternativo/
+        "pl.8b2ed13a411a46b38cb306362d2b4b7b",
+    ) else emptyList()
+
+/** The holiday curator is normally not a style curator; allow only this
+ * independently observed exact public resource, never generic festive lists. */
+internal fun amsVerifiedFreshnessPlaylist(item: AppleMusicWebItem,tag: String,market: String): Boolean =
+    item.kind == AppleMusicWebKind.PLAYLIST && item.storefront == market &&
+        item.playlistType == "editorial" && tag == "alternative rock" && market == "br" &&
+        item.id == "pl.0f28c7e423884554bb1e2e74e2145d30" &&
+        amsExactStylePlaylistTitle(item.title,tag) &&
+        curatorFold(item.artistName.orEmpty()) in setOf("apple music musica de natal","apple music christmas")
 
 /** Public BR nominations, used only if dynamic exact discovery is underfilled.
  * Resource type, title, credit, identity and market still need live validation.

@@ -1,0 +1,283 @@
+name: MusicBrainz · private index publication
+on:
+  push:
+    branches: [feature/musicbrainz-index-lifecycle-20261206]
+    paths: ['.github/aria-index-bootstrap/20261202-approved']
+  workflow_dispatch:
+    inputs:
+      approved_bootstrap:
+        description: Reuse the already approved 20261202 snapshot if still fresh
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 5 1 * *'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: musicbrainz-index-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      EXPORTER_SHA: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The first publication consumes the exact code already validated by the synthetic gate.
+          ref: ${{ (github.event_name == 'push' || inputs.approved_bootstrap == true) && '12a34cb4cf943a58f9c4243b686d09f9469def19' || github.sha }}
+          persist-credentials: false
+      - name: Require exact green synthetic bootstrap validation
+        if: github.event_name == 'push' || inputs.approved_bootstrap == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47724399326 | jq -e '.status == "completed" and .conclusion == "success" and .head_sha == "12a34cb4cf943a58f9c4243b686d09f9469def19"' >/dev/null
+          test "$(git rev-parse HEAD)" = "12a34cb4cf943a58f9c4243b686d09f9469def19"
+      - name: Select fresh official snapshot and skip already published generation
+        id: select
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+          BOOTSTRAP: ${{ github.event_name == 'push' || inputs.approved_bootstrap == true }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          if [ "$BOOTSTRAP" = true ]; then
+            snapshot=20261202-002233
+          else
+            snapshot="$(curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 64 https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/LATEST)"
+          fi
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          generation="$(date -u -d "${snapshot:0:4}-${snapshot:4:2}-${snapshot:6:2} ${snapshot:9:2}:${snapshot:11:2}:${snapshot:13:2}" +%s)"
+          test "$(date -u -d "@$generation" +%Y%m%d-%H%M%S)" = "$snapshot"
+          age="$(($(date -u +%s)-generation))"
+          test "$age" -ge 0 && test "$age" -le 1209600
+          action="$(python3 scripts/aria_index_release.py check --generation "$generation")"
+          [[ "$action" == generate || "$action" == skip ]]
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "bootstrap=$BOOTSTRAP" >> "$GITHUB_OUTPUT"
+          echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+          echo "GENERATION=$generation" >> "$GITHUB_ENV"
+      - name: Prove publisher draft upload and readback before bulk access
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          repo=jssantogit/Aria-Index
+          tag="aria-index-preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch="$(mktemp -d)"
+          created=false
+          cleanup() {
+            if [ "$created" = true ]; then
+              gh release delete "$tag" --repo "$repo" --yes || echo '::warning::Preflight draft needs manual cleanup'
+            fi
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+          printf '%s\n' 'synthetic access preflight; no catalog data' > "$scratch/probe.txt"
+          gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes 'Temporary private access preflight; never publish.'
+          created=true
+          gh release upload "$tag" "$scratch/probe.txt" --repo "$repo"
+          gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,assets | jq -e '.isDraft == true and .isPrerelease == false and (.assets | length == 1) and .assets[0].name == "probe.txt"' >/dev/null
+          mkdir "$scratch/readback"
+          gh release download "$tag" --repo "$repo" --dir "$scratch/readback"
+          cmp -s "$scratch/probe.txt" "$scratch/readback/probe.txt"
+          gh release delete "$tag" --repo "$repo" --yes
+          created=false
+          echo 'ARIA_INDEX_PUBLISHER_WRITE_VERIFIED'
+      - name: Reconfirm private reader access before bulk access
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api repos/jssantogit/Aria-Index | jq -e '.full_name == "jssantogit/Aria-Index" and .private == true' >/dev/null
+          gh api repos/jssantogit/Aria-Index/releases --jq 'length' >/dev/null
+      - name: Verify production signing configuration before bulk access
+        if: steps.select.outputs.action == 'generate'
+        env:
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          test -n "$MB_PRIVATE" && test -n "$MB_PUBLIC"
+          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$scratch/public.der"
+          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
+          cmp -s "$scratch/public.der" "$scratch/derived.der"
+          openssl pkey -pubin -inform DER -in "$scratch/public.der" -text -noout | grep -Fxq 'ASN1 OID: prime256v1'
+      - uses: actions/checkout@v4
+        if: steps.select.outputs.action == 'generate'
+        with:
+          ref: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
+          path: exporter
+          persist-credentials: false
+      - name: Require prior approved bootstrap evidence
+        if: steps.select.outputs.action == 'generate' && steps.select.outputs.bootstrap == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 47375365697 47379320799 47426243890 47643274793; do
+            gh api repos/"$GITHUB_REPOSITORY"/actions/runs/"$run" | jq -e '.status == "completed" and .conclusion == "success"' >/dev/null
+          done
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47426243890 | jq -e '.head_sha == "9948341cc7d8a023e3c58cfc3b69f6a3515cb509"' >/dev/null
+      - uses: actions/download-artifact@v4
+        if: steps.select.outputs.action == 'generate' && steps.select.outputs.bootstrap == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47375365697
+          name: musicbrainz-recording-global-eligibility-aggregate
+          path: evidence
+      - uses: actions/download-artifact@v4
+        if: steps.select.outputs.action == 'generate' && steps.select.outputs.bootstrap == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47426243890
+          name: musicbrainz-shard-export-real-aggregate
+          path: approved-export
+      - uses: actions/setup-java@v4
+        if: steps.select.outputs.action == 'generate'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.select.outputs.action == 'generate'
+        with:
+          cache-read-only: true
+      - name: Focused offline contracts before any bulk access
+        if: steps.select.outputs.action == 'generate'
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_stage_musicbrainz_index_assets.py' -v
+          python3 -m unittest discover -s scripts -p 'test_aria_index_release.py' -v
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            --tests '*AriaIndexReleaseClientTest' \
+            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
+      - name: Obtain and verify matching official snapshots
+        if: steps.select.outputs.action == 'generate'
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11811160064
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Generate candidate against exact official snapshot
+        if: steps.select.outputs.action == 'generate'
+        env:
+          BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}
+        run: |
+          set -euo pipefail
+          if [ "$BOOTSTRAP" = true ]; then
+            python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
+              --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+              --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
+              --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json \
+              --approved-aggregate approved-export/shard-export-aggregate.json \
+              --generation "$GENERATION" --output "$RUNNER_TEMP/mb-production-bundle"
+          else
+            python3 scripts/catalog_musicbrainz_refresh_bundle.py \
+              --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+              --snapshot "$SNAPSHOT" --scratch "$RUNNER_TEMP/mb-refresh-scratch" \
+              --output "$RUNNER_TEMP/mb-production-bundle"
+          fi
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter "$RUNNER_TEMP/mb-refresh-scratch"
+      - name: Authenticate candidate for Kotlin proof with ephemeral key
+        if: steps.select.outputs.action == 'generate'
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bundle="$RUNNER_TEMP/mb-production-bundle"
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+      - name: Kotlin roundtrip; new snapshots require current live evidence
+        if: steps.select.outputs.action == 'generate'
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-production-bundle
+          ARIA_MB_SHARD_BUNDLE_COUNT: '12'
+          ARIA_MB_SHARD_LOOKUP_LIVE: ${{ steps.select.outputs.bootstrap == 'true' && '0' || '1' }}
+        run: |
+          set -euo pipefail
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest'
+          proof=()
+          if [ "$ARIA_MB_SHARD_LOOKUP_LIVE" = 1 ]; then proof+=(--require-live); fi
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$ARIA_MB_SHARD_BUNDLE_DIR/expected.properties" \
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml \
+            --count 12 "${proof[@]}"
+          rm -f "$ARIA_MB_SHARD_BUNDLE_DIR/public.der"
+      - name: Sign only validated candidate with production key
+        if: steps.select.outputs.action == 'generate'
+        env:
+          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-production-public.der"
+          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
+          cmp -s "$RUNNER_TEMP/mb-production-public.der" "$scratch/derived.der"
+          openssl dgst -sha256 -sign "$scratch/private.pem" -out "$RUNNER_TEMP/mb-production-bundle/signature.der" "$RUNNER_TEMP/mb-production-bundle/manifest.bin"
+      - name: Publish verified private draft after complete readback
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_release.py publish \
+            --bundle "$RUNNER_TEMP/mb-production-bundle" \
+            --trusted-key "$RUNNER_TEMP/mb-production-public.der" \
+            --provenance "Official snapshot $SNAPSHOT; exporter $EXPORTER_SHA; validation $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID; validated code $(git rev-parse HEAD); orchestration $GITHUB_SHA."
+      - name: Verify published generation independently with reader credential
+        if: steps.select.outputs.action == 'generate'
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/aria_index_release.py download \
+            --trusted-key "$RUNNER_TEMP/mb-production-public.der" --output "$RUNNER_TEMP/mb-release-readback"
+          cmp -s "$RUNNER_TEMP/mb-production-bundle/manifest.bin" "$RUNNER_TEMP/mb-release-readback/manifest.bin"
+          cmp -s "$RUNNER_TEMP/mb-production-bundle/signature.der" "$RUNNER_TEMP/mb-release-readback/signature.der"
+          echo 'ARIA_INDEX_PRIVATE_READBACK_VERIFIED'
+      - name: Remove ephemeral data
+        if: always()
+        run: |
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter evidence approved-export \
+            "$RUNNER_TEMP/mb-refresh-scratch" "$RUNNER_TEMP/mb-production-bundle" \
+            "$RUNNER_TEMP/mb-production-public.der" "$RUNNER_TEMP/mb-release-readback" \
+            app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest

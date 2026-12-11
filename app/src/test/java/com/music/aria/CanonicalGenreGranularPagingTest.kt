@@ -11,6 +11,8 @@ import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.ui.CanonicalGenrePageSnapshot
 import com.music.aria.ui.appendCanonicalGenrePage
+import com.music.aria.ui.canonicalGenreRawPageValid
+import com.music.aria.ui.canonicalGenreSnapshotTimestamp
 import com.music.aria.ui.canonicalGenreContinuationShelf
 import com.music.aria.ui.canonicalGenreNearEnd
 import com.music.aria.ui.canonicalPublicGenreRows
@@ -180,6 +182,7 @@ class CanonicalGenreGranularPagingTest {
         val mbShelves = (project(listOf(BuiltInProviderKeys.MUSICBRAINZ))
             as UiState.Success).data
         assertEquals("Mais do gênero", mbShelves.last().title)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_CONTINUATION, mbShelves.last().catalogRole)
         assertEquals(listOf("catalog:RELEASE_GROUP:${id(61)}"),
             mbShelves.single { it.title == "Mais do gênero" }
                 .items.map { it.browseId })
@@ -224,4 +227,29 @@ class CanonicalGenreGranularPagingTest {
             )),
         ))))
     }
+
+    @Test fun rawRangeBeyondReportedTotalIsRetryableNotTerminal() {
+        val prior = CanonicalGenrePageSnapshot(tag = "rock", nextOffset = 60)
+        val malformed = MusicBrainzCatalogPage(
+            listOf(hit(61)), total = 61, offset = 60, consumedCount = 2,
+        )
+        assertFalse(canonicalGenreRawPageValid(malformed, 60, 60))
+        assertNull(appendCanonicalGenrePage(prior, "rock", 60, 60, malformed, today))
+        val filtered = MusicBrainzCatalogPage(
+            emptyList<MusicBrainzReleaseGroupHit>(), total = 62, offset = 60, consumedCount = 2,
+        )
+        assertTrue(canonicalGenreRawPageValid(filtered, 60, 60))
+        assertNull(appendCanonicalGenrePage(prior, "rock", 60, 60, filtered, today)!!.nextOffset)
+        assertFalse(canonicalGenreRawPageValid(filtered, 0, 60))
+        assertFalse(canonicalGenreRawPageValid(filtered, 60, 0))
+    }
+
+    @Test fun incompleteLandingNeverAcquiresCoherentSnapshotAge() {
+        val now = 123456L
+        assertEquals(now, canonicalGenreSnapshotTimestamp(true, true, now))
+        assertEquals(0L, canonicalGenreSnapshotTimestamp(true, false, now))
+        assertEquals(0L, canonicalGenreSnapshotTimestamp(false, true, now))
+        assertEquals(0L, canonicalGenreSnapshotTimestamp(false, false, now))
+    }
+
 }
