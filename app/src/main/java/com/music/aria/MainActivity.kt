@@ -5711,9 +5711,6 @@ private fun AriaApp(
                         ) {
                             com.music.aria.diagnostics.DiagnosticsPanel(
                                 onBack = { settingsSubScreen = null },
-                                onShare = {
-                                    com.music.aria.ui.screens.DiagnosticsUiEntry.openShare(context)
-                                },
                                 embedded = true,
                             )
                         }
