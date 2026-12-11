@@ -296,7 +296,12 @@ internal class AppleMusicWebEditorialGateway(
         editorialOnly: Boolean = false,
     ): ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebArtist>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
-            val result = catalog.artist(id, storefront, editorialOnly)
+            val result = try {
+                catalog.artist(id, storefront, editorialOnly)
+            } catch (unavailable: AppleMusicWebArtistUnavailableException) {
+                if (!editorialOnly) throw unavailable
+                return@guarded AppleMusicWebOutcome.Unavailable("Artist unavailable in storefront")
+            }
             if (result.identity.kind != AppleMusicWebKind.ARTIST ||
                 result.identity.id != id || result.identity.storefront != storefront
             ) throw AppleMusicWebProtocolException("Wrong Apple artist identity")
