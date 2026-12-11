@@ -132,6 +132,9 @@ internal data class AppleMusicWebAlbum(
 
 internal class AppleMusicWebProtocolException(message: String) : IllegalStateException(message)
 
+/** Both exact artist root reads returned 404 in the same storefront. */
+internal class AppleMusicWebArtistUnavailableException : java.io.IOException("Artist unavailable in storefront")
+
 internal fun interface AppleMusicWebTransport {
     suspend fun get(capability: ProviderCapability, path: String, params: Map<String, String>): String
 }
@@ -728,13 +731,28 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
     suspend fun artist(id: String, country: String, editorialOnly: Boolean = false): AppleMusicWebArtist {
         val sf = storefront(country)
         val artistId = resourceId(id, AppleMusicWebKind.ARTIST)
-        val raw = detail(sf, AppleMusicWebKind.ARTIST, artistId, mapOf(
-            "views" to (listOf("latest-release", "top-songs", "featured-albums",
-                "full-albums", "singles") + if (editorialOnly) emptyList()
-                else listOf("similar-artists", "playlists")).joinToString(","),
-            "extend" to "artistBio,editorialArtwork,plainEditorialNotes",
-            "include" to "genres,station",
-        ))
+        val raw = try {
+            detail(sf, AppleMusicWebKind.ARTIST, artistId, mapOf(
+                "views" to (listOf("latest-release", "top-songs", "featured-albums",
+                    "full-albums", "singles") + if (editorialOnly) emptyList()
+                    else listOf("similar-artists", "playlists")).joinToString(","),
+                "extend" to "artistBio,editorialArtwork,plainEditorialNotes",
+                "include" to "genres,station",
+            ))
+        } catch (failure: AppleMusicWebHttpException) {
+            if (!editorialOnly || failure.status != 404) throw failure
+            // An expanded request can fail independently of the artist.
+            // Confirm absence using the exact unexpanded identity endpoint.
+            // An available identity is NOT proof that its editorial views
+            // succeeded, so keep the original failure in that case.
+            try {
+                detail(sf, AppleMusicWebKind.ARTIST, artistId, emptyMap())
+            } catch (confirmation: AppleMusicWebHttpException) {
+                if (confirmation.status == 404) throw AppleMusicWebArtistUnavailableException()
+                throw confirmation
+            }
+            throw failure
+        }
         // Identity is mandatory. If an expanded view only returns root
         // linkage, obtain the same artist directly without expanded views.
         val root = if (raw["attributes"] == null || raw["attributes"].toString() == "null")
