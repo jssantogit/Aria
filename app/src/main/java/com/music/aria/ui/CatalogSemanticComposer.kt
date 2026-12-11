@@ -49,10 +49,12 @@ private class EditorialFragment(private val first: HomeShelf) {
     private val seen = hashSetOf<String>()
     private val cards = mutableListOf<ShelfItem>()
 
-    fun append(items: List<ShelfItem>) {
+    fun append(items: List<ShelfItem>, decision: ((ShelfItem, Boolean) -> Unit)? = null) {
         for (item in items) {
             val route = item.browseId?.takeIf(String::isNotBlank)
-            if (route == null || seen.add(route)) cards += item
+            val retained = route == null || seen.add(route)
+            if (retained) cards += item
+            decision?.invoke(item, retained)
         }
     }
 
@@ -103,6 +105,7 @@ internal fun composeCatalogEditorialModules(
         val role = shelf.catalogRole
         if (role != null && !role.moduleId.startsWith(surface.rolePrefix)) {
             trace?.event("fragment", "wrong_surface", shelf.items.size, 0, shelf)
+            if (trace?.detailed == true) shelf.items.forEach { trace.card("fragment_card", "wrong_surface", it, shelf) }
             continue
         }
         if (shelf.items.isEmpty()) {
@@ -117,7 +120,9 @@ internal fun composeCatalogEditorialModules(
             keyedFragments.getOrPut(key) { EditorialFragment(shelf).also { fragments += it } }
         }
         val before = if (trace != null) fragment.size else 0
-        fragment.append(shelf.items)
+        fragment.append(shelf.items, if (trace?.detailed == true) { item, retained ->
+            trace.card("fragment_card", if (retained) "retained" else "duplicate_route", item, shelf)
+        } else null)
         trace?.event("fragment", if (merged) "same_route_role_merge" else "new_fragment", shelf.items.size, fragment.size - before, shelf)
     }
     val modules = fragments.map { it.snapshot() }
@@ -135,7 +140,10 @@ internal fun composeCatalogEditorialModules(
             (shelf.items.isNotEmpty() && shelf.items.all { item ->
                 item.browseId?.let { it in strongerRoutes } == true
             }).also { redundant ->
-                if (redundant) trace?.event("dedup", "discovery_covered_by_stronger_role", shelf.items.size, 0, shelf)
+                if (redundant) {
+                    trace?.event("dedup", "discovery_covered_by_stronger_role", shelf.items.size, 0, shelf)
+                    if (trace?.detailed == true) shelf.items.forEach { trace.card("dedup_card", "discovery_covered_by_stronger_role", it, shelf) }
+                }
             }
         }
     }
@@ -144,7 +152,9 @@ internal fun composeCatalogEditorialModules(
     val composed = nonRedundant.mapNotNull { shelf ->
         if (shelf.catalogRole !in moreRoles || shelf.moreBrowseId != null || shelf.moreParams != null) shelf
         else shelf.copy(items = shelf.items.filter {
-            it.browseId?.takeIf(String::isNotBlank)?.let(known::add) != false
+            val retained = it.browseId?.takeIf(String::isNotBlank)?.let(known::add) != false
+            if (trace?.detailed == true) trace.card("dedup_card", if (retained) "novel_route" else "already_visible_route", it, shelf)
+            retained
         }).also { filtered ->
             trace?.event("dedup", "generic_more_unique_routes", shelf.items.size, filtered.items.size, shelf)
         }.takeIf { it.items.isNotEmpty() }
@@ -154,6 +164,9 @@ internal fun composeCatalogEditorialModules(
         if (trace != null) {
             composed.forEachIndexed { index, shelf ->
                 trace.event("output_module", "retained", shelf = shelf, position = index)
+                if (trace.detailed) shelf.items.forEachIndexed { cardIndex, item ->
+                    trace.card("output_card", "retained", item, shelf, cardIndex)
+                }
             }
             trace.event("output", reason, candidates.size, composed.size)
             trace.event("output_cards", "card_occurrences", candidates.sumOf { it.items.size }, composed.sumOf { it.items.size })

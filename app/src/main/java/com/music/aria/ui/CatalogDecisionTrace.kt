@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderKey
 import java.util.concurrent.atomic.AtomicLong
@@ -9,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal object CatalogDecisionTrace {
     internal interface Sink {
         fun enabled(): Boolean
+        fun detailEnabled(): Boolean = false
         fun record(fields: Map<String, String>)
     }
 
@@ -28,7 +30,7 @@ internal object CatalogDecisionTrace {
         if (target.enabled()) target.record(fields)
     }
 
-    fun begin(provider: ProviderKey?, surface: CatalogEditorialSurface?, operation: String): Flow? {
+    fun begin(provider: ProviderKey?, surface: CatalogEditorialSurface?, operation: String, scope: String? = null): Flow? {
         val target = sink ?: return null
         if (!target.enabled()) return null
         val source = when (provider) {
@@ -39,7 +41,7 @@ internal object CatalogDecisionTrace {
             null -> "none"
             else -> "other"
         }
-        return Flow(target, "catalog_" + counter.incrementAndGet(), source, surface?.name ?: "unspecified", operation)
+        return Flow(target, "catalog_" + counter.incrementAndGet(), source, surface?.name ?: "unspecified", operation, scope?.let(::scopeRef))
     }
 
     internal class Flow(
@@ -48,13 +50,32 @@ internal object CatalogDecisionTrace {
         private val provider: String,
         private val surface: String,
         private val operation: String,
+        private val scope: String?,
     ) {
+        val detailed: Boolean get() = target.enabled() && target.detailEnabled()
+        private fun base(stage: String, reason: String) = linkedMapOf("catalogFlow" to id, "catalogProvider" to provider,
+            "surface" to surface, "operation" to operation, "stage" to stage, "reason" to reason).apply {
+            scope?.let { put("genreRef", it) }
+        }
+
+        fun card(stage: String, reason: String, item: ShelfItem, shelf: HomeShelf, position: Int? = null) {
+            if (!detailed) return
+            val route = item.browseId.orEmpty()
+            // Only public native editorial identities, never local files or account content.
+            if (route.startsWith("local:") || route.startsWith("server:") || route.startsWith("downloads:")) return
+            val fields = base(stage, reason)
+            fields["role"] = shelf.catalogRole?.moduleId ?: "untyped"
+            if (route.isNotBlank()) fields["cardRef"] = scopeRef(route)
+            item.thumbnailUrl?.takeIf(String::isNotBlank)?.let { fields["imageRef"] = scopeRef(it) }
+            fields["artworkDeclared"] = (!item.thumbnailUrl.isNullOrBlank()).toString()
+            position?.let { fields["position"] = it.toString() }
+            target.record(fields)
+        }
         fun event(stage: String, reason: String, input: Int? = null, output: Int? = null,
                   shelf: HomeShelf? = null, position: Int? = null,
                   counts: Map<String, Int> = emptyMap()) {
             if (!target.enabled()) return
-            val fields = linkedMapOf("catalogFlow" to id, "catalogProvider" to provider,
-                "surface" to surface, "operation" to operation, "stage" to stage, "reason" to reason)
+            val fields = base(stage, reason)
             input?.let { fields["inputCount"] = it.toString() }
             output?.let { fields["outputCount"] = it.toString() }
             shelf?.let {

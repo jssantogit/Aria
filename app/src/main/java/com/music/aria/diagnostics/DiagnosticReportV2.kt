@@ -171,7 +171,8 @@ internal fun catalogDecisionAttributes(line: String, eventName: String): Map<Str
     val keys = setOf("catalogFlow", "catalogProvider", "surface", "operation", "stage",
         "reason", "inputCount", "outputCount", "role", "cards", "artworkDeclared",
         "nativeDestination", "position", "genreRef", "imageRef", "durationMs",
-        "dataSource", "unavailableLookups", "rejectedEvidence", "cardRef", "shelfRef")
+        "dataSource", "unavailableLookups", "rejectedEvidence", "cardRef", "shelfRef",
+        "cardOccurrences", "expanded", "loadingMore", "candidateRef", "snapshotCandidates", "lookupBudget", "targetCount")
     return Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
         .findAll(line).mapNotNull { match ->
             val key = match.groupValues[1]

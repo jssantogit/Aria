@@ -1,6 +1,9 @@
 package com.music.aria.data.catalog.metadata
 
 import java.util.UUID
+import com.music.aria.ui.CatalogDecisionTrace
+import com.music.aria.ui.CatalogEditorialSurface
+import com.music.aria.data.providers.BuiltInProviderKeys
 
 /**
  * Evidence supplied by a future exact-recording lookup adapter. In particular,
@@ -66,6 +69,8 @@ internal suspend fun resolveMusicBrainzCompactShard(
     val shard = verified.shard
     require(limit in 1..minOf(24, shard.descriptor.target))
     require(maxLookups in 1..48 && maxAgeSeconds >= 0L)
+    val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, "shard_proof", shard.descriptor.exactTag)
+    trace?.event("shard", "input", shard.candidates.size, counts = mapOf("targetCount" to limit, "lookupBudget" to maxLookups))
     val remaining = shard.candidates.toMutableList()
     val accepted = mutableListOf<MusicBrainzShardRevalidatedCandidate>()
     val acceptedLeadCounts = mutableMapOf<UUID, Int>()
@@ -81,8 +86,10 @@ internal suspend fun resolveMusicBrainzCompactShard(
             return MusicBrainzShardResolutionStatus.STALE_OR_FUTURE
         return null
     }
-    fun blocked(status: MusicBrainzShardResolutionStatus) =
-        MusicBrainzShardResolution(status, emptyList(), attempted, unavailable, rejected)
+    fun blocked(status: MusicBrainzShardResolutionStatus): MusicBrainzShardResolution {
+        trace?.event("shard", status.name, attempted, 0, counts = mapOf("unavailableLookups" to unavailable, "rejectedEvidence" to rejected))
+        return MusicBrainzShardResolution(status, emptyList(), attempted, unavailable, rejected)
+    }
 
     while (accepted.size < limit && remaining.isNotEmpty() && attempted < maxLookups) {
         accessFailure(clock())?.let { return blocked(it) }
@@ -102,7 +109,10 @@ internal suspend fun resolveMusicBrainzCompactShard(
         val completedAt = clock()
         accessFailure(completedAt)?.let { return blocked(it) }
         when (observation) {
-            MusicBrainzShardLookup.Unavailable -> unavailable++
+            MusicBrainzShardLookup.Unavailable -> {
+                unavailable++
+                trace?.event("candidate", "upstream_unavailable", 1, 0)
+            }
             is MusicBrainzShardLookup.Observed -> {
                 val p = observation.proof
                 val tag = p.currentTag
@@ -111,21 +121,32 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val artistDisplay = p.artistDisplay
                 val observedAt = if (p.observedAtEpochSeconds == 0L) completedAt
                     else p.observedAtEpochSeconds
-                if (observedAt < shard.descriptor.snapshotEpochSeconds || observedAt > completedAt ||
-                    p.recordingMbid != chosen.recordingMbid ||
-                    title.isNullOrBlank() || !canonicalStreamingTitleIsSafe(title) ||
-                    artistDisplay.isNullOrBlank() ||
-                    p.orderedArtistMbids != chosen.orderedArtistMbids ||
-                    tag == null || tag.tag != shard.descriptor.exactTag || tag.netVotes <= 0 ||
-                    p.isVideo != false || release == null || release == nilUuid
-                ) {
+                val rejection = when {
+                    observedAt < shard.descriptor.snapshotEpochSeconds || observedAt > completedAt -> "invalid_proof_time"
+                    p.recordingMbid != chosen.recordingMbid -> "recording_identity_conflict"
+                    title.isNullOrBlank() || !canonicalStreamingTitleIsSafe(title) -> "invalid_title"
+                    artistDisplay.isNullOrBlank() -> "missing_display_credit"
+                    p.orderedArtistMbids != chosen.orderedArtistMbids -> "artist_credit_conflict"
+                    tag == null || tag.tag != shard.descriptor.exactTag || tag.netVotes <= 0 -> "genre_proof_rejected"
+                    p.isVideo != false -> "video_or_unknown_media"
+                    release == null || release == nilUuid -> "official_audio_release_unproved"
+                    else -> null
+                }
+                if (rejection != null) {
                     rejected++
+                    trace?.event("candidate", rejection, 1, 0)
                     continue
                 }
+                // Kotlin cannot infer the original non-null proof predicates from the reason string.
+                val acceptedTitle = requireNotNull(title)
+                val acceptedArtist = requireNotNull(artistDisplay)
+                val acceptedTag = requireNotNull(tag)
+                val acceptedRelease = requireNotNull(release)
+                trace?.event("candidate", "verified", 1, 1)
                 // Snapshot vote and current vote are distinct observations.
                 // A changed positive count does not rewrite the signed tier.
                 accepted += MusicBrainzShardRevalidatedCandidate(
-                    chosen, title.trim(), artistDisplay.trim(), tag.netVotes, release, observedAt,
+                    chosen, acceptedTitle.trim(), acceptedArtist.trim(), acceptedTag.netVotes, acceptedRelease, observedAt,
                 )
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1
@@ -141,5 +162,6 @@ internal suspend fun resolveMusicBrainzCompactShard(
         remaining.isNotEmpty() -> MusicBrainzShardResolutionStatus.LOOKUP_BUDGET_EXHAUSTED
         else -> MusicBrainzShardResolutionStatus.CANDIDATES_EXHAUSTED
     }
+    trace?.event("shard", status.name, attempted, accepted.size, counts = mapOf("unavailableLookups" to unavailable, "rejectedEvidence" to rejected))
     return MusicBrainzShardResolution(status, accepted.toList(), attempted, unavailable, rejected)
 }
