@@ -135,7 +135,7 @@ internal fun DiagnosticsPanel(
             )
         }
         PlaylistWizardPrimaryAction(
-            label = if (status.active) "Parar captura" else "Iniciar captura · 1h",
+            label = if (status.active) "Parar captura" else "Iniciar captura · 6h",
             enabled = !busy,
             onClick = {
                 if (status.active) runControl("Captura parada") {

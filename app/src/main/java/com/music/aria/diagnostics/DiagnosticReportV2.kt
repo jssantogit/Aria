@@ -110,7 +110,7 @@ data class DiagnosticReportV2(
                 integrityStatus = when {
                     !input.flushComplete -> "partial_flush_timeout"
                     input.rejectedWrites > 0L || input.evictedMemoryEvents > 0L ||
-                        (input.ioFailures ?: 0L) > 0L -> "partial_known_losses"
+                        (input.ioFailures ?: 0L) > 0L || (input.captureRotations ?: 0L) > 0L -> "partial_known_losses"
                     else -> "complete"
                 },
                 rejectedWrites = input.rejectedWrites,

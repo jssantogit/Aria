@@ -6,16 +6,17 @@ import java.io.FileOutputStream
 /**
  * Bounded on-device storage for an explicitly enabled diagnostic capture.
  *
- * Only two capture segments are retained: the active file and the immediately
- * previous segment. Crash and export files are separate so a crash survives a
+ * Retains a bounded number of chronological capture segments. Crash and export files are separate so a crash survives a
  * capture rotation and an export is stable while Android's sharesheet reads it.
  */
 class DiagnosticFileStore(
     private val rootDir: File,
     private val maxCaptureBytes: Long,
+    private val maxCaptureSegments: Int = 2,
 ) {
     init {
         require(maxCaptureBytes > 0L) { "maxCaptureBytes must be greater than zero" }
+        require(maxCaptureSegments in 2..64)
     }
 
     private val lock = Any()
@@ -75,6 +76,8 @@ class DiagnosticFileStore(
 
             val capture = captureFilesLocked()
             val capturedLines = ArrayList<String>()
+            var reportInputChars = 0L
+            var reportOmittedLines = 0L
             writer.appendLine()
             writer.appendLine("[persisted-capture]")
             if (capture.isEmpty()) {
@@ -86,7 +89,14 @@ class DiagnosticFileStore(
                         // Old persisted logs may predate D1's ingress sanitization.
                         val safe = safeSharedText(raw)
                         writer.appendLine(safe)
-                        if (reportV2Input != null) capturedLines.add(safe)
+                        if (reportV2Input != null) {
+                            // The full sanitized capture is streamed to disk; the derived
+                            // report must not materialize the entire 128 MiB capture in RAM.
+                            if (reportInputChars + safe.length <= MAX_REPORT_INPUT_CHARS && capturedLines.size < MAX_REPORT_INPUT_LINES) {
+                                capturedLines.add(safe)
+                                reportInputChars += safe.length
+                            } else reportOmittedLines++
+                        }
                     }
                 }
             }
@@ -107,6 +117,8 @@ class DiagnosticFileStore(
                 writer.appendLine()
                 writer.appendLine("[report-v2]")
                 writer.append(report.toHumanText())
+                writer.appendLine("derived_report_omitted_capture_lines=$reportOmittedLines")
+                writer.appendLine("derived_report_scope=" + if (reportOmittedLines == 0L) "all_retained" else "bounded_prefix_plus_recent_memory")
                 if (includeJsonl) {
                     writer.appendLine()
                     writer.appendLine("[events-jsonl-v2]")
@@ -166,7 +178,9 @@ class DiagnosticFileStore(
 
     fun lastCrashFile(): File = rootDir.resolve("last-crash.log")
 
-    private fun previousCaptureFile(): File = rootDir.resolve("capture.previous.log")
+    private fun archivedCaptureFile(age: Int): File = if (age == 1) {
+        rootDir.resolve("capture.previous.log")
+    } else rootDir.resolve("capture.previous.$age.log")
 
     private fun exportsDir(): File = rootDir.resolve("exports")
 
@@ -180,16 +194,25 @@ class DiagnosticFileStore(
         val current = currentCaptureFile()
         if (!current.exists()) return
         rotationsSinceOpen++
-        val previous = previousCaptureFile()
-        if (previous.exists()) previous.delete()
-        if (!current.renameTo(previous)) {
-            current.copyTo(previous, overwrite = true)
-            current.delete()
+        val oldest = archivedCaptureFile(maxCaptureSegments - 1)
+        if (oldest.exists()) check(oldest.delete()) { "Cannot remove oldest diagnostic segment" }
+        for (age in (maxCaptureSegments - 2) downTo 1) {
+            val source = archivedCaptureFile(age)
+            if (source.exists()) moveSegment(source, archivedCaptureFile(age + 1))
+        }
+        moveSegment(current, archivedCaptureFile(1))
+    }
+
+    private fun moveSegment(source: File, target: File) {
+        if (!source.renameTo(target)) {
+            source.copyTo(target, overwrite = true)
+            check(source.delete()) { "Cannot remove rotated diagnostic segment" }
         }
     }
 
     private fun captureFilesLocked(): List<File> =
-        listOf(previousCaptureFile(), currentCaptureFile()).filter(File::isFile)
+        ((maxCaptureSegments - 1 downTo 1).map(::archivedCaptureFile) + currentCaptureFile())
+            .filter(File::isFile)
 
     private fun pruneExportsLocked() {
         val reports = exportsDir().listFiles()?.filter(File::isFile).orEmpty()
@@ -230,5 +253,7 @@ class DiagnosticFileStore(
 
     private companion object {
         const val MAX_EXPORT_FILES = 3
+        const val MAX_REPORT_INPUT_CHARS = 4L * 1024L * 1024L
+        const val MAX_REPORT_INPUT_LINES = 16_384
     }
 }

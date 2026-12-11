@@ -33,11 +33,12 @@ object Diagnostics {
     private const val KEY_DIAGNOSTIC_MODE = "diagnostic_mode"
     private const val BUFFER_CAPACITY = 1_000
     private const val WRITER_QUEUE_CAPACITY = 512
-    private const val MAX_CAPTURE_BYTES = 2L * 1024L * 1024L
+    private const val MAX_CAPTURE_BYTES = 8L * 1024L * 1024L
+    private const val MAX_CAPTURE_SEGMENTS = 16
     private const val MAX_ERROR_CHARS = DiagnosticSanitizer.MAX_TEXT_CHARS
     private const val MAX_CRASH_EVENTS = 200
     private const val MAX_CRASH_CHARS = 512_000
-    private const val DEFAULT_CAPTURE_MILLIS = 60L * 60L * 1_000L
+    private const val DEFAULT_CAPTURE_MILLIS = 6L * 60L * 60L * 1_000L
 
     data class CaptureStatus(
         val active: Boolean,
@@ -82,6 +83,7 @@ object Diagnostics {
             fileStore = DiagnosticFileStore(
                 rootDir = File(app.filesDir, "diagnostics"),
                 maxCaptureBytes = MAX_CAPTURE_BYTES,
+                maxCaptureSegments = MAX_CAPTURE_SEGMENTS,
             )
             restoreDiagnosticMode(app)
             restoreCaptureWindow(app)
@@ -442,6 +444,9 @@ object Diagnostics {
             "captureActive=${status.active}",
             "captureExpiresAt=${status.expiresAtEpochMillis ?: 0L}",
             "droppedPersistenceWrites=${writer.droppedWrites}",
+            "captureSegmentBytes=$MAX_CAPTURE_BYTES",
+            "captureMaxSegments=$MAX_CAPTURE_SEGMENTS",
+            "captureMaxBytes=${MAX_CAPTURE_BYTES * MAX_CAPTURE_SEGMENTS}",
         )
     }
 
