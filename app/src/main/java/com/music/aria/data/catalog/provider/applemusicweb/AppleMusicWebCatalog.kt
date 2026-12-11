@@ -183,9 +183,15 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
     }
 
     private fun parse(body: String): JsonObject {
-        if (body.length > 2_000_000) throw AppleMusicWebProtocolException("Oversized response")
+        if (body.length > 2_000_000) {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_envelope", "oversized_response")
+            throw AppleMusicWebProtocolException("Oversized response")
+        }
         return runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-            ?: throw AppleMusicWebProtocolException("Invalid catalog JSON")
+            ?: run {
+                com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_envelope", "invalid_json")
+                throw AppleMusicWebProtocolException("Invalid catalog JSON")
+            }
     }
 
     private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject
@@ -218,12 +224,22 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
 
     private fun convert(raw: JsonObject, sf: String): AppleMusicWebItem? {
         val kind = AppleMusicWebKind.entries.firstOrNull { it.apiType == raw.str("type") }
-            ?: return null
-        val id = raw.str("id") ?: throw AppleMusicWebProtocolException("Missing ID")
-        val attr = raw.obj("attributes")
-            ?: throw AppleMusicWebProtocolException("Missing attributes")
-        val name = attr.str("name") ?: attr.str("title")
-            ?: throw AppleMusicWebProtocolException("Missing title")
+            ?: run {
+                com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "unsupported_resource_kind")
+                return null
+            }
+        val id = raw.str("id") ?: run {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "missing_identity")
+            throw AppleMusicWebProtocolException("Missing ID")
+        }
+        val attr = raw.obj("attributes") ?: run {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "missing_attributes")
+            throw AppleMusicWebProtocolException("Missing attributes")
+        }
+        val name = attr.str("name") ?: attr.str("title") ?: run {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "missing_title_or_name")
+            throw AppleMusicWebProtocolException("Missing title")
+        }
         val editorial = attr.obj("editorialArtwork")
         val tallHero = if (kind == AppleMusicWebKind.PLAYLIST || kind == AppleMusicWebKind.ALBUM)
             listOf("superHeroTall", "staticDetailTall").firstNotNullOfOrNull { key ->
@@ -263,8 +279,15 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         )
     }
 
-    private fun items(block: JsonObject?, sf: String): List<AppleMusicWebItem> =
-        block?.objects("data").orEmpty().mapNotNull { convert(it, sf) }
+    private fun items(block: JsonObject?, sf: String): List<AppleMusicWebItem> {
+        val raw = block?.objects("data").orEmpty()
+        val rows = raw.mapNotNull { convert(it, sf) }
+        if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow())
+            com.music.aria.ui.CatalogDecisionTrace.observeCurrent("parser", "decoded", mapOf(
+                "inputCount" to raw.size.toString(), "outputCount" to rows.size.toString(),
+                "count_artworkDeclared" to rows.count { !it.artworkUrl.isNullOrBlank() }.toString()))
+        return rows
+    }
 
     private data class ArtistShelfItems(
         val items: List<AppleMusicWebItem>,
@@ -698,7 +721,10 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 null
             } else {
                 val id = resourceId(row.str("id") ?: throw AppleMusicWebProtocolException("Missing ID"), kind)
-                if (!seen.add(id)) throw AppleMusicWebProtocolException("Duplicate room resource")
+                if (!seen.add(id)) {
+                    com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "duplicate_room_identity")
+                    throw AppleMusicWebProtocolException("Duplicate room resource")
+                }
                 if (row["attributes"] == null || row["attributes"].toString() == "null") {
                     unresolved++
                     null
@@ -711,6 +737,12 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             if (next == cursor) throw AppleMusicWebProtocolException("Cyclic room cursor")
         }
         val projected = if (kind == AppleMusicWebKind.PLAYLIST) playlistRoomArtwork(sf,rows) else rows
+        if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow())
+            com.music.aria.ui.CatalogDecisionTrace.observeCurrent("room_parser", "decoded", mapOf(
+                "inputCount" to raw.size.toString(), "outputCount" to projected.size.toString(),
+                "count_wrongKind" to excluded.toString(), "unresolvedReferences" to unresolved.toString(),
+                "hasNext" to if (next == null) "0" else "1",
+                "count_artworkDeclared" to projected.count { !it.artworkUrl.isNullOrBlank() }.toString()))
         return AppleMusicWebRoomPage(room, kind, projected, raw.size, excluded, unresolved, next)
     }
 

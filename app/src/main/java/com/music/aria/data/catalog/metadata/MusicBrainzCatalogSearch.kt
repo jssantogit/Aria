@@ -455,8 +455,14 @@ internal class MusicBrainzCatalogSearch(
             val result = json.decodeFromString<ArtistSearchEnvelope>(raw)
             result.pageOrNull(result.artists?.size, MusicBrainzArtistHit::musicBrainzId) {
                 result.artists?.mapNotNull { artist ->
-                    val mbid = artist.id.validSearchMbidOrNull() ?: return@mapNotNull null
-                    val name = artist.name.nonEmpty() ?: return@mapNotNull null
+                    val mbid = artist.id.validSearchMbidOrNull() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "invalid_identity")
+                        return@mapNotNull null
+                    }
+                    val name = artist.name.nonEmpty() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "missing_title_or_name")
+                        return@mapNotNull null
+                    }
                     MusicBrainzArtistHit(mbid, name, artist.disambiguation.nonEmpty(), artist.country.nonEmpty())
                 }
             }
@@ -696,8 +702,14 @@ internal class MusicBrainzCatalogSearch(
             val result = json.decodeFromString<ReleaseGroupSearchEnvelope>(raw)
             result.pageOrNull(result.releaseGroups?.size, MusicBrainzReleaseGroupHit::musicBrainzId) {
                 result.releaseGroups?.mapNotNull { group ->
-                    val mbid = group.id.validSearchMbidOrNull() ?: return@mapNotNull null
-                    val title = group.title.nonEmpty() ?: return@mapNotNull null
+                    val mbid = group.id.validSearchMbidOrNull() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "invalid_identity")
+                        return@mapNotNull null
+                    }
+                    val title = group.title.nonEmpty() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "missing_title_or_name")
+                        return@mapNotNull null
+                    }
                     MusicBrainzReleaseGroupHit(
                         mbid, title, group.primaryType.nonEmpty(),
                         group.firstReleaseDate.nonEmpty(), group.artistCredit.displayArtistCredit(),
@@ -799,8 +811,14 @@ internal class MusicBrainzCatalogSearch(
             val result = json.decodeFromString<ReleaseSearchEnvelope>(raw)
             result.pageOrNull(result.releases?.size, MusicBrainzReleaseHit::musicBrainzId) {
                 result.releases?.mapNotNull { release ->
-                    val mbid = release.id.validSearchMbidOrNull() ?: return@mapNotNull null
-                    val title = release.title.nonEmpty() ?: return@mapNotNull null
+                    val mbid = release.id.validSearchMbidOrNull() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "invalid_identity")
+                        return@mapNotNull null
+                    }
+                    val title = release.title.nonEmpty() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "missing_title_or_name")
+                        return@mapNotNull null
+                    }
                     MusicBrainzReleaseHit(
                         mbid, title, release.country.nonEmpty(),
                         release.date.nonEmpty(), release.artistCredit.displayArtistCredit(),
@@ -972,8 +990,14 @@ internal class MusicBrainzCatalogSearch(
                     .groupingBy { it }.eachCount().filterValues { it > 1 }.keys
             result.pageOrNull(result.recordings?.size, MusicBrainzRecordingHit::musicBrainzId) {
                 result.recordings?.mapNotNull { recording ->
-                    val mbid = recording.id.validSearchMbidOrNull() ?: return@mapNotNull null
-                    val title = recording.title.nonEmpty() ?: return@mapNotNull null
+                    val mbid = recording.id.validSearchMbidOrNull() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "invalid_identity")
+                        return@mapNotNull null
+                    }
+                    val title = recording.title.nonEmpty() ?: run {
+                        CatalogDecisionTrace.currentDecision("parser_row", "missing_title_or_name")
+                        return@mapNotNull null
+                    }
                     val official = recording.releases.orEmpty().filter { release ->
                         release.status.equals("Official", ignoreCase = true) &&
                             release.id.validSearchMbidOrNull() != null
@@ -1057,12 +1081,18 @@ internal class MusicBrainzCatalogSearch(
         val parsed = try {
             decode(raw)
         } catch (_: Exception) {
+            CatalogDecisionTrace.currentDecision("parser_envelope", "decode_exception")
             null
         }
         // A response for a different upstream page cannot advance the
         // requested cursor. Reject oversized pages as well; retain raw row
         // consumption for valid pages, including filtered or duplicate IDs.
         return if (parsed == null || parsed.offset != offset || parsed.consumedCount > limit) {
+            CatalogDecisionTrace.currentDecision("parser_envelope", when {
+                parsed == null -> "unusable_page"
+                parsed.offset != offset -> "offset_mismatch"
+                else -> "oversized_page"
+            })
             MusicBrainzCatalogSearchResult.Failure(MusicBrainzCatalogSearchFailure.MALFORMED_RESPONSE)
         } else {
             MusicBrainzCatalogSearchResult.Success(parsed)
@@ -1095,11 +1125,22 @@ internal class MusicBrainzCatalogSearch(
         identity: (T) -> String,
         items: () -> List<T>?, 
     ): MusicBrainzCatalogPage<T>? {
-        val total = count?.takeIf { it >= 0 } ?: return null
-        val start = offset?.takeIf { it >= 0 } ?: return null
-        val consumed = rawCount?.takeIf { it >= 0 } ?: return null
+        val total = count?.takeIf { it >= 0 } ?: run {
+            CatalogDecisionTrace.currentDecision("parser_envelope", "missing_or_invalid_total"); return null
+        }
+        val start = offset?.takeIf { it >= 0 } ?: run {
+            CatalogDecisionTrace.currentDecision("parser_envelope", "missing_or_invalid_offset"); return null
+        }
+        val consumed = rawCount?.takeIf { it >= 0 } ?: run {
+            CatalogDecisionTrace.currentDecision("parser_envelope", "missing_rows"); return null
+        }
         val rows = items() ?: return null
-        return MusicBrainzCatalogPage(rows.distinctBy(identity), total, start, consumed)
+        val distinct = rows.distinctBy(identity)
+        if (CatalogDecisionTrace.hasActiveFlow()) CatalogDecisionTrace.observeCurrent("parser", "decoded", mapOf(
+            "inputCount" to consumed.toString(), "outputCount" to distinct.size.toString(),
+            "count_invalidRows" to (consumed - rows.size).toString(),
+            "count_duplicateRows" to (rows.size - distinct.size).toString()))
+        return MusicBrainzCatalogPage(distinct, total, start, consumed)
     }
 
     private companion object {

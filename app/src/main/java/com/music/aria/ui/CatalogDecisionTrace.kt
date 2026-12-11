@@ -22,6 +22,12 @@ internal object CatalogDecisionTrace {
 
     fun currentFields(): Map<String, String> = activeFlow.get()?.correlation().orEmpty()
 
+    fun hasActiveFlow(): Boolean = activeFlow.get() != null && enabled()
+
+    fun currentDecision(stage: String, reason: String) {
+        activeFlow.get()?.event(stage, reason)
+    }
+
     fun observeCurrent(stage: String, reason: String, fields: Map<String, String>) {
         activeFlow.get()?.attributes(stage, reason, fields)
     }
