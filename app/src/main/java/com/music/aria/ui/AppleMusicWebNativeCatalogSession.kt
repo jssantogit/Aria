@@ -1471,7 +1471,14 @@ internal class AppleMusicWebNativeCatalogSession(
                             "reason=${value.reason.name}|views=${value.value.unresolvedShelves.entries.joinToString(",") { "${it.key.name}:${it.value}" }}")
                         value.value
                     }
-                    else -> null
+                    is AppleMusicWebOutcome.Unavailable -> {
+                        // The exact root identity was confirmed absent in
+                        // this storefront, not an interrupted transport.
+                        // Admit no data and continue within the existing
+                        // bounded candidate budget.
+                        traceStyle(tag,"artist-read","unavailable","reason=confirmed_root_404")
+                        null
+                    }
                 }
                 null -> null
             }
