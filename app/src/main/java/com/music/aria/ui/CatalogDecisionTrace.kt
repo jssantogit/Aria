@@ -14,12 +14,26 @@ internal object CatalogDecisionTrace {
 
     @Volatile var sink: Sink? = null
     private val counter = AtomicLong()
+    private val salt by lazy { java.util.UUID.randomUUID().toString() }
+
+    fun enabled(): Boolean = sink?.enabled() == true
+
+    /** Scope is a public genre label, never a user query or raw route in output. */
+    fun scopeRef(value: String): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest((salt + "|" + value).toByteArray(Charsets.UTF_8))
+        .take(12).joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+
+    fun recordAggregate(fields: Map<String, String>) {
+        val target = sink ?: return
+        if (target.enabled()) target.record(fields)
+    }
 
     fun begin(provider: ProviderKey?, surface: CatalogEditorialSurface?, operation: String): Flow? {
         val target = sink ?: return null
         if (!target.enabled()) return null
         val source = when (provider) {
             BuiltInProviderKeys.APPLE_MUSIC_WEB -> "ams"
+            BuiltInProviderKeys.MUSICBRAINZ -> "musicbrainz"
             BuiltInProviderKeys.ITUNES -> "itunes"
             BuiltInProviderKeys.DISCOGS -> "discogs"
             null -> "none"
@@ -36,7 +50,8 @@ internal object CatalogDecisionTrace {
         private val operation: String,
     ) {
         fun event(stage: String, reason: String, input: Int? = null, output: Int? = null,
-                  shelf: HomeShelf? = null, position: Int? = null) {
+                  shelf: HomeShelf? = null, position: Int? = null,
+                  counts: Map<String, Int> = emptyMap()) {
             if (!target.enabled()) return
             val fields = linkedMapOf("catalogFlow" to id, "catalogProvider" to provider,
                 "surface" to surface, "operation" to operation, "stage" to stage, "reason" to reason)
@@ -49,6 +64,7 @@ internal object CatalogDecisionTrace {
                 fields["nativeDestination"] = (!it.moreBrowseId.isNullOrBlank()).toString()
             }
             position?.let { fields["position"] = it.toString() }
+            counts.forEach { (key, value) -> fields[key] = value.toString() }
             target.record(fields)
         }
     }

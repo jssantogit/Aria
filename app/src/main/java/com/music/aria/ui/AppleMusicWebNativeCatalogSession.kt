@@ -821,7 +821,7 @@ internal class AppleMusicWebNativeCatalogSession(
     private val editorial = ProviderCapability.EDITORIAL_DISCOGRAPHY
     private var owner: ProviderPolicyGate? = null
     private var reader: AppleMusicWebEditorialGateway? = null
-    // Optional live-audit sink; no output or allocation of diagnostic rows in production.
+    // Optional live-audit sink; runtime capture independently observes aggregate-only quality rows.
     internal var styleAudit: ((String) -> Unit)? = null
     // Aggregate-only trace: no source titles, IDs, URLs or card payloads.
     internal var styleQualityAudit: ((String) -> Unit)? = null
@@ -829,6 +829,23 @@ internal class AppleMusicWebNativeCatalogSession(
     private fun traceStyle(tag: String, stage: String, status: String, counts: String = "") {
         styleQualityAudit?.invoke("tag=$tag|stage=$stage|status=$status" +
             counts.takeIf { it.isNotEmpty() }?.let { "|$it" }.orEmpty())
+        if (CatalogDecisionTrace.enabled()) {
+            val fields = linkedMapOf("catalogProvider" to "ams", "surface" to "GENRE",
+                "operation" to "style_acquisition", "stage" to stage, "reason" to status,
+                "genreRef" to CatalogDecisionTrace.scopeRef(tag))
+            // Only aggregate numerical/boolean values and fixed reason tokens.
+            // No generic test audit payload, title, ID, query, route, or URL.
+            counts.split('|').forEach { part ->
+                val key = part.substringBefore('=')
+                val value = part.substringAfter('=', "")
+                if (key.matches(Regex("[A-Za-z][A-Za-z0-9]{0,31}")) &&
+                    (value.toLongOrNull() != null || value == "true" || value == "false" ||
+                        (key in setOf("read", "reason") && value.matches(Regex("[A-Za-z0-9_]{1,64}"))))) {
+                    fields["count_" + key] = value
+                }
+            }
+            CatalogDecisionTrace.recordAggregate(fields)
+        }
     }
 
     constructor(context: Context) : this(
@@ -1095,9 +1112,9 @@ internal class AppleMusicWebNativeCatalogSession(
             is AppleMusicWebOutcome.Unavailable -> AmsEditorialPage(emptyList())
         }
         val composition = amsMergeStyleMetadataShelf(discovery?.albums,page.shelves,storefront)
-        if (styleQualityAudit != null) traceStyle(tag,"curator","observed",
+        if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"curator","observed",
             "read=${when(outcome) { is AppleMusicWebOutcome.Complete -> "complete"; is AppleMusicWebOutcome.Partial -> outcome.reason.name; else -> "unavailable" }}|releases=${amsStyleCoverage(page.shelves,storefront).releases.size}|afterMerge=${amsStyleCoverage(composition.shelves,storefront).releases.size}|conflicts=${composition.rejectedIds.size}")
-        if (styleQualityAudit != null) traceStyle(tag,"exact-metadata","observed",
+        if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"exact-metadata","observed",
             "releases=${discovery?.releases?.items?.size ?: 0}|relatedReleases=${amsStyleCoverage(discovery?.related.orEmpty(),storefront).releases.size}")
         val rejectedIds = page.rejectedIds + composition.rejectedIds
         var rails = amsNormalizeStyleRails(
@@ -1143,7 +1160,7 @@ internal class AppleMusicWebNativeCatalogSession(
             }
         }
         val knownRecent = amsStyleCoverage(rails,storefront).releases
-        if (styleQualityAudit != null) traceStyle(tag,"before-recent-search","observed","releases=${knownRecent.size}")
+        if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"before-recent-search","observed","releases=${knownRecent.size}")
         if (knownRecent.size < 4) {
             val recent = searchedRecentStyleReleases(tag,storefront,knownRecent + composition.rejectedIds,
                 target = 4 - knownRecent.size)
@@ -1345,10 +1362,10 @@ internal class AppleMusicWebNativeCatalogSession(
                         rows += metadata.filter { it.id in nominations && it.storefront==market && it.kind==AppleMusicWebKind.ALBUM }
                     }
                 }
-                if (styleQualityAudit != null) traceStyle(tag,"recent-hydration","observed","nominated=${nominations.size}|accepted=${shelf()?.items?.size ?: 0}")
+                if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"recent-hydration","observed","nominated=${nominations.size}|accepted=${shelf()?.items?.size ?: 0}")
             }
             val projected=shelf()
-            if (styleQualityAudit != null) traceStyle(tag,"recent-search","observed","albumRows=${rows.size}|songRows=${songs.size}|exactAlbums=${amsStyleAlbumLabelIds(rows,market,tag).size}|exactSongAlbums=${amsStyleTrackAlbumIds(songs,market,tag).size}|accepted=${projected?.items?.size ?: 0}")
+            if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"recent-search","observed","albumRows=${rows.size}|songRows=${songs.size}|exactAlbums=${amsStyleAlbumLabelIds(rows,market,tag).size}|exactSongAlbums=${amsStyleTrackAlbumIds(songs,market,tag).size}|accepted=${projected?.items?.size ?: 0}")
             styleAudit?.invoke("recent-search tag=$tag albums=${rows.size} songs=${songs.size} exactAlbums=${amsStyleAlbumLabelIds(rows,market,tag).size} exactSongs=${amsStyleTrackAlbumIds(songs,market,tag).size} accepted=${projected?.items?.size ?: 0}")
             android.util.Log.d("AMSStyle","recent-search tag=$tag albums=${rows.size} songs=${songs.size} accepted=${projected?.items?.size ?: 0}")
             ProviderCallResult.Success(projected)
@@ -1438,7 +1455,7 @@ internal class AppleMusicWebNativeCatalogSession(
             amsStyleRecentReleaseShelf(artistReleases.map { it.id },market,artistReleases)
                 ?.items.orEmpty().mapNotNull { it.browseId }).size
         val artistBudget=if (releasesUnderfilled) 36 else 24
-        if (styleQualityAudit != null) traceStyle(tag,"artist-nominations","observed",
+        if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"artist-nominations","observed",
             "albumArtists=${albumArtists.size}|recentRanked=${recentArtists.size}|distinct=${artistIds.distinct().size}|budget=$artistBudget")
         for ((index,artistId) in artistIds.distinct().take(artistBudget).withIndex()) {
             val visibleArtistIds=amsStylePlaylistArtistCards(artistEvidence,market)?.items.orEmpty()
@@ -1521,7 +1538,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
         }
-        if (styleQualityAudit != null) traceStyle(tag,"artist-releases","observed","candidates=${artistReleases.distinctBy { it.id }.size}|dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }}|recent=${releaseCoverage()}|cursors=${releaseContinuations.size}")
+        if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"artist-releases","observed","candidates=${artistReleases.distinctBy { it.id }.size}|dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }}|recent=${releaseCoverage()}|cursors=${releaseContinuations.size}")
         styleAudit?.invoke("artist-releases tag=$tag candidates=${artistReleases.distinctBy { it.id }.size} dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }} recent=${releaseCoverage()} cursors=${releaseContinuations.size}")
         if (releaseCoverage()<4) styleAudit?.invoke("artist-releases-dates tag=$tag rows="+artistReleases.distinctBy { it.id }.take(80).joinToString(";") { "${it.id}:${it.releaseDate}:${it.artistName}" })
         // Prefer exact metadata for undated latest releases before paying
@@ -1573,7 +1590,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
         }
-        if (styleQualityAudit != null) traceStyle(tag,"artist-release-final","observed","candidates=${artistReleases.distinctBy { it.id }.size}|recent=${releaseCoverage()}|incomplete=$incomplete")
+        if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"artist-release-final","observed","candidates=${artistReleases.distinctBy { it.id }.size}|recent=${releaseCoverage()}|incomplete=$incomplete")
         amsStylePlaylistArtistCards(artistEvidence.filterNot { it.id in seedArtistIds },market)?.let {
             shelves += if (exactAlbumEvidence) it.withAmsGenreHeading("Artistas dos álbuns do estilo") else it
         }
@@ -1737,7 +1754,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 "playlist-gap tag=$tag candidates="+examined.values.take(20).joinToString(";") {
                     "${it.id}:${it.title}:${it.artistName}:${it.playlistType}"
                 })
-            if (styleQualityAudit != null) traceStyle(tag,"playlist-sources","observed",
+            if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"playlist-sources","observed",
                 "primary=${primaryIds.size}|freshness=${freshnessIds.size}|admitted=${playlists.size}|albumRows=${playlistAlbumMetadata.size}")
             val enrichment = when(val result=enrichPlaylistStyle(gateway,tag,market,albums,playlistAlbumMetadata,
                 knownReleaseIds=knownReleaseIds,artistCache=artistCache,
