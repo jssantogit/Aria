@@ -65,6 +65,12 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         val applicationStarted = SystemClock.elapsedRealtimeNanos()
         Diagnostics.install(this)
+        com.music.aria.ui.CatalogDecisionTrace.sink = object : com.music.aria.ui.CatalogDecisionTrace.Sink {
+            override fun enabled(): Boolean = Diagnostics.captureStatus().active
+            override fun record(fields: Map<String, String>) {
+                Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "catalog_decision_v1", metadata = fields)
+            }
+        }
         // Install a fail-closed policy gate before any metadata network access.
         ProviderRuntime.install(this)
         if (BuildConfig.DEBUG) {

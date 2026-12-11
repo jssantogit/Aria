@@ -56,6 +56,8 @@ private class EditorialFragment(private val first: HomeShelf) {
         }
     }
 
+    val size: Int get() = cards.size
+
     fun snapshot(): HomeShelf = first.copy(items = cards.toList())
 }
 
@@ -89,20 +91,34 @@ internal fun composeCatalogEditorialModules(
     surface: CatalogEditorialSurface,
     candidates: List<HomeShelf>,
 ): List<HomeShelf> {
-    if (provider == null) return emptyList()
+    val trace = CatalogDecisionTrace.begin(provider, surface, "compose")
+    trace?.event("input", "candidate_modules", candidates.size)
+    if (provider == null) {
+        trace?.event("output", "no_admitted_provider", candidates.size, 0)
+        return emptyList()
+    }
     val fragments = mutableListOf<EditorialFragment>()
     val keyedFragments = hashMapOf<EditorialFragmentKey, EditorialFragment>()
     for (shelf in candidates) {
         val role = shelf.catalogRole
-        if (role != null && !role.moduleId.startsWith(surface.rolePrefix)) continue
-        if (shelf.items.isEmpty()) continue
+        if (role != null && !role.moduleId.startsWith(surface.rolePrefix)) {
+            trace?.event("fragment", "wrong_surface", shelf.items.size, 0, shelf)
+            continue
+        }
+        if (shelf.items.isEmpty()) {
+            trace?.event("fragment", "empty", 0, 0, shelf)
+            continue
+        }
         val key = shelf.fragmentKey()
+        val merged = key != null && keyedFragments.containsKey(key)
         val fragment = if (key == null) {
             EditorialFragment(shelf).also { fragments += it }
         } else {
             keyedFragments.getOrPut(key) { EditorialFragment(shelf).also { fragments += it } }
         }
+        val before = if (trace != null) fragment.size else 0
         fragment.append(shelf.items)
+        trace?.event("fragment", if (merged) "same_route_role_merge" else "new_fragment", shelf.items.size, fragment.size - before, shelf)
     }
     val modules = fragments.map { it.snapshot() }
 
@@ -116,8 +132,10 @@ internal fun composeCatalogEditorialModules(
         if (shelf.catalogRole !in discoveryRoles || shelf.moreBrowseId != null ||
             shelf.moreParams != null || shelf.items.any { it.browseId.isNullOrBlank() }) false
         else {
-            shelf.items.isNotEmpty() && shelf.items.all { item ->
+            (shelf.items.isNotEmpty() && shelf.items.all { item ->
                 item.browseId?.let { it in strongerRoutes } == true
+            }).also { redundant ->
+                if (redundant) trace?.event("dedup", "discovery_covered_by_stronger_role", shelf.items.size, 0, shelf)
             }
         }
     }
@@ -127,10 +145,22 @@ internal fun composeCatalogEditorialModules(
         if (shelf.catalogRole !in moreRoles || shelf.moreBrowseId != null || shelf.moreParams != null) shelf
         else shelf.copy(items = shelf.items.filter {
             it.browseId?.takeIf(String::isNotBlank)?.let(known::add) != false
-        }).takeIf { it.items.isNotEmpty() }
+        }).also { filtered ->
+            trace?.event("dedup", "generic_more_unique_routes", shelf.items.size, filtered.items.size, shelf)
+        }.takeIf { it.items.isNotEmpty() }
     }.toMutableList()
 
-    if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) return composed
+    fun finish(reason: String): List<HomeShelf> {
+        if (trace != null) {
+            composed.forEachIndexed { index, shelf ->
+                trace.event("output_module", "retained", shelf = shelf, position = index)
+            }
+            trace.event("output", reason, candidates.size, composed.size)
+            trace.event("output_cards", "card_occurrences", candidates.sumOf { it.items.size }, composed.sumOf { it.items.size })
+        }
+        return composed
+    }
+    if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) return finish("native_order_preserved")
     val leadRoles = when (surface) {
         CatalogEditorialSurface.HOME -> setOf(CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_DISCOVERY)
         CatalogEditorialSurface.GENRE -> setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_DISCOVERY)
@@ -147,10 +177,11 @@ internal fun composeCatalogEditorialModules(
                 coverage.identifiedCards >= 4 && coverage.distinctDisplayCredits >= 2
         }
         if (alternative != null) {
+            trace?.event("order", "replace_sparse_lead", shelf = composed[alternative], position = lead)
             val old = composed[lead]
             composed[lead] = composed[alternative]
             composed[alternative] = old
         }
     }
-    return composed
+    return finish("semantic_order")
 }
