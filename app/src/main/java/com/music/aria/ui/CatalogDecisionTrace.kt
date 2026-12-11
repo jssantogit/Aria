@@ -22,6 +22,10 @@ internal object CatalogDecisionTrace {
 
     fun currentFields(): Map<String, String> = activeFlow.get()?.correlation().orEmpty()
 
+    fun observeCurrent(stage: String, reason: String, fields: Map<String, String>) {
+        activeFlow.get()?.attributes(stage, reason, fields)
+    }
+
     suspend fun <T> within(flow: Flow?, block: suspend () -> T): T =
         if (flow == null) block() else withContext(activeFlow.asContextElement(flow)) { block() }
 
@@ -114,6 +118,13 @@ internal object CatalogDecisionTrace {
             "surface" to surface, "operation" to operation, "stage" to stage, "reason" to reason).apply {
             scope?.let { put("genreRef", it) }
             parentId?.let { put("parentCatalogFlow", it) }
+        }
+
+        fun attributes(stage: String, reason: String, values: Map<String, String>) {
+            if (!target.enabled()) return
+            val fields = base(stage, reason)
+            fields.putAll(values)
+            target.record(fields)
         }
 
         fun snapshot(stage: String, reason: String, shelves: List<HomeShelf>) {

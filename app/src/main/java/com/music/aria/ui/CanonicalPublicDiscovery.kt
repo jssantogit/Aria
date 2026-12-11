@@ -25,10 +25,12 @@ internal fun canonicalPublicReleaseRows(
     // verified rows may all be Singles even when the final row is the only
     // real Album. Reserve both exact source-typed formats before clipping
     // the *viewport sample*. The offset still advances by all raw rows.
+    val flow = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        CatalogEditorialSurface.HOME, "mb_home_filter")
     val eligible = canonicalPublicTypedReleaseRows(hits, { date ->
         date != null && date.length == 10 && date >= fromIsoDate &&
             date <= throughIsoDate && runCatching { LocalDate.parse(date) }.isSuccess
-    }, maxItems = hits.size)
+    }, maxItems = hits.size, observation = flow)
     val anchors = listOfNotNull(
         eligible.firstOrNull { canonicalEditorialReleaseType(it) == "Album" },
         eligible.firstOrNull {
@@ -36,13 +38,15 @@ internal fun canonicalPublicReleaseRows(
         },
     ).plus(musicBrainzHomeGenreAnchors(eligible)).distinctBy { it.musicBrainzId }
     val reserved = anchors.map { it.musicBrainzId }.toSet()
-    return (anchors + eligible.asSequence()
+    val output = (anchors + eligible.asSequence()
         .filterNot { it.musicBrainzId in reserved }
         .take((40 - anchors.size).coerceAtLeast(0))
         .toList())
         .sortedWith(compareByDescending<CanonicalCatalogSearchRow> {
             it.releaseDate.orEmpty()
         }.thenBy { it.musicBrainzId })
+    flow?.event("editorial_budget", "home_sample", eligible.size, output.size)
+    return output
 }
 
 /**
@@ -90,9 +94,11 @@ internal fun canonicalPublicGenreRows(
     // Keep the entire bounded source response until format-aware sampling.
     // A pre-emptive 120-item cap can hide the only Album behind 120 Singles
     // even though the final genre viewport displays at most forty cards.
+    val flow = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        CatalogEditorialSurface.GENRE, "mb_genre_filter")
     val valid = canonicalPublicTypedReleaseRows(hits, { date ->
         canonicalCatalogReleaseDateNotFuture(date, today)
-    }, maxItems = hits.size)
+    }, maxItems = hits.size, observation = flow)
     // The world-news feed can simply lead with newest releases. A historical
     // genre page must NOT let 40 recent Singles crowd every Album out before
     // the editorial composer ever receives it.
@@ -106,12 +112,14 @@ internal fun canonicalPublicGenreRows(
         canonicalEditorialReleaseType(it) in setOf("Single", "EP")
     }.take(12).map { it.musicBrainzId }.toSet()
     val selected = albumIds + singleIds
-    return (valid.filter { it.musicBrainzId in selected } +
+    val output = (valid.filter { it.musicBrainzId in selected } +
         valid.filterNot { it.musicBrainzId in selected }.take((maxItems - selected.size).coerceAtLeast(0)))
         .sortedWith(compareByDescending<CanonicalCatalogSearchRow> {
             it.releaseDate.orEmpty()
         }.thenBy { it.musicBrainzId })
         .take(maxItems)
+    flow?.event("editorial_budget", "genre_sample", valid.size, output.size)
+    return output
 }
 
 /** Common type, identity and credit gate for world and genre discovery. */
@@ -119,16 +127,22 @@ private fun canonicalPublicTypedReleaseRows(
     hits: List<MusicBrainzReleaseGroupHit>,
     acceptsDate: (String?) -> Boolean,
     maxItems: Int = 40,
-): List<CanonicalCatalogSearchRow> = hits.asSequence()
-    .filter { hit ->
-        acceptsDate(hit.firstReleaseDate) &&
-            !hit.artistDisplay.isNullOrBlank() &&
-            canonicalStreamingTitleIsSafe(hit.title) &&
-            CanonicalEditorialDiscography.classify(
-                hit.primaryType, hit.secondaryTypes,
-            ).isPublishable
+    observation: CatalogDecisionTrace.Flow? = null,
+): List<CanonicalCatalogSearchRow> {
+    val seen = hashSetOf<String>()
+    val reasons = if (observation != null) linkedMapOf<String, Int>() else null
+    val output = hits.asSequence().filter { hit ->
+        val reason = when {
+            !acceptsDate(hit.firstReleaseDate) -> "date_outside_policy"
+            hit.artistDisplay.isNullOrBlank() -> "missing_credit"
+            !canonicalStreamingTitleIsSafe(hit.title) -> "title_outside_policy"
+            !CanonicalEditorialDiscography.classify(hit.primaryType, hit.secondaryTypes).isPublishable -> "release_type_outside_policy"
+            !seen.add(hit.musicBrainzId.lowercase(Locale.ROOT)) -> "duplicate_identity"
+            else -> "eligible"
+        }
+        reasons?.let { it[reason] = (it[reason] ?: 0) + 1 }
+        reason == "eligible"
     }
-    .distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }
     .sortedWith(compareByDescending<MusicBrainzReleaseGroupHit> {
         it.firstReleaseDate.orEmpty()
     }.thenBy { it.musicBrainzId })
@@ -147,6 +161,10 @@ private fun canonicalPublicTypedReleaseRows(
     }
     .take(maxItems)
     .toList()
+    observation?.event("release_filter", "projected", hits.size, output.size)
+    reasons?.forEach { (reason, count) -> observation?.event("release_decision", reason, input = count) }
+    return output
+}
 
 /**
  * Editorial variety is a daily rotation of actual public releases, not a

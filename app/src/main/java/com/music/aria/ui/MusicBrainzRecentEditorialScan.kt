@@ -35,6 +35,8 @@ internal suspend fun scanMusicBrainzRecentEditorial(
     includeCoarseDatesForUnrankedHome: Boolean = false,
 ): MusicBrainzRecentEditorialScan {
     require(maxPages in 1..5 && pageSize in 1..100 && startOffset >= 0)
+    val flow = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        CatalogEditorialSurface.HOME, "mb_home_scan")
     val admitted = LinkedHashMap<String, CanonicalCatalogSearchRow>()
     var offset = startOffset
     var resumeOffset: Int? = null
@@ -45,9 +47,9 @@ internal suspend fun scanMusicBrainzRecentEditorial(
     var sourceFailure = false
     for (batch in 0 until maxPages) {
         attempts++
-        val result = source.searchRecentReleaseGroups(
-            fromIsoDate, throughIsoDate, limit = pageSize, offset = offset,
-        )
+        val result = CatalogDecisionTrace.within(flow) {
+            source.searchRecentReleaseGroups(fromIsoDate, throughIsoDate, limit = pageSize, offset = offset)
+        }
         val page = (result as?
             MusicBrainzCatalogSearchResult.Success<MusicBrainzReleaseGroupHit>)
             ?.page
@@ -61,7 +63,7 @@ internal suspend fun scanMusicBrainzRecentEditorial(
         sourcePositions += page.consumedCount
         parsedRows += page.items.size
         onSourcePage(page.items)
-        val selected = if (includeCoarseDatesForUnrankedHome) {
+        val selected = CatalogDecisionTrace.within(flow) { if (includeCoarseDatesForUnrankedHome) {
             // The original Home continues to demand day-precise dates.
             // Only an explicitly unranked supplemental catalogue rail may
             // show source-owned year/month/unknown dates without inventing a
@@ -70,9 +72,12 @@ internal suspend fun scanMusicBrainzRecentEditorial(
             else canonicalPublicGenreRows(
                 page.items, throughIsoDate, maxItems = page.items.size,
             )
-        } else canonicalPublicReleaseRows(page.items, fromIsoDate, throughIsoDate)
+        } else canonicalPublicReleaseRows(page.items, fromIsoDate, throughIsoDate) }
+        val before = admitted.size
         selected.forEach { row -> admitted.putIfAbsent(row.musicBrainzId, row) }
 
+        flow?.event("home_page", "admitted", page.consumedCount, admitted.size - before,
+            counts = mapOf("parsedRows" to page.items.size, "selectedRows" to selected.size, "offset" to offset))
         val next = page.nextOffset
         cursorRemaining = next != null && next > offset
         resumeOffset = next?.takeIf { it > offset }
@@ -81,6 +86,8 @@ internal suspend fun scanMusicBrainzRecentEditorial(
         ) break
         offset = requireNotNull(next)
     }
+    flow?.event("home_scan", if (sourceFailure) "partial" else "settled", sourcePositions, admitted.size,
+        counts = mapOf("parsedRows" to parsedRows, "attempts" to attempts, "hasNext" to if (resumeOffset != null) 1 else 0))
     return MusicBrainzRecentEditorialScan(
         admitted.values.toList(), attempts, sourcePositions,
         parsedRows, cursorRemaining, sourceFailure, resumeOffset,

@@ -1,6 +1,9 @@
 package com.music.aria.data.catalog.metadata
 
 import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.CatalogDecisionTrace
+import com.music.aria.ui.CatalogEditorialSurface
 
 import androidx.room.Ignore
 import kotlinx.coroutines.CancellationException
@@ -437,7 +440,9 @@ internal class MusicBrainzCatalogSearch(
             ?: return MusicBrainzCatalogSearchResult.Failure(
                 MusicBrainzCatalogSearchFailure.INVALID_QUERY,
             )
-        return searchArtistsInternal("tag:\"$safe\"", limit, 0, fieldedQuery = true)
+        return observeEditorialPage(tag, "mb_genre_artists", limit, 0) {
+            searchArtistsInternal("tag:\"$safe\"", limit, 0, fieldedQuery = true)
+        }
     }
 
     private suspend fun searchArtistsInternal(
@@ -541,6 +546,39 @@ internal class MusicBrainzCatalogSearch(
      * Fielded Lucene queries must use dismax=false; date/type are server
      * evidence, not inferred from a title or the app install date.
      */
+    /** Observe the actual source cursor, before editorial projection, without logging the query. */
+    private suspend fun <T> observeEditorialPage(
+        tag: String?, operation: String, limit: Int, offset: Int,
+        call: suspend () -> MusicBrainzCatalogSearchResult<T>,
+    ): MusicBrainzCatalogSearchResult<T> {
+        val flow = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ,
+            if (tag == null) CatalogEditorialSurface.HOME else CatalogEditorialSurface.GENRE, operation, tag)
+        if (flow == null) return call()
+        flow.event("source_page", "requested", counts = mapOf("limit" to limit, "offset" to offset))
+        try {
+            val result = CatalogDecisionTrace.within(flow) { call() }
+            when (result) {
+                is MusicBrainzCatalogSearchResult.Success -> {
+                    val page = result.page
+                    flow.event("source_page", "parsed", page.consumedCount, page.items.size,
+                        counts = buildMap {
+                            put("offset", page.offset); put("sourceTotal", page.total)
+                            page.nextOffset?.let { put("nextOffset", it) }
+                            put("hasNext", if (page.nextOffset != null) 1 else 0)
+                        })
+                }
+                is MusicBrainzCatalogSearchResult.Failure -> flow.event("source_page", result.reason.name)
+            }
+            return result
+        } catch (cancelled: CancellationException) {
+            flow.event("source_page", "cancelled")
+            throw cancelled
+        } catch (failure: Exception) {
+            flow.event("source_page", "exception")
+            throw failure
+        }
+    }
+
     suspend fun searchRecentReleaseGroups(
         fromIsoDate: String,
         throughIsoDate: String,
@@ -552,11 +590,13 @@ internal class MusicBrainzCatalogSearch(
         if (!date.matches(fromIsoDate) || !date.matches(throughIsoDate) ||
             fromIsoDate > throughIsoDate
         ) return MusicBrainzCatalogSearchResult.Failure(MusicBrainzCatalogSearchFailure.INVALID_QUERY)
-        return searchReleaseGroupsInternal(
+        return observeEditorialPage(null, "mb_home_recent", limit, offset) {
+            searchReleaseGroupsInternal(
             "firstreleasedate:[$fromIsoDate TO $throughIsoDate] AND " +
                 "(primarytype:album OR primarytype:ep OR primarytype:single)",
             limit, offset, fieldedQuery = true,
         )
+        }
     }
 
     /**
@@ -589,11 +629,13 @@ internal class MusicBrainzCatalogSearch(
             ?: return MusicBrainzCatalogSearchResult.Failure(
                 MusicBrainzCatalogSearchFailure.INVALID_QUERY,
             )
-        return searchReleaseGroupsInternal(
+        return observeEditorialPage(tag, "mb_genre_relevance", limit, offset) {
+            searchReleaseGroupsInternal(
             "tag:\"$musicBrainzTag\" AND " +
                 "(primarytype:album OR primarytype:ep OR primarytype:single)",
             limit, offset, fieldedQuery = true,
         )
+        }
     }
 
     /**
@@ -616,12 +658,14 @@ internal class MusicBrainzCatalogSearch(
         ) return MusicBrainzCatalogSearchResult.Failure(
             MusicBrainzCatalogSearchFailure.INVALID_QUERY,
         )
-        return searchReleaseGroupsInternal(
+        return observeEditorialPage(tag, "mb_genre_recent", limit, offset) {
+            searchReleaseGroupsInternal(
             "tag:\"$musicBrainzTag\" AND " +
                 "firstreleasedate:[$fromIsoDate TO $throughIsoDate] AND " +
                 "(primarytype:album OR primarytype:ep OR primarytype:single)",
             limit, offset, fieldedQuery = true,
         )
+        }
     }
 
     /**
@@ -637,10 +681,12 @@ internal class MusicBrainzCatalogSearch(
             ?: return MusicBrainzCatalogSearchResult.Failure(
                 MusicBrainzCatalogSearchFailure.INVALID_QUERY,
             )
-        return searchReleaseGroupsInternal(
+        return observeEditorialPage(tag, "mb_genre_albums", limit, 0) {
+            searchReleaseGroupsInternal(
             "tag:\"$musicBrainzTag\" AND primarytype:album",
             limit, 0, fieldedQuery = true,
         )
+        }
     }
 
     private suspend fun searchReleaseGroupsInternal(
@@ -895,10 +941,12 @@ internal class MusicBrainzCatalogSearch(
             ?: return MusicBrainzCatalogSearchResult.Failure(
                 MusicBrainzCatalogSearchFailure.INVALID_QUERY,
             )
-        return searchRecordingsInternal(
+        return observeEditorialPage(tag, "mb_genre_recordings", limit, offset) {
+            searchRecordingsInternal(
             "tag:\"$safe\" AND status:official", limit, offset, fieldedQuery = true,
             exactRecordingTag = safe,
         )
+        }
     }
 
     suspend fun searchRecordingsForArtistMbid(

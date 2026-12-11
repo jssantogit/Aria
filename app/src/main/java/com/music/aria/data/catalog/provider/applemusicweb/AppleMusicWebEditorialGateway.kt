@@ -240,6 +240,10 @@ internal class AppleMusicWebEditorialGateway(
                 roomReads = reads, roomFailures = failures, bounded = bounded,
                 continuations = continuations,
             )
+            com.music.aria.ui.CatalogDecisionTrace.observeCurrent("ams_curator", "projected", mapOf(
+                "inputCount" to sourceRows.toString(), "outputCount" to accepted.size.toString(),
+                "distinctCandidates" to all.size.toString(), "rejectedCount" to (all - accepted.keys).size.toString(),
+                "attempts" to reads.toString(), "roomFailures" to failures.toString()))
             if (failures > 0) AppleMusicWebOutcome.Partial(result, AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)
             else {
                 landingCache?.writeComplete(storefront, tag, result)

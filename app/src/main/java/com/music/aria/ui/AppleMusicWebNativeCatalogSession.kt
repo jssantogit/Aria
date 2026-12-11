@@ -2223,6 +2223,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 AppleMusicWebHomeShelf.CITY_CHARTS,AppleMusicWebHomeShelf.ON_TOUR,AppleMusicWebHomeShelf.COMING_SOON)) {
                 val room = resolveAppleMusicWebHomeRoom(rooms, storefront, kind)
                 if (room == null) {
+                    CatalogDecisionTrace.observeCurrent("ams_home_room", "room_missing", mapOf("roomKind" to kind.name))
                     if (kind in setOf(AppleMusicWebHomeShelf.RECENT_RELEASES,AppleMusicWebHomeShelf.NEW_THIS_WEEK)) incomplete = AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED
                     continue
                 }
@@ -2254,7 +2255,13 @@ internal class AppleMusicWebNativeCatalogSession(
                         AppleMusicWebRoomContinuation(room,page.nextCursor), homeKind=kind,resourceKind=kind.kind)
                     if (incomplete == null) incomplete = AppleMusicWebCompleteness.PAGE_LIMIT
                 }
-                projectAppleMusicWebHomeRoom(room, page, storefront, kind, seen)?.let { shelf ->
+                val projected = projectAppleMusicWebHomeRoom(room, page, storefront, kind, seen)
+                CatalogDecisionTrace.observeCurrent("ams_home_room", "projected", mapOf(
+                    "roomKind" to kind.name, "inputCount" to page.items.size.toString(),
+                    "outputCount" to (projected?.items?.size ?: 0).toString(),
+                    "unresolvedReferences" to page.unresolvedReferences.toString(),
+                    "hasNext" to if (page.nextCursor == null) "0" else "1"))
+                projected?.let { shelf ->
                     shelves += shelf
                     seen += shelf.items.mapNotNull { it.browseId }
                     homeSource += page.items
