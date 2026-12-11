@@ -65,6 +65,7 @@ class DiagnosticFileStore(
         incidentReport: DiagnosticIncidentTriage? = null,
         performanceReport: List<DiagnosticBottleneckSummary> = emptyList(),
         catalogCoverReport: List<String> = emptyList(),
+        prune: Boolean = true,
     ): File = synchronized(lock) {
         ensureRoot()
         val exports = exportsDir().apply { mkdirs() }
@@ -161,7 +162,7 @@ class DiagnosticFileStore(
                 }
             }
         }
-        pruneExportsLocked()
+        if (prune) pruneExportsLocked()
         export
     }
 
@@ -183,10 +184,11 @@ class DiagnosticFileStore(
         val target = exportsDir().apply { mkdirs() }.resolve(safeFileName(fileName))
         val tempZip = rootDir.resolve("diagnostics-export.tmp")
         val reportName = "export-" + java.util.UUID.randomUUID() + ".txt"
-        val txt = createExport(metadataLines, recentEventLines, reportName, reportV2Input,
-            incidentReport = incidentReport, performanceReport = performanceReport,
-            catalogCoverReport = catalogCoverReport)
+        val txt = exportsDir().resolve(reportName)
         try {
+            createExport(metadataLines, recentEventLines, reportName, reportV2Input,
+                incidentReport = incidentReport, performanceReport = performanceReport,
+                catalogCoverReport = catalogCoverReport, prune = false)
             ZipOutputStream(tempZip.outputStream().buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry("report.txt"))
                 txt.inputStream().buffered().use { it.copyTo(zip) }
@@ -195,6 +197,7 @@ class DiagnosticFileStore(
                 val recentKeys = reportV2Input.recentEvents.map { it.sessionId to it.sequence }.toHashSet()
                 val observedRecent = hashSetOf<Pair<String, Long>>()
                 var unparsed = 0L
+                val summary = DiagnosticCatalogSummary()
                 fun writeEvent(raw: String, recent: Boolean) {
                     val safe = safeSharedText(raw)
                     val parsed = DiagnosticReportV2.parseCapture(safe)
@@ -206,11 +209,16 @@ class DiagnosticFileStore(
                     if (recent && key in observedRecent) return
                     if (!recent && key in recentKeys) observedRecent.add(key)
                     val event = if (recent) parsed.copy(source = "memory") else parsed
-                    val line = event.toJsonLine(catalogDecisionAttributes(safe, event.name))
+                    val attributes = catalogDecisionAttributes(safe, event.name)
+                    summary.observe(event.name, attributes)
+                    val line = event.toJsonLine(attributes)
                     zip.write((line + "\n").toByteArray(Charsets.UTF_8))
                 }
                 captureFilesLocked().forEach { file -> file.forEachLine { writeEvent(it, false) } }
                 recentEventLines.forEach { writeEvent(it, true) }
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("catalog-summary.txt"))
+                zip.write(summary.render().toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("integrity.txt"))
                 zip.write(("unparsed_jsonl_lines=$unparsed\n" +
@@ -220,6 +228,7 @@ class DiagnosticFileStore(
                 zip.closeEntry()
             }
             check(tempZip.renameTo(target)) { "Could not publish diagnostics ZIP" }
+            txt.delete()
             pruneExportsLocked()
             target
         } finally {

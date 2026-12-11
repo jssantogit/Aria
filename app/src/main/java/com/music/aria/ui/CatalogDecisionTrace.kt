@@ -21,9 +21,17 @@ internal object CatalogDecisionTrace {
     fun enabled(): Boolean = sink?.enabled() == true
 
     /** Scope is a public genre label, never a user query or raw route in output. */
-    fun scopeRef(value: String): String = java.security.MessageDigest.getInstance("SHA-256")
-        .digest((salt + "|" + value).toByteArray(Charsets.UTF_8))
-        .take(12).joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+    fun scopeRef(value: String): String {
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((salt + "|" + value).toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        return buildString(24) {
+            for (i in 0 until 12) {
+                val b = bytes[i].toInt() and 255
+                append(hex[b ushr 4]); append(hex[b and 15])
+            }
+        }
+    }
 
     fun recordAggregate(fields: Map<String, String>) {
         val target = sink ?: return
@@ -62,7 +70,7 @@ internal object CatalogDecisionTrace {
             if (!detailed) return
             val route = item.browseId.orEmpty()
             // Only public native editorial identities, never local files or account content.
-            if (route.startsWith("local:") || route.startsWith("server:") || route.startsWith("downloads:")) return
+            if (listOf("apple_music_web:", "catalog:", "itunes:", "discogs:").none { route.startsWith(it) }) return
             val fields = base(stage, reason)
             fields["role"] = shelf.catalogRole?.moduleId ?: "untyped"
             if (route.isNotBlank()) fields["cardRef"] = scopeRef(route)
@@ -73,7 +81,7 @@ internal object CatalogDecisionTrace {
         }
         fun event(stage: String, reason: String, input: Int? = null, output: Int? = null,
                   shelf: HomeShelf? = null, position: Int? = null,
-                  counts: Map<String, Int> = emptyMap()) {
+                  counts: Map<String, Int> = emptyMap(), candidate: String? = null) {
             if (!target.enabled()) return
             val fields = base(stage, reason)
             input?.let { fields["inputCount"] = it.toString() }
@@ -86,6 +94,7 @@ internal object CatalogDecisionTrace {
             }
             position?.let { fields["position"] = it.toString() }
             counts.forEach { (key, value) -> fields[key] = value.toString() }
+            if (candidate != null && detailed) fields["candidateRef"] = scopeRef(candidate)
             target.record(fields)
         }
     }

@@ -111,7 +111,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
         when (observation) {
             MusicBrainzShardLookup.Unavailable -> {
                 unavailable++
-                trace?.event("candidate", "upstream_unavailable", 1, 0)
+                trace?.event("candidate", "upstream_unavailable", 1, 0, candidate = chosen.recordingMbid.toString())
             }
             is MusicBrainzShardLookup.Observed -> {
                 val p = observation.proof
@@ -134,7 +134,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 }
                 if (rejection != null) {
                     rejected++
-                    trace?.event("candidate", rejection, 1, 0)
+                    trace?.event("candidate", rejection, 1, 0, candidate = chosen.recordingMbid.toString())
                     continue
                 }
                 // Kotlin cannot infer the original non-null proof predicates from the reason string.
@@ -142,7 +142,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val acceptedArtist = requireNotNull(artistDisplay)
                 val acceptedTag = requireNotNull(tag)
                 val acceptedRelease = requireNotNull(release)
-                trace?.event("candidate", "verified", 1, 1)
+                trace?.event("candidate", "verified", 1, 1, candidate = chosen.recordingMbid.toString())
                 // Snapshot vote and current vote are distinct observations.
                 // A changed positive count does not rewrite the signed tier.
                 accepted += MusicBrainzShardRevalidatedCandidate(

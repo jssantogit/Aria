@@ -166,17 +166,23 @@ private fun jsonToken(value: String): String = DiagnosticSanitizer.freeText(valu
     .replace("\"", "\\\"")
 
 /** Only the typed catalog diagnostic contract is projected; never parse arbitrary legacy fields. */
-internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {
-    if (eventName != "catalog_decision_v1") return emptyMap()
-    val keys = setOf("catalogFlow", "catalogProvider", "surface", "operation", "stage",
+private val catalogAttributeKeys = setOf("catalogFlow", "catalogProvider", "surface", "operation", "stage",
         "reason", "inputCount", "outputCount", "role", "cards", "artworkDeclared",
         "nativeDestination", "position", "genreRef", "imageRef", "durationMs",
         "dataSource", "unavailableLookups", "rejectedEvidence", "cardRef", "shelfRef",
         "cardOccurrences", "expanded", "loadingMore", "candidateRef", "snapshotCandidates", "lookupBudget", "targetCount")
-    return Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
-        .findAll(line).mapNotNull { match ->
+private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "duration")
+private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
+internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {
+    val keys = when (eventName) {
+        "catalog_decision_v1" -> catalogAttributeKeys
+        "metadata_http" -> httpAttributeKeys
+        else -> return emptyMap()
+    }
+    return typedAttributePattern.findAll(line).mapNotNull { match ->
             val key = match.groupValues[1]
             val value = match.groupValues[2]
-            if (key in keys || key.startsWith("count_")) key to value else null
+            if (key in keys || (eventName == "catalog_decision_v1" && key.startsWith("count_") &&
+                (value.toLongOrNull() != null || value == "true" || value == "false" || key == "count_reason" || key == "count_read"))) key to value else null
         }.toMap()
 }

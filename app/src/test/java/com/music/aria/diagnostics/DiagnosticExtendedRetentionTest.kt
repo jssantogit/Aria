@@ -18,6 +18,7 @@ class DiagnosticExtendedRetentionTest {
             assertTrue(store.captureFiles().sumOf { it.length() } <= 128L)
             assertEquals("retained", store.lastCrashFile().readText())
             assertEquals(19L, store.captureRotationsSinceOpen)
+            assertEquals(4L, store.captureEvictionsSinceOpen)
         } finally { dir.deleteRecursively() }
     }
 }
