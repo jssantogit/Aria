@@ -221,8 +221,33 @@ internal fun amsNeedsDirectArtistEnrichment(
     exactReleaseCount: Int,
     hasExactAlbumEvidence: Boolean,
 ): Boolean = combined.needsEnrichment &&
-    (exactArtistCount < 8 || exactReleaseCount < 4) &&
+    (exactArtistCount < 8 || exactReleaseCount < 4 || combined.sections < 5) &&
     (hasExactAlbumEvidence || exactArtistCount > 0)
+
+/** Same normalization for the request budget and the actual native landing.
+ * A shared heading is one module, and repeated identities cannot create an
+ * extra artist-essential or playlist-track section. */
+internal fun amsNormalizeStyleRails(rails: List<HomeShelf>, rejectedIds: Set<String>): List<HomeShelf> {
+    val merged = rails.groupBy { it.title }.map { (heading, parts) ->
+        HomeShelf(heading,parts.flatMap { it.items }.filterNot { it.browseId in rejectedIds }
+            .distinctBy { it.browseId }.take(24), catalogRole = parts.mapNotNull { it.catalogRole }
+            .distinct().singleOrNull() ?: amsGenreModuleRole(heading))
+    }.filter { it.items.isNotEmpty() }
+    val exactIds = merged.filter { it.title == "Músicas do estilo" }
+        .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    val songs = merged.map { rail ->
+        if (rail.title == "Músicas das playlists")
+            rail.copy(items=rail.items.filterNot { it.browseId in exactIds })
+        else rail
+    }.filter { it.items.isNotEmpty() }
+    val otherAlbumIds = songs.filterNot { it.title=="Essenciais dos artistas" }
+        .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
+    return songs.map { rail ->
+        if (rail.title=="Essenciais dos artistas")
+            rail.copy(items=rail.items.filterNot { it.browseId in otherAlbumIds })
+        else rail
+    }.filter { it.items.isNotEmpty() }
+}
 
 internal fun amsStyleCoverage(shelves: List<HomeShelf>, market: String): AmsStyleCoverage {
     val albums = linkedSetOf<String>()
@@ -1069,13 +1094,10 @@ internal class AppleMusicWebNativeCatalogSession(
             "read=${when(outcome) { is AppleMusicWebOutcome.Complete -> "complete"; is AppleMusicWebOutcome.Partial -> outcome.reason.name; else -> "unavailable" }}|releases=${amsStyleCoverage(page.shelves,storefront).releases.size}|afterMerge=${amsStyleCoverage(composition.shelves,storefront).releases.size}|conflicts=${composition.rejectedIds.size}")
         if (styleQualityAudit != null) traceStyle(tag,"exact-metadata","observed",
             "releases=${discovery?.releases?.items?.size ?: 0}|relatedReleases=${amsStyleCoverage(discovery?.related.orEmpty(),storefront).releases.size}")
-        var rails = listOfNotNull(discovery?.releases,discovery?.songs,discovery?.artists) + composition.shelves + discovery?.related.orEmpty()
-        rails = rails.groupBy { it.title }.map { (heading, parts) ->
-            HomeShelf(heading,parts.flatMap { it.items }.filterNot {
-                it.browseId in composition.rejectedIds
-            }.distinctBy { it.browseId }.take(24), catalogRole = parts.mapNotNull { it.catalogRole }.distinct().singleOrNull()
-                ?: amsGenreModuleRole(heading))
-        }.filter { it.items.isNotEmpty() }
+        val rejectedIds = page.rejectedIds + composition.rejectedIds
+        var rails = amsNormalizeStyleRails(
+            listOfNotNull(discovery?.releases,discovery?.songs,discovery?.artists) +
+                composition.shelves + discovery?.related.orEmpty(),rejectedIds)
         if (amsStyleCoverage(rails,storefront).needsEnrichment) {
             val fallback = searchedStylePlaylists(tag,storefront,composition.excludedIds,styleArtistCache,
                 rejectedIds=composition.rejectedIds,knownReleaseIds=amsStyleCoverage(rails,storefront).releases)
@@ -1133,22 +1155,9 @@ internal class AppleMusicWebNativeCatalogSession(
             }
         }
         // Never restore the pre-validation snapshot if all candidates conflicted.
+        rails = amsNormalizeStyleRails(rails,rejectedIds)
         val exactIds = rails.filter { it.title == "Músicas do estilo" }
             .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
-        rails = rails.map { rail -> rail.copy(items=rail.items
-            .filterNot { it.browseId in composition.rejectedIds }.distinctBy { it.browseId }.take(24)) }
-        rails = rails.map { rail ->
-            if (rail.title == "Músicas das playlists") rail.copy(
-                items=rail.items.filterNot { it.browseId in exactIds }.distinctBy { it.browseId }.take(24))
-            else rail
-        }.filter { it.items.isNotEmpty() }
-        val otherAlbumIds=rails.filterNot { it.title=="Essenciais dos artistas" }
-            .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
-        rails=rails.map { rail ->
-            if (rail.title=="Essenciais dos artistas")
-                rail.copy(items=rail.items.filterNot { it.browseId in otherAlbumIds })
-            else rail
-        }.filter { it.items.isNotEmpty() }
         android.util.Log.d("AMSStyle", "tag=$tag exactAlbums=${discovery?.albums?.items?.size ?: 0}" +
             " exactSongs=${exactIds.size} exactArtists=${discovery?.artists?.items?.size ?: 0}" +
             " playlistSongs=${rails.filter { it.title == "Músicas das playlists" }.sumOf { it.items.size }}")
@@ -1920,10 +1929,10 @@ internal class AppleMusicWebNativeCatalogSession(
             val exactReleaseIds = exactReleases?.items.orEmpty().mapNotNull { it.browseId }.toSet()
             val directSongs = amsStyleSongShelf(songs,storefront,tag)
             val mergedPrior = amsMergeStyleMetadataShelf(exactAlbums,priorShelves,storefront)
-            val priorCoverage = amsStyleCoverage(mergedPrior.shelves,storefront)
+            val priorCoverage = amsStyleCoverage(amsNormalizeStyleRails(mergedPrior.shelves,mergedPrior.rejectedIds),storefront)
             val combinedCoverage = amsStyleCoverage(
-                (mergedPrior.shelves + listOfNotNull(exactArtists,exactReleases,directSongs))
-                    .map { shelf -> shelf.copy(items=shelf.items.filterNot { it.browseId in mergedPrior.rejectedIds }) },
+                amsNormalizeStyleRails(listOfNotNull(exactReleases,directSongs,exactArtists) +
+                    mergedPrior.shelves,mergedPrior.rejectedIds),
                 storefront)
             // Preserve direct search and all proof checks. Only skip the costly
             // artist-owned follow-up when the already observed modules meet
