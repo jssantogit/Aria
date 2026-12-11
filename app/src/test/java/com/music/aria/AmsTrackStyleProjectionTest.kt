@@ -470,7 +470,42 @@ class AmsTrackStyleProjectionTest {
         assertTrue(amsNeedsDirectArtistEnrichment(covered.copy(releases=emptySet()), 2, 0, true))
         assertTrue(amsNeedsDirectArtistEnrichment(covered.copy(sections=4), 2, 0, true))
         assertFalse(amsNeedsDirectArtistEnrichment(covered.copy(releases=emptySet()), 0, 0, false))
-        assertFalse(amsNeedsDirectArtistEnrichment(covered.copy(sections=4), 8, 4, true))
+        assertTrue(amsNeedsDirectArtistEnrichment(covered.copy(sections=4), 8, 4, true))
+        assertFalse(amsNeedsDirectArtistEnrichment(covered, 8, 4, true))
+    }
+
+    @Test fun directBudgetCountsMergedReleaseHeadingsAndWithdrawsRedundantRails() {
+        val album=com.music.aria.data.model.ShelfItem("Album","Artist",null,null,"apple_music_web:br:album:1")
+        fun albums(range: IntRange)=range.map { album.copy(browseId="apple_music_web:br:album:$it") }
+        fun songs(range: IntRange)=range.map { album.copy(browseId="apple_music_web:br:song:$it") }
+        fun artists(range: IntRange)=range.map { album.copy(browseId="apple_music_web:br:artist:$it") }
+        fun rail(title: String, items: List<com.music.aria.data.model.ShelfItem>,
+            role: com.music.aria.data.model.CatalogShelfRole?=null)=
+            com.music.aria.data.model.HomeShelf(title,items,catalogRole=role)
+        val releases=com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES
+        val raw=listOf(
+            rail("Lançamentos",albums(1..4),releases),
+            rail("Lançamentos",albums(5..6),releases),
+            rail("Álbuns do estilo",albums(1..24)),
+            rail("Músicas do estilo",songs(1..12)),
+            rail("Artistas do estilo",artists(1..8)),
+            rail("Músicas das playlists",songs(1..12)),
+            rail("Essenciais dos artistas",albums(1..8)),
+        )
+        val normalized=amsNormalizeStyleRails(raw,emptySet())
+        assertEquals(4,normalized.size)
+        assertEquals(6,normalized.first().items.size)
+        val coverage=amsStyleCoverage(normalized,"br")
+        assertEquals(4,coverage.sections)
+        assertEquals(6,coverage.releases.size)
+        assertTrue(amsNeedsDirectArtistEnrichment(coverage,8,6,true))
+        val withIndependent=raw+rail("Essenciais dos artistas",albums(25..28))
+        val repaired=amsNormalizeStyleRails(withIndependent,emptySet())
+        assertEquals(5,amsStyleCoverage(repaired,"br").sections)
+        assertFalse(amsNeedsDirectArtistEnrichment(amsStyleCoverage(repaired,"br"),8,6,true))
+        val withdrawn=amsNormalizeStyleRails(withIndependent,albums(25..28).mapNotNull { it.browseId }.toSet())
+        assertEquals(4,amsStyleCoverage(withdrawn,"br").sections)
+        assertEquals(repaired,amsNormalizeStyleRails(repaired,emptySet()))
     }
 
     @Test fun repeatedNativeModulesCannotFulfillDistinctSectionFloor() {
