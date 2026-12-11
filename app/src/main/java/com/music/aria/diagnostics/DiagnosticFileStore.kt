@@ -2,6 +2,7 @@ package com.music.aria.diagnostics
 
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -22,6 +23,8 @@ class DiagnosticFileStore(
     }
 
     private val lock = Any()
+    private val crashLock = Any()
+    private val exportLock = Any()
     private var rotationsSinceOpen = 0L
     private var evictionsSinceOpen = 0L
     val captureEvictionsSinceOpen: Long get() = synchronized(lock) { evictionsSinceOpen }
@@ -43,7 +46,7 @@ class DiagnosticFileStore(
     }
 
     fun writeLastCrash(contents: String) {
-        synchronized(lock) {
+        synchronized(crashLock) {
             ensureRoot()
             val target = lastCrashFile()
             val temp = rootDir.resolve("last-crash.tmp")
@@ -108,11 +111,13 @@ class DiagnosticFileStore(
 
             writer.appendLine()
             writer.appendLine("[last-crash]")
-            val crash = lastCrashFile()
-            if (crash.isFile) {
-                crash.forEachLine { writer.appendLine(safeSharedText(it)) }
-            } else {
-                writer.appendLine("<none>")
+            synchronized(crashLock) {
+                val crash = lastCrashFile()
+                if (crash.isFile) {
+                    crash.forEachLine { writer.appendLine(safeSharedText(it)) }
+                } else {
+                    writer.appendLine("<none>")
+                }
             }
 
             // Existing TXT section layout remains intact; v2 is an additive
@@ -179,6 +184,60 @@ class DiagnosticFileStore(
         incidentReport: DiagnosticIncidentTriage? = null,
         performanceReport: List<DiagnosticBottleneckSummary> = emptyList(),
         catalogCoverReport: List<String> = emptyList(),
+    ): File = synchronized(exportLock) {
+        // Rotated segments are immutable and can be hard-linked into a private
+        // snapshot. Copy the active segment (at most one segment of bytes).
+        // Compression then runs without holding the live writer or crash lock.
+        val snapshotRoot = rootDir.resolve("export-snapshot")
+        check(!snapshotRoot.exists() || snapshotRoot.deleteRecursively()) { "Cannot remove stale export snapshot" }
+        val snapshot = DiagnosticFileStore(snapshotRoot, maxCaptureBytes, maxCaptureSegments)
+        try {
+            synchronized(lock) {
+                snapshot.ensureRoot()
+                for (source in captureFilesLocked()) {
+                    val target = snapshotRoot.resolve(source.name)
+                    if (source == currentCaptureFile()) source.copyTo(target)
+                    else {
+                        try {
+                            Files.createLink(target.toPath(), source.toPath())
+                        } catch (_: java.io.IOException) {
+                            source.copyTo(target, overwrite = true)
+                        } catch (_: UnsupportedOperationException) {
+                            source.copyTo(target, overwrite = true)
+                        } catch (_: SecurityException) {
+                            source.copyTo(target, overwrite = true)
+                        }
+                    }
+                }
+                snapshot.rotationsSinceOpen = rotationsSinceOpen
+                snapshot.evictionsSinceOpen = evictionsSinceOpen
+                synchronized(crashLock) {
+                    if (lastCrashFile().isFile) lastCrashFile().copyTo(snapshot.lastCrashFile())
+                }
+            }
+            val archive = snapshot.writeSnapshotZip(metadataLines, recentEventLines, fileName,
+                reportV2Input.copy(captureRotations = snapshot.rotationsSinceOpen,
+                    captureEvictions = snapshot.evictionsSinceOpen),
+                incidentReport, performanceReport, catalogCoverReport)
+            synchronized(lock) {
+                val target = exportsDir().apply { mkdirs() }.resolve(safeFileName(fileName))
+                check(archive.renameTo(target)) { "Could not publish diagnostics ZIP" }
+                pruneExportsLocked()
+                target
+            }
+        } finally {
+            snapshotRoot.deleteRecursively()
+        }
+    }
+
+    private fun writeSnapshotZip(
+        metadataLines: List<String>,
+        recentEventLines: List<String>,
+        fileName: String,
+        reportV2Input: DiagnosticReportV2Input,
+        incidentReport: DiagnosticIncidentTriage?,
+        performanceReport: List<DiagnosticBottleneckSummary>,
+        catalogCoverReport: List<String>,
     ): File = synchronized(lock) {
         ensureRoot()
         val target = exportsDir().apply { mkdirs() }.resolve(safeFileName(fileName))
@@ -223,6 +282,11 @@ class DiagnosticFileStore(
                 zip.putNextEntry(ZipEntry("integrity.txt"))
                 zip.write(("unparsed_jsonl_lines=$unparsed\n" +
                     "capture_segments_evicted_since_process_start=$evictionsSinceOpen\n" +
+                    "capture_rotations_since_process_start=$rotationsSinceOpen\n" +
+                    "writer_rejected_before_snapshot=${reportV2Input.rejectedWrites}\n" +
+                    "writer_failures_before_snapshot=${reportV2Input.ioFailures ?: \"unknown\"}\n" +
+                    "flush_complete_before_snapshot=${reportV2Input.flushComplete}\n" +
+                    "recent_ring_evictions=${reportV2Input.evictedMemoryEvents}\n" +
                     "note=report.txt contains retained lines including unparsed legacy events\n")
                     .toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
@@ -238,9 +302,13 @@ class DiagnosticFileStore(
     }
 
     fun clear() {
-        synchronized(lock) {
-            if (!rootDir.exists()) return
-            rootDir.listFiles()?.forEach { it.deleteRecursively() }
+        synchronized(exportLock) {
+            synchronized(lock) {
+                synchronized(crashLock) {
+                    if (!rootDir.exists()) return
+                    rootDir.listFiles()?.forEach { it.deleteRecursively() }
+                }
+            }
         }
     }
 

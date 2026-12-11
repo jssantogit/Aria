@@ -327,7 +327,7 @@ object Diagnostics {
                 DiagnosticAndroidExitProbe.summary(application) +
                 "captureFlushStatus=${DiagnosticCaptureIntegrity.flushStatus(flushComplete)}",
             recentEventLines = snapshot.map(DiagnosticFormatter::format),
-            fileName = "aria-diagnostics-$timestamp.zip",
+            fileName = "aria-diagnostics-$timestamp-${UUID.randomUUID().toString().take(8)}.zip",
             reportV2Input = DiagnosticReportV2Input(
                 recentEvents = snapshot,
                 flushComplete = flushComplete,
@@ -354,10 +354,10 @@ object Diagnostics {
 
     private fun record(event: DiagnosticEvent) {
         val numbered = buffer.append(event)
-        val line = DiagnosticFormatter.format(numbered)
-        if (BuildConfig.DEBUG) logcat(numbered.level, line)
+        // Release producers must not format every persisted event on the UI thread.
+        if (BuildConfig.DEBUG) logcat(numbered.level, DiagnosticFormatter.format(numbered))
         if (isCaptureActive(event.epochMillis)) {
-            writer.offer { fileStore?.appendCapture(line) }
+            writer.offer { fileStore?.appendCapture(DiagnosticFormatter.format(numbered)) }
         }
     }
 
