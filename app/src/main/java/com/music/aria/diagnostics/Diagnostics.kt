@@ -251,6 +251,8 @@ object Diagnostics {
         }
         CatalogCoverTelemetry.process.reset()
         captureWindow = CaptureWindow(expiresAt)
+        RuntimePerformanceMonitor.captureChanged()
+        MainThreadStallDetector.captureChanged(true)
         event(
             category = DiagnosticCategory.APP,
             name = "capture_started",
@@ -268,6 +270,8 @@ object Diagnostics {
             event(category = DiagnosticCategory.APP, name = "capture_stopped")
         }
         captureWindow = null
+        RuntimePerformanceMonitor.captureChanged()
+        MainThreadStallDetector.captureChanged(false)
         val removed = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_CAPTURE_EXPIRES_AT)

@@ -73,11 +73,12 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
         }
         // Install a fail-closed policy gate before any metadata network access.
         ProviderRuntime.install(this)
+        com.music.aria.diagnostics.RuntimePerformanceMonitor.install(this)
         if (BuildConfig.DEBUG) {
-            com.music.aria.diagnostics.RuntimePerformanceMonitor.install(this)
-            // Process-wide watchdog: no periodic work in non-debug builds.
             com.music.aria.diagnostics.MainThreadStallDetector.install()
             SourceResolver.traceReporter = StructuredSourceResolutionTraceReporter(Diagnostics.structuredTracer())
+        } else if (Diagnostics.captureStatus().active) {
+            com.music.aria.diagnostics.MainThreadStallDetector.captureChanged(true)
         }
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
