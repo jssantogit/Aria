@@ -107,7 +107,7 @@ internal fun DiagnosticsPanel(
             )
         }
         Text(
-            "Inicie a captura, reproduza o problema e compartilhe o relatório. A coleta termina automaticamente após uma hora.",
+            "Inicie a captura, reproduza o problema e compartilhe o relatório. A coleta termina automaticamente após seis horas.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

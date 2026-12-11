@@ -318,12 +318,12 @@ object Diagnostics {
         val flushComplete = writer.awaitWritesIssuedBeforeCall(timeoutMillis = 2_000L)
         val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val snapshot = buffer.snapshot()
-        return store.createExport(
+        return store.createZipExport(
             metadataLines = reportMetadataLines() +
                 DiagnosticAndroidExitProbe.summary(application) +
                 "captureFlushStatus=${DiagnosticCaptureIntegrity.flushStatus(flushComplete)}",
             recentEventLines = snapshot.map(DiagnosticFormatter::format),
-            fileName = "aria-diagnostics-$timestamp.txt",
+            fileName = "aria-diagnostics-$timestamp.zip",
             reportV2Input = DiagnosticReportV2Input(
                 recentEvents = snapshot,
                 flushComplete = flushComplete,
@@ -331,6 +331,7 @@ object Diagnostics {
                 evictedMemoryEvents = buffer.evictedCount,
                 ioFailures = writer.failedWrites,
                 captureRotations = store.captureRotationsSinceOpen,
+                captureEvictions = store.captureEvictionsSinceOpen,
             ),
             incidentReport = DiagnosticIncidentTriage.build(
                 events = snapshot,

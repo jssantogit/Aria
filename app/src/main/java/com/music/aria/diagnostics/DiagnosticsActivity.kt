@@ -46,13 +46,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
-/** Developer-only control panel for collecting and sharing diagnostics without ADB. */
+/** Private, user-initiated control panel for collecting and sharing diagnostics without ADB. */
 class DiagnosticsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent.getBooleanExtra("share_only", false)) {
             // The page itself stays inside MainActivity. Only Android's share
-            // chooser requires this dev-only FileProvider host.
+            // chooser requires this private FileProvider host.
             shareDiagnostics()
             return
         }

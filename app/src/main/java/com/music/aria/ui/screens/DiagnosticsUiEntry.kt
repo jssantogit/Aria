@@ -17,7 +17,7 @@ internal object DiagnosticsUiEntry {
             Intent().setClassName(context.packageName, DIAGNOSTICS_ACTIVITY),
         )
     }
-    /** Export remains dev-only; navigation/display stay inside the host app. */
+    /** The user explicitly opens the private diagnostics export host. */
     fun openShare(context: Context) {
         if (!isAvailable(context)) return
         context.startActivity(

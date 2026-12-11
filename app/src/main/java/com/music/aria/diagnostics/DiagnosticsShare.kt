@@ -14,7 +14,7 @@ object DiagnosticsShare {
             report,
         )
         return Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
+            type = if (report.extension.equals("zip", ignoreCase = true)) "application/zip" else "text/plain"
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newRawUri("Aria diagnostics", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

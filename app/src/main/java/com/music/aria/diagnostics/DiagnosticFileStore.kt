@@ -2,6 +2,8 @@ package com.music.aria.diagnostics
 
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * Bounded on-device storage for an explicitly enabled diagnostic capture.
@@ -21,6 +23,8 @@ class DiagnosticFileStore(
 
     private val lock = Any()
     private var rotationsSinceOpen = 0L
+    private var evictionsSinceOpen = 0L
+    val captureEvictionsSinceOpen: Long get() = synchronized(lock) { evictionsSinceOpen }
 
     /** Observable known rotation count since store construction, not across restarts. */
     val captureRotationsSinceOpen: Long
@@ -161,6 +165,69 @@ class DiagnosticFileStore(
         export
     }
 
+    /**
+     * Hold a single bounded snapshot while streaming the report and JSONL.
+     * Only the recent ring's keys are kept in memory to remove its overlap
+     * with the persisted stream. No full-capture JSON array or string.
+     */
+    fun createZipExport(
+        metadataLines: List<String>,
+        recentEventLines: List<String>,
+        fileName: String,
+        reportV2Input: DiagnosticReportV2Input,
+        incidentReport: DiagnosticIncidentTriage? = null,
+        performanceReport: List<DiagnosticBottleneckSummary> = emptyList(),
+        catalogCoverReport: List<String> = emptyList(),
+    ): File = synchronized(lock) {
+        ensureRoot()
+        val target = exportsDir().apply { mkdirs() }.resolve(safeFileName(fileName))
+        val tempZip = rootDir.resolve("diagnostics-export.tmp")
+        val reportName = "export-" + java.util.UUID.randomUUID() + ".txt"
+        val txt = createExport(metadataLines, recentEventLines, reportName, reportV2Input,
+            incidentReport = incidentReport, performanceReport = performanceReport,
+            catalogCoverReport = catalogCoverReport)
+        try {
+            ZipOutputStream(tempZip.outputStream().buffered()).use { zip ->
+                zip.putNextEntry(ZipEntry("report.txt"))
+                txt.inputStream().buffered().use { it.copyTo(zip) }
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("events.jsonl"))
+                val recentKeys = reportV2Input.recentEvents.map { it.sessionId to it.sequence }.toHashSet()
+                val observedRecent = hashSetOf<Pair<String, Long>>()
+                var unparsed = 0L
+                fun writeEvent(raw: String, recent: Boolean) {
+                    val safe = safeSharedText(raw)
+                    val parsed = DiagnosticReportV2.parseCapture(safe)
+                    if (parsed == null) {
+                        unparsed++
+                        return
+                    }
+                    val key = parsed.sessionId to parsed.sequence
+                    if (recent && key in observedRecent) return
+                    if (!recent && key in recentKeys) observedRecent.add(key)
+                    val event = if (recent) parsed.copy(source = "memory") else parsed
+                    val line = event.toJsonLine(catalogDecisionAttributes(safe, event.name))
+                    zip.write((line + "\n").toByteArray(Charsets.UTF_8))
+                }
+                captureFilesLocked().forEach { file -> file.forEachLine { writeEvent(it, false) } }
+                recentEventLines.forEach { writeEvent(it, true) }
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("integrity.txt"))
+                zip.write(("unparsed_jsonl_lines=$unparsed\n" +
+                    "capture_segments_evicted_since_process_start=$evictionsSinceOpen\n" +
+                    "note=report.txt contains retained lines including unparsed legacy events\n")
+                    .toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            check(tempZip.renameTo(target)) { "Could not publish diagnostics ZIP" }
+            pruneExportsLocked()
+            target
+        } finally {
+            txt.delete()
+            tempZip.delete()
+        }
+    }
+
     fun clear() {
         synchronized(lock) {
             if (!rootDir.exists()) return
@@ -195,7 +262,10 @@ class DiagnosticFileStore(
         if (!current.exists()) return
         rotationsSinceOpen++
         val oldest = archivedCaptureFile(maxCaptureSegments - 1)
-        if (oldest.exists()) check(oldest.delete()) { "Cannot remove oldest diagnostic segment" }
+        if (oldest.exists()) {
+            check(oldest.delete()) { "Cannot remove oldest diagnostic segment" }
+            evictionsSinceOpen++
+        }
         for (age in (maxCaptureSegments - 2) downTo 1) {
             val source = archivedCaptureFile(age)
             if (source.exists()) moveSegment(source, archivedCaptureFile(age + 1))
