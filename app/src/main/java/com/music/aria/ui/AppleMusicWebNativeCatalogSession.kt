@@ -1075,7 +1075,12 @@ internal class AppleMusicWebNativeCatalogSession(
             is AppleMusicWebOutcome.Partial -> curatedOutcome.value.shelves
             else -> emptyList()
         }
-        val tracks = trackStyleShelf(tag,storefront,styleArtistCache,curatedShelves)
+        val priorRejected = when (curatedOutcome) {
+            is AppleMusicWebOutcome.Complete -> curatedOutcome.value.rejectedIds
+            is AppleMusicWebOutcome.Partial -> curatedOutcome.value.rejectedIds
+            else -> emptySet()
+        }
+        val tracks = trackStyleShelf(tag,storefront,styleArtistCache,curatedShelves,priorRejected)
         if (!editorialCurrent() || !gate.accept(searchTicket) || tracks == ProviderCallResult.Stale)
             return ProviderCallResult.Stale
         if (tracks is ProviderCallResult.Failed &&
@@ -1754,7 +1759,8 @@ internal class AppleMusicWebNativeCatalogSession(
 
     private suspend fun trackStyleShelf(tag: String, storefront: String,
         artistCache: MutableMap<String,AppleMusicWebArtist>,
-        priorShelves: List<HomeShelf> = emptyList()):
+        priorShelves: List<HomeShelf> = emptyList(),
+        priorRejected: Set<String> = emptySet()):
         ProviderCallResult<AmsStyleMetadataDiscovery> = admitted(editorial) { gateway ->
             val songs = mutableListOf<AppleMusicWebItem>()
             val albums = mutableListOf<AppleMusicWebItem>()
@@ -1929,10 +1935,11 @@ internal class AppleMusicWebNativeCatalogSession(
             val exactReleaseIds = exactReleases?.items.orEmpty().mapNotNull { it.browseId }.toSet()
             val directSongs = amsStyleSongShelf(songs,storefront,tag)
             val mergedPrior = amsMergeStyleMetadataShelf(exactAlbums,priorShelves,storefront)
-            val priorCoverage = amsStyleCoverage(amsNormalizeStyleRails(mergedPrior.shelves,mergedPrior.rejectedIds),storefront)
+            val rejected = priorRejected + mergedPrior.rejectedIds
+            val priorCoverage = amsStyleCoverage(amsNormalizeStyleRails(mergedPrior.shelves,rejected),storefront)
             val combinedCoverage = amsStyleCoverage(
                 amsNormalizeStyleRails(listOfNotNull(exactReleases,directSongs,exactArtists) +
-                    mergedPrior.shelves,mergedPrior.rejectedIds),
+                    mergedPrior.shelves,rejected),
                 storefront)
             // Preserve direct search and all proof checks. Only skip the costly
             // artist-owned follow-up when the already observed modules meet
