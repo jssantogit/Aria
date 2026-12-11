@@ -288,7 +288,7 @@ class DiagnosticFileStore(
                     "capture_segments_evicted_since_process_start=$evictionsSinceOpen\n" +
                     "capture_rotations_since_process_start=$rotationsSinceOpen\n" +
                     "writer_rejected_before_snapshot=${reportV2Input.rejectedWrites}\n" +
-                    "writer_failures_before_snapshot=${reportV2Input.ioFailures ?: \"unknown\"}\n" +
+                    "writer_failures_before_snapshot=${reportV2Input.ioFailures ?: "unknown"}\n" +
                     "flush_complete_before_snapshot=${reportV2Input.flushComplete}\n" +
                     "recent_ring_evictions=${reportV2Input.evictedMemoryEvents}\n" +
                     "persisted_events=$capturedEvents\n" +
