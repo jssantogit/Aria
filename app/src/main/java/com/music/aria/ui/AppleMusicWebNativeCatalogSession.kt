@@ -844,6 +844,7 @@ internal class AppleMusicWebNativeCatalogSession(
                     fields["count_" + key] = value
                 }
             }
+            fields.putAll(CatalogDecisionTrace.currentFields())
             CatalogDecisionTrace.recordAggregate(fields)
         }
     }

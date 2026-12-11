@@ -3,6 +3,7 @@ package com.music.aria.data.catalog.metadata
 import com.music.aria.diagnostics.DiagnosticCategory
 import com.music.aria.diagnostics.Diagnostics
 import kotlinx.coroutines.CancellationException
+import com.music.aria.ui.CatalogDecisionTrace
 
 /**
  * Only bounded, low-cardinality metadata is emitted. Never record an MBID,
@@ -67,7 +68,7 @@ internal suspend fun <T> measureMetadataHttp(
                     "endpoint" to endpoint,
                     "outcome" to outcome,
                     "httpStatus" to metadataHttpStatusLabel(httpStatus),
-                ),
+                ) + CatalogDecisionTrace.currentFields(),
                 durationNanos = elapsed,
             )
         }

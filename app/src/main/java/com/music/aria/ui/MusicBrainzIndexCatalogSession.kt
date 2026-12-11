@@ -61,7 +61,7 @@ internal class MusicBrainzIndexCatalogSession(
         route: String, exactTag: String, nativeGenreMbid: UUID?, editorialGeneration: Long,
         isEditorialCurrent: () -> Boolean,
     ): MusicBrainzShardResolution? {
-        val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, "index_refresh")
+        val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, "index_refresh", exactTag)
         trace?.event("index", "requested")
         if (!mutex.tryLock()) {
             trace?.event("index", "already_running")
@@ -128,7 +128,8 @@ internal class MusicBrainzIndexCatalogSession(
                 val (coordinator, descriptor) = prepared
                 val request = MusicBrainzIndexGenreDiscoveryRequest(route, editorialGeneration, descriptor)
                 fun activeRequest() = request.takeIf { authorized() }
-                val session = coordinator.resolve(request, ::activeRequest) ?: return miss("shard_resolution_unavailable")
+                val session = CatalogDecisionTrace.within(trace) { coordinator.resolve(request, ::activeRequest) }
+                    ?: return miss("shard_resolution_unavailable")
                 val resolution = coordinator.currentResolution(
                     session, ::activeRequest, wallClock(), LIVE_PROOF_SECONDS,
                 ) ?: return miss("live_resolution_unavailable")

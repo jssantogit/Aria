@@ -92,8 +92,11 @@ internal fun composeCatalogEditorialModules(
     provider: ProviderKey?,
     surface: CatalogEditorialSurface,
     candidates: List<HomeShelf>,
+    scope: String? = null,
+    parentTrace: CatalogDecisionTrace.Flow? = null,
 ): List<HomeShelf> {
-    val trace = CatalogDecisionTrace.begin(provider, surface, "compose")
+    val trace = CatalogDecisionTrace.begin(provider, surface, "compose", scope, parentTrace)
+    trace?.snapshot("composition_input", "received", candidates)
     trace?.event("input", "candidate_modules", candidates.size)
     if (provider == null) {
         trace?.event("output", "no_admitted_provider", candidates.size, 0)
@@ -168,6 +171,7 @@ internal fun composeCatalogEditorialModules(
                     trace.card("output_card", "retained", item, shelf, cardIndex)
                 }
             }
+            trace.snapshot("composition_output", reason, composed)
             trace.event("output", reason, candidates.size, composed.size)
             trace.event("output_cards", "card_occurrences", candidates.sumOf { it.items.size }, composed.sumOf { it.items.size })
         }
