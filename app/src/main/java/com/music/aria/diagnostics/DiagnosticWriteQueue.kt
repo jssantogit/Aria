@@ -36,6 +36,12 @@ internal class DiagnosticWriteQueue(
     private val completion = CompletionTracker()
     private val dropped = AtomicLong(0L)
     private val failed = AtomicLong(0L)
+    private val offered = AtomicLong(0L)
+    private val peakQueued = AtomicLong(0L)
+    private val configuredCapacity = queueCapacity
+    val offeredWrites: Long get() = offered.get()
+    val peakObservedQueueDepth: Long get() = peakQueued.get()
+    val observedQueueDepth: Int get() = configuredCapacity - dataQueueSlots.availablePermits()
     private val dataQueueSlots = Semaphore(queueCapacity)
     private val submissionLock = ReentrantLock()
     private val controlLock = ReentrantLock()
@@ -65,12 +71,15 @@ internal class DiagnosticWriteQueue(
      */
     fun offer(block: () -> Unit): Boolean = submissionLock.withLock {
         val sequence = completion.issue()
+        offered.incrementAndGet()
         if (!dataQueueSlots.tryAcquire()) {
             dropped.incrementAndGet()
             completion.complete(sequence)
             return@withLock false
         }
 
+        val depth = observedQueueDepth.toLong()
+        peakQueued.accumulateAndGet(depth, ::maxOf)
         try {
             executor.execute {
                 dataQueueSlots.release()

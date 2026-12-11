@@ -167,19 +167,23 @@ private fun jsonToken(value: String): String = DiagnosticSanitizer.freeText(valu
 
 /** Only the typed catalog diagnostic contract is projected; never parse arbitrary legacy fields. */
 private val catalogAttributeKeys = setOf("catalogFlow", "catalogProvider", "surface", "operation", "stage",
-        "reason", "inputCount", "outputCount", "role", "cards", "artworkDeclared",
+        "reason", "inputCount", "outputCount", "role", "cards", "artworkDeclared", "genreLabel",
         "nativeDestination", "position", "genreRef", "imageRef", "durationMs",
         "dataSource", "unavailableLookups", "rejectedEvidence", "cardRef", "shelfRef",
         "cardOccurrences", "expanded", "loadingMore", "candidateRef", "snapshotCandidates", "lookupBudget", "targetCount",
         "parentCatalogFlow", "snapshotRef", "moduleCount", "pendingCount", "rejectedCount", "pageCount",
         "declaredImageRef", "imageRequestRef", "layout", "limit", "offset", "sourceTotal", "nextOffset", "hasNext",
         "parsedRows", "selectedRows", "attempts", "roomKind", "unresolvedReferences", "distinctCandidates", "roomFailures", "range", "fromCache", "evidenceKnown", "evidenceUnknown", "httpStatus", "count_requested")
-private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "duration", "catalogFlow", "parentCatalogFlow", "genreRef")
+private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "duration", "catalogFlow", "parentCatalogFlow", "genreRef", "genreLabel")
+private val frameAttributeKeys = setOf("context", "frames", "overBudget", "overBudgetPercent", "p50Ms", "p90Ms", "p95Ms", "p99Ms", "maxMs", "over33Ms", "over50Ms", "over100Ms", "over250Ms", "over500Ms", "refreshRateHz", "frameBudgetMs")
+private val stallAttributeKeys = setOf("severity", "duration")
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
 internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {
     val keys = when (eventName) {
         "catalog_decision_v1" -> catalogAttributeKeys
         "metadata_http" -> httpAttributeKeys
+        "runtime_frame_window" -> frameAttributeKeys
+        "main_thread_stall" -> stallAttributeKeys
         else -> return emptyMap()
     }
     return typedAttributePattern.findAll(line).mapNotNull { match ->

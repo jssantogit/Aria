@@ -256,6 +256,9 @@ class DiagnosticFileStore(
                 val recentKeys = reportV2Input.recentEvents.map { it.sessionId to it.sequence }.toHashSet()
                 val observedRecent = hashSetOf<Pair<String, Long>>()
                 var unparsed = 0L
+                var capturedEvents = 0L
+                var memoryOnlyEvents = 0L
+                var overlap = 0L
                 val summary = DiagnosticCatalogSummary()
                 fun writeEvent(raw: String, recent: Boolean) {
                     val safe = safeSharedText(raw)
@@ -265,7 +268,8 @@ class DiagnosticFileStore(
                         return
                     }
                     val key = parsed.sessionId to parsed.sequence
-                    if (recent && key in observedRecent) return
+                    if (recent && key in observedRecent) { overlap++; return }
+                    if (recent) memoryOnlyEvents++ else capturedEvents++
                     if (!recent && key in recentKeys) observedRecent.add(key)
                     val event = if (recent) parsed.copy(source = "memory") else parsed
                     val attributes = catalogDecisionAttributes(safe, event.name)
@@ -287,6 +291,10 @@ class DiagnosticFileStore(
                     "writer_failures_before_snapshot=${reportV2Input.ioFailures ?: \"unknown\"}\n" +
                     "flush_complete_before_snapshot=${reportV2Input.flushComplete}\n" +
                     "recent_ring_evictions=${reportV2Input.evictedMemoryEvents}\n" +
+                    "persisted_events=$capturedEvents\n" +
+                    "memory_only_events=$memoryOnlyEvents\n" +
+                    "deduplicated_memory_overlap=$overlap\n" +
+                    "note=ring evictions alone do not establish persisted-capture loss\n" +
                     "note=report.txt contains retained lines including unparsed legacy events\n")
                     .toByteArray(Charsets.UTF_8))
                 zip.closeEntry()

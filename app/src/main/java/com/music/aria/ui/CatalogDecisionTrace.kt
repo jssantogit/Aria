@@ -91,6 +91,13 @@ internal object CatalogDecisionTrace {
         if (target.enabled()) target.record(fields)
     }
 
+    // Only known public corpus labels may be written in clear text. Arbitrary
+    // native taxonomy IDs, user input and titles remain salted references.
+    private val corpusLabels = setOf("indie pop", "alternative rock", "trap", "house", "neo soul",
+        "jazz fusion", "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
+    private fun corpusLabel(value: String?): String? = value?.trim()?.lowercase(java.util.Locale.ROOT)
+        ?.takeIf { it in corpusLabels }?.replace(' ', '_')
+
     fun begin(provider: ProviderKey?, surface: CatalogEditorialSurface?, operation: String, scope: String? = null, parent: Flow? = activeFlow.get()): Flow? {
         val target = sink ?: return null
         if (!target.enabled()) return null
@@ -104,7 +111,8 @@ internal object CatalogDecisionTrace {
             null -> "none"
             else -> "other"
         }
-        return Flow(target, "catalog_" + counter.incrementAndGet(), source, surface?.name ?: "unspecified", operation, scope?.let(::scopeRef) ?: parent?.scope, parent?.id)
+        return Flow(target, "catalog_" + counter.incrementAndGet(), source, surface?.name ?: "unspecified", operation, scope?.let(::scopeRef) ?: parent?.scope, parent?.id,
+            if (scope == null) parent?.scopeLabel else corpusLabel(scope))
     }
 
     internal class Flow(
@@ -115,16 +123,19 @@ internal object CatalogDecisionTrace {
         private val operation: String,
         internal val scope: String?,
         private val parentId: String?,
+        internal val scopeLabel: String?,
     ) {
         fun correlation(): Map<String, String> = buildMap {
             put("catalogFlow", id)
             scope?.let { put("genreRef", it) }
+            scopeLabel?.let { put("genreLabel", it) }
             parentId?.let { put("parentCatalogFlow", it) }
         }
         val detailed: Boolean get() = target.enabled() && target.detailEnabled()
         private fun base(stage: String, reason: String) = linkedMapOf("catalogFlow" to id, "catalogProvider" to provider,
             "surface" to surface, "operation" to operation, "stage" to stage, "reason" to reason).apply {
             scope?.let { put("genreRef", it) }
+            scopeLabel?.let { put("genreLabel", it) }
             parentId?.let { put("parentCatalogFlow", it) }
         }
 
