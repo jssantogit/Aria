@@ -171,7 +171,8 @@ private val catalogAttributeKeys = setOf("catalogFlow", "catalogProvider", "surf
         "nativeDestination", "position", "genreRef", "imageRef", "durationMs",
         "dataSource", "unavailableLookups", "rejectedEvidence", "cardRef", "shelfRef",
         "cardOccurrences", "expanded", "loadingMore", "candidateRef", "snapshotCandidates", "lookupBudget", "targetCount",
-        "parentCatalogFlow", "snapshotRef", "moduleCount", "pendingCount", "rejectedCount", "pageCount")
+        "parentCatalogFlow", "snapshotRef", "moduleCount", "pendingCount", "rejectedCount", "pageCount",
+        "declaredImageRef", "imageRequestRef", "layout")
 private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "duration", "catalogFlow", "parentCatalogFlow", "genreRef")
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
 internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {

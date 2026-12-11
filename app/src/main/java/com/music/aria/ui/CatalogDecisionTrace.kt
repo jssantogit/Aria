@@ -56,6 +56,26 @@ internal object CatalogDecisionTrace {
         }
     }
 
+    /** The selected model may differ from the catalog URL (resolution or fallback).
+     * Only explicit public routes and opaque references leave this boundary. */
+    fun artwork(route: String?, declared: String?, requested: String?, stage: String, layout: String) {
+        if (!enabled() || route == null || !isPublicRoute(route)) return
+        val provider = when {
+            route.startsWith("apple_music_web:") -> "ams"
+            route.startsWith("catalog:") -> "musicbrainz"
+            route.startsWith("itunes:") -> "itunes"
+            else -> "discogs"
+        }
+        val fields = linkedMapOf("catalogProvider" to provider, "operation" to "artwork_ui",
+            "stage" to "painter", "reason" to stage, "layout" to layout,
+            "cardRef" to scopeRef(route))
+        declared?.takeIf(String::isNotBlank)?.let { fields["declaredImageRef"] = scopeRef(it) }
+        requested?.takeIf(String::isNotBlank)?.let { fields["imageRef"] = scopeRef(it) }
+        recordAggregate(fields)
+    }
+
+    fun nextImageRequestRef(): String = "image_" + counter.incrementAndGet()
+
     fun recordAggregate(fields: Map<String, String>) {
         val target = sink ?: return
         if (target.enabled()) target.record(fields)

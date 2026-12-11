@@ -129,9 +129,18 @@ internal class AppleMusicWebEditorialGateway(
         ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebCuratorLanding>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
             require(amsSupportsEditorialTag(tag)) { "Unknown AMS genre" }
+            val cacheFields = com.music.aria.ui.CatalogDecisionTrace.currentFields()
+            fun observeCache(reason: String) {
+                if (cacheFields.isNotEmpty()) com.music.aria.ui.CatalogDecisionTrace.recordAggregate(
+                    cacheFields + mapOf("catalogProvider" to "ams", "operation" to "curator_cache",
+                        "stage" to "cache", "reason" to reason),
+                )
+            }
             if (!refresh) landingCache?.read(storefront, tag)?.let {
+                observeCache("hit")
                 return@guarded AppleMusicWebOutcome.Complete(it)
             }
+            observeCache(if (refresh) "forced_refresh" else if (landingCache == null) "unconfigured" else "miss")
             val candidates = mutableListOf<AppleMusicWebCuratorRef>()
             var searchReads = 0
             var nominated: AppleMusicWebCuratorRef? = null
@@ -234,6 +243,7 @@ internal class AppleMusicWebEditorialGateway(
             if (failures > 0) AppleMusicWebOutcome.Partial(result, AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)
             else {
                 landingCache?.writeComplete(storefront, tag, result)
+                observeCache(if (landingCache == null) "unconfigured" else "complete_write_returned")
                 AppleMusicWebOutcome.Complete(result)
             }
         }

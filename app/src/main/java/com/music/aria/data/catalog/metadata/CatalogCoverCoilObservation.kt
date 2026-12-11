@@ -49,12 +49,14 @@ internal class CatalogCoverCoilEventListenerFactory(
         return object : EventListener() {
             private var startedAt: Long? = null
             private var imageRef: String? = null
+            private var requestRef: String? = null
 
             private fun observe(reason: String, duration: Long? = null, source: String? = null) {
                 val ref = imageRef ?: return
                 if (!CatalogDecisionTrace.enabled()) return
                 val fields = linkedMapOf("catalogProvider" to if (archive) "caa" else "apple_cdn",
                     "operation" to "image_decode", "stage" to "coil", "reason" to reason, "imageRef" to ref)
+                requestRef?.let { fields["imageRequestRef"] = it }
                 duration?.let { fields["durationMs"] = it.toString() }
                 source?.let { fields["dataSource"] = it }
                 CatalogDecisionTrace.recordAggregate(fields)
@@ -65,6 +67,7 @@ internal class CatalogCoverCoilEventListenerFactory(
                 imageRef = if (CatalogDecisionTrace.enabled()) {
                     CatalogDecisionTrace.scopeRef(request.data.toString())
                 } else null
+                requestRef = imageRef?.let { CatalogDecisionTrace.nextImageRequestRef() }
                 observe("started")
                 if (archive) telemetry.recordImageStart()
             }

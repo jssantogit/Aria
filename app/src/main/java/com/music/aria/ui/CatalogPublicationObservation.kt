@@ -34,6 +34,7 @@ internal fun CatalogPublicationObservation(
             "expanded" to if (expanded) 1 else 0,
             "loadingMore" to if (loadingMore) 1 else 0,
         ))
+        trace.snapshot("screen_snapshot", "submitted_to_screen", shelves)
         shelves.forEachIndexed { index, shelf ->
             trace.event("published_module", "submitted_to_screen", shelf = shelf, position = index)
             if (trace.detailed && shelf.catalogRole != null) {
