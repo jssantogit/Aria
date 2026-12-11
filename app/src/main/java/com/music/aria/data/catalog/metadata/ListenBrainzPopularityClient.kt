@@ -19,6 +19,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
+import com.music.aria.ui.CatalogDecisionTrace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.encodeToString
@@ -254,6 +255,35 @@ internal class ListenBrainzPopularityClient(
     private val retryDelay: suspend (Long) -> Unit = { delay(it) },
     private val cacheRead: ProviderCachedReadAccess = ProviderCachedReadAccess(),
 ) {
+    private suspend fun <T> observeRanking(operation: String, block: suspend () -> T, describe: (CatalogDecisionTrace.Flow, T) -> Unit): T {
+        val flow = CatalogDecisionTrace.begin(BuiltInProviderKeys.LISTENBRAINZ, null, operation)
+        if (flow == null) return block()
+        flow.event("ranking", "requested")
+        try {
+            val result = CatalogDecisionTrace.within(flow) { block() }
+            describe(flow, result)
+            return result
+        } catch (cancelled: CancellationException) {
+            flow.event("ranking", "cancelled")
+            throw cancelled
+        }
+    }
+
+    private fun observeSitewide(flow: CatalogDecisionTrace.Flow, result: ListenBrainzSitewideFetchResult) {
+        when (result) {
+            is ListenBrainzSitewideFetchResult.Success -> flow.attributes("ranking",
+                if (result.recordings.isEmpty()) "empty" else if (!listenBrainzSitewideSnapshotIsCurrent(
+                    result.range, result.lastUpdatedSeconds, nowMillis())) "stale_snapshot" else "available",
+                mapOf("range" to result.range.name, "outputCount" to result.recordings.size.toString(),
+                    "fromCache" to result.fromCache.toString()))
+            is ListenBrainzSitewideFetchResult.HttpFailure -> flow.attributes("ranking", "http_failure",
+                mapOf("httpStatus" to result.status.toString()))
+            ListenBrainzSitewideFetchResult.InvalidRequest -> flow.event("ranking", "invalid_request")
+            ListenBrainzSitewideFetchResult.Unavailable -> flow.event("ranking", "unavailable_or_denied")
+            ListenBrainzSitewideFetchResult.Malformed -> flow.event("ranking", "malformed")
+        }
+    }
+
     private data class CacheValue(
         val evidence: List<ListenBrainzPopularityEvidence>,
         val atMs: Long,
@@ -321,10 +351,12 @@ internal class ListenBrainzPopularityClient(
         range: ListenBrainzSitewideRange = ListenBrainzSitewideRange.WEEK,
         count: Int = 25,
     ): ListenBrainzSitewideFetchResult =
-        cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
-            BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzSitewideFetchResult.Unavailable) {
-            sitewideRecordingsUnchecked(range, count)
-        }
+        observeRanking("sitewide_recordings", {
+            cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
+                BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzSitewideFetchResult.Unavailable) {
+                sitewideRecordingsUnchecked(range, count)
+            }
+        }, ::observeSitewide)
 
     /** Weekly may not be computed upstream. Preserve the actual period of
      * an independently read cumulative fallback, never relabel its counts. */
@@ -336,6 +368,8 @@ internal class ListenBrainzPopularityClient(
         if (week == ListenBrainzSitewideFetchResult.InvalidRequest ||
             week is ListenBrainzSitewideFetchResult.HttpFailure && week.status in setOf(401,403,429))
             return ListenBrainzHomeChartRead(week,null)
+        CatalogDecisionTrace.begin(BuiltInProviderKeys.LISTENBRAINZ, null, "home_chart")
+            ?.event("ranking_fallback", "weekly_unavailable_empty_or_stale")
         return ListenBrainzHomeChartRead(week,sitewideRecordings(ListenBrainzSitewideRange.ALL_TIME,count))
     }
 
@@ -343,7 +377,9 @@ internal class ListenBrainzPopularityClient(
     suspend fun weeklySitewideArtists(count: Int = 25): ListenBrainzWeeklyArtistChart? =
         cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
             BuiltInProviderKeys.LISTENBRAINZ, null as ListenBrainzWeeklyArtistChart?) {
-            val read = sitewideRecordingsUnchecked(ListenBrainzSitewideRange.WEEK, count, artists = true)
+            val read = observeRanking("sitewide_artists", {
+                sitewideRecordingsUnchecked(ListenBrainzSitewideRange.WEEK, count, artists = true)
+            }, ::observeSitewide)
             (read as? ListenBrainzSitewideFetchResult.Success)?.let {
                 ListenBrainzWeeklyArtistChart(it.recordings.map { row ->
                     ListenBrainzSitewideArtist(row.recordingMbid, row.listenCount)
@@ -421,9 +457,19 @@ internal class ListenBrainzPopularityClient(
     }
 
     suspend fun topRecordingsForArtist(artistMbid: String): ListenBrainzArtistTopFetchResult =
-        cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
-            BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzArtistTopFetchResult.Unavailable) {
-            topRecordingsForArtistUnchecked(artistMbid)
+        observeRanking("artist_top_recordings", {
+            cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
+                BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzArtistTopFetchResult.Unavailable) {
+                topRecordingsForArtistUnchecked(artistMbid)
+            }
+        }) { flow, result ->
+            when (result) {
+                is ListenBrainzArtistTopFetchResult.Success -> flow.attributes("ranking", "available",
+                    mapOf("outputCount" to result.recordings.size.toString(), "fromCache" to result.fromCache.toString()))
+                ListenBrainzArtistTopFetchResult.InvalidRequest -> flow.event("ranking", "invalid_request")
+                ListenBrainzArtistTopFetchResult.Unavailable -> flow.event("ranking", "unavailable_or_denied")
+                ListenBrainzArtistTopFetchResult.Malformed -> flow.event("ranking", "malformed")
+            }
         }
 
     private suspend fun topRecordingsForArtistUnchecked(artistMbid: String): ListenBrainzArtistTopFetchResult {
@@ -519,9 +565,22 @@ internal class ListenBrainzPopularityClient(
     }
 
     suspend fun recordingPopularity(ids: List<String>): ListenBrainzPopularityFetchResult =
-        cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
-            BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzPopularityFetchResult.Unavailable) {
-            recordingPopularityUnchecked(ids)
+        observeRanking("recording_popularity", {
+            cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
+                BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzPopularityFetchResult.Unavailable) {
+                recordingPopularityUnchecked(ids)
+            }
+        }) { flow, result ->
+            when (result) {
+                is ListenBrainzPopularityFetchResult.Success -> flow.attributes("ranking", "available", mapOf(
+                    "inputCount" to ids.size.toString(), "outputCount" to result.observations.size.toString(),
+                    "evidenceKnown" to result.observations.count { it is ListenBrainzPopularityEvidence.Known }.toString(),
+                    "evidenceUnknown" to result.observations.count { it is ListenBrainzPopularityEvidence.Unknown }.toString(),
+                    "fromCache" to result.fromCache.toString()))
+                ListenBrainzPopularityFetchResult.InvalidRequest -> flow.event("ranking", "invalid_request", input = ids.size)
+                ListenBrainzPopularityFetchResult.Unavailable -> flow.event("ranking", "unavailable_or_denied", input = ids.size)
+                ListenBrainzPopularityFetchResult.Malformed -> flow.event("ranking", "malformed", input = ids.size)
+            }
         }
 
     private suspend fun recordingPopularityUnchecked(ids: List<String>): ListenBrainzPopularityFetchResult {

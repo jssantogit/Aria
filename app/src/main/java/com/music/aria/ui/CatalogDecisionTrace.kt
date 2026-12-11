@@ -99,6 +99,8 @@ internal object CatalogDecisionTrace {
             BuiltInProviderKeys.MUSICBRAINZ -> "musicbrainz"
             BuiltInProviderKeys.ITUNES -> "itunes"
             BuiltInProviderKeys.DISCOGS -> "discogs"
+            BuiltInProviderKeys.LISTENBRAINZ -> "listenbrainz"
+            BuiltInProviderKeys.LASTFM -> "lastfm"
             null -> "none"
             else -> "other"
         }

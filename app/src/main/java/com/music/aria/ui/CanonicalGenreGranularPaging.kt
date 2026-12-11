@@ -60,9 +60,14 @@ internal fun appendCanonicalGenrePage(
     page: MusicBrainzCatalogPage<MusicBrainzReleaseGroupHit>,
     todayIsoDate: String,
 ): CanonicalGenrePageSnapshot? {
+    val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        CatalogEditorialSurface.GENRE, "genre_paging", tag)
     if (previous.tag != tag || previous.nextOffset != offset ||
         !canonicalGenreRawPageValid(page, offset, pageSize)
-    ) return null
+    ) {
+        trace?.event("paging", "stale_or_invalid_cursor")
+        return null
+    }
     // Each raw page may have more valid items than the 40-item landing sample.
     // Preserve all verified, typed entries before deduplication.
     val additions = if (page.items.isEmpty()) emptyList() else
@@ -73,6 +78,9 @@ internal fun appendCanonicalGenrePage(
     val newRows = additions.filter {
         known.add(it.musicBrainzId.lowercase(Locale.ROOT))
     }
+    trace?.event("paging", "admitted", page.consumedCount, newRows.size,
+        counts = mapOf("parsedRows" to page.items.size, "selectedRows" to additions.size,
+            "count_duplicateRows" to (additions.size - newRows.size), "offset" to offset))
     return previous.copy(
         nextOffset = page.nextOffset,
         rows = previous.rows + newRows,

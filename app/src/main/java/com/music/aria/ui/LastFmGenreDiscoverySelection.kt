@@ -35,8 +35,12 @@ internal fun <T> currentLastFmGenreDiscovery(
     authorized: Boolean,
     identity: (T) -> GenreDiscoveryIdentity,
 ): List<T> {
+    val trace = CatalogDecisionTrace.begin(provider, CatalogEditorialSurface.GENRE, "lastfm_selection", route)
     if (!authorized || snapshot == null || snapshot.route != route ||
-        snapshot.label != label || snapshot.provider != provider || !snapshot.isCurrent()) return emptyList()
+        snapshot.label != label || snapshot.provider != provider || !snapshot.isCurrent()) {
+        trace?.event("community_selection", "not_authorized_or_stale")
+        return emptyList()
+    }
     val validHints = snapshot.hints.groupBy { it.rank }.values
         .mapNotNull { it.singleOrNull() }
         .filter { hint -> snapshot.hints.count { it.recordingMbid == hint.recordingMbid } == 1 }
@@ -45,7 +49,8 @@ internal fun <T> currentLastFmGenreDiscovery(
     fun unambiguous(rows: List<T>): List<T> = rows.groupBy { identity(it).recordingMbid }
         .values.filter { proofs -> proofs.map(identity).distinct().size == 1 }.flatten()
     val live = unambiguous(current).toSet()
-    val selected = unambiguous(snapshot.requested).distinct().filter { it in live }
+    val requested = unambiguous(snapshot.requested).distinct().filter { it in live }
+    val selected = requested
         .groupBy { identity(it).recordingMbid }.values
         .mapNotNull { proofs ->
             val key = proofs.map(identity).distinct().singleOrNull() ?: return@mapNotNull null
@@ -55,5 +60,9 @@ internal fun <T> currentLastFmGenreDiscovery(
                 ?: return@mapNotNull null
             rank to proofs.first()
         }.sortedBy { it.first }.take(24).map { it.second }
-    return selected.takeIf { snapshot.isCurrent() }.orEmpty()
+    val output = selected.takeIf { snapshot.isCurrent() }.orEmpty()
+    trace?.event("community_selection", "projected", snapshot.requested.size, output.size,
+        counts = mapOf("count_liveProofs" to live.size, "count_intersected" to requested.size,
+            "count_hints" to snapshot.hints.size, "count_validHints" to validHints.size))
+    return output
 }
