@@ -82,9 +82,15 @@ class DiagnosticReportV2ExportTest {
                 "reason" to "underfilled",
                 "genreRef" to "opaque-genre-3",
                 "candidateRef" to "opaque-candidate-7",
+                "roomRef" to "opaque-room-3",
                 "count_albums" to "7",
                 "count_missingAlbums" to "5",
                 "count_no_exact_genre" to "4",
+                "count_source_rows" to "25",
+                "count_parsed_rows" to "23",
+                "count_new_albums" to "2",
+                "count_consecutive_empty" to "2",
+                "count_has_next" to "true",
                 "count_songs" to "10",
             ),
             error = null,
@@ -117,10 +123,17 @@ class DiagnosticReportV2ExportTest {
             events
         }
         assertTrue(jsonl.contains("\"candidateRef\":\"opaque-candidate-7\""))
+        assertTrue(jsonl.contains("\"roomRef\":\"opaque-room-3\""))
         assertTrue(jsonl.contains("\"count_albums\":\"7\""))
         assertTrue(jsonl.contains("\"count_missingAlbums\":\"5\""))
         assertTrue(jsonl.contains("\"count_no_exact_genre\":\"4\""))
+        assertTrue(jsonl.contains("\"count_source_rows\":\"25\""))
+        assertTrue(jsonl.contains("\"count_parsed_rows\":\"23\""))
+        assertTrue(jsonl.contains("\"count_new_albums\":\"2\""))
+        assertTrue(jsonl.contains("\"count_consecutive_empty\":\"2\""))
+        assertTrue(jsonl.contains("\"count_has_next\":\"true\""))
         assertFalse(jsonl.contains("pl.018ddac105ed408187a8f1297570a08d"))
+        assertFalse(jsonl.contains("room-456"))
     }
 
     @Test fun legacyCaptureAndCrashCannotLeakPreSanitizerSecretsInSharedTxt() {
