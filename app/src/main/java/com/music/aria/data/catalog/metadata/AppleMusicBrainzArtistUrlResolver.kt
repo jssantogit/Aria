@@ -153,6 +153,22 @@ internal fun interface MusicBrainzArtistRelationsLookup {
 
 /** The reverse direction of the existing exact Apple→MB relation. Never
  * search by artist name, infer from album credits or accept a foreign MBID. */
+internal enum class MusicBrainzArtistPortraitReason {
+    VERIFIED,
+    NO_EXACT_RELATION,
+    AMBIGUOUS_RELATIONS,
+    UNAVAILABLE,
+    MALFORMED_RESPONSE,
+    NOT_AUTHORIZED,
+    INVALID_IDENTITY,
+}
+
+internal data class MusicBrainzArtistPortraitResolution(
+    val reason: MusicBrainzArtistPortraitReason,
+    val link: VerifiedMusicBrainzAppleArtist? = null,
+    val fromCache: Boolean = false,
+)
+
 internal class MusicBrainzArtistApplePortraitResolver(
     private val source: MusicBrainzArtistRelationsLookup = MusicBrainzArtistRelationsLookup { mbid ->
         MusicBrainzClient().get("artist/$mbid", mapOf("fmt" to "json", "inc" to "url-rels"),
@@ -160,32 +176,64 @@ internal class MusicBrainzArtistApplePortraitResolver(
     },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    private data class Cached(val gate: ProviderPolicyGate, val revision: Long, val at: Long,
-        val link: VerifiedMusicBrainzAppleArtist?)
+    private data class Cached(
+        val gate: ProviderPolicyGate, val revision: Long, val at: Long,
+        val evidence: MusicBrainzArtistPortraitEvidence,
+    )
     private val cache = LinkedHashMap<String, Cached>(128, 0.75f, true)
 
-    suspend fun resolve(mbid: String, gate: ProviderPolicyGate, revision: Long,
-        authorized: () -> Boolean): VerifiedMusicBrainzAppleArtist? {
+    suspend fun resolve(
+        mbid: String, gate: ProviderPolicyGate, revision: Long,
+        authorized: () -> Boolean,
+    ): VerifiedMusicBrainzAppleArtist? =
+        resolveDetailed(mbid, gate, revision, authorized).link
+
+    /** Distinguishes a valid no-link result from malformed, failed and revoked reads.
+     * Valid negative evidence is cached; transport and malformed failures are not. */
+    suspend fun resolveDetailed(
+        mbid: String, gate: ProviderPolicyGate, revision: Long,
+        authorized: () -> Boolean,
+    ): MusicBrainzArtistPortraitResolution {
         val id = mbid.lowercase(Locale.ROOT)
-        if (!portraitMbidPattern.matches(id) || !authorized()) return null
-        synchronized(cache) { cache[id] }?.takeIf {
-            it.gate === gate && it.revision == revision && clock() - it.at in 0L until 6L * 60 * 60 * 1000
-        }?.let { return it.link.takeIf { authorized() } }
+        if (!portraitMbidPattern.matches(id))
+            return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.INVALID_IDENTITY)
+        if (!authorized())
+            return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.NOT_AUTHORIZED)
+        val cached = synchronized(cache) { cache[id] }?.takeIf {
+            it.gate === gate && it.revision == revision &&
+                clock() - it.at in 0L until 6L * 60 * 60 * 1000
+        }
+        if (cached != null) {
+            if (!authorized())
+                return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.NOT_AUTHORIZED)
+            return MusicBrainzArtistPortraitResolution(
+                cached.evidence.reason, cached.evidence.link, fromCache = true,
+            )
+        }
         val response = try { source.lookup(id) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { return null }
-        if (!authorized()) return null
-        val result = parseMusicBrainzArtistApplePortrait(id, response)
-        if (result != null) synchronized(cache) {
-            cache[id] = Cached(gate, revision, clock(), result.link)
+            catch (_: Exception) {
+                return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.UNAVAILABLE)
+            }
+        if (!authorized())
+            return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.NOT_AUTHORIZED)
+        val evidence = parseMusicBrainzArtistApplePortrait(id, response)
+            ?: return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.MALFORMED_RESPONSE)
+        if (!authorized())
+            return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.NOT_AUTHORIZED)
+        synchronized(cache) {
+            cache[id] = Cached(gate, revision, clock(), evidence)
             while (cache.size > 128) cache.remove(cache.keys.first())
         }
-        return result?.link.takeIf { authorized() }
+        return MusicBrainzArtistPortraitResolution(evidence.reason, evidence.link)
     }
 }
 
 private val portraitMbidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-internal data class MusicBrainzArtistPortraitEvidence(val link: VerifiedMusicBrainzAppleArtist?)
+internal data class MusicBrainzArtistPortraitEvidence(
+    val link: VerifiedMusicBrainzAppleArtist?,
+    val reason: MusicBrainzArtistPortraitReason,
+)
 
 /** Null means malformed/unverified response; a null link inside a valid
  * response is a settled no-link or conflicting-link result. */
@@ -211,5 +259,15 @@ internal fun parseMusicBrainzArtistApplePortrait(mbid: String, response: String)
         VerifiedMusicBrainzAppleArtist(route, page)
     }.distinct()
     val distinctIds = links.map { it.browseId.substringAfterLast(':') }.distinct()
-    return MusicBrainzArtistPortraitEvidence(if (distinctIds.size == 1) links.minByOrNull { it.browseId } else null)
+    return when (distinctIds.size) {
+        0 -> MusicBrainzArtistPortraitEvidence(
+            null, MusicBrainzArtistPortraitReason.NO_EXACT_RELATION,
+        )
+        1 -> MusicBrainzArtistPortraitEvidence(
+            links.minByOrNull { it.browseId }, MusicBrainzArtistPortraitReason.VERIFIED,
+        )
+        else -> MusicBrainzArtistPortraitEvidence(
+            null, MusicBrainzArtistPortraitReason.AMBIGUOUS_RELATIONS,
+        )
+    }
 }
