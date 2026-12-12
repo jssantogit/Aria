@@ -112,7 +112,19 @@ class AppleMusicWebCuratorLandingTest {
             assertEquals(listOf("true","true"),pageEvents.map { it["count_has_next"] })
             assertNotNull(pageEvents.first()["roomRef"])
             assertEquals(pageEvents.first()["roomRef"],pageEvents.last()["roomRef"])
+            assertNull(pageEvents.first()["cursorRef"])
+            assertNotNull(pageEvents.first()["nextCursorRef"])
+            assertEquals(pageEvents.first()["nextCursorRef"],pageEvents.last()["cursorRef"])
+            assertNotNull(pageEvents.last()["nextCursorRef"])
+            val parserEvents = traceRows.filter {
+                it["stage"] == "room_parser" && it["reason"] == "decoded"
+            }
+            assertEquals(2,parserEvents.size)
+            assertEquals(pageEvents.first()["roomRef"],parserEvents.first()["roomRef"])
+            assertEquals(pageEvents.first()["nextCursorRef"],parserEvents.first()["nextCursorRef"])
+            assertEquals(pageEvents.first()["nextCursorRef"],parserEvents.last()["cursorRef"])
             assertFalse(traceRows.any { fields -> fields.values.any { it == "456" } })
+            assertFalse(traceRows.any { fields -> fields.values.any { it.contains("/v1/editorial") } })
 
             val deferred = traceRows.single {
                 it["stage"] == "ams_curator_page" && it["reason"] == "sparse_room_deferred"
