@@ -192,6 +192,7 @@ internal class AppleMusicWebEditorialGateway(
                     throw AppleMusicWebProtocolException("Foreign curator room")
                 var cursor: String? = null
                 val visited = hashSetOf<String>()
+                var consecutiveEmpty = 0
                 for (index in 1..pageBudget) {
                     reads++
                     val page = try {
@@ -209,6 +210,7 @@ internal class AppleMusicWebEditorialGateway(
                     validateItems(page.items, storefront, setOf(AppleMusicWebKind.ALBUM))
                     if (page.unresolvedReferences > 0) { failures++; break }
                     sourceRows += page.sourceRows
+                    val before = accepted.size
                     for (album in page.items) {
                         all += album.scopedId
                         val evidence = appleMusicWebCuratedAlbumEvidence(curator.identity, tag, album, room)
@@ -222,11 +224,29 @@ internal class AppleMusicWebEditorialGateway(
                                 previous.evidence == AppleMusicWebCuratedAlbumEvidence.SOUL_COMBINED_LABEL))
                             accepted[album.scopedId] = AppleMusicWebCuratedAlbum(album, evidence, room)
                     }
-                    val next = page.nextCursor ?: break
+                    val novel = accepted.size - before
+                    consecutiveEmpty = if (novel == 0) consecutiveEmpty + 1 else 0
+                    val next = page.nextCursor
+                    com.music.aria.ui.CatalogDecisionTrace.observeCurrent("ams_curator_page",
+                        if (novel == 0) "no_new_verified_albums" else "verified_albums",
+                        mapOf("sourceRows" to page.sourceRows.toString(),
+                            "parsedRows" to page.items.size.toString(),
+                            "newAlbums" to novel.toString(),
+                            "consecutiveEmpty" to consecutiveEmpty.toString(),
+                            "hasNext" to (next != null).toString()))
+                    if (next == null) break
                     if (!visited.add(next)) throw AppleMusicWebProtocolException("Cyclic curator room cursor")
-                    if (index == pageBudget) {
+                    // A broad parent curator can return long runs of unrelated
+                    // albums. Defer the exact next cursor after two zero-yield
+                    // pages, rather than blocking the initial landing. This is
+                    // a bounded scan, not evidence that the source is exhausted.
+                    if (index == pageBudget || (shared && consecutiveEmpty >= 2)) {
                         bounded = true
                         continuations += AppleMusicWebRoomContinuation(room,next,visited - next)
+                        if (index < pageBudget)
+                            com.music.aria.ui.CatalogDecisionTrace.currentDecision(
+                                "ams_curator_page", "sparse_room_deferred")
+                        break
                     }
                     cursor = next
                 }
