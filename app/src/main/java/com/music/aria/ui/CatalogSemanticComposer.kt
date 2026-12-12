@@ -74,6 +74,48 @@ private fun Iterable<HomeShelf>.nativeRoutes(): MutableSet<String> {
 }
 
 /**
+ * A few AMS genre rooms are alternate views of the same native resources,
+ * not independent inventory. Suppress only the observed overlap pairs while
+ * preserving the first room's order and all unrelated editorial roles.
+ */
+private val amsGenreOverlapPairs = listOf(
+    setOf(CatalogShelfRole.GENRE_PLAYLISTS, CatalogShelfRole.GENRE_YEAR_HITS),
+    setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_LIVE_ALBUMS),
+)
+
+private fun deduplicateAmsGenreRoleOverlaps(
+    shelves: List<HomeShelf>,
+    trace: CatalogDecisionTrace.Flow?,
+): List<HomeShelf> {
+    val seenByPair = hashMapOf<Set<CatalogShelfRole>, MutableSet<String>>()
+    return shelves.mapNotNull { shelf ->
+        val pair = amsGenreOverlapPairs.firstOrNull { shelf.catalogRole in it }
+            ?: return@mapNotNull shelf
+        val seen = seenByPair.getOrPut(pair) { hashSetOf() }
+        val kept = ArrayList<ShelfItem>(shelf.items.size)
+        var removed = 0
+        for (item in shelf.items) {
+            val route = item.browseId?.takeIf(String::isNotBlank)
+            if (route == null || seen.add(route)) kept += item
+            else {
+                removed++
+                if (trace?.detailed == true)
+                    trace.card("dedup_card", "related_role_duplicate", item, shelf)
+            }
+        }
+        if (removed > 0) trace?.event(
+            "dedup", "related_role_overlap", shelf.items.size, kept.size, shelf,
+            counts = mapOf("countRelatedRoleDuplicates" to removed),
+        )
+        if (kept.isEmpty()) {
+            trace?.event("dedup", "related_role_module_empty", shelf.items.size, 0, shelf)
+            null
+        } else if (kept.size == shelf.items.size) shelf
+        else shelf.copy(items = kept)
+    }
+}
+
+/**
  * The IDM chooses the admitted editorial owner BEFORE this compositor. It
  * never joins unrelated provider identities or turns a search result into a
  * chart. It operates on the landing snapshot, before append-only continuations
@@ -177,7 +219,15 @@ private fun composeCatalogEditorialModulesUncached(
         }
         return composed
     }
-    if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) return finish("native_order_preserved")
+    if (provider == BuiltInProviderKeys.APPLE_MUSIC_WEB) {
+        if (surface == CatalogEditorialSurface.GENRE) {
+            val deduplicated = deduplicateAmsGenreRoleOverlaps(composed, trace)
+            composed.clear()
+            composed.addAll(deduplicated)
+            return finish("native_order_preserved_with_related_role_dedup")
+        }
+        return finish("native_order_preserved")
+    }
     val leadRoles = when (surface) {
         CatalogEditorialSurface.HOME -> setOf(CatalogShelfRole.HOME_RELEASES, CatalogShelfRole.HOME_DISCOVERY)
         CatalogEditorialSurface.GENRE -> setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_DISCOVERY)
