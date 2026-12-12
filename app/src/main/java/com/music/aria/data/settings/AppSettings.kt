@@ -1719,15 +1719,16 @@ object AppSettings {
 
     fun setListenBrainzToken(value: String) {
         val changed = listenBrainzToken.value != value
-        if (changed) setListenBrainzAuthenticatedArtistCharts(false)
-        listenBrainzToken.value = value
-        prefs.edit().putString(KEY_LISTENBRAINZ_TOKEN, value).apply()
         if (changed) {
+            setListenBrainzAuthenticatedArtistCharts(false)
+            // Increment the outbox revocation revision before publishing the new
+            // token so an in-flight old-account playback callback cannot enqueue.
             settingsAppContext?.let {
-                // Never replay pending listens using a different account token.
                 com.music.aria.data.scrobbling.ListenBrainzOutbox.forgetAsync(it)
             }
         }
+        listenBrainzToken.value = value
+        prefs.edit().putString(KEY_LISTENBRAINZ_TOKEN, value).apply()
     }
 
     fun setListenBrainzAuthenticatedArtistCharts(value: Boolean) {
