@@ -145,6 +145,24 @@ class AppleMusicWebCuratorsTest {
         assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(playlistType = "user"), "jazz fusion", "br"))
     }
 
+    @Test fun parentCuratorRejectionReasonsSeparateIdentityFromMissingGenreEvidence() {
+        val parent = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
+        val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Metal"))
+        val releaseRoom = AppleMusicWebRoomRef("br",null,"456","Lançamentos recentes",parent.id)
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.NO_EXACT_GENRE,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album,releaseRoom))
+        assertNull(appleMusicWebCuratedAlbumRejection(parent,"death metal",
+            album.copy(genreNames=listOf("Death Metal")),releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.WRONG_KIND,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album.copy(kind=AppleMusicWebKind.SONG),releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.WRONG_STOREFRONT,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album.copy(storefront="us"),releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.CURATOR_MISMATCH,
+            appleMusicWebCuratedAlbumRejection(parent.copy(id="999"),"death metal",album,releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.ROOM_MISMATCH,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album,releaseRoom.copy(curatorId="999")))
+    }
+
     @Test fun parentCuratorRequiresExactStyleEvidenceAndDoesNotInventAlbums() {
         val parent = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
         val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Metal"))
