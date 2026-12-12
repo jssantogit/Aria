@@ -290,6 +290,7 @@ internal class AppleMusicWebEditorialGateway(
                         unresolvedFailures++
                         traceRoomPage(room,roomIndex,index,"unresolved_references",mapOf(
                             "count_source_rows" to page.sourceRows.toString(),
+                            "count_excluded_rows" to page.excludedRows.toString(),
                             "count_parsed_rows" to page.items.size.toString(),
                             "count_unresolved_references" to page.unresolvedReferences.toString(),
                             "count_has_next" to (page.nextCursor != null).toString(),
@@ -343,6 +344,7 @@ internal class AppleMusicWebEditorialGateway(
                         if (novel == 0) "no_new_verified_albums" else "verified_albums",
                         mapOf(
                             "count_source_rows" to page.sourceRows.toString(),
+                            "count_excluded_rows" to page.excludedRows.toString(),
                             "count_parsed_rows" to page.items.size.toString(),
                             "count_verified_rows" to pageVerifiedRows.toString(),
                             "count_rejected_rows" to pageRejectedRows.toString(),
