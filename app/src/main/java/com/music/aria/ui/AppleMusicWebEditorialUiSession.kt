@@ -528,7 +528,8 @@ internal class AppleMusicWebEditorialUiSession(
             // A whole-curator refresh or independent room is not equivalent.
             if (request is AmsEditorialRequest.Room) {
                 for (next in page.pending.filterIsInstance<AmsEditorialRequest.Room>()) {
-                    if (next in pending && next.copy(position = request.position) == request) {
+                    if (next in pending && next.position.room == request.position.room &&
+                        next.copy(position = request.position) == request) {
                         if (streak == 0) streaks.remove(next) else streaks[next] = streak
                     }
                 }
