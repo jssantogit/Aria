@@ -1877,7 +1877,11 @@ internal class AppleMusicWebNativeCatalogSession(
                     "admitted=${playlists.distinctBy { it.browseId }.size}|" +
                     "playlistTracks=${playlistSongs.size}|distinctNewTracks=${distinctNewPlaylistTracks()}|" +
                     "albumRows=${playlistAlbumMetadata.size}|albumCards=${albums.distinctBy { it.browseId }.size}|" +
-                    "distinctNewAlbums=${distinctNewPlaylistAlbums()}|hydrationIdsUsed=$hydrationIdsUsed|" +
+                    "distinctNewAlbums=${distinctNewPlaylistAlbums()}|distinctArtists=${distinctPlaylistArtists()}|" +
+                    "distinctReleases=${distinctPlaylistReleases()}|coverageSatisfied=${playlistCoverageSatisfied()}|" +
+                    "knownAlbums=${knownCoverage.albums.size}|knownSongs=${knownCoverage.songs.size}|" +
+                    "knownArtists=${knownCoverage.artists.size}|knownReleases=${knownCoverage.releases.size}|" +
+                    "knownSections=${knownCoverage.sections}|hydrationIdsUsed=$hydrationIdsUsed|" +
                     "hydrationIdsRemaining=$remainingPlaylistHydrationBudget")
             val enrichment = when(val result=enrichPlaylistStyle(gateway,tag,market,albums,playlistAlbumMetadata,
                 knownReleaseIds=knownReleaseIds,artistCache=artistCache,
