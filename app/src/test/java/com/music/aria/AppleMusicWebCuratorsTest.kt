@@ -77,6 +77,7 @@ class AppleMusicWebCuratorsTest {
         assertTrue(amsExactStylePlaylistTitle("Technical death metal: essenciais", "death metal"))
         assertTrue(amsExactStylePlaylistTitle("Fusion: Jazz-Rock in the '70s", "jazz fusion"))
         assertFalse(amsExactStylePlaylistTitle("Jazz Rock Hits", "jazz fusion"))
+        assertFalse(amsExactStylePlaylistTitle("Jazz rock: essenciais", "jazz fusion"))
         assertFalse(amsExactStylePlaylistTitle("Deathcore: essenciais", "death metal"))
         assertFalse(amsExactStylePlaylistTitle("Black Metal Hits", "death metal"))
     }
