@@ -1834,7 +1834,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 "playlist-gap tag=$tag candidates="+examined.values.take(20).joinToString(";") {
                     "${it.id}:${it.title}:${it.artistName}:${it.playlistType}"
                 })
-            if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"playlist_sources","observed",
+            if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"playlist-sources","observed",
                 "searchCandidates=${candidates.distinctBy { it.id }.size}|primary=${primaryIds.size}|" +
                     "freshness=${freshnessIds.size}|detailCandidates=${candidateIds.size}|" +
                     "admitted=${playlists.size}|playlistTracks=${playlistSongs.size}|" +
