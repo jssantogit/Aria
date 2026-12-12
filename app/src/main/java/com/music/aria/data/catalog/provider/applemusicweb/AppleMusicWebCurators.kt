@@ -268,7 +268,8 @@ internal fun amsVerifiedSearchedStylePlaylist(item: AppleMusicWebItem, tag: Stri
             (parent == "rap" && label in setOf("hip hop","hip hop rap","hip hop nacional")) ||
             (parent == "ambient" && label in setOf("electronic","eletronica","ambient","ambiente")) ||
             (parent == "punk" && label in setOf("rock","punk","alternative","alternativo","indie","alternative indie")) ||
-            (parent == "folk" && label in setOf("folk","indie","cantores compositores"))))
+            (parent == "folk" && label in setOf("folk","indie","cantores compositores")) ||
+            (tag == "indie pop" && label == "alternative")))
 }
 
 /** Additional public editorial nominations for a release deficit.
@@ -309,6 +310,10 @@ internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List
         "alternative rock" -> listOf("pl.82f8a66b185f4e94a3aa7e6afd2f648b")
         // music.apple.com/br/playlist/death-metal-essenciais/pl.018ddac105ed408187a8f1297570a08d
         "death metal" -> listOf("pl.018ddac105ed408187a8f1297570a08d")
+        // music.apple.com/br/playlist/indie-folk/pl.ad5fb94a637445e7913da978dbe91e55
+        "indie folk" -> listOf("pl.ad5fb94a637445e7913da978dbe91e55")
+        // music.apple.com/br/playlist/indie-pop-essentials/pl.9d8a8fd0612545f88a509e396c4f1d12
+        "indie pop" -> listOf("pl.9d8a8fd0612545f88a509e396c4f1d12")
         // music.apple.com/br/playlist/pioneiros-do-jazz-fusion/pl.9679c739b5bd40dc847bd212c03d5567
         "jazz fusion" -> listOf("pl.9679c739b5bd40dc847bd212c03d5567")
         // Observed in Apple's CH/US public editorial catalog, NOT yet proven in BR.
