@@ -12,6 +12,7 @@ import com.music.aria.data.canvas.AppleArtistArtRepository
 import com.music.aria.data.canvas.exactAppleArtistPageUrl
 import com.music.aria.data.catalog.metadata.CoverArtArchive
 import com.music.aria.data.catalog.metadata.CoverArtSize
+import com.music.aria.data.catalog.metadata.MusicBrainzArtistApplePortraitResolver
 import com.music.aria.data.catalog.metadata.RoomMusicBrainzCoverArtStore
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
@@ -51,6 +52,8 @@ internal fun publicArchiveMayResolve(ordered: List<ProviderKey>, currentArtwork:
         (publicArchiveIsPreferred(ordered) || currentArtwork.isNullOrBlank())
 
 private val publicCatalogArtworkWorkers = Semaphore(3)
+private val publicArtistPortraitWorkers = Semaphore(1)
+private val publicArchiveArtistRoute = Regex("catalog:ARTIST:([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
 
 /** An exact Apple storefront artist ID, never a name lookup or a release ID. */
 internal fun exactItunesShelfArtistUrl(browseId: String?): String? {
@@ -86,6 +89,13 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
     val artistArtTicket = if (active && policy != null) gate?.open(
         ProviderCapability.ARTIST_ARTWORK, BuiltInProviderKeys.APPLE_ARTIST_ART,
     ) else null
+    val mbArtistIdentityTicket = if (active && policy != null) gate?.open(
+        ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ,
+    ) else null
+    val mbArtistEditorialTicket = if (active && policy != null) gate?.open(
+        ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
+    ) else null
+    val portraitResolver = remember(context) { MusicBrainzArtistApplePortraitResolver() }
     val itunesEditorialTicket = if (active && policy != null) gate?.open(
         ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES,
     ) else null
@@ -102,7 +112,32 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
         val release = publicArchiveReleaseId(browseId) ?: recordingRelease
         val id = group ?: release
         val artistUrl = exactItunesShelfArtistUrl(browseId)
-        if (currentArtwork.isNullOrBlank() && artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
+        val mbArtistId = publicArchiveArtistRoute.matchEntire(browseId.orEmpty())?.groupValues?.get(1)
+        if (currentArtwork.isNullOrBlank() && mbArtistId != null && gate != null &&
+            artistArtTicket != null && mbArtistIdentityTicket != null && mbArtistEditorialTicket != null &&
+            gate.accept(artistArtTicket) && gate.accept(mbArtistIdentityTicket) && gate.accept(mbArtistEditorialTicket)
+        ) key(browseId, gate, artistArtTicket, mbArtistIdentityTicket, mbArtistEditorialTicket) {
+            val image by produceState<String?>(null, browseId) {
+                fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(artistArtTicket) &&
+                    gate.accept(mbArtistIdentityTicket) && gate.accept(mbArtistEditorialTicket)
+                val resolved = withContext(Dispatchers.IO) {
+                    publicArtistPortraitWorkers.withPermit {
+                        if (!authorized()) null else {
+                            val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ, null, "artist_portrait_link")
+                            val link = CatalogDecisionTrace.within(trace) {
+                                portraitResolver.resolve(mbArtistId, gate, mbArtistIdentityTicket.revision, ::authorized)
+                            }
+                            trace?.event("artist_portrait", if (link == null) "exact_link_unavailable" else "exact_link_verified",
+                                candidate = mbArtistId)
+                            if (link == null || !authorized()) null else
+                                AppleArtistArtRepository.artForExactStoreArtist(link.browseId, link.pageUrl)?.heroUrl
+                        }
+                    }
+                }
+                if (authorized()) value = resolved
+            }
+            image
+        } else if (currentArtwork.isNullOrBlank() && artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
             gate.accept(artistArtTicket) && gate.accept(itunesEditorialTicket)
         ) key(browseId, gate, artistArtTicket, itunesEditorialTicket) {
             val image by produceState<String?>(null, browseId) {

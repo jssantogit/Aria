@@ -8,6 +8,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.canvas.exactAppleArtistPageUrl
+import com.music.aria.data.providers.ProviderPolicyGate
 
 /** MB's artist↔Apple Music URL relationship, not a name/UPC/ISRC guess. */
 internal fun interface MusicBrainzArtistUrlLookup {
@@ -139,4 +142,74 @@ internal class VerifiedAppleArtistTitleHintSource(
         val verified = linked?.takeIf { verifiedMbArtistId == null || it == verifiedMbArtistId }
         return delegate.suggest(artistName, verified)
     }
+}
+
+
+internal data class VerifiedMusicBrainzAppleArtist(val browseId: String, val pageUrl: String)
+
+internal fun interface MusicBrainzArtistRelationsLookup {
+    suspend fun lookup(mbid: String): String
+}
+
+/** The reverse direction of the existing exact Apple→MB relation. Never
+ * search by artist name, infer from album credits or accept a foreign MBID. */
+internal class MusicBrainzArtistApplePortraitResolver(
+    private val source: MusicBrainzArtistRelationsLookup = MusicBrainzArtistRelationsLookup { mbid ->
+        MusicBrainzClient().get("artist/$mbid", mapOf("fmt" to "json", "inc" to "url-rels"),
+            capability = ProviderCapability.IDENTITY)
+    },
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    private data class Cached(val gate: ProviderPolicyGate, val revision: Long, val at: Long,
+        val link: VerifiedMusicBrainzAppleArtist?)
+    private val cache = LinkedHashMap<String, Cached>(128, 0.75f, true)
+
+    suspend fun resolve(mbid: String, gate: ProviderPolicyGate, revision: Long,
+        authorized: () -> Boolean): VerifiedMusicBrainzAppleArtist? {
+        val id = mbid.lowercase(Locale.ROOT)
+        if (!portraitMbidPattern.matches(id) || !authorized()) return null
+        synchronized(cache) { cache[id] }?.takeIf {
+            it.gate === gate && it.revision == revision && clock() - it.at in 0L until 6L * 60 * 60 * 1000
+        }?.let { return it.link.takeIf { authorized() } }
+        val response = try { source.lookup(id) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { return null }
+        if (!authorized()) return null
+        val result = parseMusicBrainzArtistApplePortrait(id, response)
+        if (result != null) synchronized(cache) {
+            cache[id] = Cached(gate, revision, clock(), result.link)
+            while (cache.size > 128) cache.remove(cache.keys.first())
+        }
+        return result?.link.takeIf { authorized() }
+    }
+}
+
+private val portraitMbidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+internal data class MusicBrainzArtistPortraitEvidence(val link: VerifiedMusicBrainzAppleArtist?)
+
+/** Null means malformed/unverified response; a null link inside a valid
+ * response is a settled no-link or conflicting-link result. */
+internal fun parseMusicBrainzArtistApplePortrait(mbid: String, response: String): MusicBrainzArtistPortraitEvidence? {
+    if (!portraitMbidPattern.matches(mbid) || response.length > 2_000_000) return null
+    val root = try { Json.parseToJsonElement(response) as? JsonObject } catch (_: Exception) { null } ?: return null
+    if ((root["id"] as? JsonPrimitive)?.contentOrNull?.lowercase(Locale.ROOT) != mbid) return null
+    val relations = root["relations"] as? JsonArray ?: return null
+    val links = relations.mapNotNull { element ->
+        val row = element as? JsonObject ?: return@mapNotNull null
+        if ((row["target-type"] as? JsonPrimitive)?.contentOrNull != "url" ||
+            (row["type-id"] as? JsonPrimitive)?.contentOrNull != "64785d6c-2eeb-4f86-9418-b6c2d6c53c13" ||
+            (row["ended"] as? JsonPrimitive)?.contentOrNull == "true") return@mapNotNull null
+        val url = ((row["url"] as? JsonObject)?.get("resource") as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        if (url.length > 600 || url.any(Char::isISOControl)) return@mapNotNull null
+        val uri = try { URI(url) } catch (_: Exception) { return@mapNotNull null }
+        val parts = uri.path?.split('/')?.filter(String::isNotBlank).orEmpty()
+        val market = parts.firstOrNull()?.takeIf { it.matches(Regex("[a-z]{2}")) } ?: return@mapNotNull null
+        val id = parts.lastOrNull()?.removePrefix("id")?.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+        if (!AppleArtistUrlIdentity.sameArtist(url, id, market)) return@mapNotNull null
+        val route = "itunes:$market:artist:$id"
+        val page = exactAppleArtistPageUrl(route, "https://music.apple.com/$market/artist/$id") ?: return@mapNotNull null
+        VerifiedMusicBrainzAppleArtist(route, page)
+    }.distinct()
+    val distinctIds = links.map { it.browseId.substringAfterLast(':') }.distinct()
+    return MusicBrainzArtistPortraitEvidence(if (distinctIds.size == 1) links.minByOrNull { it.browseId } else null)
 }

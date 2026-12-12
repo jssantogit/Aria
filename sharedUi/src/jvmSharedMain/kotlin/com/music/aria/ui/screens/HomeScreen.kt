@@ -1992,9 +1992,11 @@ internal fun ShelfCard(
                         Icon(Icons.Rounded.Person, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(44.dp))
-                        val portrait = appleProminentArtworkOrNull(item.thumbnailUrl)
-                            ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
-                        val portraitModel = portrait.artworkAt(CARD_ART_PX)
+                        val nativePortrait = nativeShelfArtworkModel(item.browseId, item.thumbnailUrl)
+                        val portrait = nativePortrait ?: nativeShelfArtworkModel(item.browseId,
+                            LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl))
+                        val portraitModel = if (item.browseId?.startsWith("apple_music_web:") == true)
+                            portrait else portrait.artworkAt(CARD_ART_PX)
                         val observedPortrait = observeCatalogCardArtwork(item, portraitModel, "artist_portrait")
                         portrait?.let {
                             ResilientAppleCover(

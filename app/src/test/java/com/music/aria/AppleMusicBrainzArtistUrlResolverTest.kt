@@ -4,6 +4,7 @@ import com.music.aria.data.catalog.metadata.AppleArtistTitleHintSource
 import com.music.aria.data.catalog.metadata.MusicBrainzAppleArtistUrlResolver
 import com.music.aria.data.catalog.metadata.MusicBrainzArtistUrlLookup
 import com.music.aria.data.catalog.metadata.VerifiedAppleArtistTitleHintSource
+import com.music.aria.data.catalog.metadata.parseMusicBrainzArtistApplePortrait
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,6 +24,36 @@ class AppleMusicBrainzArtistUrlResolverTest {
     private fun response(url: String = storeUrl, vararg relations: String) =
         """{"id":"0b513786-47c9-4e03-8b05-1fd1b09077b2",
             "resource":"$url","relations":[${relations.joinToString(",")}]}"""
+
+    private fun forwardRelation(url: String, type: String = appleMusicRelation, ended: Boolean = false) =
+        """{"target-type":"url","type-id":"$type","ended":$ended,"url":{"resource":"$url"}}"""
+
+    private fun forwardResponse(id: String = mbid, vararg relations: String) =
+        """{"id":"$id","relations":[${relations.joinToString(",")}]}"""
+
+    @Test fun forwardRelationRequiresExactMbidAndUnambiguousAppleArtistIdentity() {
+        val valid = forwardRelation(storeUrl)
+        val link = parseMusicBrainzArtistApplePortrait(mbid, forwardResponse(mbid, valid))?.link
+        assertEquals("itunes:br:artist:136975", link?.browseId)
+        assertEquals("https://music.apple.com/br/artist/136975", link?.pageUrl)
+        assertNull(parseMusicBrainzArtistApplePortrait(mbid, forwardResponse(other, valid)))
+        assertNull(parseMusicBrainzArtistApplePortrait(mbid, forwardResponse(mbid, valid,
+            forwardRelation("https://music.apple.com/us/artist/123")))?.link)
+        assertNotNull(parseMusicBrainzArtistApplePortrait(mbid, forwardResponse(mbid, valid,
+            forwardRelation("https://music.apple.com/us/artist/136975")))?.link)
+    }
+
+    @Test fun forwardRelationRejectsNamesakesAlbumsAndExpiredLinks() {
+        for (url in listOf("https://music.apple.com.evil.invalid/br/artist/136975",
+            "https://music.apple.com/br/album/136975", "http://music.apple.com/br/artist/136975")) {
+            assertNull(parseMusicBrainzArtistApplePortrait(mbid,
+                forwardResponse(mbid, forwardRelation(url)))?.link)
+        }
+        assertNull(parseMusicBrainzArtistApplePortrait(mbid,
+            forwardResponse(mbid, forwardRelation(storeUrl, ended = true)))?.link)
+        assertNull(parseMusicBrainzArtistApplePortrait(mbid,
+            forwardResponse(mbid, forwardRelation(storeUrl, type = "other")))?.link)
+    }
 
     private class Fake(var raw: String) : MusicBrainzArtistUrlLookup {
         val calls = mutableListOf<String>()
