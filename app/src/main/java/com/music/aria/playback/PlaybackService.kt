@@ -5759,17 +5759,26 @@ class PlaybackService : MediaLibraryService() {
         // Mark only as persisting until the durable IO operation confirms success.
         // A failed write leaves the watcher eligible to retry this occurrence.
         listenBrainzOccurrencePersistingId = occurrenceId
+        val outboxRevision = ListenBrainzOutbox.currentRevision
         try {
-            ListenBrainzOutbox.enqueueAsync(this,entry) { persisted ->
+            ListenBrainzOutbox.enqueueAsync(this,entry,expectedRevision=outboxRevision) { persisted ->
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (!serviceDestroyed && listenBrainzOccurrenceId == occurrenceId &&
                         listenBrainzOccurrencePersistingId == occurrenceId) {
-                        listenBrainzOccurrencePersistingId = null
-                        listenBrainzOccurrenceQueued = persisted
-                        if (!persisted) {
-                            Log.w("PlaybackService", "ListenBrainz outbox admission failed; threshold watcher will retry")
-                            if (player?.isPlaying == true && listenBrainzSong?.videoId == song.videoId)
-                                startListenBrainzThresholdWatcher()
+                        val sameAccountGeneration = ListenBrainzOutbox.currentRevision == outboxRevision &&
+                            AppSettings.listenBrainzToken.value == token
+                        if (!sameAccountGeneration) {
+                            // Disabling or changing accounts revokes this occurrence;
+                            // never retry it under a later account's credentials.
+                            listenBrainzOccurrencePersistingId = occurrenceId
+                        } else {
+                            listenBrainzOccurrencePersistingId = null
+                            listenBrainzOccurrenceQueued = persisted
+                            if (!persisted) {
+                                Log.w("PlaybackService", "ListenBrainz outbox admission failed; threshold watcher will retry")
+                                if (player?.isPlaying == true && listenBrainzSong?.videoId == song.videoId)
+                                    startListenBrainzThresholdWatcher()
+                            }
                         }
                     }
                 }
