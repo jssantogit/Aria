@@ -195,6 +195,44 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(3,calls)
     }
 
+    @Test fun sparseRoomYieldsToProductiveRoomWithoutLosingCursor(): Unit = runBlocking {
+        val g = gate()
+        val firstRoom = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"first"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val nextSparse = firstRoom.copy(position=firstRoom.position.copy(cursor="sparse-next"))
+        val secondRoom = firstRoom.copy(position=AppleMusicWebRoomContinuation(room.copy(id="999"),"second"))
+        val nextHealthy = secondRoom.copy(position=secondRoom.position.copy(cursor="healthy-next"))
+        val firstExtra = shelf.items.single().copy(browseId="apple_music_web:br:album:11")
+        val secondExtra = shelf.items.single().copy(browseId="apple_music_web:br:album:12")
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            { ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(shelf),listOf(firstRoom,secondRoom)))) },
+            { _,_,_ -> error("unexpected genre") },
+            readNext = { request ->
+                calls += request
+                val page = when(request) {
+                    firstRoom -> AmsEditorialPage(emptyList(),listOf(nextSparse))
+                    secondRoom -> AmsEditorialPage(listOf(shelf.copy(items=listOf(firstExtra))),listOf(nextHealthy))
+                    nextHealthy -> AmsEditorialPage(listOf(shelf.copy(items=listOf(secondExtra))))
+                    nextSparse -> AmsEditorialPage(emptyList())
+                    else -> error("Unexpected cursor")
+                }
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(page))
+            })
+        session.loadHome(); yield()
+        session.loadNext(null); yield()
+        assertEquals(mapOf(nextSparse to 1),session.state.value.paging[null]!!.zeroYieldStreaks)
+        session.loadNext(null); yield()
+        session.loadNext(null); yield()
+        assertEquals(listOf(firstRoom,secondRoom,nextHealthy),calls)
+        assertEquals(listOf(nextSparse),session.state.value.paging[null]!!.pending)
+        assertEquals(listOf(firstExtra,secondExtra),session.state.value.paging[null]!!.additional)
+        session.loadNext(null); yield()
+        assertEquals(nextSparse,calls.last())
+        assertFalse(session.state.value.paging[null]!!.hasMore)
+    }
+
     @Test fun targetedHomeContinuationConsumesOnlyTheRequestedRoom(): Unit = runBlocking {
         val g = gate()
         val release = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room, "release-cursor"),
