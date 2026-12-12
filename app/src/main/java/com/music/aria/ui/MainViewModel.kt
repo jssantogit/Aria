@@ -3397,7 +3397,7 @@ data class MusicBrainzGenreDiscoverySession(
         artistPublicTopJob = viewModelScope.launch(Dispatchers.IO) {
             val startedNanos = System.nanoTime()
             var firstVerifiedPublished = false
-            val popularity = try {
+            val popularity = if (access.chart == null) ListenBrainzArtistTopFetchResult.Unavailable else try {
                 listenBrainzPopularityClient.topRecordingsForArtist(id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -3410,7 +3410,7 @@ data class MusicBrainzGenreDiscoverySession(
             // ListenBrainz counts. Only source rows with this exact Artist MBID
             // qualify. This is not Spotify stream data, nor a full artist chart.
             val original = success?.recordings?.take(8).orEmpty()
-            val allTimeRanking = if (original.isEmpty() &&
+            val allTimeRanking = if (access.chart != null && original.isEmpty() &&
                 _detailStack.value.lastOrNull()?.browseId
                     ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
             ) try {
@@ -3443,7 +3443,9 @@ data class MusicBrainzGenreDiscoverySession(
                 val candidates = mutableListOf<com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit>()
                 withTimeoutOrNull(18_000L) {
                     var offset = 0
-                    for (pageIndex in 0 until 4) {
+                    // Without chart permission there is no reason to collect a
+                    // 100-recording popularity sample. Stop after one useful page.
+                    for (pageIndex in 0 until if (access.chart == null) 1 else 4) {
                         val result = musicBrainzSearch.searchRecordingsForArtistMbid(
                             id, limit = 25, offset = offset,
                         )
@@ -3466,7 +3468,7 @@ data class MusicBrainzGenreDiscoverySession(
                 val distinctHits = candidates.distinctBy { it.musicBrainzId }.take(100)
                 unrankedRows = canonicalUnrankedArtistRecordingRows(id, distinctHits)
                 val distinctCandidates = distinctHits.map { it.musicBrainzId }
-                val popularityBatch = if (distinctCandidates.isNotEmpty())
+                val popularityBatch = if (access.chart != null && distinctCandidates.isNotEmpty())
                     listenBrainzPopularityClient.recordingPopularity(distinctCandidates)
                 else null
                 if (popularityBatch is ListenBrainzPopularityFetchResult.Success) {
