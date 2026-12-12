@@ -114,6 +114,7 @@ class AppleMusicWebCuratorsTest {
     }
 
     @Test fun sparseSubgenresGetLargerBoundedPlaylistBudgetAndRequireActualYield() {
+        assertEquals(150,AMS_STYLE_PLAYLIST_HYDRATION_ID_BUDGET)
         assertEquals(6,amsStylePrimaryPlaylistCandidateLimit("death metal"))
         assertEquals(5,amsStylePrimaryPlaylistCandidateLimit("jazz fusion"))
         assertEquals(4,amsStylePrimaryPlaylistCandidateLimit("indie pop"))
