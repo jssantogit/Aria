@@ -80,8 +80,12 @@ class AppleMusicWebCuratorsTest {
     @Test fun verifiedBrazilianDeathMetalAndJazzFusionPlaylistsAreNominatedByExactIdentity() {
         val deathId = "pl.018ddac105ed408187a8f1297570a08d"
         val jazzId = "pl.9679c739b5bd40dc847bd212c03d5567"
+        val folkId = "pl.ad5fb94a637445e7913da978dbe91e55"
+        val indiePopId = "pl.9d8a8fd0612545f88a509e396c4f1d12"
         assertEquals(listOf(deathId), amsStylePublicPlaylistCandidates("death metal", "br"))
         assertEquals(listOf(jazzId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
+        assertEquals(listOf(folkId), amsStylePublicPlaylistCandidates("indie folk", "br"))
+        assertEquals(listOf(indiePopId), amsStylePublicPlaylistCandidates("indie pop", "br"))
         assertTrue(amsStylePublicPlaylistCandidates("death metal", "us").isEmpty())
         val death = AppleMusicWebItem(
             deathId, AppleMusicWebKind.PLAYLIST, "br", "Death metal: essenciais",
@@ -91,8 +95,18 @@ class AppleMusicWebCuratorsTest {
             jazzId, AppleMusicWebKind.PLAYLIST, "br", "Pioneiros do jazz fusion",
             artistName = "Apple Music", playlistType = "editorial",
         )
+        val folk = AppleMusicWebItem(
+            folkId, AppleMusicWebKind.PLAYLIST, "br", "Indie folk",
+            artistName = "Apple Music Indie", playlistType = "editorial",
+        )
+        val indiePop = AppleMusicWebItem(
+            indiePopId, AppleMusicWebKind.PLAYLIST, "br", "Indie Pop Essentials",
+            artistName = "Apple Music Alternative", playlistType = "editorial",
+        )
         assertTrue(amsVerifiedSearchedStylePlaylist(death, "death metal", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(jazz, "jazz fusion", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(folk, "indie folk", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(indiePop, "indie pop", "br"))
         assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(storefront = "us"), "jazz fusion", "br"))
         assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(playlistType = "user"), "jazz fusion", "br"))
     }
