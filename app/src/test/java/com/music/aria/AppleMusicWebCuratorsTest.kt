@@ -82,10 +82,12 @@ class AppleMusicWebCuratorsTest {
         val jazzId = "pl.9679c739b5bd40dc847bd212c03d5567"
         val folkId = "pl.ad5fb94a637445e7913da978dbe91e55"
         val indiePopId = "pl.9d8a8fd0612545f88a509e396c4f1d12"
+        val baroqueId = "pl.4f94ca7ffe7d48538bd0e2606f1d3bbb"
         assertEquals(listOf(deathId), amsStylePublicPlaylistCandidates("death metal", "br"))
         assertEquals(listOf(jazzId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
         assertEquals(listOf(folkId), amsStylePublicPlaylistCandidates("indie folk", "br"))
         assertEquals(listOf(indiePopId), amsStylePublicPlaylistCandidates("indie pop", "br"))
+        assertEquals(listOf(baroqueId), amsStylePublicPlaylistCandidates("baroque", "br"))
         assertTrue(amsStylePublicPlaylistCandidates("death metal", "us").isEmpty())
         val death = AppleMusicWebItem(
             deathId, AppleMusicWebKind.PLAYLIST, "br", "Death metal: essenciais",
@@ -103,10 +105,15 @@ class AppleMusicWebCuratorsTest {
             indiePopId, AppleMusicWebKind.PLAYLIST, "br", "Indie Pop Essentials",
             artistName = "Apple Music Alternative", playlistType = "editorial",
         )
+        val baroque = AppleMusicWebItem(
+            baroqueId, AppleMusicWebKind.PLAYLIST, "br", "Baroque Essentials",
+            artistName = "Apple Music Baroque", playlistType = "editorial",
+        )
         assertTrue(amsVerifiedSearchedStylePlaylist(death, "death metal", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(jazz, "jazz fusion", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(folk, "indie folk", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(indiePop, "indie pop", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(baroque, "baroque", "br"))
         assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(storefront = "us"), "jazz fusion", "br"))
         assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(playlistType = "user"), "jazz fusion", "br"))
     }
