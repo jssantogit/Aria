@@ -65,13 +65,22 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         val applicationStarted = SystemClock.elapsedRealtimeNanos()
         Diagnostics.install(this)
+        com.music.aria.ui.CatalogDecisionTrace.sink = object : com.music.aria.ui.CatalogDecisionTrace.Sink {
+            override fun enabled(): Boolean = Diagnostics.captureStatus().active
+            override fun detailEnabled(): Boolean = Diagnostics.diagnosticMode() == com.music.aria.diagnostics.DiagnosticMode.VERBOSE
+            override fun captureEpoch(): Long = Diagnostics.captureObservationEpoch()
+            override fun record(fields: Map<String, String>) {
+                Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "catalog_decision_v1", metadata = fields)
+            }
+        }
         // Install a fail-closed policy gate before any metadata network access.
         ProviderRuntime.install(this)
+        com.music.aria.diagnostics.RuntimePerformanceMonitor.install(this)
         if (BuildConfig.DEBUG) {
-            com.music.aria.diagnostics.RuntimePerformanceMonitor.install(this)
-            // Process-wide watchdog: no periodic work in non-debug builds.
             com.music.aria.diagnostics.MainThreadStallDetector.install()
             SourceResolver.traceReporter = StructuredSourceResolutionTraceReporter(Diagnostics.structuredTracer())
+        } else if (Diagnostics.captureStatus().active) {
+            com.music.aria.diagnostics.MainThreadStallDetector.captureChanged(true)
         }
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.

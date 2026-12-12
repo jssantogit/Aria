@@ -1649,7 +1649,7 @@ private fun AriaApp(
             }
         }
         when (refreshSource) {
-            catalogMb -> viewModel.loadCanonicalGenre(tag)
+            catalogMb -> viewModel.loadCanonicalGenre(tag, force)
             catalogDiscogs -> viewModel.discogsNativeCatalog.loadGenreEditorial(tag, force)
             com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->
                 viewModel.loadAmsGenreEditorial(tag, force)
@@ -3971,6 +3971,29 @@ private fun AriaApp(
                 playlistRoute != null -> playlistRoute
                 else -> "$TAB_KEY$selectedTab"
             }
+        com.music.aria.ui.CatalogPublicationObservation(
+            active = pageRouteKey == "$TAB_KEY$TAB_HOME",
+            provider = canonicalHomeEditorialSelection.admittedProvider,
+            surface = com.music.aria.ui.CatalogEditorialSurface.HOME,
+            scope = null,
+            state = canonicalHomeState,
+            expanded = catalogExpandedShelf != null,
+            loadingMore = when (canonicalHomeEditorialSelection.admittedProvider) {
+                catalogMb -> canonicalHomePaging.loading
+                catalogDiscogs -> discogsHomePaging.loading
+                catalogAms -> amsHomePaging?.loading == true
+                else -> false
+            },
+        )
+        com.music.aria.ui.CatalogPublicationObservation(
+            active = pageRouteKey == "$TAB_KEY$TAB_EXPLORE" && activeCanonicalGenre != null,
+            provider = canonicalGenreDisplay.editorialProvider,
+            surface = com.music.aria.ui.CatalogEditorialSurface.GENRE,
+            scope = activeCanonicalGenre?.tag,
+            state = canonicalGenreState,
+            expanded = catalogExpandedShelf != null,
+            loadingMore = genrePagingIsLoading,
+        )
         // AnimatedContent is the route authority. Remembered Library
         // and Playlist navigation states cannot both draw controls.
         // iTunes and Discogs share the same native catalog top-bar owner as
@@ -5688,9 +5711,6 @@ private fun AriaApp(
                         ) {
                             com.music.aria.diagnostics.DiagnosticsPanel(
                                 onBack = { settingsSubScreen = null },
-                                onShare = {
-                                    com.music.aria.ui.screens.DiagnosticsUiEntry.openShare(context)
-                                },
                                 embedded = true,
                             )
                         }

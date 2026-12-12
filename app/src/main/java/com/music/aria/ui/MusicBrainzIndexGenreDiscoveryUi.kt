@@ -38,7 +38,14 @@ internal fun rememberMusicBrainzInstalledIndexResolution(
         while (lease.isCurrent() && ProviderRuntime.gateOrNull() === owner) {
             val current = try {
                 withContext(Dispatchers.IO) {
-                    viewModel.refreshMusicBrainzIndexGenreDiscovery(tag)
+                    viewModel.refreshMusicBrainzIndexGenreDiscovery(tag) { partial ->
+                        withContext(Dispatchers.Main.immediate) {
+                            if (lease.isCurrent() && ProviderRuntime.gateOrNull() === owner &&
+                                viewModel.musicBrainzIndexEditorialGeneration(tag) == generation) {
+                                resolution = partial
+                            }
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

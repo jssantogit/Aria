@@ -47,12 +47,29 @@ internal fun parseListenBrainzSitewideArtistsForCache(raw: String, range: Listen
     val rows=payload.artists ?: return ListenBrainzSitewideParseResult.Invalid
     if (rows.size > 100) return ListenBrainzSitewideParseResult.Invalid
     val counts=linkedMapOf<String,Long>()
+    var invalidIdentity=0
+    var absentCount=0
+    var zeroCount=0
+    var duplicateCount=0
     for (row in rows) {
-        val id=row.id?.lowercase(Locale.ROOT)?.takeIf(exactArtistMbid::matches) ?: continue
-        val count=row.count ?: continue
-        if (count < 0L) return ListenBrainzSitewideParseResult.Invalid
-        if (count > 0L) counts[id]=maxOf(counts[id] ?: 0L,count)
+        val id=row.id?.lowercase(Locale.ROOT)?.takeIf(exactArtistMbid::matches)
+        if (id == null) { invalidIdentity++; continue }
+        val count=row.count
+        if (count == null) { absentCount++; continue }
+        if (count < 0L) {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("ranking_parser", "negative_count")
+            return ListenBrainzSitewideParseResult.Invalid
+        }
+        if (count > 0L) {
+            if (id in counts) duplicateCount++
+            counts[id]=maxOf(counts[id] ?: 0L,count)
+        } else zeroCount++
     }
+    if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow())
+        com.music.aria.ui.CatalogDecisionTrace.observeCurrent("ranking_parser", "decoded", mapOf(
+            "inputCount" to rows.size.toString(), "outputCount" to counts.size.toString(),
+            "count_invalidIdentity" to invalidIdentity.toString(), "count_missingCount" to absentCount.toString(),
+            "count_zeroCount" to zeroCount.toString(), "count_duplicateRows" to duplicateCount.toString()))
     return ListenBrainzSitewideParseResult.Success(
         counts.map { ListenBrainzSitewideRecording(it.key,it.value) }
             .sortedWith(compareByDescending<ListenBrainzSitewideRecording>{it.listenCount}.thenBy{it.recordingMbid}),

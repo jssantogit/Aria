@@ -67,6 +67,43 @@ class ListenBrainzPopularityClientTest {
         assertEquals(2, requests)
     }
 
+    @Test fun missingArtistAccessAndServerRejectionHaveDistinctDiagnosticReasons() = runBlocking {
+        val artist = "b7ffd2af-418f-4be2-bdd1-22f8b48613da"
+        val reasons = mutableListOf<String>()
+        val previous = com.music.aria.ui.CatalogDecisionTrace.sink
+        var revision: Long? = null
+        var requests = 0
+        val transport = object : ListenBrainzPopularityTransport {
+            override fun artistTopAccessVersion(): Long? = revision
+            override suspend fun recordingPopularity(recordingMbids: List<String>) =
+                ListenBrainzPopularityHttpResponse(503, "")
+            override suspend fun topRecordingsForArtist(artistMbid: String): ListenBrainzPopularityHttpResponse {
+                requests++
+                return ListenBrainzPopularityHttpResponse(403, "")
+            }
+        }
+        com.music.aria.ui.CatalogDecisionTrace.sink = object : com.music.aria.ui.CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun record(fields: Map<String, String>) {
+                if (fields["stage"] == "artist_top_access") fields["reason"]?.let { reasons.add(it) }
+            }
+        }
+        try {
+            val client = ListenBrainzPopularityClient(transport, ListenBrainzRateLimiter(waitMillis = {}),
+                nowMillis = { 1000L })
+            assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+            assertEquals(0, requests)
+            revision = 1L
+            assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+            assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+            assertEquals(1, requests)
+            assertEquals(listOf("authenticated_artist_access_not_configured", "http_forbidden",
+                "endpoint_authorization_cooldown"), reasons)
+        } finally {
+            com.music.aria.ui.CatalogDecisionTrace.sink = previous
+        }
+    }
+
     @Test fun artistAccessChangeDuringRetryDoesNotSendRequestUnderNewEpoch() = runBlocking {
         val artist = "b7ffd2af-418f-4be2-bdd1-22f8b48613da"
         var revision: Long? = 1L

@@ -39,6 +39,32 @@ class MusicBrainzCompactShardResolutionTest {
         lookup(candidates.single { it.recordingMbid == mbid })
     }
 
+    @Test fun progressivePublicationContainsOnlyVerifiedCandidatesInFinalOrder() = runBlocking {
+        val progress = mutableListOf<MusicBrainzShardResolution>()
+        val final = resolveMusicBrainzCompactShard(verified(), 3, 5, 3600,
+            { snapshot + 60 }, { true }, onProgress = { progress += it }) { mbid ->
+            observed(rows.single { it.recordingMbid == mbid })
+        }
+        assertEquals(listOf(1, 2), progress.map { it.candidates.size })
+        assertTrue(progress.all { it.status == MusicBrainzShardResolutionStatus.IN_PROGRESS })
+        progress.forEach { partial -> assertEquals(final.candidates.take(partial.candidates.size), partial.candidates) }
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED, final.status)
+    }
+
+    @Test fun progressivePublicationNeverEmitsRejectedOrRevokedCandidate() = runBlocking {
+        var allowed = true
+        val progress = mutableListOf<MusicBrainzShardResolution>()
+        val final = resolveMusicBrainzCompactShard(verified(), 3, 5, 3600,
+            { snapshot + 60 }, { allowed }, onProgress = { progress += it }) { mbid ->
+            if (mbid != id(1)) allowed = false
+            observed(rows.single { it.recordingMbid == mbid })
+        }
+        assertEquals(1, progress.size)
+        assertEquals(id(1), progress.single().candidates.single().candidate.recordingMbid)
+        assertEquals(MusicBrainzShardResolutionStatus.NOT_AUTHORIZED, final.status)
+        assertTrue(final.candidates.isEmpty())
+    }
+
     @Test fun strictVoteTiersAndLeadDiversityPreserveSnapshotRanking() = runBlocking {
         val r = resolve { observed(it, if (it.recordingMbid == id(1)) 1 else 99) }
         assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED, r.status)

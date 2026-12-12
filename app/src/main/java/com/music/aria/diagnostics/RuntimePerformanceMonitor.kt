@@ -41,8 +41,9 @@ internal fun frameBudgetNanosForRefreshRate(refreshRateHz: Float): Long {
  * boundaries turn those counters into diagnostics events.
  */
 internal object RuntimePerformanceMonitor : RuntimePerformanceUiContext.Sink {
-    private val worker = HandlerThread("runtime-performance").apply { start() }
-    private val handler = Handler(worker.looper)
+    private val worker = lazy { HandlerThread("runtime-performance").apply { start() } }
+    private val handlerDelegate = lazy { Handler(worker.value.looper) }
+    private val handler: Handler get() = handlerDelegate.value
     private val lock = Any()
     private val surfaces = RuntimePerformanceSurfaceStack("activity_start")
 
@@ -152,6 +153,20 @@ internal object RuntimePerformanceMonitor : RuntimePerformanceUiContext.Sink {
             app.registerActivityLifecycleCallbacks(lifecycleCallbacks)
             RuntimePerformanceUiContext.install(this)
             installed = true
+        }
+    }
+
+    /** Capture may start from an IO settings action while the Activity is already visible. */
+    fun captureChanged() {
+        if (!installed) return
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            synchronized(lock) {
+                if (!Diagnostics.captureStatus().active) {
+                    session.flush()
+                    uiActivityWindow.flush()
+                }
+                refreshSamplingLocked()
+            }
         }
     }
 
@@ -311,7 +326,7 @@ internal object RuntimePerformanceMonitor : RuntimePerformanceUiContext.Sink {
     }
 
     private fun stopSamplingLocked() {
-        handler.removeCallbacks(periodicFlush)
+        if (handlerDelegate.isInitialized()) handler.removeCallbacks(periodicFlush)
         if (frameListenerRegistered) {
             sampledWindow?.removeOnFrameMetricsAvailableListener(frameListener)
             frameListenerRegistered = false

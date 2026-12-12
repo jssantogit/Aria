@@ -82,6 +82,9 @@ class MusicBrainzIndexPackageProvisionerTest {
             assertNull(installed.discoveryDescriptor(tag, UUID(9, 9)))
             assertNull(installed.discoveryDescriptor("different tag", genre))
             assertNull(installed.discoveryDescriptor(tag, genre, 24))
+            assertEquals("genre_not_in_manifest", installed.discoveryDescriptorMiss("different tag", genre))
+            assertEquals("genre_identity_mismatch", installed.discoveryDescriptorMiss(tag, UUID(9, 9)))
+            assertEquals("target_not_in_manifest", installed.discoveryDescriptorMiss(tag, genre, 24))
             assertEquals(installed.floor, store.tryCurrentFloor())
         } finally {
             directory.toFile().deleteRecursively()

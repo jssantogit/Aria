@@ -10,6 +10,7 @@ data class DiagnosticReportV2Input(
     val evictedMemoryEvents: Long,
     val ioFailures: Long? = null,
     val captureRotations: Long? = null,
+    val captureEvictions: Long? = null,
 )
 
 data class DiagnosticReportEvent(
@@ -23,7 +24,7 @@ data class DiagnosticReportEvent(
     val source: String,
 ) {
     /** Fixed-field JSON only: no raw message, URL, track ID, exception or metadata. */
-    fun toJsonLine(): String = buildString {
+    fun toJsonLine(attributes: Map<String, String> = emptyMap()): String = buildString {
         append("{\"schema\":2")
         append(",\"session\":\"").append(jsonToken(sessionId)).append('"')
         append(",\"sequence\":").append(sequence)
@@ -32,7 +33,16 @@ data class DiagnosticReportEvent(
         append(",\"level\":\"").append(level.name.lowercase()).append('"')
         append(",\"category\":\"").append(category.name.lowercase()).append('"')
         append(",\"name\":\"").append(jsonToken(name)).append('"')
-        append(",\"origin\":\"").append(source).append("\"}")
+        append(",\"origin\":\"").append(source).append('"')
+        if (attributes.isNotEmpty()) {
+            append(",\"attributes\":{")
+            attributes.entries.forEachIndexed { index, (key, value) ->
+                if (index != 0) append(',')
+                append('"').append(jsonToken(key)).append("\":\"").append(jsonToken(value)).append('"')
+            }
+            append('}')
+        }
+        append('}')
     }
 }
 
@@ -45,6 +55,7 @@ data class DiagnosticReportV2(
     val evictedMemoryEvents: Long,
     val ioFailures: Long?,
     val captureRotations: Long?,
+    val captureEvictions: Long? = null,
 ) {
     val incidentCount: Int get() = events.count { it.level == DiagnosticLevel.WARN || it.level == DiagnosticLevel.ERROR }
 
@@ -59,6 +70,7 @@ data class DiagnosticReportV2(
         appendLine("ring_evictions=" + evictedMemoryEvents)
         appendLine("io_failures=" + (ioFailures?.toString() ?: "unknown"))
         appendLine("capture_rotations=" + (captureRotations?.toString() ?: "unknown"))
+        appendLine("capture_evictions=" + (captureEvictions?.toString() ?: "unknown"))
         appendLine("note=historical capture loss before process start is unknown")
     }
 
@@ -110,13 +122,14 @@ data class DiagnosticReportV2(
                 integrityStatus = when {
                     !input.flushComplete -> "partial_flush_timeout"
                     input.rejectedWrites > 0L || input.evictedMemoryEvents > 0L ||
-                        (input.ioFailures ?: 0L) > 0L -> "partial_known_losses"
+                        (input.ioFailures ?: 0L) > 0L || (input.captureEvictions ?: 0L) > 0L -> "partial_known_losses"
                     else -> "complete"
                 },
                 rejectedWrites = input.rejectedWrites,
                 evictedMemoryEvents = input.evictedMemoryEvents,
                 ioFailures = input.ioFailures,
                 captureRotations = input.captureRotations,
+                captureEvictions = input.captureEvictions,
             )
         }
 
@@ -125,7 +138,7 @@ data class DiagnosticReportV2(
         )
         private val captureSession = Regex("""(?:^|\s)session=(\S+)""")
 
-        private fun parseCapture(line: String): DiagnosticReportEvent? {
+        internal fun parseCapture(line: String): DiagnosticReportEvent? {
             val header = captureHeader.find(line) ?: return null
             val session = captureSession.find(line)?.groupValues?.get(1) ?: return null
             val time = runCatching { Instant.parse(header.groupValues[1]).toEpochMilli() }.getOrNull() ?: return null
@@ -151,3 +164,32 @@ private fun jsonToken(value: String): String = DiagnosticSanitizer.freeText(valu
     .filter { it.code in 32..126 }
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
+
+/** Only the typed catalog diagnostic contract is projected; never parse arbitrary legacy fields. */
+private val catalogAttributeKeys = setOf("catalogFlow", "catalogProvider", "surface", "operation", "stage",
+        "reason", "inputCount", "outputCount", "role", "cards", "artworkDeclared", "genreLabel",
+        "nativeDestination", "position", "genreRef", "imageRef", "durationMs",
+        "dataSource", "unavailableLookups", "rejectedEvidence", "cardRef", "shelfRef",
+        "cardOccurrences", "expanded", "loadingMore", "candidateRef", "snapshotCandidates", "lookupBudget", "targetCount",
+        "parentCatalogFlow", "snapshotRef", "moduleCount", "pendingCount", "rejectedCount", "pageCount",
+        "declaredImageRef", "imageRequestRef", "layout", "limit", "offset", "sourceTotal", "nextOffset", "hasNext",
+        "parsedRows", "selectedRows", "attempts", "roomKind", "unresolvedReferences", "distinctCandidates", "roomFailures", "range", "fromCache", "evidenceKnown", "evidenceUnknown", "httpStatus", "count_requested")
+private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "failureKind", "duration", "catalogFlow", "parentCatalogFlow", "genreRef", "genreLabel")
+private val frameAttributeKeys = setOf("context", "frames", "overBudget", "overBudgetPercent", "p50Ms", "p90Ms", "p95Ms", "p99Ms", "maxMs", "over33Ms", "over50Ms", "over100Ms", "over250Ms", "over500Ms", "refreshRateHz", "frameBudgetMs")
+private val stallAttributeKeys = setOf("severity", "duration")
+private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
+internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {
+    val keys = when (eventName) {
+        "catalog_decision_v1" -> catalogAttributeKeys
+        "metadata_http" -> httpAttributeKeys
+        "runtime_frame_window" -> frameAttributeKeys
+        "main_thread_stall" -> stallAttributeKeys
+        else -> return emptyMap()
+    }
+    return typedAttributePattern.findAll(line).mapNotNull { match ->
+            val key = match.groupValues[1]
+            val value = match.groupValues[2]
+            if (key in keys || (eventName == "catalog_decision_v1" && key.startsWith("count_") &&
+                (value.toLongOrNull() != null || value == "true" || value == "false" || key == "count_reason" || key == "count_read"))) key to value else null
+        }.toMap()
+}

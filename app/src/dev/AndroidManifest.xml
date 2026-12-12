@@ -11,20 +11,5 @@
             android:authorities="${applicationId}.canonical-catalog-init"
             android:exported="false" />
 
-        <activity
-            android:name="com.music.aria.diagnostics.DiagnosticsActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:label="Aria Diagnostics" />
-
-        <provider
-            android:name="com.music.aria.diagnostics.DiagnosticsFileProvider"
-            android:authorities="${applicationId}.diagnostics-files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/diagnostics_file_paths" />
-        </provider>
     </application>
 </manifest>

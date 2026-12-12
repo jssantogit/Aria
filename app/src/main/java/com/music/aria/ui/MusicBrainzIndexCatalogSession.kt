@@ -4,7 +4,10 @@ import com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime
 import com.music.aria.data.catalog.metadata.MusicBrainzShardLookupAdapter
 import com.music.aria.data.catalog.metadata.MusicBrainzShardResolution
 import com.music.aria.data.catalog.metadata.discoveryDescriptor
+import com.music.aria.data.catalog.metadata.discoveryDescriptorMiss
+import kotlinx.coroutines.CancellationException
 import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.BuiltInProviderKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -59,18 +62,40 @@ internal class MusicBrainzIndexCatalogSession(
     suspend fun refresh(
         route: String, exactTag: String, nativeGenreMbid: UUID?, editorialGeneration: Long,
         isEditorialCurrent: () -> Boolean,
+        onProgress: (suspend (MusicBrainzShardResolution) -> Unit)? = null,
     ): MusicBrainzShardResolution? {
-        if (!mutex.tryLock()) return null
+        val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, "index_refresh", exactTag)
+        trace?.event("index", "requested")
+        fun miss(reason: String): MusicBrainzShardResolution? {
+            trace?.event("index", reason)
+            return null
+        }
+        // Capture the visibility epoch BEFORE waiting. An A → B → A navigation
+        // must not revive a queued request for the first A.
+        val visible = visibility
+        fun routeCurrent() = visible.route == route && visibility == visible && isEditorialCurrent()
+        if (!routeCurrent() || exactTag.isBlank()) return miss("stale_route_or_empty_tag")
+        // Waiting remains cancellable and must not consume the retry budget.
         try {
-            val visible = visibility
-            fun routeCurrent() = visible.route == route && visibility == visible && isEditorialCurrent()
-            if (!routeCurrent() || exactTag.isBlank()) return null
-            val config = MusicBrainzIndexAndroidRuntime.current() ?: return null
-            val owner = ProviderRuntime.gateOrNull() ?: return null
-            val lease = acquireMusicBrainzIndexGenreDiscoveryLease(owner) ?: return null
+            mutex.lock()
+        } catch (cancelled: CancellationException) {
+            trace?.event("index", "cancelled_waiting_for_session")
+            throw cancelled
+        }
+        fun observed(reason: String, resolution: MusicBrainzShardResolution) {
+            trace?.event("index", reason, resolution.attemptedLookups, resolution.candidates.size,
+                counts = mapOf("unavailableLookups" to resolution.unavailableLookups,
+                    "rejectedEvidence" to resolution.rejectedEvidence))
+            trace?.event("index_status", resolution.status.name)
+        }
+        try {
+            if (!routeCurrent()) return miss("stale_route_after_wait")
+            val config = MusicBrainzIndexAndroidRuntime.current() ?: return miss("runtime_unavailable")
+            val owner = ProviderRuntime.gateOrNull() ?: return miss("gate_unavailable")
+            val lease = acquireMusicBrainzIndexGenreDiscoveryLease(owner) ?: return miss("lease_denied")
             fun authorized() = routeCurrent() && ProviderRuntime.gateOrNull() === owner &&
                 lease.isCurrent() && MusicBrainzIndexAndroidRuntime.current() === config
-            if (!authorized()) return null
+            if (!authorized()) return miss("authorization_or_generation_changed")
 
             val previous = published?.takeIf {
                 it.visibility == visible && it.editorialGeneration == editorialGeneration
@@ -79,12 +104,15 @@ internal class MusicBrainzIndexCatalogSession(
                 val current = previous.coordinator.currentResolution(
                     previous.session, previous.currentRequest, wallClock(), LIVE_PROOF_SECONDS,
                 )
-                if (!authorized()) return null
-                if (current?.candidates?.isNotEmpty() == true) return current
+                if (!authorized()) return miss("authorization_or_generation_changed")
+                if (current?.candidates?.isNotEmpty() == true) {
+                    observed("reused_current_resolution", current)
+                    return current
+                }
             }
             published = null
             val now = monotonicClock()
-            if (lastAttempt?.blocks(now, RETRY_MILLIS) == true) return null
+            if (lastAttempt?.blocks(now, RETRY_MILLIS) == true) return miss("retry_suppressed")
             // Capture the old lease/owner/config/route closure. A revoked lease
             // can never delay an otherwise newly authorized index attempt.
             lastAttempt = MusicBrainzIndexRetryWindow(now, ::authorized)
@@ -92,31 +120,53 @@ internal class MusicBrainzIndexCatalogSession(
             val unregister = lease.cancelJobOnRevoke(job)
             try {
                 val prepared = withContext(Dispatchers.IO) {
-                    if (!authorized()) return@withContext null
+                    if (!authorized()) { miss("authorization_or_generation_changed"); return@withContext null }
                     val manifest = config.prepareManifest(
                         wallClock(), MAX_SNAPSHOT_SECONDS, ::authorized,
-                    ) ?: return@withContext null
-                    val descriptor = manifest.discoveryDescriptor(exactTag, nativeGenreMbid) ?: return@withContext null
+                    )
+                    if (manifest == null) { miss("manifest_unavailable"); return@withContext null }
+                    trace?.event("index", "manifest_ready", counts = mapOf("count_entries" to manifest.entries.size))
+                    val descriptor = manifest.discoveryDescriptor(exactTag, nativeGenreMbid)
+                    if (descriptor == null) {
+                        miss(manifest.discoveryDescriptorMiss(exactTag, nativeGenreMbid))
+                        return@withContext null
+                    }
                     val coordinator = MusicBrainzInstalledIndexDiscoveryCoordinator(
                         config.store, MusicBrainzShardLookupAdapter(), clock = wallClock,
                         maxSnapshotAgeSeconds = MAX_SNAPSHOT_SECONDS,
                     )
                     coordinator to descriptor
                 } ?: return null
+                trace?.event("index", "descriptor_ready")
                 currentCoroutineContext().ensureActive()
-                if (!authorized()) return null
+                if (!authorized()) return miss("authorization_or_generation_changed")
                 val (coordinator, descriptor) = prepared
                 val request = MusicBrainzIndexGenreDiscoveryRequest(route, editorialGeneration, descriptor)
                 fun activeRequest() = request.takeIf { authorized() }
-                val session = coordinator.resolve(request, ::activeRequest) ?: return null
+                val session = CatalogDecisionTrace.within(trace) {
+                    coordinator.resolve(request, ::activeRequest, onProgress = if (onProgress == null) null else { partial ->
+                        val resolution = coordinator.currentResolution(partial, ::activeRequest, wallClock(), LIVE_PROOF_SECONDS)
+                        if (resolution != null && resolution.candidates.isNotEmpty() && authorized()) {
+                            published = Published(visible, editorialGeneration, coordinator, partial, ::activeRequest)
+                            if (authorized()) {
+                                observed("published_progress", resolution)
+                                onProgress(resolution)
+                            }
+                        }
+                    })
+                } ?: return miss("shard_resolution_unavailable")
                 val resolution = coordinator.currentResolution(
                     session, ::activeRequest, wallClock(), LIVE_PROOF_SECONDS,
-                ) ?: return null
+                ) ?: return miss("live_resolution_unavailable")
                 currentCoroutineContext().ensureActive()
-                if (!authorized()) return null
+                if (!authorized()) return miss("authorization_or_generation_changed")
                 published = Published(visible, editorialGeneration, coordinator, session, ::activeRequest)
-                if (!authorized()) return null
+                if (!authorized()) return miss("authorization_or_generation_changed")
+                observed("published", resolution)
                 return resolution
+            } catch (cancelled: CancellationException) {
+                trace?.event("index", "cancelled")
+                throw cancelled
             } finally {
                 unregister()
             }

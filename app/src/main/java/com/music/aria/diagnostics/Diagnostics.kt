@@ -33,11 +33,12 @@ object Diagnostics {
     private const val KEY_DIAGNOSTIC_MODE = "diagnostic_mode"
     private const val BUFFER_CAPACITY = 1_000
     private const val WRITER_QUEUE_CAPACITY = 512
-    private const val MAX_CAPTURE_BYTES = 2L * 1024L * 1024L
+    private const val MAX_CAPTURE_BYTES = 8L * 1024L * 1024L
+    private const val MAX_CAPTURE_SEGMENTS = 16
     private const val MAX_ERROR_CHARS = DiagnosticSanitizer.MAX_TEXT_CHARS
     private const val MAX_CRASH_EVENTS = 200
     private const val MAX_CRASH_CHARS = 512_000
-    private const val DEFAULT_CAPTURE_MILLIS = 60L * 60L * 1_000L
+    private const val DEFAULT_CAPTURE_MILLIS = 6L * 60L * 60L * 1_000L
 
     data class CaptureStatus(
         val active: Boolean,
@@ -82,6 +83,7 @@ object Diagnostics {
             fileStore = DiagnosticFileStore(
                 rootDir = File(app.filesDir, "diagnostics"),
                 maxCaptureBytes = MAX_CAPTURE_BYTES,
+                maxCaptureSegments = MAX_CAPTURE_SEGMENTS,
             )
             restoreDiagnosticMode(app)
             restoreCaptureWindow(app)
@@ -249,6 +251,9 @@ object Diagnostics {
         }
         CatalogCoverTelemetry.process.reset()
         captureWindow = CaptureWindow(expiresAt)
+        captureObservationRevision.incrementAndGet()
+        RuntimePerformanceMonitor.captureChanged()
+        MainThreadStallDetector.captureChanged(true)
         event(
             category = DiagnosticCategory.APP,
             name = "capture_started",
@@ -266,6 +271,8 @@ object Diagnostics {
             event(category = DiagnosticCategory.APP, name = "capture_stopped")
         }
         captureWindow = null
+        RuntimePerformanceMonitor.captureChanged()
+        MainThreadStallDetector.captureChanged(false)
         val removed = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_CAPTURE_EXPIRES_AT)
@@ -280,6 +287,9 @@ object Diagnostics {
         }
         return captureStatus()
     }
+
+    private val captureObservationRevision = java.util.concurrent.atomic.AtomicLong()
+    fun captureObservationEpoch(): Long = captureObservationRevision.get()
 
     fun captureStatus(nowEpochMillis: Long = System.currentTimeMillis()): CaptureStatus {
         val window = captureWindow
@@ -297,6 +307,7 @@ object Diagnostics {
 
     /** Clears memory, capture segments, exports and retained crash. Capture mode itself stays enabled. */
     fun clear() {
+        captureObservationRevision.incrementAndGet()
         buffer.clear()
         CatalogCoverTelemetry.process.reset()
         writer.runControl { fileStore?.clear() }
@@ -316,12 +327,12 @@ object Diagnostics {
         val flushComplete = writer.awaitWritesIssuedBeforeCall(timeoutMillis = 2_000L)
         val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val snapshot = buffer.snapshot()
-        return store.createExport(
+        return store.createZipExport(
             metadataLines = reportMetadataLines() +
                 DiagnosticAndroidExitProbe.summary(application) +
                 "captureFlushStatus=${DiagnosticCaptureIntegrity.flushStatus(flushComplete)}",
             recentEventLines = snapshot.map(DiagnosticFormatter::format),
-            fileName = "aria-diagnostics-$timestamp.txt",
+            fileName = "aria-diagnostics-$timestamp-${UUID.randomUUID().toString().take(8)}.zip",
             reportV2Input = DiagnosticReportV2Input(
                 recentEvents = snapshot,
                 flushComplete = flushComplete,
@@ -329,6 +340,7 @@ object Diagnostics {
                 evictedMemoryEvents = buffer.evictedCount,
                 ioFailures = writer.failedWrites,
                 captureRotations = store.captureRotationsSinceOpen,
+                captureEvictions = store.captureEvictionsSinceOpen,
             ),
             incidentReport = DiagnosticIncidentTriage.build(
                 events = snapshot,
@@ -347,10 +359,10 @@ object Diagnostics {
 
     private fun record(event: DiagnosticEvent) {
         val numbered = buffer.append(event)
-        val line = DiagnosticFormatter.format(numbered)
-        if (BuildConfig.DEBUG) logcat(numbered.level, line)
+        // Release producers must not format every persisted event on the UI thread.
+        if (BuildConfig.DEBUG) logcat(numbered.level, DiagnosticFormatter.format(numbered))
         if (isCaptureActive(event.epochMillis)) {
-            writer.offer { fileStore?.appendCapture(line) }
+            writer.offer { fileStore?.appendCapture(DiagnosticFormatter.format(numbered)) }
         }
     }
 
@@ -442,6 +454,14 @@ object Diagnostics {
             "captureActive=${status.active}",
             "captureExpiresAt=${status.expiresAtEpochMillis ?: 0L}",
             "droppedPersistenceWrites=${writer.droppedWrites}",
+            "offeredPersistenceWrites=${writer.offeredWrites}",
+            "failedPersistenceWrites=${writer.failedWrites}",
+            "writerQueueCapacity=$WRITER_QUEUE_CAPACITY",
+            "writerQueuePeakObserved=${writer.peakObservedQueueDepth}",
+            "writerQueueDepthAtMetadata=${writer.observedQueueDepth}",
+            "captureSegmentBytes=$MAX_CAPTURE_BYTES",
+            "captureMaxSegments=$MAX_CAPTURE_SEGMENTS",
+            "captureMaxBytes=${MAX_CAPTURE_BYTES * MAX_CAPTURE_SEGMENTS}",
         )
     }
 

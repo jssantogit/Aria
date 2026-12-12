@@ -9,6 +9,11 @@ import com.music.aria.download.Downloads
 
 /** The shared pages' settings and downloads, answered from the phone's own stores. */
 object AndroidAppUiHost : AppUiHost {
+    override fun catalogArtworkObservationEnabled(): Boolean = CatalogDecisionTrace.enabled()
+    override fun observeCatalogArtwork(route: String?, declared: String?, requested: String?, stage: String, layout: String) {
+        CatalogDecisionTrace.artwork(route, declared, requested, stage, layout)
+    }
+
     override val swipeToPlayNext = AppSettings.swipeToPlayNext
     override val homeRecentsViewType = AppSettings.homeRecentsViewType
     override fun setHomeRecentsViewType(value: LibraryViewType) = AppSettings.setHomeRecentsViewType(value)

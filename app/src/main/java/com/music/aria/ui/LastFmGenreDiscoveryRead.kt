@@ -20,21 +20,29 @@ internal suspend fun <T> readLastFmGenreDiscovery(
     gate: () -> ProviderPolicyGate? = { ProviderRuntime.gateOrNull() },
     currentProofs: () -> List<T>,
 ): LastFmGenreDiscoverySnapshot<T>? {
+    val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.LASTFM, CatalogEditorialSurface.GENRE, "community_read", route)
+    fun miss(reason: String): LastFmGenreDiscoverySnapshot<T>? {
+        trace?.event("community_read", reason)
+        return null
+    }
     if (route.isBlank() || label.isBlank() || provider !in setOf(
             BuiltInProviderKeys.ITUNES, BuiltInProviderKeys.APPLE_MUSIC_WEB,
             BuiltInProviderKeys.DISCOGS, BuiltInProviderKeys.MUSICBRAINZ,
-        )) return null
+        )) return miss("invalid_scope_or_provider")
     val capabilities = lastFmGenreDiscoveryCapabilities(provider)
-    val owner = gate() ?: return null
-    val lease = ProviderReadLease.acquire(owner, capabilities) ?: return null
+    val owner = gate() ?: return miss("gate_unavailable")
+    val lease = ProviderReadLease.acquire(owner, capabilities) ?: return miss("lease_denied")
     fun currentLease() = gate() === owner && lease.isCurrent()
     val requested = currentProofs().distinct()
-    if (requested.isEmpty() || !currentLease()) return null
-    val result = reader.readTopTracks(label) as? LastFmGenreTrackRead.Success ?: return null
-    if (!currentLease()) return null
+    if (requested.isEmpty() || !currentLease()) return miss("empty_proofs_or_revoked")
+    trace?.event("community_read", "requested", input = requested.size)
+    val result = CatalogDecisionTrace.within(trace) { reader.readTopTracks(label) } as? LastFmGenreTrackRead.Success
+        ?: return miss("no_verified_response")
+    if (!currentLease()) return miss("revoked_after_read")
     val live = currentProofs().toSet()
     if (requested.none { it in live } || !currentLease() ||
-        !reader.isCurrentTrackRead(label, result)) return null
+        !reader.isCurrentTrackRead(label, result)) return miss("stale_proofs_or_snapshot")
+    trace?.event("community_read", "accepted", requested.size, result.hints.size)
     // Retain the entire original batch to allow the selector to detect conflicts.
     return LastFmGenreDiscoverySnapshot(route, label, provider, requested, result.hints) {
         currentLease() && reader.isCurrentTrackRead(label, result)

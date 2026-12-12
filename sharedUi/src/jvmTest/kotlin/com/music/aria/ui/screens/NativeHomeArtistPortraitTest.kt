@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeHomeArtistPortraitTest {
+    @Test fun nativeAmsPortraitKeepsItsProviderVerifiedCdnVariant() {
+        val url = "https://is1-ssl.mzstatic.com/image/thumb/example/400x400cc.jpg"
+        org.junit.Assert.assertEquals(url, nativeShelfArtworkModel("apple_music_web:br:artist:123", url))
+        org.junit.Assert.assertNull(nativeShelfArtworkModel("itunes:br:artist:123", url))
+    }
+
     @Test fun typedArtistRoutesUseTheSameCircularShelfGeometry() {
         assertTrue(homeShelfUsesArtistPortrait("catalog:ARTIST:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
         assertTrue(homeShelfUsesArtistPortrait("itunes:br:artist:123"))

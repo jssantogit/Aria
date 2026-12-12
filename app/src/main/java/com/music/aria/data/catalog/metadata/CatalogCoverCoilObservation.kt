@@ -6,6 +6,7 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import java.net.URI
+import com.music.aria.ui.CatalogDecisionTrace
 
 /**
  * Observe bitmap loading for trusted Cover Art Archive image requests, not
@@ -47,14 +48,33 @@ internal class CatalogCoverCoilEventListenerFactory(
         if (!archive && !apple) return EventListener.NONE
         return object : EventListener() {
             private var startedAt: Long? = null
+            private var imageRef: String? = null
+            private var requestRef: String? = null
+
+            private fun observe(reason: String, duration: Long? = null, source: String? = null) {
+                val ref = imageRef ?: return
+                if (!CatalogDecisionTrace.enabled()) return
+                val fields = linkedMapOf("catalogProvider" to if (archive) "caa" else "apple_cdn",
+                    "operation" to "image_decode", "stage" to "coil", "reason" to reason, "imageRef" to ref)
+                requestRef?.let { fields["imageRequestRef"] = it }
+                duration?.let { fields["durationMs"] = it.toString() }
+                source?.let { fields["dataSource"] = it }
+                CatalogDecisionTrace.recordAggregate(fields)
+            }
 
             override fun onStart(request: ImageRequest) {
                 startedAt = elapsedMs()
+                imageRef = if (CatalogDecisionTrace.enabled()) {
+                    CatalogDecisionTrace.scopeRef(request.data.toString())
+                } else null
+                requestRef = imageRef?.let { CatalogDecisionTrace.nextImageRequestRef() }
+                observe("started")
                 if (archive) telemetry.recordImageStart()
             }
 
             override fun onCancel(request: ImageRequest) {
                 if (startedAt != null) {
+                    observe("cancelled", (elapsedMs() - requireNotNull(startedAt)).coerceAtLeast(0L))
                     startedAt = null
                     if (archive) telemetry.recordImageCancellation()
                     if (apple) appleTelemetry.recordCoilImageCancellation()
@@ -73,6 +93,7 @@ internal class CatalogCoverCoilEventListenerFactory(
                 val start = startedAt ?: return
                 startedAt = null
                 val duration = (elapsedMs() - start).coerceAtLeast(0L)
+                observe(if (success) "decoded" else "failed", duration, source)
                 if (archive) telemetry.recordImageResult(
                     success = success, durationMs = duration, source = source,
                 )

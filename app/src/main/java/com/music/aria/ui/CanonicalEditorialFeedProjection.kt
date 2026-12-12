@@ -356,7 +356,7 @@ internal fun projectCanonicalGenreDisplay(
         BuiltInProviderKeys.ITUNES to appleState,
         BuiltInProviderKeys.DISCOGS to nonEmptyEditorialShelfState(discogsByTag[tag]),
         BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsByTag[tag]),
-    ), surface = CatalogEditorialSurface.GENRE)
+    ), surface = CatalogEditorialSurface.GENRE, scope = tag)
     val initialReleases = (chosen.state as? UiState.Success)?.data.orEmpty()
     val releases = if (chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsGenreWithPlaylistContinuation(initialReleases,amsPagingByTag[tag]) else initialReleases
@@ -464,6 +464,18 @@ internal fun projectCanonicalGenreDisplay(
         )
     } else base
     val displayed = enrichedBase + listOfNotNull(community)
+    val diagnostic = CatalogDecisionTrace.begin(chosen.admittedProvider, CatalogEditorialSurface.GENRE, "genre_supplements", tag)
+    diagnostic?.event("supplement", if (hasDirectMemberArtists) "native_artists_already_present"
+        else if (knownArtists != null) "artist_rail_admitted" else "artist_rail_unavailable",
+        output = knownArtists?.items?.size ?: 0)
+    diagnostic?.event("supplement", if (!genrePopularityAuthorized) "popularity_not_authorized"
+        else if (popular == null) "popularity_no_verified_cards" else "popularity_rail_admitted",
+        output = popular?.items?.size ?: 0)
+    diagnostic?.event("supplement", if (signedIndex != null) "signed_index_admitted"
+        else if (community != null) "community_rail_admitted"
+        else if (enrichedBase != base) "community_reordered_existing" else "community_no_new_rail",
+        output = community?.items?.size ?: 0)
+    diagnostic?.snapshot("genre_display", "projected", displayed)
     val state = when {
         displayed.isNotEmpty() -> UiState.Success(displayed)
         chosen.state is UiState.Loading -> UiState.Loading
