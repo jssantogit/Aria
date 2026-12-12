@@ -77,6 +77,26 @@ class AppleMusicWebCuratorsTest {
         assertFalse(amsExactStylePlaylistTitle("Black Metal Hits", "death metal"))
     }
 
+    @Test fun verifiedBrazilianDeathMetalAndJazzFusionPlaylistsAreNominatedByExactIdentity() {
+        val deathId = "pl.018ddac105ed408187a8f1297570a08d"
+        val jazzId = "pl.9679c739b5bd40dc847bd212c03d5567"
+        assertEquals(listOf(deathId), amsStylePublicPlaylistCandidates("death metal", "br"))
+        assertEquals(listOf(jazzId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
+        assertTrue(amsStylePublicPlaylistCandidates("death metal", "us").isEmpty())
+        val death = AppleMusicWebItem(
+            deathId, AppleMusicWebKind.PLAYLIST, "br", "Death metal: essenciais",
+            artistName = "Apple Music Metal", playlistType = "editorial",
+        )
+        val jazz = AppleMusicWebItem(
+            jazzId, AppleMusicWebKind.PLAYLIST, "br", "Pioneiros do jazz fusion",
+            artistName = "Apple Music", playlistType = "editorial",
+        )
+        assertTrue(amsVerifiedSearchedStylePlaylist(death, "death metal", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(jazz, "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(storefront = "us"), "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(playlistType = "user"), "jazz fusion", "br"))
+    }
+
     @Test fun parentCuratorRequiresExactStyleEvidenceAndDoesNotInventAlbums() {
         val parent = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
         val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Metal"))
