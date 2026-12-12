@@ -41,6 +41,10 @@ internal data class PendingListenBrainzListen(
  * file while the media service is writing it. No destructive recovery on JSON
  * decode errors: preserve the original file for explicit diagnosis.
  */
+internal enum class ListenBrainzOutboxStoreEnqueueResult {
+    ENQUEUED, ALREADY_PENDING, ALREADY_ACKNOWLEDGED, FULL, INVALID,
+}
+
 internal class ListenBrainzOutboxStore(private val file: File) {
     @Serializable
     private data class AcknowledgedOccurrence(
@@ -60,18 +64,26 @@ internal class ListenBrainzOutboxStore(private val file: File) {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    fun enqueue(entry: PendingListenBrainzListen): Boolean = synchronized(fileLock) {
-        if (!entry.isQualified()) return@synchronized false
-        val current = load()
-        if (current.listens.any { it.occurrenceId == entry.occurrenceId &&
-                it.accountKey == entry.accountKey } ||
-            current.acknowledged.any { it.occurrenceId == entry.occurrenceId &&
-                it.accountKey == entry.accountKey }
-        ) return@synchronized false
-        if (current.listens.size >= MAX_PENDING) return@synchronized false
-        write(current.copy(listens = current.listens + entry))
-        true
-    }
+    /** Rich result avoids re-reading and re-decoding the outbox for duplicates. */
+    fun enqueueOutcome(entry: PendingListenBrainzListen): ListenBrainzOutboxStoreEnqueueResult =
+        synchronized(fileLock) {
+            if (!entry.isQualified()) return@synchronized ListenBrainzOutboxStoreEnqueueResult.INVALID
+            val current = load()
+            if (current.listens.any { it.occurrenceId == entry.occurrenceId &&
+                    it.accountKey == entry.accountKey })
+                return@synchronized ListenBrainzOutboxStoreEnqueueResult.ALREADY_PENDING
+            if (current.acknowledged.any { it.occurrenceId == entry.occurrenceId &&
+                    it.accountKey == entry.accountKey })
+                return@synchronized ListenBrainzOutboxStoreEnqueueResult.ALREADY_ACKNOWLEDGED
+            if (current.listens.size >= MAX_PENDING)
+                return@synchronized ListenBrainzOutboxStoreEnqueueResult.FULL
+            write(current.copy(listens = current.listens + entry))
+            ListenBrainzOutboxStoreEnqueueResult.ENQUEUED
+        }
+
+    /** Compatibility boolean: true only when a new occurrence was written. */
+    fun enqueue(entry: PendingListenBrainzListen): Boolean =
+        enqueueOutcome(entry) == ListenBrainzOutboxStoreEnqueueResult.ENQUEUED
 
     fun pending(accountKey: String): List<PendingListenBrainzListen> = synchronized(fileLock) {
         load().listens.filter { it.accountKey == accountKey }
