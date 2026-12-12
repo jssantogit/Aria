@@ -1,6 +1,7 @@
 package com.music.aria.data.scrobbling
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -11,9 +12,22 @@ import androidx.work.WorkerParameters
 import androidx.work.WorkManager
 import com.music.aria.data.DebugLog as Log
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.diagnostics.DiagnosticCategory
+import com.music.aria.diagnostics.Diagnostics
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A durable write must finish before scheduling network work. WorkManager owns
@@ -23,6 +37,14 @@ import java.util.concurrent.TimeUnit
 internal object ListenBrainzOutbox {
     private const val WORK_NAME = "listenbrainz-qualified-listens"
     private const val STORE_FILE = "listenbrainz-pending-v1.json"
+
+    // File fsync/rename and WorkManager database operations must never run on
+    // the playback callback thread. The process-scoped IO queue outlives the
+    // MediaSessionService so a final listen can finish persisting on teardown.
+    private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persistenceMutex = Mutex()
+    private val persistenceRevision = AtomicLong(0L)
+    private val resetOperations = AtomicInteger(0)
 
     fun capture(
         token: String,
@@ -54,20 +76,99 @@ internal object ListenBrainzOutbox {
         return digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
     }
 
-    fun enqueue(context: Context, entry: PendingListenBrainzListen): Boolean {
-        val outbox = store(context)
-        // A repeated callback for the same occurrence must not create another
-        // record, but it may need to reschedule an interrupted worker.
-        val persisted = outbox.enqueue(entry) ||
-            outbox.pending(entry.accountKey).any { it.occurrenceId == entry.occurrenceId }
-        if (persisted) {
-            schedule(context)
-            return true
+    /** Synchronous core retained for recovery/tests; playback uses enqueueAsync. */
+    fun enqueue(context: Context, entry: PendingListenBrainzListen): Boolean =
+        enqueueInternal(context,entry,null)
+
+    private fun enqueueInternal(
+        context: Context, entry: PendingListenBrainzListen, queueWaitMs: Long?,
+    ): Boolean {
+        val started = SystemClock.elapsedRealtimeNanos()
+        val persistStarted = SystemClock.elapsedRealtimeNanos()
+        val outcome = store(context).enqueueOutcome(entry)
+        val persistMs = ((SystemClock.elapsedRealtimeNanos() - persistStarted) / 1_000_000L)
+            .coerceAtLeast(0L)
+        var scheduleMs = 0L
+        val shouldSchedule = outcome == ListenBrainzOutboxStoreEnqueueResult.ENQUEUED ||
+            outcome == ListenBrainzOutboxStoreEnqueueResult.ALREADY_PENDING
+        var scheduleFailure: Exception? = null
+        if (shouldSchedule) {
+            val scheduleStarted = SystemClock.elapsedRealtimeNanos()
+            try {
+                schedule(context)
+            } catch (failure: Exception) {
+                scheduleFailure = failure
+            }
+            scheduleMs = ((SystemClock.elapsedRealtimeNanos() - scheduleStarted) / 1_000_000L)
+                .coerceAtLeast(0L)
         }
-        // The worker may have acknowledged this occurrence before a late
-        // callback re-entered. It has already been delivered; do not label
-        // that success as an outbox overflow or schedule a duplicate.
-        return outbox.isAcknowledged(entry.occurrenceId, entry.accountKey)
+        val accepted = scheduleFailure == null && outcome in setOf(
+            ListenBrainzOutboxStoreEnqueueResult.ENQUEUED,
+            ListenBrainzOutboxStoreEnqueueResult.ALREADY_PENDING,
+            ListenBrainzOutboxStoreEnqueueResult.ALREADY_ACKNOWLEDGED,
+        )
+        val attributes = linkedMapOf(
+            "outcome" to (scheduleFailure?.let { "schedule_failed" }
+                ?: outcome.name.lowercase(Locale.ROOT)),
+            "count_persist_ms" to persistMs.toString(),
+            "count_schedule_ms" to scheduleMs.toString(),
+            "count_schedule_attempted" to shouldSchedule.toString(),
+        )
+        queueWaitMs?.let { attributes["count_queue_wait_ms"] = it.toString() }
+        Diagnostics.event(
+            category = DiagnosticCategory.PLAYER,
+            name = "listenbrainz_outbox_enqueue",
+            metadata = attributes,
+            durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+            error = scheduleFailure,
+        )
+        scheduleFailure?.let { throw it }
+        return accepted
+    }
+
+    /**
+     * Playback callbacks call this non-blocking entry point. Revocation revision
+     * prevents a queued old-account write from racing a later forget operation.
+     */
+    fun enqueueAsync(
+        context: Context, entry: PendingListenBrainzListen, onComplete: (Boolean) -> Unit,
+    ): Job {
+        val revision = persistenceRevision.get()
+        val submittedAt = SystemClock.elapsedRealtimeNanos()
+        return persistenceScope.launch {
+            val queueWaitMs = ((SystemClock.elapsedRealtimeNanos() - submittedAt) / 1_000_000L)
+                .coerceAtLeast(0L)
+            var accepted = false
+            try {
+                persistenceMutex.withLock {
+                    if (revision != persistenceRevision.get() || resetOperations.get() > 0) {
+                        Diagnostics.event(
+                            category = DiagnosticCategory.PLAYER,
+                            name = "listenbrainz_outbox_enqueue",
+                            metadata = mapOf(
+                                "outcome" to "revoked_before_persist",
+                                "count_queue_wait_ms" to queueWaitMs.toString(),
+                            ),
+                        )
+                    } else {
+                        accepted = enqueueInternal(context,entry,queueWaitMs)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Diagnostics.event(
+                    category = DiagnosticCategory.PLAYER,
+                    name = "listenbrainz_outbox_enqueue",
+                    metadata = mapOf(
+                        "outcome" to "persistence_failed",
+                        "count_queue_wait_ms" to queueWaitMs.toString(),
+                    ),
+                    error = failure,
+                )
+            }
+            onComplete(accepted)
+        }
     }
 
     /** Reconcile persisted listens after an app/process restart. */
@@ -88,10 +189,64 @@ internal object ListenBrainzOutbox {
         if (outbox.pending(accountKey(token)).isNotEmpty()) schedule(context)
     }
 
+    /** Reconcile persisted listens without blocking a settings callback. */
+    fun recoverAsync(context: Context): Job = persistenceScope.launch {
+        val started = SystemClock.elapsedRealtimeNanos()
+        try {
+            persistenceMutex.withLock { recover(context) }
+            Diagnostics.event(
+                category = DiagnosticCategory.PLAYER,
+                name = "listenbrainz_outbox_recover",
+                metadata = mapOf("outcome" to "complete"),
+                durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Diagnostics.event(
+                category = DiagnosticCategory.PLAYER,
+                name = "listenbrainz_outbox_recover",
+                metadata = mapOf("outcome" to "failed"),
+                durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+                error = failure,
+            )
+        }
+    }
+
     /** Disabling or changing accounts revokes consent to replay past listens. */
     fun forget(context: Context) {
         store(context).clear()
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
+    }
+
+    /** Revocation is ordered after in-flight writes and blocks new writes until clear completes. */
+    fun forgetAsync(context: Context): Job {
+        persistenceRevision.incrementAndGet()
+        resetOperations.incrementAndGet()
+        return persistenceScope.launch {
+            val started = SystemClock.elapsedRealtimeNanos()
+            try {
+                persistenceMutex.withLock { forget(context) }
+                Diagnostics.event(
+                    category = DiagnosticCategory.PLAYER,
+                    name = "listenbrainz_outbox_forget",
+                    metadata = mapOf("outcome" to "complete"),
+                    durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Diagnostics.event(
+                    category = DiagnosticCategory.PLAYER,
+                    name = "listenbrainz_outbox_forget",
+                    metadata = mapOf("outcome" to "failed"),
+                    durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+                    error = failure,
+                )
+            } finally {
+                resetOperations.decrementAndGet()
+            }
+        }
     }
 
     private fun schedule(context: Context) {
