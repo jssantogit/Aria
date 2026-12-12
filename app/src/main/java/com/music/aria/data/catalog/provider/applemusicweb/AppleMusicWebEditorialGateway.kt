@@ -204,21 +204,27 @@ internal class AppleMusicWebEditorialGateway(
             fun roomTraceAttributes(
                 room: AppleMusicWebRoomRef, roomIndex: Int, pageIndex: Int,
                 values: Map<String, String> = emptyMap(),
+                cursor: String? = null, nextCursor: String? = null,
             ): Map<String, String> = linkedMapOf(
                 "count_room_index" to roomIndex.toString(),
                 "count_page_index" to pageIndex.toString(),
             ).apply {
                 putAll(values)
-                if (com.music.aria.ui.CatalogDecisionTrace.observationEpoch().detailed)
+                if (com.music.aria.ui.CatalogDecisionTrace.observationEpoch().detailed) {
                     put("roomRef", com.music.aria.ui.CatalogDecisionTrace.scopeRef(room.id))
+                    cursor?.let { put("cursorRef",com.music.aria.ui.CatalogDecisionTrace.scopeRef(it)) }
+                    nextCursor?.let { put("nextCursorRef",com.music.aria.ui.CatalogDecisionTrace.scopeRef(it)) }
+                }
             }
 
             fun traceRoomPage(
                 room: AppleMusicWebRoomRef, roomIndex: Int, pageIndex: Int,
                 reason: String, values: Map<String, String> = emptyMap(),
+                cursor: String? = null, nextCursor: String? = null,
             ) {
                 com.music.aria.ui.CatalogDecisionTrace.observeCurrent(
-                    "ams_curator_page", reason, roomTraceAttributes(room,roomIndex,pageIndex,values),
+                    "ams_curator_page", reason,
+                    roomTraceAttributes(room,roomIndex,pageIndex,values,cursor,nextCursor),
                 )
             }
 
@@ -249,21 +255,21 @@ internal class AppleMusicWebEditorialGateway(
                             401,403 -> "authorization_denied"
                             429 -> "rate_limited"
                             else -> "http_failure"
-                        },mapOf("count_http_status" to failure.status.toString()))
+                        },mapOf("count_http_status" to failure.status.toString()),cursor=cursor)
                         if (failure.status in setOf(401,403,429)) throw failure
                         break
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        traceRoomPage(room,roomIndex,index,"cancelled")
+                        traceRoomPage(room,roomIndex,index,"cancelled",cursor=cursor)
                         throw cancelled
                     } catch (failure: java.io.IOException) {
                         failures++
                         ioFailures++
-                        traceRoomPage(room,roomIndex,index,"transport_failure")
+                        traceRoomPage(room,roomIndex,index,"transport_failure",cursor=cursor)
                         break
                     } catch (failure: AppleMusicWebProtocolException) {
                         failures++
                         protocolFailures++
-                        traceRoomPage(room,roomIndex,index,"protocol_failure")
+                        traceRoomPage(room,roomIndex,index,"protocol_failure",cursor=cursor)
                         throw failure
                     } catch (failure: Exception) {
                         failures++
@@ -279,7 +285,7 @@ internal class AppleMusicWebEditorialGateway(
                         traceRoomPage(room,roomIndex,index,"protocol_rejected",mapOf(
                             "count_source_rows" to page.sourceRows.toString(),
                             "count_parsed_rows" to page.items.size.toString(),
-                        ))
+                        ),cursor=cursor)
                         throw failure
                     }
                     sourceRows += page.sourceRows
@@ -297,7 +303,7 @@ internal class AppleMusicWebEditorialGateway(
                             "count_yield_evaluated" to "false",
                             "count_unresolved_references" to page.unresolvedReferences.toString(),
                             "count_has_next" to (page.nextCursor != null).toString(),
-                        ))
+                        ),cursor=cursor,nextCursor=page.nextCursor)
                         break
                     }
                     val before = accepted.size
@@ -355,7 +361,7 @@ internal class AppleMusicWebEditorialGateway(
                             "count_new_albums" to novel.toString(),
                             "count_consecutive_empty" to consecutiveEmpty.toString(),
                             "count_has_next" to (next != null).toString(),
-                        ))
+                        ),cursor=cursor,nextCursor=next)
                     if (next == null) break
                     if (!visited.add(next)) {
                         failures++
@@ -363,7 +369,7 @@ internal class AppleMusicWebEditorialGateway(
                         traceRoomPage(room,roomIndex,index,"cyclic_cursor",mapOf(
                             "count_cursor_reused" to "1",
                             "count_consecutive_empty" to consecutiveEmpty.toString(),
-                        ))
+                        ),cursor=cursor,nextCursor=next)
                         throw AppleMusicWebProtocolException("Cyclic curator room cursor")
                     }
                     val deferReason = when {
@@ -379,7 +385,7 @@ internal class AppleMusicWebEditorialGateway(
                             "count_consecutive_empty" to consecutiveEmpty.toString(),
                             "count_cursor_preserved" to "true",
                             "count_visited_cursors" to (visited.size - 1).coerceAtLeast(0).toString(),
-                        ))
+                        ),cursor=cursor,nextCursor=next)
                         break
                     }
                     cursor = next
