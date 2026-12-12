@@ -1,6 +1,7 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.CatalogCoverTelemetry
+import com.music.aria.data.catalog.metadata.catalogCoverFailureCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -168,7 +169,7 @@ class CatalogCoverTelemetryTest {
     }
     @Test fun coilFailureCategoriesExposeNetworkCauseWithoutExceptionMessages() {
         val privateUrl = "https://private.example/secret-image.jpg"
-        val classify = com.music.aria.data.catalog.metadata::catalogCoverFailureCategory
+        val classify = ::catalogCoverFailureCategory
         assertEquals("dns", classify(java.io.IOException(privateUrl,
             java.net.UnknownHostException(privateUrl))))
         assertEquals("socket_timeout", classify(java.net.SocketTimeoutException(privateUrl)))
