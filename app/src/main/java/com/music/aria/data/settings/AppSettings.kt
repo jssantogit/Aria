@@ -1725,7 +1725,7 @@ object AppSettings {
         if (changed) {
             settingsAppContext?.let {
                 // Never replay pending listens using a different account token.
-                com.music.aria.data.scrobbling.ListenBrainzOutbox.forget(it)
+                com.music.aria.data.scrobbling.ListenBrainzOutbox.forgetAsync(it)
             }
         }
     }
