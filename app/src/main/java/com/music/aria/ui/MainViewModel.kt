@@ -3504,7 +3504,7 @@ data class MusicBrainzGenreDiscoverySession(
                         ListenBrainzPopularityFetchResult.Malformed -> "malformed"
                         ListenBrainzPopularityFetchResult.InvalidRequest -> "invalid_request"
                         ListenBrainzPopularityFetchResult.Unavailable -> "unavailable"
-                        null -> "not_requested",
+                        null -> "not_requested"
                     }, input = distinctCandidates.size,
                     output = (popularityBatch as? ListenBrainzPopularityFetchResult.Success)
                         ?.observations?.size ?: 0)
