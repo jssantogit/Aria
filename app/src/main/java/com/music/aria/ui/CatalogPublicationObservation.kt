@@ -40,11 +40,8 @@ internal fun CatalogPublicationObservation(
         val repeated = detailHistory.repeatedModules(CatalogDecisionTrace.observationEpoch(), shelves)
         shelves.forEachIndexed { index, shelf ->
             trace.event("published_module", "submitted_to_screen", shelf = shelf, position = index)
-            if (trace.detailed && shelf.catalogRole != null) {
-                if (index in repeated) trace.event("published_card_detail", "unchanged_module", shelf.items.size, 0, shelf, index)
-                else shelf.items.forEachIndexed { cardIndex, item ->
-                    trace.card("published_card", "submitted_to_screen", item, shelf, cardIndex)
-                }
+            if (trace.detailed && shelf.catalogRole != null && index in repeated) {
+                trace.event("published_card_detail", "unchanged_module", shelf.items.size, 0, shelf, index)
             }
         }
     }
