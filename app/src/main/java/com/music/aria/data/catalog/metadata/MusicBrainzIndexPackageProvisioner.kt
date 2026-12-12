@@ -136,16 +136,16 @@ internal class MusicBrainzIndexPackageProvisioner(
             return null
         }
         val result = installed?.manifest ?: if (allowFallback) current() else null
-        val final = result?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+        val finalManifest = result?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
         observe(when {
-            installed != null && final != null -> "package_installed"
-            final != null -> "install_rejected_existing_retained"
+            installed != null && finalManifest != null -> "package_installed"
+            finalManifest != null -> "install_rejected_existing_retained"
             else -> "install_rejected"
         }, mapOf("entryCount" to verified.entries.size.toString(),
             "shardCount" to shards.size.toString(),
             "generation" to verified.floor.generation.toString(),
-            "fallbackAvailable" to (final != null && installed == null).toString()))
-        return final
+            "fallbackAvailable" to (finalManifest != null && installed == null).toString()))
+        return finalManifest
     }
 }
 
