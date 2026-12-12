@@ -183,39 +183,110 @@ internal class AppleMusicWebEditorialGateway(
             val rejected = linkedSetOf<String>()
             val rejectedReasonById = linkedMapOf<String, AppleMusicWebCuratedAlbumRejectionReason>()
             var sourceRows = 0
+            var parsedRows = 0
             var reads = 0
+            var parsedPages = 0
             var failures = 0
+            var httpFailures = 0
+            var ioFailures = 0
+            var unresolvedFailures = 0
+            var protocolFailures = 0
+            var pagesWithYield = 0
+            var pagesWithoutYield = 0
+            var roomsWithYield = 0
+            var roomsRead = 0
+            var newAlbumsTotal = 0
             var bounded = releaseRooms.size > 3
+            var deferredRooms = (releaseRooms.size - 3).coerceAtLeast(0)
             val continuations = mutableListOf<AppleMusicWebRoomContinuation>()
             val pageBudget = if (tag == "soul" && shared) 5 else if (shared) 3 else 1
-            for (room in releaseRooms.take(3)) {
+
+            fun roomTraceAttributes(
+                room: AppleMusicWebRoomRef, roomIndex: Int, pageIndex: Int,
+                values: Map<String, String> = emptyMap(),
+            ): Map<String, String> = linkedMapOf(
+                "count_room_index" to roomIndex.toString(),
+                "count_page_index" to pageIndex.toString(),
+            ).apply {
+                putAll(values)
+                if (com.music.aria.ui.CatalogDecisionTrace.observationEpoch().detailed)
+                    put("roomRef", com.music.aria.ui.CatalogDecisionTrace.scopeRef(room.id))
+            }
+
+            fun traceRoomPage(
+                room: AppleMusicWebRoomRef, roomIndex: Int, pageIndex: Int,
+                reason: String, values: Map<String, String> = emptyMap(),
+            ) {
+                com.music.aria.ui.CatalogDecisionTrace.observeCurrent(
+                    "ams_curator_page", reason, roomTraceAttributes(room,roomIndex,pageIndex,values),
+                )
+            }
+
+            for ((roomIndex, room) in releaseRooms.take(3).withIndex()) {
+                roomsRead++
                 if (room.curatorId != id || room.storefront != storefront || room.genreId != null)
                     throw AppleMusicWebProtocolException("Foreign curator room")
                 var cursor: String? = null
                 val visited = hashSetOf<String>()
                 var consecutiveEmpty = 0
+                var roomYielded = false
                 for (index in 1..pageBudget) {
                     reads++
                     val page = try {
                         catalog.roomContents(room, AppleMusicWebKind.ALBUM, cursor = cursor)
                     } catch (failure: AppleMusicWebHttpException) {
-                        if (failure.status in setOf(401,403,429)) throw failure
                         failures++
+                        httpFailures++
+                        traceRoomPage(room,roomIndex,index,when(failure.status) {
+                            401,403 -> "authorization_denied"
+                            429 -> "rate_limited"
+                            else -> "http_failure"
+                        },mapOf("count_http_status" to failure.status.toString()))
+                        if (failure.status in setOf(401,403,429)) throw failure
                         break
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        traceRoomPage(room,roomIndex,index,"cancelled")
                         throw cancelled
-                    } catch (_: java.io.IOException) {
+                    } catch (failure: java.io.IOException) {
                         failures++
+                        ioFailures++
+                        traceRoomPage(room,roomIndex,index,"transport_failure")
                         break
                     }
-                    validateItems(page.items, storefront, setOf(AppleMusicWebKind.ALBUM))
-                    if (page.unresolvedReferences > 0) { failures++; break }
+                    try {
+                        validateItems(page.items, storefront, setOf(AppleMusicWebKind.ALBUM))
+                    } catch (failure: AppleMusicWebProtocolException) {
+                        failures++
+                        protocolFailures++
+                        traceRoomPage(room,roomIndex,index,"protocol_rejected",mapOf(
+                            "count_source_rows" to page.sourceRows.toString(),
+                            "count_parsed_rows" to page.items.size.toString(),
+                        ))
+                        throw failure
+                    }
                     sourceRows += page.sourceRows
+                    parsedRows += page.items.size
+                    parsedPages++
+                    if (page.unresolvedReferences > 0) {
+                        failures++
+                        unresolvedFailures++
+                        traceRoomPage(room,roomIndex,index,"unresolved_references",mapOf(
+                            "count_source_rows" to page.sourceRows.toString(),
+                            "count_parsed_rows" to page.items.size.toString(),
+                            "count_unresolved_references" to page.unresolvedReferences.toString(),
+                            "count_has_next" to (page.nextCursor != null).toString(),
+                        ))
+                        break
+                    }
                     val before = accepted.size
+                    var pageVerifiedRows = 0
+                    var pageRejectedRows = 0
+                    var pageDuplicateRows = 0
                     for (album in page.items) {
                         all += album.scopedId
                         val evidence = appleMusicWebCuratedAlbumEvidence(curator.identity, tag, album, room)
                         if (evidence == AppleMusicWebCuratedAlbumEvidence.REJECTED) {
+                            pageRejectedRows++
                             rejected += album.scopedId
                             if (album.scopedId !in accepted) {
                                 val reason = appleMusicWebCuratedAlbumRejection(curator.identity,tag,album,room)
@@ -224,51 +295,86 @@ internal class AppleMusicWebEditorialGateway(
                             }
                             continue
                         }
+                        pageVerifiedRows++
                         val previous = accepted[album.scopedId]
                         if (previous == null ||
                             (evidence == AppleMusicWebCuratedAlbumEvidence.EXACT_GENRE_LABEL &&
-                                previous.evidence == AppleMusicWebCuratedAlbumEvidence.SOUL_COMBINED_LABEL))
-                            accepted[album.scopedId] = AppleMusicWebCuratedAlbum(album, evidence, room)
+                                previous.evidence == AppleMusicWebCuratedAlbumEvidence.SOUL_COMBINED_LABEL)) {
+                            if (previous == null) {
+                                accepted[album.scopedId] = AppleMusicWebCuratedAlbum(album, evidence, room)
+                            } else {
+                                pageDuplicateRows++
+                                accepted[album.scopedId] = AppleMusicWebCuratedAlbum(album, evidence, room)
+                            }
+                        } else {
+                            pageDuplicateRows++
+                        }
                         rejectedReasonById.remove(album.scopedId)
                     }
                     val novel = accepted.size - before
+                    newAlbumsTotal += novel
+                    if (novel > 0) {
+                        pagesWithYield++
+                        roomYielded = true
+                    } else {
+                        pagesWithoutYield++
+                    }
                     consecutiveEmpty = if (novel == 0) consecutiveEmpty + 1 else 0
                     val next = page.nextCursor
-                    com.music.aria.ui.CatalogDecisionTrace.observeCurrent("ams_curator_page",
+                    traceRoomPage(room,roomIndex,index,
                         if (novel == 0) "no_new_verified_albums" else "verified_albums",
-                        mapOf("sourceRows" to page.sourceRows.toString(),
-                            "parsedRows" to page.items.size.toString(),
-                            "newAlbums" to novel.toString(),
-                            "consecutiveEmpty" to consecutiveEmpty.toString(),
-                            "hasNext" to (next != null).toString()))
+                        mapOf(
+                            "count_source_rows" to page.sourceRows.toString(),
+                            "count_parsed_rows" to page.items.size.toString(),
+                            "count_verified_rows" to pageVerifiedRows.toString(),
+                            "count_rejected_rows" to pageRejectedRows.toString(),
+                            "count_duplicate_rows" to pageDuplicateRows.toString(),
+                            "count_new_albums" to novel.toString(),
+                            "count_consecutive_empty" to consecutiveEmpty.toString(),
+                            "count_has_next" to (next != null).toString(),
+                        ))
                     if (next == null) break
-                    if (!visited.add(next)) throw AppleMusicWebProtocolException("Cyclic curator room cursor")
-                    // A broad parent curator can return long runs of unrelated
-                    // albums. Defer the exact next cursor after two zero-yield
-                    // pages, rather than blocking the initial landing. This is
-                    // a bounded scan, not evidence that the source is exhausted.
-                    if (index == pageBudget || (shared && consecutiveEmpty >= 2)) {
+                    if (!visited.add(next)) {
+                        failures++
+                        protocolFailures++
+                        traceRoomPage(room,roomIndex,index,"cyclic_cursor",mapOf(
+                            "count_cursor_reused" to "1",
+                            "count_consecutive_empty" to consecutiveEmpty.toString(),
+                        ))
+                        throw AppleMusicWebProtocolException("Cyclic curator room cursor")
+                    }
+                    val deferReason = when {
+                        index == pageBudget -> "page_budget_reached"
+                        shared && consecutiveEmpty >= 2 -> "sparse_room_deferred"
+                        else -> null
+                    }
+                    if (deferReason != null) {
                         bounded = true
+                        deferredRooms++
                         continuations += AppleMusicWebRoomContinuation(room,next,visited - next)
-                        if (index < pageBudget)
-                            com.music.aria.ui.CatalogDecisionTrace.currentDecision(
-                                "ams_curator_page", "sparse_room_deferred")
+                        traceRoomPage(room,roomIndex,index,deferReason,mapOf(
+                            "count_consecutive_empty" to consecutiveEmpty.toString(),
+                            "count_cursor_preserved" to "true",
+                            "count_visited_cursors" to (visited.size - 1).coerceAtLeast(0).toString(),
+                        ))
                         break
                     }
                     cursor = next
                 }
+                if (roomYielded) roomsWithYield++
             }
             continuations += releaseRooms.drop(3).map { AppleMusicWebRoomContinuation(it,null) }
             val rejectionCounts = rejectedReasonById.values.groupingBy { it }.eachCount()
-            if (rejectionCounts.isNotEmpty()) {
-                val rejectionAttributes = linkedMapOf("count_unique_rejected" to rejectedReasonById.size.toString(),
-                    "count_ever_rejected" to rejected.size.toString())
-                rejectionCounts.forEach { (reason,count) ->
-                    rejectionAttributes["count_${reason.name.lowercase()}"] = count.toString()
-                }
-                com.music.aria.ui.CatalogDecisionTrace.observeCurrent(
-                    "ams_curator_rejections","aggregated",rejectionAttributes)
+            val rejectionAttributes = linkedMapOf(
+                "count_unique_rejected" to rejectedReasonById.size.toString(),
+                "count_ever_rejected" to rejected.size.toString(),
+            )
+            AppleMusicWebCuratedAlbumRejectionReason.values().forEach { reason ->
+                rejectionAttributes["count_${reason.name.lowercase(java.util.Locale.ROOT)}"] =
+                    (rejectionCounts[reason] ?: 0).toString()
             }
+            com.music.aria.ui.CatalogDecisionTrace.observeCurrent(
+                "ams_curator_rejections","aggregated",rejectionAttributes)
             val result = AppleMusicWebCuratorLanding(
                 tag = tag, curator = curator, albums = accepted.values.toList(), shared = shared,
                 provenance = provenance, searchCandidates = candidates.size, searchReads = searchReads,
@@ -280,7 +386,27 @@ internal class AppleMusicWebEditorialGateway(
             com.music.aria.ui.CatalogDecisionTrace.observeCurrent("ams_curator", "projected", mapOf(
                 "inputCount" to sourceRows.toString(), "outputCount" to accepted.size.toString(),
                 "distinctCandidates" to all.size.toString(), "rejectedCount" to (all - accepted.keys).size.toString(),
-                "attempts" to reads.toString(), "roomFailures" to failures.toString()))
+                "attempts" to reads.toString(), "roomFailures" to failures.toString(),
+                "count_rooms_available" to releaseRooms.size.toString(),
+                "count_rooms_read" to roomsRead.toString(),
+                "count_rooms_with_yield" to roomsWithYield.toString(),
+                "count_rooms_without_yield" to (roomsRead - roomsWithYield).coerceAtLeast(0).toString(),
+                "count_rooms_deferred" to deferredRooms.toString(),
+                "count_pages_attempted" to reads.toString(),
+                "count_pages_parsed" to parsedPages.toString(),
+                "count_pages_with_yield" to pagesWithYield.toString(),
+                "count_pages_without_yield" to pagesWithoutYield.toString(),
+                "count_source_rows" to sourceRows.toString(),
+                "count_parsed_rows" to parsedRows.toString(),
+                "count_new_albums" to newAlbumsTotal.toString(),
+                "count_accepted_albums" to accepted.size.toString(),
+                "count_unique_candidates" to all.size.toString(),
+                "count_http_failures" to httpFailures.toString(),
+                "count_io_failures" to ioFailures.toString(),
+                "count_unresolved_failures" to unresolvedFailures.toString(),
+                "count_protocol_failures" to protocolFailures.toString(),
+                "count_continuations" to continuations.size.toString(),
+            ))
             if (failures > 0) AppleMusicWebOutcome.Partial(result, AppleMusicWebCompleteness.UPSTREAM_INTERRUPTED)
             else {
                 landingCache?.writeComplete(storefront, tag, result)
