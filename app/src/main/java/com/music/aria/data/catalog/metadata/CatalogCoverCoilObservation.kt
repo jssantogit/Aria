@@ -2,6 +2,7 @@ package com.music.aria.data.catalog.metadata
 
 import android.os.SystemClock
 import coil3.EventListener
+import coil3.network.HttpException
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -34,7 +35,9 @@ internal fun shouldObserveCaaImageRequest(data: Any?): Boolean =
  */
 internal fun catalogCoverFailureCategory(error: Throwable): String {
     val causes = generateSequence(error) { it.cause }.take(5).toList()
+    val httpStatus = causes.firstNotNullOfOrNull { (it as? HttpException)?.response?.code }
     return when {
+        httpStatus != null && httpStatus in 100..599 -> "http_$httpStatus"
         causes.any { it is UnknownHostException } -> "dns"
         causes.any { it is SocketTimeoutException } -> "socket_timeout"
         causes.any { it is ConnectException } -> "connect"
