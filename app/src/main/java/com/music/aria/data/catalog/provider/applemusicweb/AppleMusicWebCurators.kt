@@ -230,6 +230,7 @@ internal fun amsStyleDiscoveryQueries(tag: String): List<String> {
         "drill" -> "drill rap"
         "boom bap" -> "boom-bap"
         "indie folk" -> "folk indie"
+        "jazz fusion" -> "fusion jazz"
         "dark ambient" -> "dark ambient music"
         "drone" -> "drone ambient"
         "ambient techno" -> "ambient techno music"
