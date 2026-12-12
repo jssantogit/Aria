@@ -3425,13 +3425,28 @@ data class MusicBrainzGenreDiscoverySession(
                         ListenBrainzSitewideRange.ALL_TIME, count = 100,
                     )
                 }
-                if (global is ListenBrainzSitewideFetchResult.Success &&
+                val currentGlobal = global as? ListenBrainzSitewideFetchResult.Success
+                val freshGlobal = currentGlobal?.takeIf {
                     listenBrainzSitewideSnapshotIsCurrent(
                         ListenBrainzSitewideRange.ALL_TIME,
-                        global.lastUpdatedSeconds, System.currentTimeMillis(),
+                        it.lastUpdatedSeconds, System.currentTimeMillis(),
                     )
-                ) canonicalArtistSitewideAllTimeRanking(id, global.recordings, limit = 8)
-                else emptyList()
+                }
+                if (freshGlobal != null) {
+                    val selected = canonicalArtistSitewideAllTimeRanking(
+                        id, freshGlobal.recordings, limit = 8,
+                    )
+                    trace?.event("artist_top_all_time", "available",
+                        input = freshGlobal.recordings.size, output = selected.size)
+                    selected
+                } else {
+                    trace?.event("artist_top_all_time", when {
+                        global == null -> "timeout"
+                        currentGlobal != null -> "stale_snapshot"
+                        else -> "unavailable"
+                    }, input = currentGlobal?.recordings?.size ?: 0)
+                    emptyList()
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { emptyList() }
             else emptyList()
@@ -3661,6 +3676,14 @@ data class MusicBrainzGenreDiscoverySession(
                 trace?.event("artist_top", "completed", output = rows.size,
                     counts = mapOf("rankedCandidates" to ranked.size,
                         "metadataVerified" to verified.size,
+                        "officialEditionProofs" to verified.values.count {
+                            !it.officialAudioReleaseMbid.isNullOrBlank()
+                        },
+                        "appleArtworkProofs" to verified.values.count {
+                            !it.officialAudioArtworkUri.isNullOrBlank() &&
+                                !it.officialAudioAppleStoreUrl.isNullOrBlank()
+                        },
+                        "playableAssets" to playableMbids.size,
                         "fallbackRows" to if (rows.isEmpty()) unrankedRows.size else 0,
                         "sampled" to if (sampled) 1 else 0))
             } else trace?.event("artist_top", "superseded")
