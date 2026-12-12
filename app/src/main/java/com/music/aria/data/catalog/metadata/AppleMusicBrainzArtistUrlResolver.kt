@@ -213,7 +213,10 @@ internal class MusicBrainzArtistApplePortraitResolver(
         val response = try { source.lookup(id) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
-                return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.UNAVAILABLE)
+                return MusicBrainzArtistPortraitResolution(
+                    if (authorized()) MusicBrainzArtistPortraitReason.UNAVAILABLE
+                    else MusicBrainzArtistPortraitReason.NOT_AUTHORIZED,
+                )
             }
         if (!authorized())
             return MusicBrainzArtistPortraitResolution(MusicBrainzArtistPortraitReason.NOT_AUTHORIZED)
