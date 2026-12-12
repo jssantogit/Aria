@@ -47,6 +47,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzCachedSearchRepository
 import com.music.aria.data.catalog.metadata.MusicBrainzCachedSearchLimits
 import com.music.aria.data.catalog.metadata.MusicBrainzCatalogSearch
 import com.music.aria.data.catalog.metadata.MUSICBRAINZ_PUBLIC_WORK_LANDING_LIMIT
+import com.music.aria.data.catalog.metadata.MUSICBRAINZ_ARTIST_SAMPLE_LIMIT
 import com.music.aria.data.catalog.metadata.publicMusicBrainzArtistRows
 import com.music.aria.data.catalog.metadata.publicMusicBrainzWorkMatches
 import com.music.aria.data.catalog.metadata.isCuratedMusicBrainzRecording
@@ -3385,9 +3386,17 @@ data class MusicBrainzGenreDiscoverySession(
         _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(artistMbid = id, access = access)
         if (id == null || access.editorial == null) return
         fun accessCurrent() = currentArtistPublicTopAccess() == access
+        val trace = CatalogDecisionTrace.begin(
+            BuiltInProviderKeys.MUSICBRAINZ, null, "artist_public_top", id,
+        )
         artistPublicTopJob = viewModelScope.launch(Dispatchers.IO) {
+            CatalogDecisionTrace.within(trace) {
             val startedNanos = System.nanoTime()
             var firstVerifiedPublished = false
+            trace?.event("artist_top", "started", counts = mapOf(
+                "chartAuthorized" to if (access.chart != null) 1 else 0,
+                "editorialAuthorized" to if (access.editorial != null) 1 else 0,
+            ))
             val popularity = if (access.chart == null) ListenBrainzArtistTopFetchResult.Unavailable else try {
                 listenBrainzPopularityClient.topRecordingsForArtist(id)
             } catch (cancelled: CancellationException) {
@@ -3396,6 +3405,12 @@ data class MusicBrainzGenreDiscoverySession(
                 ListenBrainzArtistTopFetchResult.Unavailable
             }
             val success = popularity as? ListenBrainzArtistTopFetchResult.Success
+            trace?.event("artist_top", when {
+                success != null && success.recordings.isNotEmpty() -> "artist_endpoint_available"
+                access.chart == null -> "chart_not_authorized"
+                else -> "artist_endpoint_unavailable"
+            }, output = success?.recordings?.size ?: 0,
+                counts = mapOf("fromCache" to if (success?.fromCache == true) 1 else 0))
             // Artist-wide popularity may 401. Before the old arbitrary
             // first-page MusicBrainz search, try the real all-time sitewide
             // ListenBrainz counts. Only source rows with this exact Artist MBID
@@ -3427,47 +3442,66 @@ data class MusicBrainzGenreDiscoverySession(
                 _detailStack.value.lastOrNull()?.browseId
                     ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
             ) try {
-                // MusicBrainz relevance order is not play-count order. Search
-                // up to four pages before asking ListenBrainz to sort the
-                // independently verified Recording MBIDs by actual listens.
-                // A one-page sample produced obscure BTS titles on the smoke.
+                // MusicBrainz relevance is not play-count order. One WS/2 page
+                // of up to 100 rows gives the same bounded candidate window as
+                // four 25-row requests, while respecting the global 1 req/s
+                // budget and leaving the actual ranking to ListenBrainz.
+                val sampleLimit = if (access.chart == null) 25 else MUSICBRAINZ_ARTIST_SAMPLE_LIMIT
                 val candidates = mutableListOf<com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit>()
-                withTimeoutOrNull(18_000L) {
-                    var offset = 0
-                    // Without chart permission there is no reason to collect a
-                    // 100-recording popularity sample. Stop after one useful page.
-                    for (pageIndex in 0 until if (access.chart == null) 1 else 4) {
-                        val result = musicBrainzSearch.searchRecordingsForArtistMbid(
-                            id, limit = 25, offset = offset,
-                        )
-                        val page = (result as? MusicBrainzCatalogSearchResult.Success)?.page
-                            ?: break
+                val sampleCompleted = withTimeoutOrNull(18_000L) {
+                    val result = musicBrainzSearch.searchRecordingsForArtistMbid(
+                        id, limit = sampleLimit, offset = 0,
+                    )
+                    val page = (result as? MusicBrainzCatalogSearchResult.Success)?.page
+                    if (page == null) {
+                        val reason = (result as? MusicBrainzCatalogSearchResult.Failure)
+                            ?.reason?.name?.lowercase(Locale.ROOT) ?: "unavailable"
+                        trace?.event("artist_top_mb_sample", reason)
+                    } else {
                         candidates += page.items.filter(::isCuratedMusicBrainzRecording)
-                        // Render a truthful, unranked list while the popularity sample is built.
                         unrankedRows = canonicalUnrankedArtistRecordingRows(id, candidates)
-                        if (unrankedRows.isNotEmpty() && accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
-                            _detailStack.value.lastOrNull()?.browseId?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
+                        if (unrankedRows.isNotEmpty() && accessCurrent() &&
+                            artistPublicTopEpoch.isCurrent(generation) &&
+                            _detailStack.value.lastOrNull()?.browseId
+                                ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
                         ) {
                             _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
                                 artistMbid = id, access = access, fallbackRows = unrankedRows,
                             )
                         }
-                        if (candidates.distinctBy { it.musicBrainzId }.size >= 100) break
-                        offset = page.nextOffset ?: break
+                        trace?.event("artist_top_mb_sample", "received",
+                            input = page.consumedCount, output = candidates.size,
+                            counts = mapOf("parsedRows" to page.items.size,
+                                "sampleLimit" to sampleLimit, "requestCount" to 1))
                     }
-                }
-                val distinctHits = candidates.distinctBy { it.musicBrainzId }.take(100)
+                    true
+                } ?: false
+                if (!sampleCompleted) trace?.event("artist_top_mb_sample", "timeout")
+                val distinctHits = candidates.distinctBy { it.musicBrainzId }.take(sampleLimit)
                 unrankedRows = canonicalUnrankedArtistRecordingRows(id, distinctHits)
                 val distinctCandidates = distinctHits.map { it.musicBrainzId }
                 val popularityBatch = if (access.chart != null && distinctCandidates.isNotEmpty())
                     listenBrainzPopularityClient.recordingPopularity(distinctCandidates)
                 else null
+                trace?.event("artist_top_sampled_popularity",
+                    when (popularityBatch) {
+                        is ListenBrainzPopularityFetchResult.Success -> "available"
+                        ListenBrainzPopularityFetchResult.Malformed -> "malformed"
+                        ListenBrainzPopularityFetchResult.InvalidRequest -> "invalid_request"
+                        ListenBrainzPopularityFetchResult.Unavailable -> "unavailable"
+                        null -> "not_requested",
+                    }, input = distinctCandidates.size,
+                    output = (popularityBatch as? ListenBrainzPopularityFetchResult.Success)
+                        ?.observations?.size ?: 0)
                 if (popularityBatch is ListenBrainzPopularityFetchResult.Success) {
                     canonicalArtistSampledPopularityRanking(distinctCandidates,
                         popularityBatch.observations)
                 } else emptyList()
             } catch (cancelled: CancellationException) { throw cancelled }
-              catch (_: Exception) { emptyList() }
+              catch (_: Exception) {
+                  trace?.event("artist_top_sampled_popularity", "internal_failure")
+                  emptyList()
+              }
             else emptyList()
             val ranked = original.ifEmpty { allTimeRanking }.ifEmpty { sampledRanking }
             // This exact MBID -> canonical Recording -> MediaAsset association
@@ -3624,6 +3658,12 @@ data class MusicBrainzGenreDiscoverySession(
                         System.currentTimeMillis()
                     else success?.fetchedAtMs?.takeIf { rows.isNotEmpty() },
                 )
+                trace?.event("artist_top", "completed", output = rows.size,
+                    counts = mapOf("rankedCandidates" to ranked.size,
+                        "metadataVerified" to verified.size,
+                        "fallbackRows" to if (rows.isEmpty()) unrankedRows.size else 0,
+                        "sampled" to if (sampled) 1 else 0))
+            } else trace?.event("artist_top", "superseded")
             }
         }
     }
