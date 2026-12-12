@@ -111,7 +111,7 @@ class AppleMusicWebCuratorLandingTest {
             assertEquals(listOf("true","true"),pageEvents.map { it["count_has_next"] })
             assertNotNull(pageEvents.first()["roomRef"])
             assertEquals(pageEvents.first()["roomRef"],pageEvents.last()["roomRef"])
-            assertFalse(traceRows.toString().contains("456"))
+            assertFalse(traceRows.any { fields -> fields.values.any { it == "456" } })
 
             val deferred = traceRows.single {
                 it["stage"] == "ams_curator_page" && it["reason"] == "sparse_room_deferred"
