@@ -121,10 +121,11 @@ class AppleMusicWebCuratorLandingTest {
             val summary = traceRows.single {
                 it["stage"] == "ams_curator" && it["reason"] == "projected"
             }
-            assertEquals("2",summary["count_pages_attempted"])
+            assertEquals("2",summary["attempts"])
+            assertEquals("2",summary["inputCount"])
             assertEquals("2",summary["count_pages_parsed"])
-            assertEquals("2",summary["count_source_rows"])
             assertEquals("2",summary["count_parsed_rows"])
+            assertEquals("0",summary["outputCount"])
             assertEquals("0",summary["count_new_albums"])
             assertEquals("1",summary["count_rooms_without_yield"])
             assertEquals("1",summary["count_rooms_deferred"])
