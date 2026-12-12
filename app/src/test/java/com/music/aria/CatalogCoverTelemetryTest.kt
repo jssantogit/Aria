@@ -3,6 +3,7 @@ package com.music.aria
 import com.music.aria.data.catalog.metadata.CatalogCoverTelemetry
 import com.music.aria.data.catalog.metadata.catalogCoverFailureCategory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
