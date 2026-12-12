@@ -111,6 +111,7 @@ internal fun amsExactStylePlaylistTitle(title: String,tag: String): Boolean {
         name.removePrefix("trending "), name.removePrefix("new music "))
     return labels.any { appleMusicWebGenreNameMatches(it,tag) } ||
         (tag == "baroque" && labels.any { it in setOf("musica barroca","baroque music") }) ||
+        (tag == "jazz fusion" && labels.any { it == "fusion jazz" }) ||
         (tag == "heavy metal" && labels.any { it in setOf("metal classico","classic metal") }) ||
         (tag == "thrash metal" && name == "thrash") ||
         (tag == "trap" && labels.any { it in setOf("trap stars brasil","trap stars brazil") }) ||
