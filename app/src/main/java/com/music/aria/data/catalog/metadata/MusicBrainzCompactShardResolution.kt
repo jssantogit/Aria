@@ -40,7 +40,7 @@ internal data class MusicBrainzShardRevalidatedCandidate(
 
 internal enum class MusicBrainzShardResolutionStatus {
     TARGET_REACHED, TARGET_REACHED_WITH_GAPS, CANDIDATES_EXHAUSTED,
-    LOOKUP_BUDGET_EXHAUSTED, PARTIAL_SOURCE, NOT_AUTHORIZED, STALE_OR_FUTURE,
+    LOOKUP_BUDGET_EXHAUSTED, PARTIAL_SOURCE, NOT_AUTHORIZED, STALE_OR_FUTURE, IN_PROGRESS,
 }
 
 internal data class MusicBrainzShardResolution(
@@ -64,6 +64,7 @@ internal suspend fun resolveMusicBrainzCompactShard(
     maxAgeSeconds: Long,
     clock: () -> Long,
     isAuthorized: () -> Boolean,
+    onProgress: (suspend (MusicBrainzShardResolution) -> Unit)? = null,
     lookup: suspend (UUID) -> MusicBrainzShardLookup,
 ): MusicBrainzShardResolution {
     val shard = verified.shard
@@ -151,6 +152,11 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1
                 seenArtists.addAll(chosen.orderedArtistMbids)
+                if (accepted.size < limit && onProgress != null) {
+                    accessFailure(clock())?.let { return blocked(it) }
+                    onProgress(MusicBrainzShardResolution(MusicBrainzShardResolutionStatus.IN_PROGRESS,
+                        accepted.toList(), attempted, unavailable, rejected))
+                }
             }
         }
     }

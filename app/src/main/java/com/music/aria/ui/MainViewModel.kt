@@ -540,7 +540,8 @@ data class MusicBrainzGenreDiscoverySession(
             tag != null && canonicalGenreResultTag == tag && _canonicalGenreResults.value is UiState.Success
         }
 
-    internal suspend fun refreshMusicBrainzIndexGenreDiscovery(tag: String):
+    internal suspend fun refreshMusicBrainzIndexGenreDiscovery(tag: String,
+        onProgress: (suspend (com.music.aria.data.catalog.metadata.MusicBrainzShardResolution) -> Unit)? = null):
         com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? {
         val label = musicBrainzGenreQuery(tag)?.trim()?.lowercase(java.util.Locale.ROOT) ?: return null
         val nativeId = com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId(tag)
@@ -554,7 +555,7 @@ data class MusicBrainzGenreDiscoverySession(
                 (nativeId == null || musicBrainzGenreDirectory.genres.value.singleOrNull {
                     it.key.nativeId == nativeId
                 }?.title?.trim()?.lowercase(java.util.Locale.ROOT) == label)
-        return musicBrainzIndexSession.refresh(tag, label, nativeMbid, generation, ::currentRoute)
+        return musicBrainzIndexSession.refresh(tag, label, nativeMbid, generation, ::currentRoute, onProgress)
     }
 
     /** Keep signed-index and Last.fm action admission separate even when their
