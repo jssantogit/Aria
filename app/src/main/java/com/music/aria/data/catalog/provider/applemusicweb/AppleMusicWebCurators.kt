@@ -374,6 +374,8 @@ internal fun amsStylePrimaryPlaylistCandidateLimit(tag: String): Int = when (tag
     else -> 4
 }
 
+internal const val AMS_STYLE_PLAYLIST_HYDRATION_ID_BUDGET = 150
+
 private fun amsStylePublicEraPlaylistCandidates(tag: String, market: String): List<String> =
     if (market != "br") emptyList() else when (tag) {
         "art pop" -> listOf("pl.6fe4a4e93ef74634a1ce3967570edf11")
