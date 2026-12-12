@@ -90,6 +90,39 @@ class CoverArtArchiveFallbackTest {
         assertEquals(1, requests)
     }
 
+    @Test fun revokedRequestCannotPersistPositiveOrNegativeCoverEvidence() = runBlocking {
+        for (status in listOf(200, 404)) {
+            var authorized = true
+            var requests = 0
+            val writes = mutableListOf<MusicBrainzCoverArtCacheEntry>()
+            val archive = CoverArtArchive(
+                transport = object : CoverArtArchiveTransport {
+                    override suspend fun get(path: String): CoverArtArchiveResponse {
+                        requests++
+                        if (requests == 1) authorized = false
+                        return CoverArtArchiveResponse(status, if (status == 200)
+                            """{"images":[{"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/front.jpg"}]}"""
+                            else null)
+                    }
+                },
+                store = object : MusicBrainzCoverArtStore {
+                    override suspend fun read(type: String, mbid: String) =
+                        writes.lastOrNull { it.entityType == type && it.mbid == mbid }
+                    override suspend fun write(value: MusicBrainzCoverArtCacheEntry) {
+                        writes += value
+                    }
+                },
+            )
+            assertNull(archive.findPublicGroupFront(group) { authorized })
+            assertEquals(0, writes.size)
+            authorized = true
+            assertEquals(if (status == 200) "https://archive.org/front.jpg" else null,
+                archive.findPublicGroupFront(group) { authorized })
+            assertEquals(2, requests)
+            assertEquals(1, writes.size)
+        }
+    }
+
     @Test fun publicGroupFrontDoesNotReadLegacyCoversOrAdmitUnapprovedOrPosterArt() = runBlocking {
         val readTypes = mutableListOf<String>()
         val writes = mutableListOf<MusicBrainzCoverArtCacheEntry>()
