@@ -107,6 +107,7 @@ class AppleMusicWebCuratorLandingTest {
             assertEquals(listOf("1","2"),pageEvents.map { it["count_consecutive_empty"] })
             assertEquals(listOf("0","0"),pageEvents.map { it["count_new_albums"] })
             assertEquals(listOf("1","1"),pageEvents.map { it["count_source_rows"] })
+            assertEquals(listOf("0","0"),pageEvents.map { it["count_excluded_rows"] })
             assertEquals(listOf("1","1"),pageEvents.map { it["count_parsed_rows"] })
             assertEquals(listOf("true","true"),pageEvents.map { it["count_has_next"] })
             assertNotNull(pageEvents.first()["roomRef"])
