@@ -120,6 +120,10 @@ class AppleMusicWebCuratorsTest {
         assertFalse(amsStylePlaylistYieldSatisfied(1,24,12))
         assertTrue(amsStylePlaylistYieldSatisfied(2,12,12))
         assertTrue(amsStylePlaylistYieldSatisfied(3,18,15,3))
+        assertFalse(amsStylePlaylistCoverageSatisfied(2,12,12,4,4))
+        assertFalse(amsStylePlaylistCoverageSatisfied(2,12,12,8,3))
+        assertTrue(amsStylePlaylistCoverageSatisfied(2,12,12,8,4))
+        assertTrue(amsStylePlaylistCoverageSatisfied(3,24,18,10,5,3))
     }
 
     @Test fun verifiedBrazilianDeathMetalAndJazzFusionPlaylistsAreNominatedByExactIdentity() {
