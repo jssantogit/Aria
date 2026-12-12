@@ -86,11 +86,12 @@ class AppleMusicWebCuratorsTest {
         val technicalDeathId = "pl.09be37a1c57d408ca9308e6fe0b640c7"
         val jazzId = "pl.9679c739b5bd40dc847bd212c03d5567"
         val fusionJazzRockId = "pl.a0d04141a1a54fb7981090431f6e60c3"
+        val jazzRockFallbackId = "pl.f20c60696db248228236e39cf75fd440"
         val folkId = "pl.ad5fb94a637445e7913da978dbe91e55"
         val indiePopId = "pl.9d8a8fd0612545f88a509e396c4f1d12"
         val baroqueId = "pl.4f94ca7ffe7d48538bd0e2606f1d3bbb"
         assertEquals(listOf(deathId, technicalDeathId), amsStylePublicPlaylistCandidates("death metal", "br"))
-        assertEquals(listOf(jazzId, fusionJazzRockId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
+        assertEquals(listOf(jazzId, fusionJazzRockId, jazzRockFallbackId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
         assertEquals(listOf(folkId), amsStylePublicPlaylistCandidates("indie folk", "br"))
         assertEquals(listOf(indiePopId), amsStylePublicPlaylistCandidates("indie pop", "br"))
         assertEquals(listOf(baroqueId), amsStylePublicPlaylistCandidates("baroque", "br"))
@@ -111,6 +112,10 @@ class AppleMusicWebCuratorsTest {
             fusionJazzRockId, AppleMusicWebKind.PLAYLIST, "br", "Fusion: Jazz-Rock in the '70s",
             artistName = "Apple Music", playlistType = "editorial",
         )
+        val jazzRockFallback = AppleMusicWebItem(
+            jazzRockFallbackId, AppleMusicWebKind.PLAYLIST, "br", "Jazz rock: essenciais",
+            artistName = "Apple Music: jazz", playlistType = "editorial",
+        )
         val folk = AppleMusicWebItem(
             folkId, AppleMusicWebKind.PLAYLIST, "br", "Indie folk",
             artistName = "Apple Music Indie", playlistType = "editorial",
@@ -127,6 +132,9 @@ class AppleMusicWebCuratorsTest {
         assertTrue(amsVerifiedSearchedStylePlaylist(technicalDeath, "death metal", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(jazz, "jazz fusion", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(fusionJazzRock, "jazz fusion", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(jazzRockFallback, "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazzRockFallback.copy(id = "pl.unverified"), "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazzRockFallback.copy(artistName = "Apple Music"), "jazz fusion", "br"))
         assertFalse(amsVerifiedSearchedStylePlaylist(technicalDeath.copy(title = "Deathcore: essenciais"), "death metal", "br"))
         assertFalse(amsVerifiedSearchedStylePlaylist(fusionJazzRock.copy(artistName = "User"), "jazz fusion", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(folk, "indie folk", "br"))
