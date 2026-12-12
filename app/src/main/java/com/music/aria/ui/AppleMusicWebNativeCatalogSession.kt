@@ -1126,9 +1126,10 @@ internal class AppleMusicWebNativeCatalogSession(
         var rails = amsNormalizeStyleRails(
             listOfNotNull(discovery?.releases,discovery?.songs,discovery?.artists) +
                 composition.shelves + discovery?.related.orEmpty(),rejectedIds)
-        if (amsStyleCoverage(rails,storefront).needsEnrichment) {
+        val coverageBeforePlaylistFallback = amsStyleCoverage(rails,storefront)
+        if (coverageBeforePlaylistFallback.needsEnrichment) {
             val fallback = searchedStylePlaylists(tag,storefront,composition.excludedIds,styleArtistCache,
-                rejectedIds=composition.rejectedIds,knownReleaseIds=amsStyleCoverage(rails,storefront).releases)
+                rejectedIds=composition.rejectedIds,knownCoverage=coverageBeforePlaylistFallback)
             if (!editorialCurrent() || !gate.accept(searchTicket) || fallback == ProviderCallResult.Stale)
                 return ProviderCallResult.Stale
             if (fallback == ProviderCallResult.Denied) return ProviderCallResult.Denied
@@ -1656,8 +1657,9 @@ internal class AppleMusicWebNativeCatalogSession(
 
     private suspend fun searchedStylePlaylists(tag: String, market: String, existing: Set<String>,
         artistCache: MutableMap<String,AppleMusicWebArtist>,
-        rejectedIds: Set<String>, knownReleaseIds: Set<String>):
+        rejectedIds: Set<String>, knownCoverage: AmsStyleCoverage):
         ProviderCallResult<List<HomeShelf>> = admitted(editorial) { gateway ->
+            val knownReleaseIds = knownCoverage.releases
             val candidates = mutableListOf<AppleMusicWebItem>()
             val examined=linkedMapOf<String,AppleMusicWebItem>()
             // Keep established style discovery first; supplementary freshness
@@ -1695,8 +1697,10 @@ internal class AppleMusicWebNativeCatalogSession(
                                 "usableMatches=${usable.size}|newDistinct=${(after-before).size}")
                     }
                 }
+                val knownTrackAndAlbumFloorsMet =
+                    knownCoverage.songs.size >= 12 && knownCoverage.albums.size >= 12
                 if (candidates.distinctBy { it.id }.size >= 2 &&
-                    (knownReleaseIds.size>=4 || query !in baseline)) break
+                    (knownTrackAndAlbumFloorsMet || query !in baseline)) break
             }
             val playlists = mutableListOf<ShelfItem>()
             val albums = mutableListOf<ShelfItem>()
@@ -1712,13 +1716,13 @@ internal class AppleMusicWebNativeCatalogSession(
             // Sparse subgenres have a wider candidate ceiling; they still stop as
             // soon as the track and linked-album floors are genuinely represented.
             fun distinctNewPlaylistTracks() = playlistSongs.distinctBy { it.scopedId }
-                .count { it.scopedId !in existing }
+                .count { it.scopedId !in knownCoverage.songs }
             fun distinctNewPlaylistAlbums() = albums.distinctBy { it.browseId }
-                .count { it.browseId !in existing }
+                .count { it.browseId !in knownCoverage.albums && it.browseId !in existing }
             fun playlistYieldSatisfied(minimumPlaylists: Int = 2) = amsStylePlaylistYieldSatisfied(
                 playlists.distinctBy { it.browseId }.size,
-                distinctNewPlaylistTracks(),
-                distinctNewPlaylistAlbums(),
+                knownCoverage.songs.size + distinctNewPlaylistTracks(),
+                knownCoverage.albums.size + distinctNewPlaylistAlbums(),
                 minimumPlaylists,
             )
             var hydrationIdsUsed = 0
