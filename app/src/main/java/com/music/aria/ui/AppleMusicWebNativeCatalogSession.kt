@@ -1702,19 +1702,7 @@ internal class AppleMusicWebNativeCatalogSession(
             val albums = mutableListOf<ShelfItem>()
             val playlistSongs = mutableListOf<AppleMusicWebItem>()
             val playlistAlbumMetadata = mutableListOf<AppleMusicWebItem>()
-            // Public Apple reference observed outside BR; only a nomination.
-            val publicEraSeeds=if (market!="br") emptyList() else when(tag) {
-                "art pop" -> listOf("pl.6fe4a4e93ef74634a1ce3967570edf11")
-                "boom bap" -> listOf("pl.29c71375c30d4c0e9433decbebbcc56b")
-                "death metal" -> listOf("pl.1056bc6abc6c40f396e35b6a836679b9","pl.642867a8628840ac89b53163dcd4ad91")
-                "alternative rock" -> listOf("pl.b4de572d4291497089de07bead01ef0d")
-                "drone" -> listOf("pl.61c6956ec0f848dda593a2405a989ead")
-                else -> emptyList()
-            }
-            val primaryIds = (candidates.map { it.id }.take(2) + amsStylePublicPlaylistCandidates(tag,market) +
-                publicEraSeeds + candidates.map { it.id }.drop(2))
-                .distinct().filter { "apple_music_web:$market:playlist:$it" !in existing }
-                .take(amsStylePrimaryPlaylistCandidateLimit(tag))
+            val primaryIds = amsStylePrimaryPlaylistCandidates(tag,market,candidates.map { it.id },existing)
             val freshnessIds = if (knownReleaseIds.size<4)
                 amsStyleFreshnessPlaylistCandidates(tag,market).filter {
                     it !in primaryIds && "apple_music_web:$market:playlist:$it" !in existing
