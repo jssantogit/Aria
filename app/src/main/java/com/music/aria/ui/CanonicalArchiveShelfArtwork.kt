@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import androidx.compose.runtime.Composable
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -18,6 +19,7 @@ import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderKey
 import com.music.aria.data.providers.ProviderRuntime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -120,17 +122,53 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
             val image by produceState<String?>(null, browseId) {
                 fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(artistArtTicket) &&
                     gate.accept(mbArtistIdentityTicket) && gate.accept(mbArtistEditorialTicket)
+                val trace = CatalogDecisionTrace.begin(
+                    BuiltInProviderKeys.MUSICBRAINZ, null, "artist_portrait_link", mbArtistId,
+                )
+                val queuedAt = SystemClock.elapsedRealtime()
                 val resolved = withContext(Dispatchers.IO) {
                     publicArtistPortraitWorkers.withPermit {
-                        if (!authorized()) null else {
-                            val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ, null, "artist_portrait_link")
-                            val link = CatalogDecisionTrace.within(trace) {
-                                portraitResolver.resolve(mbArtistId, gate, mbArtistIdentityTicket.revision, ::authorized)
+                        val queueWait = (SystemClock.elapsedRealtime() - queuedAt).coerceAtLeast(0L)
+                        CatalogDecisionTrace.within(trace) {
+                            CatalogDecisionTrace.observeCurrent("artist_portrait_queue", "admitted",
+                                mapOf("queueWaitMs" to queueWait.toString()))
+                            if (!authorized()) {
+                                trace?.event("artist_portrait_identity", "not_authorized",
+                                    counts = mapOf("cacheHit" to 0), candidate = mbArtistId)
+                                null
+                            } else {
+                                val lookupStarted = SystemClock.elapsedRealtime()
+                                val outcome = portraitResolver.resolveDetailed(
+                                    mbArtistId, gate, mbArtistIdentityTicket.revision, ::authorized,
+                                )
+                                val link = outcome.link
+                                val lookupMs = (SystemClock.elapsedRealtime() - lookupStarted).coerceAtLeast(0L)
+                                trace?.event("artist_portrait_identity",
+                                    outcome.reason.name.lowercase(java.util.Locale.ROOT),
+                                    output = if (link == null) 0 else 1,
+                                    counts = mapOf("cacheHit" to if (outcome.fromCache) 1 else 0,
+                                        "lookupMs" to lookupMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
+                                    candidate = mbArtistId)
+                                if (link == null || !authorized()) null else {
+                                    val artStarted = SystemClock.elapsedRealtime()
+                                    val artwork = try {
+                                        AppleArtistArtRepository.artForExactStoreArtist(
+                                            link.browseId, link.pageUrl,
+                                        )?.heroUrl
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    trace?.event("artist_portrait_artwork",
+                                        if (artwork.isNullOrBlank()) "unavailable" else "available",
+                                        output = if (artwork.isNullOrBlank()) 0 else 1,
+                                        counts = mapOf("lookupMs" to (SystemClock.elapsedRealtime() - artStarted)
+                                            .coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
+                                        candidate = mbArtistId)
+                                    artwork
+                                }
                             }
-                            trace?.event("artist_portrait", if (link == null) "exact_link_unavailable" else "exact_link_verified",
-                                candidate = mbArtistId)
-                            if (link == null || !authorized()) null else
-                                AppleArtistArtRepository.artForExactStoreArtist(link.browseId, link.pageUrl)?.heroUrl
                         }
                     }
                 }
