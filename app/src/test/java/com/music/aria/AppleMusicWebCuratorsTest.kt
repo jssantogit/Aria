@@ -82,6 +82,35 @@ class AppleMusicWebCuratorsTest {
         assertFalse(amsExactStylePlaylistTitle("Black Metal Hits", "death metal"))
     }
 
+    @Test fun sparsePlaylistCandidateOrderingKeepsAllExactSeedsInsideBound() {
+        val death = amsStylePrimaryPlaylistCandidates(
+            "death metal","br",listOf("search-1","search-2","search-3"),emptySet(),
+        )
+        assertEquals(listOf(
+            "search-1","search-2",
+            "pl.018ddac105ed408187a8f1297570a08d",
+            "pl.09be37a1c57d408ca9308e6fe0b640c7",
+            "pl.1056bc6abc6c40f396e35b6a836679b9",
+            "pl.642867a8628840ac89b53163dcd4ad91",
+        ),death)
+        val jazz = amsStylePrimaryPlaylistCandidates(
+            "jazz fusion","br",listOf("search-1","search-2","search-3"),emptySet(),
+        )
+        assertEquals(listOf(
+            "search-1","search-2",
+            "pl.9679c739b5bd40dc847bd212c03d5567",
+            "pl.a0d04141a1a54fb7981090431f6e60c3",
+            "pl.f20c60696db248228236e39cf75fd440",
+        ),jazz)
+        val excludingFirstSeed = amsStylePrimaryPlaylistCandidates(
+            "jazz fusion","br",listOf("search-1","search-2","search-3"),
+            setOf("apple_music_web:br:playlist:pl.9679c739b5bd40dc847bd212c03d5567"),
+        )
+        assertFalse("pl.9679c739b5bd40dc847bd212c03d5567" in excludingFirstSeed)
+        assertTrue("pl.f20c60696db248228236e39cf75fd440" in excludingFirstSeed)
+        assertTrue(amsStylePrimaryPlaylistCandidates("jazz fusion","us",emptyList(),emptySet()).isEmpty())
+    }
+
     @Test fun sparseSubgenresGetLargerBoundedPlaylistBudgetAndRequireActualYield() {
         assertEquals(6,amsStylePrimaryPlaylistCandidateLimit("death metal"))
         assertEquals(5,amsStylePrimaryPlaylistCandidateLimit("jazz fusion"))
