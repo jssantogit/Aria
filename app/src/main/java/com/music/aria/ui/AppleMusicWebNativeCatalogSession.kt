@@ -1647,7 +1647,7 @@ internal class AppleMusicWebNativeCatalogSession(
             val examined=linkedMapOf<String,AppleMusicWebItem>()
             // Keep established style discovery first; supplementary freshness
             // queries must not replace already proven source nominations.
-            val baseline=amsStyleDiscoveryQueries(tag)+listOf("$tag essentials","$tag classics")
+            val baseline=(amsStylePlaylistDiscoveryQueries(tag)+listOf("$tag essentials","$tag classics")).distinct()
             val queries=baseline + if (knownReleaseIds.size<4)
                 listOf("new music $tag","novidades ${amsStyleDiscoveryQueries(tag).last()}") else emptyList()
             for (query in queries.distinct()) {
