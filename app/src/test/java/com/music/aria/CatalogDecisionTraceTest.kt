@@ -30,4 +30,27 @@ class CatalogDecisionTraceTest {
             assertFalse(rows.toString().contains("catalog:RELEASE_GROUP:fixture"))
         } finally { CatalogDecisionTrace.sink = prior }
     }
+
+    @Test fun verbosePlaylistCandidateReferenceIsOpaqueAndCorrelatable() {
+        val rows = mutableListOf<Map<String, String>>()
+        val prior = CatalogDecisionTrace.sink
+        val candidate = "pl.018ddac105ed408187a8f1297570a08d"
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun detailEnabled() = true
+            override fun record(fields: Map<String, String>) { rows += fields }
+        }
+        try {
+            val flow = requireNotNull(CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.GENRE,
+                "style_acquisition", "death metal",
+            ))
+            flow.event("playlist_detail", "admitted", candidate = candidate)
+            val event = rows.single()
+            assertEquals(CatalogDecisionTrace.scopeRef(candidate), event["candidateRef"])
+            assertFalse(rows.toString().contains(candidate))
+        } finally {
+            CatalogDecisionTrace.sink = prior
+        }
+    }
 }
