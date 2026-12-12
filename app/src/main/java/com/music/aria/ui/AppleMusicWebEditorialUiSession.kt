@@ -505,7 +505,7 @@ internal class AppleMusicWebEditorialUiSession(
                 val relatedRoleExisting = if (relatedRoles.isEmpty()) emptyList() else {
                     val visible = shown.filter { existingShelf ->
                         val role = existingShelf.catalogRole ?: amsGenreModuleRole(existingShelf.title)
-                        role in relatedRoles && role != shelfRole
+                        role != null && role in relatedRoles && role != shelfRole
                     }.flatMap { it.items }
                     val paged = byHeading.filter { (heading, _) ->
                         amsGenreModuleRole(heading)?.let { it in relatedRoles && it != shelfRole } == true
