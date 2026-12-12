@@ -816,4 +816,28 @@ class CoverArtArchiveFallbackTest {
             )
             assertEquals(2, networkRequests)
         }
+    @Test fun verifiedGroupCacheRechecksRequestAuthorizationBeforeAndAfterRoomRead() = runBlocking {
+        val now = 10_000L
+        val entry = MusicBrainzCoverArtCacheEntry(
+            "verified-artist-group", group, "https://archive.org/front.jpg", now,
+        )
+        var authorized = true
+        var reads = 0
+        val archive = CoverArtArchive(
+            store = object : MusicBrainzCoverArtStore {
+                override suspend fun read(type: String, mbid: String): MusicBrainzCoverArtCacheEntry? {
+                    reads++
+                    authorized = false
+                    return entry
+                }
+                override suspend fun write(value: MusicBrainzCoverArtCacheEntry) = Unit
+            },
+            nowEpochMs = { now + 1L },
+        )
+        assertNull(archive.cachedVerifiedGroupCover(group) { false })
+        assertEquals(0, reads)
+        assertNull(archive.cachedVerifiedGroupCover(group) { authorized })
+        assertEquals(1, reads)
+    }
+
 }
