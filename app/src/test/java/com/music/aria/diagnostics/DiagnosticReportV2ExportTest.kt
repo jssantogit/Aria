@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.zip.ZipInputStream
 
 class DiagnosticReportV2ExportTest {
     @get:Rule val temp = TemporaryFolder()
@@ -61,6 +62,65 @@ class DiagnosticReportV2ExportTest {
         assertEquals(1L, store.captureRotationsSinceOpen)
         assertEquals(2, store.captureFiles().size)
     }
+
+    @Test fun catalogDecisionZipPreservesOpaqueCandidateAndCoverageCounters() {
+        val event = DiagnosticEvent(
+            epochMillis = 1_700_000_000_000L,
+            monotonicNanos = 456L,
+            sessionId = "s-catalog",
+            level = DiagnosticLevel.INFO,
+            category = DiagnosticCategory.CATALOG,
+            name = "catalog_decision_v1",
+            message = null,
+            threadName = "test",
+            durationNanos = null,
+            metadata = mapOf(
+                "catalogProvider" to "ams",
+                "surface" to "GENRE",
+                "operation" to "style_acquisition",
+                "stage" to "final-coverage",
+                "reason" to "underfilled",
+                "genreRef" to "opaque-genre-3",
+                "candidateRef" to "opaque-candidate-7",
+                "count_albums" to "7",
+                "count_missingAlbums" to "5",
+                "count_songs" to "10",
+            ),
+            error = null,
+            sequence = 7,
+        )
+        val line = DiagnosticFormatter.format(event)
+        val store = DiagnosticFileStore(temp.newFolder(), 4096L)
+        store.appendCapture(line)
+        val zip = store.createZipExport(
+            metadataLines = emptyList(),
+            recentEventLines = listOf(line),
+            fileName = "catalog.zip",
+            reportV2Input = DiagnosticReportV2Input(
+                recentEvents = listOf(event),
+                flushComplete = true,
+                rejectedWrites = 0L,
+                evictedMemoryEvents = 0L,
+                ioFailures = 0L,
+                captureRotations = 0L,
+            ),
+        )
+        val jsonl = ZipInputStream(zip.inputStream()).use { input ->
+            var entry = input.nextEntry
+            var events = ""
+            while (entry != null) {
+                if (entry.name == "events.jsonl") events = input.readBytes().toString(Charsets.UTF_8)
+                input.closeEntry()
+                entry = input.nextEntry
+            }
+            events
+        }
+        assertTrue(jsonl.contains("\"candidateRef\":\"opaque-candidate-7\""))
+        assertTrue(jsonl.contains("\"count_albums\":\"7\""))
+        assertTrue(jsonl.contains("\"count_missingAlbums\":\"5\""))
+        assertFalse(jsonl.contains("pl.018ddac105ed408187a8f1297570a08d"))
+    }
+
     @Test fun legacyCaptureAndCrashCannotLeakPreSanitizerSecretsInSharedTxt() {
         val store = DiagnosticFileStore(temp.newFolder(), 4096L)
         val privateId = "dd51b6f2-2a2a-4f7b-aa8f-a8aa0136a70e"
