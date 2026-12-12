@@ -473,6 +473,10 @@ internal class ListenBrainzPopularityClient(
         }
 
     private suspend fun topRecordingsForArtistUnchecked(artistMbid: String): ListenBrainzArtistTopFetchResult {
+        fun unavailable(reason: String): ListenBrainzArtistTopFetchResult {
+            CatalogDecisionTrace.currentDecision("artist_top_access", reason)
+            return ListenBrainzArtistTopFetchResult.Unavailable
+        }
         val id = artistMbid.lowercase(Locale.ROOT)
         if (!MBID.matches(id)) return ListenBrainzArtistTopFetchResult.InvalidRequest
         artistFetchMutex.lock()
@@ -484,7 +488,7 @@ internal class ListenBrainzPopularityClient(
             artistEndpointUnauthorizedAt = null
             artistAccessVersion = version
         }
-        if (version == null) return ListenBrainzArtistTopFetchResult.Unavailable
+        if (version == null) return unavailable("authenticated_artist_access_not_configured")
         cacheMutex.lock()
         try {
             val saved = artistCache[id]
@@ -493,7 +497,7 @@ internal class ListenBrainzPopularityClient(
             ) {
                 return if (transport.artistTopAccessVersion() == version)
                     ListenBrainzArtistTopFetchResult.Success(saved.recordings, saved.atMs, fromCache = true)
-                else ListenBrainzArtistTopFetchResult.Unavailable
+                else unavailable("access_epoch_changed")
             }
         } finally {
             cacheMutex.unlock()
@@ -502,11 +506,11 @@ internal class ListenBrainzPopularityClient(
         artistEndpointUnauthorizedAt?.let { at ->
             val now = nowMillis()
             if (now >= at && now - at < artistUnavailableCooldownMs)
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("endpoint_authorization_cooldown")
         }
         unavailableArtistAt[id]?.let { at ->
             if (nowMillis() >= at && nowMillis() - at < artistUnavailableCooldownMs) {
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("artist_failure_cooldown")
             }
         }
         for (attempt in 0..1) {
@@ -515,19 +519,19 @@ internal class ListenBrainzPopularityClient(
                     // The shared budget may suspend after the access epoch was captured.
                     if (transport.artistTopAccessVersion() != version) null
                     else transport.topRecordingsForArtist(id)
-                } ?: return ListenBrainzArtistTopFetchResult.Unavailable
+                } ?: return unavailable("access_epoch_changed")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 rememberArtistUnavailable(id)
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("transport_exception")
             }
             limiter.observeRateLimit(response.rateLimitRemaining, response.rateLimitResetInSeconds)
             if (transport.artistTopAccessVersion() != version)
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("access_epoch_changed")
             if (response.status in setOf(401, 403)) {
                 artistEndpointUnauthorizedAt = nowMillis()
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable(if (response.status == 401) "http_unauthorized" else "http_forbidden")
             }
             if (response.status == 200) {
                 artistEndpointUnauthorizedAt = null
@@ -540,7 +544,7 @@ internal class ListenBrainzPopularityClient(
                 cacheMutex.lock()
                 try {
                     if (transport.artistTopAccessVersion() != version)
-                        return ListenBrainzArtistTopFetchResult.Unavailable
+                        return unavailable("access_epoch_changed")
                     if (artistCache.size >= MAX_CACHED_BATCHES) artistCache.clear()
                     artistCache[id] = ArtistCacheValue(parsed.recordings, time)
                 } finally {
@@ -548,13 +552,16 @@ internal class ListenBrainzPopularityClient(
                 }
                 return if (transport.artistTopAccessVersion() == version)
                     ListenBrainzArtistTopFetchResult.Success(parsed.recordings, time, fromCache = false)
-                else ListenBrainzArtistTopFetchResult.Unavailable
+                else unavailable("access_epoch_changed")
             }
             if (attempt == 0 && response.status in setOf(429, 503)) {
+                CatalogDecisionTrace.currentDecision("artist_top_access", if (response.status == 429) "rate_limited_retry" else "service_unavailable_retry")
                 retryDelay((response.retryAfterSeconds ?: 1L).coerceIn(1L, 30L) * 1_000L)
                 continue
             }
             rememberArtistUnavailable(id)
+            CatalogDecisionTrace.observeCurrent("artist_top_access", "http_failure",
+                mapOf("httpStatus" to metadataHttpStatusLabel(response.status)))
             return ListenBrainzArtistTopFetchResult.Unavailable
         }
         rememberArtistUnavailable(id)
