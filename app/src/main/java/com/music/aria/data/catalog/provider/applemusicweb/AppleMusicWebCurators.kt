@@ -308,6 +308,8 @@ internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List
         "trap" -> listOf("pl.9b1b842f97254ed6a8bcbcba73f48643")
         "drill" -> listOf("pl.7a9e72bd385a4b6aa46695159978c847")
         "alternative rock" -> listOf("pl.82f8a66b185f4e94a3aa7e6afd2f648b")
+        // classical.music.apple.com/br/playlist/pl.4f94ca7ffe7d48538bd0e2606f1d3bbb
+        "baroque" -> listOf("pl.4f94ca7ffe7d48538bd0e2606f1d3bbb")
         // music.apple.com/br/playlist/death-metal-essenciais/pl.018ddac105ed408187a8f1297570a08d
         "death metal" -> listOf("pl.018ddac105ed408187a8f1297570a08d")
         // music.apple.com/br/playlist/indie-folk/pl.ad5fb94a637445e7913da978dbe91e55
