@@ -105,6 +105,9 @@ internal data class AmsEditorialPaging(
     val activeRequest: AmsEditorialRequest? = null,
     /** Requests selected while transport is busy are queued by semantic role. */
     val queuedRoles: Set<CatalogShelfRole> = emptySet(),
+    /** Empty but complete pages are not failures or proof of exhaustion.
+     * Deprioritize their next cursor without deleting the traversal. */
+    val zeroYieldStreaks: Map<AmsEditorialRequest, Int> = emptyMap(),
 ) {
     val hasMore: Boolean get() = pending.isNotEmpty() && pages < 40
     fun moduleRoles(tag: String?): Set<CatalogShelfRole> =
@@ -430,12 +433,16 @@ internal class AppleMusicWebEditorialUiSession(
                 publishPaging(tag,paging.copy(queuedRoles=paging.queuedRoles + role))
             return
         }
-        val index = if (role == null) {
-            // Failed supplemental requests must not starve healthy modules.
-            paging.pending.indexOfFirst { it.continuationRole(tag) == null && it !in paging.failedRequests }
-                .takeIf { it >= 0 }
-                ?: paging.pending.indexOfFirst { it !in paging.failedRequests }.takeIf { it >= 0 } ?: 0
-        } else paging.pending.indexOfFirst { it.continuationRole(tag) == role }
+        // Healthy streams come first; empty-but-valid cursors remain
+        // accessible, including explicit module demand. Stable ties preserve
+        // source order. A failed stream cannot starve a healthy one.
+        val index = paging.pending.indices
+            .filter { role == null || paging.pending[it].continuationRole(tag) == role }
+            .minWithOrNull(compareBy<Int> {
+                if (paging.pending[it] in paging.failedRequests) 1 else 0
+            }.thenBy { paging.zeroYieldStreaks[paging.pending[it]] ?: 0 }
+                .thenBy { if (role == null && paging.pending[it].continuationRole(tag) == null) 0 else 1 })
+            ?: -1
         if (index < 0) { observation?.event("dispatch", "no_matching_cursor"); return }
         observation?.event("dispatch", "requested", counts = mapOf("pendingCount" to paging.pending.size, "pageCount" to paging.pages))
         val request = paging.pending[index]
@@ -467,7 +474,12 @@ internal class AppleMusicWebEditorialUiSession(
                 is AppleMusicWebOutcome.Partial -> outcome.value.rejectedIds
                 else -> emptySet()
             }
-            val rejectedIds = paging.rejectedIds + observedRejections
+            val pageVideoRejections = when (outcome) {
+                is AppleMusicWebOutcome.Complete -> outcome.value.shelves
+                is AppleMusicWebOutcome.Partial -> outcome.value.shelves
+                else -> emptyList()
+            }.flatMap { it.items }.filter(::amsExplicitVideoPlaylist).mapNotNull { it.browseId }
+            val rejectedIds = paging.rejectedIds + observedRejections + pageVideoRejections
             // A partial refresh cannot prove the cursor was consumed, but
             // its verified identity exclusions still invalidate old cards.
             if (page == null) {
@@ -507,12 +519,28 @@ internal class AppleMusicWebEditorialUiSession(
                 if (accepted.isNotEmpty()) byHeading[shelf.title] =
                     (byHeading[shelf.title].orEmpty() + accepted).distinctBy { it.browseId }
             }
-            observation?.event("paging", "cursor_consumed", page.shelves.sumOf { it.items.size }, additional.size)
+            val streak = if (additional.isEmpty())
+                (paging.zeroYieldStreaks[request] ?: 0) + 1 else 0
             val completed = paging.completedRequests + request
             val pending = (remaining + page.pending).distinct().filterNot { it in completed }
+            val streaks = paging.zeroYieldStreaks.filterKeys { it in pending }.toMutableMap()
+            // Only the same native room/resource lineage inherits a streak.
+            // A whole-curator refresh or independent room is not equivalent.
+            if (request is AmsEditorialRequest.Room) {
+                for (next in page.pending.filterIsInstance<AmsEditorialRequest.Room>()) {
+                    if (next in pending && next.copy(position = request.position) == request) {
+                        if (streak == 0) streaks.remove(next) else streaks[next] = streak
+                    }
+                }
+            }
+            observation?.event("paging", if (additional.isEmpty()) "cursor_consumed_zero_yield"
+                else "cursor_consumed", page.shelves.sumOf { it.items.size }, additional.size,
+                counts = mapOf("consecutiveEmpty" to streak, "pendingCount" to pending.size,
+                    "count_sparseCursors" to streaks.size, "count_videoExcluded" to pageVideoRejections.size))
             publishContinuation(tag,shown,currentPaging.copy(
                 pending=pending,
                 completedRequests=completed,
+                zeroYieldStreaks=streaks,
                 failedRequests=(paging.failedRequests - request).intersect(pending.toSet()),
                 additional=(paging.additional + additional).distinct(),
                 additionalByHeading=byHeading,
