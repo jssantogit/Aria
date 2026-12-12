@@ -159,19 +159,20 @@ internal fun NativeArtistPublicTopSection(
     val recoveredCovers = androidx.compose.runtime.key(artistMbid, gate, archiveTicket, coverIds) {
         val recovered by produceState(initialValue = emptyMap<String, String>()) {
         if (coverIds.isEmpty() || gate == null || archiveTicket == null) return@produceState
+        fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(archiveTicket)
         loadCanonicalCoversProgressively(
             keys = coverIds,
             maxConcurrent = 2,
             fetch = { edition ->
                 withContext(Dispatchers.IO) {
                     try {
-                        if (gate.accept(archiveTicket)) coverArt.findPublicReleaseFront(edition) else null
+                        if (authorized()) coverArt.findPublicReleaseFront(edition, ::authorized) else null
                     } catch (cancelled: CancellationException) { throw cancelled }
                       catch (_: Exception) { null }
                 }
             },
             publish = { batch ->
-                if (ProviderRuntime.gateOrNull() === gate && gate.accept(archiveTicket)) value = value + batch
+                if (authorized()) value = value + batch
             },
         )
         }
