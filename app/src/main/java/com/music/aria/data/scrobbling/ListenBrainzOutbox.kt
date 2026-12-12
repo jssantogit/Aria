@@ -37,7 +37,7 @@ import kotlinx.coroutines.sync.withLock
 internal object ListenBrainzOutbox {
     private const val WORK_NAME = "listenbrainz-qualified-listens"
     private const val STORE_FILE = "listenbrainz-pending-v1.json"
-    private const val KEY_OUTBOX_REVISION = "outbox_revision"
+    internal const val KEY_OUTBOX_REVISION = "outbox_revision"
 
     // File fsync/rename and WorkManager database operations must never run on
     // the playback callback thread. The process-scoped IO queue outlives the
