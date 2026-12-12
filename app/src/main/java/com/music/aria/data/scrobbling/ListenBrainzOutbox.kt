@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.withLock
 internal object ListenBrainzOutbox {
     private const val WORK_NAME = "listenbrainz-qualified-listens"
     private const val STORE_FILE = "listenbrainz-pending-v1.json"
+    private const val KEY_OUTBOX_REVISION = "outbox_revision"
 
     // File fsync/rename and WorkManager database operations must never run on
     // the playback callback thread. The process-scoped IO queue outlives the
@@ -79,10 +80,11 @@ internal object ListenBrainzOutbox {
 
     /** Synchronous core retained for recovery/tests; playback uses enqueueAsync. */
     fun enqueue(context: Context, entry: PendingListenBrainzListen): Boolean =
-        enqueueInternal(context,entry,null)
+        enqueueInternal(context,entry,null,persistenceRevision.get())
 
     private fun enqueueInternal(
         context: Context, entry: PendingListenBrainzListen, queueWaitMs: Long?,
+        expectedRevision: Long,
     ): Boolean {
         val started = SystemClock.elapsedRealtimeNanos()
         val persistStarted = SystemClock.elapsedRealtimeNanos()
@@ -96,7 +98,7 @@ internal object ListenBrainzOutbox {
         if (shouldSchedule) {
             val scheduleStarted = SystemClock.elapsedRealtimeNanos()
             try {
-                schedule(context)
+                schedule(context,expectedRevision)
             } catch (failure: Exception) {
                 scheduleFailure = failure
             }
@@ -161,7 +163,7 @@ internal object ListenBrainzOutbox {
                             ),
                         )
                     } else {
-                        accepted = enqueueInternal(context,entry,queueWaitMs)
+                        accepted = enqueueInternal(context,entry,queueWaitMs,revision)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -182,7 +184,9 @@ internal object ListenBrainzOutbox {
     }
 
     /** Reconcile persisted listens after an app/process restart. */
-    fun recover(context: Context) {
+    fun recover(context: Context) = recover(context,persistenceRevision.get())
+
+    private fun recover(context: Context, expectedRevision: Long) {
         if (!AppSettings.scrobblingAvailable || !AppSettings.listenBrainzEnabled.value) {
             store(context).clear()
             return
@@ -196,7 +200,8 @@ internal object ListenBrainzOutbox {
         // A credential replaced outside the app's setter (e.g. a backup
         // restore) must never inherit another account's listening history.
         outbox.keepOnlyAccount(accountKey(token))
-        if (outbox.pending(accountKey(token)).isNotEmpty()) schedule(context)
+        if (expectedRevision == persistenceRevision.get() &&
+            outbox.pending(accountKey(token)).isNotEmpty()) schedule(context,expectedRevision)
     }
 
     /** Reconcile persisted listens without blocking a settings callback. */
@@ -208,7 +213,7 @@ internal object ListenBrainzOutbox {
             try {
                 persistenceMutex.withLock {
                     if (!resetAtSubmit && resetOperations.get() == 0 &&
-                        revision == persistenceRevision.get()) recover(context)
+                        revision == persistenceRevision.get()) recover(context,revision)
                 }
                 Diagnostics.event(
                     category = DiagnosticCategory.PLAYER,
@@ -269,11 +274,13 @@ internal object ListenBrainzOutbox {
         }
     }
 
-    private fun schedule(context: Context) {
+    private fun schedule(context: Context, revision: Long) {
+        if (revision != persistenceRevision.get()) return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
         val request = OneTimeWorkRequestBuilder<ListenBrainzOutboxWorker>()
+            .setInputData(androidx.work.workDataOf(KEY_OUTBOX_REVISION to revision))
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
@@ -297,11 +304,16 @@ internal class ListenBrainzOutboxWorker(
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         val started = SystemClock.elapsedRealtimeNanos()
+        val revision = inputData.getLong(ListenBrainzOutbox.KEY_OUTBOX_REVISION, -1L)
         var outcome = "unknown"
         var processed = 0
         var rejected = 0
         var loggedError: Throwable? = null
         try {
+            if (revision < 0L || revision != ListenBrainzOutbox.currentRevision) {
+                outcome = "superseded_by_revoke"
+                return Result.success()
+            }
             if (!AppSettings.scrobblingAvailable || !AppSettings.listenBrainzEnabled.value) {
                 outcome = "disabled_or_revoked"
                 return Result.success()
@@ -316,7 +328,8 @@ internal class ListenBrainzOutboxWorker(
             val store = ListenBrainzOutbox.store(applicationContext)
             store.keepOnlyAccount(accountKey)
             repeat(32) {
-                if (!AppSettings.listenBrainzEnabled.value ||
+                if (revision != ListenBrainzOutbox.currentRevision ||
+                    !AppSettings.listenBrainzEnabled.value ||
                     AppSettings.listenBrainzToken.value != token
                 ) {
                     outcome = "revoked_during_drain"
@@ -327,7 +340,12 @@ internal class ListenBrainzOutboxWorker(
                     outcome = "drained"
                     return Result.success()
                 }
-                when (ListenBrainzManager.submitPending(token, next)) {
+                val submission = ListenBrainzManager.submitPending(token, next)
+                if (revision != ListenBrainzOutbox.currentRevision) {
+                    outcome = "revoked_during_submit"
+                    return Result.success()
+                }
+                when (submission) {
                     ListenBrainzSubmissionResult.ACCEPTED -> {
                         store.remove(next.occurrenceId, accountKey)
                         processed++
