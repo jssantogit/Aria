@@ -68,6 +68,7 @@ class AppleMusicWebCuratorsTest {
 
     @Test fun sparseSubgenrePlaylistQueriesOnlyNominateExactVerifiedTitles() {
         assertTrue("death metal hits" in amsStylePlaylistDiscoveryQueries("death metal"))
+        assertEquals(listOf("jazz fusion", "fusion jazz"), amsStyleDiscoveryQueries("jazz fusion"))
         assertTrue("fusion jazz" in amsStylePlaylistDiscoveryQueries("jazz fusion"))
         assertTrue("jazz fusion hits" in amsStylePlaylistDiscoveryQueries("jazz fusion"))
         assertTrue(amsExactStylePlaylistTitle("Death Metal Hits", "death metal"))
