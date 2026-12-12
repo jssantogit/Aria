@@ -418,7 +418,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val artistPublicTopEpoch = DiscoveryRequestEpoch()
     private var artistPublicTopJob: Job? = null
     private val artistTopMetadataProvider by lazy { MusicBrainzMetadataEnrichmentProvider() }
-    private val artistTopMetadataCache = ConcurrentHashMap<String, RecordingMetadataEnrichment>()
+    private val artistTopMetadataMemo = CanonicalRecordingMetadataMemo(fetch = { mbid, official ->
+        val result = withTimeoutOrNull(16_000L) {
+            if (official) artistTopMetadataProvider.lookupOfficialAudioRecording(mbid)
+            else artistTopMetadataProvider.lookupRecording(mbid)
+        }
+        (result as? MetadataLookupResult.Success)?.value
+    })
 
 
     // Public metadata discovery must work on a fresh installation with an
@@ -3149,17 +3155,12 @@ data class MusicBrainzGenreDiscoverySession(
                 currentCoroutineContext().ensureActive()
                 if (!stillCurrent()) return@launch
                 val id = candidate.recordingMbid
-                val cached = artistTopMetadataCache[id]
-                val metadata = if (cached != null) cached else try {
-                    (withTimeoutOrNull(16_000L) {
-                        artistTopMetadataProvider.lookupRecording(id)
-                    } as? MetadataLookupResult.Success)?.value
+                val metadata = try {
+                    artistTopMetadataMemo.lookup(id, requireOfficialAudio = false)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) { null }
-                if (metadata != null && metadata.musicBrainzId.equals(id, ignoreCase = true)) {
-                    if (artistTopMetadataCache.size >= 64) artistTopMetadataCache.clear()
-                    artistTopMetadataCache[id] = metadata
+                if (metadata != null && metadata.musicBrainzId.equals(id, ignoreCase = true) && stillCurrent()) {
                     verified[id] = metadata
                     val rows = canonicalVerifiedPersonalRecommendationRows(candidates, verified)
                     if (stillCurrent()) {
@@ -3293,20 +3294,10 @@ data class MusicBrainzGenreDiscoverySession(
             val scan = scanCanonicalSitewideMetadata(
                 success.recordings, knownArtwork, stillCurrent = ::identityCurrent,
                 lookup = { mbid ->
-                    val cached = synchronized(artistTopMetadataCache) { artistTopMetadataCache[mbid] }
-                    // Request the exact linked edition in the same cold lookup; no title search
-                    // or separate MusicBrainz request is needed to nominate artwork.
-                    val metadata = cached?.takeIf { it.officialAudioReleaseMbid != null }
-                        ?: (artistTopMetadataProvider.lookupOfficialAudioRecording(mbid)
-                            as? MetadataLookupResult.Success)?.value ?: cached
-                    if (metadata != null && metadata.musicBrainzId.equals(mbid, ignoreCase = true) &&
-                        identityCurrent()) {
-                        synchronized(artistTopMetadataCache) {
-                            if (artistTopMetadataCache.size >= 64) artistTopMetadataCache.clear()
-                            artistTopMetadataCache[mbid] = metadata
-                        }
-                    }
-                    metadata
+                    // Share exact recording evidence, not a different provider's
+                    // artwork authorization. A basic cached row cannot prove an edition.
+                    artistTopMetadataMemo.lookup(mbid, requireOfficialAudio = true,
+                        allowBasicFallback = true).takeIf { identityCurrent() }
                 },
                 onProgress = { verified ->
                     if (identityCurrent()) {
@@ -3543,15 +3534,8 @@ data class MusicBrainzGenreDiscoverySession(
                     ) false
                     else {
                         val mbid = candidate.recordingMbid
-                        val known = verifiedMutex.withLock {
-                            artistTopMetadataCache[mbid]
-                                ?.takeIf { it.officialAudioReleaseMbid != null }
-                        }
-                        val record = if (known != null) known else try {
-                            val result = withTimeoutOrNull(16_000L) {
-                                artistTopMetadataProvider.lookupOfficialAudioRecording(mbid)
-                            }
-                            (result as? MetadataLookupResult.Success)?.value
+                        val record = try {
+                            artistTopMetadataMemo.lookup(mbid, requireOfficialAudio = true)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) { null }
@@ -3561,8 +3545,6 @@ data class MusicBrainzGenreDiscoverySession(
                         ) false
                         else {
                             verifiedMutex.withLock {
-                                if (artistTopMetadataCache.size >= 64) artistTopMetadataCache.clear()
-                                artistTopMetadataCache[mbid] = record
                                 verified[mbid] = record
                                 publishVerified()
                             }
@@ -3615,7 +3597,6 @@ data class MusicBrainzGenreDiscoverySession(
                                         officialAudioAppleStoreUrl = proof.storeUrl,
                                     )
                                     verified[mbid] = enriched
-                                    artistTopMetadataCache[mbid] = enriched
                                     publishVerified()
                                 }
                             }
