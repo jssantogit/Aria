@@ -11,6 +11,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import com.music.aria.ui.CatalogDecisionTrace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
@@ -313,6 +314,7 @@ internal class CoverArtArchive(
     ): CoverLookup {
         val key = type to mbid
         while (true) {
+            if (!requestAllowed() || !cachePermitted()) return CoverLookup.Unavailable
             val proposed = CompletableDeferred<CoverLookup>()
             val existing = inFlight.putIfAbsent(key, proposed)
             if (existing != null) {
@@ -389,6 +391,8 @@ internal class CoverArtArchive(
             .coerceAtLeast(0L)
         suspend fun request(): CoverArtArchiveResponse? {
             if (!requestAllowed() || !cachePermitted()) return null
+            CatalogDecisionTrace.observeCurrent("cover_lookup", "network_admitted",
+                mapOf("queueMs" to elapsedMs().toString()))
             return withTimeoutOrNull(requestTimeoutMs) {
                 val endpoint = type.removePrefix("public-")
                 transport.get("$endpoint/$mbid")
@@ -410,6 +414,10 @@ internal class CoverArtArchive(
             return CoverLookup.Unavailable
         }
         telemetry.recordNetwork(answer.status, elapsedMs())
+        // Revocation/navigation may have happened while the HTTP call was
+        // running. Neither positive nor negative cache evidence should be
+        // written by an obsolete request.
+        if (!requestAllowed() || !cachePermitted()) return CoverLookup.Unavailable
         val art: CoverLookup.Found? = when (answer.status) {
             200 -> try {
                 val root = json.parseToJsonElement(answer.body.orEmpty()) as? JsonObject
@@ -469,9 +477,10 @@ internal class CoverArtArchive(
             404 -> null
             else -> return CoverLookup.Unavailable
         }
+        if (!requestAllowed() || !cachePermitted()) return CoverLookup.Unavailable
         try {
             store.write(MusicBrainzCoverArtCacheEntry(
-                type, mbid, art?.uri, now, art?.thumbnailUri,
+                type, mbid, art?.uri, nowEpochMs(), art?.thumbnailUri,
             ))
         } catch (cancelled: CancellationException) {
             throw cancelled
