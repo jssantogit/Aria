@@ -1706,33 +1706,52 @@ internal class AppleMusicWebNativeCatalogSession(
             val publicEraSeeds=if (market!="br") emptyList() else when(tag) {
                 "art pop" -> listOf("pl.6fe4a4e93ef74634a1ce3967570edf11")
                 "boom bap" -> listOf("pl.29c71375c30d4c0e9433decbebbcc56b")
-                "death metal" -> listOf("pl.2312b05b8b554b62bcc0b96d764b84bc","pl.1056bc6abc6c40f396e35b6a836679b9","pl.642867a8628840ac89b53163dcd4ad91")
+                "death metal" -> listOf("pl.1056bc6abc6c40f396e35b6a836679b9","pl.642867a8628840ac89b53163dcd4ad91")
                 "alternative rock" -> listOf("pl.b4de572d4291497089de07bead01ef0d")
                 "drone" -> listOf("pl.61c6956ec0f848dda593a2405a989ead")
                 else -> emptyList()
             }
             val primaryIds = (candidates.map { it.id }.take(2) + amsStylePublicPlaylistCandidates(tag,market) +
                 publicEraSeeds + candidates.map { it.id }.drop(2))
-                .distinct().filter { "apple_music_web:$market:playlist:$it" !in existing }.take(4)
+                .distinct().filter { "apple_music_web:$market:playlist:$it" !in existing }
+                .take(amsStylePrimaryPlaylistCandidateLimit(tag))
             val freshnessIds = if (knownReleaseIds.size<4)
                 amsStyleFreshnessPlaylistCandidates(tag,market).filter {
                     it !in primaryIds && "apple_music_web:$market:playlist:$it" !in existing
                 } else emptyList()
-            // Keep the existing source budget, plus at most three explicitly
-            // verified complementary nominations only for an unresolved deficit.
-            // Never replace the established primary playlist with a new seed.
+            // Keep the source request budget bounded, but measure actual catalog
+            // yield instead of treating two playlist cards as two useful results.
+            // Sparse subgenres have a wider candidate ceiling; they still stop as
+            // soon as the track and linked-album floors are genuinely represented.
+            fun distinctNewPlaylistTracks() = playlistSongs.distinctBy { it.scopedId }
+                .count { it.scopedId !in existing }
+            fun distinctNewPlaylistAlbums() = albums.distinctBy { it.browseId }
+                .count { it.browseId !in existing }
+            fun playlistYieldSatisfied(minimumPlaylists: Int = 2) = amsStylePlaylistYieldSatisfied(
+                playlists.distinctBy { it.browseId }.size,
+                distinctNewPlaylistTracks(),
+                distinctNewPlaylistAlbums(),
+                minimumPlaylists,
+            )
+            var hydrationIdsUsed = 0
+            var remainingPlaylistHydrationBudget = 150
             val candidateIds=primaryIds+freshnessIds
             for ((candidateIndex,candidateId) in candidateIds.withIndex()) {
-                if (candidateId in primaryIds && playlists.size>=2) {
-                    traceStyle(tag,"playlist_detail","skipped_budget","candidateIndex=$candidateIndex",candidateId)
+                if (candidateId in primaryIds && playlistYieldSatisfied()) {
+                    traceStyle(tag,"playlist_detail","primary_yield_satisfied",
+                        "candidateIndex=$candidateIndex|playlistCards=${playlists.distinctBy { it.browseId }.size}|" +
+                            "distinctTracks=${distinctNewPlaylistTracks()}|distinctAlbums=${distinctNewPlaylistAlbums()}",
+                        candidateId)
                     continue
                 }
                 if (candidateId in freshnessIds) {
                     val observed=amsStyleRecentReleaseShelf(playlistAlbumMetadata.map { it.id },market,
                         playlistAlbumMetadata)?.items.orEmpty().mapNotNull { it.browseId }.toSet()
-                    if ((knownReleaseIds+observed).size>=4 || playlists.size>=3) {
+                    if ((knownReleaseIds+observed).size>=4 || playlistYieldSatisfied(3)) {
                         traceStyle(tag,"playlist_detail","freshness_budget_satisfied",
-                            "candidateIndex=$candidateIndex|knownReleases=${(knownReleaseIds+observed).size}",candidateId)
+                            "candidateIndex=$candidateIndex|knownReleases=${(knownReleaseIds+observed).size}|" +
+                                "distinctTracks=${distinctNewPlaylistTracks()}|distinctAlbums=${distinctNewPlaylistAlbums()}",
+                            candidateId)
                         break
                     }
                 }
@@ -1790,7 +1809,14 @@ internal class AppleMusicWebNativeCatalogSession(
                 val ids = amsStylePlaylistAlbumIds(record,market,rejectedIds +
                     playlistAlbumMetadata.map { it.scopedId })
                 val metadata = mutableListOf<AppleMusicWebItem>()
-                val hydrationIds=amsStylePlaylistHydrationIds(record,market,ids)
+                val proposedHydrationIds=amsStylePlaylistHydrationIds(record,market,ids)
+                val hydrationIds=proposedHydrationIds.take(remainingPlaylistHydrationBudget)
+                hydrationIdsUsed += hydrationIds.size
+                remainingPlaylistHydrationBudget =
+                    (remainingPlaylistHydrationBudget - hydrationIds.size).coerceAtLeast(0)
+                if (hydrationIds.size < proposedHydrationIds.size) traceStyle(tag,"playlist_hydration","budget_truncated",
+                    "candidateIndex=$candidateIndex|proposedIds=${proposedHydrationIds.size}|" +
+                        "admittedIds=${hydrationIds.size}|remainingBudget=$remainingPlaylistHydrationBudget",candidateId)
                 var requestedIds=0
                 var failedBatches=0
                 for (batch in hydrationIds.chunked(25)) {
@@ -1847,8 +1873,12 @@ internal class AppleMusicWebNativeCatalogSession(
             if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"playlist-sources","observed",
                 "searchCandidates=${candidates.distinctBy { it.id }.size}|primary=${primaryIds.size}|" +
                     "freshness=${freshnessIds.size}|detailCandidates=${candidateIds.size}|" +
-                    "admitted=${playlists.size}|playlistTracks=${playlistSongs.size}|" +
-                    "albumRows=${playlistAlbumMetadata.size}|albumCards=${albums.distinctBy { it.browseId }.size}")
+                    "primaryLimit=${amsStylePrimaryPlaylistCandidateLimit(tag)}|" +
+                    "admitted=${playlists.distinctBy { it.browseId }.size}|" +
+                    "playlistTracks=${playlistSongs.size}|distinctNewTracks=${distinctNewPlaylistTracks()}|" +
+                    "albumRows=${playlistAlbumMetadata.size}|albumCards=${albums.distinctBy { it.browseId }.size}|" +
+                    "distinctNewAlbums=${distinctNewPlaylistAlbums()}|hydrationIdsUsed=$hydrationIdsUsed|" +
+                    "hydrationIdsRemaining=$remainingPlaylistHydrationBudget")
             val enrichment = when(val result=enrichPlaylistStyle(gateway,tag,market,albums,playlistAlbumMetadata,
                 knownReleaseIds=knownReleaseIds,artistCache=artistCache,
                 verifiedPlaylistSongs=playlistSongs.filterNot {
