@@ -1697,10 +1697,10 @@ internal class AppleMusicWebNativeCatalogSession(
                                 "usableMatches=${usable.size}|newDistinct=${(after-before).size}")
                     }
                 }
-                val knownTrackAndAlbumFloorsMet =
-                    knownCoverage.songs.size >= 12 && knownCoverage.albums.size >= 12
-                if (candidates.distinctBy { it.id }.size >= 2 &&
-                    (knownTrackAndAlbumFloorsMet || query !in baseline)) break
+                // Run every baseline spelling while any landing floor is
+                // still missing. Only the supplementary freshness tail is
+                // shortened after two exact nominations are already available.
+                if (candidates.distinctBy { it.id }.size >= 2 && query !in baseline) break
             }
             val playlists = mutableListOf<ShelfItem>()
             val albums = mutableListOf<ShelfItem>()
@@ -1719,33 +1719,39 @@ internal class AppleMusicWebNativeCatalogSession(
                 .count { it.scopedId !in knownCoverage.songs }
             fun distinctNewPlaylistAlbums() = albums.distinctBy { it.browseId }
                 .count { it.browseId !in knownCoverage.albums && it.browseId !in existing }
-            fun playlistYieldSatisfied(minimumPlaylists: Int = 2) = amsStylePlaylistYieldSatisfied(
+            fun distinctPlaylistArtists() = (knownCoverage.artists +
+                amsStylePlaylistArtistCandidates(playlistAlbumMetadata,market,36)).size
+            fun distinctPlaylistReleases() = (knownCoverage.releases +
+                amsStyleRecentReleaseShelf(playlistAlbumMetadata.map { it.id },market,playlistAlbumMetadata)
+                    ?.items.orEmpty().mapNotNull { it.browseId }).size
+            fun playlistCoverageSatisfied(minimumPlaylists: Int = 2) = amsStylePlaylistCoverageSatisfied(
                 playlists.distinctBy { it.browseId }.size,
                 knownCoverage.songs.size + distinctNewPlaylistTracks(),
                 knownCoverage.albums.size + distinctNewPlaylistAlbums(),
+                distinctPlaylistArtists(),
+                distinctPlaylistReleases(),
                 minimumPlaylists,
             )
             var hydrationIdsUsed = 0
             var remainingPlaylistHydrationBudget = 150
             val candidateIds=primaryIds+freshnessIds
             for ((candidateIndex,candidateId) in candidateIds.withIndex()) {
-                if (candidateId in primaryIds && playlistYieldSatisfied()) {
-                    traceStyle(tag,"playlist_detail","primary_yield_satisfied",
+                if (candidateId in primaryIds && playlistCoverageSatisfied()) {
+                    traceStyle(tag,"playlist_detail","primary_coverage_satisfied",
                         "candidateIndex=$candidateIndex|playlistCards=${playlists.distinctBy { it.browseId }.size}|" +
-                            "distinctTracks=${distinctNewPlaylistTracks()}|distinctAlbums=${distinctNewPlaylistAlbums()}",
+                            "distinctTracks=${knownCoverage.songs.size + distinctNewPlaylistTracks()}|" +
+                            "distinctAlbums=${knownCoverage.albums.size + distinctNewPlaylistAlbums()}|" +
+                            "distinctArtists=${distinctPlaylistArtists()}|distinctReleases=${distinctPlaylistReleases()}",
                         candidateId)
                     continue
                 }
-                if (candidateId in freshnessIds) {
-                    val observed=amsStyleRecentReleaseShelf(playlistAlbumMetadata.map { it.id },market,
-                        playlistAlbumMetadata)?.items.orEmpty().mapNotNull { it.browseId }.toSet()
-                    if ((knownReleaseIds+observed).size>=4 || playlistYieldSatisfied(3)) {
-                        traceStyle(tag,"playlist_detail","freshness_budget_satisfied",
-                            "candidateIndex=$candidateIndex|knownReleases=${(knownReleaseIds+observed).size}|" +
-                                "distinctTracks=${distinctNewPlaylistTracks()}|distinctAlbums=${distinctNewPlaylistAlbums()}",
-                            candidateId)
-                        break
-                    }
+                if (candidateId in freshnessIds && playlistCoverageSatisfied(3)) {
+                    traceStyle(tag,"playlist_detail","freshness_coverage_satisfied",
+                        "candidateIndex=$candidateIndex|distinctTracks=${knownCoverage.songs.size + distinctNewPlaylistTracks()}|" +
+                            "distinctAlbums=${knownCoverage.albums.size + distinctNewPlaylistAlbums()}|" +
+                            "distinctArtists=${distinctPlaylistArtists()}|distinctReleases=${distinctPlaylistReleases()}",
+                        candidateId)
+                    break
                 }
                 val record = when (val read = gateway.playlist(candidateId,market)) {
                     ProviderCallResult.Denied -> {
