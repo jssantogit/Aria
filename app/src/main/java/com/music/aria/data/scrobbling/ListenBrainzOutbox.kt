@@ -296,46 +296,88 @@ internal class ListenBrainzOutboxWorker(
     workerParams: WorkerParameters,
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
-        if (!AppSettings.scrobblingAvailable || !AppSettings.listenBrainzEnabled.value) {
-            return Result.success()
-        }
-        val token = AppSettings.listenBrainzToken.value
-        if (token.isBlank()) return Result.success()
-
-        val accountKey = ListenBrainzOutbox.accountKey(token)
-        val store = ListenBrainzOutbox.store(applicationContext)
+        val started = SystemClock.elapsedRealtimeNanos()
+        var outcome = "unknown"
+        var processed = 0
+        var rejected = 0
+        var loggedError: Throwable? = null
         try {
+            if (!AppSettings.scrobblingAvailable || !AppSettings.listenBrainzEnabled.value) {
+                outcome = "disabled_or_revoked"
+                return Result.success()
+            }
+            val token = AppSettings.listenBrainzToken.value
+            if (token.isBlank()) {
+                outcome = "missing_token"
+                return Result.success()
+            }
+
+            val accountKey = ListenBrainzOutbox.accountKey(token)
+            val store = ListenBrainzOutbox.store(applicationContext)
             store.keepOnlyAccount(accountKey)
             repeat(32) {
                 if (!AppSettings.listenBrainzEnabled.value ||
                     AppSettings.listenBrainzToken.value != token
-                ) return Result.success()
+                ) {
+                    outcome = "revoked_during_drain"
+                    return Result.success()
+                }
 
-                val next = store.pending(accountKey).firstOrNull() ?: return Result.success()
+                val next = store.pending(accountKey).firstOrNull() ?: run {
+                    outcome = "drained"
+                    return Result.success()
+                }
                 when (ListenBrainzManager.submitPending(token, next)) {
                     ListenBrainzSubmissionResult.ACCEPTED -> {
                         store.remove(next.occurrenceId, accountKey)
+                        processed++
                     }
-                    ListenBrainzSubmissionResult.RETRYABLE -> return Result.retry()
+                    ListenBrainzSubmissionResult.RETRYABLE -> {
+                        outcome = "retryable_transport"
+                        return Result.retry()
+                    }
                     // User revoked this provider while the worker was active.
                     // Keep local occurrences, but do not retry without consent.
-                    ListenBrainzSubmissionResult.REVOKED -> return Result.success()
+                    ListenBrainzSubmissionResult.REVOKED -> {
+                        outcome = "revoked_during_submit"
+                        return Result.success()
+                    }
                     // Keep data when credentials are temporarily invalid; resume
                     // after explicit reconfiguration rather than hammering 401.
-                    ListenBrainzSubmissionResult.AUTH_ERROR -> return Result.failure()
+                    ListenBrainzSubmissionResult.AUTH_ERROR -> {
+                        outcome = "auth_error"
+                        return Result.failure()
+                    }
                     // Malformed metadata will never become valid by retrying.
                     ListenBrainzSubmissionResult.REJECTED -> {
+                        rejected++
                         Log.w("ListenBrainzOutbox", "Discarding a rejected listen occurrence")
                         store.remove(next.occurrenceId, accountKey)
                     }
                 }
             }
+            outcome = if (store.pending(accountKey).isEmpty()) "drained" else "batch_limit"
             return if (store.pending(accountKey).isEmpty()) Result.success() else Result.retry()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            outcome = "cancelled"
             throw cancelled
         } catch (error: Exception) {
+            outcome = "worker_error"
+            loggedError = error
             Log.w("ListenBrainzOutbox", "Outbox drain failed; retaining pending listens")
             return Result.retry()
+        } finally {
+            Diagnostics.event(
+                category = DiagnosticCategory.PLAYER,
+                name = "listenbrainz_outbox_worker",
+                metadata = mapOf(
+                    "outcome" to outcome,
+                    "count_processed" to processed.toString(),
+                    "count_rejected" to rejected.toString(),
+                ),
+                durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+                error = loggedError,
+            )
         }
     }
 }
