@@ -254,12 +254,18 @@ internal fun amsStylePlaylistDiscoveryQueries(tag: String): List<String> {
 }
 
 /** A search hit is not curator membership. Require the public editorial
- * resource's own type, exact semantic title and Apple credit separately.
- * Revalidate on detail before taking a single linked album. */
+ * resource's own type, exact semantic title (or one exact related Jazz-Rock
+ * identity), and Apple credit separately. Revalidate on detail before taking
+ * a single linked album; playlist membership never becomes a genre assertion. */
 internal fun amsVerifiedSearchedStylePlaylist(item: AppleMusicWebItem, tag: String, market: String): Boolean {
+    val relatedJazzRock = tag == "jazz fusion" && market == "br" &&
+        item.id == "pl.f20c60696db248228236e39cf75fd440" &&
+        curatorFold(item.title) == "jazz rock essenciais"
     if (item.kind != AppleMusicWebKind.PLAYLIST || item.storefront != market ||
-        item.playlistType != "editorial" || !amsExactStylePlaylistTitle(item.title,tag)) return false
+        item.playlistType != "editorial" ||
+        (!amsExactStylePlaylistTitle(item.title,tag) && !relatedJazzRock)) return false
     val credit = curatorFold(item.artistName.orEmpty())
+    if (relatedJazzRock && credit != "apple music jazz") return false
     val parent = amsEditorialStyleParents[tag] ?: return false
     val label = credit.removePrefix("apple music ").removeSuffix(" apple music")
     return credit == "apple music" || (credit != label &&
@@ -329,6 +335,9 @@ internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List
             "pl.9679c739b5bd40dc847bd212c03d5567",
             // music.apple.com/br/playlist/fusion-jazz-rock-in-the-70s/pl.a0d04141a1a54fb7981090431f6e60c3
             "pl.a0d04141a1a54fb7981090431f6e60c3",
+            // Related Jazz-Rock fallback; exact ID/title/Apple Music Jazz credit required.
+            // music.apple.com/br/playlist/jazz-rock-essenciais/pl.f20c60696db248228236e39cf75fd440
+            "pl.f20c60696db248228236e39cf75fd440",
         )
         // Observed in Apple's CH/US public editorial catalog, NOT yet proven in BR.
         // The BR detail must still certify identity, title, credit and type.
