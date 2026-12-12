@@ -59,6 +59,39 @@ class AppleMusicWebCuratorLandingTest {
         assertTrue(landing.albums.all { it.room.curatorId == "976439585" })
     }
 
+    @Test fun sharedCuratorDefersTwoSparsePagesWithoutDiscardingNextCursor() = runBlocking {
+        val gate = ProviderPolicyGate(policy(editorial))
+        val offsets = mutableListOf<String?>()
+        val gateway = AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebTransport { _,path,args ->
+            when (path) {
+                "/v1/catalog/br/apple-curators/976439585" -> detail
+                "/v1/editorial/br/rooms/456/contents" -> {
+                    val offset = args["offset"]
+                    offsets += offset
+                    when (offset) {
+                        null -> """{"data":[{"id":"11","type":"albums","attributes":{"name":"Funk","genreNames":["Funk"]}}],"next":"/v1/editorial/br/rooms/456/contents?offset=25"}"""
+                        "25" -> """{"data":[{"id":"12","type":"albums","attributes":{"name":"Funk again","genreNames":["Funk"]}}],"next":"/v1/editorial/br/rooms/456/contents?offset=50"}"""
+                        "50" -> second
+                        else -> error("Unexpected offset")
+                    }
+                }
+                else -> error("Unexpected path")
+            }
+        }),gate)
+        val landing = ((gateway.curatedGenreLanding("soul","br") as ProviderCallResult.Success)
+            .value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(2,landing.roomReads)
+        assertTrue(landing.albums.isEmpty())
+        assertTrue(landing.bounded)
+        val continuation = landing.continuations.single()
+        assertEquals("/v1/editorial/br/rooms/456/contents?offset=50",continuation.cursor)
+        assertEquals(setOf("/v1/editorial/br/rooms/456/contents?offset=25"),continuation.visited)
+        val page = ((gateway.roomContents(continuation.room,AppleMusicWebKind.ALBUM,cursor=continuation.cursor)
+            as ProviderCallResult.Success).value.outcome as AppleMusicWebOutcome.Complete).value
+        assertEquals(listOf("1","3"),page.items.map { it.id })
+        assertEquals(listOf(null,"25","50"),offsets)
+    }
+
     @Test fun searchOnlyCannotReadEditorialAndRevocationSuppressesInFlightLanding() = runBlocking {
         var calls = 0
         val gate = ProviderPolicyGate(policy(search))
