@@ -54,7 +54,9 @@ internal fun publicArchiveMayResolve(ordered: List<ProviderKey>, currentArtwork:
         (publicArchiveIsPreferred(ordered) || currentArtwork.isNullOrBlank())
 
 private val publicCatalogArtworkWorkers = Semaphore(3)
-private val publicArtistPortraitWorkers = Semaphore(1)
+// MusicBrainz URL-relation lookups stay serialized; Apple page artwork uses
+// the shared three-worker artwork budget below instead of holding this permit.
+private val publicArtistIdentityWorkers = Semaphore(1)
 private val publicArchiveArtistRoute = Regex("catalog:ARTIST:([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
 
 /** An exact Apple storefront artist ID, never a name lookup or a release ID. */
@@ -127,29 +129,40 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
                 )
                 val queuedAt = SystemClock.elapsedRealtime()
                 val resolved = withContext(Dispatchers.IO) {
-                    publicArtistPortraitWorkers.withPermit {
-                        val queueWait = (SystemClock.elapsedRealtime() - queuedAt).coerceAtLeast(0L)
-                        CatalogDecisionTrace.within(trace) {
+                    CatalogDecisionTrace.within(trace) {
+                        val identityQueuedAt = SystemClock.elapsedRealtime()
+                        val outcome = publicArtistIdentityWorkers.withPermit {
+                            val queueWait = (SystemClock.elapsedRealtime() - identityQueuedAt).coerceAtLeast(0L)
                             CatalogDecisionTrace.observeCurrent("artist_portrait_queue", "admitted",
-                                mapOf("queueWaitMs" to queueWait.toString()))
+                                mapOf("count_queue_wait_ms" to queueWait.toString()))
                             if (!authorized()) {
                                 trace?.event("artist_portrait_identity", "not_authorized",
                                     counts = mapOf("cacheHit" to 0), candidate = mbArtistId)
                                 null
                             } else {
                                 val lookupStarted = SystemClock.elapsedRealtime()
-                                val outcome = portraitResolver.resolveDetailed(
+                                val result = portraitResolver.resolveDetailed(
                                     mbArtistId, gate, mbArtistIdentityTicket.revision, ::authorized,
                                 )
-                                val link = outcome.link
                                 val lookupMs = (SystemClock.elapsedRealtime() - lookupStarted).coerceAtLeast(0L)
                                 trace?.event("artist_portrait_identity",
-                                    outcome.reason.name.lowercase(java.util.Locale.ROOT),
-                                    output = if (link == null) 0 else 1,
-                                    counts = mapOf("cacheHit" to if (outcome.fromCache) 1 else 0,
+                                    result.reason.name.lowercase(java.util.Locale.ROOT),
+                                    output = if (result.link == null) 0 else 1,
+                                    counts = mapOf("cacheHit" to if (result.fromCache) 1 else 0,
                                         "lookupMs" to lookupMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
                                     candidate = mbArtistId)
-                                if (link == null || !authorized()) null else {
+                                result
+                            }
+                        }
+                        val link = outcome?.link
+                        if (link == null || !authorized()) null else {
+                            val artworkQueuedAt = SystemClock.elapsedRealtime()
+                            workers.withPermit {
+                                val artworkQueueWait = (SystemClock.elapsedRealtime() - artworkQueuedAt)
+                                    .coerceAtLeast(0L)
+                                CatalogDecisionTrace.observeCurrent("artist_portrait_art_queue", "admitted",
+                                    mapOf("count_queue_wait_ms" to artworkQueueWait.toString()))
+                                if (!authorized()) null else {
                                     val artStarted = SystemClock.elapsedRealtime()
                                     val artwork = try {
                                         AppleArtistArtRepository.artForExactStoreArtist(
