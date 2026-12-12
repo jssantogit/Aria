@@ -270,6 +270,75 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(2, calls.size)
     }
 
+    @Test fun yearHitContinuationDoesNotRepeatPlaylistAlreadyVisibleInRelatedRole(): Unit = runBlocking {
+        val g = gate()
+        val curator = AppleMusicWebCuratorRef("976439543", "br", "Apple Music Metal")
+        val playlistRoom = room.copy(curatorId = curator.id, title = "Playlists", id = "124")
+        val yearRoom = room.copy(curatorId = curator.id, title = "Sucessos por ano", id = "125")
+        val yearRequest = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(yearRoom, "year-cursor"),
+            curator = curator, tag = "metal", resourceKind = AppleMusicWebKind.PLAYLIST,
+        )
+        val shared = ShelfItem("Playlist shared", "", null, null,
+            "apple_music_web:br:playlist:pl.123456")
+        val unique = ShelfItem("Playlist unique", "", null, null,
+            "apple_music_web:br:playlist:pl.654321")
+        val playlists = HomeShelf("Playlists", listOf(shared),
+            catalogRole = CatalogShelfRole.GENRE_PLAYLISTS)
+        val yearHits = HomeShelf("Sucessos por ano", listOf(shared, unique),
+            catalogRole = CatalogShelfRole.GENRE_YEAR_HITS)
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this, { g },
+            { error("unexpected Home") },
+            { _, _, _ -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(playlists), listOf(yearRequest), curator))) },
+            readNext = { request ->
+                calls += request
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(yearHits), curator = curator),
+                ))
+            })
+        session.loadGenre("metal"); yield()
+        session.loadGenreModuleNext("metal", CatalogShelfRole.GENRE_YEAR_HITS); yield()
+        assertEquals(listOf(yearRequest), calls)
+        assertEquals(listOf(unique), session.state.value.paging["metal"]!!
+            .additionalByHeading["Sucessos por ano"])
+        assertFalse(session.containsCard("metal", shared))
+        assertTrue(session.containsCard("metal", unique))
+    }
+
+    @Test fun liveAlbumContinuationDoesNotRepeatReleaseAlreadyVisible(): Unit = runBlocking {
+        val g = gate()
+        val curator = AppleMusicWebCuratorRef("976439543", "br", "Apple Music Metal")
+        val liveRoom = room.copy(curatorId = curator.id, title = "Música ao vivo", id = "126")
+        val liveRequest = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(liveRoom, "live-cursor"),
+            curator = curator, tag = "metal", resourceKind = AppleMusicWebKind.ALBUM,
+        )
+        val shared = ShelfItem("Album already released", "", null, null,
+            "apple_music_web:br:album:10")
+        val unique = ShelfItem("Live album", "", null, null,
+            "apple_music_web:br:album:11")
+        val releases = HomeShelf("Lançamentos", listOf(shared),
+            catalogRole = CatalogShelfRole.GENRE_RELEASES)
+        val live = HomeShelf("Música ao vivo", listOf(shared, unique),
+            catalogRole = CatalogShelfRole.GENRE_LIVE_ALBUMS)
+        val session = AppleMusicWebEditorialUiSession(this, { g },
+            { error("unexpected Home") },
+            { _, _, _ -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(releases), listOf(liveRequest), curator))) },
+            readNext = {
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(live), curator = curator),
+                ))
+            })
+        session.loadGenre("metal"); yield()
+        session.loadGenreModuleNext("metal", CatalogShelfRole.GENRE_LIVE_ALBUMS); yield()
+        assertEquals(listOf(unique), session.state.value.paging["metal"]!!
+            .additionalByHeading["Música ao vivo"])
+        assertTrue(session.containsCard("metal", unique))
+    }
+
     @Test fun partialRefreshWithdrawsPreviouslyVisibleConflictingCards(): Unit = runBlocking {
         val g = gate()
         val curator = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
