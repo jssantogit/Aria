@@ -40,6 +40,40 @@ class CatalogCompositionMemoTest {
         } finally { CatalogDecisionTrace.sink = old }
     }
 
+    @Test fun detailedSnapshotsPackOrderedOpaqueCardRefsPerModule() {
+        val old = CatalogDecisionTrace.sink
+        val events = mutableListOf<Map<String, String>>()
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun detailEnabled() = true
+            override fun record(fields: Map<String, String>) { events += fields }
+        }
+        try {
+            val first = shelf()
+            val second = first.copy(items = first.items + ShelfItem(
+                "Second", "Credit", null, null, "catalog:RELEASE_GROUP:22222222-2222-4222-8222-222222222222",
+            ))
+            val flow = CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE,
+                "snapshot_test", "death metal",
+            )!!
+            flow.snapshot("screen_snapshot", "submitted_to_screen", listOf(second))
+            val module = events.single { it["stage"] == "screen_snapshot_module" }
+            val expected = second.items.joinToString(",") {
+                CatalogDecisionTrace.scopeRef(requireNotNull(it.browseId))
+            }
+            assertEquals(expected, module["cardRefs"])
+            assertEquals("2", module["cardCount"])
+            assertEquals("0", module["position"])
+            assertEquals("genre/releases", module["role"])
+            assertFalse(events.any { event -> event.values.any {
+                it.contains("catalog:RELEASE_GROUP:")
+            } })
+        } finally {
+            CatalogDecisionTrace.sink = old
+        }
+    }
+
     @Test fun publicationRepeatsOnlyExactUnchangedModuleInSameCapture() {
         val history = CatalogPublicationDetailHistory()
         val epoch = CatalogDecisionTrace.ObservationEpoch(null, 1, true)
