@@ -131,6 +131,10 @@ internal class MusicBrainzIndexPackageProvisioner(
             manifestBytes, signature, shards, now, maxAge,
             allowInitialEnrollment = true, isAuthorized = isAuthorized,
         ) as? MusicBrainzManifestBundleAdmission.Available
+        if (!isAuthorized()) {
+            observe("revoked_during_install")
+            return null
+        }
         val result = installed?.manifest ?: if (allowFallback) current() else null
         val final = result?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
         observe(when {
