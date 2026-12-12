@@ -103,6 +103,18 @@ class AppleMusicBrainzArtistUrlResolverTest {
         assertEquals(2, calls)
     }
 
+    @Test fun portraitResolverDoesNotMisclassifyRevocationDuringHttpAsTransportFailure() = runBlocking {
+        var authorized = true
+        val resolver = MusicBrainzArtistApplePortraitResolver(
+            MusicBrainzArtistRelationsLookup {
+                authorized = false
+                throw java.io.IOException("request cancelled by revoked policy")
+            },
+        )
+        assertEquals(MusicBrainzArtistPortraitReason.NOT_AUTHORIZED,
+            resolver.resolveDetailed(mbid, identityGate(), 7L) { authorized }.reason)
+    }
+
     @Test fun portraitResolverNeverQueriesForInvalidIdentityOrRevokedAccess() = runBlocking {
         var calls = 0
         val resolver = MusicBrainzArtistApplePortraitResolver(
