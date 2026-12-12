@@ -1719,8 +1719,10 @@ internal class AppleMusicWebNativeCatalogSession(
                 .count { it.scopedId !in knownCoverage.songs }
             fun distinctNewPlaylistAlbums() = albums.distinctBy { it.browseId }
                 .count { it.browseId !in knownCoverage.albums && it.browseId !in existing }
-            fun distinctPlaylistArtists() = (knownCoverage.artists +
-                amsStylePlaylistArtistCandidates(playlistAlbumMetadata,market,36)).size
+            fun distinctPlaylistArtists() = (
+                knownCoverage.artists.mapNotNull { AppleMusicWebNativeRoute.parse(it)?.id }.toSet() +
+                    amsStylePlaylistArtistCandidates(playlistAlbumMetadata,market,36)
+                ).size
             fun distinctPlaylistReleases() = (knownCoverage.releases +
                 amsStyleRecentReleaseShelf(playlistAlbumMetadata.map { it.id },market,playlistAlbumMetadata)
                     ?.items.orEmpty().mapNotNull { it.browseId }).size
