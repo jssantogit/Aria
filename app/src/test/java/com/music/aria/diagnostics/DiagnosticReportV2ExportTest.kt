@@ -84,6 +84,7 @@ class DiagnosticReportV2ExportTest {
                 "candidateRef" to "opaque-candidate-7",
                 "count_albums" to "7",
                 "count_missingAlbums" to "5",
+                "count_no_exact_genre" to "4",
                 "count_songs" to "10",
             ),
             error = null,
@@ -118,6 +119,7 @@ class DiagnosticReportV2ExportTest {
         assertTrue(jsonl.contains("\"candidateRef\":\"opaque-candidate-7\""))
         assertTrue(jsonl.contains("\"count_albums\":\"7\""))
         assertTrue(jsonl.contains("\"count_missingAlbums\":\"5\""))
+        assertTrue(jsonl.contains("\"count_no_exact_genre\":\"4\""))
         assertFalse(jsonl.contains("pl.018ddac105ed408187a8f1297570a08d"))
     }
 
