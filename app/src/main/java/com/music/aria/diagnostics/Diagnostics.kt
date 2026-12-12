@@ -251,6 +251,7 @@ object Diagnostics {
         }
         CatalogCoverTelemetry.process.reset()
         captureWindow = CaptureWindow(expiresAt)
+        captureObservationRevision.incrementAndGet()
         RuntimePerformanceMonitor.captureChanged()
         MainThreadStallDetector.captureChanged(true)
         event(
@@ -287,6 +288,9 @@ object Diagnostics {
         return captureStatus()
     }
 
+    private val captureObservationRevision = java.util.concurrent.atomic.AtomicLong()
+    fun captureObservationEpoch(): Long = captureObservationRevision.get()
+
     fun captureStatus(nowEpochMillis: Long = System.currentTimeMillis()): CaptureStatus {
         val window = captureWindow
         if (window == null) return CaptureStatus(false, null, 0L)
@@ -303,6 +307,7 @@ object Diagnostics {
 
     /** Clears memory, capture segments, exports and retained crash. Capture mode itself stays enabled. */
     fun clear() {
+        captureObservationRevision.incrementAndGet()
         buffer.clear()
         CatalogCoverTelemetry.process.reset()
         writer.runControl { fileStore?.clear() }

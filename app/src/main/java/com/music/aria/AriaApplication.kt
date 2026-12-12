@@ -68,6 +68,7 @@ class AriaApplication : Application(), SingletonImageLoader.Factory {
         com.music.aria.ui.CatalogDecisionTrace.sink = object : com.music.aria.ui.CatalogDecisionTrace.Sink {
             override fun enabled(): Boolean = Diagnostics.captureStatus().active
             override fun detailEnabled(): Boolean = Diagnostics.diagnosticMode() == com.music.aria.diagnostics.DiagnosticMode.VERBOSE
+            override fun captureEpoch(): Long = Diagnostics.captureObservationEpoch()
             override fun record(fields: Map<String, String>) {
                 Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "catalog_decision_v1", metadata = fields)
             }

@@ -13,6 +13,8 @@ internal object CatalogDecisionTrace {
     internal interface Sink {
         fun enabled(): Boolean
         fun detailEnabled(): Boolean = false
+        /** Changes when a new capture starts or existing evidence is cleared. */
+        fun captureEpoch(): Long = 0L
         fun record(fields: Map<String, String>)
     }
 
@@ -52,6 +54,12 @@ internal object CatalogDecisionTrace {
     private val salt by lazy { java.util.UUID.randomUUID().toString() }
 
     fun enabled(): Boolean = sink?.enabled() == true
+
+    internal data class ObservationEpoch(val sink: Sink?, val epoch: Long, val detailed: Boolean)
+    fun observationEpoch(): ObservationEpoch {
+        val target = sink?.takeIf { it.enabled() }
+        return ObservationEpoch(target, target?.captureEpoch() ?: 0L, target?.detailEnabled() == true)
+    }
 
     /** Scope is a public genre label, never a user query or raw route in output. */
     fun scopeRef(value: String): String {
@@ -96,6 +104,7 @@ internal object CatalogDecisionTrace {
     private val corpusLabels = setOf("indie pop", "alternative rock", "trap", "house", "neo soul",
         "jazz fusion", "death metal", "black metal", "baroque", "indie folk", "dark ambient", "post-punk")
     private fun corpusLabel(value: String?): String? = value?.trim()?.lowercase(java.util.Locale.ROOT)
+        ?.let { if (it == "post-punk") it else it.replace('-', ' ').replace('_', ' ') }
         ?.takeIf { it in corpusLabels }?.replace(' ', '_')
 
     fun begin(provider: ProviderKey?, surface: CatalogEditorialSurface?, operation: String, scope: String? = null, parent: Flow? = activeFlow.get()): Flow? {

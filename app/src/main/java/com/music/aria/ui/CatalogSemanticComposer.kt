@@ -88,7 +88,7 @@ private fun Iterable<HomeShelf>.nativeRoutes(): MutableSet<String> {
  * - A sparse lead may yield to an actually richer discovery/release module.
  *   Native AMS room order and every source-provided card order are preserved.
  */
-internal fun composeCatalogEditorialModules(
+private fun composeCatalogEditorialModulesUncached(
     provider: ProviderKey?,
     surface: CatalogEditorialSurface,
     candidates: List<HomeShelf>,
@@ -201,4 +201,48 @@ internal fun composeCatalogEditorialModules(
         }
     }
     return finish("semantic_order")
+}
+
+
+/** Bounded exact-value memo, not an editorial cache: no stale result can be
+ * returned for different candidates, provider, surface, scope or capture epoch.
+ * Full shelf equality includes artwork, labels, navigation and ordering. */
+internal class CatalogCompositionMemo(private val capacity: Int = 8) {
+    private data class Key(val provider: ProviderKey?, val surface: CatalogEditorialSurface, val scope: String?)
+    private data class Entry(val epoch: CatalogDecisionTrace.ObservationEpoch,
+        val input: List<HomeShelf>, val output: List<HomeShelf>)
+    private val entries = LinkedHashMap<Key, Entry>(capacity, 0.75f, true)
+
+    fun compose(provider: ProviderKey?, surface: CatalogEditorialSurface, scope: String?,
+        candidates: List<HomeShelf>, parentTrace: CatalogDecisionTrace.Flow?,
+        calculate: () -> List<HomeShelf>): List<HomeShelf> {
+        if (candidates.size > 64 || candidates.sumOf { it.items.size } > 512) return calculate()
+        val key = Key(provider, surface, scope)
+        val epoch = CatalogDecisionTrace.observationEpoch()
+        val previous = synchronized(entries) { entries[key] }
+        if (previous != null && previous.epoch == epoch && previous.input == candidates) {
+            parentTrace?.event("composition", "memoized_exact_input", candidates.size, previous.output.size)
+            return previous.output
+        }
+        val result = calculate()
+        val input = candidates.map { it.copy(items = it.items.toList()) }
+        val output = result.map { it.copy(items = it.items.toList()) }
+        synchronized(entries) {
+            entries[key] = Entry(epoch, input, output)
+            while (entries.size > capacity) entries.remove(entries.keys.first())
+        }
+        return output
+    }
+}
+
+private val catalogCompositionMemo = CatalogCompositionMemo()
+
+internal fun composeCatalogEditorialModules(
+    provider: ProviderKey?,
+    surface: CatalogEditorialSurface,
+    candidates: List<HomeShelf>,
+    scope: String? = null,
+    parentTrace: CatalogDecisionTrace.Flow? = null,
+): List<HomeShelf> = catalogCompositionMemo.compose(provider, surface, scope, candidates, parentTrace) {
+    composeCatalogEditorialModulesUncached(provider, surface, candidates, scope, parentTrace)
 }
