@@ -82,6 +82,17 @@ class AppleMusicWebCuratorsTest {
         assertFalse(amsExactStylePlaylistTitle("Black Metal Hits", "death metal"))
     }
 
+    @Test fun sparseSubgenresGetLargerBoundedPlaylistBudgetAndRequireActualYield() {
+        assertEquals(6,amsStylePrimaryPlaylistCandidateLimit("death metal"))
+        assertEquals(5,amsStylePrimaryPlaylistCandidateLimit("jazz fusion"))
+        assertEquals(4,amsStylePrimaryPlaylistCandidateLimit("indie pop"))
+        assertFalse(amsStylePlaylistYieldSatisfied(2,24,0))
+        assertFalse(amsStylePlaylistYieldSatisfied(2,11,12))
+        assertFalse(amsStylePlaylistYieldSatisfied(1,24,12))
+        assertTrue(amsStylePlaylistYieldSatisfied(2,12,12))
+        assertTrue(amsStylePlaylistYieldSatisfied(3,18,15,3))
+    }
+
     @Test fun verifiedBrazilianDeathMetalAndJazzFusionPlaylistsAreNominatedByExactIdentity() {
         val deathId = "pl.018ddac105ed408187a8f1297570a08d"
         val technicalDeathId = "pl.09be37a1c57d408ca9308e6fe0b640c7"
