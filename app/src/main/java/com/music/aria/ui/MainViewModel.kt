@@ -652,6 +652,7 @@ data class MusicBrainzGenreDiscoverySession(
     private var canonicalGenreSnapshotAtMs = 0L
     private var canonicalGenreSnapshotQuery: String? = null
     private var canonicalGenreSnapshotLease: ProviderReadLease? = null
+    private var canonicalGenrePopularLease: ProviderReadLease? = null
     private val canonicalGenreEpoch = DiscoveryRequestEpoch()
     private val _canonicalGenrePaging = MutableStateFlow(CanonicalGenrePageSnapshot())
     internal val canonicalGenrePaging = _canonicalGenrePaging.asStateFlow()
@@ -4778,7 +4779,7 @@ data class MusicBrainzGenreDiscoverySession(
             musicBrainzGenreDirectory.category(tag)?.title
         else canonicalAllExploreGenres.firstOrNull { it.tag == tag }?.tag
 
-    fun loadCanonicalGenre(tag: String) {
+    fun loadCanonicalGenre(tag: String, force: Boolean = false) {
         val query = musicBrainzGenreQuery(tag) ?: return
         val selected = canonicalAllExploreGenres.firstOrNull { it.tag == tag }
             ?: CanonicalExploreGenre(tag,query)
@@ -4791,7 +4792,14 @@ data class MusicBrainzGenreDiscoverySession(
                 canonicalGenreSnapshotLease?.isCurrent() == true && it.data.isNotEmpty() &&
                 now - previousAt in 0L until 6L * 60L * 60L * 1000L
         }
+        val sameAuthorizedRoute = canonicalGenreResultTag == tag && canonicalGenreSnapshotQuery == query &&
+            canonicalGenreSnapshotLease?.isCurrent() == true
+        if (!force && sameAuthorizedRoute && (canonicalGenreJob?.isActive == true || retained != null)) return
         val retainedPaging = _canonicalGenrePaging.value.copy(loading = false)
+        val retainedArtists = _canonicalGenreArtists.value.takeIf { retained != null && it?.tag == tag }
+        val retainedPopular = _canonicalGenrePopular.value.takeIf {
+            retained != null && it?.tag == tag && canonicalGenrePopularLease?.isCurrent() == true
+        }
         canonicalGenrePagingEpoch.invalidateAndNext()
         canonicalGenrePagingJob?.cancel()
         _canonicalGenrePaging.value = if (retained != null && retainedPaging.tag == tag)
@@ -4811,6 +4819,7 @@ data class MusicBrainzGenreDiscoverySession(
             canonicalGenreSnapshotAtMs = 0L
             canonicalGenreSnapshotQuery = null
             canonicalGenreSnapshotLease = null
+            canonicalGenrePopularLease = null
             _canonicalGenrePaging.value = CanonicalGenrePageSnapshot()
             canonicalGenreResultTag = null
             canonicalGenreJob?.cancel()
@@ -4826,8 +4835,9 @@ data class MusicBrainzGenreDiscoverySession(
         appleGenreActiveTag = tag
         val generation = canonicalGenreEpoch.next()
         canonicalGenreJob?.cancel()
-        _canonicalGenreArtists.value = null
-        _canonicalGenrePopular.value = null
+        _canonicalGenreArtists.value = retainedArtists
+        _canonicalGenrePopular.value = retainedPopular
+        if (retainedPopular == null) canonicalGenrePopularLease = null
         if (retained == null) _canonicalGenreResults.value = UiState.Loading
         canonicalGenreJob = viewModelScope.launch(Dispatchers.IO) {
             val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
@@ -4887,9 +4897,12 @@ data class MusicBrainzGenreDiscoverySession(
                     ?.let { hits ->
                         canonicalPublicGenreRows(hits, todayIso, maxItems = hits.size)
                     }.orEmpty()
-                _canonicalGenrePaging.value = CanonicalGenrePageSnapshot(
+                val freshPaging = CanonicalGenrePageSnapshot(
                     tag = tag, nextOffset = historicalPage?.nextOffset ?: 0.takeIf { historicalPage == null },
                     rows = firstPageRows, failed = historicalPage == null,
+                )
+                _canonicalGenrePaging.value = reconcileCanonicalGenreRefreshPaging(
+                    retainedPaging.takeIf { retained != null }, freshPaging,
                 )
             }
             if (!gate.accept(ticket) || !canonicalGenreEpoch.isCurrent(generation)) return@launch
@@ -4977,9 +4990,9 @@ data class MusicBrainzGenreDiscoverySession(
                 musicBrainzEditorialSearch.searchArtistsForTag(query, 18)
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { null }
-            if (gate.accept(ticket) && canonicalGenreEpoch.isCurrent(generation)) {
-                val rowsForGenre = (artists as? MusicBrainzCatalogSearchResult.Success)
-                    ?.page?.items.orEmpty()
+            if (gate.accept(ticket) && canonicalGenreEpoch.isCurrent(generation) &&
+                artists is MusicBrainzCatalogSearchResult.Success) {
+                val rowsForGenre = artists.page.items
                     .distinctBy { it.musicBrainzId }
                     .map { hit ->
                         CanonicalCatalogSearchRow(
@@ -4996,6 +5009,10 @@ data class MusicBrainzGenreDiscoverySession(
             val chartTicket = gate.open(
                 ProviderCapability.CHART_MOST_PLAYED, BuiltInProviderKeys.LISTENBRAINZ,
             )
+            val popularityLease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+                ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.LISTENBRAINZ,
+            ))
             val communityLease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(), listOf(
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
                 ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ,
@@ -5056,10 +5073,13 @@ data class MusicBrainzGenreDiscoverySession(
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (_: Exception) { ListenBrainzPopularityFetchResult.Unavailable }
                 if (chartTicket != null && gate.accept(ticket) && gate.accept(chartTicket) &&
-                    canonicalGenreEpoch.isCurrent(generation)
+                    canonicalGenreEpoch.isCurrent(generation) && popularityLease?.isCurrent() == true &&
+                    tagged is MusicBrainzCatalogSearchResult.Success &&
+                    (measured is ListenBrainzPopularityFetchResult.Success || admitted.isEmpty())
                 ) {
                     val evidence = (measured as? ListenBrainzPopularityFetchResult.Success)
                         ?.observations.orEmpty()
+                    canonicalGenrePopularLease = popularityLease
                     _canonicalGenrePopular.value =
                         CanonicalGenrePopularSnapshot(selected.tag, admitted, evidence)
                 }
@@ -5500,6 +5520,10 @@ data class MusicBrainzGenreDiscoverySession(
                         worldwideReleaseSnapshotLease?.isCurrent() == false) clearCanonicalWorldwideEditorial()
                     if (appleHomeRequestLease?.isCurrent() == false) clearAppleHomeEditorial()
                     if (appleGenreRequestLease?.isCurrent() == false) clearAppleGenreEditorial()
+                    if (canonicalGenrePopularLease?.isCurrent() == false) {
+                        canonicalGenrePopularLease = null
+                        _canonicalGenrePopular.value = null
+                    }
                     if (genreSupplementTicket?.let { currentGate?.accept(it) != true } == true) {
                         clearCanonicalGenreSupplement()
                     } else if (genreSupplementChartTicket?.let { currentGate?.accept(it) != true } == true) {
@@ -5562,6 +5586,7 @@ data class MusicBrainzGenreDiscoverySession(
                             canonicalGenreSnapshotAtMs = 0L
                             canonicalGenreSnapshotQuery = null
                             canonicalGenreSnapshotLease = null
+                            canonicalGenrePopularLease = null
                             clearCanonicalGenreSupplement()
                             _canonicalGenreArtists.value = null
                             _canonicalGenrePopular.value = null

@@ -1649,7 +1649,7 @@ private fun AriaApp(
             }
         }
         when (refreshSource) {
-            catalogMb -> viewModel.loadCanonicalGenre(tag)
+            catalogMb -> viewModel.loadCanonicalGenre(tag, force)
             catalogDiscogs -> viewModel.discogsNativeCatalog.loadGenreEditorial(tag, force)
             com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->
                 viewModel.loadAmsGenreEditorial(tag, force)
