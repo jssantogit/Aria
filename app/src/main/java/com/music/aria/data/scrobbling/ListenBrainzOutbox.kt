@@ -356,8 +356,9 @@ internal class ListenBrainzOutboxWorker(
                     }
                 }
             }
-            outcome = if (store.pending(accountKey).isEmpty()) "drained" else "batch_limit"
-            return if (store.pending(accountKey).isEmpty()) Result.success() else Result.retry()
+            val hasRemaining = store.pending(accountKey).isNotEmpty()
+            outcome = if (hasRemaining) "batch_limit" else "drained"
+            return if (hasRemaining) Result.retry() else Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             outcome = "cancelled"
             throw cancelled
