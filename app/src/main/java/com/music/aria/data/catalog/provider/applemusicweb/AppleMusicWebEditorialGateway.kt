@@ -181,6 +181,7 @@ internal class AppleMusicWebEditorialGateway(
             val all = linkedSetOf<String>()
             val accepted = linkedMapOf<String, AppleMusicWebCuratedAlbum>()
             val rejected = linkedSetOf<String>()
+            val rejectedReasonById = linkedMapOf<String, AppleMusicWebCuratedAlbumRejectionReason>()
             var sourceRows = 0
             var reads = 0
             var failures = 0
@@ -216,6 +217,11 @@ internal class AppleMusicWebEditorialGateway(
                         val evidence = appleMusicWebCuratedAlbumEvidence(curator.identity, tag, album, room)
                         if (evidence == AppleMusicWebCuratedAlbumEvidence.REJECTED) {
                             rejected += album.scopedId
+                            if (album.scopedId !in accepted) {
+                                val reason = appleMusicWebCuratedAlbumRejection(curator.identity,tag,album,room)
+                                    ?: AppleMusicWebCuratedAlbumRejectionReason.UNKNOWN
+                                rejectedReasonById.putIfAbsent(album.scopedId,reason)
+                            }
                             continue
                         }
                         val previous = accepted[album.scopedId]
@@ -223,6 +229,7 @@ internal class AppleMusicWebEditorialGateway(
                             (evidence == AppleMusicWebCuratedAlbumEvidence.EXACT_GENRE_LABEL &&
                                 previous.evidence == AppleMusicWebCuratedAlbumEvidence.SOUL_COMBINED_LABEL))
                             accepted[album.scopedId] = AppleMusicWebCuratedAlbum(album, evidence, room)
+                        rejectedReasonById.remove(album.scopedId)
                     }
                     val novel = accepted.size - before
                     consecutiveEmpty = if (novel == 0) consecutiveEmpty + 1 else 0
@@ -252,6 +259,16 @@ internal class AppleMusicWebEditorialGateway(
                 }
             }
             continuations += releaseRooms.drop(3).map { AppleMusicWebRoomContinuation(it,null) }
+            val rejectionCounts = rejectedReasonById.values.groupingBy { it }.eachCount()
+            if (rejectionCounts.isNotEmpty()) {
+                val rejectionAttributes = linkedMapOf("count_unique_rejected" to rejectedReasonById.size.toString(),
+                    "count_ever_rejected" to rejected.size.toString())
+                rejectionCounts.forEach { (reason,count) ->
+                    rejectionAttributes["count_${reason.name.lowercase()}"] = count.toString()
+                }
+                com.music.aria.ui.CatalogDecisionTrace.observeCurrent(
+                    "ams_curator_rejections","aggregated",rejectionAttributes)
+            }
             val result = AppleMusicWebCuratorLanding(
                 tag = tag, curator = curator, albums = accepted.values.toList(), shared = shared,
                 provenance = provenance, searchCandidates = candidates.size, searchReads = searchReads,
