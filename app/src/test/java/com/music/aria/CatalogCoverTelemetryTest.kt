@@ -171,6 +171,12 @@ class CatalogCoverTelemetryTest {
     @Test fun coilFailureCategoriesExposeNetworkCauseWithoutExceptionMessages() {
         val privateUrl = "https://private.example/secret-image.jpg"
         val classify = ::catalogCoverFailureCategory
+        assertEquals("http_404", classify(coil3.network.HttpException(
+            coil3.network.NetworkResponse(code = 404),
+        )))
+        assertEquals("http_429", classify(coil3.network.HttpException(
+            coil3.network.NetworkResponse(code = 429),
+        )))
         assertEquals("dns", classify(java.io.IOException(privateUrl,
             java.net.UnknownHostException(privateUrl))))
         assertEquals("socket_timeout", classify(java.net.SocketTimeoutException(privateUrl)))
