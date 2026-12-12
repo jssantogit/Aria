@@ -134,6 +134,7 @@ internal object ListenBrainzOutbox {
         context: Context, entry: PendingListenBrainzListen, onComplete: (Boolean) -> Unit,
     ): Job {
         val revision = persistenceRevision.get()
+        val resetAtSubmit = resetOperations.get() > 0
         val submittedAt = SystemClock.elapsedRealtimeNanos()
         return persistenceScope.launch {
             val queueWaitMs = ((SystemClock.elapsedRealtimeNanos() - submittedAt) / 1_000_000L)
@@ -141,7 +142,7 @@ internal object ListenBrainzOutbox {
             var accepted = false
             try {
                 persistenceMutex.withLock {
-                    if (revision != persistenceRevision.get() || resetOperations.get() > 0) {
+                    if (resetAtSubmit || revision != persistenceRevision.get() || resetOperations.get() > 0) {
                         Diagnostics.event(
                             category = DiagnosticCategory.PLAYER,
                             name = "listenbrainz_outbox_enqueue",
