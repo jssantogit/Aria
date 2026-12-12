@@ -191,26 +191,36 @@ internal object ListenBrainzOutbox {
     }
 
     /** Reconcile persisted listens without blocking a settings callback. */
-    fun recoverAsync(context: Context): Job = persistenceScope.launch {
-        val started = SystemClock.elapsedRealtimeNanos()
-        try {
-            persistenceMutex.withLock { recover(context) }
-            Diagnostics.event(
-                category = DiagnosticCategory.PLAYER,
-                name = "listenbrainz_outbox_recover",
-                metadata = mapOf("outcome" to "complete"),
-                durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Diagnostics.event(
-                category = DiagnosticCategory.PLAYER,
-                name = "listenbrainz_outbox_recover",
-                metadata = mapOf("outcome" to "failed"),
-                durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
-                error = failure,
-            )
+    fun recoverAsync(context: Context): Job {
+        val revision = persistenceRevision.get()
+        val resetAtSubmit = resetOperations.get() > 0
+        return persistenceScope.launch {
+            val started = SystemClock.elapsedRealtimeNanos()
+            try {
+                persistenceMutex.withLock {
+                    if (!resetAtSubmit && resetOperations.get() == 0 &&
+                        revision == persistenceRevision.get()) recover(context)
+                }
+                Diagnostics.event(
+                    category = DiagnosticCategory.PLAYER,
+                    name = "listenbrainz_outbox_recover",
+                    metadata = mapOf(
+                        "outcome" to if (resetAtSubmit || resetOperations.get() > 0 ||
+                            revision != persistenceRevision.get()) "superseded_by_revoke" else "complete",
+                    ),
+                    durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Diagnostics.event(
+                    category = DiagnosticCategory.PLAYER,
+                    name = "listenbrainz_outbox_recover",
+                    metadata = mapOf("outcome" to "failed"),
+                    durationNanos = (SystemClock.elapsedRealtimeNanos() - started).coerceAtLeast(0L),
+                    error = failure,
+                )
+            }
         }
     }
 
