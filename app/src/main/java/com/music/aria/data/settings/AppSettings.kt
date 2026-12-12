@@ -1710,9 +1710,9 @@ object AppSettings {
             // A disabled account must not replay old offline listens on a later
             // opt-in; old playback is not renewed consent.
             if (!value) {
-                com.music.aria.data.scrobbling.ListenBrainzOutbox.forget(context)
+                com.music.aria.data.scrobbling.ListenBrainzOutbox.forgetAsync(context)
             } else {
-                com.music.aria.data.scrobbling.ListenBrainzOutbox.recover(context)
+                com.music.aria.data.scrobbling.ListenBrainzOutbox.recoverAsync(context)
             }
         }
     }
