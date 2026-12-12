@@ -142,7 +142,8 @@ internal class MusicBrainzIndexPackageProvisioner(
             "generation" to verified.floor.generation.toString(),
             "fallbackAvailable" to (final != null && installed == null).toString()))
         return final
-    }}
+    }
+}
 
 /** Exact taxonomy lookup; a label is never a fallback for a known conflicting MBID. */
 internal fun MusicBrainzVerifiedManifest.discoveryDescriptor(
