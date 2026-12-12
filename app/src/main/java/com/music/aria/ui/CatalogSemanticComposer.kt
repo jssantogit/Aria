@@ -167,7 +167,7 @@ private fun composeCatalogEditorialModulesUncached(
         }
         val before = if (trace != null) fragment.size else 0
         fragment.append(shelf.items, if (trace?.detailed == true) { item, retained ->
-            trace.card("fragment_card", if (retained) "retained" else "duplicate_route", item, shelf)
+            if (!retained) trace.card("fragment_card", "duplicate_route", item, shelf)
         } else null)
         trace?.event("fragment", if (merged) "same_route_role_merge" else "new_fragment", shelf.items.size, fragment.size - before, shelf)
     }
@@ -210,9 +210,6 @@ private fun composeCatalogEditorialModulesUncached(
         if (trace != null) {
             composed.forEachIndexed { index, shelf ->
                 trace.event("output_module", "retained", shelf = shelf, position = index)
-                if (trace.detailed) shelf.items.forEachIndexed { cardIndex, item ->
-                    trace.card("output_card", "retained", item, shelf, cardIndex)
-                }
             }
             trace.snapshot("composition_output", reason, composed)
             trace.event("output", reason, candidates.size, composed.size)
