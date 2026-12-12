@@ -181,7 +181,7 @@ internal object CatalogDecisionTrace {
                 }.toString()
                 val maxCardRefs = 128
                 moduleFields["cardRefs"] = shelf.items.take(maxCardRefs).joinToString(",") { item ->
-                    item.browseId?.takeIf { isPublicRoute(it) }?.let(::scopeRef) ?: "unknown"
+                    item.browseId?.takeIf { isPublicRoute(it) }?.let { route -> scopeRef(route) } ?: "unknown"
                 }
                 moduleFields["cardRefsOmitted"] = (shelf.items.size - maxCardRefs).coerceAtLeast(0).toString()
                 target.record(moduleFields)
