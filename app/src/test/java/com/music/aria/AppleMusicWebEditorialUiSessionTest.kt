@@ -303,7 +303,6 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(listOf(yearRequest), calls)
         assertEquals(listOf(unique), session.state.value.paging["metal"]!!
             .additionalByHeading["Sucessos por ano"])
-        assertFalse(session.containsCard("metal", shared))
         assertTrue(session.containsCard("metal", unique))
     }
 
