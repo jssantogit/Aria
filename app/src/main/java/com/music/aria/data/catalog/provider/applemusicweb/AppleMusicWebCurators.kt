@@ -374,6 +374,30 @@ internal fun amsStylePrimaryPlaylistCandidateLimit(tag: String): Int = when (tag
     else -> 4
 }
 
+private fun amsStylePublicEraPlaylistCandidates(tag: String, market: String): List<String> =
+    if (market != "br") emptyList() else when (tag) {
+        "art pop" -> listOf("pl.6fe4a4e93ef74634a1ce3967570edf11")
+        "boom bap" -> listOf("pl.29c71375c30d4c0e9433decbebbcc56b")
+        "death metal" -> listOf(
+            "pl.1056bc6abc6c40f396e35b6a836679b9",
+            "pl.642867a8628840ac89b53163dcd4ad91",
+        )
+        "alternative rock" -> listOf("pl.b4de572d4291497089de07bead01ef0d")
+        "drone" -> listOf("pl.61c6956ec0f848dda593a2405a989ead")
+        else -> emptyList()
+    }
+
+/** Keep search nominations first, then exact public seeds, then remaining
+ * search hits. Sparse styles widen only the bounded candidate ceiling. */
+internal fun amsStylePrimaryPlaylistCandidates(
+    tag: String, market: String, searchedIds: List<String>, existing: Set<String>,
+): List<String> =
+    (searchedIds.take(2) + amsStylePublicPlaylistCandidates(tag,market) +
+        amsStylePublicEraPlaylistCandidates(tag,market) + searchedIds.drop(2))
+        .distinct()
+        .filterNot { "apple_music_web:$market:playlist:$it" in existing }
+        .take(amsStylePrimaryPlaylistCandidateLimit(tag))
+
 /** A playlist card alone is not useful acquisition yield. Stop probing primary
  * candidates only after both track and linked-album floors are represented. */
 internal fun amsStylePlaylistYieldSatisfied(
