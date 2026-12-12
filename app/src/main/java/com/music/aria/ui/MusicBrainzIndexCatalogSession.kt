@@ -66,12 +66,21 @@ internal class MusicBrainzIndexCatalogSession(
     ): MusicBrainzShardResolution? {
         val trace = CatalogDecisionTrace.begin(BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, "index_refresh", exactTag)
         trace?.event("index", "requested")
-        // A new visible genre must not miss its entire retry window merely
-        // because a cancelled previous route is still releasing the lock.
-        mutex.lock()
         fun miss(reason: String): MusicBrainzShardResolution? {
             trace?.event("index", reason)
             return null
+        }
+        // Capture the visibility epoch BEFORE waiting. An A → B → A navigation
+        // must not revive a queued request for the first A.
+        val visible = visibility
+        fun routeCurrent() = visible.route == route && visibility == visible && isEditorialCurrent()
+        if (!routeCurrent() || exactTag.isBlank()) return miss("stale_route_or_empty_tag")
+        // Waiting remains cancellable and must not consume the retry budget.
+        try {
+            mutex.lock()
+        } catch (cancelled: CancellationException) {
+            trace?.event("index", "cancelled_waiting_for_session")
+            throw cancelled
         }
         fun observed(reason: String, resolution: MusicBrainzShardResolution) {
             trace?.event("index", reason, resolution.attemptedLookups, resolution.candidates.size,
@@ -80,9 +89,7 @@ internal class MusicBrainzIndexCatalogSession(
             trace?.event("index_status", resolution.status.name)
         }
         try {
-            val visible = visibility
-            fun routeCurrent() = visible.route == route && visibility == visible && isEditorialCurrent()
-            if (!routeCurrent() || exactTag.isBlank()) return miss("stale_route_or_empty_tag")
+            if (!routeCurrent()) return miss("stale_route_after_wait")
             val config = MusicBrainzIndexAndroidRuntime.current() ?: return miss("runtime_unavailable")
             val owner = ProviderRuntime.gateOrNull() ?: return miss("gate_unavailable")
             val lease = acquireMusicBrainzIndexGenreDiscoveryLease(owner) ?: return miss("lease_denied")
