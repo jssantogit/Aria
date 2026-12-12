@@ -38,11 +38,15 @@ internal class KtorCoverArtArchiveTransport(
     private val baseUrl: String = "https://coverartarchive.org",
     private val client: HttpClient = HttpClient(OkHttp) { expectSuccess = false },
 ) : CoverArtArchiveTransport {
-    override suspend fun get(path: String): CoverArtArchiveResponse {
+    override suspend fun get(path: String): CoverArtArchiveResponse = measureMetadataHttp(
+        provider = "coverartarchive",
+        endpoint = metadataEndpointLabel(path),
+        status = { response: CoverArtArchiveResponse -> response.status },
+    ) {
         val response = client.get("${baseUrl.trimEnd('/')}/$path") {
             header(HttpHeaders.UserAgent, defaultMusicBrainzUserAgent())
         }
-        return CoverArtArchiveResponse(
+        CoverArtArchiveResponse(
             status = response.status.value,
             body = if (response.status.value == 200) response.bodyAsText() else null,
         )
