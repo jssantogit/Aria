@@ -66,6 +66,17 @@ class AppleMusicWebCuratorsTest {
         assertTrue("eletrônica" in appleMusicWebCuratorQueries("electronic"))
     }
 
+    @Test fun sparseSubgenrePlaylistQueriesOnlyNominateExactVerifiedTitles() {
+        assertTrue("death metal hits" in amsStylePlaylistDiscoveryQueries("death metal"))
+        assertTrue("fusion jazz" in amsStylePlaylistDiscoveryQueries("jazz fusion"))
+        assertTrue("jazz fusion hits" in amsStylePlaylistDiscoveryQueries("jazz fusion"))
+        assertTrue(amsExactStylePlaylistTitle("Death Metal Hits", "death metal"))
+        assertTrue(amsExactStylePlaylistTitle("Jazz Fusion Hits", "jazz fusion"))
+        assertTrue(amsExactStylePlaylistTitle("Fusion Jazz Hits", "jazz fusion"))
+        assertFalse(amsExactStylePlaylistTitle("Jazz Rock Hits", "jazz fusion"))
+        assertFalse(amsExactStylePlaylistTitle("Black Metal Hits", "death metal"))
+    }
+
     @Test fun parentCuratorRequiresExactStyleEvidenceAndDoesNotInventAlbums() {
         val parent = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
         val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Metal"))
