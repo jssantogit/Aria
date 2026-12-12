@@ -365,3 +365,19 @@ internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List
         "drone" -> listOf("pl.0ce234a90e744532b0561dbbb7b21d4f")
         else -> emptyList()
     }
+
+/** Sparse editorial styles get a wider bounded candidate pool; this is a
+ * request ceiling, not a promise that every candidate will be fetched. */
+internal fun amsStylePrimaryPlaylistCandidateLimit(tag: String): Int = when (tag) {
+    "death metal" -> 6
+    "jazz fusion" -> 5
+    else -> 4
+}
+
+/** A playlist card alone is not useful acquisition yield. Stop probing primary
+ * candidates only after both track and linked-album floors are represented. */
+internal fun amsStylePlaylistYieldSatisfied(
+    playlistCount: Int, distinctTrackCount: Int, distinctAlbumCount: Int,
+    minimumPlaylists: Int = 2,
+): Boolean = playlistCount >= minimumPlaylists &&
+    distinctTrackCount >= 12 && distinctAlbumCount >= 12
