@@ -89,7 +89,8 @@ private fun deduplicateAmsGenreRoleOverlaps(
 ): List<HomeShelf> {
     val seenByPair = hashMapOf<Set<CatalogShelfRole>, MutableSet<String>>()
     return shelves.mapNotNull { shelf ->
-        val pair = amsGenreOverlapPairs.firstOrNull { shelf.catalogRole in it }
+        val role = shelf.catalogRole ?: return@mapNotNull shelf
+        val pair = amsGenreOverlapPairs.firstOrNull { role in it }
             ?: return@mapNotNull shelf
         val seen = seenByPair.getOrPut(pair) { hashSetOf() }
         val kept = ArrayList<ShelfItem>(shelf.items.size)
