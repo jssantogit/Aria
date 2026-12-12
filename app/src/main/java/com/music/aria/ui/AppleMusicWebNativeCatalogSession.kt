@@ -1735,7 +1735,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 minimumPlaylists,
             )
             var hydrationIdsUsed = 0
-            var remainingPlaylistHydrationBudget = 150
+            var remainingPlaylistHydrationBudget = AMS_STYLE_PLAYLIST_HYDRATION_ID_BUDGET
             val candidateIds=primaryIds+freshnessIds
             for ((candidateIndex,candidateId) in candidateIds.withIndex()) {
                 if (candidateId in primaryIds && playlistCoverageSatisfied()) {
