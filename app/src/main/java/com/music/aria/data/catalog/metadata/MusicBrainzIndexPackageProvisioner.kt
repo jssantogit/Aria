@@ -5,6 +5,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.security.PublicKey
 import java.util.UUID
+import com.music.aria.ui.CatalogDecisionTrace
 
 /** The package is data only. Its source is never allowed to supply the trust key. */
 internal fun interface MusicBrainzIndexPackageSource {
@@ -54,47 +55,94 @@ internal class MusicBrainzIndexPackageProvisioner(
     fun currentManifest(
         now: Long, maxAge: Long, isAuthorized: () -> Boolean,
     ): MusicBrainzVerifiedManifest? {
-        if (!isAuthorized()) return null
+        fun observe(reason: String, fields: Map<String, String> = emptyMap()) =
+            CatalogDecisionTrace.observeCurrent("index_package", reason, fields)
+        if (!isAuthorized()) {
+            observe("not_authorized")
+            return null
+        }
         fun current() = (store.readCurrent(now, maxAge, isAuthorized)
             as? MusicBrainzManifestBundleAdmission.Available)?.manifest
         val existing = current()
-        fun fallback() = existing?.takeIf { allowFallback && isAuthorized() && store.isCurrent(it.floor) }
-        if (!isAuthorized()) return null
+        fun fallback(reason: String): MusicBrainzVerifiedManifest? {
+            val chosen = existing?.takeIf { allowFallback && isAuthorized() && store.isCurrent(it.floor) }
+            observe(if (chosen != null) "fallback_existing" else reason,
+                mapOf("fallbackReason" to reason, "fallbackAvailable" to (chosen != null).toString()))
+            return chosen
+        }
+        if (!isAuthorized()) {
+            observe("revoked_after_current_manifest_read")
+            return null
+        }
         val manifestBytes = readMusicBrainzIndexFile(
             source, "manifest.bin", MusicBrainzCompactManifestVerifier.MAX_BYTES,
-        ) ?: return fallback()
-        if (!isAuthorized()) return null
+        ) ?: return fallback("manifest_missing_or_unreadable")
+        if (!isAuthorized()) {
+            observe("revoked_after_manifest_read")
+            return null
+        }
         val signature = readMusicBrainzIndexFile(source, "signature.der", 80)
-            ?: return fallback()
+            ?: return fallback("signature_missing_or_unreadable")
+        if (!isAuthorized()) {
+            observe("revoked_after_signature_read")
+            return null
+        }
         val verified = (MusicBrainzCompactManifestVerifier.verify(
             manifestBytes, signature, pinnedKey, store.currentFloor(), now, maxAge, isAuthorized,
         ) as? MusicBrainzManifestRead.Available)?.manifest
-            ?: return fallback()
-        if ((expectedGeneration != null && verified.floor.generation != expectedGeneration) ||
-            (expectedEntries != null && verified.entries.size != expectedEntries)) return fallback()
-        if (existing != null && existing.floor == verified.floor)
+            ?: return fallback("signature_manifest_or_floor_rejected")
+        if (expectedGeneration != null && verified.floor.generation != expectedGeneration)
+            return fallback("generation_mismatch")
+        if (expectedEntries != null && verified.entries.size != expectedEntries)
+            return fallback("entry_count_mismatch")
+        if (existing != null && existing.floor == verified.floor) {
+            observe("current_floor_already_installed",
+                mapOf("entryCount" to verified.entries.size.toString(),
+                    "generation" to verified.floor.generation.toString()))
             return existing.takeIf { isAuthorized() && store.isCurrent(it.floor) }
-        if (verified.entries.sumOf { it.sizeBytes.toLong() } > 32_000_000L)
-            return fallback()
-        val reusable = if (reuseInstalledShards) store.reusablePayloads(verified, now, maxAge, isAuthorized)
-            else emptyMap()
+        }
+        val packageBytes = verified.entries.sumOf { it.sizeBytes.toLong() }
+        if (packageBytes > 32_000_000L) return fallback("package_size_limit")
+        val reusable = if (reuseInstalledShards)
+            store.reusablePayloads(verified, now, maxAge, isAuthorized) else emptyMap()
+        observe("verified_manifest_ready", mapOf(
+            "entryCount" to verified.entries.size.toString(),
+            "packageBytes" to packageBytes.toString(),
+            "reusedShardCount" to reusable.size.toString(),
+        ))
         val shards = ArrayList<ByteArray>(verified.entries.size)
         for ((index, entry) in verified.entries.withIndex()) {
-            if (!isAuthorized()) return null
-            val bytes = reusable[entry.descriptor] ?: readMusicBrainzIndexFile(source, "shard-$index.bin", entry.sizeBytes)
-            if (bytes == null || bytes.size != entry.sizeBytes)
-                return fallback()
+            if (!isAuthorized()) {
+                observe("revoked_during_shard_read", mapOf("shardIndex" to index.toString()))
+                return null
+            }
+            val cached = reusable[entry.descriptor]
+            val bytes = cached ?: readMusicBrainzIndexFile(source, "shard-$index.bin", entry.sizeBytes)
+                ?: return fallback("shard_missing")
+            if (bytes.size != entry.sizeBytes)
+                return fallback("shard_size_mismatch")
             shards += bytes
         }
-        if (!isAuthorized()) return null
+        if (!isAuthorized()) {
+            observe("revoked_before_install")
+            return null
+        }
         val installed = store.install(
             manifestBytes, signature, shards, now, maxAge,
             allowInitialEnrollment = true, isAuthorized = isAuthorized,
         ) as? MusicBrainzManifestBundleAdmission.Available
         val result = installed?.manifest ?: if (allowFallback) current() else null
-        return result?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
-    }
-}
+        val final = result?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+        observe(when {
+            installed != null && final != null -> "package_installed"
+            final != null -> "install_rejected_existing_retained"
+            else -> "install_rejected"
+        }, mapOf("entryCount" to verified.entries.size.toString(),
+            "shardCount" to shards.size.toString(),
+            "generation" to verified.floor.generation.toString(),
+            "fallbackAvailable" to (final != null && installed == null).toString()))
+        return final
+    }}
 
 /** Exact taxonomy lookup; a label is never a fallback for a known conflicting MBID. */
 internal fun MusicBrainzVerifiedManifest.discoveryDescriptor(
