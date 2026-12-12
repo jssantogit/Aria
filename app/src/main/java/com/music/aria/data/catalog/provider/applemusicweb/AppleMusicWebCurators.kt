@@ -405,3 +405,13 @@ internal fun amsStylePlaylistYieldSatisfied(
     minimumPlaylists: Int = 2,
 ): Boolean = playlistCount >= minimumPlaylists &&
     distinctTrackCount >= 12 && distinctAlbumCount >= 12
+
+/** Full stop condition for playlist probing: track/album cards alone cannot
+ * hide missing artist or recent-release coverage in a sparse style. */
+internal fun amsStylePlaylistCoverageSatisfied(
+    playlistCount: Int, distinctTrackCount: Int, distinctAlbumCount: Int,
+    distinctArtistCount: Int, distinctReleaseCount: Int,
+    minimumPlaylists: Int = 2,
+): Boolean = amsStylePlaylistYieldSatisfied(
+    playlistCount,distinctTrackCount,distinctAlbumCount,minimumPlaylists,
+) && distinctArtistCount >= 8 && distinctReleaseCount >= 4
