@@ -6,6 +6,12 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import java.net.URI
+import java.net.ConnectException
+import java.net.EOFException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import java.io.IOException
 import com.music.aria.ui.CatalogDecisionTrace
 
 /**
@@ -21,6 +27,24 @@ internal fun shouldObserveCaaImageRequest(data: Any?): Boolean =
         is URI -> data.toString()
         else -> null
     })
+
+/**
+ * A coarse, identity-free failure category. Never export exception messages,
+ * request URLs, headers or server payloads: they may contain private data.
+ */
+internal fun catalogCoverFailureCategory(error: Throwable): String {
+    val causes = generateSequence(error) { it.cause }.take(5).toList()
+    return when {
+        causes.any { it is UnknownHostException } -> "dns"
+        causes.any { it is SocketTimeoutException } -> "socket_timeout"
+        causes.any { it is ConnectException } -> "connect"
+        causes.any { it is SSLException } -> "tls"
+        causes.any { it is EOFException } -> "truncated_response"
+        causes.any { it is IOException } -> "io"
+        causes.any { it is SecurityException } -> "security"
+        else -> "decode_or_other"
+    }
+}
 
 /** Apple CDN covers count separately from CAA. Store badge images are excluded. */
 internal fun shouldObserveAppleImageRequest(data: Any?): Boolean =
@@ -51,7 +75,10 @@ internal class CatalogCoverCoilEventListenerFactory(
             private var imageRef: String? = null
             private var requestRef: String? = null
 
-            private fun observe(reason: String, duration: Long? = null, source: String? = null) {
+            private fun observe(
+                reason: String, duration: Long? = null, source: String? = null,
+                failureType: String? = null,
+            ) {
                 val ref = imageRef ?: return
                 if (!CatalogDecisionTrace.enabled()) return
                 val fields = linkedMapOf("catalogProvider" to if (archive) "caa" else "apple_cdn",
@@ -59,6 +86,7 @@ internal class CatalogCoverCoilEventListenerFactory(
                 requestRef?.let { fields["imageRequestRef"] = it }
                 duration?.let { fields["durationMs"] = it.toString() }
                 source?.let { fields["dataSource"] = it }
+                failureType?.let { fields["failureType"] = it }
                 CatalogDecisionTrace.recordAggregate(fields)
             }
 
@@ -86,14 +114,16 @@ internal class CatalogCoverCoilEventListenerFactory(
             }
 
             override fun onError(request: ImageRequest, result: ErrorResult) {
-                record(success = false)
+                record(success = false, failureType = catalogCoverFailureCategory(result.throwable))
             }
 
-            private fun record(success: Boolean, source: String? = null) {
+            private fun record(
+                success: Boolean, source: String? = null, failureType: String? = null,
+            ) {
                 val start = startedAt ?: return
                 startedAt = null
                 val duration = (elapsedMs() - start).coerceAtLeast(0L)
-                observe(if (success) "decoded" else "failed", duration, source)
+                observe(if (success) "decoded" else "failed", duration, source, failureType)
                 if (archive) telemetry.recordImageResult(
                     success = success, durationMs = duration, source = source,
                 )
