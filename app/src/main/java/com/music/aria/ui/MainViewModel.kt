@@ -4839,7 +4839,12 @@ data class MusicBrainzGenreDiscoverySession(
         _canonicalGenreArtists.value = retainedArtists
         _canonicalGenrePopular.value = retainedPopular
         if (retainedPopular == null) canonicalGenrePopularLease = null
-        if (retained == null) _canonicalGenreResults.value = UiState.Loading
+        if (retained == null) {
+            canonicalGenreSnapshotAtMs = 0L
+            canonicalGenreSnapshotQuery = query
+            canonicalGenreSnapshotLease = snapshotLease
+            _canonicalGenreResults.value = UiState.Loading
+        }
         canonicalGenreJob = viewModelScope.launch(Dispatchers.IO) {
             val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
             val todayIso = today.toString()
