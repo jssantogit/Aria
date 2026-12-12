@@ -329,6 +329,9 @@ private fun <T> MusicBrainzCatalogSearchResult<T>.rankPublicPage(
  * Artist-scoped discography searches retain their independent small budget. */
 internal const val MUSICBRAINZ_PUBLIC_WORK_LANDING_LIMIT = 50
 
+/** One bounded artist popularity sample fits the WS/2 100-row page ceiling. */
+internal const val MUSICBRAINZ_ARTIST_SAMPLE_LIMIT = 100
+
 internal class MusicBrainzCatalogSearch(
     private val client: MusicBrainzClient = MusicBrainzClient(),
     private val capability: ProviderCapability = ProviderCapability.CATALOG_SEARCH,
