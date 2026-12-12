@@ -87,6 +87,7 @@ class DiagnosticReportV2ExportTest {
                 "count_missingAlbums" to "5",
                 "count_no_exact_genre" to "4",
                 "count_source_rows" to "25",
+                "count_excluded_rows" to "2",
                 "count_parsed_rows" to "23",
                 "count_new_albums" to "2",
                 "count_consecutive_empty" to "2",
@@ -128,6 +129,7 @@ class DiagnosticReportV2ExportTest {
         assertTrue(jsonl.contains("\"count_missingAlbums\":\"5\""))
         assertTrue(jsonl.contains("\"count_no_exact_genre\":\"4\""))
         assertTrue(jsonl.contains("\"count_source_rows\":\"25\""))
+        assertTrue(jsonl.contains("\"count_excluded_rows\":\"2\""))
         assertTrue(jsonl.contains("\"count_parsed_rows\":\"23\""))
         assertTrue(jsonl.contains("\"count_new_albums\":\"2\""))
         assertTrue(jsonl.contains("\"count_consecutive_empty\":\"2\""))
