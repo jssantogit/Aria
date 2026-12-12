@@ -73,18 +73,23 @@ class AppleMusicWebCuratorsTest {
         assertTrue(amsExactStylePlaylistTitle("Death Metal Hits", "death metal"))
         assertTrue(amsExactStylePlaylistTitle("Jazz Fusion Hits", "jazz fusion"))
         assertTrue(amsExactStylePlaylistTitle("Fusion Jazz Hits", "jazz fusion"))
+        assertTrue(amsExactStylePlaylistTitle("Technical death metal: essenciais", "death metal"))
+        assertTrue(amsExactStylePlaylistTitle("Fusion: Jazz-Rock in the '70s", "jazz fusion"))
         assertFalse(amsExactStylePlaylistTitle("Jazz Rock Hits", "jazz fusion"))
+        assertFalse(amsExactStylePlaylistTitle("Deathcore: essenciais", "death metal"))
         assertFalse(amsExactStylePlaylistTitle("Black Metal Hits", "death metal"))
     }
 
     @Test fun verifiedBrazilianDeathMetalAndJazzFusionPlaylistsAreNominatedByExactIdentity() {
         val deathId = "pl.018ddac105ed408187a8f1297570a08d"
+        val technicalDeathId = "pl.09be37a1c57d408ca9308e6fe0b640c7"
         val jazzId = "pl.9679c739b5bd40dc847bd212c03d5567"
+        val fusionJazzRockId = "pl.a0d04141a1a54fb7981090431f6e60c3"
         val folkId = "pl.ad5fb94a637445e7913da978dbe91e55"
         val indiePopId = "pl.9d8a8fd0612545f88a509e396c4f1d12"
         val baroqueId = "pl.4f94ca7ffe7d48538bd0e2606f1d3bbb"
-        assertEquals(listOf(deathId), amsStylePublicPlaylistCandidates("death metal", "br"))
-        assertEquals(listOf(jazzId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
+        assertEquals(listOf(deathId, technicalDeathId), amsStylePublicPlaylistCandidates("death metal", "br"))
+        assertEquals(listOf(jazzId, fusionJazzRockId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
         assertEquals(listOf(folkId), amsStylePublicPlaylistCandidates("indie folk", "br"))
         assertEquals(listOf(indiePopId), amsStylePublicPlaylistCandidates("indie pop", "br"))
         assertEquals(listOf(baroqueId), amsStylePublicPlaylistCandidates("baroque", "br"))
@@ -93,8 +98,16 @@ class AppleMusicWebCuratorsTest {
             deathId, AppleMusicWebKind.PLAYLIST, "br", "Death metal: essenciais",
             artistName = "Apple Music Metal", playlistType = "editorial",
         )
+        val technicalDeath = AppleMusicWebItem(
+            technicalDeathId, AppleMusicWebKind.PLAYLIST, "br", "Technical death metal: essenciais",
+            artistName = "Apple Music Metal", playlistType = "editorial",
+        )
         val jazz = AppleMusicWebItem(
             jazzId, AppleMusicWebKind.PLAYLIST, "br", "Pioneiros do jazz fusion",
+            artistName = "Apple Music", playlistType = "editorial",
+        )
+        val fusionJazzRock = AppleMusicWebItem(
+            fusionJazzRockId, AppleMusicWebKind.PLAYLIST, "br", "Fusion: Jazz-Rock in the '70s",
             artistName = "Apple Music", playlistType = "editorial",
         )
         val folk = AppleMusicWebItem(
@@ -110,7 +123,11 @@ class AppleMusicWebCuratorsTest {
             artistName = "Apple Music Baroque", playlistType = "editorial",
         )
         assertTrue(amsVerifiedSearchedStylePlaylist(death, "death metal", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(technicalDeath, "death metal", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(jazz, "jazz fusion", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(fusionJazzRock, "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(technicalDeath.copy(title = "Deathcore: essenciais"), "death metal", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(fusionJazzRock.copy(artistName = "User"), "jazz fusion", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(folk, "indie folk", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(indiePop, "indie pop", "br"))
         assertTrue(amsVerifiedSearchedStylePlaylist(baroque, "baroque", "br"))
