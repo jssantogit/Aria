@@ -1184,6 +1184,16 @@ internal class AppleMusicWebNativeCatalogSession(
         }
         // Never restore the pre-validation snapshot if all candidates conflicted.
         rails = amsNormalizeStyleRails(rails,rejectedIds)
+        val finalCoverage = amsStyleCoverage(rails,storefront)
+        traceStyle(tag,"final-coverage",if(finalCoverage.needsEnrichment) "underfilled" else "target_met",
+            "albums=${finalCoverage.albums.size}|songs=${finalCoverage.songs.size}|" +
+                "artists=${finalCoverage.artists.size}|releases=${finalCoverage.releases.size}|" +
+                "sections=${finalCoverage.sections}|missingAlbums=${(12-finalCoverage.albums.size).coerceAtLeast(0)}|" +
+                "missingSongs=${(12-finalCoverage.songs.size).coerceAtLeast(0)}|" +
+                "missingArtists=${(8-finalCoverage.artists.size).coerceAtLeast(0)}|" +
+                "missingReleases=${(4-finalCoverage.releases.size).coerceAtLeast(0)}|" +
+                "missingSections=${(5-finalCoverage.sections).coerceAtLeast(0)}|" +
+                "pending=${page.pending.size}|rejected=${rejectedIds.size}")
         val exactIds = rails.filter { it.title == "Músicas do estilo" }
             .flatMap { it.items }.mapNotNull { it.browseId }.toSet()
         android.util.Log.d("AMSStyle", "tag=$tag exactAlbums=${discovery?.albums?.items?.size ?: 0}" +
