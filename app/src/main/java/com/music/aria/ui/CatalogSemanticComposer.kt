@@ -78,11 +78,6 @@ private fun Iterable<HomeShelf>.nativeRoutes(): MutableSet<String> {
  * not independent inventory. Suppress only the observed overlap pairs while
  * preserving the first room's order and all unrelated editorial roles.
  */
-private val amsGenreOverlapPairs = listOf(
-    setOf(CatalogShelfRole.GENRE_PLAYLISTS, CatalogShelfRole.GENRE_YEAR_HITS),
-    setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_LIVE_ALBUMS),
-)
-
 private fun deduplicateAmsGenreRoleOverlaps(
     shelves: List<HomeShelf>,
     trace: CatalogDecisionTrace.Flow?,
@@ -90,7 +85,7 @@ private fun deduplicateAmsGenreRoleOverlaps(
     val seenByPair = hashMapOf<Set<CatalogShelfRole>, MutableSet<String>>()
     return shelves.mapNotNull { shelf ->
         val role = shelf.catalogRole ?: return@mapNotNull shelf
-        val pair = amsGenreOverlapPairs.firstOrNull { role in it }
+        val pair = amsGenreRelatedOverlapRoles(role).takeIf { it.size > 1 }
             ?: return@mapNotNull shelf
         val seen = seenByPair.getOrPut(pair) { hashSetOf() }
         val kept = ArrayList<ShelfItem>(shelf.items.size)
