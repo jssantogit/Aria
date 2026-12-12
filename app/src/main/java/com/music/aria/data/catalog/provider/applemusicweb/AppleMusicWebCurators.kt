@@ -101,8 +101,9 @@ internal fun amsExactStylePlaylistTitle(title: String,tag: String): Boolean {
     if (tag !in amsEditorialStyleParents) return false
     val name = curatorFold(title)
     val labels = listOf(name, name.removeSuffix(" essenciais"), name.removeSuffix(" essentials"),
+        name.removeSuffix(" essential"), name.removeSuffix(" hits"),
         name.removePrefix("essenciais de "), name.removePrefix("essenciais do "),
-        name.removePrefix("essenciais da "),name.removeSuffix(" essential"),
+        name.removePrefix("essenciais da "),
         name.removePrefix("o melhor do "),name.removePrefix("o melhor da "),
         name.removePrefix("o melhor de "),name.removePrefix("best of "),
         name.removeSuffix(" joias ocultas"), name.removeSuffix(" hidden gems"),
@@ -235,6 +236,17 @@ internal fun amsStyleDiscoveryQueries(tag: String): List<String> {
         else -> tag
     }
     return listOf(tag,localized).distinct()
+}
+
+/** Extra query spellings for sparse subgenres. Exact title and editorial
+ * credit checks still gate admission; these strings only nominate candidates. */
+internal fun amsStylePlaylistDiscoveryQueries(tag: String): List<String> {
+    val alternatives = when (tag) {
+        "death metal" -> listOf("death metal hits")
+        "jazz fusion" -> listOf("fusion jazz", "jazz fusion hits")
+        else -> emptyList()
+    }
+    return (amsStyleDiscoveryQueries(tag) + alternatives).distinct()
 }
 
 /** A search hit is not curator membership. Require the public editorial
