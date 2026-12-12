@@ -174,7 +174,7 @@ private val catalogAttributeKeys = setOf("catalogFlow", "catalogProvider", "surf
         "parentCatalogFlow", "snapshotRef", "moduleCount", "pendingCount", "rejectedCount", "pageCount",
         "declaredImageRef", "imageRequestRef", "layout", "limit", "offset", "sourceTotal", "nextOffset", "hasNext",
         "parsedRows", "selectedRows", "attempts", "roomKind", "unresolvedReferences", "distinctCandidates", "roomFailures", "range", "fromCache", "evidenceKnown", "evidenceUnknown", "httpStatus", "count_requested")
-private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "duration", "catalogFlow", "parentCatalogFlow", "genreRef", "genreLabel")
+private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "failureKind", "duration", "catalogFlow", "parentCatalogFlow", "genreRef", "genreLabel")
 private val frameAttributeKeys = setOf("context", "frames", "overBudget", "overBudgetPercent", "p50Ms", "p90Ms", "p95Ms", "p99Ms", "maxMs", "over33Ms", "over50Ms", "over100Ms", "over250Ms", "over500Ms", "refreshRateHz", "frameBudgetMs")
 private val stallAttributeKeys = setOf("severity", "duration")
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
