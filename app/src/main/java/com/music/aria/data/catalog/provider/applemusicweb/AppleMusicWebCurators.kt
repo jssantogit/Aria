@@ -148,20 +148,41 @@ internal enum class AppleMusicWebCuratedAlbumEvidence {
 /** A combined R&B/Soul label is evidence only inside a verified release
  * room of the official Soul/Funk curator. It is not an alias for Soul
  * in generic search or other curators. Preserve the distinction in reports. */
+internal enum class AppleMusicWebCuratedAlbumRejectionReason {
+    WRONG_KIND, WRONG_STOREFRONT, CURATOR_MISMATCH, ROOM_MISMATCH, NO_EXACT_GENRE, UNKNOWN,
+}
+
+/** Explain why a curator candidate cannot be admitted without weakening the
+ * evidence rules. Reasons are aggregate diagnostics, never raw item metadata. */
+internal fun appleMusicWebCuratedAlbumRejection(
+    ref: AppleMusicWebCuratorRef, tag: String, item: AppleMusicWebItem,
+    room: AppleMusicWebRoomRef? = null,
+): AppleMusicWebCuratedAlbumRejectionReason? {
+    if (item.kind != AppleMusicWebKind.ALBUM) return AppleMusicWebCuratedAlbumRejectionReason.WRONG_KIND
+    if (item.storefront != ref.storefront) return AppleMusicWebCuratedAlbumRejectionReason.WRONG_STOREFRONT
+    if (!appleMusicWebCuratorMatches(ref, ref.storefront, tag))
+        return AppleMusicWebCuratedAlbumRejectionReason.CURATOR_MISMATCH
+    if (room != null && (room.curatorId != ref.id || room.storefront != ref.storefront ||
+        room.genreId != null || !isAppleMusicWebCuratorReleaseRoom(room)))
+        return AppleMusicWebCuratedAlbumRejectionReason.ROOM_MISMATCH
+    if (!appleMusicWebCuratorIsSharedForTag(ref, tag)) return null
+    if (item.genreNames.any { appleMusicWebGenreNameMatches(it, tag) }) return null
+    // R&B alone is not equivalent; only Apple's explicit combined label.
+    if (tag == "soul" && room != null &&
+        item.genreNames.any { curatorFold(it) in setOf("r b soul", "r b e soul", "r b and soul") }) return null
+    return AppleMusicWebCuratedAlbumRejectionReason.NO_EXACT_GENRE
+}
+
 internal fun appleMusicWebCuratedAlbumEvidence(
     ref: AppleMusicWebCuratorRef, tag: String, item: AppleMusicWebItem,
     room: AppleMusicWebRoomRef? = null,
 ): AppleMusicWebCuratedAlbumEvidence {
-    if (item.kind != AppleMusicWebKind.ALBUM || item.storefront != ref.storefront ||
-        !appleMusicWebCuratorMatches(ref, ref.storefront, tag) ||
-        (room != null && (room.curatorId != ref.id || room.storefront != ref.storefront ||
-            room.genreId != null || !isAppleMusicWebCuratorReleaseRoom(room))))
+    if (appleMusicWebCuratedAlbumRejection(ref, tag, item, room) != null)
         return AppleMusicWebCuratedAlbumEvidence.REJECTED
     if (!appleMusicWebCuratorIsSharedForTag(ref, tag))
         return AppleMusicWebCuratedAlbumEvidence.DEDICATED_CURATOR
     if (item.genreNames.any { appleMusicWebGenreNameMatches(it, tag) })
         return AppleMusicWebCuratedAlbumEvidence.EXACT_GENRE_LABEL
-    // R&B alone is not equivalent; only Apple's explicit combined label.
     if (tag == "soul" && room != null &&
         item.genreNames.any { curatorFold(it) in setOf("r b soul", "r b e soul", "r b and soul") })
         return AppleMusicWebCuratedAlbumEvidence.SOUL_COMBINED_LABEL
