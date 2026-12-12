@@ -61,29 +61,43 @@ internal fun NativeArtistPublicFeaturedRelease(
             CanonicalCatalogDatabase.get(context).catalogDao(),
         ))
     }
+    val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val gate = ProviderRuntime.gateOrNull()
+    val archiveTicket = if (policy != null) gate?.open(
+        ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.COVER_ART_ARCHIVE,
+    ) else null
     val resolvedCover by produceState(
         initialValue = release.artworkUri?.takeIf(String::isNotBlank),
         key1 = release.musicBrainzId,
         key2 = release.artworkUri,
+        key3 = gate,
+        key4 = archiveTicket,
     ) {
         if (!value.isNullOrBlank()) return@produceState
         val verifiedGroup = nativeArtistFeaturedReleaseCoverTarget(release)
             ?: return@produceState
+        if (gate == null || archiveTicket == null) return@produceState
+        fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(archiveTicket)
+        if (!authorized()) return@produceState
         val fetched = try {
             withContext(Dispatchers.IO) {
                 nativeArtistFeaturedCoverFromCachedGroup(
                     verifiedGroup,
                     readVerified = {
-                        featuredCoverArchive.cachedVerifiedGroupCover(it, CoverArtSize.THUMBNAIL)
+                        if (authorized()) featuredCoverArchive.cachedVerifiedGroupCover(
+                            it, CoverArtSize.THUMBNAIL, ::authorized,
+                        ) else null
                     },
                     onlineLookup = {
-                        featuredCoverArchive.findCover(null, it, CoverArtSize.THUMBNAIL)
+                        if (authorized()) featuredCoverArchive.findPublicGroupFront(
+                            it, CoverArtSize.THUMBNAIL, ::authorized,
+                        ) else null
                     },
                 )
             }
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { null }
-        if (!fetched.isNullOrBlank()) value = fetched
+        if (authorized() && !fetched.isNullOrBlank()) value = fetched
     }
     val label = when (canonicalEditorialReleaseType(release)) {
         "Single" -> stringResource(R.string.recent_single)
