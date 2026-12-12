@@ -162,6 +162,30 @@ internal object CatalogDecisionTrace {
             fields["outputCount"] = shelves.sumOf { it.items.size }.toString()
             fields["moduleCount"] = shelves.size.toString()
             target.record(fields)
+            // Detailed snapshots retain exact per-module identity and order in
+            // one compact event instead of emitting a separate success event
+            // for every card at every composition/publication stage.
+            if (detailed) shelves.forEachIndexed { index, shelf ->
+                val moduleFields = base(stage + "_module", reason)
+                moduleFields["role"] = shelf.catalogRole?.moduleId ?: "untyped"
+                moduleFields["moduleRef"] = scopeRef(buildString {
+                    append(shelf.catalogRole?.moduleId.orEmpty()).append('|')
+                    append(shelf.moreBrowseId.orEmpty()).append('|')
+                    append(shelf.moreParams.orEmpty()).append('|')
+                    append(shelf.subtitle)
+                })
+                moduleFields["position"] = index.toString()
+                moduleFields["cardCount"] = shelf.items.size.toString()
+                moduleFields["artworkDeclared"] = shelf.items.count {
+                    !it.thumbnailUrl.isNullOrBlank()
+                }.toString()
+                val maxCardRefs = 256
+                moduleFields["cardRefs"] = shelf.items.take(maxCardRefs).joinToString(",") { item ->
+                    item.browseId?.takeIf { isPublicRoute(it) }?.let(::scopeRef) ?: "unknown"
+                }
+                moduleFields["cardRefsTruncated"] = (shelf.items.size > maxCardRefs).toString()
+                target.record(moduleFields)
+            }
         }
 
         fun card(stage: String, reason: String, item: ShelfItem, shelf: HomeShelf, position: Int? = null) {
