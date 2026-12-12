@@ -1,6 +1,7 @@
 package com.music.aria.data.catalog.metadata
 
 import android.content.Context
+import com.music.aria.ui.CatalogDecisionTrace
 import java.io.IOException
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
@@ -48,25 +49,51 @@ internal object MusicBrainzIndexAndroidRuntime {
 
         /** Local first, then a bounded optional private release check under the same lease. */
         fun prepareManifest(now: Long, maxAge: Long, isAuthorized: () -> Boolean): MusicBrainzVerifiedManifest? {
-            if (!isAuthorized()) return null
+            fun observe(reason: String, fields: Map<String, String> = emptyMap()) =
+                CatalogDecisionTrace.observeCurrent("index_manifest_prepare", reason, fields)
+            if (!isAuthorized()) {
+                observe("not_authorized")
+                return null
+            }
             val local = provisioner.currentManifest(now, maxAge, isAuthorized)
-            if (!isAuthorized()) return null
-            val credential = credentials.read() ?: return local
+            if (!isAuthorized()) {
+                observe("revoked_after_local_prepare")
+                return null
+            }
+            observe(if (local == null) "local_manifest_unavailable" else "local_manifest_available",
+                mapOf("localGeneration" to (local?.floor?.generation?.toString() ?: "none")))
+            val credential = credentials.read() ?: run {
+                observe("remote_check_not_configured")
+                return local
+            }
             fun permitted() = isAuthorized() && credentials.current(credential)
-            if (!permitted()) return local?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            if (!permitted()) {
+                observe("remote_credential_not_current")
+                return local?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            }
             val checkedAt = credentials.lastSuccessfulCheck(credential)
-            if (local != null && checkedAt != null && now - checkedAt in 0L until 86400L)
+            if (local != null && checkedAt != null && now - checkedAt in 0L until 86400L) {
+                observe("remote_check_cooldown",
+                    mapOf("lastSuccessfulCheck" to checkedAt.toString()))
                 return local.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            }
             val refreshed = updates.refresh(
                 now, maxAge, android.os.SystemClock.elapsedRealtime(), credential.revision,
                 isAuthorized = ::permitted,
                 discover = { AriaIndexReleaseClient(credential.token, ::permitted).latest() },
             )?.takeIf { permitted() && store.isCurrent(it.floor) }
             if (refreshed != null && permitted()) credentials.recordSuccessfulCheck(credential, now)
-            return refreshed?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
-                ?: (store.readCurrent(now, maxAge, isAuthorized)
-                    as? MusicBrainzManifestBundleAdmission.Available)?.manifest
-                    ?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            observe(if (refreshed == null) "remote_update_unavailable" else "remote_update_available",
+                mapOf("remoteGeneration" to (refreshed?.floor?.generation?.toString() ?: "none")))
+            val fallback = refreshed ?: (store.readCurrent(now, maxAge, isAuthorized)
+                as? MusicBrainzManifestBundleAdmission.Available)?.manifest
+                ?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
+            observe(when {
+                refreshed != null -> "remote_manifest_selected"
+                fallback != null -> "local_manifest_retained"
+                else -> "no_manifest_available"
+            })
+            return fallback?.takeIf { isAuthorized() && store.isCurrent(it.floor) }
         }
 
     }
