@@ -274,7 +274,7 @@ internal class AppleMusicWebEditorialGateway(
                     } catch (failure: Exception) {
                         failures++
                         protocolFailures++
-                        traceRoomPage(room,roomIndex,index,"unexpected_failure")
+                        traceRoomPage(room,roomIndex,index,"unexpected_failure",cursor=cursor)
                         throw failure
                     }
                     try {
