@@ -1187,4 +1187,34 @@ class MusicBrainzCatalogSearchTest {
             com.music.aria.data.catalog.metadata.isCuratedMusicBrainzRelease(it)
         }.map { it.musicBrainzId })
     }
+    @Test fun artistPopularitySampleFitsOneHundredRowRequestWithoutPaginationFanout() = runBlocking {
+        val artist = "11111111-1111-4111-8111-111111111111"
+        val recording = "22222222-2222-4222-8222-222222222222"
+        val requests = mutableListOf<Map<String, String>>()
+        val source = MusicBrainzCatalogSearch(MusicBrainzClient(
+            transport = object : MusicBrainzTransport {
+                override suspend fun get(
+                    path: String, parameters: Map<String, String>, userAgent: String,
+                ): String {
+                    assertEquals("recording", path)
+                    requests += parameters
+                    return """{"count":125,"offset":0,"recordings":[
+                        {"id":"$recording","title":"Track"}
+                    ]}"""
+                }
+            },
+        ))
+        val page = (source.searchRecordingsForArtistMbid(artist, limit = 100)
+            as MusicBrainzCatalogSearchResult.Success<
+                com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit
+            >).page
+        assertEquals(1, requests.size)
+        assertEquals("arid:$artist AND status:official", requests.single()["query"])
+        assertEquals("100", requests.single()["limit"])
+        assertEquals("0", requests.single()["offset"])
+        assertEquals(1, page.consumedCount)
+        assertEquals(125, page.total)
+        assertEquals(1, page.nextOffset)
+    }
+
 }
