@@ -1,6 +1,10 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.CatalogDecisionTrace
+import com.music.aria.ui.CatalogEditorialSurface
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -87,6 +91,53 @@ class MusicBrainzIndexPackageProvisionerTest {
             assertEquals("target_not_in_manifest", installed.discoveryDescriptorMiss(tag, genre, 24))
             assertEquals(installed.floor, store.tryCurrentFloor())
         } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun packageProvisionerSeparatesMissingManifestFromMissingSignatureInTrace() = runBlocking {
+        val old = CatalogDecisionTrace.sink
+        val events = mutableListOf<Map<String, String>>()
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun detailEnabled() = true
+            override fun record(fields: Map<String, String>) { events += fields }
+        }
+        val directory = Files.createTempDirectory("mb-package-trace")
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            val missingManifest = MusicBrainzIndexPackageProvisioner(
+                store, trusted.public, MusicBrainzIndexPackageSource { null },
+            )
+            val firstFlow = CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE,
+                "index_refresh", tag,
+            )!!
+            CatalogDecisionTrace.within(firstFlow) {
+                assertNull(missingManifest.currentManifest(now, 3600L) { true })
+            }
+            assertTrue(events.any {
+                it["stage"] == "index_package" && it["reason"] == "manifest_missing_or_unreadable"
+            })
+
+            events.clear()
+            val files = signedPackage(trusted, 2) - "signature.der"
+            val missingSignature = MusicBrainzIndexPackageProvisioner(
+                store, trusted.public, MusicBrainzIndexPackageSource { files[it]?.let(::ByteArrayInputStream) },
+            )
+            val secondFlow = CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE,
+                "index_refresh", tag,
+            )!!
+            CatalogDecisionTrace.within(secondFlow) {
+                assertNull(missingSignature.currentManifest(now, 3600L) { true })
+            }
+            assertTrue(events.any {
+                it["stage"] == "index_package" && it["reason"] == "signature_missing_or_unreadable"
+            })
+        } finally {
+            CatalogDecisionTrace.sink = old
             directory.toFile().deleteRecursively()
         }
     }
