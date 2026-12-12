@@ -224,8 +224,16 @@ internal class AppleMusicWebEditorialGateway(
 
             for ((roomIndex, room) in releaseRooms.take(3).withIndex()) {
                 roomsRead++
-                if (room.curatorId != id || room.storefront != storefront || room.genreId != null)
+                if (room.curatorId != id || room.storefront != storefront || room.genreId != null) {
+                    failures++
+                    protocolFailures++
+                    traceRoomPage(room,roomIndex,0,"room_identity_rejected",mapOf(
+                        "count_curator_match" to (room.curatorId == id).toString(),
+                        "count_storefront_match" to (room.storefront == storefront).toString(),
+                        "count_genre_scoped" to (room.genreId != null).toString(),
+                    ))
                     throw AppleMusicWebProtocolException("Foreign curator room")
+                }
                 var cursor: String? = null
                 val visited = hashSetOf<String>()
                 var consecutiveEmpty = 0
@@ -252,6 +260,16 @@ internal class AppleMusicWebEditorialGateway(
                         ioFailures++
                         traceRoomPage(room,roomIndex,index,"transport_failure")
                         break
+                    } catch (failure: AppleMusicWebProtocolException) {
+                        failures++
+                        protocolFailures++
+                        traceRoomPage(room,roomIndex,index,"protocol_failure")
+                        throw failure
+                    } catch (failure: Exception) {
+                        failures++
+                        protocolFailures++
+                        traceRoomPage(room,roomIndex,index,"unexpected_failure")
+                        throw failure
                     }
                     try {
                         validateItems(page.items, storefront, setOf(AppleMusicWebKind.ALBUM))
