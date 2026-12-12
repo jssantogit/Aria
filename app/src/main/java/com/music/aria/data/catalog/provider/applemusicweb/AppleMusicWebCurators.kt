@@ -112,7 +112,8 @@ internal fun amsExactStylePlaylistTitle(title: String,tag: String): Boolean {
         name.removePrefix("trending "), name.removePrefix("new music "))
     return labels.any { appleMusicWebGenreNameMatches(it,tag) } ||
         (tag == "baroque" && labels.any { it in setOf("musica barroca","baroque music") }) ||
-        (tag == "jazz fusion" && labels.any { it == "fusion jazz" }) ||
+        (tag == "death metal" && labels.any { it == "technical death metal" }) ||
+        (tag == "jazz fusion" && labels.any { it in setOf("fusion jazz", "fusion jazz rock in the 70 s") }) ||
         (tag == "heavy metal" && labels.any { it in setOf("metal classico","classic metal") }) ||
         (tag == "thrash metal" && name == "thrash") ||
         (tag == "trap" && labels.any { it in setOf("trap stars brasil","trap stars brazil") }) ||
@@ -311,13 +312,23 @@ internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List
         // classical.music.apple.com/br/playlist/pl.4f94ca7ffe7d48538bd0e2606f1d3bbb
         "baroque" -> listOf("pl.4f94ca7ffe7d48538bd0e2606f1d3bbb")
         // music.apple.com/br/playlist/death-metal-essenciais/pl.018ddac105ed408187a8f1297570a08d
-        "death metal" -> listOf("pl.018ddac105ed408187a8f1297570a08d")
+        "death metal" -> listOf(
+            // music.apple.com/br/playlist/death-metal-essenciais/pl.018ddac105ed408187a8f1297570a08d
+            "pl.018ddac105ed408187a8f1297570a08d",
+            // music.apple.com/br/playlist/technical-death-metal-essenciais/pl.09be37a1c57d408ca9308e6fe0b640c7
+            "pl.09be37a1c57d408ca9308e6fe0b640c7",
+        )
         // music.apple.com/br/playlist/indie-folk/pl.ad5fb94a637445e7913da978dbe91e55
         "indie folk" -> listOf("pl.ad5fb94a637445e7913da978dbe91e55")
         // music.apple.com/br/playlist/indie-pop-essentials/pl.9d8a8fd0612545f88a509e396c4f1d12
         "indie pop" -> listOf("pl.9d8a8fd0612545f88a509e396c4f1d12")
         // music.apple.com/br/playlist/pioneiros-do-jazz-fusion/pl.9679c739b5bd40dc847bd212c03d5567
-        "jazz fusion" -> listOf("pl.9679c739b5bd40dc847bd212c03d5567")
+        "jazz fusion" -> listOf(
+            // music.apple.com/br/playlist/pioneiros-do-jazz-fusion/pl.9679c739b5bd40dc847bd212c03d5567
+            "pl.9679c739b5bd40dc847bd212c03d5567",
+            // music.apple.com/br/playlist/fusion-jazz-rock-in-the-70s/pl.a0d04141a1a54fb7981090431f6e60c3
+            "pl.a0d04141a1a54fb7981090431f6e60c3",
+        )
         // Observed in Apple's CH/US public editorial catalog, NOT yet proven in BR.
         // The BR detail must still certify identity, title, credit and type.
         "drone" -> listOf("pl.0ce234a90e744532b0561dbbb7b21d4f")
