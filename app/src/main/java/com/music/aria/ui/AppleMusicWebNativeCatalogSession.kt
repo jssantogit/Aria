@@ -1721,7 +1721,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 .count { it.browseId !in knownCoverage.albums && it.browseId !in existing }
             fun distinctPlaylistArtists() = (
                 knownCoverage.artists.mapNotNull { AppleMusicWebNativeRoute.parse(it)?.id }.toSet() +
-                    amsStylePlaylistArtistCandidates(playlistAlbumMetadata,market,36)
+                    amsRecentArtistNominations(playlistAlbumMetadata,playlistSongs,market)
                 ).size
             fun distinctPlaylistReleases() = (knownCoverage.releases +
                 amsStyleRecentReleaseShelf(playlistAlbumMetadata.map { it.id },market,playlistAlbumMetadata)
