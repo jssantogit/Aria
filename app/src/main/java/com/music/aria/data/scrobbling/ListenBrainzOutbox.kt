@@ -45,6 +45,7 @@ internal object ListenBrainzOutbox {
     private val persistenceMutex = Mutex()
     private val persistenceRevision = AtomicLong(0L)
     private val resetOperations = AtomicInteger(0)
+    val currentRevision: Long get() = persistenceRevision.get()
 
     fun capture(
         token: String,
@@ -131,10 +132,14 @@ internal object ListenBrainzOutbox {
      * prevents a queued old-account write from racing a later forget operation.
      */
     fun enqueueAsync(
-        context: Context, entry: PendingListenBrainzListen, onComplete: (Boolean) -> Unit,
+        context: Context, entry: PendingListenBrainzListen,
+        expectedRevision: Long = persistenceRevision.get(),
+        onComplete: (Boolean) -> Unit,
     ): Job {
-        val revision = persistenceRevision.get()
+        val revision = expectedRevision
         val resetAtSubmit = resetOperations.get() > 0
+        val accountMatchesAtSubmit = AppSettings.listenBrainzToken.value.isNotBlank() &&
+            accountKey(AppSettings.listenBrainzToken.value) == entry.accountKey
         val submittedAt = SystemClock.elapsedRealtimeNanos()
         return persistenceScope.launch {
             val queueWaitMs = ((SystemClock.elapsedRealtimeNanos() - submittedAt) / 1_000_000L)
@@ -142,7 +147,11 @@ internal object ListenBrainzOutbox {
             var accepted = false
             try {
                 persistenceMutex.withLock {
-                    if (resetAtSubmit || revision != persistenceRevision.get() || resetOperations.get() > 0) {
+                    if (resetAtSubmit || !accountMatchesAtSubmit ||
+                        !AppSettings.scrobblingAvailable || !AppSettings.listenBrainzEnabled.value ||
+                        revision != persistenceRevision.get() || resetOperations.get() > 0 ||
+                        AppSettings.listenBrainzToken.value.isBlank() ||
+                        accountKey(AppSettings.listenBrainzToken.value) != entry.accountKey) {
                         Diagnostics.event(
                             category = DiagnosticCategory.PLAYER,
                             name = "listenbrainz_outbox_enqueue",
