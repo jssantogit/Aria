@@ -134,6 +134,47 @@ class CatalogSemanticComposerTest {
             BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.HOME, input))
     }
 
+    @Test fun amsGenreDeduplicatesPlaylistsAcrossPlaylistsAndYearHitsOnly() {
+        fun playlist(id: String) = ShelfItem(id, "Apple Music", null, null,
+            "apple_music_web:br:playlist:$id")
+        val first = HomeShelf("Playlists", listOf(playlist("pl.first"), playlist("pl.shared")),
+            catalogRole = CatalogShelfRole.GENRE_PLAYLISTS)
+        val yearHits = HomeShelf("Sucessos por ano",
+            listOf(playlist("pl.shared"), playlist("pl.year"), playlist("pl.year").copy(browseId = null)),
+            catalogRole = CatalogShelfRole.GENRE_YEAR_HITS)
+        val result = composeCatalogEditorialModules(BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            CatalogEditorialSurface.GENRE, listOf(first, yearHits))
+        assertEquals(listOf(first, yearHits.copy(items = listOf(
+            playlist("pl.year"), playlist("pl.year").copy(browseId = null),
+        ))), result)
+    }
+
+    @Test fun amsGenreDeduplicatesLiveAlbumsAlreadyShownAsReleases() {
+        val releaseA = card(1).copy(browseId = "apple_music_web:br:album:1")
+        val releaseB = card(2).copy(browseId = "apple_music_web:br:album:2")
+        val liveB = releaseB.copy(title = "Live edition")
+        val liveC = card(3).copy(browseId = "apple_music_web:br:album:3")
+        val releases = HomeShelf("Lançamentos", listOf(releaseA, releaseB),
+            catalogRole = CatalogShelfRole.GENRE_RELEASES)
+        val live = HomeShelf("Música ao vivo", listOf(liveB, liveC),
+            catalogRole = CatalogShelfRole.GENRE_LIVE_ALBUMS)
+        val result = composeCatalogEditorialModules(BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            CatalogEditorialSurface.GENRE, listOf(releases, live))
+        assertEquals(listOf(releases, live.copy(items = listOf(liveC))), result)
+    }
+
+    @Test fun amsGenreKeepsOverlapsBetweenUnrelatedEvidenceRoles() {
+        val shared = card(7).copy(browseId = "apple_music_web:br:album:7")
+        val essentials = HomeShelf("Álbuns essenciais", listOf(shared),
+            catalogRole = CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS)
+        val style = HomeShelf("Álbuns do estilo", listOf(shared.copy(title = "Same identity")),
+            catalogRole = CatalogShelfRole.GENRE_STYLE_ALBUMS)
+        assertEquals(listOf(essentials, style), composeCatalogEditorialModules(
+            BuiltInProviderKeys.APPLE_MUSIC_WEB, CatalogEditorialSurface.GENRE,
+            listOf(essentials, style),
+        ))
+    }
+
     @Test fun fragmentedRoomsPreserveFirstCardMetadataAndEncounterOrderAtScale() {
         val role = CatalogShelfRole.GENRE_STYLE_ALBUMS
         val first = shelf(role, "First heading", 0, 1).copy(moreBrowseId = "native:a")
