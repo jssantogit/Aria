@@ -234,14 +234,16 @@ internal class CoverArtArchive(
      */
     suspend fun cachedVerifiedGroupCover(
         groupMbid: String, size: CoverArtSize = CoverArtSize.THUMBNAIL,
+        requestAllowed: () -> Boolean = { true },
     ): String? {
-        if (!validMbid(groupMbid) || !cachePermitted()) return null
+        if (!validMbid(groupMbid) || !cachePermitted() || !requestAllowed()) return null
         val cached = try { store.read("verified-artist-group", groupMbid.lowercase(Locale.ROOT)) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null } ?: return null
+        if (!cachePermitted() || !requestAllowed()) return null
         val url = eligibleVerifiedGroupFrontUrl(cached, nowEpochMs(), size)
             ?: return null
-        if (!cachePermitted()) return null
+        if (!cachePermitted() || !requestAllowed()) return null
         telemetry.recordCacheHit()
         return url
     }
@@ -255,11 +257,12 @@ internal class CoverArtArchive(
     suspend fun cachedVerifiedGroupCovers(
         groupMbids: List<String>,
         size: CoverArtSize = CoverArtSize.THUMBNAIL,
+        requestAllowed: () -> Boolean = { true },
     ): Map<String, String> {
         val ids = groupMbids.asSequence()
             .map { it.lowercase(Locale.ROOT) }
             .filter(::validMbid).distinct().toList()
-        if (ids.isEmpty() || !cachePermitted()) return emptyMap()
+        if (ids.isEmpty() || !cachePermitted() || !requestAllowed()) return emptyMap()
         val records = try {
             store.readVerifiedGroupFronts(ids)
         } catch (cancelled: CancellationException) {
@@ -267,6 +270,7 @@ internal class CoverArtArchive(
         } catch (_: Exception) {
             return emptyMap()
         }
+        if (!cachePermitted() || !requestAllowed()) return emptyMap()
         val eligible = ids.toSet()
         val now = nowEpochMs()
         val verified = buildMap<String, String> {
@@ -278,7 +282,7 @@ internal class CoverArtArchive(
                 telemetry.recordCacheHit()
             }
         }
-        if (!cachePermitted()) return emptyMap()
+        if (!cachePermitted() || !requestAllowed()) return emptyMap()
         telemetry.recordVerifiedGroupCachedBatch(verified.size)
         return verified
     }
