@@ -288,10 +288,13 @@ internal class AppleMusicWebEditorialGateway(
                     if (page.unresolvedReferences > 0) {
                         failures++
                         unresolvedFailures++
+                        pagesWithoutYield++
                         traceRoomPage(room,roomIndex,index,"unresolved_references",mapOf(
                             "count_source_rows" to page.sourceRows.toString(),
                             "count_excluded_rows" to page.excludedRows.toString(),
                             "count_parsed_rows" to page.items.size.toString(),
+                            "count_new_albums" to "0",
+                            "count_yield_evaluated" to "false",
                             "count_unresolved_references" to page.unresolvedReferences.toString(),
                             "count_has_next" to (page.nextCursor != null).toString(),
                         ))
