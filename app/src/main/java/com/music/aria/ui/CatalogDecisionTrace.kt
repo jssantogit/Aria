@@ -179,11 +179,11 @@ internal object CatalogDecisionTrace {
                 moduleFields["artworkDeclared"] = shelf.items.count {
                     !it.thumbnailUrl.isNullOrBlank()
                 }.toString()
-                val maxCardRefs = 256
+                val maxCardRefs = 128
                 moduleFields["cardRefs"] = shelf.items.take(maxCardRefs).joinToString(",") { item ->
                     item.browseId?.takeIf { isPublicRoute(it) }?.let(::scopeRef) ?: "unknown"
                 }
-                moduleFields["cardRefsTruncated"] = (shelf.items.size > maxCardRefs).toString()
+                moduleFields["cardRefsOmitted"] = (shelf.items.size - maxCardRefs).coerceAtLeast(0).toString()
                 target.record(moduleFields)
             }
         }
