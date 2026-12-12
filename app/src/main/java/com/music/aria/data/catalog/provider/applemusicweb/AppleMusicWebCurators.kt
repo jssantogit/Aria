@@ -267,8 +267,8 @@ internal fun amsStyleDiscoveryQueries(tag: String): List<String> {
  * credit checks still gate admission; these strings only nominate candidates. */
 internal fun amsStylePlaylistDiscoveryQueries(tag: String): List<String> {
     val alternatives = when (tag) {
-        "death metal" -> listOf("death metal hits")
-        "jazz fusion" -> listOf("fusion jazz", "jazz fusion hits")
+        "death metal" -> listOf("death metal hits", "technical death metal")
+        "jazz fusion" -> listOf("fusion jazz", "jazz fusion hits", "jazz rock essentials")
         else -> emptyList()
     }
     return (amsStyleDiscoveryQueries(tag) + alternatives).distinct()
