@@ -121,9 +121,11 @@ internal class MusicBrainzIndexCatalogSession(
             try {
                 val prepared = withContext(Dispatchers.IO) {
                     if (!authorized()) { miss("authorization_or_generation_changed"); return@withContext null }
-                    val manifest = config.prepareManifest(
-                        wallClock(), MAX_SNAPSHOT_SECONDS, ::authorized,
-                    )
+                    val manifest = CatalogDecisionTrace.within(trace) {
+                        config.prepareManifest(
+                            wallClock(), MAX_SNAPSHOT_SECONDS, ::authorized,
+                        )
+                    }
                     if (manifest == null) { miss("manifest_unavailable"); return@withContext null }
                     trace?.event("index", "manifest_ready", counts = mapOf("count_entries" to manifest.entries.size))
                     val descriptor = manifest.discoveryDescriptor(exactTag, nativeGenreMbid)
