@@ -737,12 +737,23 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             if (next == cursor) throw AppleMusicWebProtocolException("Cyclic room cursor")
         }
         val projected = if (kind == AppleMusicWebKind.PLAYLIST) playlistRoomArtwork(sf,rows) else rows
-        if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow())
-            com.music.aria.ui.CatalogDecisionTrace.observeCurrent("room_parser", "decoded", mapOf(
-                "inputCount" to raw.size.toString(), "outputCount" to projected.size.toString(),
-                "count_wrongKind" to excluded.toString(), "unresolvedReferences" to unresolved.toString(),
+        if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow()) {
+            val parserAttributes = linkedMapOf(
+                "inputCount" to raw.size.toString(),
+                "outputCount" to projected.size.toString(),
+                "count_wrongKind" to excluded.toString(),
+                "unresolvedReferences" to unresolved.toString(),
                 "hasNext" to if (next == null) "0" else "1",
-                "count_artworkDeclared" to projected.count { !it.artworkUrl.isNullOrBlank() }.toString()))
+                "roomKind" to kind.name.lowercase(Locale.ROOT),
+                "count_artworkDeclared" to projected.count { !it.artworkUrl.isNullOrBlank() }.toString(),
+            )
+            if (com.music.aria.ui.CatalogDecisionTrace.observationEpoch().detailed) {
+                parserAttributes["roomRef"] = com.music.aria.ui.CatalogDecisionTrace.scopeRef(room.id)
+                cursor?.let { parserAttributes["cursorRef"] = com.music.aria.ui.CatalogDecisionTrace.scopeRef(it) }
+                next?.let { parserAttributes["nextCursorRef"] = com.music.aria.ui.CatalogDecisionTrace.scopeRef(it) }
+            }
+            com.music.aria.ui.CatalogDecisionTrace.observeCurrent("room_parser", "decoded", parserAttributes)
+        }
         return AppleMusicWebRoomPage(room, kind, projected, raw.size, excluded, unresolved, next)
     }
 
