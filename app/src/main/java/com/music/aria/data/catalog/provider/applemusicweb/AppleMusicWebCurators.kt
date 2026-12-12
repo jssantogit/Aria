@@ -106,6 +106,7 @@ internal fun amsExactStylePlaylistTitle(title: String,tag: String): Boolean {
         name.removePrefix("essenciais da "),
         name.removePrefix("o melhor do "),name.removePrefix("o melhor da "),
         name.removePrefix("o melhor de "),name.removePrefix("best of "),
+        name.removePrefix("pioneiros do "),
         name.removeSuffix(" joias ocultas"), name.removeSuffix(" hidden gems"),
         name.removePrefix("tendencias "), name.removePrefix("novidades "),
         name.removePrefix("trending "), name.removePrefix("new music "))
@@ -306,6 +307,8 @@ internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List
         "trap" -> listOf("pl.9b1b842f97254ed6a8bcbcba73f48643")
         "drill" -> listOf("pl.7a9e72bd385a4b6aa46695159978c847")
         "alternative rock" -> listOf("pl.82f8a66b185f4e94a3aa7e6afd2f648b")
+        "death metal" -> listOf("pl.018ddac105ed408187a8f1297570a08d")
+        "jazz fusion" -> listOf("pl.9679c739b5bd40dc847bd212c03d5567")
         // Observed in Apple's CH/US public editorial catalog, NOT yet proven in BR.
         // The BR detail must still certify identity, title, credit and type.
         "drone" -> listOf("pl.0ce234a90e744532b0561dbbb7b21d4f")
