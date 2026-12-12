@@ -498,10 +498,25 @@ internal class AppleMusicWebEditorialUiSession(
                 // Typed editorial roles can legitimately overlap; only
                 // untyped legacy pages retain the global deduplication rule.
                 val shelfRole = shelf.catalogRole
+                val relatedRoles = if (tag != null) amsGenreRelatedOverlapRoles(shelfRole) else emptySet()
+                val sameRoleExisting = if (shelfRole == null) emptyList() else
+                    shown.filter { it.matchesCatalogRole(shelfRole, shelf.title) }
+                        .flatMap { it.items } + byHeading[shelf.title].orEmpty()
+                val relatedRoleExisting = if (relatedRoles.isEmpty()) emptyList() else {
+                    val visible = shown.filter { existingShelf ->
+                        val role = existingShelf.catalogRole ?: amsGenreModuleRole(existingShelf.title)
+                        role in relatedRoles && role != shelfRole
+                    }.flatMap { it.items }
+                    val paged = byHeading.filter { (heading, _) ->
+                        amsGenreModuleRole(heading)?.let { it in relatedRoles && it != shelfRole } == true
+                    }.values.flatten()
+                    visible + paged
+                }
                 val existing = if (shelfRole == null)
                     shown.flatMap { it.items } + paging.additional + additional
-                else shown.filter { it.matchesCatalogRole(shelfRole, shelf.title) }
-                    .flatMap { it.items } + byHeading[shelf.title].orEmpty()
+                else sameRoleExisting + relatedRoleExisting
+                val relatedIds = relatedRoleExisting.mapNotNull { it.browseId }.toHashSet()
+                val sameRoleIds = sameRoleExisting.mapNotNull { it.browseId }.toHashSet()
                 val seen = existing.mapNotNull { it.browseId }.toHashSet().apply { addAll(rejectedIds) }
                 val accepted = shelf.items.filter { card ->
                     val route = AppleMusicWebNativeRoute.parse(card.browseId)
@@ -514,7 +529,15 @@ internal class AppleMusicWebEditorialUiSession(
                     (collection || song) && card.videoId == null && card.title.isNotBlank() &&
                         card.browseId?.let(seen::add) == true
                 }
-                observation?.event("paging_filter", "admitted", shelf.items.size, accepted.size, shelf)
+                observation?.event("paging_filter", "admitted", shelf.items.size, accepted.size, shelf,
+                    counts = mapOf(
+                        "countRelatedRoleDuplicates" to shelf.items.count {
+                            it.browseId?.let(relatedIds::contains) == true
+                        },
+                        "countSameRoleDuplicates" to shelf.items.count {
+                            it.browseId?.let(sameRoleIds::contains) == true
+                        },
+                    ))
                 additional += accepted
                 if (accepted.isNotEmpty()) byHeading[shelf.title] =
                     (byHeading[shelf.title].orEmpty() + accepted).distinctBy { it.browseId }
