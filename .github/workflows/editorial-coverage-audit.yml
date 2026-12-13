@@ -1,0 +1,194 @@
+name: Editorial catalog · coverage audit (read only)
+on:
+  push:
+    branches: [audit/editorial-coverage-20261213]
+    paths: ['.github/workflows/editorial-coverage-audit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: editorial-coverage-20261213
+  cancel-in-progress: false
+jobs:
+  musicbrainz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1db838f33658390cd37af32cc2bf1ac5bec086e0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
+          path: exporter
+          persist-credentials: false
+      - name: Validate inventory contracts and select official snapshot
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_editorial_inventory.py' -v
+          snapshot="$(curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 64 https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/LATEST)"
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          python3 -c 'import sys,datetime; s=sys.argv[1]; assert datetime.datetime.strptime(s,"%Y%m%d-%H%M%S").strftime("%Y%m%d-%H%M%S")==s' "$snapshot"
+          echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11811160064
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Run independent controls and whole vocabulary audit
+        run: |
+          set -euo pipefail
+          python3 scripts/catalog_musicbrainz_editorial_audit.py --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --snapshot "$SNAPSHOT" --scratch-parent "$RUNNER_TEMP" --output "$RUNNER_TEMP/editorial-report"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          report=json.loads((Path(os.environ['RUNNER_TEMP'])/'editorial-report/editorial-inventory.json').read_text())
+          assert report['editorial_categories']==333 and report['shards_approved']==0
+          for row in report['categories']:
+              print('MB_EDITORIAL_ROUTE '+json.dumps(row,ensure_ascii=False,separators=(',',':')))
+          print('MB_EDITORIAL_SUMMARY '+json.dumps({k:v for k,v in report.items() if k!='categories'},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musicbrainz-editorial-coverage
+          path: ${{ runner.temp }}/editorial-report/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove source archives
+        if: always()
+        run: rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2
+  ams-inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      batches: ${{ steps.inventory.outputs.batches }}
+      configured: ${{ steps.inventory.outputs.configured }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1db838f33658390cd37af32cc2bf1ac5bec086e0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Inventory canonical AMS routes
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AmsTrackGenreAndHeroLiveTest.editorialRouteReadinessInventory'
+      - name: Validate inventory and construct bounded live batches
+        id: inventory
+        run: |
+          python3 - <<'PY'
+          import json,os,sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          sys.path.insert(0,'scripts')
+          from catalog_musicbrainz_editorial_inventory import read_categories
+          xml=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(xml)==1
+          root=ET.parse(xml[0]).getroot()
+          assert all(int(root.get(k,0))==0 for k in ('skipped','failures','errors')) and int(root.get('tests',0))==1
+          expected={r['route'] for r in read_categories(Path('.'))}
+          rows={}
+          for node in root.iter('system-out'):
+              for line in (node.text or '').splitlines():
+                  if not line.startswith('AMS_EDITORIAL_ROUTE|tag='): continue
+                  fields=dict(p.split('=',1) for p in line.split('|')[1:])
+                  tag,mode=fields['tag'],fields['mode']
+                  assert tag not in rows and mode in ('style','curator','not_configured')
+                  rows[tag]=mode
+                  print(line)
+          assert set(rows)==expected and len(rows)==333
+          configured=sorted(tag for tag,mode in rows.items() if mode!='not_configured')
+          batches=[{'id':i//8+1,'tags':'|'.join(configured[i:i+8])} for i in range(0,len(configured),8)]
+          Path('ams-inventory.json').write_text(json.dumps({'storefront':'br','routes':rows,'configured':len(configured),'batches':batches},ensure_ascii=False,indent=2))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              print('batches='+json.dumps(batches or [{'id':0,'tags':''}],separators=(',',':')),file=f)
+              print('configured='+str(len(configured)),file=f)
+          print('AMS_EDITORIAL_INVENTORY_SUMMARY total=333 configured='+str(len(configured)))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ams-editorial-inventory
+          path: ams-inventory.json
+          if-no-files-found: error
+          retention-days: 14
+  ams-live:
+    needs: ams-inventory
+    if: needs.ams-inventory.outputs.configured != '0'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        batch: ${{ fromJSON(needs.ams-inventory.outputs.batches) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      AMS_EDITORIAL_AUDIT_LIVE: '1'
+      AMS_EDITORIAL_AUDIT_TAGS: ${{ matrix.batch.tags }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1db838f33658390cd37af32cc2bf1ac5bec086e0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Measure real BR composed coverage
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch'
+      - name: Verify every requested route and export aggregates
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          xml=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(xml)==1
+          root=ET.parse(xml[0]).getroot()
+          expected=set(os.environ['AMS_EDITORIAL_AUDIT_TAGS'].split('|'))
+          rows={}
+          for node in root.iter('system-out'):
+              for line in (node.text or '').splitlines():
+                  if not line.startswith('AMS_EDITORIAL_AUDIT|tag='): continue
+                  tag=line.split('|tag=',1)[1].split('|',1)[0]
+                  assert tag in expected and tag not in rows
+                  rows[tag]=line
+                  print(line)
+          Path('ams-coverage.json').write_text(json.dumps({'storefront':'br','requested':sorted(expected),'observations':rows,'missing':sorted(expected-rows.keys())},ensure_ascii=False,indent=2))
+          assert rows.keys()==expected
+          assert all(int(root.get(k,0))==0 for k in ('skipped','failures','errors')) and int(root.get('tests',0))==1
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ams-editorial-coverage-${{ matrix.batch.id }}
+          path: ams-coverage.json
+          if-no-files-found: error
+          retention-days: 14
