@@ -40,6 +40,7 @@ jobs:
             'test_catalog_recording_tag_global_eligibility.py' \
             'test_catalog_recording_tag_index_capacity.py' \
             'test_catalog_recording_tag_taxonomy_capacity.py' \
+            'test_select_musicbrainz_adaptive_live_sample.py' \
             'test_verify_musicbrainz_roundtrip_report.py'; do
             python3 -m unittest discover -s scripts -p "$pattern" -v
           done
@@ -164,47 +165,13 @@ jobs:
           assert bundle["payload_budget_bytes"]==32_000_000
           assert bundle["remaining_payload_budget_bytes"]==32_000_000-bundle["payload_bytes"]
           assert bundle["payload_bytes"]<=32_000_000
-          tags=[props[f"entry.{i}.tag"] for i in range(count)]
-          preferred=["indie pop","alternative rock","neo soul","jazz fusion","death metal","baroque",
-                     "dark ambient","trap","house","black metal","indie folk","post-punk"]
-          selected=[tag for tag in preferred if tag in tags]
-          for tag in tags:
-              if len(selected)>=12: break
-              if tag not in selected: selected.append(tag)
-          if len(selected)!=12: raise SystemExit("adaptive bundle live sample is incomplete")
-          diversity_by_route={row["route"]:row for row in diversity["categories"]}
-          diversity_candidates=[tag for tag in preferred if tag in tags and
-              diversity_by_route.get(tag,{}).get("recommended_artist_floor_reached") is True and
-              diversity_by_route[tag].get("recommended_distinct_artists",0)>=8]
-          diversity_candidates.sort(key=lambda tag:diversity_by_route[tag]["recommended_distinct_artists"],reverse=True)
-          diversity_tags=diversity_candidates[:3]
-          for row in sorted(diversity["categories"],key=lambda item:item.get("recommended_distinct_artists",0),reverse=True):
-              if len(diversity_tags)>=3: break
-              if row.get("route") in tags and row.get("recommended_artist_floor_reached") is True and row.get("route") not in diversity_tags:
-                  diversity_tags.append(row["route"])
-          if len(diversity_tags)!=3: raise SystemExit("three live diversity-floor genres are unavailable")
-          selected=diversity_tags+[tag for tag in selected if tag not in diversity_tags]
-          selected=selected[:12]
-          if not set(diversity_tags).issubset(set(selected)):
-              raise SystemExit("diversity sample must be contained in the live sample")
-          with open(os.environ["GITHUB_ENV"],"a") as env:
-              env.write(f"ARIA_MB_SHARD_BUNDLE_COUNT={count}\n")
-              env.write(f"ARIA_MB_SHARD_LIVE_COUNT={len(selected)}\n")
-              env.write("ARIA_MB_SHARD_LIVE_TAGS="+"|".join(selected)+"\n")
-              env.write(f"ARIA_MB_SHARD_DIVERSITY_COUNT={len(diversity_tags)}\n")
-              env.write("ARIA_MB_SHARD_DIVERSITY_TAGS="+"|".join(diversity_tags)+"\n")
-          print("MB_EDITORIAL_ADAPTIVE_SELECTION "+json.dumps({
-              "editorial_categories":333,"matched":316,"unmatched":17,
-              "bundle_entries":count,"target_distribution":bundle["target_distribution"],
-              "payload_bytes":bundle["payload_bytes"],"payload_budget_bytes":bundle["payload_budget_bytes"],
-              "remaining_payload_budget_bytes":bundle["remaining_payload_budget_bytes"],
-              "artist_floor_reached":bundle["artist_floor_reached"],
-              "best_effort_without_artist_floor":bundle["best_effort_without_artist_floor"],
-              "skipped_recommendations":bundle["skipped_recommendations"],
-              "live_sample_size":len(selected),"diversity_sample_size":len(diversity_tags),
-              "diversity_sample_artists":{tag:diversity_by_route[tag]["recommended_distinct_artists"] for tag in diversity_tags},
-              "shards_approved":0},sort_keys=True),flush=True)
+          print("MB_EDITORIAL_ADAPTIVE_SELECTION "+json.dumps(bundle,sort_keys=True),flush=True)
           PY
+          python3 scripts/select_musicbrainz_adaptive_live_sample.py \
+            --properties "$RUNNER_TEMP/mb-editorial-adaptive/expected.properties" \
+            --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
+            --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
+            --env "$GITHUB_ENV"
       - name: Sign ephemeral adaptive proof bundle
         shell: bash
         run: |
