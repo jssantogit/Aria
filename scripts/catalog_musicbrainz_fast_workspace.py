@@ -12,6 +12,7 @@ import re
 import sqlite3
 import tempfile
 import time
+from contextlib import closing
 from datetime import datetime,timezone
 from pathlib import Path
 from uuid import UUID
@@ -79,7 +80,7 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
         stage=Path(tmp)/"complete"
         stage.mkdir(mode=0o700)
         path=stage/"projection.sqlite"
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db:
             db.execute("PRAGMA journal_mode=OFF")
             db.execute("PRAGMA synchronous=OFF")
             db.execute("PRAGMA temp_store=FILE")
@@ -149,7 +150,7 @@ def export(workspace,snapshot,selection,output,target=12,cap=1024):
         stage=Path(tmp)/"complete"
         stage.mkdir(mode=0o700)
         report=[]
-        with sqlite3.connect(path.resolve().as_uri()+"?mode=ro&immutable=1",uri=True) as db:
+        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
             if db.execute("SELECT count(*) FROM workspace_genre").fetchone()[0]!=receipt["genres"]:
                 raise ValueError("workspace genre count mismatch")
             for i,tag in enumerate(sorted(selection)):

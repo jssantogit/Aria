@@ -2,6 +2,11 @@
 """Project only the columns needed for aggregate eligibility; no raw data is exported."""
 import argparse
 import json
+import os
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
 import sqlite3
 import tarfile
 from collections import defaultdict
@@ -64,9 +69,48 @@ def boolean(raw):
         return None
     raise ValueError("unexpected Boolean")
 
+@contextmanager
+def open_archive(path):
+    """Optional bounded native bzip2 decompressor; Python remains default."""
+    decoder=os.environ.get("ARIA_MB_BZIP2_DECODER","python")
+    if decoder not in ("python","bzip2","lbzip2"):
+        raise ValueError("unsupported bzip2 decoder")
+    started=time.perf_counter()
+    if decoder=="python":
+        with tarfile.open(path,"r|bz2") as archive:
+            yield archive
+    else:
+        workers=int(os.environ.get("ARIA_MB_BZIP2_THREADS","2"))
+        if not 1<=workers<=4:
+            raise ValueError("invalid decompression worker count")
+        args=[decoder,"-d","-c"]
+        if decoder=="lbzip2":
+            args+=["-n",str(workers)]
+        with Path(path).open("rb") as compressed, tempfile.TemporaryFile() as errors:
+            proc=subprocess.Popen(args,stdin=compressed,stdout=subprocess.PIPE,stderr=errors)
+            try:
+                with tarfile.open(fileobj=proc.stdout,mode="r|") as archive:
+                    yield archive
+                # tar end markers can precede compressed EOF. Drain so the
+                # decoder validates every compressed block and exit status.
+                while proc.stdout.read(1024*1024):
+                    pass
+                if proc.wait()!=0:
+                    raise ValueError("native bzip2 decompression failed")
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                proc.stdout.close()
+    print(f"MB_ARCHIVE_STREAM decoder={decoder} seconds={time.perf_counter()-started:.3f}",flush=True)
+
 def tables(path, wanted):
     seen = set()
-    with tarfile.open(path, "r|bz2") as archive:
+    with open_archive(path) as archive:
         for member in archive:
             parts = PurePosixPath(member.name).parts
             name = parts[-1] if parts else ""
