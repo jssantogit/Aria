@@ -63,8 +63,35 @@ def verify_sources(core,derived,checksums):
             raise ValueError("archive checksum mismatch: "+name)
     return expected
 
-def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_path,output):
-    epoch(snapshot)
+def benchmark_controls(db,query,names,stamp):
+    """Compare actual bytes for fixed controls, without retaining extra payloads."""
+    from catalog_musicbrainz_shard_projection import from_projection
+    elapsed_old=elapsed_fast=0.0
+    encoded=0
+    total_rows=0
+    total_bytes=0
+    for tag in TAGS:
+        tiers=dict(db.execute("SELECT votes,n FROM workspace_tier WHERE tag=?",(tag,)))
+        gid=UUID(names[tag][1])
+        started=time.perf_counter()
+        previous=from_projection(db,query,gid,tag,stamp,12,tiers)
+        elapsed_old+=time.perf_counter()-started
+        started=time.perf_counter()
+        current=from_materialized(db,gid,tag,stamp,12,tiers)
+        elapsed_fast+=time.perf_counter()-started
+        if previous!=current:
+            raise ValueError("fixed-control byte equivalence failure: "+tag)
+        encoded+=current.payload is not None
+        total_rows+=current.complete_rows
+        total_bytes+=len(current.payload or b"")
+    metrics={"genres":len(TAGS),"encoded":encoded,"rows":total_rows,
+             "bytes":total_bytes,"old_seconds":round(elapsed_old,6),
+             "fast_seconds":round(elapsed_fast,6),"byte_equivalent":True}
+    print("MB_REAL_EXPORT_CONTROL "+json.dumps(metrics),flush=True)
+    return metrics
+
+def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_path,output,benchmark=False):
+    stamp=epoch(snapshot)
     if output.exists():
         raise ValueError("workspace must be new")
     control=read(control_path)
@@ -135,6 +162,7 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
             expected=list(db.execute("SELECT tag,votes,n FROM workspace_tier ORDER BY tag,votes"))
             if [tuple(r) for r in actual]!=[tuple(r) for r in expected]:
                 raise ValueError("materialized full taxonomy histogram mismatch")
+            control_benchmark=benchmark_controls(db,query,names,stamp) if benchmark else None
             db.commit()
             if db.execute("PRAGMA quick_check").fetchall()[0][0]!="ok":
                 raise ValueError("workspace database failed integrity check")
@@ -144,6 +172,8 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
         path.unlink()
         compact_path.rename(path)
         dump(stage/"capacity.json",aggregate)
+        if control_benchmark is not None:
+            dump(stage/"benchmark.json",control_benchmark)
         receipt={"version":VERSION,"snapshot":snapshot,"sources":sources,
                  "database_sha256":sha(path),"query_sha256":sha(query_path),
                  "control_sha256":sha(control_path),"capacity_sha256":sha(stage/"capacity.json"),
@@ -210,6 +240,7 @@ def main():
     prep.add_argument("--capacity",type=Path,
                       help="optional independent full-taxonomy report; otherwise produce it in the reusable workspace")
     prep.add_argument("--snapshot",required=True)
+    prep.add_argument("--benchmark-controls",action="store_true")
     exp=sub.add_parser("export")
     for name in ("workspace","selection","output"):
         exp.add_argument("--"+name,type=Path,required=True)
@@ -218,7 +249,7 @@ def main():
     exp.add_argument("--cap",type=int,default=1024)
     a=p.parse_args()
     if a.command=="prepare":
-        prepare(a.core,a.derived,a.checksums,a.snapshot,a.query,a.control,a.capacity,a.output)
+        prepare(a.core,a.derived,a.checksums,a.snapshot,a.query,a.control,a.capacity,a.output,a.benchmark_controls)
     else:
         export(a.workspace,a.snapshot,read(a.selection),a.output,a.target,a.cap)
 

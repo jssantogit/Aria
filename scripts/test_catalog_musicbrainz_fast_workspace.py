@@ -30,7 +30,8 @@ class FastWorkspaceTest(unittest.TestCase):
             sums=root/"SHA256SUMS"
             sums.write_text(sha(core)+"  mbdump.tar.bz2\n"+sha(derived)+"  mbdump-derived.tar.bz2\n")
             args=(core,derived,sums,snapshot,query,root/"control.json",root/"capacity.json",root/"workspace")
-            receipt=prepare(*args)
+            receipt=prepare(*args,benchmark=True)
+            self.assertTrue(json.loads((root/"workspace/benchmark.json").read_text())["byte_equivalent"])
             self.assertEqual(12,receipt["genres"])
             self.assertEqual("export_only_v1",receipt["layout"])
             with sqlite3.connect(root/"workspace/projection.sqlite") as db:
