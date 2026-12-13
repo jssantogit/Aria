@@ -36,6 +36,12 @@ class AppleMusicWebCuratorsTest {
         val professional = fixtures[1].second
         assertFalse(amsVerifiedSearchedStylePlaylist(professional.copy(id="pl.unverified"),"uplifting trance","br"))
         assertFalse(amsSupportsEditorialTag("p-pop"))
+        assertTrue(appleMusicWebGenreNameMatches("Pop árabe","arabic pop"))
+        assertFalse(appleMusicWebGenreNameMatches("Pop","arabic pop"))
+        assertFalse(appleMusicWebGenreNameMatches("Arabic","arabic pop"))
+        assertFalse(appleMusicWebGenreNameMatches("Trance","uplifting trance"))
+        assertFalse(appleMusicWebGenreNameMatches("Sertanejo","música caipira"))
+        assertFalse(appleMusicWebGenreNameMatches("Sertanejo raiz","música caipira"))
     }
 
     private val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
