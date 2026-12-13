@@ -81,6 +81,8 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
             inventory_matched=inv.get("mbid") is not None
             if row.get("matched") is not inventory_matched:
                 raise ValueError("inventory/diversity match status differs: "+route)
+            if row.get("evidence_status") != inv.get("evidence_status"):
+                raise ValueError("inventory/diversity evidence status differs: "+route)
             if not inventory_matched:
                 if row.get("recommended_target") is not None:
                     raise ValueError("unmatched route received a target")
@@ -211,6 +213,8 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         "skipped_recommendations":skipped,
         "candidate_rows":total_candidate_rows,
         "payload_bytes":total_payload_bytes,
+        "payload_budget_bytes":MAX_TOTAL_PAYLOAD_BYTES,
+        "remaining_payload_budget_bytes":MAX_TOTAL_PAYLOAD_BYTES-total_payload_bytes,
         "max_shard_bytes":max_shard_bytes,
         "shards_approved":0,
         "limitations":["unsigned scratch bundle only","no live provider revalidation",
