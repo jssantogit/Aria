@@ -90,6 +90,22 @@ class CanonicalGenreSupplementPolicyTest {
             null, valid, null))
     }
 
+    @Test fun signedIndexSupplementRequiresBothProvidersAndARealSharedAmsLanding() {
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val valid = UiState.Success(listOf(HomeShelf("Lançamentos",
+            listOf(ShelfItem("Album", "Artist", null, null, "apple_music_web:br:album:1")),
+            catalogRole = CatalogShelfRole.GENRE_RELEASES)))
+        assertTrue(shouldSupplementAmsWithSignedIndex("death metal", listOf(ams, mb), valid))
+        assertFalse(shouldSupplementAmsWithSignedIndex("death metal", listOf(ams), valid))
+        assertFalse(shouldSupplementAmsWithSignedIndex("death metal", listOf(mb, ams), valid))
+        assertFalse(shouldSupplementAmsWithSignedIndex("death metal", listOf(ams, mb), UiState.Loading))
+        assertFalse(shouldSupplementAmsWithSignedIndex("death metal", listOf(ams, mb),
+            UiState.Success(emptyList())))
+        assertFalse(shouldSupplementAmsWithSignedIndex("death metal", listOf(ams, mb),
+            UiState.Success(valid.data.map { it.copy(catalogRole = CatalogShelfRole.HOME_RELEASES) })))
+        assertFalse(shouldSupplementAmsWithSignedIndex("ams-native:123", listOf(ams, mb), valid))
+    }
+
     @Test fun incompleteSupplementRetriesWithoutExtendingCompleteCacheLifetime() {
         assertTrue(canonicalGenreSupplementFresh(29_999L,0L,false))
         assertFalse(canonicalGenreSupplementFresh(30_000L,0L,false))
