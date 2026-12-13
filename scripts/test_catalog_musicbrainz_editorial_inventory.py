@@ -1,9 +1,14 @@
+import hashlib
+import json
+import sqlite3
+import tempfile
 import unittest
 from pathlib import Path
 from uuid import UUID
 
 from catalog_musicbrainz_editorial_inventory import (
     POWER_METAL_ID, SCOPE, join_inventory, read_categories, read_label_crosswalk, validate_categories,
+    read_verified_workspace,
 )
 
 class EditorialInventoryTest(unittest.TestCase):
@@ -89,6 +94,36 @@ class EditorialInventoryTest(unittest.TestCase):
                             for row in plan["categories"]))
         self.assertEqual(set(aliases.values()),
                          {row["official_name"] for row in plan["categories"]})
+
+    def test_workspace_inventory_matches_snapshot_and_rejects_tampering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot = "20261210-162346"
+            db = root / "projection.sqlite"
+            with sqlite3.connect(db) as con:
+                con.execute("CREATE TABLE workspace_genre(tag TEXT PRIMARY KEY,gid TEXT UNIQUE)")
+                con.execute("INSERT INTO workspace_genre VALUES (?,?)", ("power metal", POWER_METAL_ID))
+            report = {"scope": SCOPE, "snapshot": snapshot,
+                      "fixed_corpus_control_verified": True,
+                      "scenarios": [{"tag": "power metal", "official_name": "power metal"}]}
+            control = {"scope": "complete_fixed_corpus_recording_tag_join_to_core_snapshot",
+                       "snapshot": snapshot}
+            (root / "capacity.json").write_text(json.dumps(report))
+            (root / "control.json").write_text(json.dumps(control))
+            receipt = {"version": 1, "snapshot": snapshot, "genres": 1,
+                       "scope": "private_scratch_workspace_not_release", "layout": "export_only_v1"}
+            for name, key in (("projection.sqlite", "database_sha256"),
+                              ("capacity.json", "capacity_sha256"), ("control.json", "control_sha256")):
+                receipt[key] = hashlib.sha256((root / name).read_bytes()).hexdigest()
+            (root / "receipt.json").write_text(json.dumps(receipt))
+            names, observed = read_verified_workspace(root, snapshot)
+            self.assertEqual({"power metal": ("power metal", POWER_METAL_ID)}, names)
+            self.assertEqual(report, observed)
+            with self.assertRaisesRegex(ValueError, "snapshot/scope/layout"):
+                read_verified_workspace(root, "20261201-002205")
+            (root / "capacity.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "integrity mismatch"):
+                read_verified_workspace(root, snapshot)
 
     def test_wrong_power_metal_identity_fails(self):
         rows = [{"route": "power metal", "title": "Power Metal", "parent": "metal",

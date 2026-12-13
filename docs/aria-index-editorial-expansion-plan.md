@@ -34,4 +34,31 @@
 
 ## Estado atual
 
-Organização e script read-only preparados. Nenhum dump novo processado, densidade não medida nesta rodada, nenhuma seleção de shards aprovada, nenhum índice gerado ou publicado. Testes adicionados mas não executados. A ampliação deve permanecer dentro da frente atual, sem novos providers nem outra arquitetura de índice.
+Auditoria MusicBrainz Green no job 151105319964 da execução #49122043165, snapshot 20261210-162346. AMS isolado #49130718665 Green: 52 rotas configuradas (12 curators, 40 styles), 36 styles ricos, 2 abaixo do alvo e 2 parciais. As 281 rotas não configuradas não equivalem a catálogo vazio. A classificação dos curators foi corrigida; gate focado #49139365705 Green. Nenhuma seleção de shards aprovada, nenhum índice ampliado publicado. Sem CI Android geral, APK ou merge.
+
+### Identidade editorial após revisão de grafias
+
+O log original contém 333 linhas, 309 correspondências e 24 não correspondências. Seis grafias revisadas (synth-pop, nu disco, italo-disco, euro-disco, coldwave, samba-rock) elevam a projeção para 315; ainda é necessário reconciliar os MBIDs e a capacidade dos seis no mesmo snapshot.
+
+As 18 rotas remanescentes são: arabic pop, p-pop, chamber music, uplifting trance, progressive death metal, raw black metal, youth crew, choral, celtic folk, space music, drone ambient, reggae fusion, traditional gospel, clube da esquina, música caipira, hokkien pop, banda e soleá. Não excluir rotas nem inferir equivalência. Revisão semântica e evidência oficial são obrigatórias.
+
+### Capacidade dos dez empates acima de 1024
+
+| Rota | Candidatos no tier completo | Votos no corte | Partes mínimas de 1024 |
+|---|---:|---:|---:|
+| tango | 1198 | 1 | 2 |
+| hardstyle | 1148 | 1 | 2 |
+| dub techno | 1254 | 1 | 2 |
+| hard techno | 2212 | 1 | 3 |
+| gypsy jazz | 1117 | 1 | 2 |
+| technical death metal | 1266 | 1 | 2 |
+| brutal death metal | 1995 | 1 | 2 |
+| old school death metal | 1288 | 1 | 2 |
+| melodic hardcore | 1047 | 1 | 2 |
+| neofolk | 1333 | 2 | 2 |
+
+Total: 13.858 candidatos, 21 partes teóricas; nove dos dez cortes estão no tier de um voto. Isso não comprova relevância nem autoriza particionar o formato atual. Multipart exige contrato de grupo atômico, identidade única, integridade e revogação conjunta; uma parte isolada não comprova a completude do empate. Não ampliar o limite ou selecionar prefixos arbitrários. Priorizar diversidade e confirmação antes de publicar os casos de baixa confiança. Dos 35 underfilled originais, 12 têm zero elegíveis e 23 têm algum candidato; ausência de shard não equivale a inexistência do gênero.
+
+### Reutilização do workspace
+
+O benchmark #49123800377 mediu 0,75 s para exportar as 309 correspondências, 1.011.382 bytes em 287 shards não assinados; preparação 711,86 s. O novo caminho opcional do inventário aceita `--workspace /path/fast-workspace --snapshot YYYYMMDD-HHMMSS --root /path/Aria --output /path/new-report.json`. Confere recibo, hashes de banco/controle/capacidade e identidade de toda a taxonomia; lê o banco imutável. Não aceita workspace de outro snapshot ou combinações com os parâmetros de dumps. O recibo é apenas integridade de scratch confiável, não assinatura de produção. O caminho anterior permanece disponível. Teste sintético adicionado, ainda não executado nesta alteração. O inventário pode ser regenerado após corrigir grafias sem nova descompactação dos dumps.

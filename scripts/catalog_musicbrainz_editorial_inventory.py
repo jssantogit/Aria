@@ -5,9 +5,12 @@ Consumes a capacity audit and the official genre table from its matching core
 snapshot via the existing pinned exporter. Never creates or signs shards.
 """
 import argparse
+import hashlib
 import json
 import re
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from uuid import UUID
 
@@ -139,21 +142,67 @@ def join_inventory(rows, official, report, snapshot, labels):
                             "unmatched is not proof that a musical style does not exist"],
             "categories": output}
 
+def read_verified_workspace(workspace, snapshot):
+    """Reuse the trusted local scratch workspace; not a signed release verifier."""
+    receipt = json.loads((workspace / "receipt.json").read_text(encoding="utf-8"))
+    if (receipt.get("version") != 1 or receipt.get("snapshot") != snapshot
+            or receipt.get("scope") != "private_scratch_workspace_not_release"
+            or receipt.get("layout") != "export_only_v1"):
+        raise ValueError("workspace snapshot/scope/layout mismatch")
+    for name, key in (("projection.sqlite", "database_sha256"),
+                      ("capacity.json", "capacity_sha256"),
+                      ("control.json", "control_sha256")):
+        with (workspace / name).open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != receipt.get(key):
+                raise ValueError("workspace integrity mismatch: " + name)
+    report = json.loads((workspace / "capacity.json").read_text(encoding="utf-8"))
+    control = json.loads((workspace / "control.json").read_text(encoding="utf-8"))
+    if (control.get("snapshot") != snapshot
+            or control.get("scope") != "complete_fixed_corpus_recording_tag_join_to_core_snapshot"):
+        raise ValueError("workspace control snapshot/scope mismatch")
+    if (report.get("snapshot") != snapshot or report.get("scope") != SCOPE
+            or report.get("fixed_corpus_control_verified") is not True):
+        raise ValueError("workspace capacity snapshot/scope mismatch")
+    names = {r["tag"]: r["official_name"] for r in report["scenarios"]}
+    if len(names) != len(report["scenarios"]):
+        raise ValueError("duplicate capacity genre")
+    with closing(sqlite3.connect((workspace / "projection.sqlite").resolve().as_uri()
+                                 + "?mode=ro&immutable=1", uri=True)) as db:
+        identities = dict(db.execute("SELECT tag,gid FROM workspace_genre"))
+    if (set(identities) != set(names) or len(identities) != receipt.get("genres")
+            or len(set(identities.values())) != len(identities)):
+        raise ValueError("workspace taxonomy accounting mismatch")
+    for tag, gid in identities.items():
+        if not isinstance(names[tag], str) or names[tag].lower() != tag:
+            raise ValueError("workspace official name mismatch")
+        if str(UUID(gid)) != gid or UUID(gid).int == 0:
+            raise ValueError("invalid workspace genre identity")
+    return {tag: (names[tag], gid) for tag, gid in identities.items()}, report
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("."))
-    parser.add_argument("--exporter", type=Path, required=True,
+    parser.add_argument("--exporter", type=Path,
                         help="existing pinned exporter checkout, after source verification")
-    parser.add_argument("--core", type=Path, required=True)
-    parser.add_argument("--capacity-report", type=Path, required=True)
+    parser.add_argument("--core", type=Path)
+    parser.add_argument("--capacity-report", type=Path)
+    parser.add_argument("--workspace", type=Path,
+                        help="trusted local fast workspace with checked receipt and matching snapshot")
     parser.add_argument("--snapshot", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    sys.path.insert(0, str(args.exporter.resolve() / "scripts"))
-    from catalog_recording_tag_taxonomy_capacity import taxonomy
     rows = read_categories(args.root)
-    report = json.loads(args.capacity_report.read_text(encoding="utf-8"))
-    official = taxonomy(args.core, include_ids=True)
+    if args.workspace is not None:
+        if any(v is not None for v in (args.exporter, args.core, args.capacity_report)):
+            parser.error("--workspace cannot be combined with raw snapshot inputs")
+        official, report = read_verified_workspace(args.workspace, args.snapshot)
+    else:
+        if any(v is None for v in (args.exporter, args.core, args.capacity_report)):
+            parser.error("provide --workspace or all of --exporter, --core and --capacity-report")
+        sys.path.insert(0, str(args.exporter.resolve() / "scripts"))
+        from catalog_recording_tag_taxonomy_capacity import taxonomy
+        report = json.loads(args.capacity_report.read_text(encoding="utf-8"))
+        official = taxonomy(args.core, include_ids=True)
     labels = read_label_crosswalk(args.root)
     if not set(labels) <= {r['route'] for r in rows}:
         raise ValueError('crosswalk references unknown editorial route')
