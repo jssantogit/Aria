@@ -240,6 +240,29 @@ jobs:
             --count "$ARIA_MB_SHARD_BUNDLE_COUNT" --require-live --live-count "$ARIA_MB_SHARD_LIVE_COUNT" \
             --diversity-count "$ARIA_MB_SHARD_DIVERSITY_COUNT" \
             | tee "$RUNNER_TEMP/editorial-reports/roundtrip-verified.txt"
+      - name: Print bounded roundtrip diagnostics on failure
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          path=Path("app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml")
+          if not path.exists():
+              print("MB_ROUNDTRIP_DIAGNOSTICS no_test_report")
+          else:
+              root=ET.parse(path).getroot()
+              prefixes=("MB_ROUNDTRIP_INTEGRITY ","MB_ROUNDTRIP_DURABLE ",
+                        "MB_ROUNDTRIP_READER ","MB_ROUNDTRIP_STAGE ",
+                        "MB_ROUNDTRIP_PROJECTION ","MB_ROUNDTRIP_DIVERSITY_STAGE ",
+                        "MB_ROUNDTRIP_DIVERSITY_PROJECTION ","MB_REAL_INDEX_LIVE ",
+                        "MB_REAL_INDEX_DIVERSITY ","MB_ROUNDTRIP_AUTHORIZATION ",
+                        "MB_BUNDLE_CORRUPTION_GUARD ")
+              for output in root.iter("system-out"):
+                  for line in (output.text or "").splitlines():
+                      line=line.strip()
+                      if line.startswith(prefixes):
+                          print(line)
+          PY
       - uses: actions/upload-artifact@v4
         if: success()
         with:
