@@ -1,0 +1,133 @@
+name: MusicBrainz editorial gaps and artist diversity
+on:
+  push:
+    branches: [audit/editorial-gap-diversity-20261213]
+    paths: ['.github/workflows/musicbrainz-editorial-gap-diversity.yml']
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-editorial-gap-diversity
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      PYTHONDONTWRITEBYTECODE: '1'
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+      SNAPSHOT: '20261210-162346'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 53dc45fc402565ce32b92ce8ddf998abfec48ae1
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: e460861bca9ea72d5736820dab2325b06bb5afb7
+          path: exporter
+          persist-credentials: false
+      - name: Synthetic regression gates
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bzip2 lbzip2
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_editorial*.py' -v
+          for test in fast_projection fast_workspace single_pass native_decoder taxonomy_seed; do
+            python3 -m unittest discover -s exporter/scripts -p "test_catalog_musicbrainz_${test}.py" -v
+          done
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Audit exact aliases and community evidence on the original snapshot
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/editorial-reports"
+          /usr/bin/time -f 'MB_GAPS elapsed=%e peak_rss_kib=%M' python3 scripts/catalog_musicbrainz_editorial_gap_audit.py --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 --snapshot "$SNAPSHOT" --output "$RUNNER_TEMP/editorial-reports/gaps.json"
+      - name: Prepare verified private workspace and test optional API seed
+        run: |
+          set -euo pipefail
+          seed=()
+          if python3 exporter/scripts/catalog_musicbrainz_taxonomy_seed.py --output "$RUNNER_TEMP/taxonomy-seed.json"; then
+            seed=(--taxonomy-seed "$RUNNER_TEMP/taxonomy-seed.json")
+          else
+            echo "MB_API_SEED unavailable; use snapshot-only preparation"
+          fi
+          args=(prepare --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 --snapshot "$SNAPSHOT" --query exporter/scripts/catalog_recording_tag_eligibility.sql --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls)
+          if (( ${#seed[@]} )); then
+            set +e
+            /usr/bin/time -f 'MB_FAST_SEEDED elapsed=%e peak_rss_kib=%M' python3 exporter/scripts/catalog_musicbrainz_fast_workspace.py "${args[@]}" "${seed[@]}" 2>&1 | tee "$RUNNER_TEMP/seeded.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if (( status != 0 )); then
+              grep -Eq '^ValueError: taxonomy seed differs from verified snapshot: missing=[0-9]+ extra=[0-9]+ changed=[0-9]+$' "$RUNNER_TEMP/seeded.log" || exit "$status"
+              echo "MB_API_SEED differs from historical snapshot; use snapshot-only preparation"
+              test ! -e "$RUNNER_TEMP/fast-workspace"
+              /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' python3 exporter/scripts/catalog_musicbrainz_fast_workspace.py "${args[@]}"
+            fi
+          else
+            /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' python3 exporter/scripts/catalog_musicbrainz_fast_workspace.py "${args[@]}"
+          fi
+      - name: Reconcile all editorial routes and measure artist diversity
+        run: |
+          set -euo pipefail
+          python3 scripts/catalog_musicbrainz_editorial_inventory.py --root . --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" --output "$RUNNER_TEMP/editorial-reports/inventory.json"
+          python3 scripts/catalog_musicbrainz_editorial_diversity.py --root . --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" --output "$RUNNER_TEMP/editorial-reports/diversity.json"
+          python3 - <<'PY'
+          import collections,json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          reports=root/"editorial-reports"
+          inventory=json.loads((reports/"inventory.json").read_text())
+          diversity=json.loads((reports/"diversity.json").read_text())
+          gaps=json.loads((reports/"gaps.json").read_text())
+          receipt=json.loads((root/"fast-workspace/receipt.json").read_text())
+          assert inventory["editorial_categories"]==333
+          assert len(diversity["categories"])==333 and len(gaps["categories"])==18
+          assert inventory["snapshot"]==diversity["snapshot"]==gaps["snapshot"]==receipt["snapshot"]==os.environ["SNAPSHOT"]
+          assert inventory["shards_approved"]==diversity["shards_approved"]==gaps["shards_approved"]==0
+          rows=diversity["categories"]
+          matched=[r for r in rows if r["complete_tier"] is not None]
+          assert len(matched)==inventory["matched"]
+          report={"snapshot":inventory["snapshot"],"matched":inventory["matched"],"unmatched":inventory["unmatched"],
+                  "capacity":dict(collections.Counter(r["capacity_status"] for r in matched)),
+                  "artist_floor_8_possible":sum(r["artist_floor_8_possible"] for r in matched),
+                  "multi_vote_artist_floor_8_possible":sum(r["multi_vote_artist_floor_8_possible"] for r in matched),
+                  "taxonomy_evidence":receipt["taxonomy_evidence"],"shards_approved":0}
+          print("MB_EDITORIAL_RECONCILED "+json.dumps(report),flush=True)
+          for row in inventory["categories"]:
+              if row["evidence_status"] in ("reviewed_label","unmatched_in_snapshot"):
+                  print("MB_EDITORIAL_REVIEW "+json.dumps(row,ensure_ascii=False),flush=True)
+          (reports/"summary.json").write_text(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musicbrainz-editorial-gap-diversity-aggregate
+          path: ${{ runner.temp }}/editorial-reports/*.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove private scratch and source dumps
+        if: always()
+        run: |
+          rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log"
+          rm -rf "$RUNNER_TEMP/fast-workspace"
