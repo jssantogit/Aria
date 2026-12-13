@@ -158,6 +158,90 @@ class AmsTrackGenreAndHeroLiveTest {
         assertTrue("Sparse style pages: "+gaps.joinToString(),gaps.isEmpty())
     }
 
+    /** Route readiness is not live coverage. Inventory every canonical route
+     * without spending a network request, including the newly added shortcuts. */
+    @Test fun editorialRouteReadinessInventory() {
+        val categories = com.music.aria.ui.canonicalAllExploreGenres
+        assertEquals(categories.size, categories.map { it.tag }.distinct().size)
+        val supported = categories.count { com.music.aria.ui.appleMusicWebGenreSupported(it.tag) }
+        categories.forEach { genre ->
+            val mode = when {
+                genre.tag in amsEditorialStyleParents -> "style"
+                com.music.aria.ui.appleMusicWebGenreSupported(genre.tag) -> "curator"
+                else -> "not_configured"
+            }
+            println("AMS_EDITORIAL_ROUTE|tag=${genre.tag}|mode=$mode")
+        }
+        println("AMS_EDITORIAL_ROUTE|summary|total=${categories.size}|configured=$supported|notConfigured=${categories.size-supported}")
+    }
+
+    /** Bounded explicit batches. Unsupported, failed, partial and complete
+     * routes have distinct outcomes; only a real landing supplies counts. */
+    @Test fun editorialCoverageBatch(): Unit = runBlocking {
+        assumeTrue(System.getenv("AMS_EDITORIAL_AUDIT_LIVE") == "1")
+        val tags = requireNotNull(System.getenv("AMS_EDITORIAL_AUDIT_TAGS"))
+            .split("|").map(String::trim).filter(String::isNotEmpty)
+        require(tags.size in 1..8 && tags.distinct().size == tags.size)
+        val known = com.music.aria.ui.canonicalAllExploreGenres.map { it.tag }.toSet()
+        require(tags.all { it in known })
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val caps = setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY, ProviderCapability.CATALOG_SEARCH,
+            ProviderCapability.CHART_MOST_PLAYED)
+        val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            listOf(ProviderDescriptor(key,caps,ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(key,true,0)) }))
+        val session = com.music.aria.ui.AppleMusicWebNativeCatalogSession({ gate }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
+                admission = RateLimitedProviderTransport { gate })),policy)
+        }
+        for (tag in tags) {
+            if (!com.music.aria.ui.appleMusicWebGenreSupported(tag)) {
+                println("AMS_EDITORIAL_AUDIT|tag=$tag|read=not_configured|coverage=unknown")
+                continue
+            }
+            val start = System.nanoTime()
+            val result = kotlinx.coroutines.withTimeoutOrNull(150_000L) {
+                session.genre(tag,"br",refresh=true)
+            }
+            val outcome = (result as? ProviderCallResult.Success)?.value
+            val page = when (outcome) {
+                is AppleMusicWebOutcome.Complete -> outcome.value
+                is AppleMusicWebOutcome.Partial -> outcome.value
+                else -> null
+            }
+            val elapsed = (System.nanoTime()-start)/1_000_000
+            if (page == null) {
+                val read = if (result == null) "timeout" else when (result) {
+                    ProviderCallResult.Denied -> "denied"
+                    ProviderCallResult.Stale -> "stale"
+                    is ProviderCallResult.Failed -> "failed"
+                    else -> "unavailable"
+                }
+                println("AMS_EDITORIAL_AUDIT|tag=$tag|read=$read|coverage=unknown|ms=$elapsed")
+                continue
+            }
+            val source = page.shelves.map { shelf ->
+                shelf.copy(items=shelf.items.filterNot { it.browseId in page.rejectedIds })
+            }.filter { it.items.isNotEmpty() }
+            val display = com.music.aria.ui.projectCanonicalGenreDisplay(
+                tag=tag, genrePlaylists=emptyList(), playlistHeading="Playlists",
+                appleByTag=emptyMap(), musicBrainzRows=com.music.aria.data.model.UiState.Loading,
+                ordered=listOf(key), releasesHeading="Lançamentos",
+                amsByTag=mapOf(tag to com.music.aria.data.model.UiState.Success(source)),
+            )
+            val shelves = (display.state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
+            val quality = measureCatalogSurface(shelves,::amsQualityKind)
+            val read = if (outcome is AppleMusicWebOutcome.Complete) "complete" else "partial"
+            val status = when {
+                read == "partial" -> "partial"
+                display.editorialProvider == key && quality.meetsStyleTarget -> "rich"
+                else -> "below_target"
+            }
+            println("AMS_EDITORIAL_AUDIT|tag=$tag|read=$read|status=$status|admitted=${display.editorialProvider==key}|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+        }
+        println("AMS_EDITORIAL_AUDIT|summary|requested=${tags.size}")
+    }
+
     private fun amsQualityKind(card: com.music.aria.data.model.ShelfItem): CatalogQualityKind? {
         if (com.music.aria.ui.amsSongStorefront(card.browseId) == "br" &&
             com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId) != null)
