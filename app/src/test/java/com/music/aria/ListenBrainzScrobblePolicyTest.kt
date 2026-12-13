@@ -2,6 +2,7 @@ package com.music.aria
 
 import com.music.aria.data.scrobbling.ListenBrainzPlaybackClock
 import com.music.aria.data.scrobbling.listenBrainzQualifiesAsListen
+import com.music.aria.data.scrobbling.listenBrainzOutboxRevisionIsCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,6 +44,14 @@ class ListenBrainzScrobblePolicyTest {
         clock.onPlay(72_000L)
         assertEquals(8_000L, clock.listenedMs(80_000L))
         assertFalse(listenBrainzQualifiesAsListen(clock.listenedMs(80_000L), 120_000L))
+    }
+
+    @Test fun outboxWorkIsRejectedAfterConsentRevisionChangesOrIsMissing() {
+        assertTrue(listenBrainzOutboxRevisionIsCurrent(0L,0L))
+        assertTrue(listenBrainzOutboxRevisionIsCurrent(7L,7L))
+        assertFalse(listenBrainzOutboxRevisionIsCurrent(-1L,0L))
+        assertFalse(listenBrainzOutboxRevisionIsCurrent(6L,7L))
+        assertFalse(listenBrainzOutboxRevisionIsCurrent(0L,1L))
     }
 
     @Test fun negativeOrOutOfOrderMonotonicTicksCannotFakeListeningTime() {
