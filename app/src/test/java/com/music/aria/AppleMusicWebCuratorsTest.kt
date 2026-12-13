@@ -169,6 +169,9 @@ class AppleMusicWebCuratorsTest {
         assertEquals(6,amsStylePrimaryPlaylistCandidateLimit("death metal"))
         assertEquals(5,amsStylePrimaryPlaylistCandidateLimit("jazz fusion"))
         assertEquals(4,amsStylePrimaryPlaylistCandidateLimit("indie pop"))
+        assertEquals(1,amsStylePlaylistMinimumCount("música caipira"))
+        assertEquals(2,amsStylePlaylistMinimumCount("arabic pop"))
+        assertEquals(2,amsStylePlaylistMinimumCount("uplifting trance"))
         assertFalse(amsStylePlaylistYieldSatisfied(2,24,0))
         assertFalse(amsStylePlaylistYieldSatisfied(2,11,12))
         assertFalse(amsStylePlaylistYieldSatisfied(1,24,12))
@@ -178,6 +181,9 @@ class AppleMusicWebCuratorsTest {
         assertFalse(amsStylePlaylistCoverageSatisfied(2,12,12,8,3))
         assertTrue(amsStylePlaylistCoverageSatisfied(2,12,12,8,4))
         assertTrue(amsStylePlaylistCoverageSatisfied(3,24,18,10,5,3))
+        assertTrue(amsStylePlaylistCoverageSatisfied(1,24,12,8,4,amsStylePlaylistMinimumCount("música caipira")))
+        assertFalse(amsStylePlaylistCoverageSatisfied(1,24,12,7,4,amsStylePlaylistMinimumCount("música caipira")))
+        assertFalse(amsStylePlaylistCoverageSatisfied(1,24,12,8,3,amsStylePlaylistMinimumCount("música caipira")))
     }
 
     @Test fun verifiedBrazilianDeathMetalAndJazzFusionPlaylistsAreNominatedByExactIdentity() {

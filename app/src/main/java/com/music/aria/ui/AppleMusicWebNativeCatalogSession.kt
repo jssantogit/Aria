@@ -1728,7 +1728,7 @@ internal class AppleMusicWebNativeCatalogSession(
             fun distinctPlaylistReleases() = (knownCoverage.releases +
                 amsStyleRecentReleaseShelf(playlistAlbumMetadata.map { it.id },market,playlistAlbumMetadata)
                     ?.items.orEmpty().mapNotNull { it.browseId }).size
-            fun playlistCoverageSatisfied(minimumPlaylists: Int = 2) = amsStylePlaylistCoverageSatisfied(
+            fun playlistCoverageSatisfied(minimumPlaylists: Int = amsStylePlaylistMinimumCount(tag)) = amsStylePlaylistCoverageSatisfied(
                 playlists.distinctBy { it.browseId }.size,
                 knownCoverage.songs.size + distinctNewPlaylistTracks(),
                 knownCoverage.albums.size + distinctNewPlaylistAlbums(),

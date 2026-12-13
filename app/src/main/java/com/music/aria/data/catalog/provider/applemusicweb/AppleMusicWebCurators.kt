@@ -457,6 +457,11 @@ internal fun amsStylePlaylistYieldSatisfied(
 
 /** Full stop condition for playlist probing: track/album cards alone cannot
  * hide missing artist or recent-release coverage in a sparse style. */
+/** A single exceptionally broad, exact public Caipira playlist may satisfy
+ * the source-count floor only when every independent content floor also passes. */
+internal fun amsStylePlaylistMinimumCount(tag: String): Int =
+    if (tag == "música caipira") 1 else 2
+
 internal fun amsStylePlaylistCoverageSatisfied(
     playlistCount: Int, distinctTrackCount: Int, distinctAlbumCount: Int,
     distinctArtistCount: Int, distinctReleaseCount: Int,
