@@ -251,7 +251,7 @@ class AmsTrackGenreAndHeroLiveTest {
             val shelves = (display.state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
             val quality = measureCatalogSurface(shelves,::amsQualityKind)
             val read = if (outcome is AppleMusicWebOutcome.Complete) "complete" else "partial"
-            val role = if (tag in com.music.aria.ui.amsEditorialStyleParents) "style" else "curator"
+            val role = if (com.music.aria.ui.canonicalExploreSubgenres.any { it.tag == tag }) "style" else "curator"
             val status = editorialCoverageStatus(
                 role=role, read=read, admitted=display.editorialProvider==key,
                 meetsStyleTarget=quality.meetsStyleTarget,
