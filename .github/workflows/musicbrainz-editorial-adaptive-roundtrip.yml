@@ -150,8 +150,14 @@ jobs:
           assert inventory["editorial_categories"]==333
           assert inventory["matched"]==316 and inventory["unmatched"]==17
           assert len(diversity["categories"])==333
+          assert diversity["recommendation_summary"]["matched_categories"]==inventory["matched"]
           assert count>=2
           assert bundle["bundle_entries"]==count and bundle["shards_approved"]==0
+          assert bundle["recommended_categories"]==inventory["matched"]
+          assert bundle["bundle_entries"]+bundle["skipped_recommendations"]==inventory["matched"]
+          assert sum(bundle["target_distribution"].values())==count
+          assert bundle["artist_floor_reached"]+bundle["best_effort_without_artist_floor"]==count
+          assert bundle["candidate_rows"]>0
           assert bundle["payload_bytes"]<=32_000_000
           tags=[props[f"entry.{i}.tag"] for i in range(count)]
           preferred=["indie pop","alternative rock","neo soul","jazz fusion","death metal","baroque",
@@ -160,7 +166,7 @@ jobs:
           for tag in tags:
               if len(selected)>=12: break
               if tag not in selected: selected.append(tag)
-          if not selected: raise SystemExit("adaptive bundle has no live revalidation candidates")
+          if len(selected)!=min(12,count): raise SystemExit("adaptive bundle live sample is incomplete")
           with open(os.environ["GITHUB_ENV"],"a") as env:
               env.write(f"ARIA_MB_SHARD_BUNDLE_COUNT={count}\n")
               env.write(f"ARIA_MB_SHARD_LIVE_COUNT={len(selected)}\n")
