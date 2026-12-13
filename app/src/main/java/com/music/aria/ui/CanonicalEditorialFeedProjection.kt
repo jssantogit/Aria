@@ -293,12 +293,14 @@ internal fun orderGenreEditorialShelves(shelves: List<HomeShelf>): List<HomeShel
             CatalogShelfRole.GENRE_FEATURED_ARTISTS, CatalogShelfRole.GENRE_MEMBER_ARTISTS,
             CatalogShelfRole.GENRE_STYLE_ARTISTS, CatalogShelfRole.GENRE_PLAYLIST_ARTISTS,
             CatalogShelfRole.GENRE_STYLE_ALBUM_ARTISTS, CatalogShelfRole.GENRE_EMERGING_ARTISTS -> 4
-            CatalogShelfRole.GENRE_ALBUMS, CatalogShelfRole.GENRE_STYLE_ALBUMS,
+            CatalogShelfRole.GENRE_ALBUMS, CatalogShelfRole.GENRE_SINGLES_EPS,
+            CatalogShelfRole.GENRE_OTHER_RELEASES, CatalogShelfRole.GENRE_STYLE_ALBUMS,
             CatalogShelfRole.GENRE_PLAYLIST_ALBUMS, CatalogShelfRole.GENRE_LIVE_ALBUMS,
             CatalogShelfRole.GENRE_DECADE_HITS, CatalogShelfRole.GENRE_YEAR_HITS,
             CatalogShelfRole.GENRE_COMING_SOON -> 5
             CatalogShelfRole.GENRE_DISCOVERY, CatalogShelfRole.GENRE_COMMUNITY_SONGS -> 6
-            CatalogShelfRole.GENRE_MORE -> 8
+            CatalogShelfRole.GENRE_MORE, CatalogShelfRole.GENRE_CONTINUATION -> 8
+            CatalogShelfRole.GENRE_RELATIONS -> 9
             else -> 7
         }
     }
@@ -462,9 +464,12 @@ internal fun projectCanonicalGenreDisplay(
     val base = all + listOfNotNull(amsContinuation)
     // The signed index keeps snapshot vote tiers; Last.fm remains an
     // independent alternative, never a second ranker over index candidates.
-    val signedIndex = if (chosen.admittedProvider == BuiltInProviderKeys.MUSICBRAINZ &&
-        chosen.state is UiState.Success && musicBrainzResultTag == tag &&
-        mbIndexResolution != null)
+    val indexForPrimary = chosen.admittedProvider == BuiltInProviderKeys.MUSICBRAINZ &&
+        musicBrainzResultTag == tag
+    val indexForAms = chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+        shouldSupplementAmsWithSignedIndex(tag, ordered, amsByTag[tag])
+    val signedIndex = if ((indexForPrimary || indexForAms) &&
+        chosen.state is UiState.Success && mbIndexResolution != null)
         musicBrainzShardCommunityShelf(mbIndexResolution, base,
             visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence))
     else null
