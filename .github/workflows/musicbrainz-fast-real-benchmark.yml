@@ -1,0 +1,134 @@
+name: MusicBrainz fast workspace · real snapshot benchmark
+on:
+  push:
+    branches: [benchmark/aria-index-fast-real-20261213]
+    paths: ['.github/workflows/musicbrainz-fast-real-benchmark.yml']
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-fast-real-benchmark
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 59a929cbcb92846f204a37942994db435a1ae2b7
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
+          path: reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1db838f33658390cd37af32cc2bf1ac5bec086e0
+          path: editorial
+          persist-credentials: false
+      - name: Install native decoder and run synthetic gates
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bzip2 lbzip2
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_fast_projection.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_fast_workspace.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_single_pass.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_native_decoder.py' -v
+      - name: Select one official snapshot
+        run: |
+          set -euo pipefail
+          snapshot="$(curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 64 https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/LATEST)"
+          [[ "$snapshot" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+          python3 -c 'import sys,datetime; s=sys.argv[1]; assert datetime.datetime.strptime(s,"%Y%m%d-%H%M%S").strftime("%Y%m%d-%H%M%S")==s' "$snapshot"
+          echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+          echo "MB_FAST_SNAPSHOT $snapshot"
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Independent fixed-corpus control from pinned exporter
+        run: |
+          set -euo pipefail
+          /usr/bin/time -f 'MB_FIXED_CONTROL elapsed=%e peak_rss_kib=%M' python3 reference/scripts/catalog_recording_tag_global_eligibility.py mbdump-derived.tar.bz2 mbdump.tar.bz2 --database "$RUNNER_TEMP/reference.sqlite" --output "$RUNNER_TEMP/control.json" --snapshot "$SNAPSHOT" --sql reference/scripts/catalog_recording_tag_eligibility.sql
+          rm -f "$RUNNER_TEMP/reference.sqlite"
+      - name: Prepare and compare fast workspace on same verified input
+        env:
+          ARIA_MB_BZIP2_DECODER: lbzip2
+          ARIA_MB_BZIP2_THREADS: '2'
+        run: |
+          set -euo pipefail
+          /usr/bin/time -f 'MB_FAST_PREPARE elapsed=%e peak_rss_kib=%M' python3 scripts/catalog_musicbrainz_fast_workspace.py prepare --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 --snapshot "$SNAPSHOT" --query reference/scripts/catalog_recording_tag_eligibility.sql --control "$RUNNER_TEMP/control.json" --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls
+          rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2
+      - name: Select exact editorial matches and measure batch and single-shard reuse
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,sys,sqlite3
+          from pathlib import Path
+          sys.path.insert(0,'editorial/scripts')
+          from catalog_musicbrainz_editorial_inventory import read_categories,read_label_crosswalk
+          root=Path(os.environ['RUNNER_TEMP'])
+          rows=read_categories(Path('editorial'))
+          labels=read_label_crosswalk(Path('editorial'))
+          assert len(rows)==333
+          with sqlite3.connect((root/'fast-workspace/projection.sqlite').resolve().as_uri()+'?mode=ro&immutable=1',uri=True) as db:
+              official={row[0] for row in db.execute('SELECT tag FROM workspace_genre')}
+          matches=[labels.get(r['route'],r['route']) for r in rows if labels.get(r['route'],r['route']) in official]
+          assert len(matches)==len(set(matches)) and 'jazz fusion' in matches
+          (root/'selection.json').write_text(json.dumps(sorted(matches)))
+          (root/'single.json').write_text(json.dumps(['jazz fusion']))
+          print('MB_FAST_EDITORIAL_MATCHES '+json.dumps({'routes':333,'matches':len(matches),'unmatched':333-len(matches)}))
+          PY
+          /usr/bin/time -f 'MB_FAST_BATCH elapsed=%e peak_rss_kib=%M' python3 scripts/catalog_musicbrainz_fast_workspace.py export --workspace "$RUNNER_TEMP/fast-workspace" --selection "$RUNNER_TEMP/selection.json" --snapshot "$SNAPSHOT" --output "$RUNNER_TEMP/fast-batch"
+          /usr/bin/time -f 'MB_FAST_SINGLE elapsed=%e peak_rss_kib=%M' python3 scripts/catalog_musicbrainz_fast_workspace.py export --workspace "$RUNNER_TEMP/fast-workspace" --selection "$RUNNER_TEMP/single.json" --snapshot "$SNAPSHOT" --output "$RUNNER_TEMP/fast-single"
+          python3 - <<'PY'
+          import json,os,collections
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          batch=json.loads((root/'fast-batch/export.json').read_text())['shards']
+          single=json.loads((root/'fast-single/export.json').read_text())['shards']
+          selected=next(r for r in batch if r['tag']=='jazz fusion')
+          assert len(single)==1 and all(single[0][k]==selected[k] for k in ('tag','status','eligible','cutoff','above','tied','rows','bytes','sha256'))
+          assert (root/'fast-single'/single[0]['file']).read_bytes()==(root/'fast-batch'/selected['file']).read_bytes()
+          receipt=json.loads((root/'fast-workspace/receipt.json').read_text())
+          report={'snapshot':receipt['snapshot'],'editorial_matches':len(batch),'statuses':dict(collections.Counter(r['status'] for r in batch)),
+              'encoded':sum(r['file'] is not None for r in batch),'encoded_bytes':sum(r['bytes'] for r in batch),'single_batch_equivalent':True,
+              'full_projection_bytes':receipt['full_projection_bytes'],'compact_workspace_bytes':(root/'fast-workspace/projection.sqlite').stat().st_size,
+              'controls':json.loads((root/'fast-workspace/benchmark.json').read_text())}
+          print('MB_FAST_REAL_SUMMARY '+json.dumps(report))
+          (root/'fast-benchmark-aggregate.json').write_text(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musicbrainz-fast-benchmark-aggregate
+          path: ${{ runner.temp }}/fast-benchmark-aggregate.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove private scratch and downloads
+        if: always()
+        run: |
+          rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 "$RUNNER_TEMP/reference.sqlite"
+          rm -rf "$RUNNER_TEMP/fast-workspace" "$RUNNER_TEMP/fast-batch" "$RUNNER_TEMP/fast-single"
