@@ -1,6 +1,9 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.data.model.*
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.projectCanonicalGenreDisplay
 import com.music.aria.ui.MusicBrainzIndexGenreDiscoveryRequest
 import com.music.aria.ui.MusicBrainzIndexGenreDiscoverySession
 import com.music.aria.ui.currentMusicBrainzIndexGenreDiscoveryResolution
@@ -210,6 +213,41 @@ class MusicBrainzShardGenreDiscoveryProjectionTest {
         assertTrue(current(now=floor.snapshotEpochSeconds+361)!!.candidates.isEmpty())
         assertNull(current(now=floor.snapshotEpochSeconds+3601))
         assertNull(current(completed=session.copy(signed=MusicBrainzSignedShardSessionResult.GenerationUnavailableOrSuperseded)))
+    }
+
+    @Test fun signedIndexCanComplementAmsWithoutTakingEditorialOwnership() {
+        val ams = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val mb = BuiltInProviderKeys.MUSICBRAINZ
+        val release = HomeShelf("Lançamentos", listOf(
+            ShelfItem("Album", "Artist", null, null, "apple_music_web:br:album:123"),
+        ), catalogRole = CatalogShelfRole.GENRE_RELEASES)
+        val resolution = MusicBrainzShardResolution(
+            MusicBrainzShardResolutionStatus.TARGET_REACHED, listOf(verified(1)), 1, 0, 0,
+        )
+        val mixed = projectCanonicalGenreDisplay(
+            tag = "death metal", genrePlaylists = emptyList(), playlistHeading = "Playlists",
+            appleByTag = emptyMap(), musicBrainzRows = UiState.Loading,
+            ordered = listOf(ams, mb), releasesHeading = "Lançamentos",
+            musicBrainzResultTag = null, amsByTag = mapOf("death metal" to UiState.Success(listOf(release))),
+            mbIndexResolution = resolution,
+        )
+        assertEquals(ams, mixed.editorialProvider)
+        val shelves = (mixed.state as UiState.Success).data
+        assertEquals(release, shelves.first())
+        assertEquals(listOf("catalog:RECORDING:${id(1)}"), shelves.single {
+            it.catalogRole == CatalogShelfRole.GENRE_COMMUNITY_SONGS
+        }.items.map { it.browseId })
+        val isolated = projectCanonicalGenreDisplay(
+            tag = "death metal", genrePlaylists = emptyList(), playlistHeading = "Playlists",
+            appleByTag = emptyMap(), musicBrainzRows = UiState.Loading,
+            ordered = listOf(ams), releasesHeading = "Lançamentos",
+            musicBrainzResultTag = null, amsByTag = mapOf("death metal" to UiState.Success(listOf(release))),
+            mbIndexResolution = resolution,
+        )
+        assertEquals(ams, isolated.editorialProvider)
+        assertTrue((isolated.state as UiState.Success).data.none {
+            it.catalogRole == CatalogShelfRole.GENRE_COMMUNITY_SONGS
+        })
     }
 
 }
