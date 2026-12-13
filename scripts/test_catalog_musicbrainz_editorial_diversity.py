@@ -1,6 +1,6 @@
 import sqlite3
 import unittest
-from catalog_musicbrainz_editorial_diversity import diversity,evaluate
+from catalog_musicbrainz_editorial_diversity import diversity,evaluate,choose_target
 
 class EditorialDiversityTest(unittest.TestCase):
     def setUp(self):
@@ -47,6 +47,37 @@ class EditorialDiversityTest(unittest.TestCase):
         self.assertEqual(0,result["shards_approved"])
         self.assertEqual(1,result["summary_by_target"]["48"]["underfilled"])
         self.assertEqual(0,result["summary_by_target"]["48"]["tie_overflow"])
+
+    def test_adaptive_target_prefers_smallest_pool_reaching_artist_floor(self):
+        tiers={
+            "12":{"status":"fits","complete_tier_candidates":15,"diversity":{"distinct_artists":3}},
+            "24":{"status":"fits","complete_tier_candidates":27,"diversity":{"distinct_artists":8}},
+            "48":{"status":"fits","complete_tier_candidates":55,"diversity":{"distinct_artists":14}},
+            "96":{"status":"fits","complete_tier_candidates":105,"diversity":{"distinct_artists":21}},
+        }
+        self.assertEqual((24,"artist_floor"),choose_target(tiers))
+
+    def test_adaptive_target_uses_largest_fitting_pool_when_floor_unavailable(self):
+        tiers={
+            "12":{"status":"fits","complete_tier_candidates":15,"diversity":{"distinct_artists":3}},
+            "24":{"status":"fits","complete_tier_candidates":27,"diversity":{"distinct_artists":4}},
+            "48":{"status":"tie_overflow","complete_tier_candidates":1400,"diversity":{"distinct_artists":20}},
+            "96":{"status":"tie_overflow","complete_tier_candidates":1800,"diversity":{"distinct_artists":24}},
+        }
+        self.assertEqual((24,"best_effort_largest_pool"),choose_target(tiers))
+
+    def test_adaptive_target_keeps_underfilled_pool_small_and_skips_empty(self):
+        tiers={
+            "12":{"status":"underfilled","complete_tier_candidates":10,"diversity":{"distinct_artists":6}},
+            "24":{"status":"underfilled","complete_tier_candidates":10,"diversity":{"distinct_artists":6}},
+            "48":{"status":"underfilled","complete_tier_candidates":10,"diversity":{"distinct_artists":6}},
+            "96":{"status":"underfilled","complete_tier_candidates":10,"diversity":{"distinct_artists":6}},
+        }
+        self.assertEqual((12,"best_effort_largest_pool"),choose_target(tiers))
+        empty={str(t):{"status":"underfilled","complete_tier_candidates":0,"diversity":{"distinct_artists":0}} for t in (12,24,48,96)}
+        self.assertEqual((None,"no_candidates"),choose_target(empty))
+        overflow={str(t):{"status":"tie_overflow","complete_tier_candidates":1300,"diversity":{"distinct_artists":24}} for t in (12,24,48,96)}
+        self.assertEqual((None,"tie_overflow_all_targets"),choose_target(overflow))
 
     def test_missing_target_or_duplicate_capacity_rows_fail_closed(self):
         inventory={"snapshot":"s","categories":[{"route":"jazz fusion","evidence_status":"exact_official",

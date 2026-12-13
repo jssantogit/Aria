@@ -39,6 +39,28 @@ def diversity(db, label, minimum_votes, expected):
             "max_recordings_per_artist":largest,
             "largest_artist_share":round(largest/expected,6) if expected else None}
 
+def choose_target(tiers):
+    """Choose the smallest complete tier that reaches the artist floor;
+    otherwise retain the largest non-overflow candidate pool as best effort.
+    Equal-size underfilled pools choose the smallest target descriptor.
+    """
+    available=[]
+    for target in TARGETS:
+        row=tiers[str(target)]
+        count=row["complete_tier_candidates"]
+        if count>0 and row["status"]!="tie_overflow":
+            available.append((target,row))
+    if not available:
+        reason="no_candidates" if all(tiers[str(t)]["complete_tier_candidates"]==0 for t in TARGETS) else "tie_overflow_all_targets"
+        return None,reason
+    floor=[(target,row) for target,row in available
+           if row["diversity"]["distinct_artists"]>=ARTIST_FLOOR]
+    if floor:
+        return min(target for target,_ in floor),"artist_floor"
+    max_rows=max(row["complete_tier_candidates"] for _,row in available)
+    target=min(target for target,row in available if row["complete_tier_candidates"]==max_rows)
+    return target,"best_effort_largest_pool"
+
 def summarize(categories):
     matched=[r for r in categories if r.get("matched") is True]
     result={}
@@ -103,10 +125,33 @@ def evaluate(db, inventory, capacity_report):
             # Keep compatibility with the original target-12 report fields.
             item["complete_tier"]=tiers["12"]["diversity"]
             item["artist_floor_8_possible"]=tiers["12"]["artist_floor_8_possible"]
+            item["recommended_target"],item["recommendation_reason"]=choose_target(tiers)
+            if item["recommended_target"] is not None:
+                recommended=tiers[str(item["recommended_target"])]
+                item["recommended_candidate_rows"]=recommended["complete_tier_candidates"]
+                item["recommended_distinct_artists"]=recommended["diversity"]["distinct_artists"]
+                item["recommended_artist_floor_reached"]=recommended["artist_floor_8_possible"]
+            else:
+                item["recommended_candidate_rows"]=0
+                item["recommended_distinct_artists"]=0
+                item["recommended_artist_floor_reached"]=False
         result.append(item)
     summary_by_target=summarize(result)
+    matched=[r for r in result if r["matched"]]
+    recommendation_counts=Counter(str(r["recommended_target"]) if r["recommended_target"] is not None else "skip"
+                                   for r in matched)
+    recommendation_summary={
+        "matched_categories":len(matched),
+        "target_distribution":dict(recommendation_counts),
+        "artist_floor_reached":sum(r["recommended_artist_floor_reached"] for r in matched),
+        "best_effort_without_floor":sum(r["recommended_target"] is not None and
+                                        not r["recommended_artist_floor_reached"] for r in matched),
+        "skipped":sum(r["recommended_target"] is None for r in matched),
+        "candidate_rows":sum(r["recommended_candidate_rows"] for r in matched),
+    }
     return {"scope":"editorial_artist_diversity_planning_only","snapshot":inventory["snapshot"],
             "categories":result,"summary_by_target":summary_by_target,
+            "recommendation_summary":recommendation_summary,
             "shards_approved":0,"attribution":"MusicBrainz contributors",
             "report_license":"CC BY-NC-SA 3.0",
             "limitations":["complete vote tiers are candidate pools, not curated shelves",
