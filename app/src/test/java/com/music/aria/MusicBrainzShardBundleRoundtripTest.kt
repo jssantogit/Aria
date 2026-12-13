@@ -103,11 +103,12 @@ class MusicBrainzShardBundleRoundtripTest {
                 )
                 assertTrue("production durable bundle installation must succeed",
                     installed is MusicBrainzManifestBundleAdmission.Available)
-                val persisted=durableStore.readCurrent(now,604800,authorizedNow)
-                assertTrue("production durable bundle must reauthenticate after restart",
+                val reopenedStore=MusicBrainzDurableBundleStore(durableStorage,publicKey)
+                val persisted=reopenedStore.readCurrent(now,604800,authorizedNow)
+                assertTrue("production durable bundle must reauthenticate after reopening storage",
                     persisted is MusicBrainzManifestBundleAdmission.Available)
                 val durableBundle=persisted as MusicBrainzManifestBundleAdmission.Available
-                assertEquals(verified.floor,durableStore.currentFloor())
+                assertEquals(verified.floor,reopenedStore.currentFloor())
                 assertEquals(count,durableBundle.shards.size)
                 assertEquals(verified.entries.map { it.descriptor },durableBundle.manifest.entries.map { it.descriptor })
                 println("MB_ROUNDTRIP_DURABLE entries=$count persisted=true reauthenticated=true")
