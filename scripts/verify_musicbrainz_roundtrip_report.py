@@ -74,7 +74,7 @@ def validate_projections(lines, count):
     return len(lines)
 
 
-def validate(expected_path, result_path, required, require_live=False):
+def validate(expected_path, result_path, required, require_live=False, required_live=None):
     values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="ascii").splitlines())
     count = int(values["entries"])
     rows = sum(int(values[f"entry.{i}.rows"]) for i in range(count))
@@ -117,6 +117,9 @@ def validate(expected_path, result_path, required, require_live=False):
     stages = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_STAGE ")]
     projections = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_PROJECTION ")]
     if require_live:
+        live_count = required if required_live is None else required_live
+        if not 1 <= live_count <= count:
+            raise ValueError("invalid live sample size")
         if len(live) != 1:
             raise ValueError("live MusicBrainz proof missing or duplicated")
         match = LIVE_PATTERN.fullmatch(live[0])
@@ -124,8 +127,8 @@ def validate(expected_path, result_path, required, require_live=False):
             raise ValueError("live MusicBrainz proof has invalid aggregate format")
         (genres, attempts, accepted, unavailable, rejected, changed_votes,
          identity_rejected, evidence_rejected) = map(int, match.groups())
-        if (genres != count or not count <= attempts <= count * 24
-                or accepted != count or accepted + unavailable + rejected != attempts
+        if (genres != live_count or not live_count <= attempts <= live_count * 24
+                or accepted != live_count or accepted + unavailable + rejected != attempts
                 or changed_votes > accepted or identity_rejected > rejected
                 or evidence_rejected > rejected
                 or identity_rejected + evidence_rejected > rejected):
@@ -140,8 +143,8 @@ def validate(expected_path, result_path, required, require_live=False):
             "identity_rejected": identity_rejected,
             "evidence_rejected": evidence_rejected,
         }
-        live_result.update(validate_stages(stages, count, live_result))
-        live_result["projections_verified"] = validate_projections(projections, count)
+        live_result.update(validate_stages(stages, live_count, live_result))
+        live_result["projections_verified"] = validate_projections(projections, live_count)
     else:
         if live or stages or projections:
             raise ValueError("unexpected live proof in synthetic-only validation")
@@ -154,8 +157,9 @@ if __name__ == "__main__":
     parser.add_argument("result", type=Path)
     parser.add_argument("--count", type=int, required=True)
     parser.add_argument("--require-live", action="store_true")
+    parser.add_argument("--live-count", type=int)
     args = parser.parse_args()
-    count, rows, live = validate(args.expected, args.result, args.count, args.require_live)
+    count, rows, live = validate(args.expected, args.result, args.count, args.require_live, args.live_count)
     print(f"MB_ROUNDTRIP_VERIFIED entries={count} rows={rows}")
     if live is not None:
         print(

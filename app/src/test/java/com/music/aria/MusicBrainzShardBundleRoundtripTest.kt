@@ -95,12 +95,20 @@ class MusicBrainzShardBundleRoundtripTest {
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
             println("MB_ROUNDTRIP_INTEGRITY entries=$count shards=${bundle.shards.size} signature_verified=true digests_verified=true")
             var total=0
-            if(live) {
-                assertEquals(setOf("indie pop","alternative rock","neo soul","jazz fusion",
-                    "death metal","baroque","dark ambient","trap","house","black metal",
-                    "indie folk","post-punk"),verified.entries.map { it.descriptor.exactTag }.toSet())
-                assertEquals(12,count)
-            }
+            val liveTags = if(live) {
+                val configured = System.getenv("ARIA_MB_SHARD_LIVE_TAGS")
+                val configuredTags = configured?.takeIf { it.isNotBlank() }
+                    ?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                if (configuredTags != null) {
+                    assertEquals("live sample tags must be unique",configuredTags.size,configuredTags.toSet().size)
+                }
+                val selected = configuredTags?.toSet()
+                    ?: verified.entries.map { it.descriptor.exactTag }.toSet()
+                assertTrue("live sample must be nonempty and bounded",selected.isNotEmpty() && selected.size<=count)
+                assertTrue("live sample must exist in the signed bundle",
+                    verified.entries.map { it.descriptor.exactTag }.toSet().containsAll(selected))
+                selected
+            } else emptySet()
             var liveAttempts=0
             var liveAccepted=0
             var liveUnavailable=0
@@ -130,7 +138,12 @@ class MusicBrainzShardBundleRoundtripTest {
             assertTrue(store.isCurrent(verified.floor))
             println("MB_ROUNDTRIP_READER entries=$count rows=$total")
             if(live) {
-                verified.entries.forEachIndexed { index, entry ->
+                val liveEntries=verified.entries.withIndex()
+                    .filter { it.value.descriptor.exactTag in liveTags }
+                assertEquals("all requested live sample tags must be present",liveTags.size,liveEntries.size)
+                liveEntries.forEachIndexed { liveIndex, indexedEntry ->
+                    val index=indexedEntry.index
+                    val entry=indexedEntry.value
                     val d=entry.descriptor
                     val bytes=payloads[index]
                     val shard=bundle.shards[index].shard
@@ -180,7 +193,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     val candidateAge=resolution.candidates.singleOrNull()
                         ?.let { stageNow-it.observedAtEpochSeconds } ?: -1L
                     // Only bounded numeric counters and enum status; never print provider text or identifiers.
-                    println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore} tag_rejected=${liveTagMissing-tagMissingBefore} video_rejected=${liveNotAudioRecording-notAudioBefore} release_rejected=${liveNoOfficialRelease-noReleaseBefore}")
+                    println("MB_ROUNDTRIP_STAGE index=$liveIndex status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore} tag_rejected=${liveTagMissing-tagMissingBefore} video_rejected=${liveNotAudioRecording-notAudioBefore} release_rejected=${liveNoOfficialRelease-noReleaseBefore}")
                     // A candidate shortage is diagnostic, not a reason to skip the
                     // remaining signed genres. Continue all shards unless authorization,
                     // the persisted floor, or the session itself is invalid.
@@ -204,7 +217,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     val projectionMatches =
                         freshCandidates.size == currentRows.size && projectionIdentityMatches
                     if(!projectionMatches) projectionFailures++
-                    println("MB_ROUNDTRIP_PROJECTION index=$index expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
+                    println("MB_ROUNDTRIP_PROJECTION index=$liveIndex expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
                     assertTrue("provider authorization must remain valid after projection",authorizedNow())
                     assertEquals("generation must remain current after projection",verified.floor,store.currentFloor())
 
@@ -223,13 +236,13 @@ class MusicBrainzShardBundleRoundtripTest {
             assertEquals("provider authorization must remain valid",0,authorizationDenied)
             println("MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
             if(live) {
-                assertEquals("all per-shard projections must preserve fresh candidates",0,projectionFailures)
-                assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
-                assertTrue("bounded resolver attempts",liveAttempts in count..(count*24))
+                assertEquals("all sampled projections must preserve fresh candidates",0,projectionFailures)
+                assertEquals("every sampled genre must have a live exact proof",liveTags.size,genresLiveVerified)
+                assertTrue("bounded resolver attempts",liveAttempts in liveTags.size..(liveTags.size*24))
                 assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
                 assertTrue("identity mismatches are rejected evidence",liveIdentityRejected<=liveRejected)
                 assertTrue("invalid current evidence is rejected",liveEvidenceRejected<=liveRejected)
-                assertEquals("one accepted candidate for every genre",count,liveAccepted)
+                assertEquals("one accepted candidate for every sampled genre",liveTags.size,liveAccepted)
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)
                 println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected evidence_rejected=$liveEvidenceRejected")

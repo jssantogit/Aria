@@ -33,21 +33,21 @@ def projection(index, expected=1, actual=1, identity_matches="true"):
     )
 
 
-def fixture(root, *, live=None, stages=None, projections=None):
+def fixture(root, *, live=None, stages=None, projections=None, entry_count=12, live_count=12):
     expected = root / "expected.properties"
     expected.write_text(
-        "entries=12\n" + "".join(f"entry.{i}.rows=1\n" for i in range(12)),
+        f"entries={entry_count}\n" + "".join(f"entry.{i}.rows=1\n" for i in range(entry_count)),
         encoding="ascii",
     )
     lines = [
-        "MB_ROUNDTRIP_READER entries=12 rows=12",
+        f"MB_ROUNDTRIP_READER entries={entry_count} rows={entry_count}",
         INTEGRITY,
         AUTHORIZATION,
     ]
     if stages is None:
-        stages = [stage(i) for i in range(12)] if live is not None else []
+        stages = [stage(i) for i in range(live_count)] if live is not None else []
     if projections is None:
-        projections = [projection(i) for i in range(12)] if live is not None else []
+        projections = [projection(i) for i in range(live_count)] if live is not None else []
     lines.extend(stages)
     lines.extend(projections)
     if live is not None:
@@ -82,6 +82,14 @@ class RoundtripReportTest(unittest.TestCase):
             self.assertEqual((2, 4), (stats["identity_rejected"], stats["evidence_rejected"]))
             self.assertEqual(6, stats["unclassified_rejected"])
             self.assertEqual(12, stats["projections_verified"])
+
+    def test_live_sample_can_validate_a_large_signed_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = ("MB_REAL_INDEX_LIVE genres=3 attempts=31 accepted=3 "
+                    "unavailable=7 rejected=21 changed_votes=1 identity_rejected=2 evidence_rejected=4")
+            expected, result = fixture(Path(directory), live=live, entry_count=316, live_count=3)
+            count, rows, stats = validate(expected, result, 316, require_live=True, required_live=3)
+            self.assertEqual((316,316,31,3,3),(count,rows,stats["attempts"],stats["accepted"],stats["projections_verified"]))
 
     def test_live_stage_breakdown_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
