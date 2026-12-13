@@ -542,12 +542,21 @@ data class MusicBrainzGenreDiscoverySession(
     internal fun clearMusicBrainzIndexVisibleRoute(tag: String) =
         musicBrainzIndexSession.clearVisibleRoute(tag)
 
-    internal fun musicBrainzIndexEditorialGeneration(tag: String?): Long? =
-        canonicalGenreEpoch.current().takeIf {
-            tag != null && canonicalGenreResultTag == tag && _canonicalGenreResults.value is UiState.Success
+    internal fun musicBrainzIndexEditorialGeneration(tag: String?, amsSupplement: Boolean = false): Long? {
+        if (tag == null) return null
+        // The signed MB read is independent of AMS's pagination and refresh
+        // generation. Visibility and both provider leases still bound it.
+        if (amsSupplement) return Long.MAX_VALUE.takeIf {
+            shouldSupplementAmsWithSignedIndex(tag, _catalogEditorialOrder.value,
+                appleMusicWebEditorialUi.state.value.genres[tag])
         }
+        return canonicalGenreEpoch.current().takeIf {
+            canonicalGenreResultTag == tag && _canonicalGenreResults.value is UiState.Success
+        }
+    }
 
     internal suspend fun refreshMusicBrainzIndexGenreDiscovery(tag: String,
+        amsSupplement: Boolean = false,
         onProgress: (suspend (com.music.aria.data.catalog.metadata.MusicBrainzShardResolution) -> Unit)? = null):
         com.music.aria.data.catalog.metadata.MusicBrainzShardResolution? {
         val label = musicBrainzGenreQuery(tag)?.trim()?.lowercase(java.util.Locale.ROOT) ?: return null
@@ -555,10 +564,16 @@ data class MusicBrainzGenreDiscoverySession(
         val nativeMbid = nativeId?.let {
             try { java.util.UUID.fromString(it) } catch (_: IllegalArgumentException) { return null }
         }
-        val generation = canonicalGenreEpoch.current()
+        val generation = musicBrainzIndexEditorialGeneration(tag, amsSupplement) ?: return null
+        val supplementGate = if (amsSupplement) ProviderRuntime.gateOrNull() ?: return null else null
+        val supplementLease = if (amsSupplement) ProviderReadLease.acquire(supplementGate, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+        )) ?: return null else null
         fun currentRoute(): Boolean =
-            canonicalGenreResultTag == tag && canonicalGenreEpoch.isCurrent(generation) &&
-                _canonicalGenreResults.value is UiState.Success &&
+            musicBrainzIndexEditorialGeneration(tag, amsSupplement) == generation &&
+                (!amsSupplement || (supplementGate === ProviderRuntime.gateOrNull() &&
+                    supplementLease?.isCurrent() == true)) &&
                 (nativeId == null || musicBrainzGenreDirectory.genres.value.singleOrNull {
                     it.key.nativeId == nativeId
                 }?.title?.trim()?.lowercase(java.util.Locale.ROOT) == label)
@@ -571,9 +586,11 @@ data class MusicBrainzGenreDiscoverySession(
         tag: String,
         item: ShelfItem,
         displayedIndex: com.music.aria.data.catalog.metadata.MusicBrainzShardResolution?,
+        signedOnly: Boolean = false,
     ): CanonicalCatalogSearchRow? {
         val indexRows = displayedIndex?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
         val signedCard = musicBrainzGenreDiscoverySelection(item, indexRows) != null
+        if (signedOnly && !signedCard) return null
         val liveRows = if (signedCard) musicBrainzIndexSession.currentResolutionForAction(tag)
             ?.let(::musicBrainzShardGenreDiscoveryRows).orEmpty()
         else currentMusicBrainzGenreDiscovery(tag)
