@@ -142,6 +142,48 @@ class MusicBrainzIndexPackageProvisionerTest {
         }
     }
 
+    @Test fun installedBundleTraceDistinguishesMissingFloorCorruptionAndRevocation() = runBlocking {
+        val old = CatalogDecisionTrace.sink
+        val reasons = mutableListOf<String>()
+        val directory = Files.createTempDirectory("mb-bundle-trace")
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun record(fields: Map<String, String>) {
+                if (fields["stage"] == "index_bundle_read") fields["reason"]?.let { reasons += it }
+            }
+        }
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            val flow = requireNotNull(CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, "index_refresh", tag,
+            ))
+            CatalogDecisionTrace.within(flow) {
+                assertNull(store.readCurrent(now, 3600L) { false })
+                assertNull(store.readCurrent(now, 3600L) { true })
+                assertEquals(listOf("not_authorized", "floor_unavailable"), reasons)
+                val files = signedPackage(trusted, 2)
+                val installed = requireNotNull(MusicBrainzIndexPackageProvisioner(
+                    store, trusted.public, MusicBrainzIndexPackageSource { files[it]?.let(::ByteArrayInputStream) },
+                ).currentManifest(now, 3600L) { true })
+                reasons.clear()
+                assertNotNull(store.readCurrent(now, 3600L) { true })
+                val bundle = directory.resolve("musicbrainz-bundle-${installed.floor.manifestSha256}.bin")
+                Files.write(bundle, byteArrayOf(0, 0, 0, 0))
+                assertNull(store.readCurrent(now, 3600L) { true })
+                assertEquals(installed.floor, store.currentFloor())
+                Files.delete(bundle)
+                assertNull(store.readCurrent(now, 3600L) { true })
+                assertNull(store.readCurrent(now, 3600L) { false })
+                assertEquals(listOf("verified", "invalid_bundle_header", "storage_io_failure",
+                    "not_authorized"), reasons)
+            }
+        } finally {
+            CatalogDecisionTrace.sink = old
+            directory.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun corruptUpdateRollbackAndRotationRetainDurableFloor() {
         val directory = Files.createTempDirectory("mb-package-rotation")
         try {
