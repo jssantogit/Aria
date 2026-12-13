@@ -129,6 +129,15 @@ class MusicBrainzShardBundleRoundtripTest {
                     verified.entries.map { it.descriptor.exactTag }.toSet().containsAll(selected))
                 selected
             } else emptySet()
+            val diversityTags = if(live) {
+                val configured=System.getenv("ARIA_MB_SHARD_DIVERSITY_TAGS")
+                val selected=configured?.takeIf { it.isNotBlank() }
+                    ?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+                val raw=configured?.takeIf { it.isNotBlank() }?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                if(raw!=null) assertEquals("diversity sample tags must be unique",raw.size,raw.toSet().size)
+                assertTrue("diversity sample must be a subset of the live sample",liveTags.containsAll(selected))
+                selected
+            } else emptySet()
             var liveAttempts=0
             var liveAccepted=0
             var liveUnavailable=0
@@ -141,6 +150,18 @@ class MusicBrainzShardBundleRoundtripTest {
             var liveNoOfficialRelease=0
             var genresLiveVerified=0
             var projectionFailures=0
+            var diversityAttempts=0
+            var diversityAccepted=0
+            var diversityUnavailable=0
+            var diversityRejected=0
+            var diversityIdentityRejected=0
+            var diversityEvidenceRejected=0
+            var diversityTagMissing=0
+            var diversityNotAudioRecording=0
+            var diversityNoOfficialRelease=0
+            var diversityGenresVerified=0
+            var diversityFloorReached=0
+            var diversityProjectionFailures=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
                 val prefix="entry.$index."
@@ -263,6 +284,88 @@ class MusicBrainzShardBundleRoundtripTest {
                 assertTrue("identity mismatches are rejected evidence",liveIdentityRejected<=liveRejected)
                 assertTrue("invalid current evidence is rejected",liveEvidenceRejected<=liveRejected)
                 assertEquals("one accepted candidate for every sampled genre",liveTags.size,liveAccepted)
+                if(diversityTags.isNotEmpty()) {
+                    val selectedEntries=verified.entries.withIndex()
+                        .filter { it.value.descriptor.exactTag in diversityTags }
+                    assertEquals("all requested diversity sample tags must be present",diversityTags.size,selectedEntries.size)
+                    selectedEntries.forEachIndexed { diversityIndex,indexedEntry ->
+                        val index=indexedEntry.index
+                        val entry=indexedEntry.value
+                        val d=entry.descriptor
+                        val bytes=payloads[index]
+                        val shard=bundle.shards[index].shard
+                        val identityBefore=diversityIdentityRejected
+                        val evidenceBefore=diversityEvidenceRejected
+                        val tagBefore=diversityTagMissing
+                        val videoBefore=diversityNotAudioRecording
+                        val releaseBefore=diversityNoOfficialRelease
+                        val session=resolveMusicBrainzSignedShard(
+                            store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
+                            limit=8,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
+                            allowInitialEnrollment=false,isAuthorized=authorizedNow,
+                        ) { mbid ->
+                            val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
+                            val observation=withTimeoutOrNull(45_000L) {
+                                requireNotNull(liveAdapter).lookup(mbid,d.exactTag,authorizedNow)
+                            } ?: MusicBrainzShardLookup.Unavailable
+                            if(observation is MusicBrainzShardLookup.Observed) {
+                                val proof=observation.proof
+                                val identityInvalid=proof.recordingMbid!=mbid ||
+                                    proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids
+                                val tagInvalid=proof.currentTag?.let { it.tag==d.exactTag && it.netVotes>0 } != true
+                                val videoInvalid=proof.isVideo!=false
+                                val releaseInvalid=proof.officialAudioRelease==null
+                                if(identityInvalid) diversityIdentityRejected++
+                                else if(tagInvalid || videoInvalid || releaseInvalid) {
+                                    diversityEvidenceRejected++
+                                    when {
+                                        tagInvalid -> diversityTagMissing++
+                                        videoInvalid -> diversityNotAudioRecording++
+                                        else -> diversityNoOfficialRelease++
+                                    }
+                                }
+                            }
+                            observation
+                        }
+                        assertTrue("signed diversity session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
+                        val resolved=session as MusicBrainzSignedShardSessionResult.Resolved
+                        val resolution=resolved.result
+                        assertEquals("diversity request returns eight candidates",8,resolution.candidates.size)
+                        assertEquals("diversity resolver keeps its eight-artist floor",8,resolution.minimumDistinctArtists)
+                        assertTrue("diversity resolver reaches eight distinct artists",
+                            resolution.artistDiversityFloorReached && resolution.distinctArtistCount>=8)
+                        val stageNow=System.currentTimeMillis()/1000L
+                        val candidateAges=resolution.candidates.map { stageNow-it.observedAtEpochSeconds }
+                        val oldestCandidateAge=candidateAges.maxOrNull() ?: -1L
+                        val freshCandidates=resolution.candidates.filter { candidate ->
+                            candidate.observedAtEpochSeconds>=resolved.proofStartedAtEpochSeconds &&
+                                candidate.observedAtEpochSeconds<=resolved.resolvedAtEpochSeconds &&
+                                candidate.observedAtEpochSeconds<=stageNow && stageNow-candidate.observedAtEpochSeconds<=300
+                        }
+                        val currentRows=musicBrainzShardGenreDiscoveryRows(
+                            session,store.currentFloor(),stageNow,604800,300,authorizedNow(),
+                        )
+                        val projectionIdentityMatches=freshCandidates.map { it.candidate.recordingMbid.toString() }==
+                            currentRows.map { it.musicBrainzId }
+                        if(freshCandidates.size!=8 || currentRows.size!=8 || !projectionIdentityMatches)
+                            diversityProjectionFailures++
+                        assertEquals("all eight diversity candidates remain fresh",8,freshCandidates.size)
+                        assertEquals("all eight diversity candidates project",8,currentRows.size)
+                        assertTrue("diversity projection preserves exact identities",projectionIdentityMatches)
+                        assertTrue("oldest diversity proof remains fresh",oldestCandidateAge in 0..300)
+                        println("MB_ROUNDTRIP_DIVERSITY_STAGE index=$diversityIndex status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} distinct_artists=${resolution.distinctArtistCount} floor_reached=${resolution.artistDiversityFloorReached} oldest_candidate_age_seconds=$oldestCandidateAge identity_rejected=${diversityIdentityRejected-identityBefore} evidence_rejected=${diversityEvidenceRejected-evidenceBefore} tag_rejected=${diversityTagMissing-tagBefore} video_rejected=${diversityNotAudioRecording-videoBefore} release_rejected=${diversityNoOfficialRelease-releaseBefore}")
+                        println("MB_ROUNDTRIP_DIVERSITY_PROJECTION index=$diversityIndex expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
+                        diversityAttempts+=resolution.attemptedLookups
+                        diversityAccepted+=resolution.candidates.size
+                        diversityUnavailable+=resolution.unavailableLookups
+                        diversityRejected+=resolution.rejectedEvidence
+                        diversityGenresVerified++
+                        if(resolution.artistDiversityFloorReached) diversityFloorReached++
+                    }
+                    assertEquals("all selected genres reach the live diversity floor",diversityTags.size,diversityFloorReached)
+                    assertEquals("all diversity projections preserve identities",0,diversityProjectionFailures)
+                    println("MB_REAL_INDEX_DIVERSITY genres=$diversityGenresVerified attempts=$diversityAttempts accepted=$diversityAccepted unavailable=$diversityUnavailable rejected=$diversityRejected floor_reached=$diversityFloorReached")
+                }
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)
                 println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected evidence_rejected=$liveEvidenceRejected")
