@@ -14,7 +14,7 @@ from uuid import UUID
 from catalog_recording_tag_global_eligibility import (
     CORE,INSERTS,fields,ident,boolean,projected,tables,
 )
-from catalog_recording_tag_taxonomy_capacity import copy_name
+from catalog_recording_tag_taxonomy_capacity import copy_name,read_genre_table
 
 DEFAULT_SPOOL_LIMIT=4*1024**3
 CHUNK=1024*1024
@@ -90,7 +90,7 @@ def load_taxonomy_single_pass(db,derived,names,scratch,spool_limit=DEFAULT_SPOOL
     return candidates
 
 def load_core_single_pass(db,core,candidates,scratch,spool_limit=DEFAULT_SPOOL_LIMIT,
-                          include_recording_identity=True):
+                          include_recording_identity=True,expected_taxonomy=None):
     if type(spool_limit) is not int or spool_limit<0:
         raise ValueError("invalid spool budget")
     if include_recording_identity:
@@ -150,9 +150,18 @@ def load_core_single_pass(db,core,candidates,scratch,spool_limit=DEFAULT_SPOOL_L
         db.executemany(INSERTS[name],batch)
         db.commit()
         report(name,scanned,kept,started)
+    wanted=CORE if expected_taxonomy is None else CORE|{"genre"}
     with ExitStack() as stack:
-        for name,stream in tables(core,CORE):
-            if name=="recording":
+        for name,stream in tables(core,wanted):
+            if name=="genre":
+                actual=read_genre_table(stream,include_ids=True)
+                if actual!=expected_taxonomy:
+                    missing=len(actual.keys()-expected_taxonomy.keys())
+                    extra=len(expected_taxonomy.keys()-actual.keys())
+                    changed=sum(actual[k]!=expected_taxonomy[k] for k in actual.keys()&expected_taxonomy.keys())
+                    raise ValueError(f"taxonomy seed differs from verified snapshot: missing={missing} extra={extra} changed={changed}")
+                print(f"MB_FAST_TAXONOMY seed_verified genres={len(actual)}",flush=True)
+            elif name=="recording":
                 load_recordings(stream)
                 ready=True
                 for deferred_name,handle in deferred.items():

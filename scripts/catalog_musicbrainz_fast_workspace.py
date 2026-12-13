@@ -24,6 +24,7 @@ from catalog_recording_tag_taxonomy_capacity import (
 from catalog_musicbrainz_fast_projection import materialize,tiers_for,from_materialized
 from catalog_musicbrainz_single_pass import load_taxonomy_single_pass,load_core_single_pass
 from catalog_musicbrainz_compact_workspace import compact
+from catalog_musicbrainz_taxonomy_seed import parse_seed
 
 VERSION=1
 CONTROL_SCOPE="complete_fixed_corpus_recording_tag_join_to_core_snapshot"
@@ -90,7 +91,7 @@ def benchmark_controls(db,query,names,stamp):
     print("MB_REAL_EXPORT_CONTROL "+json.dumps(metrics),flush=True)
     return metrics
 
-def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_path,output,benchmark=False):
+def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_path,output,benchmark=False,taxonomy_seed=None):
     stamp=epoch(snapshot)
     if output.exists():
         raise ValueError("workspace must be new")
@@ -105,7 +106,7 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
     start=time.perf_counter()
     sources=verify_sources(core,derived,checksums)
     query=query_path.read_text(encoding="utf-8")
-    names=taxonomy(core,include_ids=True)
+    names=taxonomy(core,include_ids=True) if taxonomy_seed is None else parse_seed(read(taxonomy_seed))
     if not set(TAGS)<=names.keys():
         raise ValueError("fixed controls absent")
     with tempfile.TemporaryDirectory(prefix=".mb-workspace-",dir=output.parent) as tmp:
@@ -123,7 +124,7 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
             db.executemany("INSERT INTO workspace_genre VALUES (?,?)",((k,v[1]) for k,v in names.items()))
             db.commit()
             candidates=load_taxonomy_single_pass(db,derived,names,stage)
-            load_core_single_pass(db,core,candidates,stage)
+            load_core_single_pass(db,core,candidates,stage,expected_taxonomy=names if taxonomy_seed is not None else None)
             db.execute("CREATE INDEX recording_tag_tag ON recording_tag(tag)")
             db.row_factory=sqlite3.Row
             rows=[dict(r) for r in db.execute(taxonomy_query(query))]
@@ -204,6 +205,7 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
                  "capacity_sha256":sha(stage/"capacity.json"),
                  "external_capacity_sha256":sha(capacity_path) if capacity_path is not None else None,
                  "capacity_evidence":"external_exact_match" if capacity_path is not None else "same_projection_independent_sql_and_fixed_control",
+                 "taxonomy_evidence":"snapshot_table" if taxonomy_seed is None else "api_seed_exact_snapshot_match",
                  "genres":len(names),"full_projection_bytes":original_bytes,
                  "layout":"export_only_v1","scope":"private_scratch_workspace_not_release"}
         dump(stage/"receipt.json",receipt)
@@ -268,6 +270,7 @@ def main():
                       help="optional independent full-taxonomy report; otherwise produce it in the reusable workspace")
     prep.add_argument("--snapshot",required=True)
     prep.add_argument("--benchmark-controls",action="store_true")
+    prep.add_argument("--taxonomy-seed",type=Path,help="optional complete API seed, checked against the signed core during import; omit for snapshot-only mode")
     exp=sub.add_parser("export")
     for name in ("workspace","selection","output"):
         exp.add_argument("--"+name,type=Path,required=True)
@@ -276,7 +279,7 @@ def main():
     exp.add_argument("--cap",type=int,default=1024)
     a=p.parse_args()
     if a.command=="prepare":
-        prepare(a.core,a.derived,a.checksums,a.snapshot,a.query,a.control,a.capacity,a.output,a.benchmark_controls)
+        prepare(a.core,a.derived,a.checksums,a.snapshot,a.query,a.control,a.capacity,a.output,a.benchmark_controls,a.taxonomy_seed)
     else:
         export(a.workspace,a.snapshot,read(a.selection),a.output,a.target,a.cap)
 

@@ -45,6 +45,21 @@ class FastWorkspaceTest(unittest.TestCase):
             self.assertEqual(control["histogram"],json.loads((root/"integrated/control.json").read_text())["histogram"])
             self.assertEqual("same_projection_independent_sql_and_fixed_control",integrated["capacity_evidence"])
             self.assertEqual(capacity["scenarios"],json.loads((root/"integrated/capacity.json").read_text())["scenarios"])
+            seed=[{"name":tag,"id":str(synthetic_id(900+i))} for i,tag in enumerate(TAGS,1)]
+            dump(root/"seed.json",seed)
+            seeded=prepare(*args[:5],None,None,root/"seeded",taxonomy_seed=root/"seed.json")
+            self.assertEqual("api_seed_exact_snapshot_match",seeded["taxonomy_evidence"])
+            self.assertEqual(integrated["database_sha256"],seeded["database_sha256"])
+            self.assertEqual(capacity["scenarios"],json.loads((root/"seeded/capacity.json").read_text())["scenarios"])
+            for label,modified in (
+                ("missing",seed[:-1]),
+                ("extra",seed+[{"name":"new style","id":str(synthetic_id(9999))}]),
+                ("changed",[dict(seed[0],id=str(synthetic_id(9999)))]+seed[1:]),
+            ):
+                dump(root/(label+".json"),modified)
+                with self.assertRaisesRegex(ValueError,"taxonomy seed differs|fixed controls absent"):
+                    prepare(*args[:5],None,None,root/label,taxonomy_seed=root/(label+".json"))
+                self.assertFalse((root/label).exists())
             old={}
             prove(core,derived,root/"old.sqlite",query.read_text(),snapshot,control,
                   on_encoded=lambda genre,tag,result:old.update({tag:result}))

@@ -33,29 +33,33 @@ def copy_name(raw):
         raise ValueError("invalid taxonomy name")
     return name
 
-def taxonomy(core, *, include_ids=False):
+def read_genre_table(stream, *, include_ids=False):
     names={}
     gids=set()
     ids=set()
-    for _,stream in tables(core,{"genre"}):
-        for number,raw in enumerate(stream,1):
-            p=raw.rstrip(b"\n").split(b"\t")
-            if len(p)!=6:
-                raise ValueError(f"unexpected genre schema at row {number}")
-            genre_id=ident(p[0])
-            gid=p[1].decode("ascii")
-            parsed=UUID(gid)
-            if parsed.int==0 or str(parsed)!=gid:
-                raise ValueError("noncanonical genre identity")
-            name=copy_name(p[2])
-            key=name.lower()
-            if key in names or genre_id in ids or gid in gids:
-                raise ValueError("ambiguous canonical genre")
-            names[key]=(name,gid) if include_ids else name
-            ids.add(genre_id)
-            gids.add(gid)
+    for number,raw in enumerate(stream,1):
+        p=raw.rstrip(b"\n").split(b"\t")
+        if len(p)!=6:
+            raise ValueError(f"unexpected genre schema at row {number}")
+        genre_id=ident(p[0])
+        gid=p[1].decode("ascii")
+        parsed=UUID(gid)
+        if parsed.int==0 or str(parsed)!=gid:
+            raise ValueError("noncanonical genre identity")
+        name=copy_name(p[2])
+        key=name.lower()
+        if key in names or genre_id in ids or gid in gids:
+            raise ValueError("ambiguous canonical genre")
+        names[key]=(name,gid) if include_ids else name
+        ids.add(genre_id)
+        gids.add(gid)
     if not names:
         raise ValueError("empty official taxonomy")
+    return names
+
+def taxonomy(core, *, include_ids=False):
+    for _,stream in tables(core,{"genre"}):
+        names=read_genre_table(stream,include_ids=include_ids)
     return names
 
 def load_taxonomy_tags(db,derived,names):
