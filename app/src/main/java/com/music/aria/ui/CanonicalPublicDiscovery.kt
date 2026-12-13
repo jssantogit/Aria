@@ -221,7 +221,7 @@ internal val canonicalExploreGenres = listOf(
     CanonicalExploreGenre("samba", "Samba"),
     CanonicalExploreGenre("sertanejo", "Sertanejo"),
     CanonicalExploreGenre("forró", "Forró"),
-    CanonicalExploreGenre("funk carioca", "Funk brasileiro"),
+    CanonicalExploreGenre("funk carioca", "Funk carioca"),
     CanonicalExploreGenre("bossa nova", "Bossa Nova"),
     CanonicalExploreGenre("salsa", "Salsa"),
     CanonicalExploreGenre("reggaeton", "Reggaeton"),
