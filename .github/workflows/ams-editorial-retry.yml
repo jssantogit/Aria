@@ -1,0 +1,126 @@
+name: AMS editorial coverage · isolated retry
+on:
+  push:
+    branches: [audit/ams-editorial-retry-20261213]
+    paths: ['.github/workflows/ams-editorial-retry.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ams-editorial-retry-20261213
+  cancel-in-progress: false
+jobs:
+  ams-inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      batches: ${{ steps.inventory.outputs.batches }}
+      configured: ${{ steps.inventory.outputs.configured }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 19f247f1cc957817472592fa90d3c36dd7fbb9b2
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Inventory canonical AMS routes
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AmsTrackGenreAndHeroLiveTest.editorialRouteReadinessInventory'
+      - name: Validate inventory and construct bounded live batches
+        id: inventory
+        run: |
+          python3 - <<'PY'
+          import json,os,sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          sys.path.insert(0,'scripts')
+          from catalog_musicbrainz_editorial_inventory import read_categories
+          xml=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(xml)==1
+          root=ET.parse(xml[0]).getroot()
+          assert all(int(root.get(k,0))==0 for k in ('skipped','failures','errors')) and int(root.get('tests',0))==1
+          expected={r['route'] for r in read_categories(Path('.'))}
+          rows={}
+          for node in root.iter('system-out'):
+              for line in (node.text or '').splitlines():
+                  if not line.startswith('AMS_EDITORIAL_ROUTE|tag='): continue
+                  fields=dict(p.split('=',1) for p in line.split('|')[1:])
+                  tag,mode=fields['tag'],fields['mode']
+                  assert tag not in rows and mode in ('style','curator','not_configured')
+                  rows[tag]=mode
+                  print(line)
+          assert set(rows)==expected and len(rows)==333
+          configured=sorted(tag for tag,mode in rows.items() if mode!='not_configured')
+          batches=[{'id':i//8+1,'tags':'|'.join(configured[i:i+8])} for i in range(0,len(configured),8)]
+          Path('ams-inventory.json').write_text(json.dumps({'storefront':'br','routes':rows,'configured':len(configured),'batches':batches},ensure_ascii=False,indent=2))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              print('batches='+json.dumps(batches or [{'id':0,'tags':''}],separators=(',',':')),file=f)
+              print('configured='+str(len(configured)),file=f)
+          print('AMS_EDITORIAL_INVENTORY_SUMMARY total=333 configured='+str(len(configured)))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ams-editorial-inventory
+          path: ams-inventory.json
+          if-no-files-found: error
+          retention-days: 14
+  ams-live:
+    needs: ams-inventory
+    if: needs.ams-inventory.outputs.configured != '0'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        batch: ${{ fromJSON(needs.ams-inventory.outputs.batches) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      AMS_EDITORIAL_AUDIT_LIVE: '1'
+      AMS_EDITORIAL_AUDIT_TAGS: ${{ matrix.batch.tags }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 19f247f1cc957817472592fa90d3c36dd7fbb9b2
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Measure real BR composed coverage
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch'
+      - name: Verify every requested route and export aggregates
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          xml=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(xml)==1
+          root=ET.parse(xml[0]).getroot()
+          expected=set(os.environ['AMS_EDITORIAL_AUDIT_TAGS'].split('|'))
+          rows={}
+          for node in root.iter('system-out'):
+              for line in (node.text or '').splitlines():
+                  if not line.startswith('AMS_EDITORIAL_AUDIT|tag='): continue
+                  tag=line.split('|tag=',1)[1].split('|',1)[0]
+                  assert tag in expected and tag not in rows
+                  rows[tag]=line
+                  print(line)
+          Path('ams-coverage.json').write_text(json.dumps({'storefront':'br','requested':sorted(expected),'observations':rows,'missing':sorted(expected-rows.keys())},ensure_ascii=False,indent=2))
+          assert rows.keys()==expected
+          assert all(int(root.get(k,0))==0 for k in ('skipped','failures','errors')) and int(root.get('tests',0))==1
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ams-editorial-coverage-${{ matrix.batch.id }}
+          path: ams-coverage.json
+          if-no-files-found: error
+          retention-days: 14
