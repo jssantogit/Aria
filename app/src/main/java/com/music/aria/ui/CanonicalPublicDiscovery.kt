@@ -256,6 +256,13 @@ internal val canonicalExploreGenres = listOf(
     CanonicalExploreGenre("ska", "Ska"),
     CanonicalExploreGenre("arabic pop", "Pop árabe", "pop"),
     CanonicalExploreGenre("turkish pop", "Pop turco", "pop"),
+    CanonicalExploreGenre("indian pop", "Pop indiano", "pop"),
+    CanonicalExploreGenre("p-pop", "P-pop", "pop"),
+    CanonicalExploreGenre("calypso", "Calypso"),
+    CanonicalExploreGenre("soca", "Soca"),
+    CanonicalExploreGenre("zouk", "Zouk"),
+    CanonicalExploreGenre("kizomba", "Kizomba"),
+    CanonicalExploreGenre("kuduro", "Kuduro"),
 )
 
 internal fun canonicalExploreGenreForBrowseId(
