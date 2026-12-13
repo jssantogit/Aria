@@ -13,16 +13,45 @@ jobs:
       - name: Inspect official paginated JSON contract without exceeding rate limit
         run: |
           python3 - <<'PY'
-          import json,urllib.request
-          url="https://musicbrainz.org/ws/2/genre/all?fmt=json&limit=1000&offset=0"
-          req=urllib.request.Request(url,headers={"User-Agent":"Aria-Index/1.0 (https://github.com/jssantogit/Aria)"})
-          with urllib.request.urlopen(req,timeout=30) as response:
-              payload=json.load(response)
+          import json,time,urllib.request,urllib.error
+          from uuid import UUID
+          base="https://musicbrainz.org/ws/2/genre/all?fmt=json&limit=100&offset="
+          headers={"User-Agent":"Aria-Index/1.0 (https://github.com/jssantogit/Aria)"}
+          expected=None
+          names={}
+          gids=set()
+          for offset in range(0,10000,100):
+              request=urllib.request.Request(base+str(offset),headers=headers)
+              for attempt in range(6):
+                  try:
+                      with urllib.request.urlopen(request,timeout=30) as response:
+                          payload=json.load(response)
+                      break
+                  except urllib.error.HTTPError as exc:
+                      if exc.code not in (429,503) or attempt==5: raise
+                      retry=exc.headers.get("Retry-After")
+                      try: delay=max(2.2,float(retry))
+                      except (TypeError,ValueError): delay=min(30.0,2.5*(2**attempt))
+                      print("MB_GENRE_API_RETRY",json.dumps({"offset":offset,"status":exc.code,"delay":delay}),flush=True)
+                      time.sleep(delay)
+              count=payload.get("genre-count")
+              page_offset=payload.get("genre-offset")
               genres=payload.get("genres")
-              assert isinstance(genres,list) and genres
-              print("MB_GENRE_API_PAGE",json.dumps({
-                  "status":response.status,"count":payload.get("genre-count"),
-                  "offset":payload.get("genre-offset"),"returned":len(genres),
-                  "first":genres[0],"last":genres[-1]
-              },ensure_ascii=False))
+              assert type(count) is int and type(page_offset) is int and isinstance(genres,list)
+              if expected is None: expected=count
+              assert count==expected and page_offset==offset
+              assert len(genres)==min(100,count-offset)
+              for genre in genres:
+                  name=genre["name"]
+                  gid=str(UUID(genre["id"]))
+                  assert name and name==name.strip() and gid==genre["id"]
+                  key=name.lower()
+                  assert key not in names and gid not in gids
+                  names[key]=gid
+                  gids.add(gid)
+              print("MB_GENRE_API_PROGRESS",json.dumps({"offset":offset,"received":len(genres),"total":count}),flush=True)
+              if offset+len(genres)>=count: break
+              time.sleep(2.2)
+          assert len(names)==expected
+          print("MB_GENRE_API_SUMMARY",json.dumps({"genres":len(names),"unique_mbids":len(gids),"first":min(names),"last":max(names)}),flush=True)
           PY
