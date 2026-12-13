@@ -142,6 +142,32 @@ class DiagnosticReportV2ExportTest {
         assertFalse(jsonl.contains("room-456"))
     }
 
+    @Test fun indexDiagnosticFieldsRetainOnlyTypedValues() {
+        val line = "catalogProvider=musicbrainz stage=index_package entryCount=12 generation=1796170953 " +
+            "packageBytes=4096 reusedShardCount=4 shardIndex=2 shardCount=12 localGeneration=none " +
+            "remoteGeneration=1796170953 lastSuccessfulCheck=1800000000 " +
+            "fallbackAvailable=true fallbackReason=shard_missing privatePath=/private/index.bin"
+        val fields = catalogDecisionAttributes(line, "catalog_decision_v1")
+        assertEquals("12", fields["entryCount"])
+        assertEquals("1796170953", fields["generation"])
+        assertEquals("4096", fields["packageBytes"])
+        assertEquals("4", fields["reusedShardCount"])
+        assertEquals("2", fields["shardIndex"])
+        assertEquals("12", fields["shardCount"])
+        assertEquals("none", fields["localGeneration"])
+        assertEquals("1796170953", fields["remoteGeneration"])
+        assertEquals("1800000000", fields["lastSuccessfulCheck"])
+        assertEquals("true", fields["fallbackAvailable"])
+        assertEquals("shard_missing", fields["fallbackReason"])
+        assertFalse(fields.containsKey("privatePath"))
+        val invalid = catalogDecisionAttributes(
+            "entryCount=-1 generation=private-id fallbackAvailable=maybe fallbackReason=/private/index.bin",
+            "catalog_decision_v1",
+        )
+        assertTrue(invalid.isEmpty())
+        assertFalse(catalogDecisionAttributes(line, "metadata_http").containsKey("entryCount"))
+    }
+
     @Test fun legacyCaptureAndCrashCannotLeakPreSanitizerSecretsInSharedTxt() {
         val store = DiagnosticFileStore(temp.newFolder(), 4096L)
         val privateId = "dd51b6f2-2a2a-4f7b-aa8f-a8aa0136a70e"
