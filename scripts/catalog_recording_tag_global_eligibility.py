@@ -97,6 +97,8 @@ def open_archive(path):
                     pass
                 if proc.wait()!=0:
                     raise ValueError("native bzip2 decompression failed")
+            except tarfile.TarError as exc:
+                raise ValueError("invalid native tar stream") from exc
             finally:
                 if proc.poll() is None:
                     proc.terminate()
