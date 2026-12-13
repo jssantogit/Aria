@@ -161,6 +161,8 @@ jobs:
           assert sum(bundle["target_distribution"].values())==count
           assert bundle["artist_floor_reached"]+bundle["best_effort_without_artist_floor"]==count
           assert bundle["candidate_rows"]>0
+          assert bundle["payload_budget_bytes"]==32_000_000
+          assert bundle["remaining_payload_budget_bytes"]==32_000_000-bundle["payload_bytes"]
           assert bundle["payload_bytes"]<=32_000_000
           tags=[props[f"entry.{i}.tag"] for i in range(count)]
           preferred=["indie pop","alternative rock","neo soul","jazz fusion","death metal","baroque",
@@ -194,7 +196,9 @@ jobs:
           print("MB_EDITORIAL_ADAPTIVE_SELECTION "+json.dumps({
               "editorial_categories":333,"matched":316,"unmatched":17,
               "bundle_entries":count,"target_distribution":bundle["target_distribution"],
-              "payload_bytes":bundle["payload_bytes"],"artist_floor_reached":bundle["artist_floor_reached"],
+              "payload_bytes":bundle["payload_bytes"],"payload_budget_bytes":bundle["payload_budget_bytes"],
+              "remaining_payload_budget_bytes":bundle["remaining_payload_budget_bytes"],
+              "artist_floor_reached":bundle["artist_floor_reached"],
               "best_effort_without_artist_floor":bundle["best_effort_without_artist_floor"],
               "skipped_recommendations":bundle["skipped_recommendations"],
               "live_sample_size":len(selected),"diversity_sample_size":len(diversity_tags),
