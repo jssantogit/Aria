@@ -42,6 +42,7 @@ def fixture(root, *, live=None, stages=None, projections=None, entry_count=12, l
     lines = [
         f"MB_ROUNDTRIP_READER entries={entry_count} rows={entry_count}",
         INTEGRITY,
+        f"MB_ROUNDTRIP_DURABLE entries={entry_count} persisted=true reauthenticated=true",
         AUTHORIZATION,
     ]
     if stages is None:
@@ -161,6 +162,15 @@ class RoundtripReportTest(unittest.TestCase):
             expected, result = fixture(Path(directory))
             with self.assertRaisesRegex(ValueError, "missing or duplicated"):
                 validate(expected, result, 12, require_live=True)
+
+    def test_report_requires_durable_persistence_proof(self):
+        with tempfile.TemporaryDirectory() as directory:
+            expected, result = fixture(Path(directory))
+            result.write_text(result.read_text().replace(
+                "MB_ROUNDTRIP_DURABLE entries=12 persisted=true reauthenticated=true", ""),
+                encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"durable bundle persistence"):
+                validate(expected,result,12)
 
     def test_report_requires_separate_integrity_identity_and_authorization(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -11,6 +11,7 @@ LIVE_PATTERN = re.compile(
     r"identity_rejected=(\d+) evidence_rejected=(\d+)"
 )
 INTEGRITY_PATTERN = "MB_ROUNDTRIP_INTEGRITY entries={count} shards={count} signature_verified=true digests_verified=true"
+DURABLE_PATTERN = "MB_ROUNDTRIP_DURABLE entries={count} persisted=true reauthenticated=true"
 AUTHORIZATION_PATTERN = re.compile(
     r"MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=(\d+) denied=0"
 )
@@ -106,6 +107,9 @@ def validate(expected_path, result_path, required, require_live=False, required_
     integrity = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_INTEGRITY ")]
     if integrity != [INTEGRITY_PATTERN.format(count=count)]:
         raise ValueError("signature, digest or complete-shard integrity proof missing")
+    durable = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_DURABLE ")]
+    if durable != [DURABLE_PATTERN.format(count=count)]:
+        raise ValueError("durable bundle persistence/re-authentication proof missing or inconsistent")
     authorization = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_AUTHORIZATION ")]
     if len(authorization) != 1:
         raise ValueError("authorization proof missing or duplicated")

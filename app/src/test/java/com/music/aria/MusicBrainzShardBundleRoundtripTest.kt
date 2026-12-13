@@ -94,6 +94,26 @@ class MusicBrainzShardBundleRoundtripTest {
             assertTrue("every shard must carry the manifest snapshot",
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
             println("MB_ROUNDTRIP_INTEGRITY entries=$count shards=${bundle.shards.size} signature_verified=true digests_verified=true")
+            val durableStorage=Files.createTempDirectory(directory,"durable-")
+            try {
+                val durableStore=MusicBrainzDurableBundleStore(durableStorage,publicKey)
+                val installed=durableStore.install(
+                    manifest,signature,payloads,now,604800,
+                    allowInitialEnrollment=true,isAuthorized=authorizedNow,
+                )
+                assertTrue("production durable bundle installation must succeed",
+                    installed is MusicBrainzManifestBundleAdmission.Available)
+                val persisted=durableStore.readCurrent(now,604800,authorizedNow)
+                assertTrue("production durable bundle must reauthenticate after restart",
+                    persisted is MusicBrainzManifestBundleAdmission.Available)
+                val durableBundle=persisted as MusicBrainzManifestBundleAdmission.Available
+                assertEquals(verified.floor,durableStore.currentFloor())
+                assertEquals(count,durableBundle.shards.size)
+                assertEquals(verified.entries.map { it.descriptor },durableBundle.manifest.entries.map { it.descriptor })
+                println("MB_ROUNDTRIP_DURABLE entries=$count persisted=true reauthenticated=true")
+            } finally {
+                durableStorage.toFile().deleteRecursively()
+            }
             var total=0
             val liveTags = if(live) {
                 val configured = System.getenv("ARIA_MB_SHARD_LIVE_TAGS")
