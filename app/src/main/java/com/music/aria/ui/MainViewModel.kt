@@ -4841,7 +4841,7 @@ data class MusicBrainzGenreDiscoverySession(
     private fun musicBrainzGenreQuery(tag: String): String? =
         if (com.music.aria.data.catalog.metadata.musicBrainzNativeGenreId(tag) != null)
             musicBrainzGenreDirectory.category(tag)?.title
-        else canonicalAllExploreGenres.firstOrNull { it.tag == tag }?.tag
+        else canonicalMusicBrainzGenreLabel(tag)
 
     fun loadCanonicalGenre(tag: String, force: Boolean = false) {
         val query = musicBrainzGenreQuery(tag) ?: return
