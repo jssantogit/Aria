@@ -113,7 +113,7 @@ class RoundtripReportTest(unittest.TestCase):
     def test_diversity_proof_fails_when_artist_floor_is_not_reached(self):
         with tempfile.TemporaryDirectory() as directory:
             live = ("MB_REAL_INDEX_LIVE genres=1 attempts=20 accepted=1 "
-                    "unavailable=7 rejected=12 changed_votes=0 identity_rejected=0 evidence_rejected=0")
+                    "unavailable=7 rejected=12 changed_votes=0 identity_rejected=2 evidence_rejected=4")
             expected, result = fixture(Path(directory), live=live, live_count=1, diversity_count=1)
             result.write_text(result.read_text(encoding="utf-8").replace(
                 "distinct_artists=8 floor_reached=true","distinct_artists=7 floor_reached=false"),
