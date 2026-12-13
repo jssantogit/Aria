@@ -10,6 +10,7 @@ from catalog_musicbrainz_compact_manifest import Entry, encode
 from catalog_musicbrainz_compact_shard import synthetic_fixture, build
 from aria_index_release import publish, download, needs_generation
 from aria_index_release import asset_names, generation_tag
+from aria_index_packed_transport import pack, unpack, packed_count
 from catalog_musicbrainz_compact_manifest import fixture_bytes
 
 class PrivateReleaseContractTest(unittest.TestCase):
@@ -26,6 +27,15 @@ class PrivateReleaseContractTest(unittest.TestCase):
         for invalid in ("../shard-0.bin","shard-1.bin","private.pem","public.der","signature.der"):
             info = self.info()
             info["assets"][-1]["name"] = invalid
+            with self.assertRaises(ValueError):
+                asset_names(info)
+
+    def test_packed_asset_contract(self):
+        info = self.info()
+        info["assets"] = [{"name":"bundle-294.bin","size":2000000}]
+        self.assertEqual({"bundle-294.bin"}, asset_names(info))
+        for name in ("bundle-0.bin", "bundle-0294.bin", "bundle-8193.bin", "../bundle-294.bin"):
+            info["assets"][0]["name"] = name
             with self.assertRaises(ValueError):
                 asset_names(info)
 
@@ -107,6 +117,28 @@ class PrivateReleaseTransactionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish(self.bundle, self.trust, "duplicate")
             self.assertEqual(1, self.calls.count(("release","create")))
+
+    def test_packed_release_roundtrip_and_legacy_reader_contract(self):
+        with patch("aria_index_release.gh", side_effect=self.fake_gh):
+            publish(self.bundle, self.trust, "packed synthetic", packed=True)
+            self.assertEqual({"bundle-1.bin"}, set(self.uploaded))
+            info = json.loads(self.fake_gh("release","view"))
+            destination = self.root / "packed-downloaded"
+            download(info, destination, self.trust)
+            self.assertEqual({p.name:p.read_bytes() for p in self.bundle.iterdir()},
+                             {p.name:p.read_bytes() for p in destination.iterdir()})
+            self.assertLess(self.calls.index(("release","download")), self.calls.index(("release","edit")))
+
+    def test_packed_transport_rejects_truncation_trailing_bytes_and_bad_count(self):
+        packed = self.root / "bundle-1.bin"
+        pack(self.bundle, packed, 1)
+        original = packed.read_bytes()
+        for bad in (original[:-1], original+b"x", original[:10]+b"\\x00\\x02"+original[12:]):
+            packed.write_bytes(bad)
+            destination = self.root / "invalid-unpack"
+            with self.assertRaises(ValueError):
+                unpack(packed, destination, 1)
+            self.assertFalse(destination.exists())
 
     def test_corrupt_draft_never_promotes_and_stranded_draft_blocks_regeneration(self):
         self.corrupt = True

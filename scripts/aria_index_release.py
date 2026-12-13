@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 from stage_musicbrainz_index_assets import stage
 from catalog_musicbrainz_compact_shard import MAX_BYTES
+from aria_index_packed_transport import packed_count, pack, unpack, MAX_PACKED_BYTES
 
 REPO = "jssantogit/Aria-Index"
 TAG = re.compile(r"musicbrainz-([1-9][0-9]{0,18})\Z")
@@ -31,6 +32,11 @@ def asset_names(info):
         raise ValueError("unexpected release scope")
     assets = info["assets"]
     names = [a["name"] for a in assets]
+    if len(names) == 1 and packed_count(names[0]) is not None:
+        size = assets[0]["size"]
+        if type(size) is not int or not 20 <= size <= MAX_PACKED_BYTES:
+            raise ValueError("invalid packed asset size")
+        return set(names)
     if len(names) != len(set(names)) or not 3 <= len(names) <= 8194:
         raise ValueError("invalid release assets")
     expected = {"manifest.bin", "signature.der"} | {f"shard-{i}.bin" for i in range(len(names)-2)}
@@ -62,8 +68,15 @@ def download(info, destination, trusted_key, allow_draft=False):
         gh("release", "download", info["tagName"], "--dir", str(raw))
         if {p.name for p in raw.iterdir()} != names:
             raise ValueError("download asset set mismatch")
+        if len(names) == 1:
+            name = next(iter(names))
+            expected_count = packed_count(name)
+            unpack(raw / name, root / "unpacked", expected_count)
+            raw = root / "unpacked"
+        else:
+            expected_count = len(names) - 2
         count = stage(raw, trusted_key, root / "verified", allow_aged=True)
-        if count != len(names) - 2:
+        if count != expected_count:
             raise ValueError("release asset count differs from signed manifest")
         if generation_tag((raw / "manifest.bin").read_bytes()) != info["tagName"]:
             raise ValueError("release generation mismatch")
@@ -83,11 +96,11 @@ def needs_generation(generation):
                    if TAG.fullmatch(row["tagName"]) and not row["isDraft"] and not row["isPrerelease"]]
     return not generations or generation > max(generations)
 
-def publish(bundle, trusted_key, provenance):
+def publish(bundle, trusted_key, provenance, *, packed=False):
     bundle = Path(bundle)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        stage(bundle, trusted_key, root / "verified")
+        count = stage(bundle, trusted_key, root / "verified")
         verified = root / "verified" / "musicbrainz-index"
         tag = generation_tag((verified / "manifest.bin").read_bytes())
         # Fail closed on any existing tag, including a stranded draft. Never clobber.
@@ -103,7 +116,12 @@ def publish(bundle, trusted_key, provenance):
                 "https://creativecommons.org/licenses/by-nc-sa/3.0/\n" \
                 "Modified: eligibility-filtered compact catalog candidates.\n" + provenance
         gh("release", "create", tag, "--draft", "--title", tag, "--notes", notes)
-        gh("release", "upload", tag, *[str(p) for p in sorted(verified.iterdir())])
+        if packed:
+            asset = root / f"bundle-{count}.bin"
+            pack(verified, asset, count)
+            gh("release", "upload", tag, str(asset))
+        else:
+            gh("release", "upload", tag, *[str(p) for p in sorted(verified.iterdir())])
         info = json.loads(gh("release", "view", tag, "--json", FIELDS))
         if not info["isDraft"]:
             raise ValueError("expected unpublished draft")
@@ -124,6 +142,7 @@ if __name__ == "__main__":
     write = sub.add_parser("publish")
     write.add_argument("--bundle", type=Path, required=True)
     write.add_argument("--provenance", required=True)
+    write.add_argument("--packed", action="store_true", help="Use the bounded single-asset transport")
     for p in (read, write):
         p.add_argument("--trusted-key", type=Path, required=True)
     args = parser.parse_args()
@@ -133,4 +152,4 @@ if __name__ == "__main__":
         download(latest(), args.output, args.trusted_key)
         print("ARIA_INDEX_REUSED")
     else:
-        publish(args.bundle, args.trusted_key, args.provenance)
+        publish(args.bundle, args.trusted_key, args.provenance, packed=args.packed)
