@@ -59,6 +59,37 @@ class EditorialInventoryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             join_inventory(rows, official, dict(report, capacity=[]), report["snapshot"], {})
 
+    def test_reviewed_punctuation_variants_join_to_exact_official_names(self):
+        root = Path(__file__).resolve().parents[1]
+        all_rows = read_categories(root)
+        labels = read_label_crosswalk(root)
+        aliases = {
+            "cold wave": "coldwave", "euro disco": "euro-disco",
+            "italo disco": "italo-disco", "nu-disco": "nu disco",
+            "samba rock": "samba-rock", "synthpop": "synth-pop",
+        }
+        rows = [row for row in all_rows if row["route"] in aliases]
+        self.assertEqual(set(aliases), {row["route"] for row in rows})
+        official = {label: (label, str(UUID(int=index + 100)))
+                    for index, label in enumerate(aliases.values())}
+        snapshot = "20261210-162346"
+        report = {
+            "scope": SCOPE, "snapshot": snapshot, "fixed_corpus_control_verified": True,
+            "scenarios": [{"tag": label, "official_name": label, "positive": 20,
+                           "eligible_positive": 16, "eligible_two_or_more": 12}
+                          for label in aliases.values()],
+            "capacity": [{"tag": label, "target": 12, "cap": 1024, "status": "fits"}
+                         for label in aliases.values()],
+        }
+        plan = join_inventory(rows, official, report, snapshot, labels)
+        self.assertEqual(6, plan["matched"])
+        self.assertEqual(0, plan["unmatched"])
+        self.assertEqual(0, plan["shards_approved"])
+        self.assertTrue(all(row["evidence_status"] == "reviewed_label"
+                            for row in plan["categories"]))
+        self.assertEqual(set(aliases.values()),
+                         {row["official_name"] for row in plan["categories"]})
+
     def test_wrong_power_metal_identity_fails(self):
         rows = [{"route": "power metal", "title": "Power Metal", "parent": "metal",
                  "primary_shortcut": False}]
