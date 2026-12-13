@@ -373,8 +373,9 @@ internal fun amsVerifiedFreshnessPlaylist(item: AppleMusicWebItem,tag: String,ma
 
 /** Public BR nominations, used only if dynamic exact discovery is underfilled.
  * Resource type, title, credit, identity and market still need live validation.
- * These are optional editorial seeds, not a style taxonomy or a guarantee.
- * Sources: music.apple.com/br/playlist/{slug}/{id}.
+ * Professional external seeds are individually allowlisted by ID; arbitrary
+ * external/user playlists remain rejected. These are optional seeds, not a
+ * style taxonomy or a guarantee. Sources: music.apple.com/br/playlist/{slug}/{id}.
  */
 internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List<String> =
     if (market != "br") emptyList() else when (tag) {
