@@ -41,7 +41,7 @@ def fixture(root, *, live=None, stages=None, projections=None, entry_count=12, l
     )
     lines = [
         f"MB_ROUNDTRIP_READER entries={entry_count} rows={entry_count}",
-        INTEGRITY,
+        f"MB_ROUNDTRIP_INTEGRITY entries={entry_count} shards={entry_count} signature_verified=true digests_verified=true",
         f"MB_ROUNDTRIP_DURABLE entries={entry_count} persisted=true reauthenticated=true",
         AUTHORIZATION,
     ]
