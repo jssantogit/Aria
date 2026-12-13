@@ -55,3 +55,18 @@ internal fun shouldSupplementCanonicalGenre(
 /** A failed acquisition is not a six-hour negative cache. */
 internal fun canonicalGenreSupplementFresh(now: Long, started: Long, complete: Boolean): Boolean =
     now >= started && now - started < (if (complete) 6L * 60L * 60L * 1000L else 30_000L)
+
+/** Independent signed-index discovery may enrich a shared canonical route
+ * whose AMS landing is already admitted. This is not a fallback ownership
+ * decision, nor a name-based mapping of provider-native genre IDs. */
+internal fun shouldSupplementAmsWithSignedIndex(
+    tag: String,
+    ordered: List<ProviderKey>,
+    amsState: UiState<List<com.music.aria.data.model.HomeShelf>>?,
+): Boolean =
+    ordered.firstOrNull() == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+        BuiltInProviderKeys.MUSICBRAINZ in ordered &&
+        canonicalAllExploreGenres.any { it.tag == tag } &&
+        appleMusicWebGenreSupported(tag) &&
+        (composedEditorialShelfState(BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            CatalogEditorialSurface.GENRE, amsState) as? UiState.Success)?.data.orEmpty().isNotEmpty()
