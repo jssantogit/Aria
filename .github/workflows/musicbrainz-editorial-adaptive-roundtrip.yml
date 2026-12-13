@@ -1,0 +1,226 @@
+name: MusicBrainz editorial adaptive bundle roundtrip
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-editorial-adaptive-roundtrip
+  cancel-in-progress: false
+jobs:
+  adaptive-roundtrip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SNAPSHOT: '20261210-162346'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+      PYTHONDONTWRITEBYTECODE: '1'
+      ARIA_MB_BZIP2_DECODER: lbzip2
+      ARIA_MB_BZIP2_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic regression gates before bulk download
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bzip2 lbzip2
+          for pattern in \
+            'test_catalog_musicbrainz_editorial*.py' \
+            'test_catalog_musicbrainz_fast*.py' \
+            'test_catalog_musicbrainz_single_pass.py' \
+            'test_catalog_musicbrainz_native_decoder.py' \
+            'test_catalog_musicbrainz_taxonomy_seed.py' \
+            'test_catalog_recording_tag_global_eligibility.py' \
+            'test_catalog_recording_tag_index_capacity.py' \
+            'test_catalog_recording_tag_taxonomy_capacity.py' \
+            'test_verify_musicbrainz_roundtrip_report.py'; do
+            python3 -m unittest discover -s scripts -p "$pattern" -v
+          done
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Resolve JVM dependencies before bulk access
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest'
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzShardBundleRoundtripTest'
+          rm -rf app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
+      - name: Obtain and verify matching official MusicBrainz snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --retry 5 --retry-connrefused --retry-delay 15 --retry-max-time 300 --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Prepare verified compact workspace
+        run: |
+          set -euo pipefail
+          seed_ready=0
+          if python3 scripts/catalog_musicbrainz_taxonomy_seed.py --output "$RUNNER_TEMP/taxonomy-seed.json"; then
+            seed_ready=1
+          else
+            echo "MB_API_SEED unavailable; use snapshot-only preparation"
+          fi
+          if (( seed_ready == 1 )); then
+            set +e
+            /usr/bin/time -f 'MB_FAST_SEEDED elapsed=%e peak_rss_kib=%M' \
+              python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
+              --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
+              --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
+              --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls \
+              --taxonomy-seed "$RUNNER_TEMP/taxonomy-seed.json" > "$RUNNER_TEMP/seeded.log" 2>&1
+            status=$?
+            set -e
+            cat "$RUNNER_TEMP/seeded.log"
+            if (( status != 0 )); then
+              grep -Eq '^ValueError: taxonomy seed differs from verified snapshot: missing=[0-9]+ extra=[0-9]+ changed=[0-9]+$' "$RUNNER_TEMP/seeded.log" || exit "$status"
+              echo "MB_API_SEED differs from historical snapshot; use snapshot-only preparation"
+              test ! -e "$RUNNER_TEMP/fast-workspace"
+              /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' \
+                python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
+                --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
+                --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
+                --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls
+            fi
+          else
+            /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' \
+              python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
+              --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
+              --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
+              --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls
+          fi
+      - name: Reconcile editorial taxonomy and select adaptive shards
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/editorial-reports"
+          python3 scripts/catalog_musicbrainz_editorial_inventory.py --root . \
+            --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" \
+            --output "$RUNNER_TEMP/editorial-reports/inventory.json"
+          python3 scripts/catalog_musicbrainz_editorial_diversity.py --root . \
+            --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" \
+            --output "$RUNNER_TEMP/editorial-reports/diversity.json"
+          python3 scripts/catalog_musicbrainz_editorial_bundle.py \
+            --workspace "$RUNNER_TEMP/fast-workspace" \
+            --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
+            --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
+            --snapshot "$SNAPSHOT" --output "$RUNNER_TEMP/mb-editorial-adaptive" \
+            --report "$RUNNER_TEMP/editorial-reports/adaptive-bundle.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          reports=root/"editorial-reports"
+          inventory=json.loads((reports/"inventory.json").read_text())
+          diversity=json.loads((reports/"diversity.json").read_text())
+          bundle=json.loads((reports/"adaptive-bundle.json").read_text())
+          props=dict(line.split("=",1) for line in (root/"mb-editorial-adaptive/expected.properties").read_text().splitlines())
+          count=int(props["entries"])
+          assert inventory["editorial_categories"]==333
+          assert inventory["matched"]==316 and inventory["unmatched"]==17
+          assert len(diversity["categories"])==333
+          assert bundle["bundle_entries"]==count and bundle["shards_approved"]==0
+          assert bundle["payload_bytes"]<=32_000_000
+          tags=[props[f"entry.{i}.tag"] for i in range(count)]
+          preferred=["indie pop","alternative rock","neo soul","jazz fusion","death metal","baroque",
+                     "dark ambient","trap","house","black metal","indie folk","post-punk"]
+          selected=[tag for tag in preferred if tag in tags]
+          for tag in tags:
+              if len(selected)>=12: break
+              if tag not in selected: selected.append(tag)
+          if not selected: raise SystemExit("adaptive bundle has no live revalidation candidates")
+          with open(os.environ["GITHUB_ENV"],"a") as env:
+              env.write(f"ARIA_MB_SHARD_BUNDLE_COUNT={count}\n")
+              env.write(f"ARIA_MB_SHARD_LIVE_COUNT={len(selected)}\n")
+              env.write("ARIA_MB_SHARD_LIVE_TAGS="+"|".join(selected)+"\n")
+          print("MB_EDITORIAL_ADAPTIVE_SELECTION "+json.dumps({
+              "editorial_categories":333,"matched":316,"unmatched":17,
+              "bundle_entries":count,"target_distribution":bundle["target_distribution"],
+              "payload_bytes":bundle["payload_bytes"],"artist_floor_reached":bundle["artist_floor_reached"],
+              "best_effort_without_artist_floor":bundle["best_effort_without_artist_floor"],
+              "skipped_recommendations":bundle["skipped_recommendations"],
+              "live_sample_size":len(selected),"shards_approved":0},sort_keys=True),flush=True)
+          PY
+      - name: Sign ephemeral adaptive proof bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/mb-editorial-adaptive"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          chmod 600 "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+      - name: Remove bulk source data before Android roundtrip
+        run: |
+          rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 SHA256SUMS SHA256SUMS.asc snapshots.sha256 \
+            musicbrainz-signing-key.asc signature-status.txt "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log"
+          rm -rf "$RUNNER_TEMP/fast-workspace"
+      - name: Decode all shards, install durably, and revalidate representative live genres
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-editorial-adaptive
+          ARIA_MB_SHARD_LOOKUP_LIVE: '1'
+        run: |
+          set -euo pipefail
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzShardBundleRoundtripTest'
+      - name: Verify aggregate-only roundtrip report
+        if: success()
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$RUNNER_TEMP/mb-editorial-adaptive/expected.properties" \
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml \
+            --count "$ARIA_MB_SHARD_BUNDLE_COUNT" --require-live --live-count "$ARIA_MB_SHARD_LIVE_COUNT" \
+            | tee "$RUNNER_TEMP/editorial-reports/roundtrip-verified.txt"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: musicbrainz-editorial-adaptive-roundtrip-aggregate
+          path: |
+            ${{ runner.temp }}/editorial-reports/adaptive-bundle.json
+            ${{ runner.temp }}/editorial-reports/roundtrip-verified.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove private scratch and ephemeral bundle
+        if: always()
+        run: |
+          rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 SHA256SUMS SHA256SUMS.asc snapshots.sha256 \
+            musicbrainz-signing-key.asc signature-status.txt "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log"
+          rm -rf "$RUNNER_TEMP/fast-workspace" "$RUNNER_TEMP/mb-editorial-adaptive" \
+            "$RUNNER_TEMP/editorial-reports" app/build/test-results/testDevDebugUnitTest \
+            app/build/reports/tests/testDevDebugUnitTest
