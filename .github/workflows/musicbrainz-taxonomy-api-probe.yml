@@ -13,20 +13,16 @@ jobs:
       - name: Inspect official paginated JSON contract without exceeding rate limit
         run: |
           python3 - <<'PY'
-          import json,time,urllib.request
-          base="https://musicbrainz.org/ws/2/genre/all?fmt=json&limit=100&offset="
-          headers={"User-Agent":"Aria-Index/1.0 (https://github.com/jssantogit/Aria)"}
-          pages=[]
-          for offset in (0,100):
-              req=urllib.request.Request(base+str(offset),headers=headers)
-              with urllib.request.urlopen(req,timeout=30) as response:
-                  payload=json.load(response)
-                  print("MB_GENRE_API_PAGE",json.dumps({
-                      "offset":offset,"status":response.status,
-                      "keys":sorted(payload.keys()),
-                      "sample":next((v[:1] for v in payload.values() if isinstance(v,list)),None)
-                  },ensure_ascii=False))
-                  pages.append(payload)
-              if offset==0: time.sleep(1.1)
-          assert pages[0]!=pages[1]
+          import json,urllib.request
+          url="https://musicbrainz.org/ws/2/genre/all?fmt=json&limit=1000&offset=0"
+          req=urllib.request.Request(url,headers={"User-Agent":"Aria-Index/1.0 (https://github.com/jssantogit/Aria)"})
+          with urllib.request.urlopen(req,timeout=30) as response:
+              payload=json.load(response)
+              genres=payload.get("genres")
+              assert isinstance(genres,list) and genres
+              print("MB_GENRE_API_PAGE",json.dumps({
+                  "status":response.status,"count":payload.get("genre-count"),
+                  "offset":payload.get("genre-offset"),"returned":len(genres),
+                  "first":genres[0],"last":genres[-1]
+              },ensure_ascii=False))
           PY
