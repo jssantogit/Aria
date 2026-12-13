@@ -87,11 +87,21 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
                 continue
             target=row.get("recommended_target")
             reason=row.get("recommendation_reason")
-            reasons[reason]+=1
             if target is None:
+                if reason not in ("no_candidates","tie_overflow_all_targets"):
+                    raise ValueError("invalid skipped recommendation reason: "+route)
+                reasons[reason]+=1
+                if (row.get("recommended_candidate_rows")!=0
+                        or row.get("recommended_distinct_artists")!=0
+                        or row.get("recommended_artist_floor_reached") is not False):
+                    raise ValueError("skipped recommendation carries candidate metrics: "+route)
                 skipped+=1
                 continue
             if type(target) is not int or target not in TARGETS:
+                raise ValueError("unsupported adaptive target: "+route)
+            if reason not in ("artist_floor","best_effort_largest_pool"):
+                raise ValueError("invalid selected recommendation reason: "+route)
+            reasons[reason]+=1
                 raise ValueError("unsupported adaptive target: "+route)
             genre_text=inv.get("mbid")
             tag=inv.get("mb_query_candidate")
@@ -109,7 +119,8 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
                 raise ValueError("recommended target has no compatible measured tier: "+route)
             if (row.get("recommended_candidate_rows")!=tier.get("complete_tier_candidates")
                     or row.get("recommended_distinct_artists")!=tier.get("diversity",{}).get("distinct_artists")
-                    or row.get("recommended_artist_floor_reached")!=tier.get("artist_floor_8_possible")):
+                    or row.get("recommended_artist_floor_reached")!=tier.get("artist_floor_8_possible")
+                    or row.get("recommended_artist_floor_reached") is not (reason=="artist_floor")):
                 raise ValueError("recommendation summary differs from selected tier: "+route)
             expected_tiers=_load_tiers(db,tag)
             if not expected_tiers:
@@ -147,6 +158,21 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
                 best_effort+=1
     finally:
         db.close()
+    if len(results)+skipped != matched_inventory:
+        raise ValueError("adaptive recommendation accounting differs from matched inventory")
+    recommendation_summary=diversity.get("recommendation_summary")
+    expected_distribution=dict(target_counts)
+    if skipped:
+        expected_distribution["skip"]=skipped
+    if not isinstance(recommendation_summary,dict) or any((
+        recommendation_summary.get("matched_categories")!=matched_inventory,
+        recommendation_summary.get("target_distribution")!=expected_distribution,
+        recommendation_summary.get("artist_floor_reached")!=floor_reached,
+        recommendation_summary.get("best_effort_without_floor")!=best_effort,
+        recommendation_summary.get("skipped")!=skipped,
+        recommendation_summary.get("candidate_rows")!=total_candidate_rows,
+    )):
+        raise ValueError("top-level diversity recommendation summary mismatch")
     if not results:
         raise ValueError("adaptive policy selected no usable shards")
     if total_payload_bytes > MAX_TOTAL_PAYLOAD_BYTES:

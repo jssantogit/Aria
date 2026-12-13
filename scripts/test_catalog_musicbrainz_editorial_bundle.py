@@ -59,7 +59,10 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
               "diversity":{"distinct_artists":12},"artist_floor_8_possible":True}
         self.diversity={
             "scope":"editorial_artist_diversity_planning_only","snapshot":SNAPSHOT,
-            "shards_approved":0,"categories":[
+            "shards_approved":0,
+            "recommendation_summary":{"matched_categories":1,"target_distribution":{"12":1},
+                "artist_floor_reached":1,"best_effort_without_floor":0,"skipped":0,"candidate_rows":12},
+            "categories":[
                 {"route":"jazz fusion","matched":True,"recommended_target":12,
                  "recommendation_reason":"artist_floor","recommended_candidate_rows":12,
                  "recommended_distinct_artists":12,"recommended_artist_floor_reached":True,
@@ -109,6 +112,16 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
                    return_value=(official,{})):
             with self.assertRaisesRegex(ValueError,"snapshot"):
                 build_bundle(self.workspace,wrong,self.diversity,self.output,self.report,SNAPSHOT)
+        self.assertFalse(self.output.exists())
+
+    def test_rejects_top_level_recommendation_summary_mismatch(self):
+        bad=json.loads(json.dumps(self.diversity))
+        bad["recommendation_summary"]["target_distribution"]={"24":1}
+        official={"jazz fusion":("jazz fusion",str(self.genre))}
+        with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
+                   return_value=(official,{})):
+            with self.assertRaisesRegex(ValueError,"top-level diversity recommendation summary mismatch"):
+                build_bundle(self.workspace,self.inventory,bad,self.output,self.report,SNAPSHOT)
         self.assertFalse(self.output.exists())
 
     def test_rejects_recommended_target_without_a_complete_tier(self):
