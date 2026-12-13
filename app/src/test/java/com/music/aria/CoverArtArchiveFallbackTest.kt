@@ -76,6 +76,22 @@ class CoverArtArchiveFallbackTest {
         }
     }
 
+    @Test fun malformedPublicImageArrayDoesNotPoisonNegativeCache() = runBlocking {
+        var requests = 0
+        val archive = CoverArtArchive(object : CoverArtArchiveTransport {
+            override suspend fun get(path: String): CoverArtArchiveResponse {
+                requests++
+                return CoverArtArchiveResponse(200, if (requests == 1)
+                    """{"images":[null,17]}"""
+                    else """{"images":[null,{"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/recovered.jpg"}]}""")
+            }
+        })
+        assertNull(archive.findPublicGroupFront(group))
+        assertEquals("https://archive.org/recovered.jpg", archive.findPublicGroupFront(group))
+        assertEquals("https://archive.org/recovered.jpg", archive.findPublicGroupFront(group))
+        assertEquals(2, requests)
+    }
+
     @Test fun publicGroupThumbnailAndHeroShareVerifiedFrontEvidence() = runBlocking {
         var requests = 0
         val archive = CoverArtArchive(object : CoverArtArchiveTransport {
