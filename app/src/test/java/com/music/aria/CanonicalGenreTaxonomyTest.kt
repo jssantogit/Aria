@@ -122,4 +122,21 @@ class CanonicalGenreTaxonomyTest {
         }
     }
 
+    @Test fun asianPopShortcutsAndCpopChildrenRemainDirect() {
+        val roots = canonicalExploreGenres.map { it.tag }.toSet()
+        assertTrue(roots.containsAll(listOf("c-pop", "k-pop", "j-pop", "t-pop",
+            "v-pop", "p-pop", "indian pop", "afrobeats", "afrobeat", "amapiano",
+            "regional mexican", "axé", "choro", "frevo")))
+        fun children(tag: String) = canonicalExploreGenreRelationsShelf(
+            requireNotNull(canonicalExploreGenreForBrowseId("catalog:GENRE:$tag")))
+            .orEmptyItems().map { it.browseId }.toSet()
+        assertEquals(setOf("catalog:GENRE:mandopop", "catalog:GENRE:cantopop",
+            "catalog:GENRE:hokkien pop"), children("c-pop"))
+        assertTrue("catalog:GENRE:c-pop" in children("pop"))
+        assertFalse("catalog:GENRE:mandopop" in children("pop"))
+        assertTrue("catalog:GENRE:indian classical" in roots.map { "catalog:GENRE:$it" })
+        assertFalse("catalog:GENRE:corridos tumbados" in children("regional mexican"))
+        assertTrue("catalog:GENRE:corridos tumbados" in children("corrido"))
+    }
+
 }
