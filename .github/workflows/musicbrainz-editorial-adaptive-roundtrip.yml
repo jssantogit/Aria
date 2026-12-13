@@ -151,7 +151,7 @@ jobs:
           assert inventory["matched"]==316 and inventory["unmatched"]==17
           assert len(diversity["categories"])==333
           assert diversity["recommendation_summary"]["matched_categories"]==inventory["matched"]
-          assert count>=2
+          assert count>=12
           assert bundle["bundle_entries"]==count and bundle["shards_approved"]==0
           assert bundle["recommended_categories"]==inventory["matched"]
           assert bundle["bundle_entries"]+bundle["skipped_recommendations"]==inventory["matched"]
@@ -166,7 +166,7 @@ jobs:
           for tag in tags:
               if len(selected)>=12: break
               if tag not in selected: selected.append(tag)
-          if len(selected)!=min(12,count): raise SystemExit("adaptive bundle live sample is incomplete")
+          if len(selected)!=12: raise SystemExit("adaptive bundle live sample is incomplete")
           diversity_by_route={row["route"]:row for row in diversity["categories"]}
           diversity_candidates=[tag for tag in preferred if tag in tags and
               diversity_by_route.get(tag,{}).get("recommended_artist_floor_reached") is True and
