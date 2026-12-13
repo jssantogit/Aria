@@ -445,8 +445,11 @@ internal class CoverArtArchive(
         val art: CoverLookup.Found? = when (answer.status) {
             200 -> try {
                 val root = json.parseToJsonElement(answer.body.orEmpty()) as? JsonObject
-                    ?: return CoverLookup.Unavailable
-                val pictures = root["images"] as? JsonArray ?: return CoverLookup.Unavailable
+                val pictures = root?.get("images") as? JsonArray
+                if (pictures == null) {
+                    CatalogDecisionTrace.currentDecision("cover_parse", "malformed_response")
+                    return CoverLookup.Unavailable
+                }
                 val frontImages = pictures.mapNotNull { it as? JsonObject }
                     .filter { entry ->
                         if (entry["front"]?.jsonPrimitive?.booleanOrNull != true ||
@@ -493,12 +496,27 @@ internal class CoverArtArchive(
                             thumb("500") ?: thumb("250") ?: verified)
                     }
                 }
-                if (front == null && frontImages.isNotEmpty()) return CoverLookup.Unavailable
+                if (front == null && frontImages.isNotEmpty()) {
+                    CatalogDecisionTrace.currentDecision("cover_parse", "front_url_unavailable")
+                    return CoverLookup.Unavailable
+                }
+                // A partial malformed array cannot establish a negative cache
+                // entry. Preserve any independently verified Front, though.
+                if (front == null && pictures.any { it !is JsonObject }) {
+                    CatalogDecisionTrace.currentDecision("cover_parse", "malformed_response")
+                    return CoverLookup.Unavailable
+                }
+                CatalogDecisionTrace.currentDecision("cover_parse",
+                    if (front == null) "no_eligible_front" else "verified_front")
                 front
             } catch (_: Exception) {
+                CatalogDecisionTrace.currentDecision("cover_parse", "malformed_response")
                 return CoverLookup.Unavailable
             }
-            404 -> null
+            404 -> {
+                CatalogDecisionTrace.currentDecision("cover_parse", "not_found")
+                null
+            }
             else -> return CoverLookup.Unavailable
         }
         if (!requestAllowed() || !cachePermitted()) return CoverLookup.Unavailable
