@@ -184,6 +184,36 @@ class ListenBrainzPopularityClientTest {
         assertEquals(2, transport.calls)
     }
 
+    @Test fun partialPopularityRecoversSoonerWithoutExpiringCompleteEvidenceEarly() = runBlocking {
+        var now = 100_000L
+        val partial = ListenBrainzPopularityHttpResponse(200,
+            """[{"recording_mbid":"$a","total_listen_count":23,"total_user_count":4},
+            {"recording_mbid":"$b","total_listen_count":null,"total_user_count":null}]""")
+        val complete = ListenBrainzPopularityHttpResponse(200,
+            """[{"recording_mbid":"$a","total_listen_count":23,"total_user_count":4},
+            {"recording_mbid":"$b","total_listen_count":7,"total_user_count":2}]""")
+        val transport = FakeTransport(mutableListOf(partial, complete, complete))
+        val client = ListenBrainzPopularityClient(transport,
+            ListenBrainzRateLimiter(nowMillis = { now }, waitMillis = { now += it }),
+            nowMillis = { now })
+        val first = client.recordingPopularity(listOf(a, b)) as ListenBrainzPopularityFetchResult.Success
+        assertEquals(ListenBrainzPopularityEvidence.Unknown(b), first.observations.last())
+        now += 15L * 60 * 1000 - 1
+        assertTrue((client.recordingPopularity(listOf(b, a)) as ListenBrainzPopularityFetchResult.Success).fromCache)
+        assertEquals(1, transport.calls)
+        now++
+        val recovered = client.recordingPopularity(listOf(b, a)) as ListenBrainzPopularityFetchResult.Success
+        assertEquals(false, recovered.fromCache)
+        assertEquals(ListenBrainzPopularityEvidence.Known(b, 7, 2), recovered.observations.first())
+        assertEquals(2, transport.calls)
+        now += 6L * 60 * 60 * 1000 - 1
+        assertTrue((client.recordingPopularity(listOf(a, b)) as ListenBrainzPopularityFetchResult.Success).fromCache)
+        assertEquals(2, transport.calls)
+        now++
+        assertEquals(false, (client.recordingPopularity(listOf(a, b)) as ListenBrainzPopularityFetchResult.Success).fromCache)
+        assertEquals(3, transport.calls)
+    }
+
     @Test fun retry429OnceWithBoundedWaitThenSucceed() = runBlocking {
         var clock = 0L
         val waits = mutableListOf<Long>()
