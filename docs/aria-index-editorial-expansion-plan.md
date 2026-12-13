@@ -82,7 +82,7 @@ A inspeção direta do catálogo BR confirmou cinco playlists exatas para as tr�
 | Uplifting Trance | Uplifting Trance - Pure Euphoria & Energy | Black Hole Recordings | external | pl.9267a69da5b845a5a6ab6bb3278bc6da |
 | Música Caipira | Música caipira: essenciais | Apple Music | editorial | pl.49e0acaa794846e5b339eabe5cacdc4e |
 
-As duas playlists externas de Uplifting Trance são permitidas individualmente por ID, título, curador, tipo `external` e storefront BR; nenhuma regra genérica para playlists externas foi criada. Os itens continuam sujeitos a revalidação de identidade, trilhas, álbuns e cobertura.
+As duas playlists externas de Uplifting Trance são permitidas individualmente por ID, título, curador, tipo `external` e storefront BR; nenhuma regra genérica para playlists externas foi criada. Os itens continuam sujeitos a revalidação de identidade, trilhas, álbuns e cobertura. Música Caipira tem apenas uma playlist de estilo exata confirmada; seu mínimo de fontes foi reduzido para uma exceção explícita, mas somente se os demais pisos continuarem satisfeitos (12 músicas, 12 álbuns, 8 artistas e 4 lançamentos).
 
 ### Outras pistas ainda não configuradas
 
