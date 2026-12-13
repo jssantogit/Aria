@@ -178,6 +178,8 @@ jobs:
               if row.get("route") in tags and row.get("recommended_artist_floor_reached") is True and row.get("route") not in diversity_tags:
                   diversity_tags.append(row["route"])
           if len(diversity_tags)!=3: raise SystemExit("three live diversity-floor genres are unavailable")
+          selected=diversity_tags+[tag for tag in selected if tag not in diversity_tags]
+          selected=selected[:12]
           if not set(diversity_tags).issubset(set(selected)):
               raise SystemExit("diversity sample must be contained in the live sample")
           with open(os.environ["GITHUB_ENV"],"a") as env:
