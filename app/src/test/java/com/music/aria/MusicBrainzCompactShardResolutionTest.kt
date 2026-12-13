@@ -75,6 +75,46 @@ class MusicBrainzCompactShardResolutionTest {
         assertEquals(r, resolve(candidates=rows.reversed()) { observed(it, if (it.recordingMbid == id(1)) 1 else 99) })
     }
 
+    @Test fun artistDiversityFloorCanStepDownVoteTiersBeforeRepeatingArtists() = runBlocking {
+        val candidates=listOf(
+            row(10,10,100),row(11,10,100),row(12,10,200),row(13,10,200),
+            row(14,9,300),row(15,9,400),row(16,8,500),row(17,7,600),
+            row(18,6,700),row(19,5,800),row(20,4,100),row(21,3,200),
+        )
+        val result=resolve(candidates,limit=12,budget=12)
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.status)
+        assertEquals(8,result.minimumDistinctArtists)
+        assertEquals(8,result.distinctArtistCount)
+        assertTrue(result.artistDiversityFloorReached)
+        assertEquals(listOf(10,10,9,9,8,7,6,5,10,10,4,3),
+            result.candidates.map { it.candidate.netVotes })
+        assertEquals(listOf(100,200,300,400,500,600,700,800,100,200,100,200),
+            result.candidates.map { it.candidate.orderedArtistMbids.first().leastSignificantBits - Long.MIN_VALUE })
+    }
+
+    @Test fun failedLookupsDoNotCountTowardArtistDiversityFloor() = runBlocking {
+        val candidates=(1L..10L).map { row(it,20-it.toInt(),100+it) }
+        val result=resolve(candidates,limit=8,budget=10) {
+            if (it.recordingMbid==id(1) || it.recordingMbid==id(2))
+                MusicBrainzShardLookup.Unavailable
+            else observed(it)
+        }
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS,result.status)
+        assertEquals(10,result.attemptedLookups)
+        assertEquals(2,result.unavailableLookups)
+        assertEquals(8,result.distinctArtistCount)
+        assertTrue(result.artistDiversityFloorReached)
+    }
+
+    @Test fun unresolvedArtistFloorIsReportedWithoutDiscardingBestEffortResults() = runBlocking {
+        val candidates=listOf(row(1,9,100),row(2,8,100),row(3,7,200),row(4,6,200))
+        val result=resolve(candidates,limit=4,budget=4)
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.status)
+        assertEquals(4,result.minimumDistinctArtists)
+        assertEquals(2,result.distinctArtistCount)
+        assertFalse(result.artistDiversityFloorReached)
+    }
+
     @Test fun identityCreditTagAndAudioEvidenceAreHardGates() = runBlocking {
         for (alter in listOf<(MusicBrainzShardCurrentProof) -> MusicBrainzShardCurrentProof>(
             { it.copy(recordingMbid=id(999)) },
