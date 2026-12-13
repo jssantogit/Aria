@@ -19,7 +19,25 @@ UI = Path("app/src/main/java/com/music/aria/ui")
 ROW = re.compile(r'^\s*CanonicalExploreGenre\("([^"]+)",\s*"([^"]+)"(?:,\s*"([^"]+)")?\),\s*$')
 # Reviewed spelling/abbreviation differences, NOT broader/narrower genres.
 # The matching snapshot still must contain the exact official destination.
-MB_LABELS = {"hip-hop": "hip hop", "rnb": "r&b"}
+def read_label_crosswalk(root):
+    source = (root / UI / "CanonicalGenreTaxonomy.kt").read_text(encoding="utf-8")
+    marker = "internal val canonicalMusicBrainzGenreLabels = mapOf("
+    if source.count(marker) != 1:
+        raise ValueError("missing or ambiguous MusicBrainz label table")
+    block = source.split(marker, 1)[1].split("\n)", 1)[0]
+    result = {}
+    for line in block.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r'\s*"([^"]+)" to "([^"]+)",\s*', line)
+        if match is None:
+            raise ValueError("unrecognized MusicBrainz label row: " + line)
+        route, label = match.groups()
+        if route in result or route == label:
+            raise ValueError("duplicate or redundant label row")
+        result[route] = label
+    return result
+
 CONTROL = {"indie pop", "alternative rock", "trap", "house", "neo soul",
            "jazz fusion", "death metal", "black metal", "baroque",
            "indie folk", "dark ambient", "post-punk"}
@@ -63,7 +81,7 @@ def validate_categories(rows):
             seen.add(parent)
             parent = by_route[parent]["parent"]
 
-def join_inventory(rows, official, report, snapshot):
+def join_inventory(rows, official, report, snapshot, labels):
     if report.get("scope") != SCOPE or report.get("snapshot") != snapshot:
         raise ValueError("capacity report snapshot/scope mismatch")
     if report.get("fixed_corpus_control_verified") is not True:
@@ -83,7 +101,7 @@ def join_inventory(rows, official, report, snapshot):
     output = []
     for row in rows:
         route = row["route"]
-        label = MB_LABELS.get(route, route)
+        label = labels.get(route, route)
         item = dict(row, mb_query_candidate=label, mbid=None, official_name=None,
                     evidence_status="unmatched_in_snapshot", capacity=None,
                     publication_status="review_required")
@@ -136,7 +154,10 @@ def main():
     rows = read_categories(args.root)
     report = json.loads(args.capacity_report.read_text(encoding="utf-8"))
     official = taxonomy(args.core, include_ids=True)
-    plan = join_inventory(rows, official, report, args.snapshot)
+    labels = read_label_crosswalk(args.root)
+    if not set(labels) <= {r['route'] for r in rows}:
+        raise ValueError('crosswalk references unknown editorial route')
+    plan = join_inventory(rows, official, report, args.snapshot, labels)
     with args.output.open("x", encoding="utf-8") as file:
         json.dump(plan, file, indent=2, ensure_ascii=False, allow_nan=False)
         file.write("\n")
