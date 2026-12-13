@@ -20,6 +20,8 @@ from catalog_musicbrainz_fast_projection import from_materialized
 from catalog_musicbrainz_roundtrip_bundle import write_bundle
 
 CAP = 1024
+# Must match MusicBrainzDurableBundleStore.MAX_PAYLOAD_BYTES in Android.
+MAX_TOTAL_PAYLOAD_BYTES = 32_000_000
 
 def _snapshot_epoch(snapshot):
     return int(datetime.strptime(snapshot,"%Y%m%d-%H%M%S")
@@ -147,6 +149,8 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         db.close()
     if not results:
         raise ValueError("adaptive policy selected no usable shards")
+    if total_payload_bytes > MAX_TOTAL_PAYLOAD_BYTES:
+        raise ValueError("adaptive bundle exceeds durable installation payload limit")
     count=write_bundle(output,_snapshot_epoch(snapshot),results,generation=generation)
     if count!=len(results):
         raise ValueError("bundle entry count differs from adaptive selection")

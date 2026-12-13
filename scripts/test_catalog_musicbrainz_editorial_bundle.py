@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import UUID
 
 from catalog_musicbrainz_editorial_bundle import build_bundle
+from catalog_musicbrainz_compact_shard import Build
 
 SNAPSHOT="20261210-162346"
 
@@ -85,6 +86,20 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
         self.assertTrue((self.output/"manifest.bin").is_file())
         self.assertTrue((self.output/"shard-0.bin").is_file())
         self.assertEqual(report,json.loads(self.report.read_text()))
+
+    def test_rejects_bundle_over_android_durable_payload_limit(self):
+        payload=b"x"*11
+        result=Build("fits",12,1,0,12,12,payload,
+                     __import__("hashlib").sha256(payload).hexdigest())
+        official={"jazz fusion":("jazz fusion",str(self.genre))}
+        with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
+                   return_value=(official,{})), \
+             patch("catalog_musicbrainz_editorial_bundle.from_materialized",return_value=result), \
+             patch("catalog_musicbrainz_editorial_bundle.MAX_TOTAL_PAYLOAD_BYTES",10):
+            with self.assertRaisesRegex(ValueError,"durable installation payload limit"):
+                build_bundle(self.workspace,self.inventory,self.diversity,
+                             self.output,self.report,SNAPSHOT)
+        self.assertFalse(self.output.exists())
 
     def test_rejects_route_identity_or_snapshot_mismatch_before_writing(self):
         wrong=dict(self.inventory)
