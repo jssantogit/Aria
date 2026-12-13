@@ -174,6 +174,14 @@ private val catalogAttributeKeys = setOf("catalogFlow", "catalogProvider", "surf
         "parentCatalogFlow", "snapshotRef", "moduleCount", "pendingCount", "rejectedCount", "pageCount",
         "declaredImageRef", "imageRequestRef", "roomRef", "cursorRef", "nextCursorRef", "layout", "limit", "offset", "sourceTotal", "nextOffset", "hasNext",
         "parsedRows", "selectedRows", "attempts", "roomKind", "unresolvedReferences", "distinctCandidates", "roomFailures", "range", "fromCache", "evidenceKnown", "evidenceUnknown", "httpStatus", "count_requested")
+// These fields are emitted by the installed-index package/manifest trace.
+// Keep numeric fields typed and bounded; never project raw file paths or IDs.
+private val indexNumericKeys = setOf("entryCount", "generation", "packageBytes",
+    "reusedShardCount", "shardIndex", "shardCount", "localGeneration",
+    "remoteGeneration", "lastSuccessfulCheck")
+private val indexFallbackReasons = setOf("manifest_missing_or_unreadable", "signature_missing_or_unreadable",
+    "signature_manifest_or_floor_rejected", "generation_mismatch", "entry_count_mismatch",
+    "package_size_limit", "shard_missing", "shard_size_mismatch")
 private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "failureKind", "duration", "catalogFlow", "parentCatalogFlow", "genreRef", "genreLabel")
 private val frameAttributeKeys = setOf("context", "frames", "overBudget", "overBudgetPercent", "p50Ms", "p90Ms", "p95Ms", "p99Ms", "maxMs", "over33Ms", "over50Ms", "over100Ms", "over250Ms", "over500Ms", "refreshRateHz", "frameBudgetMs")
 private val stallAttributeKeys = setOf("severity", "duration")
@@ -189,7 +197,14 @@ internal fun catalogDecisionAttributes(line: String, eventName: String): Map<Str
     return typedAttributePattern.findAll(line).mapNotNull { match ->
             val key = match.groupValues[1]
             val value = match.groupValues[2]
-            if (key in keys || (eventName == "catalog_decision_v1" && key.startsWith("count_") &&
+            val indexField = eventName == "catalog_decision_v1" && when {
+                key in indexNumericKeys -> value.toLongOrNull()?.let { it >= 0L } == true ||
+                    (key in setOf("localGeneration", "remoteGeneration") && value == "none")
+                key == "fallbackAvailable" -> value == "true" || value == "false"
+                key == "fallbackReason" -> value in indexFallbackReasons
+                else -> false
+            }
+            if (key in keys || indexField || (eventName == "catalog_decision_v1" && key.startsWith("count_") &&
                 (value.toLongOrNull() != null || value == "true" || value == "false" || key == "count_reason" || key == "count_read"))) key to value else null
         }.toMap()
 }
