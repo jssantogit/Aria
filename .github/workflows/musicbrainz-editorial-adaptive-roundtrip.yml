@@ -28,6 +28,9 @@ jobs:
           for pattern in \
             'test_catalog_musicbrainz_editorial*.py' \
             'test_catalog_musicbrainz_fast*.py' \
+            'test_catalog_musicbrainz_compact*.py' \
+            'test_catalog_musicbrainz_shard_projection.py' \
+            'test_catalog_musicbrainz_roundtrip_bundle.py' \
             'test_catalog_musicbrainz_single_pass.py' \
             'test_catalog_musicbrainz_native_decoder.py' \
             'test_catalog_musicbrainz_taxonomy_seed.py' \
@@ -147,6 +150,7 @@ jobs:
           assert inventory["editorial_categories"]==333
           assert inventory["matched"]==316 and inventory["unmatched"]==17
           assert len(diversity["categories"])==333
+          assert count>=2
           assert bundle["bundle_entries"]==count and bundle["shards_approved"]==0
           assert bundle["payload_bytes"]<=32_000_000
           tags=[props[f"entry.{i}.tag"] for i in range(count)]
