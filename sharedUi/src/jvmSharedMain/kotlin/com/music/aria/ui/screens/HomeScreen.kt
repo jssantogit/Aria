@@ -538,9 +538,8 @@ fun HomeScreen(
                         // not guessed listening history. Keep the editorial hero
                         // in the first slot, then insert one native square card.
                         continueShelf?.let { add(if (isEmpty()) 0 else 1, it) }
-                        categoryNavigationShelf?.let {
-                            add(if (isEmpty()) 0 else 1, it)
-                        }
+                        // Navigation is the final module, after music discovery and all supplements.
+                        categoryNavigationShelf?.let { add(it) }
                     }
                     itemsIndexedShelves(
                         shelves = visibleShelves,
@@ -1106,15 +1105,12 @@ data class HomeHeaderAction(val label: String, val onClick: () -> Unit)
  * not in another floating pill above the feed.
  */
 /**
- * Genre detail has an independent 40dp floating Back above its in-list
- * title. The Library's 32dp category gutter is NOT sufficient here:
- * the K in "K-pop" would sit beneath the overlapping Back touch target.
- * Reserve that target plus a small optical gap without changing Library.
+ * Genre detail clears the floating Back vertically via homeTitleTopInset.
+ * The title uses the same horizontal gutter as the shelves, not a second
+ * inset for a control on the preceding row.
  */
 internal fun homePushedGenreTitleLeadingInset(): Dp =
-    // The global 40dp toolbar button lives in the Android host; sharedUi
-    // cannot depend on app-only AppleFloatingControlMetrics.
-    NativePageHeaderMetrics.pushedTitleStartInset + 36.dp
+    0.dp
 
 @Composable
 fun HomeTitle(
@@ -1147,7 +1143,6 @@ fun HomeTitle(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // The pushed genre uses the same native category gutter as Library.
         // An optional in-feed Back remains supported for legacy callers.
         if (onBack != null) {
             NativeHomeHeaderIconAction(
