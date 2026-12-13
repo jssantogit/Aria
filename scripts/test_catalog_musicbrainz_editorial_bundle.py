@@ -53,8 +53,9 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
                 {"route":"unmatched","mbid":None,"mb_query_candidate":None,"evidence_status":"unmatched_in_snapshot"},
             ],
         }
-        tier={"status":"fits","eligible_pool":12,"complete_tier_candidates":12,
-              "cutoff_votes":1,"strictly_above_cutoff":0,"tied_at_cutoff":12}
+        tier={"status":"fits","cap":1024,"eligible_pool":12,"complete_tier_candidates":12,
+              "cutoff_votes":1,"strictly_above_cutoff":0,"tied_at_cutoff":12,
+              "diversity":{"distinct_artists":12},"artist_floor_8_possible":True}
         self.diversity={
             "scope":"editorial_artist_diversity_planning_only","snapshot":SNAPSHOT,
             "shards_approved":0,"categories":[
@@ -98,6 +99,7 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
     def test_rejects_recommended_target_without_a_complete_tier(self):
         bad=json.loads(json.dumps(self.diversity))
         bad["categories"][0]["tiers"]["12"]["complete_tier_candidates"]=11
+        bad["categories"][0]["recommended_candidate_rows"]=11
         official={"jazz fusion":("jazz fusion",str(self.genre))}
         with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
                    return_value=(official,{})):
