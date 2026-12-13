@@ -290,6 +290,23 @@ internal val canonicalExploreSubgenres: List<CanonicalExploreGenre> = listOf(
 internal val canonicalAllExploreGenres: List<CanonicalExploreGenre> =
     canonicalExploreGenres + canonicalExploreSubgenres
 
+/**
+ * Explicit source spelling crosswalk. These are NOT parent/child synonyms,
+ * nor evidence that the official genre or a signed descriptor exists.
+ * The editorial inventory reads this same table instead of maintaining a
+ * second list. Keep provider-native identities untouched.
+ */
+internal val canonicalMusicBrainzGenreLabels = mapOf(
+    "hip-hop" to "hip hop",
+    "rnb" to "r&b",
+    "alt-country" to "alternative country",
+)
+
+internal fun canonicalMusicBrainzGenreLabel(tag: String): String? =
+    canonicalAllExploreGenres.firstOrNull { it.tag == tag }?.let {
+        canonicalMusicBrainzGenreLabels[it.tag] ?: it.tag
+    }
+
 /** Frozen #227 matrix. Do not replace sparse categories after observing live results. */
 internal val idmParityMainGenres = listOf(
     "pop", "rock", "hip-hop", "electronic", "jazz", "k-pop", "metal", "rnb", "folk",
