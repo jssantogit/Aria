@@ -63,11 +63,11 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
             "recommendation_summary":{"matched_categories":1,"target_distribution":{"12":1},
                 "artist_floor_reached":1,"best_effort_without_floor":0,"skipped":0,"candidate_rows":12},
             "categories":[
-                {"route":"jazz fusion","matched":True,"recommended_target":12,
+                {"route":"jazz fusion","matched":True,"evidence_status":"exact_official","recommended_target":12,
                  "recommendation_reason":"artist_floor","recommended_candidate_rows":12,
                  "recommended_distinct_artists":12,"recommended_artist_floor_reached":True,
                  "tiers":{"12":tier}},
-                {"route":"unmatched","matched":False,"recommended_target":None,
+                {"route":"unmatched","matched":False,"evidence_status":"unmatched_in_snapshot","recommended_target":None,
                  "recommendation_reason":"unmatched_no_mbid","tiers":None},
             ],
         }
