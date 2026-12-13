@@ -175,6 +175,25 @@ class AmsTrackGenreAndHeroLiveTest {
         println("AMS_EDITORIAL_ROUTE|summary|total=${categories.size}|configured=$supported|notConfigured=${categories.size-supported}")
     }
 
+    private fun editorialCoverageStatus(
+        role: String, read: String, admitted: Boolean, meetsStyleTarget: Boolean,
+    ): String = when {
+        read == "partial" -> "partial"
+        read != "complete" -> "unavailable"
+        !admitted -> "not_admitted"
+        role == "style" && meetsStyleTarget -> "rich"
+        role == "style" -> "below_target"
+        else -> "observed"
+    }
+
+    @Test fun primaryCuratorsAreNotJudgedByTheSubgenreTarget() {
+        assertEquals("observed", editorialCoverageStatus("curator","complete",true,false))
+        assertEquals("rich", editorialCoverageStatus("style","complete",true,true))
+        assertEquals("below_target", editorialCoverageStatus("style","complete",true,false))
+        assertEquals("partial", editorialCoverageStatus("style","partial",true,true))
+        assertEquals("not_admitted", editorialCoverageStatus("style","complete",false,true))
+    }
+
     /** Bounded explicit batches. Unsupported, failed, partial and complete
      * routes have distinct outcomes; only a real landing supplies counts. */
     @Test fun editorialCoverageBatch(): Unit = runBlocking {
@@ -232,12 +251,12 @@ class AmsTrackGenreAndHeroLiveTest {
             val shelves = (display.state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
             val quality = measureCatalogSurface(shelves,::amsQualityKind)
             val read = if (outcome is AppleMusicWebOutcome.Complete) "complete" else "partial"
-            val status = when {
-                read == "partial" -> "partial"
-                display.editorialProvider == key && quality.meetsStyleTarget -> "rich"
-                else -> "below_target"
-            }
-            println("AMS_EDITORIAL_AUDIT|tag=$tag|read=$read|status=$status|admitted=${display.editorialProvider==key}|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+            val role = if (tag in com.music.aria.ui.amsEditorialStyleParents) "style" else "curator"
+            val status = editorialCoverageStatus(
+                role=role, read=read, admitted=display.editorialProvider==key,
+                meetsStyleTarget=quality.meetsStyleTarget,
+            )
+            println("AMS_EDITORIAL_AUDIT|tag=$tag|role=$role|read=$read|status=$status|admitted=${display.editorialProvider==key}|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
         }
         println("AMS_EDITORIAL_AUDIT|summary|requested=${tags.size}")
     }
