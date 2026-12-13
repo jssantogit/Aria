@@ -7,7 +7,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Small, curated navigation taxonomy. These are well-established musical
+ * Curated navigation taxonomy. These are well-established musical
  * styles, NOT provider records or proof that a source has matching releases.
  * Providers still need to return actual evidence for every editorial shelf.
  *
@@ -168,6 +168,8 @@ internal val canonicalExploreSubgenres: List<CanonicalExploreGenre> = listOf(
     CanonicalExploreGenre("neoclassical metal", "Neoclassical Metal", "metal"),
     CanonicalExploreGenre("melodic death metal", "Melodic Death Metal", "death metal"),
     CanonicalExploreGenre("technical death metal", "Technical Death Metal", "death metal"),
+    // Recognized editorial style; the signed index still needs an exact native descriptor.
+    CanonicalExploreGenre("progressive death metal", "Progressive Death Metal", "death metal"),
     CanonicalExploreGenre("brutal death metal", "Brutal Death Metal", "death metal"),
     CanonicalExploreGenre("old school death metal", "Old School Death Metal", "death metal"),
     CanonicalExploreGenre("blackened death metal", "Blackened Death Metal", "death metal"),
@@ -287,6 +289,7 @@ internal fun canonicalExploreGenreRelationsShelf(
     val categories = (canonicalAllExploreGenres + discovered).distinctBy { it.tag }
     // Resolve again against the current snapshot, not an obsolete navigation object.
     val current = categories.firstOrNull { it.tag == genre.tag } ?: return null
+    // Exactly one edge: never recursively flatten descendants into this shelf.
     val children = categories.filter { it.parentTag == current.tag && it.tag != current.tag }
     val neighbours = children.ifEmpty {
         val parent = current.parentTag?.takeIf { tag -> categories.any { it.tag == tag } }
