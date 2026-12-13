@@ -1730,8 +1730,15 @@ private fun AriaApp(
     val musicBrainzCommunityRows = com.music.aria.ui.rememberMusicBrainzCommunityRows(
         viewModel, activeMusicBrainzCommunityTag,
     )
+    val amsSignedIndexSupplement = selectedTab == TAB_EXPLORE &&
+        activeGenrePagingTag?.let { tag ->
+            com.music.aria.ui.shouldSupplementAmsWithSignedIndex(
+                tag, catalogEditorialOrder, catalogRuntime.amsEditorial.genres[tag],
+            )
+        } == true
     val musicBrainzIndexResolution = com.music.aria.ui.rememberMusicBrainzInstalledIndexResolution(
-        viewModel, activeMusicBrainzCommunityTag,
+        viewModel, if (amsSignedIndexSupplement) activeGenrePagingTag else activeMusicBrainzCommunityTag,
+        amsSupplement = amsSignedIndexSupplement,
     )
     val canonicalGenreDisplay = com.music.aria.ui.projectCanonicalGenreDisplay(
         tag = activeCanonicalGenre?.tag,
@@ -2863,8 +2870,10 @@ private fun AriaApp(
                     )
                     return@click
                 }
-                genreMbOwnsReleases && item.browseId?.startsWith("catalog:RECORDING:") == true -> {
-                    viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution)?.let { communityMetadataRecording = it }
+                (genreMbOwnsReleases || genreAmsOwnsReleases && amsSignedIndexSupplement) &&
+                    item.browseId?.startsWith("catalog:RECORDING:") == true -> {
+                    viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution,
+                        signedOnly = genreAmsOwnsReleases)?.let { communityMetadataRecording = it }
                     return@click
                 }
                 genreAmsOwnsReleases && label != null &&
@@ -5083,8 +5092,10 @@ private fun AriaApp(
                                                 viewModel.discogsNativeCatalog.currentCommunityGenreRecordingSelection(
                                                     tag, label, item, discogsGenrePopularity.community,
                                                 )
-                                            genreMbOwnsReleases ->
-                                                viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution)
+                                            (genreMbOwnsReleases || genreAmsOwnsReleases && amsSignedIndexSupplement) &&
+                                                item.browseId?.startsWith("catalog:RECORDING:") == true ->
+                                                viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution,
+                                                    signedOnly = genreAmsOwnsReleases)
                                             else -> null
                                         }
                                         if (proof == null) LongPressOrigin.consume()?.releaseLift()
@@ -7734,7 +7745,10 @@ private fun AriaApp(
                         )?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
                             it, "Abrir álbum", com.music.aria.ui.discogsNativeAttributionUrl("discogs:release:${it.releaseId}"),
                         ) }
-                    genreMbOwnsReleases -> viewModel.currentMusicBrainzCommunityActionSelection(tag, card, musicBrainzIndexResolution)?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
+                    (genreMbOwnsReleases || genreAmsOwnsReleases && amsSignedIndexSupplement) &&
+                        card.browseId?.startsWith("catalog:RECORDING:") == true ->
+                        viewModel.currentMusicBrainzCommunityActionSelection(tag, card, musicBrainzIndexResolution,
+                            signedOnly = genreAmsOwnsReleases)?.let { com.music.aria.ui.screens.GenreCommunityHeldProof(
                         it, "Ver detalhes", "https://musicbrainz.org/recording/${it.musicBrainzId}",
                     ) }
                     else -> null
