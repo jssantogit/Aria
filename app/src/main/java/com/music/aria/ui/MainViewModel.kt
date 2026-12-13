@@ -4443,6 +4443,7 @@ data class MusicBrainzGenreDiscoverySession(
 
     fun loadCanonicalGenreSupplement(tag: String, force: Boolean = false) {
         val selected = canonicalAllExploreGenres.firstOrNull { it.tag == tag } ?: return
+        val query = canonicalMusicBrainzGenreLabel(tag) ?: return
         val gate = ProviderRuntime.gateOrNull()
         val ticket = gate?.open(
             ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
@@ -4454,7 +4455,7 @@ data class MusicBrainzGenreDiscoverySession(
         val chartTicket = gate.open(
             ProviderCapability.CHART_MOST_PLAYED, BuiltInProviderKeys.LISTENBRAINZ,
         )
-        val fingerprint = "$tag:popular=${chartTicket != null}"
+        val fingerprint = "$tag:$query:popular=${chartTicket != null}"
         val now = System.currentTimeMillis()
         val previousTicketCurrent = genreSupplementTicket?.let(gate::accept) == true
         val previousChartCurrent = chartTicket == null ||
@@ -4481,7 +4482,7 @@ data class MusicBrainzGenreDiscoverySession(
         }
         genreSupplementJob = viewModelScope.launch(Dispatchers.IO) {
             val artists = try {
-                musicBrainzEditorialSearch.searchArtistsForTag(selected.tag, 18)
+                musicBrainzEditorialSearch.searchArtistsForTag(query, 18)
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { null }
             if (!gate.accept(ticket) || !genreSupplementEpoch.isCurrent(generation))
@@ -4508,7 +4509,7 @@ data class MusicBrainzGenreDiscoverySession(
 
             if (chartTicket == null) return@launch
             val tagged = try {
-                musicBrainzEditorialSearch.searchRecordingsForTag(selected.tag, 40)
+                musicBrainzEditorialSearch.searchRecordingsForTag(query, 40)
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { null }
             if (!gate.accept(ticket) || !gate.accept(chartTicket) ||
