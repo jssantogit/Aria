@@ -133,7 +133,7 @@ class PrivateReleaseTransactionTest(unittest.TestCase):
         packed = self.root / "bundle-1.bin"
         pack(self.bundle, packed, 1)
         original = packed.read_bytes()
-        for bad in (original[:-1], original+b"x", original[:10]+b"\\x00\\x02"+original[12:]):
+        for bad in (original[:-1], original+b"x", original[:10]+bytes((0,2))+original[12:]):
             packed.write_bytes(bad)
             destination = self.root / "invalid-unpack"
             with self.assertRaises(ValueError):

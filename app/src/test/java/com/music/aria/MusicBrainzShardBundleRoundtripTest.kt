@@ -29,7 +29,7 @@ class MusicBrainzShardBundleRoundtripTest {
         assumeTrue(!location.isNullOrBlank())
         val directory=Path.of(requireNotNull(location))
         val expected=Properties().apply {
-            Files.newInputStream(directory.resolve("expected.properties")).use { load(it) }
+            Files.newBufferedReader(directory.resolve("expected.properties"), Charsets.UTF_8).use { load(it) }
         }
         fun number(name:String)=requireNotNull(expected.getProperty(name)).toInt()
         val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()
@@ -389,7 +389,7 @@ class MusicBrainzShardBundleRoundtripTest {
         assumeTrue(!location.isNullOrBlank())
         val directory=Path.of(requireNotNull(location))
         val expected=Properties().apply {
-            Files.newInputStream(directory.resolve("expected.properties")).use { load(it) }
+            Files.newBufferedReader(directory.resolve("expected.properties"), Charsets.UTF_8).use { load(it) }
         }
         val count=requireNotNull(expected.getProperty("entries")).toInt()
         val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()

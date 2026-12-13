@@ -131,7 +131,7 @@ def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
 
 
 def validate(expected_path, result_path, required, require_live=False, required_live=None, required_diversity=0):
-    values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="ascii").splitlines())
+    values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="utf-8").splitlines())
     count = int(values["entries"])
     rows = sum(int(values[f"entry.{i}.rows"]) for i in range(count))
     if count != required:

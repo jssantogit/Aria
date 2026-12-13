@@ -67,7 +67,7 @@ def main():
     p.add_argument("--live-count", type=int, default=12)
     p.add_argument("--diversity-count", type=int, default=3)
     args = p.parse_args()
-    properties = dict(line.split("=", 1) for line in args.properties.read_text(encoding="ascii").splitlines())
+    properties = dict(line.split("=", 1) for line in args.properties.read_text(encoding="utf-8").splitlines())
     inventory = json.loads(args.inventory.read_text(encoding="utf-8"))
     diversity = json.loads(args.diversity.read_text(encoding="utf-8"))
     if inventory["snapshot"] != diversity["snapshot"]:

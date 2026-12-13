@@ -90,6 +90,23 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
         self.assertTrue((self.output/"shard-0.bin").is_file())
         self.assertEqual(report,json.loads(self.report.read_text()))
 
+    def test_utf8_official_tag_survives_bundle_roundtrip_properties(self):
+        tag = "tropicália"
+        self.db.execute("UPDATE tag SET name=?", (tag,))
+        self.db.execute("UPDATE workspace_genre SET tag=?", (tag,))
+        self.db.execute("UPDATE workspace_tier SET tag=?", (tag,))
+        self.db.commit()
+        self.inventory["categories"][0].update(route=tag, mb_query_candidate=tag)
+        self.diversity["categories"][0]["route"] = tag
+        official={tag:(tag,str(self.genre))}
+        with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
+                   return_value=(official,{})):
+            build_bundle(self.workspace,self.inventory,self.diversity,
+                         self.output,self.report,SNAPSHOT)
+        properties=dict(line.split("=",1) for line in
+                        (self.output/"expected.properties").read_text(encoding="utf-8").splitlines())
+        self.assertEqual(tag,properties["entry.0.tag"])
+
     def test_rejects_bundle_over_android_durable_payload_limit(self):
         payload=b"x"*11
         result=Build("fits",12,1,0,12,12,payload,

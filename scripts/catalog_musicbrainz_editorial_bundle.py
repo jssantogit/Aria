@@ -181,7 +181,7 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
     count=write_bundle(output,_snapshot_epoch(snapshot),results,generation=generation)
     if count!=len(results):
         raise ValueError("bundle entry count differs from adaptive selection")
-    properties=dict(line.split("=",1) for line in (output/"expected.properties").read_text(encoding="ascii").splitlines())
+    properties=dict(line.split("=",1) for line in (output/"expected.properties").read_text(encoding="utf-8").splitlines())
     if int(properties.get("entries","-1"))!=count:
         raise ValueError("bundle expected-properties count mismatch")
     ordered=sorted(results,key=lambda item:(item[0].bytes,item[2]))
