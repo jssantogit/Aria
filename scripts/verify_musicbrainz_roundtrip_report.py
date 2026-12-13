@@ -130,7 +130,7 @@ def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
     }
 
 
-def validate(expected_path, result_path, required, require_live=False, required_live=None, required_diversity=0):
+def validate(expected_path, result_path, required, require_live=False, required_live=None, required_diversity=0, require_packed=False):
     values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="utf-8").splitlines())
     count = int(values["entries"])
     rows = sum(int(values[f"entry.{i}.rows"]) for i in range(count))
@@ -165,6 +165,11 @@ def validate(expected_path, result_path, required, require_live=False, required_
     durable = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_DURABLE ")]
     if durable != [DURABLE_PATTERN.format(count=count)]:
         raise ValueError("durable bundle persistence/re-authentication proof missing or inconsistent")
+    packed = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_PACKED ")]
+    if require_packed and packed != [f"MB_ROUNDTRIP_PACKED entries={count} payload_matches=true"]:
+        raise ValueError("packed transport roundtrip proof missing or inconsistent")
+    if not require_packed and packed:
+        raise ValueError("unexpected packed transport proof")
     authorization = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_AUTHORIZATION ")]
     if len(authorization) != 1:
         raise ValueError("authorization proof missing or duplicated")
@@ -240,11 +245,12 @@ if __name__ == "__main__":
     parser.add_argument("result", type=Path)
     parser.add_argument("--count", type=int, required=True)
     parser.add_argument("--require-live", action="store_true")
+    parser.add_argument("--require-packed", action="store_true")
     parser.add_argument("--live-count", type=int)
     parser.add_argument("--diversity-count", type=int, default=0)
     args = parser.parse_args()
     count, rows, live = validate(args.expected, args.result, args.count, args.require_live,
-                                 args.live_count, args.diversity_count)
+                                 args.live_count, args.diversity_count, args.require_packed)
     print(f"MB_ROUNDTRIP_VERIFIED entries={count} rows={rows}")
     if live is not None:
         print(

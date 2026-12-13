@@ -73,3 +73,13 @@ def unpack(source, destination, count):
         import shutil
         shutil.rmtree(destination)
         raise
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--destination", type=Path, required=True)
+    parser.add_argument("--count", type=int, required=True)
+    args = parser.parse_args()
+    pack(args.source, args.destination, args.count)
+    print(f"MB_PACKED_PROOF entries={args.count} bytes={args.destination.stat().st_size}")

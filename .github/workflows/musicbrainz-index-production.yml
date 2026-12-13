@@ -261,6 +261,11 @@ jobs:
           openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
           openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
           openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+          if [ "${{ steps.select.outputs.bootstrap }}" != true ]; then
+            packed="$bundle/bundle-$ARIA_MB_SHARD_BUNDLE_COUNT.bin"
+            python3 scripts/aria_index_packed_transport.py --source "$bundle" --destination "$packed" --count "$ARIA_MB_SHARD_BUNDLE_COUNT"
+            echo "ARIA_MB_PACKED_PROOF=$packed" >> "$GITHUB_ENV"
+          fi
       - name: Kotlin roundtrip; new snapshots require current live evidence
         if: steps.select.outputs.action == 'generate'
         env:
@@ -272,13 +277,14 @@ jobs:
             :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest'
           proof=()
           if [ "$ARIA_MB_SHARD_LOOKUP_LIVE" = 1 ]; then
-            proof+=(--require-live --live-count "$ARIA_MB_SHARD_LIVE_COUNT" --diversity-count "$ARIA_MB_SHARD_DIVERSITY_COUNT")
+            proof+=(--require-packed --require-live --live-count "$ARIA_MB_SHARD_LIVE_COUNT" --diversity-count "$ARIA_MB_SHARD_DIVERSITY_COUNT")
           fi
           python3 scripts/verify_musicbrainz_roundtrip_report.py \
             "$ARIA_MB_SHARD_BUNDLE_DIR/expected.properties" \
             app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml \
             --count "$ARIA_MB_SHARD_BUNDLE_COUNT" "${proof[@]}"
           rm -f "$ARIA_MB_SHARD_BUNDLE_DIR/public.der"
+          if [ -n "${ARIA_MB_PACKED_PROOF:-}" ]; then rm -f "$ARIA_MB_PACKED_PROOF"; fi
       - name: Sign only validated candidate with production key
         if: steps.select.outputs.action == 'generate'
         env:
