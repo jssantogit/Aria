@@ -1,0 +1,32 @@
+name: MusicBrainz genre taxonomy API · schema probe
+on:
+  push:
+    branches: [experiment/aria-index-fast-export-20261213]
+    paths: ['.github/workflows/musicbrainz-taxonomy-api-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect official paginated JSON contract without exceeding rate limit
+        run: |
+          python3 - <<'PY'
+          import json,time,urllib.request
+          base="https://musicbrainz.org/ws/2/genre/all?fmt=json&limit=100&offset="
+          headers={"User-Agent":"Aria-Index/1.0 (https://github.com/jssantogit/Aria)"}
+          pages=[]
+          for offset in (0,100):
+              req=urllib.request.Request(base+str(offset),headers=headers)
+              with urllib.request.urlopen(req,timeout=30) as response:
+                  payload=json.load(response)
+                  print("MB_GENRE_API_PAGE",json.dumps({
+                      "offset":offset,"status":response.status,
+                      "keys":sorted(payload.keys()),
+                      "sample":next((v[:1] for v in payload.values() if isinstance(v,list)),None)
+                  },ensure_ascii=False))
+                  pages.append(payload)
+              if offset==0: time.sleep(1.1)
+          assert pages[0]!=pages[1]
+          PY
