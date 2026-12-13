@@ -72,6 +72,11 @@ def build(genre,tag,snapshot,target,candidates,cap=MAX_ROWS):
             return Build("tie_overflow",eligible,cutoff,above,tied,above+tied,None,None)
         selected=rows[:above+tied]
         status="fits"
+    return encode_selection(genre,tag,snapshot,target,status,eligible,cutoff,above,tied,selected)
+
+def encode_selection(genre,tag,snapshot,target,status,eligible,cutoff,above,tied,selected):
+    """Internal shared wire encoder. Callers must validate complete selection."""
+    tag_bytes=tag.encode('utf-8')
     header=struct.pack(">8sHq16sH",b"ARIAMBTG",1,snapshot,genre.bytes,len(tag_bytes))+tag_bytes
     payload=bytearray(header+struct.pack(">HiiHHH",target,eligible,cutoff or 0,above,tied,len(selected)))
     for r in selected:
