@@ -308,6 +308,7 @@ internal val canonicalMusicBrainzGenreLabels = mapOf(
     "nu-disco" to "nu disco",
     "samba rock" to "samba-rock",
     "synthpop" to "synth-pop",
+    "uplifting trance" to "melodic trance",
 )
 
 internal fun canonicalMusicBrainzGenreLabel(tag: String): String? =

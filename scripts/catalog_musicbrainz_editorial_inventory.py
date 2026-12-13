@@ -20,7 +20,7 @@ SOURCES = {
 }
 UI = Path("app/src/main/java/com/music/aria/ui")
 ROW = re.compile(r'^\s*CanonicalExploreGenre\("([^"]+)",\s*"([^"]+)"(?:,\s*"([^"]+)")?\),\s*$')
-# Reviewed spelling/abbreviation differences, NOT broader/narrower genres.
+# Reviewed equivalent names, NOT broader/narrower genres.
 # The matching snapshot still must contain the exact official destination.
 def read_label_crosswalk(root):
     source = (root / UI / "CanonicalGenreTaxonomy.kt").read_text(encoding="utf-8")
@@ -45,6 +45,7 @@ CONTROL = {"indie pop", "alternative rock", "trap", "house", "neo soul",
            "jazz fusion", "death metal", "black metal", "baroque",
            "indie folk", "dark ambient", "post-punk"}
 POWER_METAL_ID = "f0b0aa5f-ed81-456b-85ab-492002a29eeb"
+MELODIC_TRANCE_ID = "13e409d0-fe4a-4dd4-a957-6e06462b085f"
 SCOPE = "official_taxonomy_snapshot_eligible_capacity_aggregate"
 
 def read_categories(root):
@@ -114,6 +115,8 @@ def join_inventory(rows, official, report, snapshot, labels):
                 raise ValueError("invalid official MBID")
             if route == "power metal" and gid != POWER_METAL_ID:
                 raise ValueError("unexpected Power Metal MBID")
+            if route == "uplifting trance" and gid != MELODIC_TRANCE_ID:
+                raise ValueError("unexpected Melodic Trance MBID")
             stats = counts[label]
             if stats["official_name"] != name:
                 raise ValueError("official name mismatch")

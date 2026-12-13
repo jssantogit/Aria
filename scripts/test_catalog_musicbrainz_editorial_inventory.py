@@ -19,6 +19,7 @@ class EditorialInventoryTest(unittest.TestCase):
         self.assertEqual("hip hop", labels["hip-hop"])
         self.assertEqual("r&b", labels["rnb"])
         self.assertEqual("alternative country", labels["alt-country"])
+        self.assertEqual("melodic trance", labels["uplifting trance"])
         self.assertEqual({
             "cold wave": "coldwave", "euro disco": "euro-disco",
             "italo disco": "italo-disco", "nu-disco": "nu disco",
@@ -124,6 +125,24 @@ class EditorialInventoryTest(unittest.TestCase):
             (root / "capacity.json").write_text("{}")
             with self.assertRaisesRegex(ValueError, "integrity mismatch"):
                 read_verified_workspace(root, snapshot)
+
+    def test_melodic_trance_requires_verified_identity(self):
+        row = {"route": "uplifting trance", "title": "Uplifting Trance",
+               "parent": "trance", "primary_shortcut": False}
+        report = {"scope": SCOPE, "snapshot": "20261210-162346",
+                  "fixed_corpus_control_verified": True,
+                  "scenarios": [{"tag": "melodic trance", "official_name": "melodic trance",
+                                 "positive": 20, "eligible_positive": 16, "eligible_two_or_more": 12}],
+                  "capacity": [{"tag": "melodic trance", "target": 12, "cap": 1024, "status": "fits"}]}
+        labels = {"uplifting trance": "melodic trance"}
+        gid = "13e409d0-fe4a-4dd4-a957-6e06462b085f"
+        plan = join_inventory([row], {"melodic trance": ("melodic trance", gid)},
+                              report, report["snapshot"], labels)
+        self.assertEqual(gid, plan["categories"][0]["mbid"])
+        self.assertEqual(0, plan["shards_approved"])
+        with self.assertRaisesRegex(ValueError, "Melodic Trance MBID"):
+            join_inventory([row], {"melodic trance": ("melodic trance", str(UUID(int=1)))},
+                           report, report["snapshot"], labels)
 
     def test_wrong_power_metal_identity_fails(self):
         rows = [{"route": "power metal", "title": "Power Metal", "parent": "metal",
