@@ -302,6 +302,12 @@ internal val canonicalMusicBrainzGenreLabels = mapOf(
     "alt-country" to "alternative country",
     "regional mexican" to "regional mexicano",
     "corridos tumbados" to "corrido tumbado",
+    "cold wave" to "coldwave",
+    "euro disco" to "euro-disco",
+    "italo disco" to "italo-disco",
+    "nu-disco" to "nu disco",
+    "samba rock" to "samba-rock",
+    "synthpop" to "synth-pop",
 )
 
 internal fun canonicalMusicBrainzGenreLabel(tag: String): String? =

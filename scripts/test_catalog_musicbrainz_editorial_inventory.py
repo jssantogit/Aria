@@ -14,6 +14,12 @@ class EditorialInventoryTest(unittest.TestCase):
         self.assertEqual("hip hop", labels["hip-hop"])
         self.assertEqual("r&b", labels["rnb"])
         self.assertEqual("alternative country", labels["alt-country"])
+        self.assertEqual({
+            "cold wave": "coldwave", "euro disco": "euro-disco",
+            "italo disco": "italo-disco", "nu-disco": "nu disco",
+            "samba rock": "samba-rock", "synthpop": "synth-pop",
+        }, {route: labels[route] for route in (
+            "cold wave", "euro disco", "italo disco", "nu-disco", "samba rock", "synthpop")})
         by_route = {r["route"]: r for r in rows}
         self.assertEqual(len(rows), len(by_route))
         self.assertNotIn("hard metal", by_route)
