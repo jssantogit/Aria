@@ -27,6 +27,7 @@ import kotlinx.serialization.json.Json
 import java.util.Locale
 
 internal const val LISTENBRAINZ_PUBLIC_TTL_MS = 6L * 60 * 60 * 1_000
+private const val LISTENBRAINZ_INCOMPLETE_TTL_MS = 15L * 60 * 1_000
 
 /** Read-only popularity: public batch and sitewide reads; protected artist ranking requires independent opt-in. */
 internal interface ListenBrainzPopularityTransport {
@@ -341,7 +342,7 @@ internal class ListenBrainzPopularityClient(
     ): Long =
         if (value.recordings.isNotEmpty() &&
             listenBrainzSitewideSnapshotIsCurrent(range, value.lastUpdatedSeconds, nowMs)
-        ) LISTENBRAINZ_PUBLIC_TTL_MS else 15L * 60L * 1_000L
+        ) LISTENBRAINZ_PUBLIC_TTL_MS else LISTENBRAINZ_INCOMPLETE_TTL_MS
 
     /**
      * Explicit sitewide time-window discovery. Rankings are independent from
@@ -464,7 +465,8 @@ internal class ListenBrainzPopularityClient(
             }
         }) { flow, result ->
             when (result) {
-                is ListenBrainzArtistTopFetchResult.Success -> flow.attributes("ranking", "available",
+                is ListenBrainzArtistTopFetchResult.Success -> flow.attributes("ranking",
+                    if (result.recordings.isEmpty()) "empty" else "available",
                     mapOf("outputCount" to result.recordings.size.toString(), "fromCache" to result.fromCache.toString()))
                 ListenBrainzArtistTopFetchResult.InvalidRequest -> flow.event("ranking", "invalid_request")
                 ListenBrainzArtistTopFetchResult.Unavailable -> flow.event("ranking", "unavailable_or_denied")
@@ -492,9 +494,10 @@ internal class ListenBrainzPopularityClient(
         cacheMutex.lock()
         try {
             val saved = artistCache[id]
-            if (saved != null && nowMillis() >= saved.atMs &&
-                nowMillis() - saved.atMs < LISTENBRAINZ_PUBLIC_TTL_MS
-            ) {
+            val now = nowMillis()
+            val lifetime = if (saved?.recordings?.isNotEmpty() == true)
+                LISTENBRAINZ_PUBLIC_TTL_MS else LISTENBRAINZ_INCOMPLETE_TTL_MS
+            if (saved != null && now >= saved.atMs && now - saved.atMs < lifetime) {
                 return if (transport.artistTopAccessVersion() == version)
                     ListenBrainzArtistTopFetchResult.Success(saved.recordings, saved.atMs, fromCache = true)
                 else unavailable("access_epoch_changed")
@@ -579,7 +582,9 @@ internal class ListenBrainzPopularityClient(
             }
         }) { flow, result ->
             when (result) {
-                is ListenBrainzPopularityFetchResult.Success -> flow.attributes("ranking", "available", mapOf(
+                is ListenBrainzPopularityFetchResult.Success -> flow.attributes("ranking",
+                    if (result.observations.any { it is ListenBrainzPopularityEvidence.Unknown })
+                        "partial_evidence" else "available", mapOf(
                     "inputCount" to ids.size.toString(), "outputCount" to result.observations.size.toString(),
                     "evidenceKnown" to result.observations.count { it is ListenBrainzPopularityEvidence.Known }.toString(),
                     "evidenceUnknown" to result.observations.count { it is ListenBrainzPopularityEvidence.Unknown }.toString(),
@@ -606,9 +611,12 @@ internal class ListenBrainzPopularityClient(
         cacheMutex.lock()
         try {
             val saved = cache[batch]
-            if (saved != null && nowMillis() >= saved.atMs &&
-                nowMillis() - saved.atMs < LISTENBRAINZ_PUBLIC_TTL_MS
-            ) {
+            val now = nowMillis()
+            // Unknown is not a zero count or a complete popularity snapshot.
+            // Revisit incomplete batches sooner, without hammering the service.
+            val lifetime = if (saved?.evidence?.all { it is ListenBrainzPopularityEvidence.Known } == true)
+                LISTENBRAINZ_PUBLIC_TTL_MS else LISTENBRAINZ_INCOMPLETE_TTL_MS
+            if (saved != null && now >= saved.atMs && now - saved.atMs < lifetime) {
                 return ListenBrainzPopularityFetchResult.Success(
                     orderObservations(saved.evidence, normalized), saved.atMs, fromCache = true)
             }
