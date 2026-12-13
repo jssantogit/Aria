@@ -31,6 +31,12 @@ def _load_tiers(db, tag):
 def build_bundle(workspace, inventory, diversity, output, report_path, snapshot, generation=1):
     if output.exists() or report_path.exists():
         raise ValueError("bundle and report destinations must be new")
+    if output == report_path or output in report_path.parents or report_path in output.parents:
+        raise ValueError("bundle and report destinations must not overlap")
+    if type(generation) is not int or generation < 1:
+        raise ValueError("invalid bundle generation")
+    output.parent.mkdir(parents=True,exist_ok=True)
+    report_path.parent.mkdir(parents=True,exist_ok=True)
     if inventory.get("scope") != "aria_editorial_index_planning_only":
         raise ValueError("inventory scope mismatch")
     if diversity.get("scope") != "editorial_artist_diversity_planning_only":
@@ -147,13 +153,18 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
     properties=dict(line.split("=",1) for line in (output/"expected.properties").read_text(encoding="ascii").splitlines())
     if int(properties.get("entries","-1"))!=count:
         raise ValueError("bundle expected-properties count mismatch")
-    for index in range(count):
+    ordered=sorted(results,key=lambda item:(item[0].bytes,item[2]))
+    for index,(_,tag,target,result) in enumerate(ordered):
+        prefix=f"entry.{index}."
+        expected_values={
+            "tag":tag,"target":str(target),"eligible":str(result.eligible),
+            "rows":str(result.complete_rows),"cutoff":str(result.cutoff or 0),
+            "above":str(result.above),"tied":str(result.tied),"bytes":str(len(result.payload)),
+        }
+        if any(properties.get(prefix+key)!=value for key,value in expected_values.items()):
+            raise ValueError("written bundle descriptor differs from selected result")
         data=(output/f"shard-{index}.bin").read_bytes()
-        if hashlib.sha256(data).digest() != bytes.fromhex(
-            # The signed manifest contains the same digest; validate against the producer result order.
-            next(result.sha256 for _,_,_,result in sorted(results,key=lambda x:(x[0].bytes,x[2]))
-                 if result.payload==data)
-        ):
+        if len(data)!=len(result.payload) or hashlib.sha256(data).hexdigest()!=result.sha256:
             raise ValueError("written bundle shard digest mismatch")
     report={
         "scope":"unsigned_adaptive_editorial_bundle",
@@ -176,7 +187,6 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         "limitations":["unsigned scratch bundle only","no live provider revalidation",
                        "no release-group or album diversity proof","not approved for publication"],
     }
-    report_path.parent.mkdir(parents=True,exist_ok=True)
     with report_path.open("x",encoding="utf-8") as out:
         json.dump(report,out,indent=2,allow_nan=False)
         out.write("\n")
