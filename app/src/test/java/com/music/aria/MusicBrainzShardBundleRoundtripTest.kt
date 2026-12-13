@@ -330,6 +330,9 @@ class MusicBrainzShardBundleRoundtripTest {
                         assertTrue("signed diversity session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
                         val resolved=session as MusicBrainzSignedShardSessionResult.Resolved
                         val resolution=resolved.result
+                        assertTrue("diversity resolution reaches its requested target",
+                            resolution.status in setOf(MusicBrainzShardResolutionStatus.TARGET_REACHED,
+                                MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS))
                         assertEquals("diversity request returns eight candidates",8,resolution.candidates.size)
                         assertEquals("diversity resolver keeps its eight-artist floor",8,resolution.minimumDistinctArtists)
                         assertTrue("diversity resolver reaches eight distinct artists",
@@ -342,11 +345,16 @@ class MusicBrainzShardBundleRoundtripTest {
                                 candidate.observedAtEpochSeconds<=resolved.resolvedAtEpochSeconds &&
                                 candidate.observedAtEpochSeconds<=stageNow && stageNow-candidate.observedAtEpochSeconds<=300
                         }
+                        val projectionFloor=store.currentFloor()
+                        assertEquals("diversity projection retains the admitted generation",verified.floor,projectionFloor)
+                        assertTrue("provider authorization remains valid at diversity projection",authorizedNow())
                         val currentRows=musicBrainzShardGenreDiscoveryRows(
-                            session,store.currentFloor(),stageNow,604800,300,authorizedNow(),
+                            session,projectionFloor,stageNow,604800,300,authorizedNow(),
                         )
                         val projectionIdentityMatches=freshCandidates.map { it.candidate.recordingMbid.toString() }==
                             currentRows.map { it.musicBrainzId }
+                        assertTrue("provider authorization remains valid after diversity projection",authorizedNow())
+                        assertEquals("diversity generation remains current",verified.floor,store.currentFloor())
                         if(freshCandidates.size!=8 || currentRows.size!=8 || !projectionIdentityMatches)
                             diversityProjectionFailures++
                         assertEquals("all eight diversity candidates remain fresh",8,freshCandidates.size)
