@@ -3,12 +3,17 @@ from pathlib import Path
 from uuid import UUID
 
 from catalog_musicbrainz_editorial_inventory import (
-    POWER_METAL_ID, SCOPE, join_inventory, read_categories, validate_categories,
+    POWER_METAL_ID, SCOPE, join_inventory, read_categories, read_label_crosswalk, validate_categories,
 )
 
 class EditorialInventoryTest(unittest.TestCase):
     def test_current_editorial_tree_and_power_metal(self):
-        rows = read_categories(Path(__file__).resolve().parents[1])
+        root = Path(__file__).resolve().parents[1]
+        rows = read_categories(root)
+        labels = read_label_crosswalk(root)
+        self.assertEqual("hip hop", labels["hip-hop"])
+        self.assertEqual("r&b", labels["rnb"])
+        self.assertEqual("alternative country", labels["alt-country"])
         by_route = {r["route"]: r for r in rows}
         self.assertEqual(len(rows), len(by_route))
         self.assertNotIn("hard metal", by_route)
@@ -33,7 +38,7 @@ class EditorialInventoryTest(unittest.TestCase):
                                 for k, (n, _) in official.items()],
                   "capacity": [{"tag": k, "target": 12, "cap": 1024, "status": "fits"}
                                for k in official]}
-        plan = join_inventory(rows, official, report, report["snapshot"])
+        plan = join_inventory(rows, official, report, report["snapshot"], {"hip-hop": "hip hop"})
         self.assertEqual(2, plan["matched"])
         self.assertEqual(1, plan["unmatched"])
         self.assertEqual(0, plan["shards_approved"])
@@ -41,12 +46,12 @@ class EditorialInventoryTest(unittest.TestCase):
                          [r["evidence_status"] for r in plan["categories"]])
         self.assertTrue(all(r["publication_status"] == "review_required" for r in plan["categories"]))
         with self.assertRaises(ValueError):
-            join_inventory(rows, official, report, "20261203-002233")
+            join_inventory(rows, official, report, "20261203-002233", {})
         with self.assertRaises(ValueError):
             join_inventory(rows, official, dict(report, fixed_corpus_control_verified=False),
-                           report["snapshot"])
+                           report["snapshot"], {})
         with self.assertRaises(ValueError):
-            join_inventory(rows, official, dict(report, capacity=[]), report["snapshot"])
+            join_inventory(rows, official, dict(report, capacity=[]), report["snapshot"], {})
 
     def test_wrong_power_metal_identity_fails(self):
         rows = [{"route": "power metal", "title": "Power Metal", "parent": "metal",
@@ -58,7 +63,7 @@ class EditorialInventoryTest(unittest.TestCase):
                                  "positive": 20, "eligible_positive": 16, "eligible_two_or_more": 6}],
                   "capacity": [{"tag": "power metal", "target": 12, "cap": 1024}]}
         with self.assertRaisesRegex(ValueError, "Power Metal MBID"):
-            join_inventory(rows, official, report, report["snapshot"])
+            join_inventory(rows, official, report, report["snapshot"], {"hip-hop": "hip hop"})
 
 if __name__ == "__main__":
     unittest.main()
