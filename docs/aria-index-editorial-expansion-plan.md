@@ -3,10 +3,17 @@
 ## Escopo decidido
 
 - AMS e MusicBrainz como únicos catálogos editoriais; iTunes apenas funções auxiliares. Fanart.tv e TheAudioDB adiados.
-- A seleção inicial contém 28 atalhos principais e 248 estilos, totalizando 276 rotas canônicas. Atalho principal e posição hierárquica são independentes (Metal também é filho de Rock).
+- A seleção inicial contém 65 atalhos principais e 268 estilos, totalizando 333 rotas canônicas. Atalho principal e posição hierárquica são independentes (Metal também é filho de Rock).
 - Somente filhos imediatos em Subgêneros; navegação no final da página.
 - Power Metal, não Hard Metal; MBID oficial f0b0aa5f-ed81-456b-85ab-492002a29eeb. Não criar alias automático de Hard Metal.
 - A existência editorial de um estilo não comprova sua presença no vocabulário oficial, cobertura por provedor nem elegibilidade para shard.
+
+## Revisão de cobertura editorial (13/12)
+
+- C-pop, T-pop, V-pop, P-pop, pop indiano, J-rock, Filmi, Bhangra, Dangdut e clássica indiana acrescentados. C-pop, K-pop e J-pop são atalhos e filhos diretos de Pop. C-pop possui Mandopop, Cantopop e Hokkien Pop como filhos diretos; correspondência exata do Hokkien Pop e P-pop no vocabulário oficial ainda não comprovada.
+- África: Afrobeats, Afrobeat (distinto), Amapiano, Highlife, Kizomba e Kuduro. América Latina/Caribe: Pop latino, regional mexicana, Bachata, Merengue, Cumbia, Tango, Calypso, Soca e Zouk. Brasil: Axé, Choro, Frevo, Brega e Carimbó. Outros: Fado, Flamenco, New Age, Experimental, Ska, Pop árabe e Pop turco. Os agrupamentos desta revisão são apresentação editorial, não novas equivalências de identidade.
+- Páginas de cena regional são atalhos curatoriais, não classificações universais. A capacidade de aquisição AMS/MB e os rótulos exatos serão auditados; sem correspondência, não inferir MBID nem aprovar shard. Trilhas sonoras, música infantil e coleções de atividade/ambiente não foram misturadas automaticamente à taxonomia musical.
+- Referências: https://musicbrainz.org/genres ; https://musicbrainz.org/genre/b4cc27f0-6734-4f1e-b586-6eba7588f13f ; https://music.apple.com/us/room/6456176470 ; https://www.pari.org.ph/the-rise-of-filipino-music/ .
 
 ## Ordem de execução
 
