@@ -1,0 +1,109 @@
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import UUID
+
+from catalog_musicbrainz_editorial_bundle import build_bundle
+
+SNAPSHOT="20261210-162346"
+
+class EditorialAdaptiveBundleTest(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)
+        self.workspace=self.root/"workspace"
+        self.workspace.mkdir()
+        self.output=self.root/"bundle"
+        self.report=self.root/"report.json"
+        self.genre=UUID("12345678-1234-4234-8234-123456789abc")
+        self.db=sqlite3.connect(self.workspace/"projection.sqlite")
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+        CREATE TABLE tag(id INTEGER PRIMARY KEY,name TEXT);
+        CREATE TABLE recording_identity(id INTEGER PRIMARY KEY,gid TEXT NOT NULL UNIQUE);
+        CREATE TABLE artist(id INTEGER PRIMARY KEY,gid TEXT NOT NULL);
+        CREATE TABLE artist_credit(id INTEGER PRIMARY KEY,artist_count INTEGER NOT NULL);
+        CREATE TABLE artist_credit_name(artist_credit INTEGER,position INTEGER,artist INTEGER,
+            PRIMARY KEY(artist_credit,position)) WITHOUT ROWID;
+        CREATE TABLE fast_association(tag INTEGER,votes INTEGER,recording INTEGER,artist_credit INTEGER);
+        CREATE TABLE workspace_genre(tag TEXT PRIMARY KEY,gid TEXT NOT NULL UNIQUE) WITHOUT ROWID;
+        CREATE TABLE workspace_tier(tag TEXT,votes INTEGER,n INTEGER,PRIMARY KEY(tag,votes)) WITHOUT ROWID;
+        INSERT INTO tag VALUES(1,'jazz fusion');
+        INSERT INTO workspace_genre VALUES('jazz fusion','12345678-1234-4234-8234-123456789abc');
+        INSERT INTO workspace_tier VALUES('jazz fusion',1,12);
+        """)
+        for i in range(1,13):
+            recording=UUID(int=0x1000+i)
+            artist=UUID(int=0x2000+i)
+            self.db.execute("INSERT INTO recording_identity VALUES(?,?)",(i,str(recording)))
+            self.db.execute("INSERT INTO artist VALUES(?,?)",(i,str(artist)))
+            self.db.execute("INSERT INTO artist_credit VALUES(?,1)",(i,))
+            self.db.execute("INSERT INTO artist_credit_name VALUES(?,0,?)",(i,i))
+            self.db.execute("INSERT INTO fast_association VALUES(1,1,?,?)",(i,i))
+        self.db.commit()
+        self.inventory={
+            "scope":"aria_editorial_index_planning_only","snapshot":SNAPSHOT,
+            "editorial_categories":2,"matched":1,"unmatched":1,"shards_approved":0,
+            "categories":[
+                {"route":"jazz fusion","mbid":str(self.genre),"mb_query_candidate":"jazz fusion","evidence_status":"exact_official"},
+                {"route":"unmatched","mbid":None,"mb_query_candidate":None,"evidence_status":"unmatched_in_snapshot"},
+            ],
+        }
+        tier={"status":"fits","eligible_pool":12,"complete_tier_candidates":12,
+              "cutoff_votes":1,"strictly_above_cutoff":0,"tied_at_cutoff":12}
+        self.diversity={
+            "scope":"editorial_artist_diversity_planning_only","snapshot":SNAPSHOT,
+            "shards_approved":0,"categories":[
+                {"route":"jazz fusion","matched":True,"recommended_target":12,
+                 "recommendation_reason":"artist_floor","recommended_candidate_rows":12,
+                 "recommended_distinct_artists":12,"recommended_artist_floor_reached":True,
+                 "tiers":{"12":tier}},
+                {"route":"unmatched","matched":False,"recommended_target":None,
+                 "recommendation_reason":"unmatched_no_mbid","tiers":None},
+            ],
+        }
+
+    def test_writes_per_genre_target_bundle_without_approving_publication(self):
+        official={"jazz fusion":("jazz fusion",str(self.genre))}
+        with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
+                   return_value=(official,{})):
+            report=build_bundle(self.workspace,self.inventory,self.diversity,
+                                self.output,self.report,SNAPSHOT)
+        self.assertEqual(1,report["bundle_entries"])
+        self.assertEqual({"12":1},report["target_distribution"])
+        self.assertEqual(1,report["artist_floor_reached"])
+        self.assertEqual(0,report["shards_approved"])
+        properties=dict(line.split("=",1) for line in (self.output/"expected.properties").read_text().splitlines())
+        self.assertEqual("1",properties["entries"])
+        self.assertEqual("12",properties["entry.0.target"])
+        self.assertEqual("jazz fusion",properties["entry.0.tag"])
+        self.assertTrue((self.output/"manifest.bin").is_file())
+        self.assertTrue((self.output/"shard-0.bin").is_file())
+        self.assertEqual(report,json.loads(self.report.read_text()))
+
+    def test_rejects_route_identity_or_snapshot_mismatch_before_writing(self):
+        wrong=dict(self.inventory)
+        wrong["snapshot"]="20261211-000000"
+        official={"jazz fusion":("jazz fusion",str(self.genre))}
+        with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
+                   return_value=(official,{})):
+            with self.assertRaisesRegex(ValueError,"snapshot"):
+                build_bundle(self.workspace,wrong,self.diversity,self.output,self.report,SNAPSHOT)
+        self.assertFalse(self.output.exists())
+
+    def test_rejects_recommended_target_without_a_complete_tier(self):
+        bad=json.loads(json.dumps(self.diversity))
+        bad["categories"][0]["tiers"]["12"]["complete_tier_candidates"]=11
+        official={"jazz fusion":("jazz fusion",str(self.genre))}
+        with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
+                   return_value=(official,{})):
+            with self.assertRaisesRegex(ValueError,"tier differs"):
+                build_bundle(self.workspace,self.inventory,bad,self.output,self.report,SNAPSHOT)
+        self.assertFalse(self.output.exists())
+
+if __name__=="__main__":
+    unittest.main()

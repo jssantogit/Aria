@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Build an unsigned adaptive editorial MusicBrainz proof bundle from a verified scratch workspace.
+
+The candidate pool target is selected per route by the diversity report. This
+script does not sign, publish, or approve any shard.
+"""
+import argparse
+from collections import Counter
+from contextlib import closing
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+from uuid import UUID
+
+from catalog_musicbrainz_compact_shard import TARGETS
+from catalog_musicbrainz_editorial_inventory import read_verified_workspace
+from catalog_musicbrainz_fast_projection import from_materialized
+from catalog_musicbrainz_roundtrip_bundle import write_bundle
+
+CAP = 1024
+
+def _snapshot_epoch(snapshot):
+    return int(datetime.strptime(snapshot,"%Y%m%d-%H%M%S")
+               .replace(tzinfo=timezone.utc).timestamp())
+
+def _load_tiers(db, tag):
+    return dict(db.execute("SELECT votes,n FROM workspace_tier WHERE tag=?",(tag,)))
+
+def build_bundle(workspace, inventory, diversity, output, report_path, snapshot, generation=1):
+    if output.exists() or report_path.exists():
+        raise ValueError("bundle and report destinations must be new")
+    if inventory.get("scope") != "aria_editorial_index_planning_only":
+        raise ValueError("inventory scope mismatch")
+    if diversity.get("scope") != "editorial_artist_diversity_planning_only":
+        raise ValueError("diversity scope mismatch")
+    if (inventory.get("snapshot") != snapshot or diversity.get("snapshot") != snapshot
+            or inventory.get("shards_approved") != 0 or diversity.get("shards_approved") != 0):
+        raise ValueError("snapshot or approval state mismatch")
+    inventory_rows=inventory.get("categories")
+    diversity_rows=diversity.get("categories")
+    if not isinstance(inventory_rows,list) or not isinstance(diversity_rows,list):
+        raise ValueError("missing category rows")
+    if (len(inventory_rows) != inventory.get("editorial_categories")
+            or len(diversity_rows) != len(inventory_rows)):
+        raise ValueError("editorial category accounting mismatch")
+    inv_by_route={row["route"]:row for row in inventory_rows}
+    div_by_route={row["route"]:row for row in diversity_rows}
+    if len(inv_by_route)!=len(inventory_rows) or set(inv_by_route)!=set(div_by_route):
+        raise ValueError("duplicate or mismatched editorial route set")
+    official,_=read_verified_workspace(workspace,snapshot)
+    projection=workspace/"projection.sqlite"
+    db=sqlite3.connect(projection.resolve().as_uri()+"?mode=ro&immutable=1",uri=True)
+    results=[]
+    status_counts=Counter()
+    target_counts=Counter()
+    reasons=Counter()
+    total_candidate_rows=0
+    total_payload_bytes=0
+    max_shard_bytes=0
+    floor_reached=0
+    best_effort=0
+    skipped=0
+    try:
+        for route in sorted(inv_by_route):
+            inv=inv_by_route[route]
+            row=div_by_route[route]
+            if not row.get("matched"):
+                if row.get("recommended_target") is not None:
+                    raise ValueError("unmatched route received a target")
+                continue
+            target=row.get("recommended_target")
+            reason=row.get("recommendation_reason")
+            reasons[reason]+=1
+            if target is None:
+                skipped+=1
+                continue
+            if type(target) is not int or target not in TARGETS:
+                raise ValueError("unsupported adaptive target: "+route)
+            genre_text=inv.get("mbid")
+            tag=inv.get("mb_query_candidate")
+            if not isinstance(genre_text,str) or not isinstance(tag,str) or not tag:
+                raise ValueError("matched route missing exact official identity: "+route)
+            genre=UUID(genre_text)
+            official_row=official.get(tag)
+            if official_row is None or official_row[1] != str(genre):
+                raise ValueError("editorial route disagrees with verified workspace identity: "+route)
+            workspace_gid=db.execute("SELECT gid FROM workspace_genre WHERE tag=?",(tag,)).fetchone()
+            if workspace_gid is None or workspace_gid[0] != str(genre):
+                raise ValueError("workspace genre identity mismatch: "+route)
+            tier=row.get("tiers",{}).get(str(target))
+            if not isinstance(tier,dict):
+                raise ValueError("recommended target has no measured tier: "+route)
+            expected_tiers=_load_tiers(db,tag)
+            if not expected_tiers:
+                raise ValueError("recommended route has no vote tiers: "+route)
+            result=from_materialized(db,genre,tag,_snapshot_epoch(snapshot),target,
+                                     expected_tiers,cap=CAP)
+            for field,actual in (
+                ("status",result.status),
+                ("eligible_pool",result.eligible),
+                ("complete_tier_candidates",result.complete_rows),
+                ("cutoff_votes",result.cutoff),
+                ("strictly_above_cutoff",result.above),
+                ("tied_at_cutoff",result.tied),
+            ):
+                expected=tier.get(field)
+                if field in ("strictly_above_cutoff","tied_at_cutoff") and expected is None:
+                    expected=0
+                if actual != expected:
+                    raise ValueError("adaptive tier differs from verified report: "+route+" "+field)
+            if result.status == "tie_overflow":
+                raise ValueError("adaptive planner selected an overflowing tier: "+route)
+            if result.payload is None or result.complete_rows <= 0:
+                raise ValueError("adaptive planner selected an empty shard: "+route)
+            if hashlib.sha256(result.payload).hexdigest()!=result.sha256:
+                raise ValueError("encoded shard digest mismatch: "+route)
+            results.append((genre,tag,target,result))
+            status_counts[result.status]+=1
+            target_counts[str(target)]+=1
+            total_candidate_rows+=result.complete_rows
+            total_payload_bytes+=len(result.payload)
+            max_shard_bytes=max(max_shard_bytes,len(result.payload))
+            if row.get("recommended_artist_floor_reached"):
+                floor_reached+=1
+            else:
+                best_effort+=1
+    finally:
+        db.close()
+    if not results:
+        raise ValueError("adaptive policy selected no usable shards")
+    count=write_bundle(output,_snapshot_epoch(snapshot),results,generation=generation)
+    if count!=len(results):
+        raise ValueError("bundle entry count differs from adaptive selection")
+    properties=dict(line.split("=",1) for line in (output/"expected.properties").read_text(encoding="ascii").splitlines())
+    if int(properties.get("entries","-1"))!=count:
+        raise ValueError("bundle expected-properties count mismatch")
+    for index in range(count):
+        data=(output/f"shard-{index}.bin").read_bytes()
+        if hashlib.sha256(data).digest() != bytes.fromhex(
+            # The signed manifest contains the same digest; validate against the producer result order.
+            next(result.sha256 for _,_,_,result in sorted(results,key=lambda x:(x[0].bytes,x[2]))
+                 if result.payload==data)
+        ):
+            raise ValueError("written bundle shard digest mismatch")
+    report={
+        "scope":"unsigned_adaptive_editorial_bundle",
+        "snapshot":snapshot,
+        "editorial_categories":len(inventory_rows),
+        "matched_categories":inventory.get("matched"),
+        "recommended_categories":len(results)+skipped,
+        "bundle_entries":count,
+        "target_distribution":dict(target_counts),
+        "status_counts":dict(status_counts),
+        "recommendation_reasons":dict(reasons),
+        "artist_floor_reached":floor_reached,
+        "best_effort_without_artist_floor":best_effort,
+        "skipped_recommendations":skipped,
+        "candidate_rows":total_candidate_rows,
+        "payload_bytes":total_payload_bytes,
+        "max_shard_bytes":max_shard_bytes,
+        "shards_approved":0,
+        "limitations":["unsigned scratch bundle only","no live provider revalidation",
+                       "no release-group or album diversity proof","not approved for publication"],
+    }
+    report_path.parent.mkdir(parents=True,exist_ok=True)
+    with report_path.open("x",encoding="utf-8") as out:
+        json.dump(report,out,indent=2,allow_nan=False)
+        out.write("\n")
+    print("MB_EDITORIAL_ADAPTIVE_BUNDLE "+json.dumps(report,sort_keys=True),flush=True)
+    return report
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    for name in ("workspace","inventory","diversity","output","report"):
+        parser.add_argument("--"+name,type=Path,required=True)
+    parser.add_argument("--snapshot",required=True)
+    parser.add_argument("--generation",type=int,default=1)
+    args=parser.parse_args()
+    build_bundle(args.workspace,
+        json.loads(args.inventory.read_text(encoding="utf-8")),
+        json.loads(args.diversity.read_text(encoding="utf-8")),
+        args.output,args.report,args.snapshot,args.generation)
+
+if __name__=="__main__":
+    main()
