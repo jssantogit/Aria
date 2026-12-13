@@ -151,22 +151,23 @@ internal class MusicBrainzIndexPackageProvisioner(
 
 /** Exact taxonomy lookup; a label is never a fallback for a known conflicting MBID. */
 internal fun MusicBrainzVerifiedManifest.discoveryDescriptor(
-    exactTag: String, nativeGenreMbid: UUID?, target: Int = 12,
+    exactTag: String, nativeGenreMbid: UUID?, target: Int? = null,
 ): MusicBrainzCompactShardDescriptor? =
     entries.singleOrNull {
-        it.descriptor.exactTag == exactTag && it.descriptor.target == target &&
+        it.descriptor.exactTag == exactTag &&
+            (target == null || it.descriptor.target == target) &&
             (nativeGenreMbid == null || it.descriptor.genreMbid == nativeGenreMbid)
     }?.descriptor
 
 
 /** Explain the absence without relaxing the exact signed scope. */
 internal fun MusicBrainzVerifiedManifest.discoveryDescriptorMiss(
-    exactTag: String, nativeGenreMbid: UUID?, target: Int = 12,
+    exactTag: String, nativeGenreMbid: UUID?, target: Int? = null,
 ): String {
     val tagged = entries.filter { it.descriptor.exactTag == exactTag }
     if (tagged.isEmpty()) return "genre_not_in_manifest"
     val matched = tagged.filter { nativeGenreMbid == null || it.descriptor.genreMbid == nativeGenreMbid }
     if (matched.isEmpty()) return "genre_identity_mismatch"
-    if (matched.none { it.descriptor.target == target }) return "target_not_in_manifest"
+    if (target != null && matched.none { it.descriptor.target == target }) return "target_not_in_manifest"
     return "ambiguous_descriptor"
 }

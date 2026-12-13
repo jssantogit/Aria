@@ -95,6 +95,24 @@ class MusicBrainzIndexPackageProvisionerTest {
         }
     }
 
+    @Test fun discoveryDescriptorAcceptsOneAdaptiveTargetAndRejectsAmbiguity() {
+        val digestHex=MessageDigest.getInstance("SHA-256").digest(shard)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val floor=MusicBrainzManifestFloor(2,snapshot,"0".repeat(64))
+        fun entry(target:Int)=MusicBrainzManifestEntry(
+            MusicBrainzCompactShardDescriptor(genre,tag,snapshot,target,digestHex),shard.size,
+        )
+        val target48=MusicBrainzVerifiedManifest(floor,listOf(entry(48)))
+        assertEquals(48,target48.discoveryDescriptor(tag,genre)?.target)
+        assertNull(target48.discoveryDescriptor(tag,genre,12))
+        assertEquals("target_not_in_manifest",target48.discoveryDescriptorMiss(tag,genre,12))
+        val ambiguous=MusicBrainzVerifiedManifest(floor,listOf(entry(12),entry(48)))
+        assertNull(ambiguous.discoveryDescriptor(tag,genre))
+        assertEquals("ambiguous_descriptor",ambiguous.discoveryDescriptorMiss(tag,genre))
+        assertEquals(12,ambiguous.discoveryDescriptor(tag,genre,12)?.target)
+        assertEquals(48,ambiguous.discoveryDescriptor(tag,genre,48)?.target)
+    }
+
     @Test fun packageProvisionerSeparatesMissingManifestFromMissingSignatureInTrace() = runBlocking {
         val old = CatalogDecisionTrace.sink
         val events = mutableListOf<Map<String, String>>()
