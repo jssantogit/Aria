@@ -39,7 +39,10 @@ class FastWorkspaceTest(unittest.TestCase):
                 self.assertEqual({"tag","recording_identity","artist","artist_credit","artist_credit_name","fast_association","workspace_genre","workspace_tier"},tables)
                 self.assertGreater(receipt["full_projection_bytes"],(root/"workspace/projection.sqlite").stat().st_size)
             self.assertEqual("external_exact_match",receipt["capacity_evidence"])
-            integrated=prepare(*args[:6],None,root/"integrated")
+            integrated=prepare(*args[:5],None,None,root/"integrated")
+            self.assertEqual("same_snapshot_independent_fixed_query",integrated["control_evidence"])
+            self.assertIsNone(integrated["external_control_sha256"])
+            self.assertEqual(control["histogram"],json.loads((root/"integrated/control.json").read_text())["histogram"])
             self.assertEqual("same_projection_independent_sql_and_fixed_control",integrated["capacity_evidence"])
             self.assertEqual(capacity["scenarios"],json.loads((root/"integrated/capacity.json").read_text())["scenarios"])
             old={}

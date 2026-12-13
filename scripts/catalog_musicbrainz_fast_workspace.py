@@ -17,7 +17,7 @@ from datetime import datetime,timezone
 from pathlib import Path
 from uuid import UUID
 
-from catalog_recording_tag_global_eligibility import SCHEMA,TAGS,load_core
+from catalog_recording_tag_global_eligibility import SCHEMA,TAGS,load_core,summarize as summarize_fixed
 from catalog_recording_tag_taxonomy_capacity import (
     taxonomy,load_taxonomy_tags,taxonomy_query,summarize,check_controls,
 )
@@ -94,9 +94,9 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
     stamp=epoch(snapshot)
     if output.exists():
         raise ValueError("workspace must be new")
-    control=read(control_path)
+    control=read(control_path) if control_path is not None else None
     capacity=read(capacity_path) if capacity_path is not None else None
-    if control.get("snapshot")!=snapshot or control.get("scope")!=CONTROL_SCOPE:
+    if control is not None and (control.get("snapshot")!=snapshot or control.get("scope")!=CONTROL_SCOPE):
         raise ValueError("independent control snapshot/scope mismatch")
     if capacity is not None and (capacity.get("snapshot")!=snapshot
         or capacity.get("scope")!=CAPACITY_SCOPE
@@ -130,9 +130,30 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
             if sum(r["recording_tag_rows"] for r in rows)!=db.execute("SELECT count(*) FROM recording_tag").fetchone()[0]:
                 raise ValueError("association accounting mismatch")
             scenarios,summary,plans=summarize({k:v[0] for k,v in names.items()},rows)
+            # Execute the original fixed-corpus SQL against the SAME imported
+            # snapshot. This preserves an independent query/control contract
+            # without a second full dump import.
+            fixed_rows=[dict(r) for r in db.execute(query)]
+            projected_fixed=[r for r in rows if r["tag_name"] in TAGS]
+            if fixed_rows!=projected_fixed:
+                raise ValueError("fixed query disagrees with full taxonomy projection")
+            generated_control={"scope":CONTROL_SCOPE,
+                "source":"MusicBrainz signed core and supplementary database dumps",
+                "source_license":"Core CC0; supplementary and derived report CC BY-NC-SA 3.0",
+                "source_url":"https://musicbrainz.org/doc/MusicBrainz_Database/Download",
+                "target":12,"not_measured":["semantic_precision","runtime_search_recall",
+                    "live_api_identity_recall","playback_availability","popularity"],
+                "scenarios":summarize_fixed(fixed_rows),"histogram":fixed_rows,
+                "snapshot":snapshot}
+            if control is None:
+                control=generated_control
+                control_evidence="same_snapshot_independent_fixed_query"
+            else:
+                control_evidence="external_exact_match"
+                check_controls(scenarios,control,snapshot)
+                if fixed_rows!=control.get("histogram"):
+                    raise ValueError("external fixed histogram mismatch")
             check_controls(scenarios,control,snapshot)
-            if [r for r in rows if r["tag_name"] in TAGS]!=control.get("histogram"):
-                raise ValueError("independent fixed histogram mismatch")
             aggregate={"scope":CAPACITY_SCOPE,"snapshot":snapshot,
                 "fixed_corpus_control_verified":True,"official_genres":len(names),
                 "distinct_candidate_recordings":len(candidates),"scenarios":scenarios,
@@ -171,12 +192,16 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
         original_bytes=path.stat().st_size
         path.unlink()
         compact_path.rename(path)
+        dump(stage/"control.json",control)
         dump(stage/"capacity.json",aggregate)
         if control_benchmark is not None:
             dump(stage/"benchmark.json",control_benchmark)
         receipt={"version":VERSION,"snapshot":snapshot,"sources":sources,
                  "database_sha256":sha(path),"query_sha256":sha(query_path),
-                 "control_sha256":sha(control_path),"capacity_sha256":sha(stage/"capacity.json"),
+                 "control_sha256":sha(stage/"control.json"),
+                 "external_control_sha256":sha(control_path) if control_path is not None else None,
+                 "control_evidence":control_evidence,
+                 "capacity_sha256":sha(stage/"capacity.json"),
                  "external_capacity_sha256":sha(capacity_path) if capacity_path is not None else None,
                  "capacity_evidence":"external_exact_match" if capacity_path is not None else "same_projection_independent_sql_and_fixed_control",
                  "genres":len(names),"full_projection_bytes":original_bytes,
@@ -235,8 +260,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="command",required=True)
     prep=sub.add_parser("prepare")
-    for name in ("core","derived","checksums","query","control","output"):
+    for name in ("core","derived","checksums","query","output"):
         prep.add_argument("--"+name,type=Path,required=True)
+    prep.add_argument("--control",type=Path,
+                      help="optional independent fixed-corpus report; otherwise run the fixed SQL on the same imported snapshot")
     prep.add_argument("--capacity",type=Path,
                       help="optional independent full-taxonomy report; otherwise produce it in the reusable workspace")
     prep.add_argument("--snapshot",required=True)
