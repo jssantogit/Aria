@@ -102,7 +102,6 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
             if reason not in ("artist_floor","best_effort_largest_pool"):
                 raise ValueError("invalid selected recommendation reason: "+route)
             reasons[reason]+=1
-                raise ValueError("unsupported adaptive target: "+route)
             genre_text=inv.get("mbid")
             tag=inv.get("mb_query_candidate")
             if not isinstance(genre_text,str) or not isinstance(tag,str) or not tag:
