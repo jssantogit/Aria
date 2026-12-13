@@ -215,4 +215,21 @@ class CatalogSemanticComposerTest {
         ))
     }
 
+    @Test fun finalGenreHierarchyKeepsNavigationLastAndSourceCardOrder() {
+        val release = shelf(CatalogShelfRole.GENRE_RELEASES, "Lançamentos", 2, 1)
+        val essential = shelf(CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS, "Essenciais", 3)
+        val playlist = shelf(CatalogShelfRole.GENRE_PLAYLISTS, "Playlists", 4)
+        val popular = shelf(CatalogShelfRole.GENRE_POPULAR_SONGS, "Músicas", 5)
+        val artists = shelf(CatalogShelfRole.GENRE_FEATURED_ARTISTS, "Artistas", 6)
+        val albums = shelf(CatalogShelfRole.GENRE_ALBUMS, "Álbuns", 7)
+        val discovery = shelf(CatalogShelfRole.GENRE_COMMUNITY_SONGS, "Descobertas", 8)
+        val more = shelf(CatalogShelfRole.GENRE_CONTINUATION, "Mais", 9)
+        val relations = shelf(CatalogShelfRole.GENRE_RELATIONS, "Subgêneros", 10)
+        val secondPlaylist = playlist.copy(title = "Outra seleção")
+        val input = listOf(relations, artists, discovery, playlist, more, release,
+            albums, secondPlaylist, popular, essential)
+        assertEquals(listOf(release, essential, playlist, secondPlaylist, popular,
+            artists, albums, discovery, more, relations), orderGenreEditorialShelves(input))
+    }
+
 }
