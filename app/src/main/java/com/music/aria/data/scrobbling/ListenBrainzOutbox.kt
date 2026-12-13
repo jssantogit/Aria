@@ -34,6 +34,12 @@ import kotlinx.coroutines.sync.withLock
  * delivery across process death and offline periods. The worker never stores
  * credentials, reads them from the current account settings at execution time.
  */
+/** A persisted WorkManager request is valid only for the in-memory consent generation
+ * that scheduled it. A process restart rehydrates pending work through recover().
+ */
+internal fun listenBrainzOutboxRevisionIsCurrent(workRevision: Long, currentRevision: Long): Boolean =
+    workRevision >= 0L && workRevision == currentRevision
+
 internal object ListenBrainzOutbox {
     private const val WORK_NAME = "listenbrainz-qualified-listens"
     private const val STORE_FILE = "listenbrainz-pending-v1.json"
@@ -310,7 +316,7 @@ internal class ListenBrainzOutboxWorker(
         var rejected = 0
         var loggedError: Throwable? = null
         try {
-            if (revision < 0L || revision != ListenBrainzOutbox.currentRevision) {
+            if (!listenBrainzOutboxRevisionIsCurrent(revision,ListenBrainzOutbox.currentRevision)) {
                 outcome = "superseded_by_revoke"
                 return Result.success()
             }
