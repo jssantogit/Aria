@@ -1,0 +1,64 @@
+import unittest
+from pathlib import Path
+from uuid import UUID
+
+from catalog_musicbrainz_editorial_inventory import (
+    POWER_METAL_ID, SCOPE, join_inventory, read_categories, validate_categories,
+)
+
+class EditorialInventoryTest(unittest.TestCase):
+    def test_current_editorial_tree_and_power_metal(self):
+        rows = read_categories(Path(__file__).resolve().parents[1])
+        by_route = {r["route"]: r for r in rows}
+        self.assertEqual(len(rows), len(by_route))
+        self.assertNotIn("hard metal", by_route)
+        self.assertEqual("metal", by_route["power metal"]["parent"])
+        self.assertEqual("rock", by_route["metal"]["parent"])
+        self.assertEqual("death metal", by_route["progressive death metal"]["parent"])
+        self.assertGreater(sum(r["primary_shortcut"] for r in rows), 12)
+
+    def test_exact_reviewed_and_unmatched_remain_planning_only(self):
+        rows = [
+            {"route": "power metal", "title": "Power Metal", "parent": "metal", "primary_shortcut": False},
+            {"route": "hip-hop", "title": "Hip-hop", "parent": None, "primary_shortcut": True},
+            {"route": "progressive death metal", "title": "Progressive Death Metal",
+             "parent": "death metal", "primary_shortcut": False},
+        ]
+        official = {"power metal": ("power metal", POWER_METAL_ID),
+                    "hip hop": ("hip hop", str(UUID(int=2)))}
+        report = {"scope": SCOPE, "snapshot": "20261202-002233",
+                  "fixed_corpus_control_verified": True,
+                  "scenarios": [{"tag": k, "official_name": n, "positive": 20,
+                                 "eligible_positive": 16, "eligible_two_or_more": 6}
+                                for k, (n, _) in official.items()],
+                  "capacity": [{"tag": k, "target": 12, "cap": 1024, "status": "fits"}
+                               for k in official]}
+        plan = join_inventory(rows, official, report, report["snapshot"])
+        self.assertEqual(2, plan["matched"])
+        self.assertEqual(1, plan["unmatched"])
+        self.assertEqual(0, plan["shards_approved"])
+        self.assertEqual(["exact_official", "reviewed_label", "unmatched_in_snapshot"],
+                         [r["evidence_status"] for r in plan["categories"]])
+        self.assertTrue(all(r["publication_status"] == "review_required" for r in plan["categories"]))
+        with self.assertRaises(ValueError):
+            join_inventory(rows, official, report, "20261203-002233")
+        with self.assertRaises(ValueError):
+            join_inventory(rows, official, dict(report, fixed_corpus_control_verified=False),
+                           report["snapshot"])
+        with self.assertRaises(ValueError):
+            join_inventory(rows, official, dict(report, capacity=[]), report["snapshot"])
+
+    def test_wrong_power_metal_identity_fails(self):
+        rows = [{"route": "power metal", "title": "Power Metal", "parent": "metal",
+                 "primary_shortcut": False}]
+        official = {"power metal": ("power metal", str(UUID(int=1)))}
+        report = {"scope": SCOPE, "snapshot": "20261202-002233",
+                  "fixed_corpus_control_verified": True,
+                  "scenarios": [{"tag": "power metal", "official_name": "power metal",
+                                 "positive": 20, "eligible_positive": 16, "eligible_two_or_more": 6}],
+                  "capacity": [{"tag": "power metal", "target": 12, "cap": 1024}]}
+        with self.assertRaisesRegex(ValueError, "Power Metal MBID"):
+            join_inventory(rows, official, report, report["snapshot"])
+
+if __name__ == "__main__":
+    unittest.main()
