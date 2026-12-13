@@ -40,6 +40,8 @@ jobs:
             'test_catalog_recording_tag_global_eligibility.py' \
             'test_catalog_recording_tag_index_capacity.py' \
             'test_catalog_recording_tag_taxonomy_capacity.py' \
+            'test_aria_index_release.py' \
+            'test_stage_musicbrainz_index_assets.py' \
             'test_select_musicbrainz_adaptive_live_sample.py' \
             'test_verify_musicbrainz_roundtrip_report.py'; do
             python3 -m unittest discover -s scripts -p "$pattern" -v
@@ -50,7 +52,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-disabled: true
+          cache-read-only: true
       - name: Resolve JVM dependencies before bulk access
         run: |
           set -euo pipefail
@@ -59,11 +61,13 @@ jobs:
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
-            --tests '*MusicBrainzShardLookupAdapterTest'
+            --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*AriaIndexReleaseClientTest'
           ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*AriaIndexReleaseClientTest' \
             --tests '*MusicBrainzShardBundleRoundtripTest'
           rm -rf app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
       - name: Obtain and verify matching official MusicBrainz snapshots

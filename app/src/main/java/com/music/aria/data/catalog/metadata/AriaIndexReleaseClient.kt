@@ -42,6 +42,23 @@ internal class AriaIndexReleaseClient(
             val generation = tagPattern.matchEntire(tag)
                 ?.groupValues?.get(1)?.toLongOrNull() ?: return null
             val array = json["assets"]?.jsonArray ?: return null
+            if (array.size == 1) {
+                val row = array[0].jsonObject
+                val name = row.string("name") ?: return null
+                val count = MusicBrainzPackedIndex.count(name) ?: return null
+                val id = row.number("id") ?: return null
+                val size = row.number("size") ?: return null
+                if (row.string("state") != "uploaded" || id <= 0 ||
+                    size !in 20L..MusicBrainzPackedIndex.MAX_BYTES.toLong() || !active()) return null
+                val packed by lazy {
+                    get(URI.create("$API/releases/assets/$id"), "application/octet-stream", size.toInt())
+                        ?.takeIf { it.size == size.toInt() }
+                        ?.let { MusicBrainzPackedIndex.parse(it, count) }
+                }
+                return Release(generation, count, MusicBrainzIndexPackageSource { part ->
+                    if (!active()) null else packed?.open(part)?.takeIf { active() }
+                })
+            }
             val count = array.size - 2
             if (count !in 1..MusicBrainzCompactManifestVerifier.MAX_ENTRIES) return null
             data class Asset(val id: Long, val size: Int)
