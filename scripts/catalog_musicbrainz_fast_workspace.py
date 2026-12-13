@@ -23,6 +23,7 @@ from catalog_recording_tag_taxonomy_capacity import (
 )
 from catalog_musicbrainz_fast_projection import materialize,tiers_for,from_materialized
 from catalog_musicbrainz_single_pass import load_taxonomy_single_pass,load_core_single_pass
+from catalog_musicbrainz_compact_workspace import compact
 
 VERSION=1
 CONTROL_SCOPE="complete_fixed_corpus_recording_tag_join_to_core_snapshot"
@@ -137,13 +138,19 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
             db.commit()
             if db.execute("PRAGMA quick_check").fetchall()[0][0]!="ok":
                 raise ValueError("workspace database failed integrity check")
+        compact_path=stage/"compact.sqlite"
+        compact(path,compact_path)
+        original_bytes=path.stat().st_size
+        path.unlink()
+        compact_path.rename(path)
         dump(stage/"capacity.json",aggregate)
         receipt={"version":VERSION,"snapshot":snapshot,"sources":sources,
                  "database_sha256":sha(path),"query_sha256":sha(query_path),
                  "control_sha256":sha(control_path),"capacity_sha256":sha(stage/"capacity.json"),
                  "external_capacity_sha256":sha(capacity_path) if capacity_path is not None else None,
                  "capacity_evidence":"external_exact_match" if capacity_path is not None else "same_projection_independent_sql_and_fixed_control",
-                 "genres":len(names),"scope":"private_scratch_workspace_not_release"}
+                 "genres":len(names),"full_projection_bytes":original_bytes,
+                 "layout":"export_only_v1","scope":"private_scratch_workspace_not_release"}
         dump(stage/"receipt.json",receipt)
         if output.exists():
             raise ValueError("workspace appeared during preparation")

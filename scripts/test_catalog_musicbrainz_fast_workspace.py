@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +32,11 @@ class FastWorkspaceTest(unittest.TestCase):
             args=(core,derived,sums,snapshot,query,root/"control.json",root/"capacity.json",root/"workspace")
             receipt=prepare(*args)
             self.assertEqual(12,receipt["genres"])
+            self.assertEqual("export_only_v1",receipt["layout"])
+            with sqlite3.connect(root/"workspace/projection.sqlite") as db:
+                tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertEqual({"tag","recording_identity","artist","artist_credit","artist_credit_name","fast_association","workspace_genre","workspace_tier"},tables)
+                self.assertGreater(receipt["full_projection_bytes"],(root/"workspace/projection.sqlite").stat().st_size)
             self.assertEqual("external_exact_match",receipt["capacity_evidence"])
             integrated=prepare(*args[:6],None,root/"integrated")
             self.assertEqual("same_projection_independent_sql_and_fixed_control",integrated["capacity_evidence"])
