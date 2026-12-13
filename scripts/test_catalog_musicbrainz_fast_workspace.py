@@ -31,11 +31,17 @@ class FastWorkspaceTest(unittest.TestCase):
             args=(core,derived,sums,snapshot,query,root/"control.json",root/"capacity.json",root/"workspace")
             receipt=prepare(*args)
             self.assertEqual(12,receipt["genres"])
+            self.assertEqual("external_exact_match",receipt["capacity_evidence"])
+            integrated=prepare(*args[:6],None,root/"integrated")
+            self.assertEqual("same_projection_independent_sql_and_fixed_control",integrated["capacity_evidence"])
+            self.assertEqual(capacity["scenarios"],json.loads((root/"integrated/capacity.json").read_text())["scenarios"])
             old={}
             prove(core,derived,root/"old.sqlite",query.read_text(),snapshot,control,
                   on_encoded=lambda genre,tag,result:old.update({tag:result}))
             first=export(root/"workspace",snapshot,["jazz fusion"],root/"one")
             self.assertEqual(old["jazz fusion"].payload,(root/"one"/first[0]["file"]).read_bytes())
+            combined=export(root/"integrated",snapshot,["jazz fusion"],root/"combined")
+            self.assertEqual(old["jazz fusion"].payload,(root/"combined"/combined[0]["file"]).read_bytes())
             second=export(root/"workspace",snapshot,list(TAGS),root/"all")
             for row in second:
                 if row["file"]:

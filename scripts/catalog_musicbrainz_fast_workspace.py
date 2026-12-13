@@ -65,11 +65,14 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
     epoch(snapshot)
     if output.exists():
         raise ValueError("workspace must be new")
-    control,capacity=read(control_path),read(capacity_path)
-    if (control.get("snapshot")!=snapshot or control.get("scope")!=CONTROL_SCOPE
-        or capacity.get("snapshot")!=snapshot or capacity.get("scope")!=CAPACITY_SCOPE
+    control=read(control_path)
+    capacity=read(capacity_path) if capacity_path is not None else None
+    if control.get("snapshot")!=snapshot or control.get("scope")!=CONTROL_SCOPE:
+        raise ValueError("independent control snapshot/scope mismatch")
+    if capacity is not None and (capacity.get("snapshot")!=snapshot
+        or capacity.get("scope")!=CAPACITY_SCOPE
         or capacity.get("fixed_corpus_control_verified") is not True):
-        raise ValueError("independent report snapshot/scope mismatch")
+        raise ValueError("independent capacity report snapshot/scope mismatch")
     start=time.perf_counter()
     sources=verify_sources(core,derived,checksums)
     query=query_path.read_text(encoding="utf-8")
@@ -101,9 +104,20 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
             check_controls(scenarios,control,snapshot)
             if [r for r in rows if r["tag_name"] in TAGS]!=control.get("histogram"):
                 raise ValueError("independent fixed histogram mismatch")
-            if any(capacity.get(k)!=v for k,v in (
-                ("scenarios",scenarios),("summary",summary),("capacity",plans),
-                ("official_genres",len(names)),("distinct_candidate_recordings",len(candidates)))):
+            aggregate={"scope":CAPACITY_SCOPE,"snapshot":snapshot,
+                "fixed_corpus_control_verified":True,"official_genres":len(names),
+                "distinct_candidate_recordings":len(candidates),"scenarios":scenarios,
+                "summary":summary,"capacity":plans,"attribution":"MusicBrainz contributors",
+                "source_url":"https://musicbrainz.org/doc/MusicBrainz_Database/Download",
+                "source_license":"Core CC0; supplementary CC BY-NC-SA 3.0",
+                "report_license":"CC BY-NC-SA 3.0",
+                "report_license_url":"https://creativecommons.org/licenses/by-nc-sa/3.0/",
+                "modifications":"Exact genre-name join, eligibility and aggregate capacity estimates.",
+                "limitations":["no live retrieval or playback proof","no inferred aliases",
+                    "capacity byte estimates are not measured encoded package sizes",
+                    "scope is one verified snapshot, not the current API taxonomy"]}
+            if capacity is not None and any(capacity.get(k)!=aggregate[k] for k in (
+                "scenarios","summary","capacity","official_genres","distinct_candidate_recordings")):
                 raise ValueError("independent taxonomy capacity mismatch")
             db.execute("""CREATE TABLE workspace_tier(
                 tag TEXT,votes INTEGER,n INTEGER,PRIMARY KEY(tag,votes)
@@ -122,9 +136,12 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
             db.commit()
             if db.execute("PRAGMA quick_check").fetchall()[0][0]!="ok":
                 raise ValueError("workspace database failed integrity check")
+        dump(stage/"capacity.json",aggregate)
         receipt={"version":VERSION,"snapshot":snapshot,"sources":sources,
                  "database_sha256":sha(path),"query_sha256":sha(query_path),
-                 "control_sha256":sha(control_path),"capacity_sha256":sha(capacity_path),
+                 "control_sha256":sha(control_path),"capacity_sha256":sha(stage/"capacity.json"),
+                 "external_capacity_sha256":sha(capacity_path) if capacity_path is not None else None,
+                 "capacity_evidence":"external_exact_match" if capacity_path is not None else "same_projection_independent_sql_and_fixed_control",
                  "genres":len(names),"scope":"private_scratch_workspace_not_release"}
         dump(stage/"receipt.json",receipt)
         if output.exists():
@@ -180,8 +197,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="command",required=True)
     prep=sub.add_parser("prepare")
-    for name in ("core","derived","checksums","query","control","capacity","output"):
+    for name in ("core","derived","checksums","query","control","output"):
         prep.add_argument("--"+name,type=Path,required=True)
+    prep.add_argument("--capacity",type=Path,
+                      help="optional independent full-taxonomy report; otherwise produce it in the reusable workspace")
     prep.add_argument("--snapshot",required=True)
     exp=sub.add_parser("export")
     for name in ("workspace","selection","output"):
