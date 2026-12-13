@@ -7,6 +7,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppleMusicWebCuratorsTest {
+    @Test fun expandedStyleSeedsRequireExactPublicIdentityAndCredit() {
+        val fixtures = listOf(
+            "arabic pop" to AppleMusicWebItem("pl.13ed4275930a49a3840a9ea81913cc63",
+                AppleMusicWebKind.PLAYLIST,"br","Arabic Pop Essentials",
+                artistName="Apple Music Arabic",playlistType="editorial"),
+            "uplifting trance" to AppleMusicWebItem("pl.11e22f7be86b45e5aa78071fad254c08",
+                AppleMusicWebKind.PLAYLIST,"br","Uplifting & Euphoric Trance",
+                artistName="Enhanced Music",playlistType="editorial"),
+            "música caipira" to AppleMusicWebItem("pl.49e0acaa794846e5b339eabe5cacdc4e",
+                AppleMusicWebKind.PLAYLIST,"br","Música caipira: essenciais",
+                artistName="Apple Music",playlistType="editorial"),
+        )
+        assertEquals(40,amsEditorialBaselineStyleParents.size)
+        assertEquals(fixtures.map { it.first }.toSet(),amsEditorialExpandedStyleParents.keys)
+        for ((tag,item) in fixtures) {
+            assertTrue(amsSupportsEditorialTag(tag))
+            assertEquals(listOf(item.id),amsStylePublicPlaylistCandidates(tag,"br"))
+            assertTrue(amsStylePublicPlaylistCandidates(tag,"us").isEmpty())
+            assertTrue(amsVerifiedSearchedStylePlaylist(item,tag,"br"))
+            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(title="Wrong title"),tag,"br"))
+            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(artistName="Wrong curator"),tag,"br"))
+            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(playlistType="user"),tag,"br"))
+            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(storefront="us"),tag,"us"))
+            assertFalse(amsVerifiedSearchedStylePlaylist(item,"death metal","br"))
+            assertFalse(amsVerifiedExpandedStylePlaylist(item.copy(id="pl.unknown"),tag,"br"))
+        }
+        val professional = fixtures[1].second
+        assertFalse(amsVerifiedSearchedStylePlaylist(professional.copy(id="pl.unverified"),"uplifting trance","br"))
+        assertFalse(amsSupportsEditorialTag("p-pop"))
+    }
+
     private val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
     private val search = ProviderCapability.CATALOG_SEARCH
     private val editorial = ProviderCapability.EDITORIAL_DISCOGRAPHY

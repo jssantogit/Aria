@@ -85,7 +85,9 @@ class AmsTrackGenreAndHeroLiveTest {
         session.styleQualityAudit = { println("AMS_STYLE_STAGE|"+it) }
         val tags=System.getenv("AMS_STYLE_RICHNESS_TAGS")?.split("|")?.filter { it.isNotBlank() }
             ?: amsEditorialStyleParents.keys.sorted()
-        assertEquals("Registered style count changed",40,amsEditorialStyleParents.size)
+        assertEquals("Baseline style count changed",40,amsEditorialBaselineStyleParents.size)
+        assertTrue(amsEditorialBaselineStyleParents.keys.intersect(amsEditorialExpandedStyleParents.keys).isEmpty())
+        assertEquals(amsEditorialBaselineStyleParents.size+amsEditorialExpandedStyleParents.size,amsEditorialStyleParents.size)
         assertTrue(tags.isNotEmpty() && tags.distinct().size==tags.size && tags.all { it in amsEditorialStyleParents })
         if (System.getenv("AMS_STYLE_RICHNESS_TAGS").isNullOrBlank())
             assertEquals(amsEditorialStyleParents.keys,tags.toSet())

@@ -1628,6 +1628,8 @@ internal class AppleMusicWebNativeCatalogSession(
     /** Bounded supplemental discovery for underfilled styles. The playlist's
      * verified editorial membership is not a genre claim for every album. */
     private fun styleEditorialPlaylistMatches(item: AppleMusicWebItem,tag: String,market: String): Boolean {
+        // Exact public seed identity is never salvaged via title rewriting.
+        if (amsIsExpandedStylePlaylistSeed(item.id)) return amsVerifiedExpandedStylePlaylist(item,tag,market)
         if (amsVerifiedSearchedStylePlaylist(item,tag,market) ||
             amsVerifiedFreshnessPlaylist(item,tag,market)) return true
         val title=java.text.Normalizer.normalize(item.title,java.text.Normalizer.Form.NFKD)
