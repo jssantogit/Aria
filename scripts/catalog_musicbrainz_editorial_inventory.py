@@ -110,8 +110,13 @@ def join_inventory(rows, official, report, snapshot):
             "primary_shortcuts": sum(r["primary_shortcut"] for r in rows),
             "editorial_categories": len(rows), "matched": len(mapped),
             "unmatched": len(rows)-len(mapped), "shards_approved": 0,
+            "attribution": "MusicBrainz contributors",
+            "source_url": report.get("source_url"),
+            "report_license": "CC BY-NC-SA 3.0",
+            "report_license_url": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
             "limitations": ["no automatic alias inference", "no live AMS coverage",
                             "no live MB validation or playback proof",
+                            "no exact genre-level distinct artist or album counts",
                             "capacity is not genre precision or actual encoded package size",
                             "unmatched is not proof that a musical style does not exist"],
             "categories": output}
