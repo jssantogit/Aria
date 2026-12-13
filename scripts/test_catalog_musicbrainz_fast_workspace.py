@@ -1,0 +1,60 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from catalog_musicbrainz_compact_shard import synthetic_id
+from catalog_recording_tag_global_eligibility import TAGS,audit
+from catalog_recording_tag_taxonomy_capacity import audit as global_audit
+from catalog_musicbrainz_shard_export_audit import prove
+from catalog_musicbrainz_fast_workspace import prepare,export,sha,dump
+from test_catalog_recording_tag_global_eligibility import GlobalEligibilityTest,archive
+
+class FastWorkspaceTest(unittest.TestCase):
+    def test_reopen_reselect_and_tamper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            derived,core,tables=GlobalEligibilityTest().fixture(root)
+            for row in tables["recording"]:
+                row[1]=str(synthetic_id(int(row[0])))
+            tables["genre"]=[[str(i),str(synthetic_id(900+i)),tag,"","0",""]
+                             for i,tag in enumerate(TAGS,1)]
+            archive(core,tables)
+            query=Path(__file__).with_name("catalog_recording_tag_eligibility.sql")
+            snapshot="20261128-002205"
+            control=audit(derived,core,root/"control.sqlite",query.read_text())
+            control["snapshot"]=snapshot
+            capacity=global_audit(core,derived,root/"capacity.sqlite",query.read_text(),snapshot,control)
+            dump(root/"control.json",control)
+            dump(root/"capacity.json",capacity)
+            sums=root/"SHA256SUMS"
+            sums.write_text(sha(core)+"  mbdump.tar.bz2\n"+sha(derived)+"  mbdump-derived.tar.bz2\n")
+            args=(core,derived,sums,snapshot,query,root/"control.json",root/"capacity.json",root/"workspace")
+            receipt=prepare(*args)
+            self.assertEqual(12,receipt["genres"])
+            old={}
+            prove(core,derived,root/"old.sqlite",query.read_text(),snapshot,control,
+                  on_encoded=lambda genre,tag,result:old.update({tag:result}))
+            first=export(root/"workspace",snapshot,["jazz fusion"],root/"one")
+            self.assertEqual(old["jazz fusion"].payload,(root/"one"/first[0]["file"]).read_bytes())
+            second=export(root/"workspace",snapshot,list(TAGS),root/"all")
+            for row in second:
+                if row["file"]:
+                    self.assertEqual(old[row["tag"]].payload,(root/"all"/row["file"]).read_bytes())
+            self.assertEqual(receipt["database_sha256"],sha(root/"workspace/projection.sqlite"))
+            with self.assertRaisesRegex(ValueError,"unknown exact"):
+                export(root/"workspace",snapshot,["not official"],root/"unknown")
+            self.assertFalse((root/"unknown").exists())
+            with self.assertRaisesRegex(ValueError,"snapshot/integrity"):
+                export(root/"workspace","20261201-002205",["jazz fusion"],root/"wrong")
+            with (root/"workspace/projection.sqlite").open("ab") as f:
+                f.write(b"tamper")
+            with self.assertRaisesRegex(ValueError,"snapshot/integrity"):
+                export(root/"workspace",snapshot,["jazz fusion"],root/"tampered")
+            self.assertFalse((root/"tampered").exists())
+            sums.write_text("0"*64+"  mbdump.tar.bz2\n"+sha(derived)+"  mbdump-derived.tar.bz2\n")
+            with self.assertRaisesRegex(ValueError,"checksum mismatch"):
+                prepare(*args[:-1],root/"bad-workspace")
+            self.assertFalse((root/"bad-workspace").exists())
+
+if __name__=="__main__":
+    unittest.main()

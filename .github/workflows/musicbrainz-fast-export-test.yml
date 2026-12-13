@@ -16,3 +16,4 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_fast_projection.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_fast_workspace.py' -v
