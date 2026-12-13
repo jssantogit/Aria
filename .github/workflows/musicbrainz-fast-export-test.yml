@@ -20,3 +20,4 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_fast_projection.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_fast_workspace.py' -v
           python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_native_decoder.py' -v
+          python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_single_pass.py' -v

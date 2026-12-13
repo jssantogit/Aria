@@ -22,6 +22,7 @@ from catalog_recording_tag_taxonomy_capacity import (
     taxonomy,load_taxonomy_tags,taxonomy_query,summarize,check_controls,
 )
 from catalog_musicbrainz_fast_projection import materialize,tiers_for,from_materialized
+from catalog_musicbrainz_single_pass import load_taxonomy_single_pass,load_core_single_pass
 
 VERSION=1
 CONTROL_SCOPE="complete_fixed_corpus_recording_tag_join_to_core_snapshot"
@@ -93,8 +94,8 @@ def prepare(core,derived,checksums,snapshot,query_path,control_path,capacity_pat
             db.executemany("INSERT INTO taxonomy_genre VALUES (?)",((k,) for k in names))
             db.executemany("INSERT INTO workspace_genre VALUES (?,?)",((k,v[1]) for k,v in names.items()))
             db.commit()
-            candidates=load_taxonomy_tags(db,derived,names)
-            load_core(db,core,candidates,include_recording_identity=True)
+            candidates=load_taxonomy_single_pass(db,derived,names,stage)
+            load_core_single_pass(db,core,candidates,stage)
             db.execute("CREATE INDEX recording_tag_tag ON recording_tag(tag)")
             db.row_factory=sqlite3.Row
             rows=[dict(r) for r in db.execute(taxonomy_query(query))]
