@@ -1,0 +1,32 @@
+name: Editorial contracts · focused verification
+on:
+  push:
+    branches: [audit/editorial-contracts-20261213]
+    paths: ['.github/workflows/editorial-contracts-check.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 13f23d70d762652c1cf9997c84966c07ac85d1c5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify editorial crosswalk against exact taxonomy contracts
+        run: python3 -m unittest discover -s scripts -p 'test_catalog_musicbrainz_editorial_inventory.py' -v
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify Kotlin editorial identity and AMS role-specific classification
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*CanonicalGenreTaxonomyTest.musicBrainzLabelsDoNotChangeCanonicalBrowseIdsOrInferParentIdentity' \
+            --tests '*AmsTrackGenreAndHeroLiveTest.primaryCuratorsAreNotJudgedByTheSubgenreTarget'
