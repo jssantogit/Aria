@@ -318,13 +318,18 @@ internal class CoverArtArchive(
     ): CoverLookup {
         val key = type to mbid
         while (true) {
-            if (!requestAllowed() || !cachePermitted()) return CoverLookup.Unavailable
+            if (!requestAllowed() || !cachePermitted()) {
+                CatalogDecisionTrace.currentDecision("cover_lookup", "not_authorized")
+                return CoverLookup.Unavailable
+            }
             val proposed = CompletableDeferred<CoverLookup>()
             val existing = inFlight.putIfAbsent(key, proposed)
             if (existing != null) {
                 telemetry.recordJoinedRequest()
                 try {
-                    return existing.await()
+                    val result = existing.await()
+                    observeLookupResult(result, "joined")
+                    return result
                 } catch (cancelled: CancellationException) {
                     // A prior screen may own this fetch and be closed while
                     // the next screen is waiting. Retry only when our own
@@ -338,17 +343,27 @@ internal class CoverArtArchive(
             try {
                 val result = fetchUnshared(type, mbid, requestAllowed)
                 proposed.complete(result)
+                observeLookupResult(result, "owner")
                 return result
             } catch (cancelled: CancellationException) {
                 proposed.cancel(cancelled)
                 throw cancelled
             } catch (_: Exception) {
                 proposed.complete(CoverLookup.Unavailable)
+                observeLookupResult(CoverLookup.Unavailable, "owner")
                 return CoverLookup.Unavailable
             } finally {
                 inFlight.remove(key, proposed)
             }
         }
+    }
+
+    private fun observeLookupResult(result: CoverLookup, source: String) {
+        CatalogDecisionTrace.observeCurrent("cover_lookup_result", when (result) {
+            is CoverLookup.Found -> "found"
+            CoverLookup.Missing -> "missing"
+            CoverLookup.Unavailable -> "unavailable"
+        }, mapOf("dataSource" to source))
     }
 
     private suspend fun fetchUnshared(
@@ -371,6 +386,7 @@ internal class CoverArtArchive(
             // artwork URLs without the same allowlist used for fresh responses.
             if (cached.artworkUri == null) {
                 telemetry.recordNegativeCacheHit()
+                CatalogDecisionTrace.currentDecision("cover_lookup", "negative_cache_hit")
                 return CoverLookup.Missing
             }
             // A 250px image can be the ONLY artwork the archive publishes.
@@ -382,6 +398,7 @@ internal class CoverArtArchive(
                 (!smallArtwork || now - cached.fetchedAtEpochMs < SMALL_ART_RECHECK_MS)
             ) {
                 telemetry.recordCacheHit()
+                CatalogDecisionTrace.currentDecision("cover_lookup", "positive_cache_hit")
                 return CoverLookup.Found(
                     cached.artworkUri, cached.thumbnailUri?.takeIf(::safeImageUrl),
                 )
@@ -395,8 +412,10 @@ internal class CoverArtArchive(
             .coerceAtLeast(0L)
         suspend fun request(): CoverArtArchiveResponse? {
             if (!requestAllowed() || !cachePermitted()) return null
-            CatalogDecisionTrace.observeCurrent("cover_lookup", "network_admitted",
-                mapOf("queueMs" to elapsedMs().toString()))
+            if (CatalogDecisionTrace.hasActiveFlow()) {
+                CatalogDecisionTrace.observeCurrent("cover_lookup", "network_admitted",
+                    mapOf("count_queue_wait_ms" to elapsedMs().toString()))
+            }
             return withTimeoutOrNull(requestTimeoutMs) {
                 val endpoint = type.removePrefix("public-")
                 transport.get("$endpoint/$mbid")
@@ -415,6 +434,7 @@ internal class CoverArtArchive(
         }
         if (answer == null) {
             telemetry.recordNetwork(-1, elapsedMs())
+            CatalogDecisionTrace.currentDecision("cover_lookup", "request_unavailable")
             return CoverLookup.Unavailable
         }
         telemetry.recordNetwork(answer.status, elapsedMs())
