@@ -128,6 +128,7 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
         bad=json.loads(json.dumps(self.diversity))
         bad["categories"][0]["tiers"]["12"]["complete_tier_candidates"]=11
         bad["categories"][0]["recommended_candidate_rows"]=11
+        bad["recommendation_summary"]["candidate_rows"]=11
         official={"jazz fusion":("jazz fusion",str(self.genre))}
         with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
                    return_value=(official,{})):
