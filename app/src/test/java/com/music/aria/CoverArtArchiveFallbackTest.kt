@@ -23,8 +23,59 @@ import kotlinx.coroutines.CoroutineStart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.Assert.assertFalse
+import com.music.aria.ui.CatalogDecisionTrace
 
 class CoverArtArchiveFallbackTest {
+    @Test fun publicCoverDiagnosticsDistinguishCacheAbsenceAndTransientFailure() = runBlocking {
+        val events = mutableListOf<Map<String, String>>()
+        val prior = CatalogDecisionTrace.sink
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun record(fields: Map<String, String>) { events += fields }
+        }
+        try {
+            for ((status, expected, cached) in listOf(
+                Triple(200, "found", "positive_cache_hit"),
+                Triple(404, "missing", "negative_cache_hit"),
+                Triple(503, "unavailable", null),
+            )) {
+                events.clear()
+                var requests = 0
+                val archive = CoverArtArchive(object : CoverArtArchiveTransport {
+                    override suspend fun get(path: String): CoverArtArchiveResponse {
+                        requests++
+                        return CoverArtArchiveResponse(status, if (status == 200)
+                            """{"images":[{"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/front.jpg"}]}"""
+                            else null)
+                    }
+                })
+                val flows = (1..2).map {
+                    requireNotNull(CatalogDecisionTrace.begin(
+                        BuiltInProviderKeys.MUSICBRAINZ, null, "archive_shelf_artwork",
+                    ))
+                }
+                for (flow in flows) {
+                    CatalogDecisionTrace.within(flow) {
+                        archive.findPublicGroupFront(group)
+                    }
+                }
+                val outcomes = events.filter { it["stage"] == "cover_lookup_result" }
+                assertEquals(listOf(expected, expected), outcomes.map { it["reason"] })
+                assertEquals(flows.map { it.id }, outcomes.map { it["catalogFlow"] })
+                assertEquals(if (cached == null) 2 else 1, requests)
+                val admissions = events.filter { it["reason"] == "network_admitted" }
+                assertEquals(requests, admissions.size)
+                assertEquals(true, admissions.all { it["count_queue_wait_ms"]?.toLongOrNull() != null })
+                if (cached != null) assertEquals(1, events.count { it["reason"] == cached })
+                assertFalse(events.toString().contains(group))
+                assertFalse(events.toString().contains("https://archive.org"))
+            }
+        } finally {
+            CatalogDecisionTrace.sink = prior
+        }
+    }
+
     @Test fun publicGroupThumbnailAndHeroShareVerifiedFrontEvidence() = runBlocking {
         var requests = 0
         val archive = CoverArtArchive(object : CoverArtArchiveTransport {
