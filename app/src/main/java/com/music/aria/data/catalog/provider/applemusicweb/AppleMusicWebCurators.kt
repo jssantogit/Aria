@@ -281,31 +281,48 @@ internal fun amsStylePlaylistDiscoveryQueries(tag: String): List<String> {
  * exact editorial title and credit, type and storefront. Enhanced Music is
  * a single professional playlist nomination, not a general credit allowlist.
  */
-private data class AmsExpandedPlaylistSeed(val id: String, val title: String, val credit: String)
+private data class AmsExpandedPlaylistSeed(
+    val id: String, val title: String, val credit: String, val playlistType: String = "editorial",
+)
 private val amsExpandedPlaylistSeeds = mapOf(
-    "arabic pop" to AmsExpandedPlaylistSeed("pl.13ed4275930a49a3840a9ea81913cc63","arabic pop essentials","apple music arabic"),
-    "uplifting trance" to AmsExpandedPlaylistSeed("pl.11e22f7be86b45e5aa78071fad254c08","uplifting euphoric trance","enhanced music"),
-    "música caipira" to AmsExpandedPlaylistSeed("pl.49e0acaa794846e5b339eabe5cacdc4e","musica caipira essenciais","apple music"),
+    "arabic pop" to listOf(
+        // music.apple.com/br/playlist/pop-arabe-essenciais/pl.13ed4275930a49a3840a9ea81913cc63
+        AmsExpandedPlaylistSeed("pl.13ed4275930a49a3840a9ea81913cc63","pop arabe essenciais","apple music arabe"),
+        // music.apple.com/br/playlist/pop-arabe-hits/pl.6fcb091df0ea47ba8226a0c45ec3a060
+        AmsExpandedPlaylistSeed("pl.6fcb091df0ea47ba8226a0c45ec3a060","pop arabe hits","apple music arabe"),
+    ),
+    "uplifting trance" to listOf(
+        // Professional external playlist; exact identity only, never a general external-curator allowlist.
+        // music.apple.com/br/playlist/uplifting-euphoric-trance/pl.11e22f7be86b45e5aa78071fad254c08
+        AmsExpandedPlaylistSeed("pl.11e22f7be86b45e5aa78071fad254c08","uplifting euphoric trance","enhanced music","external"),
+        // music.apple.com/br/playlist/uplifting-trance-pure-euphoria-energy/pl.9267a69da5b845a5a6ab6bb3278bc6da
+        AmsExpandedPlaylistSeed("pl.9267a69da5b845a5a6ab6bb3278bc6da","uplifting trance pure euphoria energy","black hole recordings","external"),
+    ),
+    "música caipira" to listOf(
+        // music.apple.com/br/playlist/musica-caipira-essenciais/pl.49e0acaa794846e5b339eabe5cacdc4e
+        AmsExpandedPlaylistSeed("pl.49e0acaa794846e5b339eabe5cacdc4e","musica caipira essenciais","apple music"),
+    ),
 )
 
-internal fun amsExpandedStylePlaylistCandidateId(tag: String, market: String): String? =
-    amsExpandedPlaylistSeeds[tag]?.id?.takeIf { market == "br" }
+internal fun amsExpandedStylePlaylistCandidateIds(tag: String, market: String): List<String> =
+    if (market == "br") amsExpandedPlaylistSeeds[tag].orEmpty().map { it.id } else emptyList()
 
 internal fun amsIsExpandedStylePlaylistSeed(id: String): Boolean =
-    amsExpandedPlaylistSeeds.values.any { it.id == id }
+    amsExpandedPlaylistSeeds.values.flatten().any { it.id == id }
 
-internal fun amsVerifiedExpandedStylePlaylist(item: AppleMusicWebItem, tag: String, market: String): Boolean {
-    val seed = amsExpandedPlaylistSeeds[tag] ?: return false
-    return market == "br" && item.storefront == market &&
-        item.kind == AppleMusicWebKind.PLAYLIST && item.playlistType == "editorial" &&
-        item.id == seed.id && curatorFold(item.title) == seed.title &&
-        curatorFold(item.artistName.orEmpty()) == seed.credit
-}
+internal fun amsVerifiedExpandedStylePlaylist(item: AppleMusicWebItem, tag: String, market: String): Boolean =
+    market == "br" && item.storefront == market && item.kind == AppleMusicWebKind.PLAYLIST &&
+        amsExpandedPlaylistSeeds[tag].orEmpty().any { seed ->
+            item.id == seed.id && item.playlistType == seed.playlistType &&
+                curatorFold(item.title) == seed.title &&
+                curatorFold(item.artistName.orEmpty()) == seed.credit
+        }
 
-/** A search hit is not curator membership. Require the public editorial
- * resource's own type, exact semantic title (or one exact related Jazz-Rock
- * identity), and Apple credit separately. Revalidate on detail before taking
- * a single linked album; playlist membership never becomes a genre assertion. */
+/** Search hits are nominations only. General matches require Apple's
+ * editorial type and exact semantic title; the handful of expanded seeds above
+ * may use a specifically verified professional external playlist. In either
+ * case, detail identity, credit, type and storefront are rechecked, and
+ * playlist membership never becomes a genre assertion. */
 internal fun amsVerifiedSearchedStylePlaylist(item: AppleMusicWebItem, tag: String, market: String): Boolean {
     if (amsIsExpandedStylePlaylistSeed(item.id)) return amsVerifiedExpandedStylePlaylist(item,tag,market)
     val relatedJazzRock = tag == "jazz fusion" && market == "br" &&
@@ -392,7 +409,7 @@ internal fun amsStylePublicPlaylistCandidates(tag: String, market: String): List
         // Observed in Apple's CH/US public editorial catalog, NOT yet proven in BR.
         // The BR detail must still certify identity, title, credit and type.
         "drone" -> listOf("pl.0ce234a90e744532b0561dbbb7b21d4f")
-        else -> listOfNotNull(amsExpandedStylePlaylistCandidateId(tag,market))
+        else -> amsExpandedStylePlaylistCandidateIds(tag,market)
     }
 
 /** Sparse editorial styles get a wider bounded candidate pool; this is a

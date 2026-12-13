@@ -1627,7 +1627,7 @@ internal class AppleMusicWebNativeCatalogSession(
 
     /** Bounded supplemental discovery for underfilled styles. The playlist's
      * verified editorial membership is not a genre claim for every album. */
-    private fun styleEditorialPlaylistMatches(item: AppleMusicWebItem,tag: String,market: String): Boolean {
+    private fun styleVerifiedPlaylistMatches(item: AppleMusicWebItem,tag: String,market: String): Boolean {
         // Exact public seed identity is never salvaged via title rewriting.
         if (amsIsExpandedStylePlaylistSeed(item.id)) return amsVerifiedExpandedStylePlaylist(item,tag,market)
         if (amsVerifiedSearchedStylePlaylist(item,tag,market) ||
@@ -1689,7 +1689,7 @@ internal class AppleMusicWebNativeCatalogSession(
                     is ProviderCallResult.Success -> {
                         val items=(read.value.outcome as? AppleMusicWebOutcome.Complete)?.value?.items.orEmpty()
                         items.forEach { examined[it.id]=it }
-                        val exact=items.filter { styleEditorialPlaylistMatches(it,tag,market) }
+                        val exact=items.filter { styleVerifiedPlaylistMatches(it,tag,market) }
                         val usable=exact.filter { appleMusicWebVerifiedStoreUrl(it) != null }
                         val before=candidates.map { it.id }.toSet()
                         candidates += usable.filter { it.scopedId !in existing }
@@ -1789,7 +1789,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
                 val identity = record.identity
                 val identityMatches=identity.id==candidateId
-                val evidenceMatches=styleEditorialPlaylistMatches(identity,tag,market)
+                val evidenceMatches=styleVerifiedPlaylistMatches(identity,tag,market)
                 val storeUrl=appleMusicWebVerifiedStoreUrl(identity)
                 if (!identityMatches || !evidenceMatches || storeUrl == null) {
                     traceStyle(tag,"playlist_detail","rejected",

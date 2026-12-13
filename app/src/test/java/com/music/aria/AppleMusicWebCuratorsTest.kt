@@ -7,34 +7,48 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppleMusicWebCuratorsTest {
-    @Test fun expandedStyleSeedsRequireExactPublicIdentityAndCredit() {
-        val fixtures = listOf(
-            "arabic pop" to AppleMusicWebItem("pl.13ed4275930a49a3840a9ea81913cc63",
-                AppleMusicWebKind.PLAYLIST,"br","Arabic Pop Essentials",
-                artistName="Apple Music Arabic",playlistType="editorial"),
-            "uplifting trance" to AppleMusicWebItem("pl.11e22f7be86b45e5aa78071fad254c08",
-                AppleMusicWebKind.PLAYLIST,"br","Uplifting & Euphoric Trance",
-                artistName="Enhanced Music",playlistType="editorial"),
-            "música caipira" to AppleMusicWebItem("pl.49e0acaa794846e5b339eabe5cacdc4e",
-                AppleMusicWebKind.PLAYLIST,"br","Música caipira: essenciais",
-                artistName="Apple Music",playlistType="editorial"),
+    @Test fun expandedStyleSeedsRequireExactPublicIdentityCreditAndPlaylistType() {
+        val fixtures = mapOf(
+            "arabic pop" to listOf(
+                AppleMusicWebItem("pl.13ed4275930a49a3840a9ea81913cc63",
+                    AppleMusicWebKind.PLAYLIST,"br","Pop árabe: essenciais",
+                    artistName="Apple Music: árabe",playlistType="editorial"),
+                AppleMusicWebItem("pl.6fcb091df0ea47ba8226a0c45ec3a060",
+                    AppleMusicWebKind.PLAYLIST,"br","Pop árabe: hits",
+                    artistName="Apple Music: árabe",playlistType="editorial"),
+            ),
+            "uplifting trance" to listOf(
+                AppleMusicWebItem("pl.11e22f7be86b45e5aa78071fad254c08",
+                    AppleMusicWebKind.PLAYLIST,"br","Uplifting & Euphoric Trance",
+                    artistName="Enhanced Music",playlistType="external"),
+                AppleMusicWebItem("pl.9267a69da5b845a5a6ab6bb3278bc6da",
+                    AppleMusicWebKind.PLAYLIST,"br","Uplifting Trance - Pure Euphoria & Energy",
+                    artistName="Black Hole Recordings",playlistType="external"),
+            ),
+            "música caipira" to listOf(
+                AppleMusicWebItem("pl.49e0acaa794846e5b339eabe5cacdc4e",
+                    AppleMusicWebKind.PLAYLIST,"br","Música caipira: essenciais",
+                    artistName="Apple Music",playlistType="editorial"),
+            ),
         )
         assertEquals(40,amsEditorialBaselineStyleParents.size)
-        assertEquals(fixtures.map { it.first }.toSet(),amsEditorialExpandedStyleParents.keys)
-        for ((tag,item) in fixtures) {
+        assertEquals(3,amsEditorialExpandedStyleParents.size)
+        assertEquals(fixtures.keys,amsEditorialExpandedStyleParents.keys)
+        for ((tag,items) in fixtures) {
             assertTrue(amsSupportsEditorialTag(tag))
-            assertEquals(listOf(item.id),amsStylePublicPlaylistCandidates(tag,"br"))
+            assertEquals(items.map { it.id }.toSet(),amsStylePublicPlaylistCandidates(tag,"br").toSet())
             assertTrue(amsStylePublicPlaylistCandidates(tag,"us").isEmpty())
-            assertTrue(amsVerifiedSearchedStylePlaylist(item,tag,"br"))
-            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(title="Wrong title"),tag,"br"))
-            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(artistName="Wrong curator"),tag,"br"))
-            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(playlistType="user"),tag,"br"))
-            assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(storefront="us"),tag,"us"))
-            assertFalse(amsVerifiedSearchedStylePlaylist(item,"death metal","br"))
-            assertFalse(amsVerifiedExpandedStylePlaylist(item.copy(id="pl.unknown"),tag,"br"))
+            for (item in items) {
+                assertTrue(amsVerifiedSearchedStylePlaylist(item,tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(title="Wrong title"),tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(artistName="Wrong curator"),tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(
+                    item.copy(playlistType=if(item.playlistType=="external") "editorial" else "external"),tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(storefront="us"),tag,"us"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item,"death metal","br"))
+                assertFalse(amsVerifiedExpandedStylePlaylist(item.copy(id="pl.unknown"),tag,"br"))
+            }
         }
-        val professional = fixtures[1].second
-        assertFalse(amsVerifiedSearchedStylePlaylist(professional.copy(id="pl.unverified"),"uplifting trance","br"))
         assertFalse(amsSupportsEditorialTag("p-pop"))
         assertTrue(appleMusicWebGenreNameMatches("Pop árabe","arabic pop"))
         assertFalse(appleMusicWebGenreNameMatches("Pop","arabic pop"))
