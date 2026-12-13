@@ -85,11 +85,11 @@ class RoundtripReportTest(unittest.TestCase):
 
     def test_live_sample_can_validate_a_large_signed_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
-            live = ("MB_REAL_INDEX_LIVE genres=3 attempts=31 accepted=3 "
-                    "unavailable=7 rejected=21 changed_votes=1 identity_rejected=2 evidence_rejected=4")
+            live = ("MB_REAL_INDEX_LIVE genres=3 attempts=22 accepted=3 "
+                    "unavailable=7 rejected=12 changed_votes=1 identity_rejected=2 evidence_rejected=4")
             expected, result = fixture(Path(directory), live=live, entry_count=316, live_count=3)
             count, rows, stats = validate(expected, result, 316, require_live=True, required_live=3)
-            self.assertEqual((316,316,31,3,3),(count,rows,stats["attempts"],stats["accepted"],stats["projections_verified"]))
+            self.assertEqual((316,316,22,3,3),(count,rows,stats["attempts"],stats["accepted"],stats["projections_verified"]))
 
     def test_live_stage_breakdown_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
