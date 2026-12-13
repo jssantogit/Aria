@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 53dc45fc402565ce32b92ce8ddf998abfec48ae1
+          ref: c592893e8a362a592bc0c7da4c8d3f1113b246cd
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -103,22 +103,118 @@ jobs:
           gaps=json.loads((reports/"gaps.json").read_text())
           receipt=json.loads((root/"fast-workspace/receipt.json").read_text())
           assert inventory["editorial_categories"]==333
+          assert inventory["matched"]==316 and inventory["unmatched"]==17
           assert len(diversity["categories"])==333 and len(gaps["categories"])==18
           assert inventory["snapshot"]==diversity["snapshot"]==gaps["snapshot"]==receipt["snapshot"]==os.environ["SNAPSHOT"]
           assert inventory["shards_approved"]==diversity["shards_approved"]==gaps["shards_approved"]==0
           rows=diversity["categories"]
           matched=[r for r in rows if r["complete_tier"] is not None]
           assert len(matched)==inventory["matched"]
+          gap_statuses={r["route"]:r["evidence_status"] for r in inventory["categories"]}
+          assert sum(gap_statuses[r["route"]]=="unmatched_in_snapshot" for r in gaps["categories"])==17
+          assert sum(gap_statuses[r["route"]]=="reviewed_label" for r in gaps["categories"])==1
+          target12=diversity["summary_by_target"]["12"]
           report={"snapshot":inventory["snapshot"],"matched":inventory["matched"],"unmatched":inventory["unmatched"],
-                  "capacity":dict(collections.Counter(r["capacity_status"] for r in matched)),
-                  "artist_floor_8_possible":sum(r["artist_floor_8_possible"] for r in matched),
-                  "multi_vote_artist_floor_8_possible":sum(r["multi_vote_artist_floor_8_possible"] for r in matched),
+                  "gap_review_routes":len(gaps["categories"]),
+                  "capacity":{"fits":target12["fits"],"underfilled":target12["underfilled"],"tie_overflow":target12["tie_overflow"]},
+                  "artist_floor_8_possible":target12["complete_tier_artist_floor_8"],
+                  "multi_vote_artist_floor_8_possible":target12["multi_vote_artist_floor_8"],
+                  "diversity_by_target":diversity["summary_by_target"],
                   "taxonomy_evidence":receipt["taxonomy_evidence"],"shards_approved":0}
           print("MB_EDITORIAL_RECONCILED "+json.dumps(report),flush=True)
           for row in inventory["categories"]:
               if row["evidence_status"] in ("reviewed_label","unmatched_in_snapshot"):
                   print("MB_EDITORIAL_REVIEW "+json.dumps(row,ensure_ascii=False),flush=True)
           (reports/"summary.json").write_text(json.dumps(report,indent=2))
+          PY
+      - name: Benchmark complete editorial exports without publishing
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          inventory=json.loads((root/"editorial-reports/inventory.json").read_text())
+          tags=[r["mb_query_candidate"] for r in inventory["categories"] if r["mbid"] is not None]
+          assert len(tags)==inventory["matched"] and len(set(tags))==len(tags)
+          (root/"editorial-selection.json").write_text(json.dumps(sorted(tags)))
+          PY
+          mkdir -p "$RUNNER_TEMP/editorial-exports"
+          for target in 12 24 48 96; do
+            log="$RUNNER_TEMP/export-$target.log"
+            out="$RUNNER_TEMP/editorial-exports/target-$target"
+            /usr/bin/time -f "MB_EDITORIAL_EXPORT_WALL target=$target elapsed=%e peak_rss_kib=%M" \
+              python3 exporter/scripts/catalog_musicbrainz_fast_workspace.py export \
+              --workspace "$RUNNER_TEMP/fast-workspace" \
+              --selection "$RUNNER_TEMP/editorial-selection.json" \
+              --snapshot "$SNAPSHOT" --output "$out" --target "$target" --cap 1024 2>&1 | tee "$log"
+          done
+          python3 - <<'PY'
+          import collections,hashlib,json,os,re
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          reports=root/"editorial-reports"
+          diversity=json.loads((reports/"diversity.json").read_text())
+          inventory=json.loads((reports/"inventory.json").read_text())
+          results={}
+          for target in (12,24,48,96):
+              folder=root/"editorial-exports"/f"target-{target}"
+              exported=json.loads((folder/"export.json").read_text())
+              assert exported["scope"]=="unsigned_scratch_candidates"
+              assert exported["snapshot"]==os.environ["SNAPSHOT"]
+              shards=exported["shards"]
+              assert len(shards)==inventory["matched"]==316
+              statuses=collections.Counter(row["status"] for row in shards)
+              encoded=[]
+              total_rows=0
+              total_bytes=0
+              max_bytes=0
+              for row in shards:
+                  total_rows+=row["rows"]
+                  if row["file"] is None:
+                      assert row["bytes"]==0 and row["sha256"] is None
+                      if row["status"]=="tie_overflow":
+                          assert row["rows"]>1024
+                      else:
+                          assert row["status"]=="underfilled" and row["rows"]==0
+                      continue
+                  payload=(folder/row["file"]).read_bytes()
+                  assert len(payload)==row["bytes"] and len(payload)<=1_200_000
+                  assert hashlib.sha256(payload).hexdigest()==row["sha256"]
+                  encoded.append(row)
+                  total_bytes+=len(payload)
+                  max_bytes=max(max_bytes,len(payload))
+              expected=diversity["summary_by_target"][str(target)]
+              assert statuses["fits"]==expected["fits"]
+              assert statuses["underfilled"]==expected["underfilled"]
+              assert statuses["tie_overflow"]==expected["tie_overflow"]
+              assert total_rows==expected["complete_tier_candidates"]
+              log=(root/f"export-{target}.log").read_text()
+              internal=re.search(r"MB_WORKSPACE_EXPORT (\{.*\})",log)
+              wall=re.search(r"MB_EDITORIAL_EXPORT_WALL target=\d+ elapsed=([0-9.]+) peak_rss_kib=(\d+)",log)
+              assert internal and wall
+              timing=json.loads(internal.group(1))
+              assert timing["requested"]==316 and timing["encoded"]==len(encoded)
+              results[str(target)]={
+                  "target":target,"cap":1024,"requested":len(shards),
+                  "status_counts":dict(statuses),"encoded_shards":len(encoded),
+                  "candidate_rows_in_complete_tiers":total_rows,
+                  "encoded_rows":sum(row["rows"] for row in encoded),
+                  "total_payload_bytes":total_bytes,"max_shard_bytes":max_bytes,
+                  "overflow_candidate_rows":expected["overflow_candidates"],
+                  "export_seconds":timing["seconds"],
+                  "wall_seconds":float(wall.group(1)),"peak_rss_kib":int(wall.group(2)),
+              }
+          report={"snapshot":os.environ["SNAPSHOT"],"scope":"aggregate_export_benchmark_no_publication",
+                  "matched_categories":316,"targets":results,"shards_approved":0}
+          (reports/"export-benchmark.json").write_text(json.dumps(report,indent=2))
+          summary=json.loads((reports/"summary.json").read_text())
+          summary["export_benchmark"]={k:{"encoded_shards":v["encoded_shards"],
+              "total_payload_bytes":v["total_payload_bytes"],"export_seconds":v["export_seconds"],
+              "tie_overflow":v["status_counts"].get("tie_overflow",0)} for k,v in results.items()}
+          (reports/"summary.json").write_text(json.dumps(summary,indent=2))
+          for target,row in results.items():
+              print("MB_EDITORIAL_EXPORT_SUMMARY "+json.dumps(row),flush=True)
           PY
       - uses: actions/upload-artifact@v4
         with:
@@ -129,5 +225,5 @@ jobs:
       - name: Remove private scratch and source dumps
         if: always()
         run: |
-          rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log"
-          rm -rf "$RUNNER_TEMP/fast-workspace"
+          rm -f mbdump.tar.bz2 mbdump-derived.tar.bz2 "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log" "$RUNNER_TEMP/editorial-selection.json" "$RUNNER_TEMP"/export-*.log
+          rm -rf "$RUNNER_TEMP/fast-workspace" "$RUNNER_TEMP/editorial-exports"
