@@ -49,6 +49,10 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
     div_by_route={row["route"]:row for row in diversity_rows}
     if len(inv_by_route)!=len(inventory_rows) or set(inv_by_route)!=set(div_by_route):
         raise ValueError("duplicate or mismatched editorial route set")
+    matched_inventory=sum(row.get("mbid") is not None for row in inventory_rows)
+    if (matched_inventory!=inventory.get("matched")
+            or len(inventory_rows)-matched_inventory!=inventory.get("unmatched")):
+        raise ValueError("inventory matched/unmatched accounting mismatch")
     official,_=read_verified_workspace(workspace,snapshot)
     projection=workspace/"projection.sqlite"
     db=sqlite3.connect(projection.resolve().as_uri()+"?mode=ro&immutable=1",uri=True)
@@ -66,7 +70,10 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         for route in sorted(inv_by_route):
             inv=inv_by_route[route]
             row=div_by_route[route]
-            if not row.get("matched"):
+            inventory_matched=inv.get("mbid") is not None
+            if row.get("matched") is not inventory_matched:
+                raise ValueError("inventory/diversity match status differs: "+route)
+            if not inventory_matched:
                 if row.get("recommended_target") is not None:
                     raise ValueError("unmatched route received a target")
                 continue
@@ -90,8 +97,12 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
             if workspace_gid is None or workspace_gid[0] != str(genre):
                 raise ValueError("workspace genre identity mismatch: "+route)
             tier=row.get("tiers",{}).get(str(target))
-            if not isinstance(tier,dict):
-                raise ValueError("recommended target has no measured tier: "+route)
+            if not isinstance(tier,dict) or tier.get("cap")!=CAP:
+                raise ValueError("recommended target has no compatible measured tier: "+route)
+            if (row.get("recommended_candidate_rows")!=tier.get("complete_tier_candidates")
+                    or row.get("recommended_distinct_artists")!=tier.get("diversity",{}).get("distinct_artists")
+                    or row.get("recommended_artist_floor_reached")!=tier.get("artist_floor_8_possible")):
+                raise ValueError("recommendation summary differs from selected tier: "+route)
             expected_tiers=_load_tiers(db,tag)
             if not expected_tiers:
                 raise ValueError("recommended route has no vote tiers: "+route)
@@ -149,6 +160,7 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         "snapshot":snapshot,
         "editorial_categories":len(inventory_rows),
         "matched_categories":inventory.get("matched"),
+        "unmatched_categories":inventory.get("unmatched"),
         "recommended_categories":len(results)+skipped,
         "bundle_entries":count,
         "target_distribution":dict(target_counts),
