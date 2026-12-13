@@ -300,6 +300,8 @@ internal val canonicalMusicBrainzGenreLabels = mapOf(
     "hip-hop" to "hip hop",
     "rnb" to "r&b",
     "alt-country" to "alternative country",
+    "regional mexican" to "regional mexicano",
+    "corridos tumbados" to "corrido tumbado",
 )
 
 internal fun canonicalMusicBrainzGenreLabel(tag: String): String? =
