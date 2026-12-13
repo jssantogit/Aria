@@ -139,4 +139,22 @@ class CanonicalGenreTaxonomyTest {
         assertTrue("catalog:GENRE:corridos tumbados" in children("corrido"))
     }
 
+    @Test fun musicBrainzLabelsDoNotChangeCanonicalBrowseIdsOrInferParentIdentity() {
+        val expected = mapOf("hip-hop" to "hip hop", "rnb" to "r&b",
+            "alt-country" to "alternative country", "regional mexican" to "regional mexicano",
+            "corridos tumbados" to "corrido tumbado")
+        assertEquals(expected, canonicalMusicBrainzGenreLabels)
+        for ((route,label) in expected) {
+            val category = requireNotNull(canonicalExploreGenreForBrowseId("catalog:GENRE:$route"))
+            assertEquals("catalog:GENRE:$route", canonicalGenreBrowseId(category))
+            assertEquals(label, canonicalMusicBrainzGenreLabel(route))
+        }
+        assertEquals("c-pop", canonicalMusicBrainzGenreLabel("c-pop"))
+        assertEquals("mandopop", canonicalMusicBrainzGenreLabel("mandopop"))
+        assertEquals("progressive death metal", canonicalMusicBrainzGenreLabel("progressive death metal"))
+        assertEquals("funk carioca", canonicalMusicBrainzGenreLabel("funk carioca"))
+        assertNull(canonicalMusicBrainzGenreLabel("hard metal"))
+        assertNull(canonicalMusicBrainzGenreLabel("not-a-genre"))
+    }
+
 }
