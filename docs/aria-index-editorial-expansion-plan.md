@@ -69,3 +69,18 @@ O benchmark #49123800377 mediu 0,75 s para exportar as 309 correspondências, 1.
 - Celtic Folk → celtic (gênero oficial sob folk), Banda → banda sinaloense, Música Caipira → sertanejo raiz: candidatos de nomenclatura, não equivalências aplicadas; revisar extensão e aliases. Space Music → space ambient e Traditional Gospel → traditional black gospel têm escopo potencialmente mais estreito; P-Pop → opm tem escopo mais amplo. Não aprovar automaticamente.
 - Chamber Music: AMS #49130718665/job 151134338482 read=complete, rich, 24 músicas, 46 álbuns, 12 artistas, 21 lançamentos, 7 seções; manter AMS. Uplifting & Euphoric Trance de Enhanced Music (https://music.apple.com/br/playlist/uplifting-euphoric-trance/pl.11e22f7be86b45e5aa78071fad254c08) é pista de aquisição BR, não rota homologada. Progressive Death Metal aparece em tags de artistas MB (Death, Dan Swanö), sem comprovar volume de gravações. Clube da Esquina é movimento editorial, não inferir gênero pelo título de álbum ou pela tag MPB.
 - Script read-only `catalog_musicbrainz_editorial_gap_audit.py` consulta as 18 rotas originais, grafias alternativas, genre/genre_alias do Core, tag e contagens positivas/2+ separadas por entidade (recording, artist, release, release_group) do Derived. Não cria MBID, não equipara tags comunitárias a gêneros, não conta elegibilidade de áudio. Usa helper do exportador experimental fixado em e460861b, input previamente verificado por GPG e hashes conferidos novamente. Testes escritos, ainda não executados; nenhum relatório de snapshot gerado. Preservar as 333 rotas.
+
+### Candidatos AMS para revisão live BR
+
+Pistas públicas consultadas após a auditoria das 52 rotas; nenhuma delas constitui configuração de runtime ou admissão no Aria.
+
+| Rota | Fonte editorial candidata | Storefront observado | Identificador |
+|---|---|---|---|
+| arabic pop | Arabic Pop Essentials — Apple Music Arabic | BR | pl.13ed4275930a49a3840a9ea81913cc63 |
+| música caipira | Música caipira: essenciais — Apple Music | BR | pl.49e0acaa794846e5b339eabe5cacdc4e |
+| uplifting trance | Uplifting & Euphoric Trance — Enhanced Music | BR | pl.11e22f7be86b45e5aa78071fad254c08 |
+| p-pop | Pop filipino em Áudio Espacial — Apple Music Filipinas | US; BR ainda não verificado | pl.51856740ea2a45c88adb349fd0481419 |
+| banda | Al Cien con la Banda — Apple Music Música mexicana | US; BR ainda não verificado | pl.017e24ce703847f8a62376fa74b083ce |
+| celtic folk | Celtic Essentials — Apple Music Worldwide | SA; BR ainda não verificado | pl.1c869b680b0940219934e5701b287449 |
+
+Para clubes/cenas e estilos, candidatos precisam de ID, título, curador, storefront e escopo editorial verificados. Não atribuir todo o catálogo de um artista ou do gênero pai ao subgênero. Playlist pública não comprova acesso pelo AMS, cobertura das cinco metas, nem identidade dos itens. Música de Câmara é a única das 18 lacunas originais já configurada e homologada como rich na auditoria; as demais dependem de aquisição nova ou da evidência MB. Não alterar o corpus AMS congelado antes de implementar e validar os contratos dessas rotas.
