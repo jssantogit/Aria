@@ -8,7 +8,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import java.net.URI
 import java.net.ConnectException
-import java.net.EOFException
+import java.io.EOFException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
