@@ -82,7 +82,8 @@ class EditorialDiversityTest(unittest.TestCase):
         self.assertEqual(0,result["shards_approved"])
         self.assertEqual(4,first["tiers"]["12"]["release_group_diversity"]["recordings"])
         self.assertEqual(2,first["tiers"]["12"]["release_group_diversity"]["distinct_album_groups"])
-        self.assertEqual(0,second["tiers"]["12"]["release_group_diversity"]["recordings"])
+        self.assertEqual(1,result["summary_by_target"]["12"]["matched_categories"])
+        self.assertEqual(0,result["summary_by_target"]["12"]["at_least_8_release_groups"])
         self.assertEqual(1,result["summary_by_target"]["48"]["underfilled"])
         self.assertEqual(0,result["summary_by_target"]["48"]["tie_overflow"])
 
