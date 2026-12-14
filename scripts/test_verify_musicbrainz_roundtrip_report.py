@@ -121,7 +121,10 @@ class RoundtripReportTest(unittest.TestCase):
                     "unavailable=7 rejected=12 changed_votes=0 identity_rejected=2 evidence_rejected=4")
             expected, result = fixture(Path(directory), live=live, live_count=1, diversity_count=1)
             result.write_text(result.read_text(encoding="utf-8").replace(
-                "distinct_artists=8 floor_reached=true","distinct_artists=7 floor_reached=false"),
+                "distinct_artists=8 release_group_proofs=8",
+                "distinct_artists=7 release_group_proofs=8").replace(
+                "floor_reached=true oldest_candidate_age_seconds=12",
+                "floor_reached=false oldest_candidate_age_seconds=12"),
                 encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"live diversity floor"):
                 validate(expected,result,12,require_live=True,required_live=1,required_diversity=1)
