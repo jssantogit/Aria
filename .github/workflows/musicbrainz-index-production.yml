@@ -303,7 +303,7 @@ jobs:
           openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
           openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
           if [ "${{ steps.select.outputs.bootstrap }}" != true ]; then
-            packed="$bundle/bundle-$ARIA_MB_SHARD_BUNDLE_COUNT.bin"
+            packed="$RUNNER_TEMP/bundle-$ARIA_MB_SHARD_BUNDLE_COUNT.bin"
             python3 scripts/aria_index_packed_transport.py --source "$bundle" --destination "$packed" --count "$ARIA_MB_SHARD_BUNDLE_COUNT"
             echo "ARIA_MB_PACKED_PROOF=$packed" >> "$GITHUB_ENV"
           fi
@@ -371,5 +371,5 @@ jobs:
           rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter evidence approved-export \
             "$RUNNER_TEMP/fast-workspace" "$RUNNER_TEMP/editorial-reports" "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log" \
             "$RUNNER_TEMP/mb-refresh-scratch" "$RUNNER_TEMP/mb-production-bundle" \
-            "$RUNNER_TEMP/mb-production-public.der" "$RUNNER_TEMP/mb-release-readback" \
+            "$RUNNER_TEMP/mb-production-public.der" "$RUNNER_TEMP/mb-release-readback" "$RUNNER_TEMP"/bundle-*.bin \
             app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
