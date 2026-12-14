@@ -493,6 +493,19 @@ internal fun amsStyleExactSongArtistIds(songs: List<AppleMusicWebItem>, market: 
     }.mapNotNull { it.artistId?.takeIf { id -> id.matches(Regex("[1-9][0-9]{0,11}")) } }
         .distinct().take(24)
 
+/** Already linked albums can still contain other exact-style track credits.
+ * Keep the existing unresolved budget; append at most four distinct known
+ * albums for exact-style recovery only, without repeating an album read. */
+internal fun amsStyleArtistAlbumDetailIds(
+    unresolvedIds: List<String>, verifiedIds: List<String>, alreadyLinked: Set<String>,
+    exactAlbumEvidence: Boolean,
+): List<String> {
+    val unresolved = unresolvedIds.distinct().take(18)
+    if (!exactAlbumEvidence) return unresolved
+    val linked = verifiedIds.distinct().filter { it in alreadyLinked && it !in unresolved }.take(4)
+    return unresolved + linked
+}
+
 internal fun amsStylePlaylistArtistCards(artists: List<AppleMusicWebItem>,market: String): HomeShelf? {
     val cards=artists.filter { it.kind==AppleMusicWebKind.ARTIST && it.storefront==market }
         .groupBy { it.scopedId }.values.mapNotNull { rows ->
@@ -1554,13 +1567,21 @@ internal class AppleMusicWebNativeCatalogSession(
             }
             val unresolved=verifiedAlbumIds.filterNot { it in alreadyLinked }
                 .let { ids -> if (releasesUnderfilled) ids.sortedByDescending { dateRank[it] } else ids }
-            for (albumId in unresolved.distinctBy { id -> playlistAlbumMetadata.firstOrNull { it.id==id }?.artistName?.trim()?.lowercase() ?: id }.take(18)) {
+            val unresolvedByArtist = unresolved.distinctBy { id ->
+                playlistAlbumMetadata.firstOrNull { it.id==id }?.artistName?.trim()?.lowercase() ?: id
+            }
+            val detailIds = amsStyleArtistAlbumDetailIds(
+                unresolvedByArtist,verifiedAlbumIds,alreadyLinked,exactAlbumEvidence,
+            )
+            for (albumId in detailIds) {
+                val supplementalAlbum = albumId in alreadyLinked
+                if (supplementalAlbum && artistIds.distinct().size >= 8) break
                 when (val result=gateway.album(albumId,market)) {
                     ProviderCallResult.Denied -> return ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return ProviderCallResult.Stale
                     is ProviderCallResult.Failed -> {
                         if ((result.cause as? AppleMusicWebHttpException)?.status in listOf(401,403,429)) return result
-                        incomplete=true
+                        if (!supplementalAlbum) incomplete=true
                     }
                     is ProviderCallResult.Success -> {
                         val album=when(val value=result.value.outcome) {
@@ -1568,7 +1589,8 @@ internal class AppleMusicWebNativeCatalogSession(
                             is AppleMusicWebOutcome.Partial -> value.value
                             else -> null
                         }
-                        if (album?.identity?.id==albumId) {
+                        if (album?.identity?.id==albumId &&
+                            album.identity.storefront==market && album.identity.kind==AppleMusicWebKind.ALBUM) {
                             albumDetailsExamined++
                             val linked=album.artists.filter {
                                 it.storefront==market && it.kind==AppleMusicWebKind.ARTIST &&
@@ -1576,7 +1598,9 @@ internal class AppleMusicWebNativeCatalogSession(
                             }
                             artistEvidence += linked
                             artistIds += linked.map { it.id }
-                            val exactTrackArtists=amsStyleExactSongArtistIds(album.tracks,market,tag)
+                            val exactTrackArtists=amsStyleExactSongArtistIds(
+                                album.tracks.filter { amsStyleSongAlbumId(it,market)==albumId },market,tag,
+                            )
                             albumTrackArtistIds += exactTrackArtists
                             artistIds += exactTrackArtists
                         }
