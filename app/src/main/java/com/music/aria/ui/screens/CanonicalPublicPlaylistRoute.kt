@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistDetail
+import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistTrack
 import com.music.aria.data.model.UiState
 
 /**

@@ -4682,7 +4682,7 @@ private fun AriaApp(
                                             )
                                             val live = (viewModel.discogsNativeCatalog.detail.value
                                                 as? UiState.Success)?.data
-                                            ticket != null && owner.accept(ticket) &&
+                                            owner != null && ticket != null && owner.accept(ticket) &&
                                                 viewModel.discogsNativeCatalog.browseId.value == route &&
                                                 live?.page?.browseId == route && live.tracks == tracks
                                         }

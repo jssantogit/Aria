@@ -3,6 +3,7 @@ package com.music.aria.ui.screens
 import com.music.aria.data.canvas.VisualArtworkCandidate
 import com.music.aria.data.canvas.VisualArtworkPriority
 import com.music.aria.data.canvas.VisualArtworkPrefetch
+import com.music.aria.data.catalog.CanonicalLocalLibrary
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistTrack
 
 import androidx.activity.compose.BackHandler
