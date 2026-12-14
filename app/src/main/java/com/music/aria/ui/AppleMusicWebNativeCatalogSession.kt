@@ -221,6 +221,7 @@ internal fun amsStyleNeedsAlbumDiscovery(albumCount: Int, artistCount: Int): Boo
  * independently confirms the exact style through the artist, a track or an album. */
 internal fun amsArtistSearchCandidateHasExactStyleEvidence(
     identity: AppleMusicWebItem,
+    latestRelease: AppleMusicWebItem?,
     topSongs: List<AppleMusicWebItem>,
     albums: List<AppleMusicWebItem>,
     singlesAndEps: List<AppleMusicWebItem>,
@@ -234,7 +235,7 @@ internal fun amsArtistSearchCandidateHasExactStyleEvidence(
         row.kind == AppleMusicWebKind.SONG && row.storefront == market &&
             row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
     }
-    val exactAlbum = (albums + singlesAndEps + featuredAlbums).any { row ->
+    val exactAlbum = (listOfNotNull(latestRelease) + albums + singlesAndEps + featuredAlbums).any { row ->
         row.kind == AppleMusicWebKind.ALBUM && row.storefront == market &&
             row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
     }
@@ -1639,8 +1640,8 @@ internal class AppleMusicWebNativeCatalogSession(
             if (stopSearchCandidates) break
             if (artist?.identity?.id==artistId && artist.identity.storefront==market) {
                 if (isSearchNominee && !amsArtistSearchCandidateHasExactStyleEvidence(
-                        artist.identity,artist.topSongs,artist.albums,artist.singlesAndEps,
-                        artist.featuredAlbums,tag,market)) {
+                        artist.identity,artist.latestRelease,artist.topSongs,artist.albums,
+                        artist.singlesAndEps,artist.featuredAlbums,tag,market)) {
                     searchCandidateRejected++
                     continue
                 }
