@@ -2946,6 +2946,41 @@ private fun AriaApp(
                 Toast.LENGTH_SHORT).show()
         })
     }
+    fun runPublicPlaylistCardAction(
+        row: CanonicalPublicPlaylistSearchRow,
+        intent: CanonicalCollectionIntent,
+        shuffle: Boolean,
+    ) {
+        val selected = com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist(
+            row.mbid, row.title, row.creator, null,
+        )
+        val tabAtTap = selectedTab
+        val routeAtTap = pageRouteKey
+        if (!viewModel.isPublicPlaylistPlaybackAllowed() || showSettings || refusedByHost() ||
+            CastController.state.value.casting || ListenTogether.state.value.inParty) return
+        val generation = ++playRequestGeneration
+        fun current() = generation == playRequestGeneration && selectedTab == tabAtTap &&
+            pageRouteKey == routeAtTap && !showSettings && !refusedByHost() &&
+            viewModel.isPublicPlaylistPlaybackAllowed() &&
+            !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        scope.launch {
+            val snapshot = viewModel.loadPublicPlaylistPlaybackSnapshot(selected)
+            if (!current()) return@launch
+            if (snapshot == null || snapshot.references.isEmpty()) {
+                Toast.makeText(context, "Não foi possível verificar as faixas da playlist.",
+                    Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            executeCatalogLibraryCollectionIntent(
+                snapshot.references, intent, false, shuffle,
+                { current() && snapshot.isCurrent() },
+            ) {
+                Toast.makeText(context, "Nenhuma faixa da playlist disponível na biblioteca.",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     fun tryCurrentMusicBrainzSearchPlayback(
         mbid: String,
         intent: CanonicalCollectionIntent,
@@ -8023,6 +8058,7 @@ private fun AriaApp(
                     hostProvidesBlur = true,
                     plateTint = detail?.let { detailPalette.elevated },
                     onCatalogTrackPlayback = heldCatalogTrackAction,
+                    onPublicPlaylistPlayback = ::runPublicPlaylistCardAction,
                     onCatalogAlbumPlayback = { row, intent, shuffle ->
                         val route = "catalog:${row.kind.name}:${row.musicBrainzId}"
                         runCatalogAlbumCardAction(route, row.title, intent, shuffle) {
