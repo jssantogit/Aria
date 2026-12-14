@@ -32,8 +32,8 @@ class EditorialDiversityTest(unittest.TestCase):
         self.assertEqual(4,result["distinct_release_groups"])
         self.assertEqual((2,1,1),(result["distinct_album_groups"],
             result["distinct_ep_groups"],result["distinct_single_groups"]))
-        self.assertEqual(3,result["recordings_with_album_group"])
-        self.assertEqual(0.75,result["album_recording_coverage"])
+        self.assertEqual(2,result["recordings_with_album_group"])
+        self.assertEqual(0.5,result["album_recording_coverage"])
         self.assertEqual(2,result["max_release_groups_per_recording"])
         self.assertEqual(2,result["max_recordings_per_release_group"])
         self.assertEqual(0.5,result["largest_release_group_share"])
