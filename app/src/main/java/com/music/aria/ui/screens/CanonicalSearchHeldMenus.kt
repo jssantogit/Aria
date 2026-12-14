@@ -66,6 +66,7 @@ internal fun CanonicalSearchHeldMenus(
     onShareCatalog: (CanonicalCatalogSearchRow) -> Unit,
     onSharePublicPlaylist: (CanonicalPublicPlaylistSearchRow) -> Unit,
     onCatalogTrackPlayback: ((CanonicalCollectionIntent) -> Unit)? = null,
+    onCatalogAlbumPlayback: ((CanonicalCatalogSearchRow, CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val details = stringResource(Res.string.apple_search_view_details)
     val context = LocalContext.current
@@ -120,6 +121,12 @@ internal fun CanonicalSearchHeldMenus(
             if (!localPlaybackAvailable || !verified || row.kind != CanonicalSearchKind.RECORDING) return null
             return { onDismissCatalog(); execute(intent) }
         }
+        fun albumAction(intent: CanonicalCollectionIntent, shuffle: Boolean): (() -> Unit)? {
+            val execute = onCatalogAlbumPlayback ?: return null
+            if (!verified || row.kind !in setOf(CanonicalSearchKind.RELEASE, CanonicalSearchKind.RELEASE_GROUP))
+                return null
+            return { onDismissCatalog(); execute(row, intent, shuffle) }
+        }
         BrowseActionsSheet(
             target = BrowseTarget(
                 browseId = route,
@@ -129,9 +136,10 @@ internal fun CanonicalSearchHeldMenus(
                 fromCard = false,
             ),
             presentation = SongActionsPresentation.Menu,
-            onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW),
-            onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT),
-            onAddToQueue = playbackAction(CanonicalCollectionIntent.ADD_TO_QUEUE),
+            onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW) ?: albumAction(CanonicalCollectionIntent.PLAY_NOW, false),
+            onShuffle = albumAction(CanonicalCollectionIntent.PLAY_NOW, true),
+            onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT) ?: albumAction(CanonicalCollectionIntent.ADD_NEXT, false),
+            onAddToQueue = playbackAction(CanonicalCollectionIntent.ADD_TO_QUEUE) ?: albumAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
             onOpenLabel = details,
             onOpen = { onDismissCatalog(); onOpenCatalog(row) },
             onAddToPlaylist = if (verified && canonicalSearchHeldCanAddToPlaylist(row.kind)) {
