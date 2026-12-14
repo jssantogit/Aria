@@ -213,7 +213,7 @@ class MusicBrainzCompactManifestTest {
                     val row=candidates.getValue(id)
                     MusicBrainzShardLookup.Observed(MusicBrainzShardCurrentProof(
                         id,"Song","Artist",row.orderedArtistMbids,
-                        MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,
+                        MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,now,UUID.randomUUID(),"Album",
                     ))
                 }
             val result=run() as MusicBrainzSignedShardSessionResult.Resolved
@@ -763,7 +763,7 @@ class MusicBrainzCompactManifestTest {
                     val row=candidates.getValue(id)
                     MusicBrainzShardLookup.Observed(MusicBrainzShardCurrentProof(
                         id,"Song","Artist",row.orderedArtistMbids,
-                        MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,now,
+                        MusicBrainzRecordingTagEvidence(tag,row.netVotes),false,genre,now,UUID.randomUUID(),"Album",
                     ))
                 }
             val good=resolve() as MusicBrainzSignedShardSessionResult.Resolved

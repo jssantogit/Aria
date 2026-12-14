@@ -24,6 +24,14 @@ class MusicBrainzShardBundleRoundtripTest {
         return Files.readAllBytes(path).also { require(it.size.toLong()==size) }
     }
 
+    private fun readMusicBrainzIndexFile(
+        source: MusicBrainzIndexPackageSource,
+        name: String,
+        max: Int,
+    ): ByteArray = requireNotNull(source.open(name)).use { input ->
+        input.readBytes().also { require(it.size in 1..max) { "invalid packed entry size" } }
+    }
+
     @Test fun everySignedBundleEntryMatchesProducerAggregate() = kotlinx.coroutines.runBlocking {
         val location=System.getenv("ARIA_MB_SHARD_BUNDLE_DIR")
         assumeTrue(!location.isNullOrBlank())

@@ -220,7 +220,7 @@ class MusicBrainzCompactShardResolutionTest {
                 MusicBrainzShardLookup.Unavailable
             } else {
                 now+=10
-                observed(it)
+                MusicBrainzShardLookup.Observed(proof(it).copy(observedAtEpochSeconds=now))
             }
         }
         assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS,r.status)
