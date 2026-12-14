@@ -4401,7 +4401,10 @@ private fun AriaApp(
                                                 selectedTab == tabAtTap &&
                                                 openedPublicPlaylist?.mbid == playlistAtTap &&
                                                 (viewModel.canonicalPublicPlaylistDetail.value
-                                                    as? UiState.Success)?.data?.tracks?.contains(track) == true &&
+                                                    as? UiState.Success)?.data?.tracks?.any {
+                                                        it.recordingMbid == mbid && it.title == track.title &&
+                                                            it.artist == track.artist
+                                                    } == true &&
                                                 !CastController.state.value.casting &&
                                                 !ListenTogether.state.value.inParty
                                         },
