@@ -491,6 +491,7 @@ private data class AmsStyleMetadataDiscovery(
     val albums: HomeShelf?, val songs: HomeShelf?, val artists: HomeShelf?, val releases: HomeShelf?,
     val related: List<HomeShelf> = emptyList(),
     val incomplete: Boolean = false,
+    val searchCandidateArtistIds: List<String> = emptyList(),
 )
 
 /** A playlist is already bounded by the catalog's track paging policy.
@@ -1213,7 +1214,8 @@ internal class AppleMusicWebNativeCatalogSession(
         val coverageBeforePlaylistFallback = amsStyleCoverage(rails,storefront)
         if (coverageBeforePlaylistFallback.needsEnrichment) {
             val fallback = searchedStylePlaylists(tag,storefront,composition.excludedIds,styleArtistCache,
-                rejectedIds=composition.rejectedIds,knownCoverage=coverageBeforePlaylistFallback)
+                rejectedIds=composition.rejectedIds,knownCoverage=coverageBeforePlaylistFallback,
+                searchCandidateArtistIds=discovery?.searchCandidateArtistIds.orEmpty())
             if (!editorialCurrent() || !gate.accept(searchTicket) || fallback == ProviderCallResult.Stale)
                 return ProviderCallResult.Stale
             if (fallback == ProviderCallResult.Denied) return ProviderCallResult.Denied
@@ -1865,7 +1867,8 @@ internal class AppleMusicWebNativeCatalogSession(
 
     private suspend fun searchedStylePlaylists(tag: String, market: String, existing: Set<String>,
         artistCache: MutableMap<String,AppleMusicWebArtist>,
-        rejectedIds: Set<String>, knownCoverage: AmsStyleCoverage):
+        rejectedIds: Set<String>, knownCoverage: AmsStyleCoverage,
+        searchCandidateArtistIds: List<String> = emptyList()):
         ProviderCallResult<List<HomeShelf>> = admitted(editorial) { gateway ->
             val knownReleaseIds = knownCoverage.releases
             val candidates = mutableListOf<AppleMusicWebItem>()
@@ -2095,7 +2098,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 knownReleaseIds=knownReleaseIds,artistCache=artistCache,
                 verifiedPlaylistSongs=playlistSongs.filterNot {
                     "apple_music_web:$market:album:${amsStyleSongAlbumId(it,market)}" in rejectedIds
-                })) {
+                },searchCandidateArtistIds=searchCandidateArtistIds)) {
                 ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                 ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                 is ProviderCallResult.Failed -> return@admitted result
@@ -2349,7 +2352,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             } else PlaylistStyleEnrichment(emptyList(),false)
             ProviderCallResult.Success(AmsStyleMetadataDiscovery(exactAlbums,
-                directSongs,exactArtists,exactReleases,related.shelves,related.incomplete))
+                directSongs,exactArtists,exactReleases,related.shelves,related.incomplete,
+                searchCandidateArtistIds=searchArtistIds))
         }
 
     private suspend fun curatedGenre(tag: String, storefront: String, refresh: Boolean,
