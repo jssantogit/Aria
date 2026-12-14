@@ -4397,9 +4397,9 @@ private fun AriaApp(
                                         ),
                                         CanonicalCollectionIntent.PLAY_NOW,
                                         {
-                                            generation == playRequestGeneration &&
+                                            generation == playRequestGeneration && !showSettings &&
                                                 selectedTab == tabAtTap &&
-                                                openedPublicPlaylist?.mbid == playlistAtTap &&
+                                                playlistAtTap != null && openedPublicPlaylist?.mbid == playlistAtTap &&
                                                 (viewModel.canonicalPublicPlaylistDetail.value
                                                     as? UiState.Success)?.data?.tracks?.any {
                                                         it.recordingMbid == mbid && it.title == track.title &&
@@ -4416,6 +4416,40 @@ private fun AriaApp(
                                         },
                                     )
                                 }
+                            },
+                            onCollectionPlay = { tracks, shuffle ->
+                                val playlistAtTap = openedPublicPlaylist?.mbid
+                                val tabAtTap = selectedTab
+                                val generation = ++playRequestGeneration
+                                val references = tracks.mapNotNull { track ->
+                                    track.recordingMbid?.let { mbid ->
+                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            "musicbrainz", mbid, track.title, track.artist,
+                                        )
+                                    }
+                                }
+                                executeCatalogLibraryCollection(
+                                    references, false, shuffle,
+                                    {
+                                        generation == playRequestGeneration && !showSettings &&
+                                            playlistAtTap != null && openedPublicPlaylist?.mbid == playlistAtTap &&
+                                            selectedTab == tabAtTap &&
+                                            (viewModel.canonicalPublicPlaylistDetail.value
+                                                as? UiState.Success)?.data?.tracks?.let { current ->
+                                                tracks.all { requested -> current.any {
+                                                    it.recordingMbid == requested.recordingMbid &&
+                                                        it.title == requested.title && it.artist == requested.artist
+                                                } }
+                                            } == true &&
+                                            !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                    },
+                                    {
+                                        android.widget.Toast.makeText(
+                                            context, "Nenhuma faixa da playlist disponível na biblioteca.",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                )
                             },
                             searching = publicPlaylistSearching,
                             onSearchingChange = { publicPlaylistSearching = it },
