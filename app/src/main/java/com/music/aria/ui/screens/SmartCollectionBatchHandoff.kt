@@ -748,3 +748,71 @@ internal fun rememberMusicBrainzCatalogAction(
         }
     }
 }
+
+/** AMS search playback first tries a verified library asset, then retains
+ * the existing preview/album behavior. No provider network calls are made. */
+@Composable
+internal fun rememberCatalogLibraryTrackAction(
+    controller: MediaController?,
+): (CatalogLibraryTrackReference, () -> Boolean, () -> Unit) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val request = remember { mutableStateOf(0L) }
+    val gate = remember(context) {
+        val dao = CanonicalCatalogDatabase.get(context).catalogDao()
+        CatalogLibraryPlaybackGate(
+            trustedRecordingId = { reference ->
+                dao.entityIdForExternalIdentity(reference.providerKey, "recording", reference.externalId)
+            },
+            provisionalLocalRecordingId = { reference ->
+                val candidate = uniqueCatalogLocalMetadataRecording(
+                    reference,
+                    dao.spotifyCanonicalAssetCandidates(
+                        reference.title, listOf(RoomCanonicalQueueResolver.LOCAL_PROVIDER),
+                    ),
+                )
+                // Existing contrary provider aliases must not be overridden by
+                // a textual resemblance. A later enrichment may reconcile them.
+                candidate?.takeIf { recordingId ->
+                    dao.externalIdentitiesForEntity(reference.providerKey, "recording", recordingId)
+                        .isEmpty()
+                }
+            },
+            browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
+            planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
+        )
+    }
+    val failed = stringResource(Res.string.smart_collection_batch_failed)
+    return { reference, isCurrent, onUnavailable ->
+        if (isCurrent()) {
+            val generation = request.value + 1L
+            request.value = generation
+            scope.launch {
+                val plan = try {
+                    withContext(Dispatchers.IO) {
+                        gate.plan(reference, CanonicalCollectionIntent.PLAY_NOW)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (request.value != generation || !isCurrent()) return@launch
+                if (plan == null) {
+                    onUnavailable()
+                } else {
+                    val submitted = try {
+                        submitCanonicalBatch(controller, plan)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!submitted && request.value == generation && isCurrent()) {
+                        Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+}

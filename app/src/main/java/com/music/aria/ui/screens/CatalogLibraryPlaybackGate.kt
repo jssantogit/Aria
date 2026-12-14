@@ -1,0 +1,112 @@
+package com.music.aria.ui.screens
+
+import com.music.aria.data.catalog.CanonicalBrowseLibrary
+import com.music.aria.data.catalog.SpotifyCanonicalAssetCandidate
+import com.music.aria.playback.CanonicalCollectionIntent
+import com.music.aria.playback.CanonicalCollectionIntentPlan
+import com.music.aria.playback.CanonicalCollectionIntentPlanner
+import com.music.aria.playback.CollectionIntentRejection
+import com.music.aria.playback.RoomCanonicalQueueResolver
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.abs
+
+/** A provider-scoped recording reference. It is not a MediaAsset or playback grant. */
+internal data class CatalogLibraryTrackReference(
+    val providerKey: String,
+    val externalId: String,
+    val title: String = "",
+    val artist: String = "",
+    val durationMs: Long? = null,
+)
+
+/**
+ * Reuse the bounded exact-title Room candidate projection. Textual resolution
+ * is provisional: it never merges recordings or persists an external alias.
+ * Preserve version qualifiers, reject partial/ambiguous results and demand
+ * positive duration evidence. Only a unique local rendition may be selected.
+ */
+internal fun uniqueCatalogLocalMetadataRecording(
+    reference: CatalogLibraryTrackReference,
+    candidates: List<SpotifyCanonicalAssetCandidate>,
+): String? {
+    val duration = reference.durationMs?.takeIf { it > 0 } ?: return null
+    if (reference.title.isBlank() || reference.artist.isBlank() || candidates.size >= 50) return null
+    fun normalized(raw: String): String = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
+        .replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+    val expectedTitle = normalized(reference.title)
+    val expectedArtist = normalized(reference.artist)
+    val matches = candidates.filter { row ->
+        row.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER &&
+            row.recordingId.isNotBlank() && row.mediaAssetId.isNotBlank() &&
+            normalized(row.title) == expectedTitle &&
+            normalized(row.artistDisplay) == expectedArtist &&
+            row.durationMs?.let { it > 0 && abs(it.toDouble() - duration.toDouble()) <= 2_000 } == true &&
+            (row.uri.startsWith("content://", ignoreCase = true) ||
+                row.uri.startsWith("file://", ignoreCase = true))
+    }.distinctBy { it.recordingId to it.mediaAssetId }
+    return matches.singleOrNull()?.recordingId
+}
+
+/**
+ * Local-first bridge from a provider-owned recording to the existing
+ * canonical queue planner. A claimed identity always outranks text.
+ * A linked but unavailable recording must not fall through to a different one.
+ * Callers own source membership and permission checks; playback is revalidated
+ * by the existing canonical session command.
+ */
+internal class CatalogLibraryPlaybackGate(
+    private val trustedRecordingId: suspend (CatalogLibraryTrackReference) -> String?,
+    private val browseSelected: suspend (List<String>) -> CanonicalBrowseLibrary,
+    private val planner: CanonicalCollectionIntentPlanner,
+    private val provisionalLocalRecordingId: suspend (CatalogLibraryTrackReference) -> String? = { null },
+    private val traceOutcome: (String) -> Unit = {},
+) {
+    suspend fun plan(
+        reference: CatalogLibraryTrackReference,
+        intent: CanonicalCollectionIntent,
+    ): CanonicalCollectionIntentPlan? {
+        if (!safePart(reference.providerKey) || !safePart(reference.externalId)) {
+            traceOutcome("invalid_reference")
+            return null
+        }
+        val trusted = trustedRecordingId(reference)
+        val recordingId = (trusted ?: provisionalLocalRecordingId(reference))
+            ?.takeIf(::safePart) ?: run {
+            traceOutcome("unlinked_recording")
+            return null
+        }
+        val snapshot = browseSelected(listOf(recordingId))
+        // A text-only match cannot grant remote playback. Recheck the local
+        // rendition even if the provider selection changes during resolution.
+        val library = if (trusted != null) snapshot else CanonicalBrowseLibrary(
+            snapshot.tracks.map { row ->
+                row.copy(availableAssets = row.availableAssets.filter {
+                    it.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER
+                })
+            },
+        )
+        val plan = planner.preview(
+            recordingIds = listOf(recordingId),
+            intent = intent,
+            library = library,
+            preferSingleLocalCopy = true,
+        )
+        val allowed = plan.rejected.isEmpty() && plan.selections.size == 1
+        val reason = if (allowed) "ready" else when (plan.rejected.firstOrNull()?.reason) {
+            CollectionIntentRejection.AMBIGUOUS_ASSET -> "ambiguous_asset"
+            CollectionIntentRejection.NO_ASSET -> "no_asset"
+            CollectionIntentRejection.RECORDING_UNAVAILABLE -> "recording_unavailable"
+            CollectionIntentRejection.AMBIGUOUS_RECORDING -> "ambiguous_recording"
+            CollectionIntentRejection.INVALID_ASSET -> "invalid_asset"
+            CollectionIntentRejection.RESOLUTION_MISMATCH -> "resolution_mismatch"
+            else -> "not_ready"
+        }
+        traceOutcome(reason)
+        return plan.takeIf { allowed }
+    }
+
+    private fun safePart(value: String): Boolean =
+        value.isNotBlank() && value == value.trim() && value.length <= 256 &&
+            value.none { it.isISOControl() }
+}

@@ -1829,6 +1829,7 @@ private fun AriaApp(
     val controller = rememberMediaController()
     val executeSmartCollection = rememberSmartCollectionBatchAction(controller)
     val executeMusicBrainzCatalog = rememberMusicBrainzCatalogAction(controller)
+    val executeCatalogLibraryTrack = com.music.aria.ui.screens.rememberCatalogLibraryTrackAction(controller)
     val player = rememberPlayerState(controller)
     val recoveryNotice by PlaybackRecoveryNotices.notice.collectAsStateWithLifecycle()
     // A resume in a party is performed on the instant the server schedules, not
@@ -5341,14 +5342,27 @@ private fun AriaApp(
                             onAppleOpen = viewModel::openAppleEditorialEntry,
                             onAppleTrackOpen = { row ->
                                 val search = viewModel.appleMusicWebSearchUi
-                                val live = search.state.value
                                 val sample = com.music.aria.ui.screens.amsSearchPreviewSong(row)
-                                if (sample != null && live.selected && search.current() &&
-                                    search.admittedItems().any { com.music.aria.ui.amsSearchTrack(it) == row } &&
-                                    com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
-                                    !CastController.state.value.casting && !ListenTogether.state.value.inParty) {
-                                    playFrom(listOf(sample),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH))
-                                } else viewModel.openAppleEditorialTrackAlbum(row)
+                                val current = {
+                                    search.state.value.selected && search.current() &&
+                                        search.admittedItems().any { com.music.aria.ui.amsSearchTrack(it) == row } &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                }
+                                val fallback = {
+                                    if (sample != null && current() &&
+                                        com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
+                                        playFrom(listOf(sample),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH))
+                                    } else viewModel.openAppleEditorialTrackAlbum(row)
+                                }
+                                if (com.music.aria.playback.AmsPreviewRoute.fromScopedId(row.key) != null && current()) {
+                                    executeCatalogLibraryTrack(
+                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            "apple_music_web", row.key, row.title, row.artistName, row.durationMs,
+                                        ),
+                                        current,
+                                        fallback,
+                                    )
+                                } else fallback()
                             },
                             onAppleHold = amsSearchHeld::hold,
                             onAppleTrackHold = amsSearchHeld::holdTrack,

@@ -1,0 +1,90 @@
+package com.music.aria.ui.screens
+
+import com.music.aria.data.catalog.CanonicalBrowseLibrary
+import com.music.aria.data.catalog.CanonicalBrowseMediaAsset
+import com.music.aria.data.catalog.CanonicalBrowseTrack
+import com.music.aria.data.catalog.SpotifyCanonicalAssetCandidate
+import com.music.aria.data.model.Song
+import com.music.aria.playback.CanonicalCollectionIntent
+import com.music.aria.playback.CanonicalCollectionIntentPlanner
+import com.music.aria.playback.CanonicalPlayableAsset
+import com.music.aria.playback.CanonicalQueueIdentity
+import com.music.aria.playback.CanonicalQueueResolver
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CatalogLibraryPlaybackGateTest {
+    private val ref = CatalogLibraryTrackReference(
+        "apple_music_web", "apple_music_web:br:song:123", "Magnetic", "ILLIT", 160_000L,
+    )
+    private val local = "local-mediastore"
+    private val resolver = object : CanonicalQueueResolver {
+        override suspend fun identifyAll(songs: List<Song>): List<CanonicalQueueIdentity?> =
+            songs.map { null }
+        override suspend fun resolveAll(identities: List<CanonicalQueueIdentity?>): List<CanonicalPlayableAsset?> =
+            identities.map { id -> id?.let { CanonicalPlayableAsset(it, "content://local/1") } }
+    }
+    private fun library(id: String, provider: String = local) = CanonicalBrowseLibrary(
+        listOf(CanonicalBrowseTrack(id, "Magnetic", "ILLIT", 160_000L, null,
+            listOf(CanonicalBrowseMediaAsset("asset", provider)))),
+    )
+    private fun candidate(id: String = "recording", asset: String = "asset") =
+        SpotifyCanonicalAssetCandidate(id, asset, local, "Magnetic", "ILLIT", 160_000L,
+            "content://local/1", null, null)
+
+    @Test
+    fun exactProviderAliasWinsAndDoesNotRunTextMatching() = runBlocking {
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { assertEquals(ref, it); "exact" },
+            provisionalLocalRecordingId = { error("Exact alias must win") },
+            browseSelected = { assertEquals(listOf("exact"), it); library("exact") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertEquals("exact", gate.plan(ref, CanonicalCollectionIntent.PLAY_NOW)?.selections?.single()?.recordingId)
+    }
+
+    @Test
+    fun claimedButUnavailableRecordingDoesNotFallThrough() = runBlocking {
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { "exact" },
+            provisionalLocalRecordingId = { error("Must not substitute another recording") },
+            browseSelected = { CanonicalBrowseLibrary.EMPTY },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(gate.plan(ref, CanonicalCollectionIntent.PLAY_NOW))
+    }
+
+    @Test
+    fun provisionalMatchCanUseLocalButNotRemoteAsset() = runBlocking {
+        val localGate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { null },
+            provisionalLocalRecordingId = { "recording" },
+            browseSelected = { library("recording") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertEquals("recording", localGate.plan(ref, CanonicalCollectionIntent.PLAY_NOW)?.selections?.single()?.recordingId)
+        val remoteGate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { null },
+            provisionalLocalRecordingId = { "recording" },
+            browseSelected = { library("recording", "opensubsonic:other") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(remoteGate.plan(ref, CanonicalCollectionIntent.PLAY_NOW))
+    }
+
+    @Test
+    fun textMatchRequiresUniqueRenditionTitleCreditAndDuration() {
+        val row = candidate()
+        assertEquals("recording", uniqueCatalogLocalMetadataRecording(ref, listOf(row)))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row, candidate("another"))))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row, candidate(asset = "second"))))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(title = "Magnetic (Live)"))))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(artistDisplay = "Another artist"))))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(durationMs = 163_000L))))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref.copy(durationMs = null), listOf(row)))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, List(50) { row }))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(uri = "https://example.com/audio"))))
+    }
+}
