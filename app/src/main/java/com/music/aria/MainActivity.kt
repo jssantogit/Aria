@@ -8058,7 +8058,8 @@ private fun AriaApp(
                     hostProvidesBlur = true,
                     plateTint = detail?.let { detailPalette.elevated },
                     onCatalogTrackPlayback = heldCatalogTrackAction,
-                    onPublicPlaylistPlayback = ::runPublicPlaylistCardAction,
+                    onPublicPlaylistPlayback = if (viewModel.isPublicPlaylistPlaybackAllowed())
+                        ::runPublicPlaylistCardAction else null,
                     onCatalogAlbumPlayback = { row, intent, shuffle ->
                         val route = "catalog:${row.kind.name}:${row.musicBrainzId}"
                         runCatalogAlbumCardAction(route, row.title, intent, shuffle) {
