@@ -57,10 +57,10 @@ class MusicBrainzProductionWorkflowContractTest(unittest.TestCase):
 
     def test_bootstrap_and_adaptive_exporters_are_separated(self):
         self.assertIn("BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}", self.text)
-        self.assertIn("if [ "$BOOTSTRAP" = true ]; then", self.text)
-        self.assertIn("if [ "$BOOTSTRAP" != true ]; then transport+=(--packed); fi", self.text)
+        self.assertIn('if [ "$BOOTSTRAP" = true ]; then', self.text)
+        self.assertIn('if [ "$BOOTSTRAP" != true ]; then transport+=(--packed); fi', self.text)
         self.assertIn("ARIA_MB_BZIP2_DECODER: ${{ steps.select.outputs.bootstrap == 'true' && 'bzip2' || 'lbzip2' }}", self.text)
-        self.assertIn("echo "EXPORTER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"", self.text)
+        self.assertIn('echo "EXPORTER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"', self.text)
 
     def test_generation_refresh_cadence_respects_fourteen_day_validity(self):
         self.assertIn("- cron: '17 5 * * 1,4'", self.text)
