@@ -105,6 +105,7 @@ internal object CanonicalLocalLibrary {
                 val fingerprint = candidate.sourceFingerprint
                 val reuse = fingerprint != null &&
                     previousTags?.localParsedFingerprint == fingerprint
+                if (!reuse) dao.deleteLocalRecordingIdentityEvidence(mediaAssetId)
                 dao.upsertMediaAssetTags(
                     MediaAssetTagsEntity(
                         mediaAssetId = mediaAssetId,

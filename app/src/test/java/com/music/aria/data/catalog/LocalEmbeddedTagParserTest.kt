@@ -101,4 +101,20 @@ class LocalEmbeddedTagParserTest {
         val truncated = id3(frame("TMOO", "Calm")).dropLast(3).toByteArray()
         assertNull(LocalEmbeddedTagParser.parse(truncated))
     }
+
+    @Test fun recordingIdentifiersAreTypedAndReleaseTrackIdsAreIgnored() {
+        val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+        val tags = requireNotNull(LocalEmbeddedTagParser.parse(flac(
+            "MUSICBRAINZ_TRACKID=$mbid",
+            "MUSICBRAINZ_RELEASETRACKID=550e8400-e29b-41d4-a716-446655440000",
+            "ISRC=US-ABC-24-12345", "ISRC=USABC2412345", "ISRC=invalid",
+        )))
+        assertEquals(listOf(mbid), tags.recordingMbids)
+        assertEquals(listOf("USABC2412345"), tags.isrcs)
+        val payload = "http://musicbrainz.org\u0000$mbid".toByteArray(Charsets.US_ASCII)
+        val ufid = "UFID".toByteArray(Charsets.US_ASCII) + be32(payload.size) + byteArrayOf(0, 0) + payload
+        val id3Tags = requireNotNull(LocalEmbeddedTagParser.parse(id3(ufid, frame("TSRC", "USABC2412345"))))
+        assertEquals(listOf(mbid), id3Tags.recordingMbids)
+        assertEquals(listOf("USABC2412345"), id3Tags.isrcs)
+    }
 }

@@ -270,6 +270,38 @@ internal interface CanonicalCatalogDao {
     )
     suspend fun pendingLocalEmbeddedTags(providerKey: String): List<CanonicalLocalTagScanRow>
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLocalRecordingIdentityEvidence(rows: List<LocalRecordingIdentityEvidenceEntity>)
+
+    @Query("DELETE FROM catalog_local_recording_identity_evidence WHERE mediaAssetId = :assetId")
+    suspend fun deleteLocalRecordingIdentityEvidence(assetId: String)
+
+    /** Exact indexed lookup; only a completed scan of the current local asset is eligible. */
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = :kind AND evidence.externalId = :externalId
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.mediaAssetId
+        LIMIT 50
+    """)
+    suspend fun localRecordingIdentityEvidence(kind: String, externalId: String): List<LocalRecordingIdentityEvidenceEntity>
+
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.mediaAssetId = :assetId
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.kind, evidence.externalId
+    """)
+    suspend fun localRecordingIdentityEvidenceForAsset(assetId: String): List<LocalRecordingIdentityEvidenceEntity>
+
     @Query(
         """
         SELECT asset.recordingId AS recordingId,

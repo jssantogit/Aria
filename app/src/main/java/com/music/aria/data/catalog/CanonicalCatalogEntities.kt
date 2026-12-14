@@ -199,3 +199,22 @@ internal data class AppleMusicWebLandingCacheEntity(
     val expiresAtMs: Long,
     val payload: String,
 )
+
+/** Asset-scoped, versioned local observations. Never an ExternalIdentity claim. */
+@Entity(
+    tableName = "catalog_local_recording_identity_evidence",
+    primaryKeys = ["mediaAssetId", "kind", "externalId"],
+    foreignKeys = [ForeignKey(
+        entity = MediaAssetEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["mediaAssetId"],
+        onDelete = ForeignKey.CASCADE,
+    )],
+    indices = [Index(value = ["kind", "externalId"])],
+)
+internal data class LocalRecordingIdentityEvidenceEntity(
+    val mediaAssetId: String,
+    val kind: String,
+    val externalId: String,
+    val sourceFingerprint: String,
+)

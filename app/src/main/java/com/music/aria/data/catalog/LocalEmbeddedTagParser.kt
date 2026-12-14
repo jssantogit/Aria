@@ -5,6 +5,8 @@ import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
 import java.io.SequenceInputStream
 import java.io.InputStream
+import java.util.Locale
+import com.music.aria.data.catalog.identity.IsrcNormalizer
 
 /**
  * Strict, bounded header parser; never parses audio frames or guesses missing tags.
@@ -17,12 +19,17 @@ internal data class LocalEmbeddedTags(
     val bpms: List<Double>,
     val styles: List<String>,
     val composers: List<String> = emptyList(),
+    /** Untrusted file observations, not canonical external identity claims. */
+    val recordingMbids: List<String> = emptyList(),
+    val isrcs: List<String> = emptyList(),
 )
 
 internal object LocalEmbeddedTagParser {
     const val MAX_HEADER_BYTES = 1_048_576
     private const val MAX_VALUES = 128
     private const val MAX_FIELD_LENGTH = 512
+    private val recordingMbidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+    private val recordingTagKeys = setOf("MUSICBRAINZ_TRACKID", "MUSICBRAINZ TRACK ID", "MUSICBRAINZ_RECORDINGID", "MUSICBRAINZ RECORDING ID")
 
     /**
      * Read ONLY tag headers: 10-byte sniff for unknown formats, one ID3 tag,
@@ -100,9 +107,19 @@ internal object LocalEmbeddedTagParser {
         val styles = linkedSetOf<String>()
         val composers = linkedSetOf<String>()
         val bpms = linkedSetOf<Double>()
+        val recordingMbids = linkedSetOf<String>()
+        val isrcs = linkedSetOf<String>()
 
         fun add(kind: String, raw: String): Boolean {
-            val normalized = kind.uppercase()
+            val normalized = kind.uppercase(Locale.ROOT)
+            if (normalized == "ISRC" || normalized == "TSRC") {
+                IsrcNormalizer.normalize(raw)?.let(isrcs::add)
+                return isrcs.size <= MAX_VALUES
+            }
+            if (normalized in recordingTagKeys) {
+                raw.trim().lowercase(Locale.ROOT).takeIf(recordingMbidPattern::matches)?.let(recordingMbids::add)
+                return recordingMbids.size <= MAX_VALUES
+            }
             // Ignore arbitrary large artwork/custom Vorbis comments instead of
             // failing all trustworthy genre/mood/tempo evidence in the file.
             if (normalized !in setOf("GENRE", "TCON", "MOOD", "TMOO",
@@ -126,6 +143,7 @@ internal object LocalEmbeddedTagParser {
 
         fun result() = LocalEmbeddedTags(
             genres.toList(), moods.toList(), bpms.toList(), styles.toList(), composers.toList(),
+            recordingMbids.toList(), isrcs.toList(),
         )
     }
 
@@ -168,11 +186,23 @@ internal object LocalEmbeddedTagParser {
             val frameFlags = u(bytes, pos + 8) or u(bytes, pos + 9)
             if (frameFlags != 0 || len > MAX_HEADER_BYTES ||
                 len > (end - pos - 10)) return null
-            if (id in setOf("TCON", "TMOO", "TBPM", "TCOM", "TXXX")) {
+            if (id == "UFID") {
+                // Picard's Recording MBID is a MusicBrainz-owned UFID, not
+                // the release-track UUID and never a random UFID owner.
+                val payload = bytes.copyOfRange(pos + 10, pos + 10 + len.toInt())
+                val separator = payload.indexOf(0.toByte())
+                if (separator > 0 && String(payload, 0, separator, Charsets.ISO_8859_1) == "http://musicbrainz.org" &&
+                    payload.size - separator - 1 == 36) {
+                    if (!collector.add("MUSICBRAINZ_TRACKID",
+                            String(payload, separator + 1, 36, Charsets.US_ASCII))) return null
+                }
+            }
+            if (id in setOf("TCON", "TMOO", "TBPM", "TCOM", "TSRC", "TXXX")) {
                 val values = readId3Text(bytes, pos + 10, len.toInt()) ?: return null
                 if (id == "TXXX") {
-                    val description = values.firstOrNull()?.trim()?.uppercase()
-                    if (description in setOf("GENRE", "MOOD", "BPM", "STYLE", "COMPOSER")) {
+                    val description = values.firstOrNull()?.trim()?.uppercase(Locale.ROOT)
+                    if (description in setOf("GENRE", "MOOD", "BPM", "STYLE", "COMPOSER", "ISRC") ||
+                        description in recordingTagKeys) {
                         for (value in values.drop(1)) if (!collector.add(description!!, value)) return null
                     }
                 } else {
