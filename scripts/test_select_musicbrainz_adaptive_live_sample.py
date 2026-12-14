@@ -21,12 +21,15 @@ class AdaptiveLiveSampleTest(unittest.TestCase):
                 "recommended_release_group_diversity": ({
                     "recordings":24,"release_group_memberships":30,
                     "distinct_release_groups":8,"distinct_album_groups":6,
+                    "largest_album_group_share":1/12,"largest_release_group_share":1/12,
                 } if chosen and i==0 else ({
                     "recordings":24,"release_group_memberships":40,
                     "distinct_release_groups":12,"distinct_album_groups":8,
+                    "largest_album_group_share":1/12,"largest_release_group_share":1/12,
                 } if chosen and i==1 else ({
                     "recordings":24,"release_group_memberships":32,
                     "distinct_release_groups":10,"distinct_album_groups":5,
+                    "largest_album_group_share":1/12,"largest_release_group_share":1/12,
                 } if chosen else None))})
             if chosen:
                 props.update({f"entry.{i}.tag": tag, f"entry.{i}.target": "24",
