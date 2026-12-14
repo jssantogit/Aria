@@ -789,6 +789,9 @@ class AppleMusicWebEditorialUiSessionTest {
         val card = ShelfItem(identity.title,"Nettwerk Records",null,null,identity.scopedId)
 
         assertTrue(amsStyleCuratorPlaylistDetailMatches(identity,id,"br","drone",card))
+        // The curated-room path may not carry the original room card into the
+        // detail validator; the exact native professional seed remains valid.
+        assertTrue(amsStyleCuratorPlaylistDetailMatches(identity,id,"br","drone",null))
         val wrongTitle = identity.copy(title="Ambient Drone")
         assertFalse(amsStyleCuratorPlaylistDetailMatches(
             wrongTitle,id,"br","drone",card.copy(title="Ambient Drone"),
@@ -805,6 +808,35 @@ class AppleMusicWebEditorialUiSessionTest {
         val nonEditorial = identity.copy(playlistType="external")
         assertFalse(amsStyleCuratorPlaylistDetailMatches(
             nonEditorial,id,"br","drone",card,
+        ))
+    }
+
+    @Test fun searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence() {
+        val candidate = AppleMusicWebItem(
+            "artist-201",AppleMusicWebKind.ARTIST,"br","Ambient Artist",
+            genreNames=listOf("Electronic"),
+        )
+        val exactAlbum = AppleMusicWebItem(
+            "album-201",AppleMusicWebKind.ALBUM,"br","Ambient Techno Album",
+            genreNames=listOf("Ambient Techno"),
+        )
+        val exactSong = AppleMusicWebItem(
+            "song-201",AppleMusicWebKind.SONG,"br","Ambient Techno Track",
+            genreNames=listOf("Ambient Techno"),
+        )
+
+        assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,emptyList(),listOf(exactAlbum),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,listOf(exactSong),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,emptyList(),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,emptyList(),listOf(exactAlbum.copy(storefront="us")),emptyList(),emptyList(),
+            "ambient techno","br",
         ))
     }
 
