@@ -11,6 +11,7 @@ class EditorialDiversityTest(unittest.TestCase):
         CREATE TABLE fast_association(tag INTEGER,votes INTEGER,recording INTEGER,artist_credit INTEGER);
         CREATE TABLE artist_credit_name(artist_credit INTEGER,position INTEGER,artist INTEGER);
         CREATE TABLE artist(id INTEGER PRIMARY KEY,gid TEXT);
+        CREATE TABLE recording_release_group(recording INTEGER,release_group INTEGER,primary_type TEXT,PRIMARY KEY(recording,release_group));
         CREATE TABLE track(recording INTEGER,medium INTEGER,position INTEGER,is_data_track INTEGER);
         CREATE TABLE medium(id INTEGER PRIMARY KEY,release INTEGER);
         CREATE TABLE "release"(id INTEGER PRIMARY KEY,status INTEGER,release_group INTEGER);
@@ -29,6 +30,7 @@ class EditorialDiversityTest(unittest.TestCase):
         INSERT INTO medium VALUES(10,20),(11,21),(12,22),(13,23),(14,24),(15,25);
         INSERT INTO track VALUES(100,10,1,0),(101,11,1,0),(102,12,1,0),
             (103,13,1,0),(100,14,2,0),(103,15,1,0),(103,15,0,0),(103,15,2,1);
+        INSERT INTO recording_release_group VALUES(100,30,'Album'),(101,31,'EP'),(102,30,'Album'),(103,32,'Single'),(100,33,'Album');
         """)
 
     def test_counts_distinct_identities_and_overlapping_credits(self):
@@ -56,9 +58,16 @@ class EditorialDiversityTest(unittest.TestCase):
 
     def test_release_group_metrics_use_the_same_vote_tier_and_fail_closed_on_missing_membership(self):
         self.assertEqual(3,release_group_diversity(self.db,"jazz fusion",2,2)["release_group_memberships"])
-        self.db.execute("DELETE FROM track WHERE recording=103")
+        self.db.execute("DELETE FROM recording_release_group WHERE recording=103")
         with self.assertRaisesRegex(ValueError,"release-group coverage"):
             release_group_diversity(self.db,"jazz fusion",1,4)
+
+    def test_album_free_tier_reports_no_album_concentration(self):
+        self.db.execute("UPDATE recording_release_group SET primary_type='EP' WHERE primary_type='Album'")
+        result=release_group_diversity(self.db,"jazz fusion",1,4)
+        self.assertEqual(0,result["distinct_album_groups"])
+        self.assertIsNone(result["largest_album_group_share"])
+        self.assertEqual(0.0,result["album_recording_coverage"])
 
     def test_all_supported_target_tiers_are_measured_without_approving_shards(self):
         tiers=[]
