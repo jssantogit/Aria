@@ -24,9 +24,12 @@ class MusicBrainzProductionWorkflowContractTest(unittest.TestCase):
             "Verify published generation independently with reader credential",
             "Remove ephemeral data",
         )
+        positions = []
         for name in expected:
             with self.subTest(step=name):
                 self.assertEqual(1, self.text.count(f"- name: {name}"))
+                positions.append(self.text.index(f"- name: {name}"))
+        self.assertEqual(sorted(positions), positions, "candidate must be authenticated and proven before signing/publishing")
         self.assertNotIn("catalog_musicbrainz_refresh_bundle.py", self.text)
 
     def test_new_generations_use_adaptive_export_and_packed_transport(self):
