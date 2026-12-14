@@ -109,12 +109,19 @@ internal class CatalogLibraryLocalIdentityRepository(
 
                     if (!localIdentityEvidenceAgrees(reference, recordingId))
                         return@withTransaction null
-                    // Apple Music's source contract supplies a recording ISRC.
-                    // A second storefront-scoped Apple song ID with the same
-                    // ISRC is another alias of this Recording, not a conflict.
-                    if (reference.providerKey == "apple_music_web" &&
-                        com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) != null
-                    ) {
+                    // Persist only typed recording IDs with independent ISRC
+                    // corroboration. iTunes may omit ISRC; those results must
+                    // remain provisional and never manufacture a provider link.
+                    val typedAlias = when (reference.providerKey) {
+                        "apple_music_web" ->
+                            com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) != null
+                        "itunes" ->
+                            com.music.aria.ui.AppleCatalogBrowseRoute.parse(reference.externalId)?.kind ==
+                                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK
+                        "musicbrainz" -> MBID.matches(reference.externalId)
+                        else -> false
+                    }
+                    if (typedAlias) {
                         val evidenceByAsset = rows.associateBy { it.mediaAssetId }
                         dao.insertLocalRecordingIdentityEvidence(candidates.mapNotNull { candidate ->
                             val source = evidenceByAsset[candidate.mediaAssetId]
@@ -222,11 +229,14 @@ internal class CatalogLibraryLocalIdentityRepository(
             .map { it.externalId }.distinct()
         // Existing fingerprint-bound aliases can be used without a fresh
         // catalog ISRC, but only when they were already corroborated.
-        val scopedAppleAliases = reference.providerKey == "apple_music_web" &&
-            com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) != null &&
-            providerAliases.all {
-                com.music.aria.playback.AmsPreviewRoute.fromScopedId(it) != null
-            } &&
+        fun isScopedTrackId(id: String): Boolean = when (reference.providerKey) {
+            "apple_music_web" -> com.music.aria.playback.AmsPreviewRoute.fromScopedId(id) != null
+            "itunes" -> com.music.aria.ui.AppleCatalogBrowseRoute.parse(id)?.kind ==
+                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK
+            else -> false
+        }
+        val scopedAppleAliases = isScopedTrackId(reference.externalId) &&
+            providerAliases.all(::isScopedTrackId) &&
             localCodes.size == 1 &&
             (requestedCode == localCodes.single() ||
                 (requestedCode == null && reference.externalId in providerAliases))
