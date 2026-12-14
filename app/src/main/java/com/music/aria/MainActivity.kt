@@ -2855,6 +2855,31 @@ private fun AriaApp(
         viewModel.appleMusicWebDetailNavigation.back()
         if (viewModel.appleMusicWebDetailNavigation.stack.value.isEmpty()) appleShelfReturnTab = null
     }
+    val latestCatalogHome = androidx.compose.runtime.rememberUpdatedState(canonicalHomeState)
+    val latestCatalogGenre = androidx.compose.runtime.rememberUpdatedState(canonicalGenreState)
+    val latestCatalogGenreTag = androidx.compose.runtime.rememberUpdatedState(activeGenrePagingTag)
+    fun tryMusicBrainzShelfPlayback(
+        row: CanonicalCatalogSearchRow,
+        admitted: () -> Boolean,
+    ): Boolean {
+        if (row.kind != CanonicalSearchKind.RECORDING ||
+            !com.music.aria.ui.screens.isVerifiedCatalogRecordingId(row.musicBrainzId) ||
+            !admitted() || showSettings || CastController.state.value.casting ||
+            ListenTogether.state.value.inParty) return false
+        val generation = ++playRequestGeneration
+        executeCatalogLibraryTrack(
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", row.musicBrainzId, row.title, row.subtitle.orEmpty(), row.durationMs,
+            ),
+            CanonicalCollectionIntent.PLAY_NOW,
+            {
+                generation == playRequestGeneration && admitted() && !showSettings &&
+                    !CastController.state.value.casting && !ListenTogether.state.value.inParty
+            },
+            { communityMetadataRecording = row },
+        )
+        return true
+    }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
         com.music.aria.ui.parseCanonicalAppleChartRoute(item.browseId,chartProvider,true)?.let { territory ->
@@ -2909,8 +2934,26 @@ private fun AriaApp(
                 }
                 (genreMbOwnsReleases || genreAmsOwnsReleases && amsSignedIndexSupplement) &&
                     item.browseId?.startsWith("catalog:RECORDING:") == true -> {
-                    viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution,
-                        signedOnly = genreAmsOwnsReleases)?.let { communityMetadataRecording = it }
+                    val signedOnly = genreAmsOwnsReleases
+                    val proof = viewModel.currentMusicBrainzCommunityActionSelection(
+                        tag, item, musicBrainzIndexResolution, signedOnly = signedOnly,
+                    )
+                    if (proof != null) {
+                        val admitted = {
+                            selectedTab == TAB_EXPLORE && latestCatalogGenreTag.value == tag &&
+                                (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty()
+                                    .any { item in it.items } &&
+                                viewModel.currentMusicBrainzCommunityActionSelection(
+                                    tag, item, musicBrainzIndexResolution, signedOnly = signedOnly,
+                                )?.let { live ->
+                                    live.musicBrainzId == proof.musicBrainzId &&
+                                        live.title == proof.title && live.subtitle == proof.subtitle &&
+                                        live.durationMs == proof.durationMs
+                                } == true
+                        }
+                        if (!tryMusicBrainzShelfPlayback(proof, admitted))
+                            communityMetadataRecording = proof
+                    }
                     return@click
                 }
                 genreAmsOwnsReleases && label != null &&
@@ -3078,14 +3121,22 @@ private fun AriaApp(
                     artistDisplay = selectedRemote.artistDisplay,
                 ),
             )
-        } else if (isMetadataOnly && cached?.kind == CanonicalSearchKind.RECORDING) {
-            communityMetadataRecording = cached
-        } else if (cached?.kind == CanonicalSearchKind.RECORDING &&
-            cached.hasCatalogedAsset
-        ) {
-            executeMusicBrainzCatalog(cached.musicBrainzId, CanonicalCollectionIntent.PLAY_NOW)
         } else if (cached?.kind == CanonicalSearchKind.RECORDING) {
-            communityMetadataRecording = cached
+            val tabAtTap = selectedTab
+            val tagAtTap = activeGenrePagingTag
+            val admitted = {
+                selectedTab == tabAtTap &&
+                    viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() &&
+                    (if (tabAtTap == TAB_HOME) {
+                        (latestCatalogHome.value as? UiState.Success)?.data.orEmpty()
+                    } else if (tabAtTap == TAB_EXPLORE && latestCatalogGenreTag.value == tagAtTap) {
+                        (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty()
+                    } else emptyList()).any { shelf ->
+                        shelf.title == shelfTitle && item in shelf.items
+                    }
+            }
+            if (!tryMusicBrainzShelfPlayback(cached, admitted))
+                communityMetadataRecording = cached
         } else if (cached != null) {
             viewModel.openCanonicalNativeDetail(cached)
         } else if (isMetadataOnly) {
