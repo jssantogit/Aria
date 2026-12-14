@@ -55,6 +55,7 @@ class AppleEditorialNativeSearchBridgeTest {
             durationMs = 180000,
             trackNumber = number,
             discNumber = 1,
+            collectionTitle = "HOT - EP",
         )
 
     @Test fun AppleAlbumHeaderCarriesOnlyItsOwnApprovedStorePromotionBadge() {
@@ -124,6 +125,8 @@ class AppleEditorialNativeSearchBridgeTest {
         )
         assertEquals("itunes:br:track:44", converted.single().key)
         assertEquals("itunes:br:artist:77", converted.single().artistBrowseId)
+        assertEquals("HOT - EP", converted.single().albumTitle)
+        assertEquals(2, converted.single().trackNumber)
         val noArtist = com.music.aria.ui.appleNativeTrackSearchRows(
             com.music.aria.data.catalog.metadata.AppleEditorialTrackLoad.Success(
                 listOf(official.copy(artistId = null)), false,

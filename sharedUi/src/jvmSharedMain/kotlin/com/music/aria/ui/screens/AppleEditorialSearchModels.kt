@@ -92,6 +92,9 @@ data class AppleEditorialTrackSearchRow(
     /** Source evidence only; playback needs current admission and resolution. */
     val hasAudioPreview: Boolean = false,
     val recordingIsrc: String? = null,
+    /** Exact collection metadata supplied by the same storefront track row. */
+    val albumTitle: String? = null,
+    val trackNumber: Int? = null,
 )
 
 /**

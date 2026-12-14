@@ -383,8 +383,9 @@ internal fun CanonicalProviderDetailHost(
                 (!isDiscogs && !isAms && detailAuthorized))) ({ track ->
             val nativeTrack = NativeMetadataTrack(
                 key = track.key, title = track.title, credit = track.artistName,
-                trackNumber = null, discNumber = null, durationMs = track.durationMs,
+                trackNumber = track.trackNumber, discNumber = null, durationMs = track.durationMs,
                 artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
+                albumTitle = track.albumTitle,
             )
             onCatalogLibraryCollection(routeKey, listOf(nativeTrack), 0, false) {
                 if (isAms) {

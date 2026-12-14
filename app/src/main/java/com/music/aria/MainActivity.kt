@@ -5816,6 +5816,7 @@ private fun AriaApp(
                                     executeCatalogLibraryTrack(
                                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
                                             "apple_music_web", row.key, row.title, row.artistName, row.durationMs, row.recordingIsrc,
+                                            albumTitle = row.albumTitle, trackNumber = row.trackNumber,
                                         ),
                                         CanonicalCollectionIntent.PLAY_NOW,
                                         { generation == playRequestGeneration && admitted() },
@@ -5827,6 +5828,7 @@ private fun AriaApp(
                                     executeCatalogLibraryTrack(
                                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
                                             "itunes", row.key, row.title, row.artistName, row.durationMs, row.recordingIsrc,
+                                            albumTitle = row.albumTitle, trackNumber = row.trackNumber,
                                         ),
                                         CanonicalCollectionIntent.PLAY_NOW,
                                         { generation == playRequestGeneration && selectedTab == TAB_SEARCH &&

@@ -92,6 +92,7 @@ private fun tracks(
             trackNumber=song.trackNumber?.takeIf { it > 0 },discNumber=song.discNumber?.takeIf { it > 0 },
             durationMs=song.durationMillis?.takeIf { it > 0 },
             artworkUri=song.cover(),releaseCaption=releaseCaption,
+            albumTitle=suppliedTitle ?: compatible?.title,
             sourceStoreUrl=appleMusicWebVerifiedStoreUrl(song),
             hasAudioPreview=appleMusicWebAudioPreviewUrl(song.previewUrl) != null,
             recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(song.isrc))
