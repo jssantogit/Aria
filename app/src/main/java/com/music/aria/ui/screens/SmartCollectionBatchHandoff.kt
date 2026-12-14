@@ -714,8 +714,8 @@ internal fun rememberMusicBrainzCatalogAction(
     val gate = remember(context) {
         MusicBrainzCatalogPlaybackGate(
             trustedRecordingId = { mbid ->
-                CanonicalCatalogDatabase.get(context).catalogDao()
-                    .entityIdForExternalIdentity("musicbrainz", "recording", mbid)
+                CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context))
+                    .trustedRecordingId(CatalogLibraryTrackReference("musicbrainz", mbid))
             },
             // Never materialize an unrestricted catalog for one MBID tap.
             browse = { CanonicalBrowseLibrary.EMPTY },

@@ -5419,6 +5419,18 @@ private fun AriaApp(
                                         { generation == playRequestGeneration && admitted() },
                                         fallback,
                                     )
+                                } else if (row.key.startsWith("itunes:") && viewModel.isCurrentItunesTrackSearchRow(row)) {
+                                    val generation = ++playRequestGeneration
+                                    val query = viewModel.query.value
+                                    executeCatalogLibraryTrack(
+                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            "itunes", row.key, row.title, row.artistName, row.durationMs,
+                                        ),
+                                        { generation == playRequestGeneration && selectedTab == TAB_SEARCH &&
+                                            viewModel.query.value == query && viewModel.isCurrentItunesTrackSearchRow(row) &&
+                                            !CastController.state.value.casting && !ListenTogether.state.value.inParty },
+                                        { viewModel.openAppleEditorialTrackAlbum(row) },
+                                    )
                                 } else fallback()
                             },
                             onAppleHold = amsSearchHeld::hold,

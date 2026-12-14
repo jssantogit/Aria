@@ -1058,8 +1058,27 @@ data class MusicBrainzGenreDiscoverySession(
         return withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
             val claims = try {
-                CanonicalCatalogDatabase.get(app).catalogDao()
-                    .musicBrainzRecordingLocalAssetClaims(mbids)
+                val database = CanonicalCatalogDatabase.get(app)
+                val dao = database.catalogDao()
+                val identity = com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository(database)
+                val gate = ProviderRuntime.gateOrNull()
+                val ticket = gate?.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.MUSICBRAINZ)
+                // Only existing indexed MBID observations can enter this
+                // path; no title scan or provider request for each search hit.
+                val tagged = mbids.chunked(400).flatMap {
+                    dao.localRecordingIdentityEvidenceIds("musicbrainz-recording", it)
+                }.toSet()
+                if (gate != null && ticket != null) {
+                    for (row in rows.filter { it.kind == CanonicalSearchKind.RECORDING &&
+                        it.musicBrainzId in tagged && it.durationMs?.let { duration -> duration > 0 } == true }) {
+                        if (!gate.accept(ticket)) break
+                        identity.verifyEmbeddedMusicBrainz(
+                            com.music.aria.ui.screens.CatalogLibraryTrackReference("musicbrainz",
+                                row.musicBrainzId, row.title, row.subtitle.orEmpty(), row.durationMs),
+                        )
+                    }
+                }
+                dao.musicBrainzRecordingLocalAssetClaims(mbids)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -1079,7 +1098,8 @@ data class MusicBrainzGenreDiscoverySession(
             }
             rows.map { row ->
                 if (row.kind == CanonicalSearchKind.RECORDING) {
-                    row.copy(hasVerifiedLocalAsset = row.musicBrainzId in local)
+                    row.copy(hasVerifiedLocalAsset = row.musicBrainzId in local,
+                        hasCatalogedAsset = row.hasCatalogedAsset || row.musicBrainzId in local)
                 } else row
             }
         }
@@ -6479,6 +6499,20 @@ data class MusicBrainzGenreDiscoverySession(
         appleTrackSearchJob?.cancel()
         _appleEditorialTracks.value = UiState.Loading
         appleTrackSearchJob = startApplePublicSearch(query, AppleSearchSection.TRACKS)
+    }
+
+    /** Revalidate the exact current iTunes search row before a local playback lookup. */
+    internal fun isCurrentItunesTrackSearchRow(track: AppleEditorialTrackSearchRow): Boolean {
+        val route = AppleCatalogBrowseRoute.parse(track.key) ?: return false
+        if (route.kind != ItunesCatalogItemType.TRACK ||
+            _searchSource.value != SearchSource.CANONICAL ||
+            appleMusicWebSearchUi.state.value.selected) return false
+        val order = applePublicPagerOrders[AppleSearchSection.TRACKS] ?: return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.ITUNES) ?: return false
+        return catalogSearchOrderIsCurrent(BuiltInProviderKeys.ITUNES, order, eligibleCatalogSearchProviders()) &&
+            (_appleEditorialTracks.value as? UiState.Success)?.data?.contains(track) == true &&
+            gate.accept(ticket)
     }
 
     /** A song tap may open its Apple album, never invent a playable Song. */

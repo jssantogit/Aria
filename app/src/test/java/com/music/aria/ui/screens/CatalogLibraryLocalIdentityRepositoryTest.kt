@@ -85,4 +85,24 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.resolveLocalRecordingId(reference))
         } finally { db.close() }
     }
+
+    @Test fun embeddedMbidNeedsExactCurrentCatalogMetadataBeforeBecomingPlayableLink() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "r")
+            val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            val ref = reference.copy(providerKey = "musicbrainz", externalId = mbid, isrc = null)
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("r-asset", "musicbrainz-recording", mbid, "fp"),
+            ))
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertNull(repo.trustedRecordingId(ref))
+            assertNull(repo.verifyEmbeddedMusicBrainz(ref.copy(title = "Magnetic (Live)")))
+            assertEquals("r", repo.verifyEmbeddedMusicBrainz(ref))
+            assertEquals("r", repo.trustedRecordingId(ref.copy(durationMs = null)))
+            assertEquals(listOf(mbid), db.catalogDao().musicBrainzRecordingMbidsWithPersonalAssets(
+                listOf(mbid), listOf("local-mediastore")))
+        } finally { db.close() }
+    }
 }

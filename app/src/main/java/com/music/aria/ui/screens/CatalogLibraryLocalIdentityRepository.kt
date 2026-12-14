@@ -99,6 +99,41 @@ internal class CatalogLibraryLocalIdentityRepository(
             recordingId
         }
 
+    /** A catalog-owned MBID and concordant file metadata can corroborate
+     * a Picard Recording tag. Never accept a release-track ID or a text-only
+     * match as durable MusicBrainz identity evidence. */
+    suspend fun verifyEmbeddedMusicBrainz(reference: CatalogLibraryTrackReference): String? =
+        database.withTransaction {
+            if (reference.providerKey != "musicbrainz" ||
+                !reference.externalId.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")))
+                return@withTransaction null
+            if (dao.entityIdForExternalIdentity("musicbrainz", "recording", reference.externalId) != null)
+                return@withTransaction null
+            val verified = verifiedRows(reference)
+            if (verified.isNotEmpty()) {
+                return@withTransaction verified.singleOrNull()?.let { dao.mediaAssetById(it.mediaAssetId)?.recordingId }
+            }
+            val evidence = dao.localRecordingIdentityEvidence("musicbrainz-recording", reference.externalId)
+                .singleOrNull() ?: return@withTransaction null
+            val asset = dao.mediaAssetById(evidence.mediaAssetId) ?: return@withTransaction null
+            val recording = dao.recordingById(asset.recordingId) ?: return@withTransaction null
+            val candidate = SpotifyCanonicalAssetCandidate(recording.id, asset.id, asset.provider,
+                recording.title, recording.artistDisplay, recording.durationMs, asset.uri, asset.path, asset.artworkUri)
+            val matched = uniqueCatalogLocalMetadataRecording(reference, listOf(candidate))
+                ?: return@withTransaction null
+            if (hasContraryCanonicalAlias(reference, matched)) return@withTransaction null
+            val observations = dao.localRecordingIdentityEvidenceForAsset(asset.id)
+            if (observations.filter { it.kind == "musicbrainz-recording" }.map { it.externalId }.distinct() !=
+                listOf(reference.externalId)) return@withTransaction null
+            if (observations.any { it.kind == verifiedKind("musicbrainz") && it.externalId != reference.externalId })
+                return@withTransaction null
+            dao.insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity(asset.id, verifiedKind("musicbrainz"),
+                    reference.externalId, evidence.sourceFingerprint),
+            ))
+            matched
+        }
+
     private suspend fun verifiedRows(reference: CatalogLibraryTrackReference) =
         dao.localRecordingIdentityEvidence(verifiedKind(reference.providerKey), reference.externalId)
 

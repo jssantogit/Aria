@@ -302,6 +302,17 @@ internal interface CanonicalCatalogDao {
     """)
     suspend fun localRecordingIdentityEvidenceForAsset(assetId: String): List<LocalRecordingIdentityEvidenceEntity>
 
+    @Query("""
+        SELECT DISTINCT evidence.externalId FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = :kind AND evidence.externalId IN (:externalIds)
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+    """)
+    suspend fun localRecordingIdentityEvidenceIds(kind: String, externalIds: List<String>): List<String>
+
     @Query(
         """
         SELECT asset.recordingId AS recordingId,
@@ -1733,6 +1744,17 @@ internal interface CanonicalCatalogDao {
           AND identity.entityType = 'recording'
           AND identity.externalId IN (:mbids)
           AND asset.provider IN (:personalProviderKeys)
+        UNION
+        SELECT DISTINCT evidence.externalId
+        FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = 'verified-provider:musicbrainz'
+          AND evidence.externalId IN (:mbids)
+          AND asset.provider = 'local-mediastore'
+          AND asset.provider IN (:personalProviderKeys)
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
         """,
     )
     suspend fun musicBrainzRecordingMbidsWithPersonalAssets(
@@ -1757,6 +1779,17 @@ internal interface CanonicalCatalogDao {
           AND identity.externalId IN (:mbids)
           AND asset.provider = 'local-mediastore'
           AND asset.uri LIKE 'content://%'
+        UNION
+        SELECT DISTINCT evidence.externalId AS musicBrainzId, asset.uri AS uri, asset.provider AS provider
+        FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = 'verified-provider:musicbrainz'
+          AND evidence.externalId IN (:mbids)
+          AND asset.provider = 'local-mediastore'
+          AND asset.uri LIKE 'content://%'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
     """)
     suspend fun musicBrainzRecordingLocalAssetClaims(
         mbids: List<String>,
