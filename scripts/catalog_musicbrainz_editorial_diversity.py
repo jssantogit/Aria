@@ -16,6 +16,13 @@ from catalog_musicbrainz_editorial_inventory import (
 
 TARGETS = (12, 24, 48, 96)
 CAP = 1024
+from catalog_musicbrainz_compact_shard import MAX_ROWS as EXPANDED_CAP
+# Explicit scope of the ten previously excluded complete vote tiers.
+OVERFLOW_RECOVERY_ROUTES = frozenset({
+    "tango", "hardstyle", "dub techno", "hard techno", "gypsy jazz",
+    "technical death metal", "brutal death metal", "old school death metal",
+    "melodic hardcore", "neofolk",
+})
 ARTIST_FLOOR = 8
 
 def diversity(db, label, minimum_votes, expected):
@@ -111,6 +118,16 @@ def choose_target(tiers):
     target=min(target for target,row in available if row["complete_tier_candidates"]==max_rows)
     return target,"best_effort_largest_pool"
 
+def overflow_recovery_tiers(route, tiers):
+    """Only recover an otherwise completely overflowing route; never change
+    a baseline recommendation or truncate a vote tier. Preserve measured metrics."""
+    if route not in OVERFLOW_RECOVERY_ROUTES or choose_target(tiers)!=(None,"tie_overflow_all_targets"):
+        return None
+    return {key: dict(row,cap=EXPANDED_CAP,status="fits")
+            if row["status"]=="tie_overflow" and CAP<row["complete_tier_candidates"]<=EXPANDED_CAP
+            else dict(row,cap=EXPANDED_CAP)
+            for key,row in tiers.items()}
+
 def summarize(categories):
     matched=[r for r in categories if r.get("matched") is True]
     result={}
@@ -186,8 +203,16 @@ def evaluate(db, inventory, capacity_report):
             item["complete_tier"]=tiers["12"]["diversity"]
             item["artist_floor_8_possible"]=tiers["12"]["artist_floor_8_possible"]
             item["recommended_target"],item["recommendation_reason"]=choose_target(tiers)
+            recovery=overflow_recovery_tiers(row["route"],tiers)
+            selection=tiers
+            if recovery is not None:
+                target,reason=choose_target(recovery)
+                if target is not None:
+                    item["recommended_target"],item["recommendation_reason"]=target,reason
+                    selection=recovery
             if item["recommended_target"] is not None:
-                recommended=tiers[str(item["recommended_target"])]
+                recommended=selection[str(item["recommended_target"])]
+                item["recommended_cap"]=recommended["cap"]
                 item["recommended_candidate_rows"]=recommended["complete_tier_candidates"]
                 item["recommended_distinct_artists"]=recommended["diversity"]["distinct_artists"]
                 item["recommended_artist_floor_reached"]=recommended["artist_floor_8_possible"]
