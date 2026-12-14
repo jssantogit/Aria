@@ -162,7 +162,16 @@ jobs:
           assert inventory["matched"]==316 and inventory["unmatched"]==17
           assert len(diversity["categories"])==333
           assert diversity["recommendation_summary"]["matched_categories"]==inventory["matched"]
-          assert count>=12
+          # Fixed signed historical snapshot: all ten scoped overflows must be
+          # recovered without changing the baseline 294 selections.
+          recovered={r["route"]:r for r in diversity["categories"] if r.get("recommended_cap")==2304}
+          assert set(recovered)=={"tango","hardstyle","dub techno","hard techno","gypsy jazz",
+              "technical death metal","brutal death metal","old school death metal","melodic hardcore","neofolk"}
+          assert all(r["recommended_target"]==12 and r["recommended_artist_floor_reached"] for r in recovered.values())
+          assert sum(r["recommended_candidate_rows"] for r in recovered.values())==13858
+          assert count==304 and bundle["candidate_rows"]==54597
+          assert bundle["artist_floor_reached"]==267
+          assert bundle["skipped_recommendations"]==12
           assert bundle["bundle_entries"]==count and bundle["shards_approved"]==0
           assert bundle["recommended_categories"]==inventory["matched"]
           assert bundle["bundle_entries"]+bundle["skipped_recommendations"]==inventory["matched"]
@@ -178,7 +187,7 @@ jobs:
             --properties "$RUNNER_TEMP/mb-editorial-adaptive/expected.properties" \
             --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
             --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
-            --env "$GITHUB_ENV"
+            --live-count 22 --env "$GITHUB_ENV"
       - name: Sign ephemeral adaptive proof bundle
         shell: bash
         run: |
