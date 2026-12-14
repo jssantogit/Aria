@@ -1,0 +1,88 @@
+package com.music.aria.ui.screens
+
+import androidx.room.Room
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.ExternalIdentityEntity
+import com.music.aria.data.catalog.LocalRecordingIdentityEvidenceEntity
+import com.music.aria.data.catalog.MediaAssetEntity
+import com.music.aria.data.catalog.MediaAssetTagsEntity
+import com.music.aria.data.catalog.RecordingEntity
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.ConscryptMode
+
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@RunWith(RobolectricTestRunner::class)
+class CatalogLibraryLocalIdentityRepositoryTest {
+    private val reference = CatalogLibraryTrackReference(
+        "apple_music_web", "apple_music_web:br:song:123", "Magnetic", "ILLIT", 160_000L, "USABC2412345",
+    )
+
+    private suspend fun seed(db: CanonicalCatalogDatabase, id: String, code: String? = null) {
+        val dao = db.catalogDao()
+        dao.upsertRecording(RecordingEntity(id, "Magnetic", "ILLIT", 160_000L))
+        dao.upsertMediaAsset(MediaAssetEntity(id + "-asset", id, "local-mediastore",
+            id, "content://media/audio/$id", null, null, 10L, null))
+        dao.upsertMediaAssetTags(MediaAssetTagsEntity(id + "-asset", null, null,
+            localSourceFingerprint = "fp", localParsedFingerprint = "fp"))
+        if (code != null) dao.insertLocalRecordingIdentityEvidence(listOf(
+            LocalRecordingIdentityEvidenceEntity(id + "-asset", "isrc", code, "fp"),
+        ))
+    }
+
+    @Test fun strongCodePersistsScopedAliasAndChangedFileRevokesIt() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording", reference.isrc)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertNull(repo.trustedRecordingId(reference))
+            assertEquals("recording", repo.resolveLocalRecordingId(reference))
+            assertEquals("recording", CatalogLibraryLocalIdentityRepository(db).trustedRecordingId(
+                reference.copy(title = "", artist = "", durationMs = null, isrc = null)))
+            // No fabricated global ExternalIdentity or canonical merge.
+            assertNull(db.catalogDao().entityIdForExternalIdentity("apple_music_web", "recording", reference.externalId))
+            db.catalogDao().upsertMediaAssetTags(MediaAssetTagsEntity("recording-asset", null, null,
+                localSourceFingerprint = "changed"))
+            assertNull(repo.trustedRecordingId(reference))
+        } finally { db.close() }
+    }
+
+    @Test fun textFallbackDoesNotPersistAnAliasAndConflictingCodesReject() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording")
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("recording", repo.resolveLocalRecordingId(reference))
+            assertNull(repo.trustedRecordingId(reference))
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("recording-asset", "isrc", "GBABC2412345", "fp"),
+            ))
+            assertNull(repo.resolveLocalRecordingId(reference))
+            assertTrue(db.catalogDao().localRecordingIdentityEvidence("verified-provider:apple_music_web",
+                reference.externalId).isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test fun sharedIsrcAndContraryCanonicalAliasFailClosed() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "a", reference.isrc)
+            seed(db, "b", reference.isrc)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertNull(repo.resolveLocalRecordingId(reference))
+            db.catalogDao().deleteLocalRecordingIdentityEvidence("b-asset")
+            db.catalogDao().upsertExternalIdentity(ExternalIdentityEntity(
+                "apple_music_web", "recording", "apple_music_web:br:song:999", "a"))
+            assertNull(repo.resolveLocalRecordingId(reference))
+        } finally { db.close() }
+    }
+}

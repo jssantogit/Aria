@@ -795,29 +795,14 @@ internal fun rememberCatalogLibraryTrackAction(
 }
 
 internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybackGate {
-        val dao = CanonicalCatalogDatabase.get(context).catalogDao()
-        return CatalogLibraryPlaybackGate(
-            trustedRecordingId = { reference ->
-                dao.entityIdForExternalIdentity(reference.providerKey, "recording", reference.externalId)
-            },
-            provisionalLocalRecordingId = { reference ->
-                val candidate = uniqueCatalogLocalMetadataRecording(
-                    reference,
-                    dao.spotifyCanonicalAssetCandidates(
-                        reference.title, listOf(RoomCanonicalQueueResolver.LOCAL_PROVIDER),
-                    ),
-                )
-                // Existing contrary provider aliases must not be overridden by
-                // a textual resemblance. A later enrichment may reconcile them.
-                candidate?.takeIf { recordingId ->
-                    dao.externalIdentitiesForEntity(reference.providerKey, "recording", recordingId)
-                        .isEmpty()
-                }
-            },
-            browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
-            planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
-        )
-    }
+    val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context))
+    return CatalogLibraryPlaybackGate(
+        trustedRecordingId = identity::trustedRecordingId,
+        provisionalLocalRecordingId = identity::resolveLocalRecordingId,
+        browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
+        planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
+    )
+}
 
 /** Full audio only; previews remain a separate fallback, never a mixed queue. */
 @Composable
