@@ -2876,6 +2876,7 @@ private fun AriaApp(
             {
                 generation == playRequestGeneration && !showSettings &&
                     selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
+                    viewModel.isPublicPlaylistPlaybackAllowed() &&
                     (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)
                         ?.data?.tracks?.any {
                             it.recordingMbid == mbid && it.title == track.title && it.artist == track.artist
@@ -2888,6 +2889,31 @@ private fun AriaApp(
                 ).show()
             },
         )
+    }
+    fun currentPublicPlaylistReferences(): List<com.music.aria.ui.screens.CatalogLibraryTrackReference> {
+        if (openedPublicPlaylist == null || !viewModel.isPublicPlaylistPlaybackAllowed()) return emptyList()
+        return (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)?.data?.tracks.orEmpty()
+            .mapNotNull { track ->
+                track.recordingMbid?.takeIf { com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it) }?.let { id ->
+                    com.music.aria.ui.screens.CatalogLibraryTrackReference("musicbrainz", id, track.title, track.artist)
+                }
+            }
+    }
+    fun executePublicPlaylistCollection(intent: CanonicalCollectionIntent, shuffle: Boolean) {
+        val playlistAtTap = openedPublicPlaylist?.mbid ?: return
+        val tabAtTap = selectedTab
+        val references = currentPublicPlaylistReferences()
+        if (references.isEmpty()) return
+        val generation = ++playRequestGeneration
+        executeCatalogLibraryCollectionIntent(references, intent, false, shuffle, {
+            generation == playRequestGeneration && !showSettings &&
+                selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
+                currentPublicPlaylistReferences() == references &&
+                !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        }, {
+            Toast.makeText(context, "Nenhuma faixa da playlist disponível na biblioteca.",
+                Toast.LENGTH_SHORT).show()
+        })
     }
     fun tryCurrentMusicBrainzSearchPlayback(
         mbid: String,
@@ -4568,39 +4594,8 @@ private fun AriaApp(
                                 executePublicPlaylistRecording(track, CanonicalCollectionIntent.PLAY_NOW)
                             },
                             onRecordingAction = ::executePublicPlaylistRecording,
-                            onCollectionPlay = { tracks, shuffle ->
-                                val playlistAtTap = openedPublicPlaylist?.mbid
-                                val tabAtTap = selectedTab
-                                val generation = ++playRequestGeneration
-                                val references = tracks.mapNotNull { track ->
-                                    track.recordingMbid?.let { mbid ->
-                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                            "musicbrainz", mbid, track.title, track.artist,
-                                        )
-                                    }
-                                }
-                                executeCatalogLibraryCollection(
-                                    references, false, shuffle,
-                                    {
-                                        generation == playRequestGeneration && !showSettings &&
-                                            playlistAtTap != null && openedPublicPlaylist?.mbid == playlistAtTap &&
-                                            selectedTab == tabAtTap &&
-                                            (viewModel.canonicalPublicPlaylistDetail.value
-                                                as? UiState.Success)?.data?.tracks?.let { current ->
-                                                tracks.all { requested -> current.any {
-                                                    it.recordingMbid == requested.recordingMbid &&
-                                                        it.title == requested.title && it.artist == requested.artist
-                                                } }
-                                            } == true &&
-                                            !CastController.state.value.casting && !ListenTogether.state.value.inParty
-                                    },
-                                    {
-                                        android.widget.Toast.makeText(
-                                            context, "Nenhuma faixa da playlist disponível na biblioteca.",
-                                            android.widget.Toast.LENGTH_SHORT,
-                                        ).show()
-                                    },
-                                )
+                            onCollectionPlay = { _, shuffle ->
+                                executePublicPlaylistCollection(CanonicalCollectionIntent.PLAY_NOW, shuffle)
                             },
                             searching = publicPlaylistSearching,
                             onSearchingChange = { publicPlaylistSearching = it },
@@ -7313,6 +7308,8 @@ private fun AriaApp(
                     onDismiss = { publicPlaylistOptionsOpen = false },
                     hazeState = hazeState,
                     anchorBounds = publicPlaylistOverflowAnchor,
+                    onLocalCollectionAction = if (currentPublicPlaylistReferences().isNotEmpty())
+                        ::executePublicPlaylistCollection else null,
                     onSettings = {
                         publicPlaylistOptionsOpen = false
                         showSettings = true
