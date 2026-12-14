@@ -1,0 +1,5 @@
+candidate=07113851b5933b22eedd1a965360f2f3f9f3d946
+android_ci=49292431185
+scope=signed-prod-release-physical-smoke-only
+production_index_publication=false
+main_merge=false
