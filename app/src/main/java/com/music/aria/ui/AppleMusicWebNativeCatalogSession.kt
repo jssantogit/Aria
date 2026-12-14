@@ -1572,7 +1572,9 @@ internal class AppleMusicWebNativeCatalogSession(
             searchCandidateArtistIds.distinct().filterNot { it in artistIds }.take(12)
         else emptyList()
         artistIds += searchArtistNominations
-        val similarSeedIds=(seedArtistIds+exactArtistNominations).distinct().take(2)
+        val similarSeedIds=if (artistIds.distinct().size<8)
+            (seedArtistIds+exactArtistNominations).distinct().take(2)
+        else emptyList()
         val similarRows=mutableListOf<AppleMusicWebItem>()
         var similarSourceStopped=false
         for (seedId in similarSeedIds) {
