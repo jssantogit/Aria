@@ -139,10 +139,10 @@ class AriaIndexReleaseClientTest {
         assertArrayEquals(shard,release.source.open("shard-0.bin")!!.readBytes())
         assertNull(release.source.open("shard-1.bin"))
         assertEquals(7,connections.size)
-        connections.forEachIndexed { index, connection ->
-            if (index % 2 == 0) assertEquals("Bearer $token",connection.getRequestProperty("Authorization"))
-            else assertNull(connection.getRequestProperty("Authorization"))
+        for (index in listOf(0,1,3,5)) {
+            assertEquals("Bearer $token",connections[index].getRequestProperty("Authorization"))
         }
+        for (index in listOf(2,4,6)) assertNull(connections[index].getRequestProperty("Authorization"))
     }
 
     @Test fun deviceCredentialRejectsClassicOrMalformedTokens() {
