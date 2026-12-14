@@ -278,4 +278,38 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             )))
         } finally { db.close() }
     }
+
+    @Test fun reactiveFallbackNormalizesUnicodeAndWhitespaceButRejectsAmbiguousVersions() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "original")
+            val dao = db.catalogDao()
+            dao.upsertRecording(RecordingEntity("original", "Étoile  du soir", "BÉATRICE", 160_000L))
+            val ref = reference.copy(title = "étoile du soir", artist = "Béatrice", isrc = null)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("original", repo.resolveLocalRecordingId(ref))
+            assertNull(repo.trustedRecordingId(ref))
+            assertNull(repo.resolveLocalRecordingId(ref.copy(durationMs = null)))
+            assertNull(repo.resolveLocalRecordingId(ref.copy(artist = "")))
+            assertNull(repo.resolveLocalRecordingId(ref.copy(title = "Étoile du soir (Live)")))
+            seed(db, "second")
+            dao.upsertRecording(RecordingEntity("second", "étoile du soir", "Béatrice", 160_800L))
+            assertNull(repo.resolveLocalRecordingId(ref))
+        } finally { db.close() }
+    }
+
+    @Test fun trustedIdAcceptsSparseMetadataButRejectsSuppliedContradictions() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording", reference.isrc)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("recording", repo.resolveLocalRecordingId(reference))
+            assertEquals("recording", repo.trustedRecordingId(reference.copy(artist = "")))
+            assertEquals("recording", repo.trustedRecordingId(reference.copy(title = "")))
+            assertNull(repo.trustedRecordingId(reference.copy(title = "", artist = "Other")))
+            assertNull(repo.trustedRecordingId(reference.copy(artist = "", durationMs = 180_000L)))
+        } finally { db.close() }
+    }
 }
