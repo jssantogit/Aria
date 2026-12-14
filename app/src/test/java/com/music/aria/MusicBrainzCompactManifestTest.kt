@@ -76,6 +76,39 @@ class MusicBrainzCompactManifestTest {
                 as MusicBrainzCompactShardRead.Rejected).reason)
     }
 
+    @Test fun expandedCompleteTieRemainsSignedAndBounded() {
+        fun tie(count:Int, claimedTied:Int=count):ByteArray {
+            val output=ByteArrayOutputStream()
+            DataOutputStream(output).use { out ->
+                out.write("ARIAMBTG".toByteArray(Charsets.US_ASCII))
+                out.writeShort(1); out.writeLong(snapshot)
+                out.writeLong(genre.mostSignificantBits); out.writeLong(genre.leastSignificantBits)
+                val name=tag.toByteArray(Charsets.UTF_8)
+                out.writeShort(name.size); out.write(name)
+                out.writeShort(12); out.writeInt(count); out.writeInt(1)
+                out.writeShort(0); out.writeShort(claimedTied); out.writeShort(count)
+                for (i in 1..count) {
+                    out.writeLong(0L); out.writeLong(i.toLong())
+                    out.writeInt(1); out.writeShort(1)
+                    out.writeLong(0L); out.writeLong(10000L+i)
+                }
+            }
+            return output.toByteArray()
+        }
+        fun verify(bytes:ByteArray):MusicBrainzCompactShardRead {
+            val m=accepted(manifest(entries=listOf(entry().copy(size=bytes.size,
+                digest=MessageDigest.getInstance("SHA-256").digest(bytes)))))
+            return MusicBrainzCompactManifestVerifier.readShard(m,genre,tag,12,bytes,now,3600){true}
+        }
+        val expanded=verify(tie(2212)) as MusicBrainzCompactShardRead.Available
+        assertEquals(2212,expanded.shard.candidates.size)
+        assertEquals(2212,expanded.shard.tiedAtCutoff)
+        assertEquals(MusicBrainzCompactShardRead.Rejected(MusicBrainzCompactShardRejection.INVALID_FORMAT),
+            verify(tie(2305)))
+        assertEquals(MusicBrainzCompactShardRead.Rejected(MusicBrainzCompactShardRejection.INVALID_FORMAT),
+            verify(tie(2212,2211)))
+    }
+
     @Test fun replacingBothManifestAndShardChecksumDoesNotAuthenticate() {
         val original=manifest()
         val altered=manifest(entries=listOf(entry().copy(digest=ByteArray(32))))
