@@ -6749,6 +6749,30 @@ data class MusicBrainzGenreDiscoverySession(
         return row?.takeIf { gate.accept(ticket) }
     }
 
+    internal fun isCurrentMusicBrainzSearchAlbum(row: CanonicalCatalogSearchRow): Boolean {
+        if (row.kind !in setOf(CanonicalSearchKind.RELEASE, CanonicalSearchKind.RELEASE_GROUP) ||
+            _searchSource.value != SearchSource.CANONICAL || !_catalogSearchMusicBrainzVisible.value ||
+            catalogMusicBrainzQuery != _query.value.trim()) return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.MUSICBRAINZ)
+            ?: return false
+        return (_canonicalResults.value as? UiState.Success)?.data?.any {
+            it.musicBrainzId == row.musicBrainzId && it.kind == row.kind && it.title == row.title
+        } == true && gate.accept(ticket)
+    }
+
+    internal fun isCurrentItunesAlbumSearchRow(row: AppleEditorialSearchRow): Boolean {
+        val parsed = AppleCatalogBrowseRoute.parse(row.browseId) ?: return false
+        if (parsed.kind != ItunesCatalogItemType.ALBUM ||
+            _searchSource.value != SearchSource.CANONICAL || appleMusicWebSearchUi.state.value.selected)
+            return false
+        val order = applePublicPagerOrders[AppleSearchSection.ALBUMS] ?: return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.ITUNES) ?: return false
+        return catalogSearchOrderIsCurrent(BuiltInProviderKeys.ITUNES, order, eligibleCatalogSearchProviders()) &&
+            (_appleEditorialResults.value as? UiState.Success)?.data?.contains(row) == true && gate.accept(ticket)
+    }
+
     /** Revalidate the exact current iTunes search row before a local playback lookup. */
     internal fun isCurrentItunesTrackSearchRow(track: AppleEditorialTrackSearchRow): Boolean {
         val route = AppleCatalogBrowseRoute.parse(track.key) ?: return false
