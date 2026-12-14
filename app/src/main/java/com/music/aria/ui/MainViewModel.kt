@@ -6580,6 +6580,68 @@ data class MusicBrainzGenreDiscoverySession(
         appleTrackSearchJob = startApplePublicSearch(query, AppleSearchSection.TRACKS)
     }
 
+    /** Snapshot of the exact album/playlist currently admitted by its source.
+     * No network request and no inferred edition or provider ID. */
+    internal fun currentCatalogCollectionReferences(
+        route: String,
+    ): List<com.music.aria.ui.screens.CatalogLibraryTrackReference> {
+        val limit = com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+        if (route.startsWith("apple_music_web:")) {
+            val parsed = AppleMusicWebNativeRoute.parse(route) ?: return emptyList()
+            if (parsed.kind !in setOf(
+                    com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM,
+                    com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST,
+                )) return emptyList()
+            val entry = appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                ?.takeIf { it.route.browseId == route && it.lease.isCurrent() } ?: return emptyList()
+            val detail = entry.visible() ?: return emptyList()
+            if (detail.notice != null || detail.page.browseId != route ||
+                detail.metadataTracks.size > limit) return emptyList()
+            return detail.metadataTracks.map { track ->
+                val id = com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
+                    ?: return emptyList()
+                if (id.storefront != parsed.storefront) return emptyList()
+                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                    "apple_music_web", track.key, track.title, track.credit.orEmpty(),
+                    track.durationMs, track.recordingIsrc,
+                )
+            }
+        }
+        if (route.startsWith("itunes:")) {
+            val parsed = AppleCatalogBrowseRoute.parse(route) ?: return emptyList()
+            if (parsed.kind != ItunesCatalogItemType.ALBUM) return emptyList()
+            val source = (_appleEditorialDetail.value as? UiState.Success)?.data ?: return emptyList()
+            val page = com.music.aria.ui.screens.appleAlbumAsSharedDetail(source) ?: return emptyList()
+            val tracks = page.metadataTracks
+            if (tracks.size > limit || !isCurrentItunesAlbumTracks(route, tracks)) return emptyList()
+            return tracks.map { track ->
+                val id = AppleCatalogBrowseRoute.parse(track.key) ?: return emptyList()
+                if (id.kind != ItunesCatalogItemType.TRACK || id.storefront != parsed.storefront)
+                    return emptyList()
+                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                    "itunes", track.key, track.title, track.credit.orEmpty(),
+                    track.durationMs, track.recordingIsrc,
+                )
+            }
+        }
+        if (!route.startsWith("catalog:RELEASE:") && !route.startsWith("catalog:RELEASE_GROUP:"))
+            return emptyList()
+        val parent = canonicalPath.lastOrNull() ?: return emptyList()
+        if (canonicalNativeBrowseId(parent) != route ||
+            _detailStack.value.lastOrNull()?.browseId != route ||
+            !isMusicBrainzEditorialPlaybackReferenceAllowed()) return emptyList()
+        val rows = (_canonicalDetail.value as? UiState.Success)?.data?.rows.orEmpty()
+        if (rows.size > limit || rows.any { it.kind != CanonicalSearchKind.RECORDING ||
+                !com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it.musicBrainzId) })
+            return emptyList()
+        return rows.map { row ->
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", row.musicBrainzId, row.recordingTitle ?: row.title,
+                row.subtitle.orEmpty(), row.durationMs,
+            )
+        }
+    }
+
     internal fun isMusicBrainzEditorialPlaybackReferenceAllowed(): Boolean =
         canonicalMusicBrainzDetailLease(ProviderRuntime.gateOrNull())?.isCurrent() == true
 
