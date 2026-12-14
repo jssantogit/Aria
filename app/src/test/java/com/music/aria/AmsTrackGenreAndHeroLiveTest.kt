@@ -270,10 +270,10 @@ class AmsTrackGenreAndHeroLiveTest {
             for ((index, shelf) in shelves.withIndex()) {
                 val identified = shelf.items.count { it.browseId != null && amsQualityKind(it) != null }
                 val distinct = routeSets[index].size
-                println("AMS_EDITORIAL_SECTION|tag=$tag|index=$index|role=${shelf.catalogRole}|identified=$identified|distinct=$distinct|withinDuplicates=${identified-distinct}")
+                println("AMS_EDITORIAL_SECTION|tag=$tag|index=$index|heading=${shelf.title}|role=${shelf.catalogRole}|identified=$identified|distinct=$distinct|withinDuplicates=${identified-distinct}")
             }
             for ((first, second, shared) in editorialSectionOverlaps(routeSets)) {
-                println("AMS_EDITORIAL_OVERLAP|tag=$tag|first=$first|second=$second|firstRole=${shelves[first].catalogRole}|secondRole=${shelves[second].catalogRole}|shared=$shared|union=${(routeSets[first]+routeSets[second]).size}")
+                println("AMS_EDITORIAL_OVERLAP|tag=$tag|first=$first|firstHeading=${shelves[first].title}|firstRole=${shelves[first].catalogRole}|second=$second|secondHeading=${shelves[second].title}|secondRole=${shelves[second].catalogRole}|shared=$shared|union=${(routeSets[first]+routeSets[second]).size}")
             }
         }
         println("AMS_EDITORIAL_AUDIT|summary|requested=${tags.size}")
