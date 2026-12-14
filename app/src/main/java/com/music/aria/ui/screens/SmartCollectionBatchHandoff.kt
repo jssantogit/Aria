@@ -758,30 +758,7 @@ internal fun rememberCatalogLibraryTrackAction(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val request = remember { mutableStateOf(0L) }
-    val gate = remember(context) {
-        val dao = CanonicalCatalogDatabase.get(context).catalogDao()
-        CatalogLibraryPlaybackGate(
-            trustedRecordingId = { reference ->
-                dao.entityIdForExternalIdentity(reference.providerKey, "recording", reference.externalId)
-            },
-            provisionalLocalRecordingId = { reference ->
-                val candidate = uniqueCatalogLocalMetadataRecording(
-                    reference,
-                    dao.spotifyCanonicalAssetCandidates(
-                        reference.title, listOf(RoomCanonicalQueueResolver.LOCAL_PROVIDER),
-                    ),
-                )
-                // Existing contrary provider aliases must not be overridden by
-                // a textual resemblance. A later enrichment may reconcile them.
-                candidate?.takeIf { recordingId ->
-                    dao.externalIdentitiesForEntity(reference.providerKey, "recording", recordingId)
-                        .isEmpty()
-                }
-            },
-            browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
-            planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
-        )
-    }
+    val gate = remember(context) { catalogLibraryPlaybackGate(context) }
     val failed = stringResource(Res.string.smart_collection_batch_failed)
     return { reference, isCurrent, onUnavailable ->
         if (isCurrent()) {
@@ -810,6 +787,80 @@ internal fun rememberCatalogLibraryTrackAction(
                     }
                     if (!submitted && request.value == generation && isCurrent()) {
                         Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybackGate {
+        val dao = CanonicalCatalogDatabase.get(context).catalogDao()
+        return CatalogLibraryPlaybackGate(
+            trustedRecordingId = { reference ->
+                dao.entityIdForExternalIdentity(reference.providerKey, "recording", reference.externalId)
+            },
+            provisionalLocalRecordingId = { reference ->
+                val candidate = uniqueCatalogLocalMetadataRecording(
+                    reference,
+                    dao.spotifyCanonicalAssetCandidates(
+                        reference.title, listOf(RoomCanonicalQueueResolver.LOCAL_PROVIDER),
+                    ),
+                )
+                // Existing contrary provider aliases must not be overridden by
+                // a textual resemblance. A later enrichment may reconcile them.
+                candidate?.takeIf { recordingId ->
+                    dao.externalIdentitiesForEntity(reference.providerKey, "recording", recordingId)
+                        .isEmpty()
+                }
+            },
+            browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
+            planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
+        )
+    }
+
+/** Full audio only; previews remain a separate fallback, never a mixed queue. */
+@Composable
+internal fun rememberCatalogLibraryCollectionAction(
+    controller: MediaController?,
+): (List<CatalogLibraryTrackReference>, Boolean, Boolean, () -> Boolean, () -> Unit) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val gate = remember(context) { catalogLibraryPlaybackGate(context) }
+    val generation = remember { mutableStateOf(0L) }
+    val failed = stringResource(Res.string.smart_collection_batch_failed)
+    return { references, requireFirst, shuffle, isCurrent, onUnavailable ->
+        if (isCurrent()) {
+            val request = generation.value + 1L
+            generation.value = request
+            scope.launch {
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        gate.planCollection(references, CanonicalCollectionIntent.PLAY_NOW, requireFirst, shuffle)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (generation.value != request || !isCurrent()) return@launch
+                if (result == null) {
+                    onUnavailable()
+                } else {
+                    val submitted = try {
+                        submitCanonicalBatch(controller, result.plan)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (generation.value == request && isCurrent()) {
+                        if (!submitted) Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
+                        else if (result.omittedOccurrences > 0) Toast.makeText(
+                            context, "Reproduzindo as faixas disponíveis na biblioteca (" +
+                                result.plan.selections.size + "/" + references.size + ").",
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
                 }
             }

@@ -106,7 +106,57 @@ internal class CatalogLibraryPlaybackGate(
         return plan.takeIf { allowed }
     }
 
+    /** Resolve an explicitly requested available subset in one canonical
+     * browse and planner batch. A tapped occurrence must itself resolve. */
+    suspend fun planCollection(
+        references: List<CatalogLibraryTrackReference>,
+        intent: CanonicalCollectionIntent,
+        requireFirst: Boolean,
+        shuffle: Boolean = false,
+    ): CatalogLibraryCollectionPlan? {
+        if (references.isEmpty() || references.size > CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE) return null
+        val memo = mutableMapOf<CatalogLibraryTrackReference, Pair<String, Boolean>?>()
+        val resolved = references.map { reference ->
+            if (reference !in memo) {
+                memo[reference] = if (!safePart(reference.providerKey) || !safePart(reference.externalId)) {
+                    null
+                } else {
+                    val trusted = trustedRecordingId(reference)
+                    val id = (trusted ?: provisionalLocalRecordingId(reference))?.takeIf(::safePart)
+                    id?.let { it to (trusted != null) }
+                }
+            }
+            memo[reference]
+        }
+        if (requireFirst && resolved.first() == null) return null
+        val ids = resolved.mapNotNull { it?.first }.distinct()
+        if (ids.isEmpty()) return null
+        val provisional = resolved.filterNotNull().filterNot { it.second }.map { it.first }.toSet()
+        val snapshot = browseSelected(ids)
+        val library = CanonicalBrowseLibrary(snapshot.tracks.map { row ->
+            if (row.recordingId !in provisional) row else row.copy(
+                availableAssets = row.availableAssets.filter {
+                    it.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER
+                },
+            )
+        })
+        val planned = planner.preview(ids, intent, library, preferSingleLocalCopy = true)
+        val selected = planned.selections
+        if (selected.isEmpty() || (requireFirst && selected.first().recordingId != resolved.first()?.first)) return null
+        val ordered = if (shuffle && !requireFirst) selected.shuffled() else selected
+        return CatalogLibraryCollectionPlan(
+            plan = planned.copy(selections = ordered, rejected = emptyList()),
+            omittedOccurrences = references.size - selected.size,
+        )
+    }
+
     private fun safePart(value: String): Boolean =
         value.isNotBlank() && value == value.trim() && value.length <= 256 &&
             value.none { it.isISOControl() }
 }
+
+/** The caller reports omissions; the session receives a complete verified subset. */
+internal data class CatalogLibraryCollectionPlan(
+    val plan: CanonicalCollectionIntentPlan,
+    val omittedOccurrences: Int,
+)

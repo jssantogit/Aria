@@ -87,4 +87,37 @@ class CatalogLibraryPlaybackGateTest {
         assertNull(uniqueCatalogLocalMetadataRecording(ref, List(50) { row }))
         assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(uri = "https://example.com/audio"))))
     }
+
+    @Test
+    fun collectionKeepsOrderAndReportsUnavailableAndRepeatedOccurrences() = runBlocking {
+        val second = ref.copy(externalId = "second")
+        val missing = ref.copy(externalId = "missing")
+        var requested = emptyList<String>()
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { when (it.externalId) { ref.externalId -> "a"; "second" -> "b"; else -> null } },
+            browseSelected = { ids ->
+                requested = ids
+                CanonicalBrowseLibrary(ids.flatMap { library(it).tracks })
+            },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        val result = gate.planCollection(listOf(ref, missing, second, ref), CanonicalCollectionIntent.PLAY_NOW, true)
+        assertEquals(listOf("a", "b"), requested)
+        assertEquals(listOf("a", "b"), result?.plan?.selections?.map { it.recordingId })
+        assertEquals(2, result?.omittedOccurrences)
+        assertNull(gate.planCollection(listOf(missing, second), CanonicalCollectionIntent.PLAY_NOW, true))
+    }
+
+    @Test
+    fun collectionDoesNotStartAnotherTrackWhenTappedAssetDisappears() = runBlocking {
+        val second = ref.copy(externalId = "second")
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { if (it == ref) "missing" else "b" },
+            browseSelected = { library("b") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(gate.planCollection(listOf(ref, second), CanonicalCollectionIntent.PLAY_NOW, true))
+        assertEquals(listOf("b"), gate.planCollection(listOf(ref, second), CanonicalCollectionIntent.PLAY_NOW, false)
+            ?.plan?.selections?.map { it.recordingId })
+    }
 }
