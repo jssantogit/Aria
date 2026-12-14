@@ -201,4 +201,30 @@ class CatalogLibraryPlaybackGateTest {
         assertNull(gate.planCollection(listOf(ref, second), CanonicalCollectionIntent.ADD_TO_QUEUE,
             requireFirst = false))
     }
+
+    @Test
+    fun catalogAlbumMenuRequiresExplicitLocalActionAndCurrentSource() {
+        val spec = canonicalCatalogEntityMenuSpec(
+            "catalog:RELEASE:66dd7663-76a4-4e31-93ae-730ccd49d7d8",
+        )!!
+        var current = true
+        val events = mutableListOf<String>()
+        val execute: (CanonicalCollectionIntent, Boolean) -> Unit = { intent, shuffle ->
+            events.add("${intent.name}:$shuffle")
+        }
+        val action = catalogLocalCollectionMenuAction(spec, execute,
+            CanonicalCollectionIntent.PLAY_NOW, true, { current }, { events.add("dismiss") })!!
+        action()
+        assertEquals(listOf("dismiss", "PLAY_NOW:true"), events)
+        current = false
+        action()
+        assertEquals(2, events.size)
+        assertNull(catalogLocalCollectionMenuAction(spec, execute,
+            CanonicalCollectionIntent.ADD_NEXT, true, { true }, {}))
+        assertNull(catalogLocalCollectionMenuAction(spec, null,
+            CanonicalCollectionIntent.PLAY_NOW, false, { true }, {}))
+        val artist = spec.copy(browseType = com.music.aria.data.model.BrowseType.ARTIST)
+        assertNull(catalogLocalCollectionMenuAction(artist, execute,
+            CanonicalCollectionIntent.PLAY_NOW, false, { true }, {}))
+    }
 }
