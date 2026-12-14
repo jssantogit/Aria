@@ -826,16 +826,19 @@ class AppleMusicWebEditorialUiSessionTest {
         )
 
         assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
-            candidate,emptyList(),listOf(exactAlbum),emptyList(),emptyList(),"ambient techno","br",
+            candidate,null,emptyList(),listOf(exactAlbum),emptyList(),emptyList(),"ambient techno","br",
         ))
         assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
-            candidate,listOf(exactSong),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+            candidate,null,listOf(exactSong),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,exactAlbum,emptyList(),emptyList(),emptyList(),emptyList(),"ambient techno","br",
         ))
         assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
-            candidate,emptyList(),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+            candidate,null,emptyList(),emptyList(),emptyList(),emptyList(),"ambient techno","br",
         ))
         assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
-            candidate,emptyList(),listOf(exactAlbum.copy(storefront="us")),emptyList(),emptyList(),
+            candidate,null,emptyList(),listOf(exactAlbum.copy(storefront="us")),emptyList(),emptyList(),
             "ambient techno","br",
         ))
     }
