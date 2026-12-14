@@ -215,12 +215,14 @@ class AmsTrackGenreAndHeroLiveTest {
             AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
                 admission = RateLimitedProviderTransport { gate })),policy)
         }
-        // The quality sink is aggregate-only (no source IDs, titles or URLs).
-        session.styleQualityAudit = { println("AMS_STYLE_STAGE|$it") }
+        // Aggregate-only stage diagnostics. Attempt labels keep a recovered
+        // second generation separate from the original partial snapshot.
+        var attempt = 1
+        session.styleQualityAudit = { println("AMS_STYLE_STAGE|attempt=$attempt|$it") }
         session.styleAudit = { observation ->
             if (observation.startsWith("playlist-rejected") ||
                 observation.startsWith("playlist-admitted")) {
-                println("AMS_STYLE_PLAYLIST|" +
+                println("AMS_STYLE_PLAYLIST|attempt=$attempt|" +
                     observation.replace(Regex("\\bid=[^ |]+"), "id=redacted"))
             }
         }
@@ -230,8 +232,34 @@ class AmsTrackGenreAndHeroLiveTest {
                 continue
             }
             val start = System.nanoTime()
-            val result = kotlinx.coroutines.withTimeoutOrNull(150_000L) {
+            var result = kotlinx.coroutines.withTimeoutOrNull(150_000L) {
                 session.genre(tag,"br",refresh=true)
+            }
+            var attempts = 1
+            val firstOutcome = (result as? ProviderCallResult.Success)?.value
+            if (firstOutcome is AppleMusicWebOutcome.Partial &&
+                System.getenv("AMS_EDITORIAL_AUDIT_RETRY_PARTIAL") == "1") {
+                attempts = 2
+                attempt = 2
+                val retry = kotlinx.coroutines.withTimeoutOrNull(150_000L) {
+                    session.genre(tag,"br",refresh=true)
+                }
+                val retryOutcome = (retry as? ProviderCallResult.Success)?.value
+                if (retryOutcome is AppleMusicWebOutcome.Complete) {
+                    result = retry
+                    println("AMS_EDITORIAL_RETRY|tag=$tag|status=recovered|attempts=2")
+                } else {
+                    val retryStatus = when {
+                        retry == null -> "timeout"
+                        retry is ProviderCallResult.Denied -> "denied"
+                        retry is ProviderCallResult.Stale -> "stale"
+                        retry is ProviderCallResult.Failed -> "failed"
+                        retryOutcome is AppleMusicWebOutcome.Partial -> "partial"
+                        else -> "unavailable"
+                    }
+                    println("AMS_EDITORIAL_RETRY|tag=$tag|status=$retryStatus|attempts=2")
+                }
+                attempt = 1
             }
             val outcome = (result as? ProviderCallResult.Success)?.value
             val page = when (outcome) {
@@ -267,7 +295,7 @@ class AmsTrackGenreAndHeroLiveTest {
                 role=role, read=read, admitted=display.editorialProvider==key,
                 meetsStyleTarget=quality.meetsStyleTarget,
             )
-            println("AMS_EDITORIAL_AUDIT|tag=$tag|role=$role|read=$read|status=$status|admitted=${display.editorialProvider==key}|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+            println("AMS_EDITORIAL_AUDIT|tag=$tag|role=$role|read=$read|status=$status|admitted=${display.editorialProvider==key}|attempts=$attempts|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
             // Aggregate exact native route overlaps by section and semantic role.
             // Distinct evidence roles can overlap legitimately; measure before
             // removing any card. Do not emit native IDs or artwork URLs.
