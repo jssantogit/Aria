@@ -43,7 +43,8 @@ jobs:
             'test_aria_index_release.py' \
             'test_stage_musicbrainz_index_assets.py' \
             'test_select_musicbrainz_adaptive_live_sample.py' \
-            'test_verify_musicbrainz_roundtrip_report.py'; do
+            'test_verify_musicbrainz_roundtrip_report.py' \
+            'test_musicbrainz_production_workflow_contract.py'; do
             python3 -m unittest discover -s scripts -p "$pattern" -v
           done
       - uses: actions/setup-java@v4

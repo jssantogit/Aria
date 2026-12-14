@@ -192,7 +192,8 @@ jobs:
             'test_catalog_recording_tag_index_capacity.py' \
             'test_catalog_recording_tag_taxonomy_capacity.py' \
             'test_select_musicbrainz_adaptive_live_sample.py' \
-            'test_verify_musicbrainz_roundtrip_report.py'; do
+            'test_verify_musicbrainz_roundtrip_report.py' \
+            'test_musicbrainz_production_workflow_contract.py'; do
             python3 -m unittest discover -s scripts -p "$pattern" -v
           done
       - name: Obtain and verify matching official snapshots
