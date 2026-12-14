@@ -1643,6 +1643,7 @@ internal class AppleMusicWebNativeCatalogSession(
         // or generic search. One page per selected view, bounded per invocation.
         // Give distinct artists a chance before spending a second view on
         // the same artist. The fallback remains a bounded six-page scan.
+        var artistCollectionRetryBudget = 1
         for ((artistId,view,cursor) in amsArtistReleaseContinuationOrder(releaseContinuations).take(6)) {
             if (releaseCoverage() >= 4) break
             var result = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)
@@ -1650,7 +1651,8 @@ internal class AppleMusicWebNativeCatalogSession(
             if (result is ProviderCallResult.Failed) {
                 val status = (result.cause as? AppleMusicWebHttpException)?.status
                 val retryable = result.cause is java.io.IOException || (status != null && status in 500..599)
-                if (retryable) {
+                if (retryable && artistCollectionRetryBudget > 0) {
+                    artistCollectionRetryBudget--
                     retried = true
                     traceStyle(tag,"artist-release-continuation","retry",
                         "view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
@@ -1676,10 +1678,11 @@ internal class AppleMusicWebNativeCatalogSession(
                         is AppleMusicWebOutcome.Partial -> {
                             traceStyle(tag,"artist-release-continuation","partial",
                                 "view=${view.name}|reason=${value.reason.name}|items=${value.value.items.size}")
-                            if (retried) {
+                            if (retried || artistCollectionRetryBudget <= 0) {
                                 incomplete=true
                                 value.value
                             } else {
+                                artistCollectionRetryBudget--
                                 retried = true
                                 when (val retry = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)) {
                                     ProviderCallResult.Denied -> return ProviderCallResult.Denied
