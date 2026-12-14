@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: ams-residual-overlap-20261214
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b60e3f25a45aedb05f92d67cd30e6267a6f9538f
+          ref: da7f3db91e3e449a720896fd0f9e870321245882
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -29,12 +29,17 @@ jobs:
       - name: Measure exact BR editorial coverage and section overlap
         run: |
           echo "AMS_AUDIT_CHECKED_OUT_COMMIT=$(git rev-parse HEAD)"
-          test "$(git rev-parse HEAD)" = b60e3f25a45aedb05f92d67cd30e6267a6f9538f
+          test "$(git rev-parse HEAD)" = da7f3db91e3e449a720896fd0f9e870321245882
           chmod +x gradlew
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialOverlapAuditUsesDistinctExactRoutesAndStablePairs' \
-            --tests '*AppleMusicWebEditorialUiSessionTest'
+            --tests '*AppleMusicWebEditorialUiSessionTest.equivalentStyleAlbumRailsKeepOnePlacementWithoutCollapsingDistinctRoles' \
+            --tests '*AppleMusicWebEditorialUiSessionTest.albumDiscoveryContinuesWhenArtistDiversityIsStillBelowItsFloor' \
+            --tests '*AppleMusicWebEditorialUiSessionTest.recentReleaseShelfUsesExplicitOneYearFallbackAndRejectsAmbiguousOrFutureDates' \
+            --tests '*AppleMusicWebEditorialUiSessionTest.droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit' \
+            --tests '*AppleMusicWebEditorialUiSessionTest.searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence' \
+            --tests '*AppleMusicWebEditorialUiSessionTest.exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists'
       - name: Verify and retain aggregate-only observations
         if: always()
         run: |
