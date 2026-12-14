@@ -1,4 +1,5 @@
 name: MusicBrainz editorial adaptive bundle roundtrip
+# Retry checkpoint: artist MBID ordering assertion uses Long values.
 on:
   push:
     branches:
