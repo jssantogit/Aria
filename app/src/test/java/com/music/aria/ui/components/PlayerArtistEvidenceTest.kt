@@ -272,6 +272,8 @@ class PlayerArtistEvidenceTest {
         assertNull(planPlayerArtistTapRoute(catalog, null, "BTS", evidence))
         assertEquals(PlayerArtistTapRoute.Catalog("apple_music_web:br:artist:456", "BTS"),
             planPlayerArtistTapRoute(catalog, null, "BTS", evidence, "apple_music_web:br:artist:456"))
+        assertNull(planPlayerArtistTapRoute(catalog, null, "BTS", evidence, "itunes:br:album:456"))
+        assertNull(planPlayerArtistTapRoute(catalog, null, "BTS", evidence, "apple_music_web:BR:artist:456"))
     }
 
 }

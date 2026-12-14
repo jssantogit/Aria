@@ -312,6 +312,20 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.trustedRecordingId(reference.copy(artist = "", durationMs = 180_000L)))
         } finally { db.close() }
     }
+    @Test fun missingAlbumMembershipReportsAnActionableResolutionReason() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording")
+            val reasons = mutableListOf<String>()
+            val repo = CatalogLibraryLocalIdentityRepository(db) { reasons += it }
+            val candidate = reference.copy(durationMs = null, isrc = null,
+                albumTitle = "Catch Catch", trackNumber = 1)
+            assertNull(repo.resolveLocalRecordingId(candidate))
+            assertEquals("album_candidates_empty", reasons.single())
+        } finally { db.close() }
+    }
+
     @Test fun albumMembershipCorroboratesMissingDurationWithoutCreatingIdentity() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()

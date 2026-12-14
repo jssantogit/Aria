@@ -89,11 +89,8 @@ internal class CatalogLibraryLocalIdentityRepository(
                 )
                 // Positive but contradictory embedded evidence must not fall
                 // through to a weaker text match.
-                if (mbidEvidence.isNotEmpty()) {
-                    val matched = verifyEmbeddedMusicBrainzInTransaction(reference)
-                    trace(if (matched == null) "embedded_mbid_rejected" else "embedded_mbid_match")
-                    return@withTransaction matched
-                }
+                if (mbidEvidence.isNotEmpty())
+                    return@withTransaction verifyEmbeddedMusicBrainzInTransaction(reference)
             }
 
             val code = IsrcNormalizer.normalize(reference.isrc)

@@ -15,8 +15,8 @@ import com.music.aria.ui.components.SongActionsPresentation
 
 /**
  * A catalogue artist/release is an identity and metadata, not an audio asset.
- * Its menu uses the SAME native entity action rows as the Library, but no
- * Play/Play next/Queue/Download callbacks are ever constructed here.
+ * The header overflow never receives playback callbacks. A held card may
+ * explicitly supply local-first collection actions through the same body.
  */
 internal data class CanonicalCatalogEntityMenuSpec(
     val browseType: BrowseType,
