@@ -220,4 +220,27 @@ class CatalogLibraryLocalIdentityRepositoryTest {
                 listOf(mbid), listOf("local-mediastore")))
         } finally { db.close() }
     }
+
+    @Test fun corroboratedStorefrontAliasesSurviveLookupWithoutFreshIsrc() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording", reference.isrc)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            val second = reference.copy(externalId = "apple_music_web:us:song:456")
+            assertEquals("recording", repo.resolveLocalRecordingId(reference))
+            assertEquals("recording", repo.resolveLocalRecordingId(second))
+            assertEquals("recording", repo.trustedRecordingId(reference.copy(
+                title = "", artist = "", durationMs = null, isrc = null,
+            )))
+            assertEquals("recording", repo.trustedRecordingId(second.copy(isrc = null)))
+            assertNull(repo.resolveLocalRecordingId(second.copy(
+                externalId = "apple_music_web:gb:song:789", isrc = null,
+            )))
+            db.catalogDao().upsertMediaAssetTags(MediaAssetTagsEntity("recording-asset", null, null,
+                localSourceFingerprint = "changed"))
+            assertNull(repo.trustedRecordingId(reference))
+            assertNull(repo.trustedRecordingId(second))
+        } finally { db.close() }
+    }
 }
