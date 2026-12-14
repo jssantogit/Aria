@@ -394,7 +394,9 @@ internal fun CanonicalProviderDetailHost(
             }
         }) else null,
         sourceArtistTracksRanked = applePage?.sourceArtistTracksRanked == true,
-        onMetadataTrackHold = if (isAms) onMetadataTrackHold else null,
+        onMetadataTrackHold = if ((isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true) ||
+            (!isDiscogs && !isAms && detailAuthorized && liveApplePage != null))
+            onMetadataTrackHold else null,
         onMetadataTrackOpenAlbum = if (isAms && appleReadAllowed &&
             (page.type == com.music.aria.data.model.BrowseType.ARTIST ||
                 page.type == com.music.aria.data.model.BrowseType.PLAYLIST)) ({ track ->
