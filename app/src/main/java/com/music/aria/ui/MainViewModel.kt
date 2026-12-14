@@ -1904,7 +1904,7 @@ data class MusicBrainzGenreDiscoverySession(
                                         CanonicalCatalogSearchRow(
                                             musicBrainzId = track.recordingMbid,
                                             kind = CanonicalSearchKind.RECORDING,
-                                            title = "${track.mediumNumber}.${track.trackNumber}  ${track.title}",
+                                            title = track.title,
                                             subtitle = track.artistDisplay ?: cached.artistDisplay,
                                             hasCatalogedAsset = track.recordingMbid in assets,
                                             fromOfflineCache = true,
@@ -2260,7 +2260,7 @@ data class MusicBrainzGenreDiscoverySession(
                             rows = canonicalReleaseTracksWithArtwork(details.tracks.map { track -> CanonicalCatalogSearchRow(
                                 musicBrainzId = track.recordingMbid,
                                 kind = CanonicalSearchKind.RECORDING,
-                                title = "${track.mediumNumber}.${track.trackNumber}  ${track.title}",
+                                title = track.title,
                                 subtitle = track.artistDisplay ?: details.artistDisplay,
                                 hasCatalogedAsset = track.recordingMbid in cached.second,
                                 fromOfflineCache = true,
