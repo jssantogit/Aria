@@ -5343,23 +5343,27 @@ private fun AriaApp(
                             onAppleTrackOpen = { row ->
                                 val search = viewModel.appleMusicWebSearchUi
                                 val sample = com.music.aria.ui.screens.amsSearchPreviewSong(row)
-                                val current = {
-                                    search.state.value.selected && search.current() &&
+                                val queryAtTap = search.state.value.query
+                                val admitted = {
+                                    selectedTab == TAB_SEARCH && searchSource == SearchSource.CANONICAL &&
+                                        search.state.value.selected && search.state.value.query == queryAtTap &&
+                                        search.current() &&
                                         search.admittedItems().any { com.music.aria.ui.amsSearchTrack(it) == row } &&
                                         !CastController.state.value.casting && !ListenTogether.state.value.inParty
                                 }
-                                val fallback = {
-                                    if (sample != null && current() &&
+                                val fallback: () -> Unit = {
+                                    if (sample != null && admitted() &&
                                         com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
                                         playFrom(listOf(sample),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH))
                                     } else viewModel.openAppleEditorialTrackAlbum(row)
                                 }
-                                if (com.music.aria.playback.AmsPreviewRoute.fromScopedId(row.key) != null && current()) {
+                                if (com.music.aria.playback.AmsPreviewRoute.fromScopedId(row.key) != null && admitted()) {
+                                    val generation = ++playRequestGeneration
                                     executeCatalogLibraryTrack(
                                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
                                             "apple_music_web", row.key, row.title, row.artistName, row.durationMs,
                                         ),
-                                        current,
+                                        { generation == playRequestGeneration && admitted() },
                                         fallback,
                                     )
                                 } else fallback()
