@@ -22,7 +22,7 @@ internal data class CatalogLibraryTrackReference(
 )
 
 /**
- * Reuse the bounded exact-title Room candidate projection. Textual resolution
+ * Reuse a bounded local candidate projection. Textual resolution
  * is provisional: it never merges recordings or persists an external alias.
  * Preserve version qualifiers, reject partial/ambiguous results and demand
  * positive duration evidence. Only a unique local rendition may be selected.
@@ -31,10 +31,11 @@ internal fun uniqueCatalogLocalMetadataRecording(
     reference: CatalogLibraryTrackReference,
     candidates: List<SpotifyCanonicalAssetCandidate>,
     requireDuration: Boolean = true,
+    candidateLimit: Int = 50,
 ): String? {
     val duration = reference.durationMs?.takeIf { it > 0 }
     if ((requireDuration && duration == null) || reference.title.isBlank() ||
-        reference.artist.isBlank() || candidates.size >= 50) return null
+        reference.artist.isBlank() || candidateLimit <= 0 || candidates.size >= candidateLimit) return null
     fun normalized(raw: String): String = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
         .replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
     val expectedTitle = normalized(reference.title)
@@ -121,21 +122,20 @@ internal class CatalogLibraryPlaybackGate(
         shuffle: Boolean = false,
     ): CatalogLibraryCollectionPlan? {
         if (references.isEmpty() || references.size > CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE) return null
-        val memo = mutableMapOf<CatalogLibraryTrackReference, Pair<String, Boolean>?>()
+        val memo = mutableMapOf<CatalogLibraryTrackReference, String?>()
         val resolved = references.map { reference ->
             if (reference !in memo) {
                 memo[reference] = if (!safePart(reference.providerKey) || !safePart(reference.externalId)) {
                     null
                 } else {
                     val trusted = trustedRecordingId(reference)
-                    val id = (trusted ?: provisionalLocalRecordingId(reference))?.takeIf(::safePart)
-                    id?.let { it to (trusted != null) }
+                    (trusted ?: provisionalLocalRecordingId(reference))?.takeIf(::safePart)
                 }
             }
             memo[reference]
         }
         if (requireFirst && resolved.first() == null) return null
-        val ids = resolved.mapNotNull { it?.first }.distinct()
+        val ids = resolved.filterNotNull().distinct()
         if (ids.isEmpty()) return null
         val snapshot = browseSelected(ids)
         val library = CanonicalBrowseLibrary(snapshot.tracks.map { row ->
@@ -145,7 +145,7 @@ internal class CatalogLibraryPlaybackGate(
         })
         val planned = planner.preview(ids, intent, library, preferSingleLocalCopy = true)
         val selected = planned.selections
-        if (selected.isEmpty() || (requireFirst && selected.first().recordingId != resolved.first()?.first)) return null
+        if (selected.isEmpty() || (requireFirst && selected.first().recordingId != resolved.first())) return null
         val ordered = if (shuffle && !requireFirst) selected.shuffled() else selected
         return CatalogLibraryCollectionPlan(
             plan = planned.copy(selections = ordered, rejected = emptyList()),
