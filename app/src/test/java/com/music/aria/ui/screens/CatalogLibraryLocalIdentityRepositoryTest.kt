@@ -100,10 +100,51 @@ class CatalogLibraryLocalIdentityRepositoryTest {
                 LocalRecordingIdentityEvidenceEntity("recording-copy", "isrc", reference.isrc!!, "fp-copy"),
             ))
             val repo = CatalogLibraryLocalIdentityRepository(db)
-            assertEquals("recording", repo.resolveLocalRecordingId(reference))
             assertEquals("recording", repo.resolveLocalRecordingId(reference.copy(durationMs = null)))
+            assertEquals("recording", repo.trustedRecordingId(reference))
             assertEquals(2, db.catalogDao().localRecordingIdentityEvidence(
                 "verified-provider:apple_music_web", reference.externalId).size)
+        } finally { db.close() }
+    }
+
+    @Test fun embeddedMbidCollisionAcrossDifferentLocalRecordingsFailsClosed() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "correct")
+            seed(db, "wrong")
+            val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("correct-asset", "musicbrainz-recording", mbid, "fp"),
+                LocalRecordingIdentityEvidenceEntity("wrong-asset", "musicbrainz-recording", mbid, "fp"),
+            ))
+            val ref = CatalogLibraryTrackReference("musicbrainz", mbid, "Magnetic", "ILLIT", 160_000L)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertNull(repo.verifyEmbeddedMusicBrainz(ref))
+            assertTrue(db.catalogDao().localRecordingIdentityEvidence(
+                "verified-provider:musicbrainz", mbid).isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test fun duplicateLocalCopiesWithOneMbidAreAcceptedAsOneRecording() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording")
+            val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            db.catalogDao().upsertMediaAsset(MediaAssetEntity("recording-copy", "recording",
+                "local-mediastore", "copy", "content://media/audio/copy", null, null, 11L, null))
+            db.catalogDao().upsertMediaAssetTags(MediaAssetTagsEntity("recording-copy", null, null,
+                localSourceFingerprint = "fp-copy", localParsedFingerprint = "fp-copy"))
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("recording-asset", "musicbrainz-recording", mbid, "fp"),
+                LocalRecordingIdentityEvidenceEntity("recording-copy", "musicbrainz-recording", mbid, "fp-copy"),
+            ))
+            val ref = CatalogLibraryTrackReference("musicbrainz", mbid, "Magnetic", "ILLIT", 160_000L)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("recording", repo.verifyEmbeddedMusicBrainz(ref))
+            assertEquals(2, db.catalogDao().localRecordingIdentityEvidence(
+                "verified-provider:musicbrainz", mbid).size)
         } finally { db.close() }
     }
 
