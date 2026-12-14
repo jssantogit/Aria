@@ -2930,6 +2930,7 @@ private fun AriaApp(
                                 "apple_music_web", key, item.title, item.subtitle,
                                 item.recordingDurationMs, item.recordingIsrc,
                             ),
+                            CanonicalCollectionIntent.PLAY_NOW,
                             { generation == playRequestGeneration && admitted() }, fallback,
                         )
                     } else fallback()
@@ -5426,6 +5427,7 @@ private fun AriaApp(
                                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
                                             "apple_music_web", row.key, row.title, row.artistName, row.durationMs, row.recordingIsrc,
                                         ),
+                                        CanonicalCollectionIntent.PLAY_NOW,
                                         { generation == playRequestGeneration && admitted() },
                                         fallback,
                                     )
@@ -5436,6 +5438,7 @@ private fun AriaApp(
                                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
                                             "itunes", row.key, row.title, row.artistName, row.durationMs,
                                         ),
+                                        CanonicalCollectionIntent.PLAY_NOW,
                                         { generation == playRequestGeneration && selectedTab == TAB_SEARCH &&
                                             viewModel.query.value == query && viewModel.isCurrentItunesTrackSearchRow(row) &&
                                             !CastController.state.value.casting && !ListenTogether.state.value.inParty },
@@ -7809,6 +7812,12 @@ private fun AriaApp(
                 heldChromeClearance, searchRouteActive = pageRouteKey == "$TAB_KEY$TAB_SEARCH",
                 onCollectionPlayback = ::runAmsCardCollectionAction,
                 onPreviewPlay = { song -> playFrom(listOf(song),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH)) },
+                onLibraryTrackAction = { reference, intent, current, fallback ->
+                    val generation = ++playRequestGeneration
+                    executeCatalogLibraryTrack(reference, intent,
+                        { generation == playRequestGeneration && current() &&
+                            !CastController.state.value.casting && !ListenTogether.state.value.inParty }, fallback)
+                },
                 onPreviewNext = playNext, onPreviewQueue = addToQueue)
             val discogsHeldRecordingFor: (ShelfItem) -> com.music.aria.ui.DiscogsGenreRecordingProof? = recording@{ card ->
                 val tag = activeGenrePagingTag ?: return@recording null
@@ -7909,6 +7918,12 @@ private fun AriaApp(
                         QueueSource(context.getString(R.string.home),PlaybackSourceType.HOME)
                     else QueueSource(appleSharedVisual?.page?.title.orEmpty(),PlaybackSourceType.BROWSE,pageRouteKey)
                     playFrom(listOf(song),0,source)
+                },
+                onLibraryTrackAction = { reference, intent, current, fallback ->
+                    val generation = ++playRequestGeneration
+                    executeCatalogLibraryTrack(reference, intent,
+                        { generation == playRequestGeneration && current() &&
+                            !CastController.state.value.casting && !ListenTogether.state.value.inParty }, fallback)
                 },
                 onPreviewNext = playNext, onPreviewQueue = addToQueue,
                 allowed = { target ->

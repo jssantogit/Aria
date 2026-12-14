@@ -754,20 +754,21 @@ internal fun rememberMusicBrainzCatalogAction(
 @Composable
 internal fun rememberCatalogLibraryTrackAction(
     controller: MediaController?,
-): (CatalogLibraryTrackReference, () -> Boolean, () -> Unit) -> Unit {
+): (CatalogLibraryTrackReference, CanonicalCollectionIntent, () -> Boolean, () -> Unit) -> Unit {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val request = remember { mutableStateOf(0L) }
     val gate = remember(context) { catalogLibraryPlaybackGate(context) }
     val failed = stringResource(Res.string.smart_collection_batch_failed)
-    return { reference, isCurrent, onUnavailable ->
+    val added = stringResource(Res.string.smart_collection_batch_added)
+    return { reference, intent, isCurrent, onUnavailable ->
         if (isCurrent()) {
             val generation = request.value + 1L
             request.value = generation
             scope.launch {
                 val plan = try {
                     withContext(Dispatchers.IO) {
-                        gate.plan(reference, CanonicalCollectionIntent.PLAY_NOW)
+                        gate.plan(reference, intent)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -785,8 +786,9 @@ internal fun rememberCatalogLibraryTrackAction(
                     } catch (_: Exception) {
                         false
                     }
-                    if (!submitted && request.value == generation && isCurrent()) {
-                        Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
+                    if (request.value == generation && isCurrent() &&
+                        (!submitted || intent != CanonicalCollectionIntent.PLAY_NOW)) {
+                        Toast.makeText(context, if (submitted) added else failed, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
