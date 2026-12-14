@@ -59,7 +59,8 @@ internal object MusicBrainzCompactShardReader {
     private val shaPattern = Regex("[0-9a-f]{64}")
     private val targets = setOf(12, 24, 48, 96)
     private val nilUuid = UUID(0L, 0L)
-    const val MAX_ROWS = 1024
+    // Same bounded v1 wire ceiling as the Python exporter. Byte and credit caps remain unchanged.
+    const val MAX_ROWS = 2304
     const val MAX_CREDIT_ARTISTS = 64
     const val MAX_BYTES = 1_200_000
     private const val MAX_TAG_BYTES = 256
