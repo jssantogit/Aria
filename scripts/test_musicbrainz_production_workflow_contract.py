@@ -82,6 +82,13 @@ class MusicBrainzProductionWorkflowContractTest(unittest.TestCase):
         self.assertIn("reason=packed_transport_rollout_gate_disabled", select)
         self.assertIn("action=skip", select)
 
+    def test_adaptive_job_is_gated_before_checkout(self):
+        job = self.text.split("  publish:\n", 1)[1].split("    steps:", 1)[0]
+        self.assertIn("github.event_name == 'push' || inputs.approved_bootstrap == true", job)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", job)
+        self.assertIn("&& vars.ARIA_INDEX_PACKED_TRANSPORT_ENABLED == 'true'", job)
+        self.assertLess(job.index("    if:"), job.index("    runs-on:"))
+
     def test_generation_refresh_cadence_respects_fourteen_day_validity(self):
         self.assertIn("- cron: '17 5 * * 1,4'", self.text)
         self.assertNotIn("- cron: '17 5 1 * *'", self.text)
