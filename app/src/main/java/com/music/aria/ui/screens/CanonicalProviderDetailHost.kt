@@ -374,6 +374,19 @@ internal fun CanonicalProviderDetailHost(
         sourceAlbumArtistDisplayName = discogsPage?.albumArtistDisplayName
             ?: applePage?.albumArtistDisplayName,
         appleArtistTracks = applePage?.artistTracks.orEmpty(),
+        onAppleArtistTrackPlay = if (onCatalogLibraryCollection != null &&
+            !isDiscogs && !isAms && detailAuthorized &&
+            page.type == com.music.aria.data.model.BrowseType.ARTIST &&
+            applePage?.page?.browseId == routeKey) ({ track ->
+            val nativeTrack = NativeMetadataTrack(
+                key = track.key, title = track.title, credit = track.artistName,
+                trackNumber = null, discNumber = null, durationMs = track.durationMs,
+                artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
+            )
+            onCatalogLibraryCollection(routeKey, listOf(nativeTrack), true, false) {
+                viewModel.openAppleEditorialTrackAlbum(track)
+            }
+        }) else null,
         sourceArtistTracksRanked = applePage?.sourceArtistTracksRanked == true,
         onMetadataTrackHold = if (isAms) onMetadataTrackHold else null,
         onMetadataTrackOpenAlbum = if (isAms && appleReadAllowed &&

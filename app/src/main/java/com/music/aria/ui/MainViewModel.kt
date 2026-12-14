@@ -6585,6 +6585,31 @@ data class MusicBrainzGenreDiscoverySession(
             tracks.all { it in live.metadataTracks } && gate.accept(ticket)
     }
 
+    /** Revalidate exact iTunes artist track rows before local-only resolution. */
+    internal fun isCurrentItunesArtistTracks(
+        route: String, tracks: List<com.music.aria.ui.screens.NativeMetadataTrack>,
+    ): Boolean {
+        val parsed = AppleCatalogBrowseRoute.parse(route) ?: return false
+        if (parsed.kind != ItunesCatalogItemType.ARTIST ||
+            activeAppleArtistId != route || _appleArtistNavigation.value?.browseId != route ||
+            _searchSource.value != SearchSource.CANONICAL
+        ) return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES,
+        ) ?: return false
+        val source = (_appleEditorialArtistDetail.value as? UiState.Success)?.data ?: return false
+        val live = com.music.aria.ui.screens.appleArtistAsSharedDetail(source) ?: return false
+        return live.page.browseId == route && tracks.isNotEmpty() &&
+            tracks.all { native ->
+                live.artistTracks.any { track ->
+                    track.key == native.key && track.title == native.title &&
+                        track.artistName == native.credit && track.durationMs == native.durationMs &&
+                        track.recordingIsrc == native.recordingIsrc
+                }
+            } && gate.accept(ticket)
+    }
+
     /** A song tap may open its Apple album, never invent a playable Song. */
     fun openAppleEditorialTrackAlbum(track: AppleEditorialTrackSearchRow) {
         if (track.key.startsWith("apple_music_web:")) {

@@ -4686,7 +4686,8 @@ private fun AriaApp(
                                                 viewModel.discogsNativeCatalog.browseId.value == route &&
                                                 live?.page?.browseId == route && live.tracks == tracks
                                         }
-                                        isItunes -> viewModel.isCurrentItunesAlbumTracks(route, tracks)
+                                        isItunes -> viewModel.isCurrentItunesAlbumTracks(route, tracks) ||
+                                            viewModel.isCurrentItunesArtistTracks(route, tracks)
                                         else -> {
                                             val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
                                             live != null && live.route.browseId == route && live.lease.isCurrent() &&

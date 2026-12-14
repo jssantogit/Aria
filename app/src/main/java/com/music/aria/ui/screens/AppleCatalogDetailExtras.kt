@@ -78,6 +78,7 @@ internal fun AppleArtistCatalogExtras(
 internal fun AppleArtistMetadataTracksSection(
     tracks: List<AppleEditorialTrackSearchRow>,
     palette: ArtworkPalette,
+    onTrackClick: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
 ) {
     if (tracks.isEmpty()) return
     NativeArtistTracksShelf(
@@ -93,6 +94,7 @@ internal fun AppleArtistMetadataTracksSection(
             title = track.title,
             subtitle = track.artistName,
             palette = palette,
+            onClick = onTrackClick?.let { click -> { click(track) } },
             leading = {
                 Box(Modifier.size(NATIVE_ARTIST_TRACK_COVER_SIZE)
                     .clip(RoundedCornerShape(7.dp))

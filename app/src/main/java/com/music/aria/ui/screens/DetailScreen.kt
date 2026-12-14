@@ -399,6 +399,7 @@ internal fun DetailScreen(
     metadataPlayableSongs: Map<Int, Song> = emptyMap(),
     /** Apple artist ID-confirmed recordings, metadata only and never a top chart. */
     appleArtistTracks: List<AppleEditorialTrackSearchRow> = emptyList(),
+    onAppleArtistTrackPlay: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
     sourceArtistTracksRanked: Boolean = false,
     onMetadataTrackHold: ((NativeMetadataTrack) -> Unit)? = null,
     onMetadataTrackOpenAlbum: ((NativeMetadataTrack) -> Unit)? = null,
@@ -1085,6 +1086,7 @@ internal fun DetailScreen(
                     AppleArtistMetadataTracksSection(
                         tracks = appleArtistTracks,
                         palette = palette,
+                        onTrackClick = onAppleArtistTrackPlay,
                     )
                 }
             }
