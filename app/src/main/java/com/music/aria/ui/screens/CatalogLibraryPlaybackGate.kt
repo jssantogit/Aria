@@ -25,8 +25,7 @@ internal data class CatalogLibraryTrackReference(
  * Reuse the bounded exact-title Room candidate projection. Textual resolution
  * is provisional: it never merges recordings or persists an external alias.
  * Preserve version qualifiers, reject partial/ambiguous results and demand
- * positive duration evidence when no strong ID exists. Multiple local copies
- * of the same canonical Recording are allowed; different Recordings are not.
+ * positive duration evidence. Only a unique local rendition may be selected.
  */
 internal fun uniqueCatalogLocalMetadataRecording(
     reference: CatalogLibraryTrackReference,

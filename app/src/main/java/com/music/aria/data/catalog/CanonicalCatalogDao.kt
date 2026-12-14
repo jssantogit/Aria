@@ -307,6 +307,21 @@ internal interface CanonicalCatalogDao {
     """)
     suspend fun localRecordingIdentityEvidenceForAsset(assetId: String): List<LocalRecordingIdentityEvidenceEntity>
 
+    /** All current identity observations across every local copy of one Recording. */
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE asset.recordingId = :recordingId
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.mediaAssetId, evidence.kind, evidence.externalId
+    """)
+    suspend fun localRecordingIdentityEvidenceForRecording(
+        recordingId: String,
+    ): List<LocalRecordingIdentityEvidenceEntity>
+
     @Query("""
         SELECT DISTINCT evidence.externalId FROM catalog_local_recording_identity_evidence evidence
         JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId

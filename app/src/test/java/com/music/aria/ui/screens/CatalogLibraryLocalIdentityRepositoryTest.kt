@@ -148,6 +148,34 @@ class CatalogLibraryLocalIdentityRepositoryTest {
         } finally { db.close() }
     }
 
+    @Test fun contradictoryIdentityTagsAcrossCopiesOfOneRecordingAreRejected() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording", "USABC2412345")
+            db.catalogDao().upsertMediaAsset(MediaAssetEntity("recording-copy", "recording",
+                "local-mediastore", "copy", "content://media/audio/copy", null, null, 11L, null))
+            db.catalogDao().upsertMediaAssetTags(MediaAssetTagsEntity("recording-copy", null, null,
+                localSourceFingerprint = "fp-copy", localParsedFingerprint = "fp-copy"))
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("recording-copy", "isrc", "GBABC2412345", "fp-copy"),
+            ))
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertNull(repo.resolveLocalRecordingId(reference.copy(isrc = "USABC2412345")))
+            val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("recording-asset", "musicbrainz-recording", mbid, "fp"),
+            ))
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("recording-copy", "musicbrainz-recording",
+                    "550e8400-e29b-41d4-a716-446655440000", "fp-copy"),
+            ))
+            assertNull(repo.verifyEmbeddedMusicBrainz(
+                CatalogLibraryTrackReference("musicbrainz", mbid, "Magnetic", "ILLIT", 160_000L),
+            ))
+        } finally { db.close() }
+    }
+
     @Test fun embeddedMbidNeedsExactCurrentCatalogMetadataBeforeBecomingPlayableLink() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
