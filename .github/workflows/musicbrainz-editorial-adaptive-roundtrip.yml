@@ -245,6 +245,15 @@ jobs:
                           detail=(node.text or "").strip().splitlines()[-1:]
                           print("MB_JVM_TEST_FAILURE "+str(case.get("classname",""))+"."+str(case.get("name",""))+" "+message+" "+(" ".join(detail)[:240] if detail else ""))
           PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: musicbrainz-editorial-adaptive-roundtrip-aggregate
+          path: |
+            ${{ runner.temp }}/editorial-reports/adaptive-bundle.json
+            ${{ runner.temp }}/editorial-reports/roundtrip-verified.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Remove private scratch and ephemeral bundle
         if: always()
         run: |
