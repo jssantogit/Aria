@@ -145,7 +145,7 @@ class CanonicalGenreTaxonomyTest {
             "corridos tumbados" to "corrido tumbado", "cold wave" to "coldwave",
             "euro disco" to "euro-disco", "italo disco" to "italo-disco",
             "nu-disco" to "nu disco", "samba rock" to "samba-rock",
-            "synthpop" to "synth-pop")
+            "synthpop" to "synth-pop", "uplifting trance" to "melodic trance")
         assertEquals(expected, canonicalMusicBrainzGenreLabels)
         for ((route,label) in expected) {
             val category = requireNotNull(canonicalExploreGenreForBrowseId("catalog:GENRE:$route"))
