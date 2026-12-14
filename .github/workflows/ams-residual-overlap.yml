@@ -96,7 +96,7 @@ jobs:
               'section_observations':len(sections),'overlap_pairs':len(overlaps),
               'stage_observations':len(stages),'playlist_observations':len(playlists),'retry_observations':len(retries),
               'raw_ids_retained':False,'artwork_urls_retained':False
-          },ensure_ascii=False,indent=2)+'\\n')
+          },ensure_ascii=False,indent=2)+'\n')
           for line in rows.values(): print(line)
           for line in sections: print(line)
           for line in overlaps: print(line)
