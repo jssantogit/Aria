@@ -3559,13 +3559,23 @@ data class MusicBrainzGenreDiscoverySession(
             // This exact MBID -> canonical Recording -> MediaAsset association
             // is a presentation hint only. The playback executor still verifies
             // source authorization and streamability before starting playback.
+            val localIdentity = try {
+                com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository(
+                    CanonicalCatalogDatabase.get(getApplication<Application>()),
+                )
+            } catch (_: Exception) { null }
+            // Artist-top playback is a local-library action. Remote-only assets
+            // must not advertise a button that this executor cannot play.
             val playableMbids = try {
                 val ids = ranked.map { it.recordingMbid }.distinct()
                 if (ids.isEmpty()) emptySet<String>()
                 else CanonicalCatalogDatabase.get(getApplication<Application>())
-                    .catalogDao().musicBrainzRecordingMbidsWithAssets(ids).toSet()
+                    .catalogDao().musicBrainzRecordingMbidsWithPersonalAssets(
+                        ids, listOf(com.music.aria.data.catalog.CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER),
+                    ).toSet()
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { emptySet() }
+            val verifiedLocalMbids = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
             val sampled = original.isEmpty() && ranked.isNotEmpty()
             if (success != null && ranked.isEmpty() && accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                 _detailStack.value.lastOrNull()?.browseId
@@ -3587,7 +3597,8 @@ data class MusicBrainzGenreDiscoverySession(
                         ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
                 ) {
                     val rows = canonicalArtistTopPlaybackDecoration(
-                        canonicalVerifiedArtistTopRows(id, ranked, verified), playableMbids,
+                        canonicalVerifiedArtistTopRows(id, ranked, verified),
+                        playableMbids + verifiedLocalMbids.toSet(),
                     )
                     _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
                         artistMbid = id, access = access,
@@ -3630,6 +3641,21 @@ data class MusicBrainzGenreDiscoverySession(
                             )
                         ) false
                         else {
+                            // MusicBrainz independently confirms the recording
+                            // metadata. If the same MBID is embedded in a local
+                            // file, corroborate title/artist/duration and persist
+                            // only an asset-scoped provider alias.
+                            val localRecording = try {
+                                localIdentity?.verifyEmbeddedMusicBrainz(
+                                    com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                        "musicbrainz", mbid, record.title.orEmpty(),
+                                        record.artistDisplay.orEmpty(), record.durationMs,
+                                    ),
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) { null }
+                            if (localRecording != null) verifiedLocalMbids.add(mbid.lowercase(Locale.ROOT))
                             verifiedMutex.withLock {
                                 verified[mbid] = record
                                 publishVerified()
@@ -3695,7 +3721,8 @@ data class MusicBrainzGenreDiscoverySession(
                     ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
             ) {
                 val rows = canonicalArtistTopPlaybackDecoration(
-                    canonicalVerifiedArtistTopRows(id, ranked, verified), playableMbids,
+                    canonicalVerifiedArtistTopRows(id, ranked, verified),
+                    playableMbids + verifiedLocalMbids.toSet(),
                 )
                 recordCanonicalLoadTiming("artist_top_complete", startedNanos, rows.size)
                 _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
