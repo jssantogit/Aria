@@ -1569,6 +1569,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 .mapNotNull { AppleMusicWebNativeRoute.parse(it.browseId)?.id }
             if (index >= 12 && (seedArtistIds + visibleArtistIds).size >= 8 &&
                 releaseCoverage() >= 4) break
+            val isSearchNominee = artistId in searchArtistNominations
+            var stopSearchCandidates = false
             val cached = artistCache[artistId]
             // Cache complete, verified results only, scoped to this genre load.
             val result = if (cached == null) gateway.artist(artistId,market,editorialOnly=true) else null
@@ -1595,19 +1597,32 @@ internal class AppleMusicWebNativeCatalogSession(
                         else -> "unexpected"
                     }
                     traceStyle(tag,"artist-read","failed","reason=$reason")
-                    if (http in listOf(401,403,429)) return result
-                    incomplete=true
-                    null
+                    if (http in listOf(401,403,429)) {
+                        if (isSearchNominee) {
+                            searchCandidateRejected++
+                            stopSearchCandidates=true
+                            traceStyle(tag,"artist-search-candidates","stopped","reason=provider_gate|httpStatus=${http ?: 0}")
+                            null
+                        } else return result
+                    } else {
+                        if (isSearchNominee) searchCandidateRejected++ else incomplete=true
+                        null
+                    }
                 }
                 is ProviderCallResult.Success -> when(val value=result.value.outcome) {
                     is AppleMusicWebOutcome.Complete -> value.value.also {
                         if (it.identity.id==artistId && it.identity.storefront==market) artistCache[artistId]=it
                     }
                     is AppleMusicWebOutcome.Partial -> {
-                        incomplete=true
                         traceStyle(tag,"artist-read","partial",
                             "reason=${value.reason.name}|views=${value.value.unresolvedShelves.entries.joinToString(",") { "${it.key.name}:${it.value}" }}")
-                        value.value
+                        if (isSearchNominee) {
+                            searchCandidateRejected++
+                            null
+                        } else {
+                            incomplete=true
+                            value.value
+                        }
                     }
                     is AppleMusicWebOutcome.Unavailable -> {
                         // The exact root identity was confirmed absent in
@@ -1615,13 +1630,14 @@ internal class AppleMusicWebNativeCatalogSession(
                         // Admit no data and continue within the existing
                         // bounded candidate budget.
                         traceStyle(tag,"artist-read","unavailable","reason=confirmed_root_404")
+                        if (isSearchNominee) searchCandidateRejected++
                         null
                     }
                 }
                 null -> null
             }
+            if (stopSearchCandidates) break
             if (artist?.identity?.id==artistId && artist.identity.storefront==market) {
-                val isSearchNominee = artistId in searchArtistNominations
                 if (isSearchNominee && !amsArtistSearchCandidateHasExactStyleEvidence(
                         artist.identity,artist.topSongs,artist.albums,artist.singlesAndEps,
                         artist.featuredAlbums,tag,market)) {
