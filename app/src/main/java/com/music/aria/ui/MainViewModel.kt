@@ -6587,6 +6587,87 @@ data class MusicBrainzGenreDiscoverySession(
         appleTrackSearchJob = startApplePublicSearch(query, AppleSearchSection.TRACKS)
     }
 
+    /** Resolve an unopened album only after an explicit collection action.
+     * Use the same preferred-edition policy as the native MusicBrainz page. */
+    internal suspend fun loadCatalogAlbumPlayback(
+        browseId: String,
+        title: String,
+    ): com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot? {
+        val limit = com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+        val owner = ProviderRuntime.gateOrNull() ?: return null
+        val apple = AppleCatalogBrowseRoute.parse(browseId)
+        val group = browseId.startsWith("catalog:RELEASE_GROUP:")
+        val release = browseId.startsWith("catalog:RELEASE:")
+        if (apple?.kind != ItunesCatalogItemType.ALBUM && !group && !release) return null
+        val provider = if (apple != null) BuiltInProviderKeys.ITUNES else BuiltInProviderKeys.MUSICBRAINZ
+        val lease = ProviderReadLease.acquire(owner, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to provider,
+        )) ?: return null
+        fun current() = lease.isCurrent() && ProviderRuntime.gateOrNull() === owner
+        val job = currentCoroutineContext()[Job] ?: return null
+        val unregister = lease.cancelJobOnRevoke(job)
+        try {
+            if (!current()) return null
+            val references = withContext(Dispatchers.IO) {
+                if (apple != null) {
+                    val response = appleEditorialRepository.albumDetail(apple.id, apple.storefront)
+                        as? AppleEditorialLoad.Success ?: return@withContext null
+                    val native = appleNativeAlbumDetail(response, browseId) ?: return@withContext null
+                    val page = com.music.aria.ui.screens.appleAlbumAsSharedDetail(native)
+                        ?: return@withContext null
+                    if (page.page.browseId != browseId || page.metadataTracks.isEmpty() ||
+                        page.metadataTracks.size > limit) return@withContext null
+                    page.metadataTracks.map { track ->
+                        val route = AppleCatalogBrowseRoute.parse(track.key) ?: return@withContext null
+                        if (route.kind != ItunesCatalogItemType.TRACK || route.storefront != apple.storefront)
+                            return@withContext null
+                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                            "itunes", track.key, track.title, track.credit.orEmpty(),
+                            track.durationMs, track.recordingIsrc,
+                        )
+                    }
+                } else {
+                    val mbid = browseId.substringAfterLast(':')
+                    if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(mbid))
+                        return@withContext null
+                    val candidates = if (group) {
+                        val editions = (musicBrainzGraph.browseGroupReleases(mbid, limit = 75)
+                            as? MusicBrainzCatalogGraphResult.Success)?.value?.items ?: return@withContext null
+                        canonicalPreferredEditions(editions, title).take(4).map { it.musicBrainzId }
+                    } else listOf(mbid)
+                    var chosen: MusicBrainzCatalogReleaseDetail? = null
+                    for (id in candidates) {
+                        currentCoroutineContext().ensureActive()
+                        if (!current()) return@withContext null
+                        val detail = (musicBrainzGraph.lookupRelease(id)
+                            as? MusicBrainzCatalogGraphResult.Success)?.value ?: continue
+                        val proof = detail.completeness
+                        if (detail.musicBrainzId != id || (group && detail.groupMbid != mbid) ||
+                            !proof.countsExplicitAndExact || !proof.offsetsValid || !proof.positionsExplicitUnique ||
+                            detail.tracks.isEmpty() || detail.tracks.size > limit) continue
+                        chosen = detail
+                        break
+                    }
+                    val detail = chosen ?: return@withContext null
+                    detail.tracks.map { track ->
+                        if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(track.recordingMbid))
+                            return@withContext null
+                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                            "musicbrainz", track.recordingMbid, track.title,
+                            (track.artistDisplay ?: detail.artistDisplay).orEmpty(), track.durationMs,
+                        )
+                    }
+                }
+            } ?: return null
+            if (!current()) return null
+            return com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot(references, ::current)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        } finally { unregister() }
+    }
+
     /** Snapshot of the exact album/playlist currently admitted by its source.
      * No network request and no inferred edition or provider ID. */
     internal fun currentCatalogCollectionReferences(
