@@ -136,11 +136,19 @@ internal class CatalogLibraryLocalIdentityRepository(
                 }
             }
 
-            val candidates = dao.spotifyCanonicalAssetCandidates(
-                reference.title, listOf(RoomCanonicalQueueResolver.LOCAL_PROVIDER),
-            )
-            val recordingId = uniqueCatalogLocalMetadataRecording(reference, candidates)
+            // Use a bounded duration window instead of SQL ASCII case-folding.
+            // No title-only match and no remote acquisition are introduced.
+            val duration = reference.durationMs?.takeIf { it > 0 }
                 ?: return@withTransaction null
+            if (reference.title.isBlank() || reference.artist.isBlank())
+                return@withTransaction null
+            val candidates = dao.catalogLibraryDurationCandidates(
+                (duration - 2_000L).coerceAtLeast(1L),
+                duration.coerceAtMost(Long.MAX_VALUE - 2_000L) + 2_000L,
+            )
+            val recordingId = uniqueCatalogLocalMetadataRecording(
+                reference, candidates, candidateLimit = MAX_METADATA_CANDIDATES,
+            ) ?: return@withTransaction null
             if (!localIdentityEvidenceAgrees(reference, recordingId))
                 return@withTransaction null
             // Text is a provisional playback hypothesis only; no alias is written.
@@ -266,13 +274,14 @@ internal class CatalogLibraryLocalIdentityRepository(
         val hasAnyMetadata = reference.title.isNotBlank() ||
             reference.artist.isNotBlank() || reference.durationMs != null
         if (!hasAnyMetadata) return true
-        if (reference.title.isBlank() || reference.artist.isBlank()) return false
         val recording = dao.recordingById(recordingId) ?: return false
         fun normalized(value: String): String =
             Normalizer.normalize(value.trim(), Normalizer.Form.NFKC)
                 .replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
-        if (normalized(recording.title) != normalized(reference.title) ||
-            normalized(recording.artistDisplay) != normalized(reference.artist)
+        // Exact verified IDs can arrive with sparse metadata. Missing values
+        // are not contradictory; supplied values still must agree.
+        if ((reference.title.isNotBlank() && normalized(recording.title) != normalized(reference.title)) ||
+            (reference.artist.isNotBlank() && normalized(recording.artistDisplay) != normalized(reference.artist))
         ) return false
         val expectedDuration = reference.durationMs?.takeIf { it > 0 }
         return expectedDuration == null || recording.durationMs?.let {
@@ -298,6 +307,7 @@ internal class CatalogLibraryLocalIdentityRepository(
 
     private companion object {
         const val MAX_EVIDENCE_ROWS = 50
+        const val MAX_METADATA_CANDIDATES = 500
         val MBID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     }
 }
