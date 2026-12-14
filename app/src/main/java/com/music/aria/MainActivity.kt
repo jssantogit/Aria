@@ -7304,13 +7304,6 @@ private fun AriaApp(
                     onDismiss = { catalogAlbumOverflowOpen = false },
                     hazeState = hazeState,
                     anchorBounds = catalogAlbumOverflowAnchor,
-                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(catalogDetail.browseId).isNotEmpty())
-                        ({ intent, shuffle ->
-                            runCurrentCatalogCollectionAction(catalogDetail.browseId, catalogDetail.title, intent, shuffle) {
-                                !showSettings && viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
-                                    viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
-                            }
-                        }) else null,
                     isCurrent = {
                         !showSettings && viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
                             viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
@@ -7350,10 +7343,6 @@ private fun AriaApp(
                     sourceStoreUrl = sourceUrl,
                     loadAmsLabels = if (ams) ({ viewModel.loadAmsCollectionLabels(source.browseId) }) else null,
                     isCurrent = overflowAdmission,
-                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(source.browseId).isNotEmpty())
-                        ({ intent, shuffle ->
-                            runCurrentCatalogCollectionAction(source.browseId, source.title, intent, shuffle, overflowAdmission)
-                        }) else null,
                     expanded = providerDetailOverflowOpen,
                     onDismiss = { providerDetailOverflowOpen = false },
                     hazeState = hazeState,

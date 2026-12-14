@@ -157,6 +157,23 @@ class CatalogLibraryPlaybackGateTest {
     }
 
     @Test
+    fun collectionAvailabilityCountsCatalogOccurrencesWhileQueueDeduplicatesCanonicalRecordings() = runBlocking {
+        val repeated = ref.copy(externalId = "same-recording-different-occurrence")
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { if (it == ref || it == repeated) "a" else "b" },
+            browseSelected = { ids -> CanonicalBrowseLibrary(ids.flatMap { library(it).tracks }) },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        val result = gate.planCollection(
+            listOf(ref, repeated, ref.copy(externalId = "second")),
+            CanonicalCollectionIntent.PLAY_NOW, requireFirst = false,
+        )
+        assertEquals(3, result?.availableCount)
+        assertEquals(0, result?.omittedOccurrences)
+        assertEquals(listOf("a", "b"), result?.plan?.selections?.map { it.recordingId })
+    }
+
+    @Test
     fun collectionDoesNotStartAnotherTrackWhenTappedAssetDisappears() = runBlocking {
         val second = ref.copy(externalId = "second")
         val gate = CatalogLibraryPlaybackGate(

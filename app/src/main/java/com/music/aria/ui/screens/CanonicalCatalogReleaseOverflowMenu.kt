@@ -27,11 +27,6 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
     anchorBounds: androidx.compose.ui.unit.IntRect? = null,
     sourceStoreUrl: String? = null,
     loadAmsLabels: (suspend () -> List<CatalogMetadataRecordingLabel>?)? = null,
-    onAmsPlay: (() -> Unit)? = null,
-    onAmsShuffle: (() -> Unit)? = null,
-    onAmsPlayNext: (() -> Unit)? = null,
-    onAmsAddToQueue: (() -> Unit)? = null,
-    onLocalCollectionAction: ((com.music.aria.playback.CanonicalCollectionIntent, Boolean) -> Unit)? = null,
     onSettings: () -> Unit,
     isCurrent: () -> Boolean = { true },
 ) {
@@ -86,10 +81,6 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                     isCurrent = isCurrent,
                     onAddVerifiedRecordings = { playlistOpen = true },
                     onAddAmsCollection = loadAmsLabels?.let { { playlistOpen=true } },
-                    onAmsPlay = onAmsPlay, onAmsShuffle = onAmsShuffle,
-                    onAmsPlayNext = onAmsPlayNext, onAmsAddToQueue = onAmsAddToQueue,
-                    onLocalCollectionAction = onLocalCollectionAction,
-                    hideAlbumPrimaryPlayback = true,
                 )
             }
             com.music.aria.FrostedMenuRow(

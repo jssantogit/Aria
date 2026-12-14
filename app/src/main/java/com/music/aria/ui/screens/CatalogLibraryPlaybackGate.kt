@@ -171,6 +171,7 @@ internal class CatalogLibraryPlaybackGate(
         }
         // Only the suffix is inserted after the selected song in the existing queue.
         // The availability count, however, always describes the complete source membership.
+        val availableOccurrences = resolved.count { it != null && it in selectedById }
         val ordered = when {
             selectedIndex != null -> resolved.drop(selectedIndex).filterNotNull().distinct()
                 .mapNotNull(selectedById::get)
@@ -188,8 +189,8 @@ internal class CatalogLibraryPlaybackGate(
             plan = planned.copy(selections = ordered.map {
                 it.copy(catalogRecordingSourceId = sourceByRecording[it.recordingId])
             }, rejected = emptyList()),
-            omittedOccurrences = references.size - selected.size,
-            availableCount = selected.size,
+            omittedOccurrences = references.size - availableOccurrences,
+            availableCount = availableOccurrences,
         )
     }
 

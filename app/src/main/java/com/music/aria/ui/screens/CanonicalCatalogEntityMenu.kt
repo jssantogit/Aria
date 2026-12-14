@@ -108,7 +108,6 @@ internal fun CanonicalCatalogEntityMenuBody(
     onAmsPlayNext: (() -> Unit)? = null,
     onAmsAddToQueue: (() -> Unit)? = null,
     onLocalCollectionAction: ((CanonicalCollectionIntent, Boolean) -> Unit)? = null,
-    hideAlbumPrimaryPlayback: Boolean = false,
 ) {
     val spec = remember(browseId,sourceStoreUrl) {
         canonicalCatalogEntityMenuSpec(browseId,sourceStoreUrl)
@@ -145,12 +144,10 @@ internal fun CanonicalCatalogEntityMenuBody(
         onOpenLabel = onOpenLabel,
         // A source-owned collection is metadata; the host may explicitly
         // resolve it against the local library, never synthesize audio.
-        onPlay = if (hideAlbumPrimaryPlayback && spec.browseType == BrowseType.ALBUM) null else
-            catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
+        onPlay = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
             CanonicalCollectionIntent.PLAY_NOW, false, isCurrent, onDismiss)
             ?: amsCollectionMenuAction(spec,onAmsPlay,isCurrent,onDismiss),
-        onShuffle = if (hideAlbumPrimaryPlayback && spec.browseType == BrowseType.ALBUM) null else
-            catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
+        onShuffle = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
             CanonicalCollectionIntent.PLAY_NOW, true, isCurrent, onDismiss)
             ?: amsCollectionMenuAction(spec,onAmsShuffle,isCurrent,onDismiss),
         onPlayNext = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
