@@ -408,10 +408,9 @@ internal fun AmsShelfHeldMenu(
                 onRate={ pendingTarget=item; rating=AmsHeldRating(it,card.thumbnailUrl) },
                 onOpen={ open(item) },onOpenLabel="Ver detalhes",isCurrent={ latestAllowed(item) },
                 onLocalCollectionAction = onLocalCollectionAction?.takeIf {
-                    route?.kind in setOf(
-                        com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM,
-                        com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST,
-                    ) && isLocalCollectionAvailable(id)
+                    (route?.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM ||
+                        route?.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST) &&
+                        isLocalCollectionAvailable(id)
                 }?.let { execute ->
                     { intent, shuffle ->
                         execute(id, card.title, intent, shuffle) { latestAllowed(item) }
