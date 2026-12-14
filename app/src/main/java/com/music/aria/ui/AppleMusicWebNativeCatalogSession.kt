@@ -233,13 +233,31 @@ internal fun amsArtistSearchCandidateHasExactStyleEvidence(
     val exactArtist = identity.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
     val exactSong = topSongs.any { row ->
         row.kind == AppleMusicWebKind.SONG && row.storefront == market &&
+            (row.artistId == null || row.artistId == identity.id) &&
             row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
     }
     val exactAlbum = (listOfNotNull(latestRelease) + albums + singlesAndEps + featuredAlbums).any { row ->
         row.kind == AppleMusicWebKind.ALBUM && row.storefront == market &&
+            (row.artistId == null || row.artistId == identity.id) &&
             row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
     }
     return exactArtist || exactSong || exactAlbum
+}
+
+internal fun amsArtistSimilarShelfHasExactStyleEvidence(
+    identity: AppleMusicWebItem,
+    similarRows: List<AppleMusicWebItem>,
+    tag: String,
+    market: String,
+): Boolean {
+    if (identity.kind != AppleMusicWebKind.ARTIST || identity.storefront != market) return false
+    return similarRows.any { row ->
+        val route = AppleMusicWebNativeRoute.parse(row.scopedId)
+        row.id == identity.id && row.kind == AppleMusicWebKind.ARTIST &&
+            row.storefront == market && route?.kind == AppleMusicWebKind.ARTIST &&
+            route.storefront == market && route.id == identity.id &&
+            row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
+    }
 }
 
 /** Optional artist-owned enrichment is not a prerequisite when existing
@@ -1573,7 +1591,7 @@ internal class AppleMusicWebNativeCatalogSession(
         else emptyList()
         artistIds += searchArtistNominations
         val similarSeedIds=if (artistIds.distinct().size<8)
-            (seedArtistIds+exactArtistNominations).distinct().take(2)
+            (seedArtistIds+exactArtistNominations).distinct().take(7)
         else emptyList()
         val similarRows=mutableListOf<AppleMusicWebItem>()
         var similarSourceStopped=false
@@ -1598,15 +1616,24 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
         }
-        val similarArtistNominations=similarRows.filter {
+        val validSimilarRows=similarRows.filter {
             it.kind==AppleMusicWebKind.ARTIST && it.storefront==market &&
-                AppleMusicWebNativeRoute.parse(it.scopedId)!=null
-        }.map { it.id }.distinct().filterNot {
+                AppleMusicWebNativeRoute.parse(it.scopedId)?.let { route ->
+                    route.kind==AppleMusicWebKind.ARTIST && route.storefront==market && route.id==it.id
+                } == true
+        }
+        val exactLabelSimilarRows=validSimilarRows.filter { row ->
+            row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
+        }
+        val similarArtistNominations=(exactLabelSimilarRows+validSimilarRows.filterNot {
+            it in exactLabelSimilarRows
+        }).map { it.id }.distinct().filterNot {
             it in artistIds || it in searchArtistNominations
-        }.take(5)
+        }.take(10)
         artistIds += similarArtistNominations
         traceStyle(tag,"artist-similar-candidate-pool","observed",
-            "seeds=${similarSeedIds.size}|rows=${similarRows.size}|selected=${similarArtistNominations.size}|" +
+            "seeds=${similarSeedIds.size}|rows=${similarRows.size}|valid=${validSimilarRows.size}|" +
+                "exactLabels=${exactLabelSimilarRows.size}|selected=${similarArtistNominations.size}|" +
                 "stopped=${if (similarSourceStopped) 1 else 0}")
         val artistReleases=mutableListOf<AppleMusicWebItem>()
         val latestArtistReleases=mutableListOf<AppleMusicWebItem>()
@@ -1706,9 +1733,12 @@ internal class AppleMusicWebNativeCatalogSession(
             }
             if (stopSupplementalCandidates) break
             if (artist?.identity?.id==artistId && artist.identity.storefront==market) {
-                if (isSupplementalNominee && !amsArtistSearchCandidateHasExactStyleEvidence(
-                        artist.identity,artist.latestRelease,artist.topSongs,artist.albums,
-                        artist.singlesAndEps,artist.featuredAlbums,tag,market)) {
+                val exactDetailEvidence=amsArtistSearchCandidateHasExactStyleEvidence(
+                    artist.identity,artist.latestRelease,artist.topSongs,artist.albums,
+                    artist.singlesAndEps,artist.featuredAlbums,tag,market)
+                val exactSimilarShelfEvidence=isSimilarNominee &&
+                    amsArtistSimilarShelfHasExactStyleEvidence(artist.identity,similarRows,tag,market)
+                if (isSupplementalNominee && !exactDetailEvidence && !exactSimilarShelfEvidence) {
                     if (isSearchNominee) searchCandidateRejected++ else similarCandidateRejected++
                     continue
                 }
