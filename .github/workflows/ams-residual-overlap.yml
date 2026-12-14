@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6a7a196c3dcc81f3672153b2d344a63a49635ab1
+          ref: 4b8299f79d5debd36852d11a14dc418e49423b51
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -45,6 +45,8 @@ jobs:
           rows={}
           sections=[]
           overlaps=[]
+          stages=[]
+          playlists=[]
           for node in root.iter('system-out'):
               for line in (node.text or '').splitlines():
                   if line.startswith('AMS_EDITORIAL_AUDIT|tag='):
@@ -55,18 +57,24 @@ jobs:
                       sections.append(line)
                   elif line.startswith('AMS_EDITORIAL_OVERLAP|'):
                       overlaps.append(line)
+                  elif line.startswith('AMS_STYLE_STAGE|'):
+                      stages.append(line)
+                  elif line.startswith('AMS_STYLE_PLAYLIST|'):
+                      playlists.append(line)
           assert rows.keys()==expected, f'missing audit rows: {sorted(expected-rows.keys())}'
           assert int(root.get('failures',0))==0 and int(root.get('errors',0))==0
           assert int(root.get('skipped',0))==0 and int(root.get('tests',0))==2
           Path('ams-residual-overlap.json').write_text(json.dumps({
               'storefront':'br','snapshot_source':'live_provider_observation',
-              'requested':sorted(expected),'coverage':rows,'sections':sections,'overlaps':overlaps,
-              'section_observations':len(sections),'overlap_pairs':len(overlaps),
+              'requested':sorted(expected),'coverage':rows,'sections':sections,'overlaps':overlaps,'stages':stages,'playlists':playlists,
+              'section_observations':len(sections),'overlap_pairs':len(overlaps),'stages':len(stages),'playlist_observations':len(playlists),
               'raw_ids_retained':False,'artwork_urls_retained':False
           },ensure_ascii=False,indent=2)+'\\n')
           for line in rows.values(): print(line)
           for line in sections: print(line)
           for line in overlaps: print(line)
+          for line in stages: print(line)
+          for line in playlists: print(line)
           print('AMS_RESIDUAL_OVERLAP_SUMMARY',json.dumps({
               'genres':len(rows),'section_observations':len(sections),'overlap_pairs':len(overlaps)
           },sort_keys=True))
