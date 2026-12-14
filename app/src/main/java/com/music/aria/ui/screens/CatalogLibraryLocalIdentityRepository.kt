@@ -208,16 +208,11 @@ internal class CatalogLibraryLocalIdentityRepository(
         if (localCodes.size > 1 ||
             (requestedCode != null && localCodes.isNotEmpty() && requestedCode !in localCodes)
         ) return false
-        if (requestedCode != null) {
-            val matchingCodeRows = dao.localRecordingIdentityEvidence("isrc", requestedCode)
-            if (matchingCodeRows.size >= MAX_EVIDENCE_ROWS) return false
-            val matchingCodeRecordingIds = matchingCodeRows.mapNotNull {
-                dao.mediaAssetById(it.mediaAssetId)?.recordingId
-            }.distinct()
-            if (matchingCodeRows.any { dao.mediaAssetById(it.mediaAssetId) == null } ||
-                matchingCodeRecordingIds.size > 1 ||
-                (matchingCodeRecordingIds.isNotEmpty() && matchingCodeRecordingIds.single() != recordingId)
-            ) return false
+        // An alias remains subject to collision checks even if the current
+        // catalog response omits the identifier used to establish it.
+        val codesToCheck = (localCodes + listOfNotNull(requestedCode)).distinct()
+        for (code in codesToCheck) {
+            if (!observationBelongsOnlyTo("isrc", code, recordingId)) return false
         }
         val localMbids = observations.filter { it.kind == "musicbrainz-recording" }
             .map { it.externalId }.distinct()
@@ -225,6 +220,9 @@ internal class CatalogLibraryLocalIdentityRepository(
             (reference.providerKey == "musicbrainz" && localMbids.isNotEmpty() &&
                 localMbids.single() != reference.externalId)
         ) return false
+        for (mbid in localMbids) {
+            if (!observationBelongsOnlyTo("musicbrainz-recording", mbid, recordingId)) return false
+        }
         val providerAliases = observations.filter { it.kind == verifiedKind(reference.providerKey) }
             .map { it.externalId }.distinct()
         // Existing fingerprint-bound aliases can be used without a fresh
@@ -251,6 +249,14 @@ internal class CatalogLibraryLocalIdentityRepository(
         if (contraryCanonicalAliases.any { !scopedAppleAliases || it !in providerAliases })
             return false
         return true
+    }
+
+    private suspend fun observationBelongsOnlyTo(
+        kind: String, externalId: String, recordingId: String,
+    ): Boolean {
+        val rows = dao.localRecordingIdentityEvidence(kind, externalId)
+        if (rows.size >= MAX_EVIDENCE_ROWS) return false
+        return rows.all { dao.mediaAssetById(it.mediaAssetId)?.recordingId == recordingId }
     }
 
     private suspend fun metadataAgrees(
