@@ -134,7 +134,12 @@ internal fun planPlayerArtistTapRoute(
     if (name.isBlank()) return null
 
     if (song.catalogRecordingSourceId != null) {
-        return catalogArtistRoute?.let { PlayerArtistTapRoute.Catalog(it, name) }
+        val route = catalogArtistRoute?.takeIf {
+            Regex("^apple_music_web:[a-z]{2}:artist:[1-9][0-9]{0,11}$").matches(it) ||
+                verifiedAppleArtistBrowseRoute(it) != null ||
+                verifiedLegacyPlayerArtistBrowseId(it)?.startsWith("catalog:ARTIST:") == true
+        } ?: return null
+        return PlayerArtistTapRoute.Catalog(route, name)
     }
 
     // The provider's verified recording + artist relation takes precedence over

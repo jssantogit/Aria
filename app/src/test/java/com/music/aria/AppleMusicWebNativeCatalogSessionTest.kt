@@ -191,6 +191,23 @@ class AppleMusicWebNativeCatalogSessionTest {
         assertTrue(result.items.all { it.videoId == null })
     }
 
+    @Test fun songArtistRouteSurvivesPartialAlbumRelationshipsAndUsesExactCredit(): Unit = runBlocking {
+        val g = gate(editorial)
+        val catalog = AppleMusicWebCatalog(AppleMusicWebTransport { capability, path, _ ->
+            assertEquals(editorial, capability)
+            assertEquals("/v1/catalog/br/songs/123", path)
+            """{"data":[{"id":"123","type":"songs","attributes":{"name":"Song","artistName":"Artist"},
+                "relationships":{"artists":{"data":[{"id":"456","type":"artists"}]},
+                "albums":{"data":[{"id":"789","type":"albums"}],"next":"https://example.invalid/next"}}}]}"""
+        })
+        val session = AppleMusicWebNativeCatalogSession({ g }) { policy ->
+            AppleMusicWebEditorialGateway(catalog, policy)
+        }
+        assertEquals("apple_music_web:br:artist:456",
+            session.songArtistRoute("apple_music_web:br:song:123", "Artist"))
+        assertNull(session.songArtistRoute("apple_music_web:br:song:123", "Different"))
+    }
+
     @Test fun nativeRouteNeverReinterpretsItunesOrMusicBrainz() {
         val id = "apple_music_web:br:album:123"
         assertEquals(id,AppleMusicWebNativeRoute.parse(id)?.browseId)

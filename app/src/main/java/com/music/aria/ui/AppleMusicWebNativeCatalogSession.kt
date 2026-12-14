@@ -3112,9 +3112,14 @@ internal class AppleMusicWebNativeCatalogSession(
         if (parts.size != 4 || parts[0] != "apple_music_web" || parts[2] != "song" ||
             !parts[1].matches(Regex("[a-z]{2}")) || !parts[3].matches(Regex("[1-9][0-9]{0,11}"))) return null
         val result = admitted(editorial) { gateway -> gateway.songCollections(parts[3],parts[1]) }
-        val source = (result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete
-            ?: return null
-        val song = source.value.song
+        val outcome = (result as? ProviderCallResult.Success)?.value?.outcome ?: return null
+        // Artist identity belongs to the song resource itself. A truncated album
+        // relationship must not hide a valid, exact artist credit.
+        val song = when (outcome) {
+            is AppleMusicWebOutcome.Complete -> outcome.value.song
+            is AppleMusicWebOutcome.Partial -> outcome.value.song
+            is AppleMusicWebOutcome.Unavailable -> return null
+        }
         if (song.scopedId != key || !song.artistName.orEmpty().trim().equals(name.trim(), ignoreCase = true)) return null
         val artist = song.artistId?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) } ?: return null
         return AppleMusicWebNativeRoute.parse("apple_music_web:${parts[1]}:artist:$artist")?.browseId

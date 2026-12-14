@@ -52,7 +52,7 @@ internal object CanonicalQueueSnapshotCodec {
         }
     }
 
-    /** Safe metadata for canonical rows. No playable locator or native entity id lives here. */
+    /** Safe canonical-row metadata: no playable locator or transport secret; typed catalog provenance is retained only for source-correct artist navigation. */
     @Serializable
     private data class StoredMetadata(
         val title: String,
