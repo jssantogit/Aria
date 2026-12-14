@@ -7249,13 +7249,6 @@ private fun AriaApp(
                         !showSettings && viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
                             viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
                     },
-                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(catalogDetail.browseId).isNotEmpty())
-                        ({ intent, shuffle ->
-                            runCurrentCatalogCollectionAction(catalogDetail.browseId, catalogDetail.title, intent, shuffle) {
-                                viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
-                                    viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
-                            }
-                        }) else null,
                     onSettings = {
                         catalogAlbumOverflowOpen = false
                         showSettings = true
@@ -7306,10 +7299,6 @@ private fun AriaApp(
                     sourceStoreUrl = sourceUrl,
                     loadAmsLabels = if (ams) ({ viewModel.loadAmsCollectionLabels(source.browseId) }) else null,
                     isCurrent = overflowAdmission,
-                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(source.browseId).isNotEmpty())
-                        ({ intent, shuffle ->
-                            runCurrentCatalogCollectionAction(source.browseId, source.title, intent, shuffle, overflowAdmission)
-                        }) else null,
                     onAmsPlay = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
                         if (songs.isNotEmpty()) playFrom(songs,0,collectionSource) }) else null,
                     onAmsShuffle = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
@@ -7341,8 +7330,6 @@ private fun AriaApp(
                     onDismiss = { publicPlaylistOptionsOpen = false },
                     hazeState = hazeState,
                     anchorBounds = publicPlaylistOverflowAnchor,
-                    onLocalCollectionAction = if (currentPublicPlaylistReferences().isNotEmpty())
-                        ::executePublicPlaylistCollection else null,
                     onSettings = {
                         publicPlaylistOptionsOpen = false
                         showSettings = true
