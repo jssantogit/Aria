@@ -1,4 +1,5 @@
 name: MusicBrainz editorial adaptive bundle roundtrip
+# Retry checkpoint: diversity-floor negative fixture now matches the expanded proof schema.
 on:
   push:
     branches:
