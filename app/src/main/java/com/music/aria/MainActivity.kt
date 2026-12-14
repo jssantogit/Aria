@@ -2552,6 +2552,45 @@ private fun AriaApp(
         }
     }
 
+    fun runCurrentCatalogCollectionAction(
+        route: String, title: String, intent: CanonicalCollectionIntent, shuffle: Boolean,
+        admitted: () -> Boolean,
+    ) {
+        val references = viewModel.currentCatalogCollectionReferences(route)
+        val tabAtTap = selectedTab
+        if (references.isEmpty() || !admitted() || showSettings || refusedByHost() ||
+            CastController.state.value.casting || ListenTogether.state.value.inParty) return
+        val generation = ++playRequestGeneration
+        fun current() = generation == playRequestGeneration && selectedTab == tabAtTap &&
+            !showSettings && !refusedByHost() && admitted() &&
+            viewModel.currentCatalogCollectionReferences(route) == references &&
+            !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        executeCatalogLibraryCollectionIntent(references, intent, false, shuffle, ::current) {
+            if (current() && route.startsWith("apple_music_web:") &&
+                com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
+                val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                    ?.takeIf { it.route.browseId == route && it.lease.isCurrent() }?.visible()
+                val songs = live?.let {
+                    com.music.aria.ui.screens.amsCollectionPreviewSongs(route, it.page, it.metadataTracks)
+                }.orEmpty()
+                if (songs.isNotEmpty()) {
+                    when (intent) {
+                        CanonicalCollectionIntent.PLAY_NOW -> {
+                            if (shuffle) QueueShuffle.enableForNextQueue()
+                            playFrom(songs, if (shuffle) songs.indices.random() else 0,
+                                QueueSource(title, PlaybackSourceType.BROWSE, route))
+                        }
+                        CanonicalCollectionIntent.ADD_NEXT -> playSongsNext(songs)
+                        CanonicalCollectionIntent.ADD_TO_QUEUE -> addSongsToQueue(songs)
+                    }
+                    return@executeCatalogLibraryCollectionIntent
+                }
+            }
+            Toast.makeText(context, "Nenhuma faixa da coleção disponível na biblioteca.",
+                Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // ---- Links from outside the app ----
 
     /**
@@ -7178,6 +7217,17 @@ private fun AriaApp(
                     onDismiss = { catalogAlbumOverflowOpen = false },
                     hazeState = hazeState,
                     anchorBounds = catalogAlbumOverflowAnchor,
+                    isCurrent = {
+                        !showSettings && viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
+                            viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
+                    },
+                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(catalogDetail.browseId).isNotEmpty())
+                        ({ intent, shuffle ->
+                            runCurrentCatalogCollectionAction(catalogDetail.browseId, catalogDetail.title, intent, shuffle) {
+                                viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
+                                    viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
+                            }
+                        }) else null,
                     onSettings = {
                         catalogAlbumOverflowOpen = false
                         showSettings = true
@@ -7228,6 +7278,10 @@ private fun AriaApp(
                     sourceStoreUrl = sourceUrl,
                     loadAmsLabels = if (ams) ({ viewModel.loadAmsCollectionLabels(source.browseId) }) else null,
                     isCurrent = overflowAdmission,
+                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(source.browseId).isNotEmpty())
+                        ({ intent, shuffle ->
+                            runCurrentCatalogCollectionAction(source.browseId, source.title, intent, shuffle, overflowAdmission)
+                        }) else null,
                     onAmsPlay = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
                         if (songs.isNotEmpty()) playFrom(songs,0,collectionSource) }) else null,
                     onAmsShuffle = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
