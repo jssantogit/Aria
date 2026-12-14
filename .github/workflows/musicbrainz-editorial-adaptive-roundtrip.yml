@@ -1,4 +1,5 @@
 name: MusicBrainz editorial adaptive bundle roundtrip
+# Audit checkpoint: album-group diversity, packed/legacy client compatibility, and production rollout guard.
 on:
   push:
     branches:
