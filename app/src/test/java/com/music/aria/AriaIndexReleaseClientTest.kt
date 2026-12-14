@@ -1,5 +1,6 @@
 package com.music.aria
 
+import com.music.aria.data.catalog.metadata.AriaIndexReleaseClient
 import com.music.aria.data.catalog.metadata.isAllowedAriaIndexUri
 import com.music.aria.data.catalog.metadata.isValidAriaIndexReaderToken
 import org.junit.Assert.*
