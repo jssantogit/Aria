@@ -43,13 +43,22 @@ class CompactShardEncoderTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build(genre,tag,snapshot,12,invalid)
 
+    def test_expanded_complete_tie_preserves_every_row(self):
+        genre,tag,snapshot,_,_=synthetic_fixture()
+        rows=[Candidate(synthetic_id(i+1),1,(synthetic_id(9000),)) for i in range(2212)]
+        ordinary=build(genre,tag,snapshot,12,rows)
+        expanded=build(genre,tag,snapshot,12,rows,cap=2304)
+        self.assertEqual(("tie_overflow",2212,None),(ordinary.status,ordinary.complete_rows,ordinary.payload))
+        self.assertEqual(("fits",2212,2212),(expanded.status,expanded.complete_rows,expanded.tied))
+        self.assertEqual(expanded,build(genre,tag,snapshot,12,reversed(rows),cap=2304))
+
     def test_scope_and_limits(self):
         genre,tag,snapshot,rows,_=synthetic_fixture()
         for invalid in (""," x","x\t","x\u0080","é"*129):
             with self.assertRaises(ValueError):
                 build(genre,invalid,snapshot,12,rows)
         with self.assertRaises(ValueError):
-            build(genre,tag,snapshot,12,rows,cap=1025)
+            build(genre,tag,snapshot,12,rows,cap=2305)
         with self.assertRaises(ValueError):
             build(genre,tag,-1,12,rows)
 
