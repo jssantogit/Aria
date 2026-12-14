@@ -75,6 +75,7 @@ internal fun CanonicalProviderDetailHost(
     isPlaying: Boolean = false,
     onPlayMetadataSongs: ((List<Song>, Int) -> Unit)? = null,
     onShuffleMetadataSongs: ((List<Song>) -> Unit)? = null,
+    onCatalogLibraryCollection: ((String, List<NativeMetadataTrack>, Boolean, Boolean, () -> Unit) -> Unit)? = null,
     detailMotionVisible: Boolean = true,
 ) {
     val isDiscogs = routeKey.startsWith("discogs:")
@@ -342,6 +343,28 @@ internal fun CanonicalProviderDetailHost(
         onSearchingChange = onSearchingChange,
         metadataTracks = metadata,
         metadataPlayableSongs = previewSongs,
+        onMetadataLibraryPlay = if (isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true &&
+            onCatalogLibraryCollection != null) ({ tracks, requireFirst, shuffle ->
+            onCatalogLibraryCollection(routeKey, tracks, requireFirst, shuffle) {
+                // The tapped track must not silently become another preview.
+                val selected = tracks.firstOrNull()
+                val samples = amsDetailPreviewSongs(page, tracks)
+                val ordered = tracks.indices.mapNotNull(samples::get)
+                if (appleReadAllowed && amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
+                    ordered.isNotEmpty() && (!requireFirst || 0 in samples)) {
+                    if (shuffle) onShuffleMetadataSongs?.invoke(ordered)
+                    else onPlayMetadataSongs?.invoke(ordered, 0)
+                } else if (requireFirst && selected != null &&
+                    (page.type == com.music.aria.data.model.BrowseType.ARTIST ||
+                        page.type == com.music.aria.data.model.BrowseType.PLAYLIST)) {
+                    viewModel.appleMusicWebDetailNavigation.openTrackAlbum(selected) {
+                        android.widget.Toast.makeText(appContext, "Faixa indisponível na biblioteca.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } else android.widget.Toast.makeText(appContext, "Nenhuma faixa disponível na biblioteca.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }) else null,
         sourceAlbumArtistBrowseId = discogsPage?.albumArtistBrowseId
             ?: applePage?.albumArtistBrowseId,
         sourceAlbumArtistDisplayName = discogsPage?.albumArtistDisplayName

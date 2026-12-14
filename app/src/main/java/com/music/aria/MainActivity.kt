@@ -1830,6 +1830,7 @@ private fun AriaApp(
     val executeSmartCollection = rememberSmartCollectionBatchAction(controller)
     val executeMusicBrainzCatalog = rememberMusicBrainzCatalogAction(controller)
     val executeCatalogLibraryTrack = com.music.aria.ui.screens.rememberCatalogLibraryTrackAction(controller)
+    val executeCatalogLibraryCollection = com.music.aria.ui.screens.rememberCatalogLibraryCollectionAction(controller)
     val player = rememberPlayerState(controller)
     val recoveryNotice by PlaybackRecoveryNotices.notice.collectAsStateWithLifecycle()
     // A resume in a party is performed on the instant the server schedules, not
@@ -4610,6 +4611,33 @@ private fun AriaApp(
                                 if (songs.isNotEmpty() && !CastController.state.value.casting && !ListenTogether.state.value.inParty) {
                                     QueueShuffle.enableForNextQueue()
                                     playFrom(songs,songs.indices.random(),QueueSource(appleSharedVisual?.page?.title.orEmpty(),PlaybackSourceType.BROWSE,key))
+                                }
+                            },
+                            onCatalogLibraryCollection = { route, tracks, requireFirst, shuffle, fallback ->
+                                val entryAtTap = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                                val admitted = {
+                                    val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                                    live != null && live.route.browseId == route && live.lease.isCurrent() &&
+                                        live.lease === entryAtTap?.lease &&
+                                        live.visible()?.let { page -> tracks.all { it in page.metadataTracks } } == true &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                }
+                                if (admitted()) {
+                                    val parent = com.music.aria.ui.AppleMusicWebNativeRoute.parse(route)
+                                    val references = tracks.mapNotNull { track ->
+                                        com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
+                                            ?.takeIf { it.storefront == parent?.storefront }?.let {
+                                                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                                    "apple_music_web", track.key, track.title,
+                                                    track.credit.orEmpty(), track.durationMs,
+                                                )
+                                            }
+                                    }
+                                    if (references.size == tracks.size && references.isNotEmpty()) {
+                                        val generation = ++playRequestGeneration
+                                        executeCatalogLibraryCollection(references, requireFirst, shuffle,
+                                            { generation == playRequestGeneration && admitted() }, fallback)
+                                    } else fallback()
                                 }
                             },
                             onMetadataTrackHold = { track -> amsShelfHeld.holdTrack(track, amsHoldScope) },
