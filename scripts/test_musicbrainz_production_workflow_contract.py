@@ -74,6 +74,14 @@ class MusicBrainzProductionWorkflowContractTest(unittest.TestCase):
         self.assertIn("ARIA_MB_BZIP2_DECODER: ${{ steps.select.outputs.bootstrap == 'true' && 'bzip2' || 'lbzip2' }}", self.text)
         self.assertIn('echo "EXPORTER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"', self.text)
 
+    def test_adaptive_packed_publication_waits_for_compatible_apk_rollout(self):
+        select = self.text.split("- name: Select fresh official snapshot and skip already published generation", 1)[1].split(
+            "- name: Prove publisher draft upload and readback before bulk access", 1)[0]
+        self.assertIn("PACKED_TRANSPORT_ENABLED: ${{ vars.ARIA_INDEX_PACKED_TRANSPORT_ENABLED }}", select)
+        self.assertIn('if [[ "$action" == generate && "$BOOTSTRAP" != true && "$PACKED_TRANSPORT_ENABLED" != true ]]; then', select)
+        self.assertIn("reason=packed_transport_rollout_gate_disabled", select)
+        self.assertIn("action=skip", select)
+
     def test_generation_refresh_cadence_respects_fourteen_day_validity(self):
         self.assertIn("- cron: '17 5 * * 1,4'", self.text)
         self.assertNotIn("- cron: '17 5 1 * *'", self.text)
