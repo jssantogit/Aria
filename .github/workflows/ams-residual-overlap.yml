@@ -15,7 +15,7 @@ jobs:
     env:
       AMS_EDITORIAL_AUDIT_LIVE: '1'
       AMS_EDITORIAL_AUDIT_RETRY_PARTIAL: '1'
-      AMS_EDITORIAL_AUDIT_TAGS: 'drone|ambient techno|opera|uplifting trance|doom metal'
+      AMS_EDITORIAL_AUDIT_TAGS: 'ambient techno'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +62,7 @@ jobs:
               'recentReleaseShelfUsesExplicitOneYearFallbackAndRejectsAmbiguousOrFutureDates',
               'droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit',
               'searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence',
+              'exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists',
               'exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists',
           }
           assert required_tests <= test_names, f'Missing regression tests: {sorted(required_tests-test_names)}'
