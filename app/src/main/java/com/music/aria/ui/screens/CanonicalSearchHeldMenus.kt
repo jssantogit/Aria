@@ -89,7 +89,7 @@ internal fun CanonicalSearchHeldMenus(
             withContext(Dispatchers.IO) {
                 catalogLibraryPlaybackGate(context.applicationContext).plan(
                     CatalogLibraryTrackReference("musicbrainz", row.musicBrainzId,
-                        row.title, row.subtitle.orEmpty(), row.durationMs),
+                        row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs),
                     CanonicalCollectionIntent.PLAY_NOW,
                 ) != null
             }
