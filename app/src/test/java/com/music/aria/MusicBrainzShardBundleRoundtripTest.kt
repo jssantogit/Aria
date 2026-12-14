@@ -368,6 +368,12 @@ class MusicBrainzShardBundleRoundtripTest {
                         assertEquals("diversity resolver keeps its eight-artist floor",8,resolution.minimumDistinctArtists)
                         assertTrue("diversity resolver reaches eight distinct artists",
                             resolution.artistDiversityFloorReached && resolution.distinctArtistCount>=8)
+                         assertEquals("every accepted candidate has exact official release-group identity",
+                            8,resolution.releaseGroupProofCount)
+                         assertTrue("release-group diversity has at least one exact group",
+                            resolution.distinctReleaseGroupCount in 1..8)
+                         assertTrue("album groups are a subset of official release groups",
+                            resolution.distinctAlbumGroupCount in 0..resolution.distinctReleaseGroupCount)
                         val stageNow=System.currentTimeMillis()/1000L
                         val candidateAges=resolution.candidates.map { stageNow-it.observedAtEpochSeconds }
                         val oldestCandidateAge=candidateAges.maxOrNull() ?: -1L
@@ -400,10 +406,13 @@ class MusicBrainzShardBundleRoundtripTest {
                         diversityRejected+=resolution.rejectedEvidence
                         diversityGenresVerified++
                         if(resolution.artistDiversityFloorReached) diversityFloorReached++
+                         diversityReleaseGroupProofs+=resolution.releaseGroupProofCount
+                         diversityDistinctReleaseGroups+=resolution.distinctReleaseGroupCount
+                         diversityDistinctAlbumGroups+=resolution.distinctAlbumGroupCount
                     }
                     assertEquals("all selected genres reach the live diversity floor",diversityTags.size,diversityFloorReached)
                     assertEquals("all diversity projections preserve identities",0,diversityProjectionFailures)
-                    println("MB_REAL_INDEX_DIVERSITY genres=$diversityGenresVerified attempts=$diversityAttempts accepted=$diversityAccepted unavailable=$diversityUnavailable rejected=$diversityRejected floor_reached=$diversityFloorReached")
+                    println("MB_REAL_INDEX_DIVERSITY genres=$diversityGenresVerified attempts=$diversityAttempts accepted=$diversityAccepted unavailable=$diversityUnavailable rejected=$diversityRejected floor_reached=$diversityFloorReached release_group_proofs=$diversityReleaseGroupProofs distinct_release_groups=$diversityDistinctReleaseGroups distinct_album_groups=$diversityDistinctAlbumGroups")
                 }
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)

@@ -104,9 +104,9 @@ def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
         if match is None:
             raise ValueError("invalid live diversity stage format")
         (index,status,attempts,accepted,unavailable,rejected,distinct_artists,
-         floor_reached,oldest_age,identity,evidence,tag,video,release)=match.groups()
-        attempts,accepted,unavailable,rejected,distinct_artists,oldest_age,identity,evidence,tag,video,release=map(
-            int,(attempts,accepted,unavailable,rejected,distinct_artists,oldest_age,identity,evidence,tag,video,release))
+         group_proofs,distinct_groups,album_groups,floor_reached,oldest_age,identity,evidence,tag,video,release)=match.groups()
+        attempts,accepted,unavailable,rejected,distinct_artists,group_proofs,distinct_groups,album_groups,oldest_age,identity,evidence,tag,video,release=map(
+            int,(attempts,accepted,unavailable,rejected,distinct_artists,group_proofs,distinct_groups,album_groups,oldest_age,identity,evidence,tag,video,release))
         if (int(index)!=expected_index or accepted!=8 or distinct_artists<8 or floor_reached!="true"
                 or group_proofs!=accepted or not 1<=distinct_groups<=group_proofs
                 or not 0<=album_groups<=distinct_groups
@@ -114,7 +114,7 @@ def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
                 or status!=("TARGET_REACHED_WITH_GAPS" if unavailable else "TARGET_REACHED")
                 or not 0<=oldest_age<=300 or identity+evidence>rejected
                 or tag+video+release!=evidence):
-            raise ValueError("live diversity floor, accounting or freshness inconsistent")
+            raise ValueError("live diversity floor, release-group evidence, accounting or freshness inconsistent")
         for key,value in zip(totals,(attempts,accepted,unavailable,rejected,identity,evidence,tag,video,release,
                                       group_proofs,distinct_groups,album_groups)):
             totals[key]+=value
