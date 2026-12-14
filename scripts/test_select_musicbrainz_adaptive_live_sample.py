@@ -1,4 +1,9 @@
 import unittest
+import json
+import tempfile
+import subprocess
+import sys
+from pathlib import Path
 from select_musicbrainz_adaptive_live_sample import select
 
 
@@ -51,6 +56,22 @@ class AdaptiveLiveSampleTest(unittest.TestCase):
         self.assertEqual({"hip hop", "r&b", "indie pop"}, set(live))
         self.assertEqual(["r&b", "hip hop"], diverse)
         self.assertTrue(set(diverse) <= set(live))
+
+    def test_cli_exports_selected_tags_and_aggregate(self):
+        properties, inventory, diversity = self.fixture()
+        inventory["snapshot"] = diversity["snapshot"] = "20261210-162346"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"expected.properties").write_text("".join(f"{k}={v}\n" for k,v in properties.items()))
+            (root/"inventory.json").write_text(json.dumps(inventory))
+            (root/"diversity.json").write_text(json.dumps(diversity))
+            result = subprocess.run([sys.executable, str(Path(__file__).with_name("select_musicbrainz_adaptive_live_sample.py")),
+                "--properties", str(root/"expected.properties"), "--inventory", str(root/"inventory.json"),
+                "--diversity", str(root/"diversity.json"), "--env", str(root/"env"),
+                "--live-count", "3", "--diversity-count", "2"], check=True, capture_output=True, text=True)
+            report = json.loads(result.stdout.removeprefix("MB_ADAPTIVE_LIVE_SAMPLE "))
+            self.assertEqual(["r&b", "hip hop"], [x["tag"] for x in report["diversity_genres"]])
+            self.assertIn("ARIA_MB_SHARD_DIVERSITY_TAGS=r&b|hip hop", (root/"env").read_text())
 
     def test_descriptor_mismatch_fails_closed(self):
         properties, inventory, diversity = self.fixture()
