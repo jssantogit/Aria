@@ -243,4 +243,39 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.trustedRecordingId(second))
         } finally { db.close() }
     }
+
+    @Test fun sparseVerifiedAliasIsRejectedWhenAnotherRecordingAcquiresItsIsrc() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "original", reference.isrc)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("original", repo.resolveLocalRecordingId(reference))
+            val sparse = reference.copy(title = "", artist = "", durationMs = null, isrc = null)
+            assertEquals("original", repo.trustedRecordingId(sparse))
+            seed(db, "collision", reference.isrc)
+            assertNull(repo.trustedRecordingId(sparse))
+            assertNull(repo.resolveLocalRecordingId(reference))
+            db.catalogDao().deleteLocalRecordingIdentityEvidence("collision-asset")
+            assertEquals("original", repo.trustedRecordingId(sparse))
+        } finally { db.close() }
+    }
+
+    @Test fun typedMusicBrainzAliasCanBeCorroboratedByIsrcButNotByTextAlone() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording", reference.isrc)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            val mb = reference.copy(providerKey = "musicbrainz",
+                externalId = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c")
+            assertEquals("recording", repo.resolveLocalRecordingId(mb.copy(isrc = null)))
+            assertNull(repo.trustedRecordingId(mb))
+            assertEquals("recording", repo.resolveLocalRecordingId(mb))
+            assertEquals("recording", repo.trustedRecordingId(mb.copy(isrc = null)))
+            assertNull(repo.resolveLocalRecordingId(mb.copy(
+                externalId = "550e8400-e29b-41d4-a716-446655440000",
+            )))
+        } finally { db.close() }
+    }
 }
