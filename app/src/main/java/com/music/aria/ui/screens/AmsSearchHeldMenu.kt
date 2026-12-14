@@ -269,7 +269,15 @@ internal class AmsShelfHeldState {
         target = AmsShelfHeldTarget(scope,card=card,fromCommunity=fromCommunity,communityProof=communityProof)
     }
     fun holdTrack(track: NativeMetadataTrack, scope: AmsShelfHoldScope) {
-        if (scope.detail == null || com.music.aria.ui.amsSongStorefront(track.key) == null) return
+        val itunes = com.music.aria.ui.AppleCatalogBrowseRoute.parse(track.key)?.kind ==
+            com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK &&
+            scope.detail?.startsWith("itunes:") == true
+        val ams = scope.detail?.startsWith("apple_music_web:") == true &&
+            com.music.aria.ui.amsSongStorefront(track.key) != null
+        if (!ams && !itunes) {
+            LongPressOrigin.consume()?.releaseLift()
+            return
+        }
         origin = LongPressOrigin.consume()
         if (origin == null) return
         target = AmsShelfHeldTarget(scope,track=track)
@@ -346,13 +354,19 @@ internal fun AmsShelfHeldMenu(
         val canOpenAlbum = track?.let { amsDetailCanOpenTrackAlbum(item.scope.detail,it) } == true
         val link = appleMusicWebVerifiedRouteUrl(card?.appleStoreUrl ?: track?.sourceStoreUrl,id)
         val recording = amsLocalRecordingLabel(id,card?.title ?: track?.title.orEmpty(),card?.subtitle ?: track?.credit.orEmpty())
-        val preview = (track?.let { amsHeldPreviewSong(it,item.scope.detail) }
+        val preview = (track?.takeIf { song }?.let { amsHeldPreviewSong(it,item.scope.detail) }
             ?: card?.takeIf { item.scope.detail == null && item.scope.chart == null }
                 ?.let(::amsShelfPreviewSong)).takeIf { previewAllowed }
-        val reference = id?.takeIf { song }?.let { key ->
-            CatalogLibraryTrackReference("apple_music_web", key, card?.title ?: track?.title.orEmpty(),
-                card?.subtitle ?: track?.credit.orEmpty(), card?.recordingDurationMs ?: track?.durationMs,
-                card?.recordingIsrc ?: track?.recordingIsrc)
+        val provider = when {
+            song -> "apple_music_web"
+            track != null && com.music.aria.ui.AppleCatalogBrowseRoute.parse(id)?.kind ==
+                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK -> "itunes"
+            else -> null
+        }
+        val reference = id?.takeIf { provider != null }?.let { key ->
+            CatalogLibraryTrackReference(provider ?: return@let null, key,
+                card?.title ?: track?.title.orEmpty(), card?.subtitle ?: track?.credit.orEmpty(),
+                card?.recordingDurationMs ?: track?.durationMs, card?.recordingIsrc ?: track?.recordingIsrc)
         }
         fun action(intent: CanonicalCollectionIntent, callback: ((com.music.aria.data.model.Song) -> Unit)?): (() -> Unit)? {
             val local = onLibraryTrackAction
