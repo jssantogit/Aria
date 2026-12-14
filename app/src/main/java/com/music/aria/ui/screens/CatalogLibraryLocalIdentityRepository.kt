@@ -220,11 +220,25 @@ internal class CatalogLibraryLocalIdentityRepository(
         ) return false
         val providerAliases = observations.filter { it.kind == verifiedKind(reference.providerKey) }
             .map { it.externalId }.distinct()
-        val sameIsrcScopedProvider = reference.providerKey in setOf("apple_music_web", "itunes") &&
-            requestedCode != null && localCodes == listOf(requestedCode)
-        if (providerAliases.any { it != reference.externalId } && !sameIsrcScopedProvider)
+        // Existing fingerprint-bound aliases can be used without a fresh
+        // catalog ISRC, but only when they were already corroborated.
+        val scopedAppleAliases = reference.providerKey == "apple_music_web" &&
+            com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) != null &&
+            providerAliases.all {
+                com.music.aria.playback.AmsPreviewRoute.fromScopedId(it) != null
+            } &&
+            localCodes.size == 1 &&
+            (requestedCode == localCodes.single() ||
+                (requestedCode == null && reference.externalId in providerAliases))
+        if (providerAliases.any { it != reference.externalId } && !scopedAppleAliases)
             return false
-        if (!sameIsrcScopedProvider && hasContraryCanonicalAlias(reference, recordingId))
+        // A global alias has no file fingerprint. Never let a matching ISRC
+        // silently override a conflicting global claim unless that exact
+        // alias has its own current asset-scoped corroboration.
+        val contraryCanonicalAliases = dao.externalIdentitiesForEntity(
+            reference.providerKey, "recording", recordingId,
+        ).map { it.externalId }.filter { it != reference.externalId }
+        if (contraryCanonicalAliases.any { !scopedAppleAliases || it !in providerAliases })
             return false
         return true
     }
@@ -263,12 +277,6 @@ internal class CatalogLibraryLocalIdentityRepository(
 
     private suspend fun verifiedRows(reference: CatalogLibraryTrackReference) =
         dao.localRecordingIdentityEvidence(verifiedKind(reference.providerKey), reference.externalId)
-
-    private suspend fun hasContraryCanonicalAlias(
-        reference: CatalogLibraryTrackReference, recordingId: String,
-    ): Boolean = dao.externalIdentitiesForEntity(
-        reference.providerKey, "recording", recordingId,
-    ).any { it.externalId != reference.externalId }
 
     private fun verifiedKind(providerKey: String): String = "verified-provider:$providerKey"
 
