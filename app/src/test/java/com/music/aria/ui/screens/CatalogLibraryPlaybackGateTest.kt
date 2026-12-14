@@ -143,4 +143,33 @@ class CatalogLibraryPlaybackGateTest {
         assertEquals(listOf("b"), gate.planCollection(listOf(ref, second), CanonicalCollectionIntent.PLAY_NOW, false)
             ?.plan?.selections?.map { it.recordingId })
     }
+
+    @Test
+    fun collectionQueueIntentsUseOnlyVerifiedLocalSubsetAndPreserveOrder() = runBlocking {
+        val second = ref.copy(externalId = "second")
+        val missing = ref.copy(externalId = "missing")
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { when (it.externalId) {
+                ref.externalId -> "a"
+                "second" -> "b"
+                else -> null
+            } },
+            browseSelected = { ids -> CanonicalBrowseLibrary(ids.flatMap { library(it).tracks }) },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        for (intent in listOf(CanonicalCollectionIntent.ADD_NEXT, CanonicalCollectionIntent.ADD_TO_QUEUE)) {
+            val result = gate.planCollection(listOf(ref, missing, second), intent, requireFirst = false)
+            assertEquals(intent, result?.plan?.intent)
+            assertEquals(listOf("a", "b"), result?.plan?.selections?.map { it.recordingId })
+            assertEquals(1, result?.omittedOccurrences)
+        }
+    }
+
+    @Test
+    fun expandedMetadataWindowStillFailsClosedAtItsLimit() {
+        val row = candidate()
+        assertEquals("recording", uniqueCatalogLocalMetadataRecording(ref, List(499) { row },
+            candidateLimit = 500))
+        assertNull(uniqueCatalogLocalMetadataRecording(ref, List(500) { row }, candidateLimit = 500))
+    }
 }
