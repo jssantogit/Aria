@@ -62,11 +62,13 @@ jobs:
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
             --tests '*AriaIndexReleaseClientTest'
           ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
             --tests '*AriaIndexReleaseClientTest' \
             --tests '*MusicBrainzShardBundleRoundtripTest'
           rm -rf app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
@@ -207,6 +209,7 @@ jobs:
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
             --tests '*MusicBrainzShardBundleRoundtripTest'
       - name: Verify aggregate-only roundtrip report
         if: success()
