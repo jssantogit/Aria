@@ -91,6 +91,7 @@ data class AppleEditorialTrackSearchRow(
     val artistBrowseId: String? = null,
     /** Source evidence only; playback needs current admission and resolution. */
     val hasAudioPreview: Boolean = false,
+    val recordingIsrc: String? = null,
 )
 
 /**

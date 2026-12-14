@@ -93,7 +93,8 @@ private fun tracks(
             durationMs=song.durationMillis?.takeIf { it > 0 },
             artworkUri=song.cover(),releaseCaption=releaseCaption,
             sourceStoreUrl=appleMusicWebVerifiedStoreUrl(song),
-            hasAudioPreview=appleMusicWebAudioPreviewUrl(song.previewUrl) != null)
+            hasAudioPreview=appleMusicWebAudioPreviewUrl(song.previewUrl) != null,
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(song.isrc))
     }
 
 /** The source's verified fields fill the existing native genre/year caption.

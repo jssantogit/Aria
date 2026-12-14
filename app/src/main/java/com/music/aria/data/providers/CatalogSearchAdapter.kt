@@ -65,6 +65,8 @@ internal data class CatalogSearchItem(
     val durationMs: Long? = null,
     /** Source evidence only, never playback permission or a resolved stream. */
     val hasAudioPreview: Boolean = false,
+    /** Source-reported recording code, never an audio URL or canonical claim. */
+    val recordingIsrc: String? = null,
 )
 
 /** Complete here means this requested PAGE; hasMore tracks remaining pages. */

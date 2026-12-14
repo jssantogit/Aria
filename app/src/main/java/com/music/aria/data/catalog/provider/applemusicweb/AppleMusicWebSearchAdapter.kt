@@ -119,6 +119,7 @@ internal class AppleMusicWebSearchAdapter(
                 albumNativeId = item.albumId,
                 releaseDate = item.releaseDate,
                 durationMs = item.durationMillis,
+                recordingIsrc = item.isrc.takeIf { sourceKind == CatalogSearchKind.TRACK },
                 hasAudioPreview = sourceKind == CatalogSearchKind.TRACK &&
                     appleMusicWebAudioPreviewUrl(item.previewUrl) != null,
             )

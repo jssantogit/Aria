@@ -160,6 +160,7 @@ internal object LocalEmbeddedTagEnricher {
                 for (result in results) {
                     if (!result.canCommit) continue
                     val row = result.row
+                    val fingerprint = row.sourceFingerprint ?: continue
                     val currentAsset = dao.mediaAssetById(row.mediaAssetId)
                     val current = dao.mediaAssetTagsById(row.mediaAssetId)
                     if (currentAsset?.provider != CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER ||
@@ -192,7 +193,7 @@ internal object LocalEmbeddedTagEnricher {
                         tags.recordingMbids.map { "musicbrainz-recording" to it } +
                             tags.isrcs.map { "isrc" to it }
                     }.orEmpty().distinct().map { (kind, externalId) ->
-                        LocalRecordingIdentityEvidenceEntity(row.mediaAssetId, kind, externalId, row.sourceFingerprint)
+                        LocalRecordingIdentityEvidenceEntity(row.mediaAssetId, kind, externalId, fingerprint)
                     }
                     if (evidence.isNotEmpty()) dao.insertLocalRecordingIdentityEvidence(evidence)
                     updated++

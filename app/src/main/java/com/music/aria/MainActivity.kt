@@ -2899,15 +2899,40 @@ private fun AriaApp(
                     (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { item in it.items }
                 if (admittedHome || admittedGenre) {
                     val preview = com.music.aria.ui.screens.amsShelfPreviewSong(item)
-                    if (preview != null &&
-                        com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
-                        !CastController.state.value.casting && !ListenTogether.state.value.inParty) {
-                        playFrom(listOf(preview),0,QueueSource(shelfTitle,tabOrigin))
-                        return@click
+                    val tabAtTap = selectedTab
+                    val tagAtTap = activeGenrePagingTag
+                    val admitted = {
+                        selectedTab == tabAtTap && !CastController.state.value.casting &&
+                            !ListenTogether.state.value.inParty &&
+                            (if (admittedHome) {
+                                viewModel.appleMusicWebEditorialUi.containsCard(null, item)
+                            } else {
+                                tagAtTap != null && activeGenrePagingTag == tagAtTap &&
+                                    viewModel.appleMusicWebEditorialUi.containsCard(tagAtTap, item)
+                            })
                     }
-                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,item.browseId)?.let { url ->
-                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))) }
+                    val fallback: () -> Unit = {
+                        if (preview != null && admitted() &&
+                            com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
+                            playFrom(listOf(preview),0,QueueSource(shelfTitle,tabOrigin))
+                        } else {
+                            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,item.browseId)?.let { url ->
+                                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))) }
+                            }
+                            Unit
+                        }
                     }
+                    val key = item.browseId
+                    if (key != null && admitted()) {
+                        val generation = ++playRequestGeneration
+                        executeCatalogLibraryTrack(
+                            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                "apple_music_web", key, item.title, item.subtitle,
+                                item.recordingDurationMs, item.recordingIsrc,
+                            ),
+                            { generation == playRequestGeneration && admitted() }, fallback,
+                        )
+                    } else fallback()
                 }
             } else if (viewModel.openAppleMusicWebDetail(item)) appleShelfReturnTab = selectedTab
             return@click
@@ -4629,7 +4654,7 @@ private fun AriaApp(
                                             ?.takeIf { it.storefront == parent?.storefront }?.let {
                                                 com.music.aria.ui.screens.CatalogLibraryTrackReference(
                                                     "apple_music_web", track.key, track.title,
-                                                    track.credit.orEmpty(), track.durationMs,
+                                                    track.credit.orEmpty(), track.durationMs, track.recordingIsrc,
                                                 )
                                             }
                                     }
@@ -5389,7 +5414,7 @@ private fun AriaApp(
                                     val generation = ++playRequestGeneration
                                     executeCatalogLibraryTrack(
                                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                            "apple_music_web", row.key, row.title, row.artistName, row.durationMs,
+                                            "apple_music_web", row.key, row.title, row.artistName, row.durationMs, row.recordingIsrc,
                                         ),
                                         { generation == playRequestGeneration && admitted() },
                                         fallback,

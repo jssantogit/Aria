@@ -431,6 +431,9 @@ data class ShelfItem(
     val hasAudioPreview: Boolean = false,
     /** Display-only exact Recording -> Release evidence; not a navigation or playback ID. */
     val recordingArtworkReleaseMbid: String? = null,
+    /** Source-reported recording identity evidence, never preview length. */
+    val recordingDurationMs: Long? = null,
+    val recordingIsrc: String? = null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */

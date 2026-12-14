@@ -61,7 +61,8 @@ internal fun amsArtistSearchProduct(artist: CatalogSearchItem, item: AppleMusicW
     return CatalogSearchItem(CatalogNativeIdentity(identity.provider,kind,item.id,item.storefront),
         item.title,item.artistName ?: artist.title,artworkUrl=item.artworkUrl,storeUrl=item.storeUrl,
         artistNativeId=identity.nativeId,albumNativeId=item.albumId,releaseDate=item.releaseDate,
-        durationMs=item.durationMillis,hasAudioPreview=kind == CatalogSearchKind.TRACK &&
+        durationMs=item.durationMillis,recordingIsrc=item.isrc.takeIf { kind == CatalogSearchKind.TRACK },
+        hasAudioPreview=kind == CatalogSearchKind.TRACK &&
             appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
 }
 
@@ -180,7 +181,9 @@ internal fun amsStyleSongShelf(songs: List<AppleMusicWebItem>, market: String, e
         ShelfItem(title=item.title,subtitle=item.artistName.orEmpty(),
             thumbnailUrl=rows.firstNotNullOfOrNull { appleMusicWebArtworkUrl(it.artworkUrl) },
             videoId=null,browseId=item.scopedId,appleStoreUrl=url,
-            hasAudioPreview=rows.any { appleMusicWebAudioPreviewUrl(it.previewUrl) != null })
+            hasAudioPreview=rows.any { appleMusicWebAudioPreviewUrl(it.previewUrl) != null },
+            recordingDurationMs=rows.mapNotNull { it.durationMillis }.distinct().singleOrNull(),
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalizeDistinct(rows.map { it.isrc }).singleOrNull())
     }
     val selected = if (exactTag == null) cards.take(24) else
         editorialDiversePrefix(cards,24) { editorialCreditKey(it.subtitle) }
@@ -810,7 +813,9 @@ internal fun projectAppleMusicWebHomeRoom(
             videoId = null, browseId = id,
             appleStoreUrl = appleMusicWebVerifiedStoreUrl(item),
             hasAudioPreview = item.kind == AppleMusicWebKind.SONG &&
-                appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
+                appleMusicWebAudioPreviewUrl(item.previewUrl) != null,
+            recordingDurationMs=item.durationMillis.takeIf { item.kind == AppleMusicWebKind.SONG },
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(item.isrc).takeIf { item.kind == AppleMusicWebKind.SONG })
     }
     val heading = when (shelf) {
         AppleMusicWebHomeShelf.RECENT_RELEASES -> "Lançamentos recentes"
@@ -914,7 +919,9 @@ internal fun projectNativeAmsGenreShelf(
         } else AppleMusicWebNativeRoute.parse(item.scopedId)?.browseId ?: return@mapNotNull null
         ShelfItem(item.title,item.artistName.orEmpty(),appleMusicWebArtworkUrl(item.artworkUrl),null,id,
             appleStoreUrl=appleMusicWebVerifiedStoreUrl(item),
-            hasAudioPreview=kind == AppleMusicWebKind.SONG && appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
+            hasAudioPreview=kind == AppleMusicWebKind.SONG && appleMusicWebAudioPreviewUrl(item.previewUrl) != null,
+            recordingDurationMs=item.durationMillis.takeIf { kind == AppleMusicWebKind.SONG },
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(item.isrc).takeIf { kind == AppleMusicWebKind.SONG })
     }
     val (title, role) = when (kind) {
         AppleMusicWebKind.ALBUM -> "Álbuns" to CatalogShelfRole.GENRE_ALBUMS

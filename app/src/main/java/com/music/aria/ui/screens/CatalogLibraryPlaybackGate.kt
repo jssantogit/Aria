@@ -18,6 +18,7 @@ internal data class CatalogLibraryTrackReference(
     val title: String = "",
     val artist: String = "",
     val durationMs: Long? = null,
+    val isrc: String? = null,
 )
 
 /**

@@ -48,7 +48,8 @@ internal fun amsSearchTrack(item: CatalogSearchItem): AppleEditorialTrackSearchR
         route(market,"album",item.albumNativeId),item.durationMs?.takeIf { it > 0 },
         appleStoreUrl=appleMusicWebVerifiedRouteUrl(item.storeUrl,key),
         artistBrowseId=route(market,"artist",item.artistNativeId),
-        hasAudioPreview=item.hasAudioPreview)
+        hasAudioPreview=item.hasAudioPreview,
+        recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(item.recordingIsrc))
 }
 
 internal data class AmsSearchSectionState(
@@ -67,6 +68,11 @@ internal fun amsSearchWithArtistProducts(rows: List<CatalogSearchItem>, products
     val expanded = products.filter { it.identity.kind == kind }.mapNotNull { product ->
         val hit = textual[product.identity] ?: return@mapNotNull product
         if (hit.artistNativeId != null && hit.artistNativeId != product.artistNativeId) return@mapNotNull null
+        val codes = listOfNotNull(
+            com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(hit.recordingIsrc),
+            com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(product.recordingIsrc),
+        ).distinct()
+        if (codes.size > 1) return@mapNotNull null
         hit.copy(
             artistNativeId=product.artistNativeId,
             subtitle=hit.subtitle?.takeIf { it.isNotBlank() } ?: product.subtitle,
@@ -76,6 +82,7 @@ internal fun amsSearchWithArtistProducts(rows: List<CatalogSearchItem>, products
             releaseDate=hit.releaseDate ?: product.releaseDate,
             durationMs=hit.durationMs?.takeIf { it > 0 } ?: product.durationMs,
             hasAudioPreview=hit.hasAudioPreview || product.hasAudioPreview,
+            recordingIsrc=codes.singleOrNull(),
         )
     }
     // Keep the search engine's release relevance: a discography shelf is
