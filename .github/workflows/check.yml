@@ -58,7 +58,7 @@ jobs:
       - name: Verify offline Aria-Index publication contracts
         run: |
           set -euo pipefail
-          for pattern in test_aria_index_release.py test_stage_musicbrainz_index_assets.py test_musicbrainz_production_workflow_contract.py test_select_musicbrainz_adaptive_live_sample.py test_verify_musicbrainz_roundtrip_report.py; do
+          for pattern in test_aria_index_release.py test_stage_musicbrainz_index_assets.py test_musicbrainz_production_workflow_contract.py test_select_musicbrainz_adaptive_live_sample.py test_verify_musicbrainz_roundtrip_report.py test_catalog_musicbrainz_fast_workspace.py test_catalog_musicbrainz_editorial_diversity.py test_catalog_musicbrainz_editorial_bundle.py; do
             python3 -m unittest discover -s scripts -p "$pattern" -v
           done
 
