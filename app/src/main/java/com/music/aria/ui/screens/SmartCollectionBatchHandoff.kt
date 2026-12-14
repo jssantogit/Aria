@@ -797,7 +797,9 @@ internal fun rememberCatalogLibraryTrackAction(
 }
 
 internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybackGate {
-    val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context))
+    val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
+        Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "catalog_library_identity_v1", metadata = mapOf("reason" to reason))
+    }
     return CatalogLibraryPlaybackGate(
         trustedRecordingId = identity::trustedRecordingId,
         provisionalLocalRecordingId = identity::resolveLocalRecordingId,

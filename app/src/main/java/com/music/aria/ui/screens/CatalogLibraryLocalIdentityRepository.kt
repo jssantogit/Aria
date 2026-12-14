@@ -17,6 +17,7 @@ import com.music.aria.playback.RoomCanonicalQueueResolver
  */
 internal class CatalogLibraryLocalIdentityRepository(
     private val database: CanonicalCatalogDatabase,
+    private val trace: (String) -> Unit = {},
 ) {
     private val dao = database.catalogDao()
 
@@ -136,22 +137,38 @@ internal class CatalogLibraryLocalIdentityRepository(
                 }
             }
 
-            // Use a bounded duration window instead of SQL ASCII case-folding.
-            // No title-only match and no remote acquisition are introduced.
-            val duration = reference.durationMs?.takeIf { it > 0 }
-                ?: return@withTransaction null
-            if (reference.title.isBlank() || reference.artist.isBlank())
+            // Prefer independently corroborated album membership when duration
+            // is missing. No alias is written and explicit conflicts remain fatal.
+            if (reference.title.isBlank() || reference.artist.isBlank()) {
+                trace("metadata_missing")
                 return@withTransaction null
-            val candidates = dao.catalogLibraryDurationCandidates(
+            }
+            val duration = reference.durationMs?.takeIf { it > 0 }
+            val album = reference.albumTitle?.trim()?.takeIf { it.isNotEmpty() }
+            val candidates = if (duration != null) dao.catalogLibraryDurationCandidates(
                 (duration - 2_000L).coerceAtLeast(1L),
                 duration.coerceAtMost(Long.MAX_VALUE - 2_000L) + 2_000L,
-            )
-            val recordingId = uniqueCatalogLocalMetadataRecording(
+            ) else emptyList()
+            val durationMatch = if (duration != null) uniqueCatalogLocalMetadataRecording(
                 reference, candidates, candidateLimit = MAX_METADATA_CANDIDATES,
-            ) ?: return@withTransaction null
-            if (!localIdentityEvidenceAgrees(reference, recordingId))
+            ) else null
+            val albumMatch = if (durationMatch == null && album != null)
+                uniqueCatalogLocalMetadataRecording(
+                    reference, dao.catalogLibraryAlbumCandidates(album, reference.trackNumber),
+                    requireDuration = false, candidateLimit = MAX_METADATA_CANDIDATES,
+                    allowMissingLocalDuration = true,
+                )
+            else null
+            val recordingId = durationMatch ?: albumMatch
+            if (recordingId == null) {
+                trace(if (duration == null && album == null) "corroboration_missing" else "metadata_no_unique_match")
                 return@withTransaction null
-            // Text is a provisional playback hypothesis only; no alias is written.
+            }
+            if (!localIdentityEvidenceAgrees(reference, recordingId)) {
+                trace("identity_conflict")
+                return@withTransaction null
+            }
+            trace(if (durationMatch != null) "duration_match" else "album_match")
             recordingId
         }
 

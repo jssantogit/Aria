@@ -216,7 +216,7 @@ internal fun appleMusicWebAsSharedDetail(
                 "Alguns lançamentos relacionados podem estar incompletos."
                     .takeIf { evidence?.incomplete == true },
             )
-            val metadataTracks = tracks(record.tracks,market)
+            val metadataTracks = tracks(record.tracks,market).map { it.copy(albumTitle = identity.title) }
             val completeTracks = !incomplete && !record.possiblyTruncated &&
                 metadataTracks.size == record.tracks.size
             AppleSharedDetail(

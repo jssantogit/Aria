@@ -19,6 +19,8 @@ internal data class CatalogLibraryTrackReference(
     val artist: String = "",
     val durationMs: Long? = null,
     val isrc: String? = null,
+    val albumTitle: String? = null,
+    val trackNumber: Int? = null,
 )
 
 /**
@@ -32,6 +34,7 @@ internal fun uniqueCatalogLocalMetadataRecording(
     candidates: List<SpotifyCanonicalAssetCandidate>,
     requireDuration: Boolean = true,
     candidateLimit: Int = 50,
+    allowMissingLocalDuration: Boolean = false,
 ): String? {
     val duration = reference.durationMs?.takeIf { it > 0 }
     if ((requireDuration && duration == null) || reference.title.isBlank() ||
@@ -45,7 +48,7 @@ internal fun uniqueCatalogLocalMetadataRecording(
             row.recordingId.isNotBlank() && row.mediaAssetId.isNotBlank() &&
             normalized(row.title) == expectedTitle &&
             normalized(row.artistDisplay) == expectedArtist &&
-            (duration == null || row.durationMs?.let {
+            (duration == null || (allowMissingLocalDuration && (row.durationMs ?: 0L) <= 0L) || row.durationMs?.let {
                 it > 0 && abs(it.toDouble() - duration.toDouble()) <= 2_000
             } == true) &&
             (row.uri.startsWith("content://", ignoreCase = true) ||
@@ -148,7 +151,7 @@ internal class CatalogLibraryPlaybackGate(
         val selected = planned.selections
         if (selected.isEmpty()) { traceOutcome("collection_unavailable"); return null }
         val selectedById = selected.associateBy { it.recordingId }
-        if (selectedIndex != null && resolved[selectedIndex] !in selectedById) {
+        if (selectedIndex != null && resolved[selectedIndex]?.let { it in selectedById } != true) {
             traceOutcome("selected_unavailable")
             return null
         }

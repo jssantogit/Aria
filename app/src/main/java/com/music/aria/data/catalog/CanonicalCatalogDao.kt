@@ -1947,6 +1947,30 @@ internal interface CanonicalCatalogDao {
         maximumDurationMs: Long,
     ): List<SpotifyCanonicalAssetCandidate>
 
+    @Query("""
+        SELECT DISTINCT recording.id AS recordingId,
+               asset.id AS mediaAssetId,
+               asset.provider AS providerKey,
+               recording.title AS title,
+               recording.artistDisplay AS artistDisplay,
+               recording.durationMs AS durationMs,
+               asset.uri AS uri,
+               asset.path AS path,
+               asset.artworkUri AS artworkUri
+        FROM catalog_recording recording
+        INNER JOIN catalog_media_asset asset ON asset.recordingId = recording.id
+        JOIN catalog_release_track_source owned ON owned.recordingId = recording.id
+        JOIN catalog_release_track rt ON rt.recordingId = recording.id AND rt.releaseId = owned.releaseId
+        JOIN catalog_release rel ON rel.id = owned.releaseId
+        WHERE owned.provider = 'local-tags'
+          AND lower(trim(rel.title)) = lower(trim(:albumTitle))
+          AND (:trackNumber IS NULL OR rt.trackNumber IS NULL OR rt.trackNumber = :trackNumber)
+          AND asset.provider = 'local-mediastore'
+        ORDER BY recording.id, asset.id
+        LIMIT 500
+    """)
+    suspend fun catalogLibraryAlbumCandidates(albumTitle: String, trackNumber: Int?): List<SpotifyCanonicalAssetCandidate>
+
     /**
      * Bounded normal-playlist picker. Identity comes from the Recording table,
      * eligibility from an actual asset in one of the CURRENT configured sources.

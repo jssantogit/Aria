@@ -201,6 +201,7 @@ internal fun appleAlbumAsSharedDetail(
                 trackNumber = track.trackNumber,
                 discNumber = track.discNumber,
                 durationMs = track.durationMs?.takeIf { it >= 0L },
+                albumTitle = source.album.title,
                 // The public iTunes album track model has no source ISRC.
                 // Preserve absence; local resolution can still use its scoped ID and metadata.
             )

@@ -4986,7 +4986,7 @@ private fun AriaApp(
                                                 isItunes -> "itunes"
                                                 else -> "apple_music_web"
                                             }, track.key, track.title, track.credit.orEmpty(),
-                                            track.durationMs, track.recordingIsrc,
+                                            track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
                                         )
                                     }
                                     if (references.size == tracks.size && references.isNotEmpty()) {

@@ -920,7 +920,7 @@ data class MusicBrainzGenreDiscoverySession(
                 if (identity.storefront != route.storefront) return null
                 com.music.aria.ui.screens.CatalogLibraryTrackReference(
                     "apple_music_web", track.key, track.title, track.credit.orEmpty(),
-                    track.durationMs, track.recordingIsrc,
+                    track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
                 )
             }
             val previews = if (com.music.aria.ui.screens.amsPreviewPlaybackAllowed(owner))
@@ -6668,7 +6668,7 @@ data class MusicBrainzGenreDiscoverySession(
                             return@withContext null
                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
                             "itunes", track.key, track.title, track.credit.orEmpty(),
-                            track.durationMs, track.recordingIsrc,
+                            track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
                         )
                     }
                 } else {
@@ -6736,7 +6736,7 @@ data class MusicBrainzGenreDiscoverySession(
                 if (id.storefront != parsed.storefront) return emptyList()
                 com.music.aria.ui.screens.CatalogLibraryTrackReference(
                     "apple_music_web", track.key, track.title, track.credit.orEmpty(),
-                    track.durationMs, track.recordingIsrc,
+                    track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
                 )
             }
         }
@@ -6753,7 +6753,7 @@ data class MusicBrainzGenreDiscoverySession(
                     return emptyList()
                 com.music.aria.ui.screens.CatalogLibraryTrackReference(
                     "itunes", track.key, track.title, track.credit.orEmpty(),
-                    track.durationMs, track.recordingIsrc,
+                    track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
                 )
             }
         }

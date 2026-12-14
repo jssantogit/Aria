@@ -317,6 +317,7 @@ data class NativeMetadataTrack(
     /** Source evidence only; playback still requires current admission and resolution. */
     val hasAudioPreview: Boolean = false,
     val recordingIsrc: String? = null,
+    val albumTitle: String? = null,
 )
 
 internal data class NativeDetailAttribution(
