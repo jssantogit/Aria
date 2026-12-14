@@ -6558,6 +6558,22 @@ data class MusicBrainzGenreDiscoverySession(
         appleTrackSearchJob = startApplePublicSearch(query, AppleSearchSection.TRACKS)
     }
 
+    /** Only an admitted, current MusicBrainz search recording can initiate
+     * reactive metadata matching. Artwork refreshes do not change identity. */
+    internal fun currentMusicBrainzSearchRecording(mbid: String): CanonicalCatalogSearchRow? {
+        if (_searchSource.value != SearchSource.CANONICAL ||
+            !_catalogSearchMusicBrainzVisible.value ||
+            catalogMusicBrainzQuery != _query.value.trim() ||
+            !com.music.aria.ui.screens.isVerifiedCatalogRecordingId(mbid)) return null
+        val gate = ProviderRuntime.gateOrNull() ?: return null
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.MUSICBRAINZ)
+            ?: return null
+        val row = (_canonicalResults.value as? UiState.Success)?.data?.filter {
+            it.kind == CanonicalSearchKind.RECORDING && it.musicBrainzId == mbid
+        }?.distinctBy { Triple(it.title, it.subtitle, it.durationMs) }?.singleOrNull()
+        return row?.takeIf { gate.accept(ticket) }
+    }
+
     /** Revalidate the exact current iTunes search row before a local playback lookup. */
     internal fun isCurrentItunesTrackSearchRow(track: AppleEditorialTrackSearchRow): Boolean {
         val route = AppleCatalogBrowseRoute.parse(track.key) ?: return false
