@@ -49,7 +49,9 @@ internal class AmsSearchHeldState {
         target = AmsSearchHeldTarget(row=row)
     }
     fun holdTrack(row: AppleEditorialTrackSearchRow) {
-        if (!row.key.startsWith("apple_music_web:")) return
+        val itunesTrack = com.music.aria.ui.AppleCatalogBrowseRoute.parse(row.key)?.kind ==
+            com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK
+        if (!row.key.startsWith("apple_music_web:") && !itunesTrack) return
         origin = LongPressOrigin.consume()
         target = AmsSearchHeldTarget(track=row)
     }
@@ -121,8 +123,11 @@ internal fun AmsSearchHeldMenu(
     var recordingPlaylist by remember { mutableStateOf<CatalogMetadataRecordingLabel?>(null) }
     var collection by remember { mutableStateOf<AmsSearchHeldTarget?>(null) }
     fun allowed(target: AmsSearchHeldTarget): Boolean {
+        if (!routeActive) return false
+        val itunesTrack = target.track?.takeIf { it.key.startsWith("itunes:") }
+        if (itunesTrack != null) return viewModel.isCurrentItunesTrackSearchRow(itunesTrack)
         val live = session.state.value
-        return routeActive && live.selected && session.current() && session.admittedItems().any { item ->
+        return live.selected && session.current() && session.admittedItems().any { item ->
             (target.row != null && amsSearchRow(item) == target.row) ||
                 (target.track != null && amsSearchTrack(item) == target.track)
         }
@@ -147,7 +152,7 @@ internal fun AmsSearchHeldMenu(
             )
         }
     }
-    val target = held.target?.takeIf { snapshot.selected && allowed(it) }
+    val target = held.target?.takeIf { allowed(it) }
     LaunchedEffect(target,held.target) {
         if (target == null && held.target != null) held.dismiss()
     }
@@ -163,11 +168,18 @@ internal fun AmsSearchHeldMenu(
         onDismiss=held::dismiss,onPreviewClick=::open,
     ) { item ->
         val recording = amsLocalRecordingLabel(item.id,item.title,item.credit)
-        val preview = item.track?.let(::amsSearchPreviewSong).takeIf { previewAllowed }
-        val reference = item.track?.takeIf {
-            com.music.aria.playback.AmsPreviewRoute.fromScopedId(it.key) != null
-        }?.let { CatalogLibraryTrackReference("apple_music_web", it.key, it.title,
-            it.artistName, it.durationMs, it.recordingIsrc) }
+        val preview = item.track?.takeIf { it.key.startsWith("apple_music_web:") }
+            ?.let(::amsSearchPreviewSong).takeIf { previewAllowed }
+        val reference = item.track?.let { track ->
+            val provider = when {
+                com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key) != null -> "apple_music_web"
+                com.music.aria.ui.AppleCatalogBrowseRoute.parse(track.key)?.kind ==
+                    com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK -> "itunes"
+                else -> null
+            }
+            provider?.let { CatalogLibraryTrackReference(it, track.key, track.title,
+                track.artistName, track.durationMs, track.recordingIsrc) }
+        }
         fun action(intent: CanonicalCollectionIntent, callback: ((com.music.aria.data.model.Song) -> Unit)?): (() -> Unit)? {
             val local = onLibraryTrackAction
             if (local == null || reference == null) {
