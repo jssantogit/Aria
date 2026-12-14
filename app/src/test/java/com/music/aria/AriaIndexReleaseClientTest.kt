@@ -5,6 +5,10 @@ import com.music.aria.data.catalog.metadata.isValidAriaIndexReaderToken
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.URI
+import java.net.URL
+import java.net.HttpURLConnection
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.nio.ByteBuffer
 import com.music.aria.data.catalog.metadata.MusicBrainzPackedIndex
 
@@ -43,6 +47,63 @@ class AriaIndexReleaseClientTest {
         assertEquals(count, MusicBrainzPackedIndex.count("bundle-294.bin"))
         assertNull(MusicBrainzPackedIndex.count("bundle-0294.bin"))
         assertNull(MusicBrainzPackedIndex.count("bundle-8193.bin"))
+    }
+
+    private class FakeConnection(
+        url: URL,
+        private val status: Int,
+        private val body: ByteArray = byteArrayOf(),
+        private val redirect: String? = null,
+    ) : HttpURLConnection(url) {
+        private val requestHeaders = mutableMapOf<String,String>()
+        override fun disconnect() {}
+        override fun usingProxy() = false
+        override fun connect() {}
+        override fun getResponseCode() = status
+        override fun getContentLengthLong() = body.size.toLong()
+        override fun getInputStream(): InputStream = ByteArrayInputStream(body)
+        override fun getHeaderField(name: String): String? =
+            if (name.equals("Location", ignoreCase = true)) redirect else null
+        override fun setRequestProperty(key: String, value: String) { requestHeaders[key] = value }
+        override fun getRequestProperty(key: String): String? = requestHeaders[key]
+    }
+
+    @Test fun packedReleaseClientDownloadsOneAssetAndNeverForwardsTokenToRedirect() {
+        val count=2
+        val manifest=byteArrayOf(1,2,3)
+        val signature=byteArrayOf(4,5)
+        val shards=listOf(byteArrayOf(6),byteArrayOf(7))
+        val packed=ByteBuffer.allocate(20+manifest.size+signature.size+count*5)
+            .put("ARIAMBPK".toByteArray(Charsets.US_ASCII))
+            .putShort(1.toShort()).putShort(count.toShort())
+            .putInt(manifest.size).putInt(signature.size)
+            .put(manifest).put(signature)
+            .apply { shards.forEach { putInt(it.size); put(it) } }.array()
+        val metadata="""{"draft":false,"prerelease":false,"tag_name":"musicbrainz-1800000000","assets":[{"name":"bundle-2.bin","id":42,"size":${packed.size},"state":"uploaded"}]}"""
+        val connections=mutableListOf<FakeConnection>()
+        val token="github_pat_"+"A".repeat(80)
+        val client=AriaIndexReleaseClient(token,{true},openConnection={ url ->
+            val connection=when {
+                url.path.endsWith("/latest") -> FakeConnection(url,200,metadata.toByteArray())
+                url.path.endsWith("/assets/42") -> FakeConnection(url,302,redirect="https://release-assets.githubusercontent.com/packed.bin?sig=test")
+                url.host=="release-assets.githubusercontent.com" -> FakeConnection(url,200,packed)
+                else -> throw AssertionError("unexpected release URL: $url")
+            }
+            connections+=connection
+            connection
+        })
+        val release=requireNotNull(client.latest())
+        assertEquals(1_800_000_000L,release.generation)
+        assertEquals(count,release.entryCount)
+        assertArrayEquals(manifest,release.source.open("manifest.bin")!!.readBytes())
+        assertArrayEquals(signature,release.source.open("signature.der")!!.readBytes())
+        shards.forEachIndexed { index, bytes ->
+            assertArrayEquals(bytes,release.source.open("shard-$index.bin")!!.readBytes())
+        }
+        assertEquals("one metadata request, one asset request, one tokenless redirect",3,connections.size)
+        assertEquals("Bearer $token",connections[0].getRequestProperty("Authorization"))
+        assertEquals("Bearer $token",connections[1].getRequestProperty("Authorization"))
+        assertNull(connections[2].getRequestProperty("Authorization"))
     }
 
     @Test fun deviceCredentialRejectsClassicOrMalformedTokens() {
