@@ -27,28 +27,46 @@ internal class CatalogLibraryLocalIdentityRepository(
                 reference.providerKey, "recording", reference.externalId,
             )
             val verified = verifiedRows(reference)
-            if (verified.size >= MAX_EVIDENCE_ROWS) return@withTransaction null
+            if (verified.size >= MAX_EVIDENCE_ROWS) {
+                trace("verified_evidence_limit")
+                return@withTransaction null
+            }
             val verifiedIds = verified.mapNotNull {
                 dao.mediaAssetById(it.mediaAssetId)?.recordingId
             }.distinct()
-            if (verifiedIds.size > 1 || (verified.isNotEmpty() && verifiedIds.size != 1))
+            if (verifiedIds.size > 1 || (verified.isNotEmpty() && verifiedIds.size != 1)) {
+                trace("verified_evidence_conflict")
                 return@withTransaction null
+            }
             val selected = (listOfNotNull(canonical) + verifiedIds).distinct().singleOrNull()
                 ?: return@withTransaction null
 
             // Even a canonical provider alias must agree with any exact ID
             // found in the current local files. A collision fails closed.
             val observed = sourceIdentityEvidence(reference)
-            if (observed.size >= MAX_EVIDENCE_ROWS) return@withTransaction null
+            if (observed.size >= MAX_EVIDENCE_ROWS) {
+                trace("source_evidence_limit")
+                return@withTransaction null
+            }
             val observedIds = observed.mapNotNull {
                 dao.mediaAssetById(it.mediaAssetId)?.recordingId
             }.distinct()
             if (observedIds.size > 1 || observed.any {
                     dao.mediaAssetById(it.mediaAssetId) == null
                 } || (observedIds.isNotEmpty() && observedIds.single() != selected)
-            ) return@withTransaction null
-            if (!localIdentityEvidenceAgrees(reference, selected)) return@withTransaction null
-            if (!metadataAgrees(reference, selected)) return@withTransaction null
+            ) {
+                trace("source_identity_conflict")
+                return@withTransaction null
+            }
+            if (!localIdentityEvidenceAgrees(reference, selected)) {
+                trace("trusted_identity_conflict")
+                return@withTransaction null
+            }
+            if (!metadataAgrees(reference, selected)) {
+                trace("trusted_metadata_conflict")
+                return@withTransaction null
+            }
+            trace("trusted_identity_match")
             selected
         }
 
@@ -60,7 +78,10 @@ internal class CatalogLibraryLocalIdentityRepository(
             if (dao.entityIdForExternalIdentity(
                     reference.providerKey, "recording", reference.externalId,
                 ) != null || verifiedRows(reference).isNotEmpty()
-            ) return@withTransaction null
+            ) {
+                trace("claimed_identity_rejected")
+                return@withTransaction null
+            }
 
             if (reference.providerKey == "musicbrainz") {
                 val mbidEvidence = dao.localRecordingIdentityEvidence(
@@ -68,15 +89,21 @@ internal class CatalogLibraryLocalIdentityRepository(
                 )
                 // Positive but contradictory embedded evidence must not fall
                 // through to a weaker text match.
-                if (mbidEvidence.isNotEmpty())
-                    return@withTransaction verifyEmbeddedMusicBrainzInTransaction(reference)
+                if (mbidEvidence.isNotEmpty()) {
+                    val matched = verifyEmbeddedMusicBrainzInTransaction(reference)
+                    trace(if (matched == null) "embedded_mbid_rejected" else "embedded_mbid_match")
+                    return@withTransaction matched
+                }
             }
 
             val code = IsrcNormalizer.normalize(reference.isrc)
             if (code != null) {
                 val rows = dao.localRecordingIdentityEvidence("isrc", code)
                 if (rows.isNotEmpty()) {
-                    if (rows.size >= MAX_EVIDENCE_ROWS) return@withTransaction null
+                    if (rows.size >= MAX_EVIDENCE_ROWS) {
+                        trace("isrc_evidence_limit")
+                        return@withTransaction null
+                    }
                     val candidates = rows.mapNotNull { row ->
                         val asset = dao.mediaAssetById(row.mediaAssetId) ?: return@mapNotNull null
                         val recording = dao.recordingById(asset.recordingId) ?: return@mapNotNull null
@@ -90,10 +117,16 @@ internal class CatalogLibraryLocalIdentityRepository(
                     }
                     if (candidates.size != rows.size ||
                         candidates.map { it.recordingId }.distinct().size != 1
-                    ) return@withTransaction null
+                    ) {
+                        trace("isrc_evidence_conflict")
+                        return@withTransaction null
+                    }
                     val recordingId = uniqueCatalogLocalMetadataRecording(
                         reference, candidates, requireDuration = false,
-                    ) ?: return@withTransaction null
+                    ) ?: run {
+                        trace("isrc_metadata_unresolved")
+                        return@withTransaction null
+                    }
 
                     // Multiple local copies of one canonical Recording are
                     // fine; the queue resolver selects one asset. Different
@@ -103,13 +136,21 @@ internal class CatalogLibraryLocalIdentityRepository(
                     }
                     if (allObservations.filter { it.kind == "isrc" }
                             .map { it.externalId }.distinct() != listOf(code)
-                    ) return@withTransaction null
+                    ) {
+                        trace("isrc_identity_conflict")
+                        return@withTransaction null
+                    }
                     if (allObservations.filter { it.kind == "musicbrainz-recording" }
                             .map { it.externalId }.distinct().size > 1
-                    ) return@withTransaction null
-
-                    if (!localIdentityEvidenceAgrees(reference, recordingId))
+                    ) {
+                        trace("isrc_mbid_conflict")
                         return@withTransaction null
+                    }
+
+                    if (!localIdentityEvidenceAgrees(reference, recordingId)) {
+                        trace("isrc_identity_conflict")
+                        return@withTransaction null
+                    }
                     // Persist only typed recording IDs with independent ISRC
                     // corroboration. iTunes may omit ISRC; those results must
                     // remain provisional and never manufacture a provider link.
@@ -133,6 +174,7 @@ internal class CatalogLibraryLocalIdentityRepository(
                             )
                         })
                     }
+                    trace("isrc_match")
                     return@withTransaction recordingId
                 }
             }
@@ -152,16 +194,29 @@ internal class CatalogLibraryLocalIdentityRepository(
             val durationMatch = if (duration != null) uniqueCatalogLocalMetadataRecording(
                 reference, candidates, candidateLimit = MAX_METADATA_CANDIDATES,
             ) else null
+            val albumCandidates = if (durationMatch == null && album != null)
+                dao.catalogLibraryAlbumCandidates(album, reference.trackNumber)
+            else emptyList()
+            if (albumCandidates.size >= MAX_METADATA_CANDIDATES) {
+                trace("album_candidate_limit")
+                return@withTransaction null
+            }
             val albumMatch = if (durationMatch == null && album != null)
                 uniqueCatalogLocalMetadataRecording(
-                    reference, dao.catalogLibraryAlbumCandidates(album, reference.trackNumber),
+                    reference, albumCandidates,
                     requireDuration = false, candidateLimit = MAX_METADATA_CANDIDATES,
                     allowMissingLocalDuration = true,
                 )
             else null
+            if (durationMatch == null && album != null && albumMatch == null) {
+                trace(if (albumCandidates.isEmpty()) "album_candidates_empty" else "album_metadata_unresolved")
+            }
             val recordingId = durationMatch ?: albumMatch
             if (recordingId == null) {
-                trace(if (duration == null && album == null) "corroboration_missing" else "metadata_no_unique_match")
+                if (duration == null && album == null) trace("corroboration_missing")
+                else if (durationMatch == null && album == null) {
+                    trace(if (candidates.isEmpty()) "duration_candidates_empty" else "duration_metadata_unresolved")
+                }
                 return@withTransaction null
             }
             if (!localIdentityEvidenceAgrees(reference, recordingId)) {
@@ -188,7 +243,8 @@ internal class CatalogLibraryLocalIdentityRepository(
         val rows = dao.localRecordingIdentityEvidence(
             "musicbrainz-recording", reference.externalId,
         )
-        if (rows.isEmpty() || rows.size >= MAX_EVIDENCE_ROWS) return null
+        if (rows.isEmpty()) { trace("embedded_mbid_evidence_missing"); return null }
+        if (rows.size >= MAX_EVIDENCE_ROWS) { trace("embedded_mbid_evidence_limit"); return null }
         val candidates = rows.mapNotNull { row ->
             val asset = dao.mediaAssetById(row.mediaAssetId) ?: return@mapNotNull null
             val recording = dao.recordingById(asset.recordingId) ?: return@mapNotNull null
@@ -201,11 +257,14 @@ internal class CatalogLibraryLocalIdentityRepository(
         }
         if (candidates.size != rows.size ||
             candidates.map { it.recordingId }.distinct().size != 1
-        ) return null
+        ) { trace("embedded_mbid_evidence_conflict"); return null }
         val recordingId = uniqueCatalogLocalMetadataRecording(
             reference, candidates, requireDuration = false,
-        ) ?: return null
-        if (!localIdentityEvidenceAgrees(reference, recordingId)) return null
+        ) ?: run { trace("embedded_mbid_metadata_unresolved"); return null }
+        if (!localIdentityEvidenceAgrees(reference, recordingId)) {
+            trace("embedded_mbid_identity_conflict")
+            return null
+        }
 
         // Persist only a verified provider alias, scoped to each exact asset
         // fingerprint. Never merge canonical Recording rows from an embedded tag.
@@ -217,6 +276,7 @@ internal class CatalogLibraryLocalIdentityRepository(
                 reference.externalId, source.sourceFingerprint,
             )
         })
+        trace("embedded_mbid_match")
         return recordingId
     }
 
