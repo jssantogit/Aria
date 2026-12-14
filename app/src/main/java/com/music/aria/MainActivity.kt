@@ -1831,6 +1831,7 @@ private fun AriaApp(
     val executeMusicBrainzCatalog = rememberMusicBrainzCatalogAction(controller)
     val executeCatalogLibraryTrack = com.music.aria.ui.screens.rememberCatalogLibraryTrackAction(controller)
     val executeCatalogLibraryCollection = com.music.aria.ui.screens.rememberCatalogLibraryCollectionAction(controller)
+    val executeCatalogLibraryCollectionIntent = com.music.aria.ui.screens.rememberCatalogLibraryCollectionIntentAction(controller)
     val player = rememberPlayerState(controller)
     val recoveryNotice by PlaybackRecoveryNotices.notice.collectAsStateWithLifecycle()
     // A resume in a party is performed on the instant the server schedules, not
@@ -2501,32 +2502,52 @@ private fun AriaApp(
 
     fun runAmsCardCollectionAction(id: String, title: String,
         action: com.music.aria.ui.screens.AmsCollectionPlaybackAction, isCurrent: () -> Boolean) {
-        fun permitted() = isCurrent() && !CastController.state.value.casting &&
-            !ListenTogether.state.value.inParty &&
-            com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+        fun permitted() = isCurrent() && !showSettings && !CastController.state.value.casting &&
+            !ListenTogether.state.value.inParty
         if (!permitted()) return
         val request = ++amsCardActionGeneration
-        val playbackGeneration = playRequestGeneration
+        val playbackGeneration = ++playRequestGeneration
         scope.launch {
             if (!permitted()) return@launch
-            val songs = viewModel.loadAmsCollectionPreviews(id)
+            val payload = viewModel.loadAmsCollectionPlayback(id)
+            fun current() = request == amsCardActionGeneration &&
+                playbackGeneration == playRequestGeneration && permitted() &&
+                payload?.isCurrent?.invoke() == true && !refusedByHost()
             if (request != amsCardActionGeneration || playbackGeneration != playRequestGeneration ||
                 !permitted() || refusedByHost()) return@launch
-            if (songs.isEmpty()) {
+            if (payload == null) {
                 Toast.makeText(context,context.getString(R.string.no_tracks_here),Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val source = QueueSource(title,PlaybackSourceType.BROWSE,id)
-            val stamped = songs.map { it.copy(playbackSource=title,playbackSourceType=PlaybackSourceType.BROWSE,playbackSourceId=id) }
-            when (action) {
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.PLAY -> playFrom(stamped,0,source)
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE -> {
-                    QueueShuffle.enableForNextQueue()
-                    playFrom(stamped,stamped.indices.random(),source)
+            val fallback: () -> Unit = fallback@{
+                if (!current()) return@fallback
+                val songs = payload.previews
+                if (songs.isEmpty() ||
+                    !com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
+                    Toast.makeText(context,context.getString(R.string.no_tracks_here),Toast.LENGTH_SHORT).show()
+                    return@fallback
                 }
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.NEXT -> playSongsNext(stamped)
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.QUEUE -> addSongsToQueue(stamped)
+                val source = QueueSource(title,PlaybackSourceType.BROWSE,id)
+                val stamped = songs.map { it.copy(playbackSource=title,playbackSourceType=PlaybackSourceType.BROWSE,playbackSourceId=id) }
+                when (action) {
+                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.PLAY -> playFrom(stamped,0,source)
+                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE -> {
+                        QueueShuffle.enableForNextQueue()
+                        playFrom(stamped,stamped.indices.random(),source)
+                    }
+                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.NEXT -> playSongsNext(stamped)
+                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.QUEUE -> addSongsToQueue(stamped)
+                }
             }
+            val intent = when (action) {
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.PLAY,
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE -> CanonicalCollectionIntent.PLAY_NOW
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.NEXT -> CanonicalCollectionIntent.ADD_NEXT
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.QUEUE -> CanonicalCollectionIntent.ADD_TO_QUEUE
+            }
+            executeCatalogLibraryCollectionIntent(payload.references, intent, false,
+                action == com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE,
+                ::current, fallback)
         }
     }
 
