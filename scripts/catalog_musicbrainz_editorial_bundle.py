@@ -119,6 +119,17 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
             tier=row.get("tiers",{}).get(str(target))
             if not isinstance(tier,dict) or tier.get("cap")!=CAP:
                 raise ValueError("recommended target has no compatible measured tier: "+route)
+            group_metrics=row.get("recommended_release_group_diversity")
+            if not isinstance(group_metrics,dict) or group_metrics!=tier.get("release_group_diversity"):
+                raise ValueError("recommendation release-group evidence differs from selected tier: "+route)
+            group_count=group_metrics.get("distinct_release_groups")
+            album_count=group_metrics.get("distinct_album_groups")
+            memberships=group_metrics.get("release_group_memberships")
+            if (group_metrics.get("recordings")!=tier.get("complete_tier_candidates")
+                    or type(group_count) is not int or group_count<1
+                    or type(album_count) is not int or not 0<=album_count<=group_count
+                    or type(memberships) is not int or memberships<group_count):
+                raise ValueError("recommended release-group metrics are inconsistent: "+route)
             if (row.get("recommended_candidate_rows")!=tier.get("complete_tier_candidates")
                     or row.get("recommended_distinct_artists")!=tier.get("diversity",{}).get("distinct_artists")
                     or row.get("recommended_artist_floor_reached")!=tier.get("artist_floor_8_possible")
