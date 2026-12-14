@@ -4874,6 +4874,65 @@ private fun AriaApp(
                         val artistFeaturedRelease = rememberCanonicalPublicArtistFeaturedRelease(
                             viewModel, publicArtistMbid,
                         )
+                        val canonicalDetailState = viewModel.canonicalDetail.collectAsStateWithLifecycle().value
+                        val canonicalTracksForPage = com.music.aria.ui.canonicalNativeDetailTracksForPage(
+                            page.browseId, artistPublicTop, canonicalDetailState,
+                        )
+                        fun canonicalPlaybackIsCurrent(route: String, generation: Long): Boolean =
+                            generation == playRequestGeneration && selectedTab == tabAtCanonicalPlayback &&
+                                viewModel.detailStack.value.lastOrNull()?.browseId == route &&
+                                !showSettings && !CastController.state.value.casting &&
+                                !ListenTogether.state.value.inParty
+                        val tabAtCanonicalPlayback = selectedTab
+                        fun playCanonicalRecording(row: com.music.aria.ui.screens.CanonicalCatalogSearchRow) {
+                            val routeAtTap = page.browseId
+                            if (!row.musicBrainzId.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))) return
+                            val generation = ++playRequestGeneration
+                            executeCatalogLibraryTrack(
+                                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                    "musicbrainz", row.musicBrainzId, row.title,
+                                    row.subtitle.orEmpty(), row.durationMs,
+                                ),
+                                CanonicalCollectionIntent.PLAY_NOW,
+                                { canonicalPlaybackIsCurrent(routeAtTap, generation) },
+                                {
+                                    android.widget.Toast.makeText(
+                                        context, "Faixa indisponível na biblioteca.",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
+                        fun playCanonicalCollection(
+                            rows: List<com.music.aria.ui.screens.CanonicalCatalogSearchRow>,
+                            shuffle: Boolean,
+                        ) {
+                            val routeAtTap = page.browseId
+                            val references = rows.mapNotNull { row ->
+                                row.musicBrainzId.takeIf {
+                                    it.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+                                }?.let { mbid ->
+                                    com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                        "musicbrainz", mbid, row.title, row.subtitle.orEmpty(), row.durationMs,
+                                    )
+                                }
+                            }
+                            if (references.isEmpty()) {
+                                android.widget.Toast.makeText(context,
+                                    "Nenhuma faixa identificada para reprodução.", android.widget.Toast.LENGTH_SHORT).show()
+                                return
+                            }
+                            val generation = ++playRequestGeneration
+                            executeCatalogLibraryCollection(
+                                references, requireFirst = false, shuffle = shuffle,
+                                isCurrent = { canonicalPlaybackIsCurrent(routeAtTap, generation) },
+                                onUnavailable = {
+                                    android.widget.Toast.makeText(context,
+                                        "Nenhuma faixa do álbum está disponível na biblioteca.",
+                                        android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                        }
                         DetailScreen(
                             page = page,
                             appleGroupCardPromotions =
@@ -4947,15 +5006,9 @@ private fun AriaApp(
                             },
                             songSort = songSort,
                             folder = folder,
-                            canonicalTracks = com.music.aria.ui
-                                .canonicalNativeDetailTracksForPage(
-                                    page.browseId,
-                                    artistPublicTop,
-                                    viewModel.canonicalDetail.collectAsStateWithLifecycle().value,
-                                ),
-                            onCanonicalTrackPlay = { mbid ->
-                                executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.PLAY_NOW)
-                            },
+                            canonicalTracks = canonicalTracksForPage,
+                            onCanonicalTrackPlay = ::playCanonicalRecording,
+                            onCanonicalCollectionPlay = ::playCanonicalCollection,
                             onCanonicalTrackHold = { recording ->
                                 val origin = LongPressOrigin.consume()
                                 if (origin != null) {

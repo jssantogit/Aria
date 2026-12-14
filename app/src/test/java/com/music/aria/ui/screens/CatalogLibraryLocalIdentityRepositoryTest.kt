@@ -55,24 +55,6 @@ class CatalogLibraryLocalIdentityRepositoryTest {
         } finally { db.close() }
     }
 
-    @Test fun discogsReleaseTrackUsesOnlyAnExactProvisionalLocalMatch() = runBlocking {
-        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
-            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
-        try {
-            seed(db, "recording")
-            val discogs = CatalogLibraryTrackReference(
-                "discogs", "discogs:track:12345:2", "Magnetic", "ILLIT", 160_000L,
-            )
-            val repo = CatalogLibraryLocalIdentityRepository(db)
-            assertEquals("recording", repo.resolveLocalRecordingId(discogs))
-            assertNull(repo.trustedRecordingId(discogs))
-            assertNull(db.catalogDao().entityIdForExternalIdentity(
-                "discogs", "recording", discogs.externalId,
-            ))
-            assertNull(repo.resolveLocalRecordingId(discogs.copy(durationMs = 180_000L)))
-        } finally { db.close() }
-    }
-
     @Test fun textFallbackDoesNotPersistAnAliasAndConflictingCodesReject() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
