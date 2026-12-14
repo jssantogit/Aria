@@ -4260,6 +4260,13 @@ data class MusicBrainzGenreDiscoverySession(
         }
     }
 
+    internal fun isPublicPlaylistPlaybackAllowed(): Boolean {
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.PUBLIC_PLAYLISTS, BuiltInProviderKeys.LISTENBRAINZ)
+            ?: return false
+        return gate.accept(ticket)
+    }
+
     internal fun loadCanonicalPublicPlaylistDetail(selected: ListenBrainzPublicPlaylist) {
         val startedNanos = System.nanoTime()
         val generation = publicPlaylistDetailEpoch.next()
