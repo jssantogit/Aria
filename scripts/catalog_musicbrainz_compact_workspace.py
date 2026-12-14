@@ -15,6 +15,7 @@ CREATE TABLE artist(id INTEGER PRIMARY KEY,gid TEXT NOT NULL);
 CREATE TABLE artist_credit(id INTEGER PRIMARY KEY,artist_count INTEGER NOT NULL);
 CREATE TABLE artist_credit_name(artist_credit INTEGER,position INTEGER,artist INTEGER,PRIMARY KEY(artist_credit,position)) WITHOUT ROWID;
 CREATE TABLE fast_association(tag INTEGER NOT NULL,votes INTEGER NOT NULL,recording INTEGER NOT NULL,artist_credit INTEGER NOT NULL,PRIMARY KEY(tag,votes,recording)) WITHOUT ROWID;
+CREATE TABLE recording_release_group(recording INTEGER NOT NULL,release_group INTEGER NOT NULL,primary_type TEXT NOT NULL CHECK(primary_type IN ('Album','EP','Single')),PRIMARY KEY(recording,release_group)) WITHOUT ROWID;
 CREATE TABLE workspace_genre(tag TEXT PRIMARY KEY,gid TEXT NOT NULL UNIQUE) WITHOUT ROWID;
 CREATE TABLE workspace_tier(tag TEXT,votes INTEGER,n INTEGER,PRIMARY KEY(tag,votes)) WITHOUT ROWID;
 """
@@ -45,6 +46,24 @@ def compact(source,destination):
             db.execute("""INSERT INTO main.artist
                 SELECT a.id,a.gid FROM src.artist a
                 JOIN (SELECT DISTINCT artist FROM main.artist_credit_name) n ON n.artist=a.id""")
+            # Preserve only eligible recording/group pairs; discard raw edition
+            # and track tables. Multiple pressings of a group count once.
+            db.execute("""INSERT INTO main.recording_release_group
+                SELECT e.recording,rg.id,rgpt.name
+                FROM src.fast_eligible e
+                JOIN src.track tr ON tr.recording=e.recording
+                JOIN src.medium m ON m.id=tr.medium
+                JOIN src."release" rel ON rel.id=m.release
+                JOIN src.release_status rs ON rs.id=rel.status AND rs.name='Official'
+                JOIN src.release_group rg ON rg.id=rel.release_group
+                JOIN src.release_group_primary_type rgpt ON rgpt.id=rg.type
+                WHERE tr.position>0 AND tr.is_data_track=0
+                  AND rgpt.name IN ('Album','EP','Single')
+                GROUP BY e.recording,rg.id,rgpt.name""")
+            if db.execute("""SELECT 1 FROM src.fast_eligible e
+                WHERE NOT EXISTS (SELECT 1 FROM main.recording_release_group g
+                                  WHERE g.recording=e.recording) LIMIT 1""").fetchone():
+                raise ValueError("incomplete compact release-group membership")
             for table in ("workspace_genre","workspace_tier","tag","fast_association"):
                 for left,right in (("main","src"),("src","main")):
                     if db.execute(f'SELECT * FROM {left}."{table}" EXCEPT SELECT * FROM {right}."{table}" LIMIT 1').fetchone():
