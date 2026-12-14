@@ -49,7 +49,7 @@ internal fun CanonicalPublicPlaylistSortMenu(
 /**
  * ListenBrainz public playlists use the same native entity action rows as
  * owned/source-backed playlists. Public MBIDs grant metadata actions and
- * import of verified recording labels, never queue/play capabilities.
+ * import of verified recording labels; playback must resolve local assets.
  */
 @Composable
 internal fun CanonicalPublicPlaylistOverflowMenu(
@@ -59,6 +59,7 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
     hazeState: dev.chrisbanes.haze.HazeState,
     anchorBounds: androidx.compose.ui.unit.IntRect? = null,
     onSettings: () -> Unit,
+    onLocalCollectionAction: ((com.music.aria.playback.CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val repository = remember(context) {
@@ -108,6 +109,18 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     fromCard = false,
                 ),
                 presentation = SongActionsPresentation.Menu,
+                onPlay = onLocalCollectionAction?.let { action ->
+                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.PLAY_NOW, false) }
+                },
+                onShuffle = onLocalCollectionAction?.let { action ->
+                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.PLAY_NOW, true) }
+                },
+                onPlayNext = onLocalCollectionAction?.let { action ->
+                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.ADD_NEXT, false) }
+                },
+                onAddToQueue = onLocalCollectionAction?.let { action ->
+                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.ADD_TO_QUEUE, false) }
+                },
                 onAddToPlaylist = if (ratingTarget != null) {
                     { onDismiss(); importing = true }
                 } else null,
@@ -146,8 +159,7 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     }
                 } else null,
                 viewSourceLabel = "Ver no ListenBrainz",
-                // No onPlay/onShuffle/onPlayNext/onAddToQueue or Download:
-                // ListenBrainz playlist metadata is not an audio provider.
+                // Download remains out of scope; source metadata is not audio.
             )
             com.music.aria.FrostedMenuRow(
                 label = "Configurações",
