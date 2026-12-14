@@ -40,6 +40,19 @@ class AdaptiveLiveSampleTest(unittest.TestCase):
         self.assertEqual(["r&b", "hip hop"], diverse)
         self.assertTrue(set(diverse) <= set(live))
 
+    def test_lower_album_concentration_breaks_a_diversity_count_tie(self):
+        props, inv, div = self.fixture()
+        div["categories"][1]["recommended_release_group_diversity"].update({
+            "distinct_release_groups":8,"distinct_album_groups":6,
+            "largest_album_group_share":0.05,"largest_release_group_share":0.1,
+        })
+        div["categories"][0]["recommended_release_group_diversity"].update({
+            "largest_album_group_share":0.5,"largest_release_group_share":0.75,
+        })
+        live, diverse = select(props, inv, div, 3, 1)
+        self.assertEqual(["r&b"], diverse)
+        self.assertEqual(3,len(live))
+
     def test_missing_release_group_evidence_fails_closed(self):
         props, inv, div = self.fixture()
         div["categories"][0].pop("recommended_release_group_diversity")

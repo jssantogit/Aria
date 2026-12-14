@@ -36,11 +36,16 @@ def select(properties, inventory, diversity, live_count=12, diversity_count=3):
             raise ValueError("missing recommended release-group evidence")
         group_count = group.get("distinct_release_groups")
         album_count = group.get("distinct_album_groups")
+        album_share = group.get("largest_album_group_share")
+        release_share = group.get("largest_release_group_share")
         if (group.get("recordings") != row["recommended_candidate_rows"]
                 or not isinstance(group_count, int) or group_count < 1
                 or not isinstance(album_count, int) or not 0 <= album_count <= group_count
                 or not isinstance(group.get("release_group_memberships"), int)
-                or group["release_group_memberships"] < group_count):
+                or group["release_group_memberships"] < group_count
+                or (album_count == 0 and album_share is not None)
+                or (album_count > 0 and (not isinstance(album_share, (int,float)) or not 0 <= album_share <= 1))
+                or not isinstance(release_share, (int,float)) or not 0 <= release_share <= 1):
             raise ValueError("inconsistent recommended release-group evidence")
         tags[tag] = row
     if inventory_routes != set(by_route):
@@ -68,6 +73,9 @@ def select(properties, inventory, diversity, live_count=12, diversity_count=3):
     eligible.sort(key=lambda tag: (
         -tags[tag]["recommended_release_group_diversity"]["distinct_album_groups"],
         -tags[tag]["recommended_release_group_diversity"]["distinct_release_groups"],
+        (tags[tag]["recommended_release_group_diversity"]["largest_album_group_share"]
+         if tags[tag]["recommended_release_group_diversity"]["largest_album_group_share"] is not None else 1.0),
+        tags[tag]["recommended_release_group_diversity"]["largest_release_group_share"],
         -tags[tag]["recommended_distinct_artists"],
         preferred_rank.get(tag, len(PREFERRED)), tag,
     ))
