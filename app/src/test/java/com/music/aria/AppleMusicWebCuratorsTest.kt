@@ -7,6 +7,57 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppleMusicWebCuratorsTest {
+    @Test fun expandedStyleSeedsRequireExactPublicIdentityCreditAndPlaylistType() {
+        val fixtures = mapOf(
+            "arabic pop" to listOf(
+                AppleMusicWebItem("pl.13ed4275930a49a3840a9ea81913cc63",
+                    AppleMusicWebKind.PLAYLIST,"br","Pop árabe: essenciais",
+                    artistName="Apple Music: árabe",playlistType="editorial"),
+                AppleMusicWebItem("pl.6fcb091df0ea47ba8226a0c45ec3a060",
+                    AppleMusicWebKind.PLAYLIST,"br","Pop árabe: hits",
+                    artistName="Apple Music: árabe",playlistType="editorial"),
+            ),
+            "uplifting trance" to listOf(
+                AppleMusicWebItem("pl.11e22f7be86b45e5aa78071fad254c08",
+                    AppleMusicWebKind.PLAYLIST,"br","Uplifting & Euphoric Trance",
+                    artistName="Enhanced Music",playlistType="external"),
+                AppleMusicWebItem("pl.9267a69da5b845a5a6ab6bb3278bc6da",
+                    AppleMusicWebKind.PLAYLIST,"br","Uplifting Trance - Pure Euphoria & Energy",
+                    artistName="Black Hole Recordings",playlistType="external"),
+            ),
+            "música caipira" to listOf(
+                AppleMusicWebItem("pl.49e0acaa794846e5b339eabe5cacdc4e",
+                    AppleMusicWebKind.PLAYLIST,"br","Música caipira: essenciais",
+                    artistName="Apple Music",playlistType="editorial"),
+            ),
+        )
+        assertEquals(40,amsEditorialBaselineStyleParents.size)
+        assertEquals(3,amsEditorialExpandedStyleParents.size)
+        assertEquals(fixtures.keys,amsEditorialExpandedStyleParents.keys)
+        for ((tag,items) in fixtures) {
+            assertTrue(amsSupportsEditorialTag(tag))
+            assertEquals(items.map { it.id }.toSet(),amsStylePublicPlaylistCandidates(tag,"br").toSet())
+            assertTrue(amsStylePublicPlaylistCandidates(tag,"us").isEmpty())
+            for (item in items) {
+                assertTrue(amsVerifiedSearchedStylePlaylist(item,tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(title="Wrong title"),tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(artistName="Wrong curator"),tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(
+                    item.copy(playlistType=if(item.playlistType=="external") "editorial" else "external"),tag,"br"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item.copy(storefront="us"),tag,"us"))
+                assertFalse(amsVerifiedSearchedStylePlaylist(item,"death metal","br"))
+                assertFalse(amsVerifiedExpandedStylePlaylist(item.copy(id="pl.unknown"),tag,"br"))
+            }
+        }
+        assertFalse(amsSupportsEditorialTag("p-pop"))
+        assertTrue(appleMusicWebGenreNameMatches("Pop árabe","arabic pop"))
+        assertFalse(appleMusicWebGenreNameMatches("Pop","arabic pop"))
+        assertFalse(appleMusicWebGenreNameMatches("Arabic","arabic pop"))
+        assertFalse(appleMusicWebGenreNameMatches("Trance","uplifting trance"))
+        assertFalse(appleMusicWebGenreNameMatches("Sertanejo","música caipira"))
+        assertFalse(appleMusicWebGenreNameMatches("Sertanejo raiz","música caipira"))
+    }
+
     private val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
     private val search = ProviderCapability.CATALOG_SEARCH
     private val editorial = ProviderCapability.EDITORIAL_DISCOGRAPHY
@@ -64,6 +115,156 @@ class AppleMusicWebCuratorsTest {
         assertNull(appleMusicWebPublicCuratorReference("br","folk"))
         assertTrue("R&B" in appleMusicWebCuratorQueries("rnb"))
         assertTrue("eletrônica" in appleMusicWebCuratorQueries("electronic"))
+    }
+
+    @Test fun sparseSubgenrePlaylistQueriesOnlyNominateExactVerifiedTitles() {
+        assertTrue("death metal hits" in amsStylePlaylistDiscoveryQueries("death metal"))
+        assertTrue("technical death metal" in amsStylePlaylistDiscoveryQueries("death metal"))
+        assertEquals(listOf("jazz fusion", "fusion jazz"), amsStyleDiscoveryQueries("jazz fusion"))
+        assertTrue("fusion jazz" in amsStylePlaylistDiscoveryQueries("jazz fusion"))
+        assertTrue("jazz fusion hits" in amsStylePlaylistDiscoveryQueries("jazz fusion"))
+        assertTrue("jazz rock essentials" in amsStylePlaylistDiscoveryQueries("jazz fusion"))
+        assertTrue(amsExactStylePlaylistTitle("Death Metal Hits", "death metal"))
+        assertTrue(amsExactStylePlaylistTitle("Jazz Fusion Hits", "jazz fusion"))
+        assertTrue(amsExactStylePlaylistTitle("Fusion Jazz Hits", "jazz fusion"))
+        assertTrue(amsExactStylePlaylistTitle("Technical death metal: essenciais", "death metal"))
+        assertTrue(amsExactStylePlaylistTitle("Fusion: Jazz-Rock in the '70s", "jazz fusion"))
+        assertFalse(amsExactStylePlaylistTitle("Jazz Rock Hits", "jazz fusion"))
+        assertFalse(amsExactStylePlaylistTitle("Jazz rock: essenciais", "jazz fusion"))
+        assertFalse(amsExactStylePlaylistTitle("Deathcore: essenciais", "death metal"))
+        assertFalse(amsExactStylePlaylistTitle("Black Metal Hits", "death metal"))
+    }
+
+    @Test fun sparsePlaylistCandidateOrderingKeepsAllExactSeedsInsideBound() {
+        val death = amsStylePrimaryPlaylistCandidates(
+            "death metal","br",listOf("search-1","search-2","search-3"),emptySet(),
+        )
+        assertEquals(listOf(
+            "search-1","search-2",
+            "pl.018ddac105ed408187a8f1297570a08d",
+            "pl.09be37a1c57d408ca9308e6fe0b640c7",
+            "pl.1056bc6abc6c40f396e35b6a836679b9",
+            "pl.642867a8628840ac89b53163dcd4ad91",
+        ),death)
+        val jazz = amsStylePrimaryPlaylistCandidates(
+            "jazz fusion","br",listOf("search-1","search-2","search-3"),emptySet(),
+        )
+        assertEquals(listOf(
+            "search-1","search-2",
+            "pl.9679c739b5bd40dc847bd212c03d5567",
+            "pl.a0d04141a1a54fb7981090431f6e60c3",
+            "pl.f20c60696db248228236e39cf75fd440",
+        ),jazz)
+        val excludingFirstSeed = amsStylePrimaryPlaylistCandidates(
+            "jazz fusion","br",listOf("search-1","search-2","search-3"),
+            setOf("apple_music_web:br:playlist:pl.9679c739b5bd40dc847bd212c03d5567"),
+        )
+        assertFalse("pl.9679c739b5bd40dc847bd212c03d5567" in excludingFirstSeed)
+        assertTrue("pl.f20c60696db248228236e39cf75fd440" in excludingFirstSeed)
+        assertTrue(amsStylePrimaryPlaylistCandidates("jazz fusion","us",emptyList(),emptySet()).isEmpty())
+    }
+
+    @Test fun sparseSubgenresGetLargerBoundedPlaylistBudgetAndRequireActualYield() {
+        assertEquals(150,AMS_STYLE_PLAYLIST_HYDRATION_ID_BUDGET)
+        assertEquals(6,amsStylePrimaryPlaylistCandidateLimit("death metal"))
+        assertEquals(5,amsStylePrimaryPlaylistCandidateLimit("jazz fusion"))
+        assertEquals(4,amsStylePrimaryPlaylistCandidateLimit("indie pop"))
+        assertEquals(1,amsStylePlaylistMinimumCount("música caipira"))
+        assertEquals(2,amsStylePlaylistMinimumCount("arabic pop"))
+        assertEquals(2,amsStylePlaylistMinimumCount("uplifting trance"))
+        assertFalse(amsStylePlaylistYieldSatisfied(2,24,0))
+        assertFalse(amsStylePlaylistYieldSatisfied(2,11,12))
+        assertFalse(amsStylePlaylistYieldSatisfied(1,24,12))
+        assertTrue(amsStylePlaylistYieldSatisfied(2,12,12))
+        assertTrue(amsStylePlaylistYieldSatisfied(3,18,15,3))
+        assertFalse(amsStylePlaylistCoverageSatisfied(2,12,12,4,4))
+        assertFalse(amsStylePlaylistCoverageSatisfied(2,12,12,8,3))
+        assertTrue(amsStylePlaylistCoverageSatisfied(2,12,12,8,4))
+        assertTrue(amsStylePlaylistCoverageSatisfied(3,24,18,10,5,3))
+        assertTrue(amsStylePlaylistCoverageSatisfied(1,24,12,8,4,amsStylePlaylistMinimumCount("música caipira")))
+        assertFalse(amsStylePlaylistCoverageSatisfied(1,24,12,7,4,amsStylePlaylistMinimumCount("música caipira")))
+        assertFalse(amsStylePlaylistCoverageSatisfied(1,24,12,8,3,amsStylePlaylistMinimumCount("música caipira")))
+    }
+
+    @Test fun verifiedBrazilianDeathMetalAndJazzFusionPlaylistsAreNominatedByExactIdentity() {
+        val deathId = "pl.018ddac105ed408187a8f1297570a08d"
+        val technicalDeathId = "pl.09be37a1c57d408ca9308e6fe0b640c7"
+        val jazzId = "pl.9679c739b5bd40dc847bd212c03d5567"
+        val fusionJazzRockId = "pl.a0d04141a1a54fb7981090431f6e60c3"
+        val jazzRockFallbackId = "pl.f20c60696db248228236e39cf75fd440"
+        val folkId = "pl.ad5fb94a637445e7913da978dbe91e55"
+        val indiePopId = "pl.9d8a8fd0612545f88a509e396c4f1d12"
+        val baroqueId = "pl.4f94ca7ffe7d48538bd0e2606f1d3bbb"
+        assertEquals(listOf(deathId, technicalDeathId), amsStylePublicPlaylistCandidates("death metal", "br"))
+        assertEquals(listOf(jazzId, fusionJazzRockId, jazzRockFallbackId), amsStylePublicPlaylistCandidates("jazz fusion", "br"))
+        assertEquals(listOf(folkId), amsStylePublicPlaylistCandidates("indie folk", "br"))
+        assertEquals(listOf(indiePopId), amsStylePublicPlaylistCandidates("indie pop", "br"))
+        assertEquals(listOf(baroqueId), amsStylePublicPlaylistCandidates("baroque", "br"))
+        assertTrue(amsStylePublicPlaylistCandidates("death metal", "us").isEmpty())
+        val death = AppleMusicWebItem(
+            deathId, AppleMusicWebKind.PLAYLIST, "br", "Death metal: essenciais",
+            artistName = "Apple Music Metal", playlistType = "editorial",
+        )
+        val technicalDeath = AppleMusicWebItem(
+            technicalDeathId, AppleMusicWebKind.PLAYLIST, "br", "Technical death metal: essenciais",
+            artistName = "Apple Music Metal", playlistType = "editorial",
+        )
+        val jazz = AppleMusicWebItem(
+            jazzId, AppleMusicWebKind.PLAYLIST, "br", "Pioneiros do jazz fusion",
+            artistName = "Apple Music", playlistType = "editorial",
+        )
+        val fusionJazzRock = AppleMusicWebItem(
+            fusionJazzRockId, AppleMusicWebKind.PLAYLIST, "br", "Fusion: Jazz-Rock in the '70s",
+            artistName = "Apple Music", playlistType = "editorial",
+        )
+        val jazzRockFallback = AppleMusicWebItem(
+            jazzRockFallbackId, AppleMusicWebKind.PLAYLIST, "br", "Jazz rock: essenciais",
+            artistName = "Apple Music: jazz", playlistType = "editorial",
+        )
+        val folk = AppleMusicWebItem(
+            folkId, AppleMusicWebKind.PLAYLIST, "br", "Indie folk",
+            artistName = "Apple Music Indie", playlistType = "editorial",
+        )
+        val indiePop = AppleMusicWebItem(
+            indiePopId, AppleMusicWebKind.PLAYLIST, "br", "Indie Pop Essentials",
+            artistName = "Apple Music Alternative", playlistType = "editorial",
+        )
+        val baroque = AppleMusicWebItem(
+            baroqueId, AppleMusicWebKind.PLAYLIST, "br", "Baroque Essentials",
+            artistName = "Apple Music Baroque", playlistType = "editorial",
+        )
+        assertTrue(amsVerifiedSearchedStylePlaylist(death, "death metal", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(technicalDeath, "death metal", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(jazz, "jazz fusion", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(fusionJazzRock, "jazz fusion", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(jazzRockFallback, "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazzRockFallback.copy(id = "pl.unverified"), "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazzRockFallback.copy(artistName = "Apple Music"), "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(technicalDeath.copy(title = "Deathcore: essenciais"), "death metal", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(fusionJazzRock.copy(artistName = "User"), "jazz fusion", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(folk, "indie folk", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(indiePop, "indie pop", "br"))
+        assertTrue(amsVerifiedSearchedStylePlaylist(baroque, "baroque", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(storefront = "us"), "jazz fusion", "br"))
+        assertFalse(amsVerifiedSearchedStylePlaylist(jazz.copy(playlistType = "user"), "jazz fusion", "br"))
+    }
+
+    @Test fun parentCuratorRejectionReasonsSeparateIdentityFromMissingGenreEvidence() {
+        val parent = AppleMusicWebCuratorRef("976439543","br","Apple Music Metal")
+        val album = AppleMusicWebItem("1",AppleMusicWebKind.ALBUM,"br","A",genreNames=listOf("Metal"))
+        val releaseRoom = AppleMusicWebRoomRef("br",null,"456","Lançamentos recentes",parent.id)
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.NO_EXACT_GENRE,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album,releaseRoom))
+        assertNull(appleMusicWebCuratedAlbumRejection(parent,"death metal",
+            album.copy(genreNames=listOf("Death Metal")),releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.WRONG_KIND,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album.copy(kind=AppleMusicWebKind.SONG),releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.WRONG_STOREFRONT,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album.copy(storefront="us"),releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.CURATOR_MISMATCH,
+            appleMusicWebCuratedAlbumRejection(parent.copy(id="999"),"death metal",album,releaseRoom))
+        assertEquals(AppleMusicWebCuratedAlbumRejectionReason.ROOM_MISMATCH,
+            appleMusicWebCuratedAlbumRejection(parent,"death metal",album,releaseRoom.copy(curatorId="999")))
     }
 
     @Test fun parentCuratorRequiresExactStyleEvidenceAndDoesNotInventAlbums() {

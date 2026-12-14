@@ -201,9 +201,10 @@ fun ProvidersScreen(
         remoteLibraryDetail != null || accountDetail != null) { back() }
 
     // Runtime, not this UI, defines which adapters and accounts are installed.
-    val inventory = ProviderRuntime.inventoryForSettings()
+    val completeInventory = ProviderRuntime.inventoryForSettings()
+    val inventory = ProviderCapabilityRegistry.visibleInventory(completeInventory)
     val policy = ProviderCapabilityPolicy(
-        descriptors = ProviderCapabilityRegistry.descriptorsFrom(inventory),
+        descriptors = ProviderCapabilityRegistry.descriptorsFrom(completeInventory),
         choices = snapshot.configured,
         health = snapshot.health,
     )
@@ -440,6 +441,7 @@ fun ProvidersScreen(
                     onOpenAccounts = { accountDetail = ProviderAccountDetail.LASTFM },
                     onOpenSoulseek = { accountDetail = ProviderAccountDetail.SOULSEEK },
                 )
+                if ("musicbrainz" in available) AriaIndexReaderCredentialForm()
             }
         }
         return
@@ -773,6 +775,7 @@ private fun ProviderCapability.organizeScopeTitle(): String = when (this) {
     ProviderCapability.ACOUSTIC_IDENTIFICATION -> "Identificação acústica"
     ProviderCapability.ARTIST_ARTWORK -> "Retratos de artistas"
     ProviderCapability.LISTENING_STATISTICS -> "Scrobbling"
+    ProviderCapability.COMMUNITY_DISCOVERY -> "Descoberta comunitária"
     ProviderCapability.PERSONAL_RECOMMENDATIONS -> "Recomendações pessoais"
     ProviderCapability.PUBLIC_PLAYLISTS -> "Playlists públicas"
     ProviderCapability.CHART_MOST_PLAYED -> "Rankings de reprodução"

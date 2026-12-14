@@ -80,10 +80,14 @@ class AmsTrackGenreAndHeroLiveTest {
             AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
                 admission=RateLimitedProviderTransport { gate })),policy)
         }
-        session.styleAudit = { println("AMS_STYLE_DISCOVERY|"+it) }
+        val aggregateOnly = System.getenv("ARIA_CATALOG_QUALITY_AGGREGATE_ONLY") == "1"
+        if (!aggregateOnly) session.styleAudit = { println("AMS_STYLE_DISCOVERY|"+it) }
+        session.styleQualityAudit = { println("AMS_STYLE_STAGE|"+it) }
         val tags=System.getenv("AMS_STYLE_RICHNESS_TAGS")?.split("|")?.filter { it.isNotBlank() }
             ?: amsEditorialStyleParents.keys.sorted()
-        assertEquals("Registered style count changed",40,amsEditorialStyleParents.size)
+        assertEquals("Baseline style count changed",40,amsEditorialBaselineStyleParents.size)
+        assertTrue(amsEditorialBaselineStyleParents.keys.intersect(amsEditorialExpandedStyleParents.keys).isEmpty())
+        assertEquals(amsEditorialBaselineStyleParents.size+amsEditorialExpandedStyleParents.size,amsEditorialStyleParents.size)
         assertTrue(tags.isNotEmpty() && tags.distinct().size==tags.size && tags.all { it in amsEditorialStyleParents })
         if (System.getenv("AMS_STYLE_RICHNESS_TAGS").isNullOrBlank())
             assertEquals(amsEditorialStyleParents.keys,tags.toSet())
@@ -91,9 +95,22 @@ class AmsTrackGenreAndHeroLiveTest {
         val observedIds=linkedMapOf<String,Set<String>>()
         for (tag in tags) {
             val start=System.nanoTime()
-            val result=try { withTimeout(150_000) { session.genre(tag,"br",refresh=true) } }
-                catch (timeout:kotlinx.coroutines.TimeoutCancellationException) {
-                    println("AMS_STYLE_RICHNESS|tag=$tag|status=timeout")
+            var attempts=0
+            val result=try { withTimeout(150_000) {
+                attempts++
+                val first=session.genre(tag,"br",refresh=true)
+                val firstOutcome=(first as? ProviderCallResult.Success)?.value
+                if (firstOutcome is AppleMusicWebOutcome.Partial) {
+                    // A second complete generation may recover an interrupted
+                    // upstream read. Never merge the two or upgrade a partial
+                    // result merely because its coverage already meets target.
+                    println("AMS_STYLE_RETRY|tag=$tag|reason=${firstOutcome.reason}")
+                    attempts++
+                    session.genre(tag,"br",refresh=true)
+                } else first
+            } } catch (timeout:kotlinx.coroutines.TimeoutCancellationException) {
+                    val elapsed=(System.nanoTime()-start)/1_000_000
+                    println("AMS_STYLE_RICHNESS|tag=$tag|status=timeout|read=unavailable|attempts=$attempts|ms=$elapsed")
                     gaps += tag; continue
                 }
             val outcome=(result as? ProviderCallResult.Success)?.value
@@ -102,26 +119,32 @@ class AmsTrackGenreAndHeroLiveTest {
                 is AppleMusicWebOutcome.Partial -> outcome.value
                 else -> null
             }
-            val shelves=page?.shelves.orEmpty()
+            val source = page?.shelves.orEmpty().map { shelf ->
+                shelf.copy(items=shelf.items.filterNot { it.browseId in page?.rejectedIds.orEmpty() })
+            }.filter { it.items.isNotEmpty() }
+            val display = com.music.aria.ui.projectCanonicalGenreDisplay(
+                tag=tag, genrePlaylists=emptyList(), playlistHeading="Playlists",
+                appleByTag=emptyMap(), musicBrainzRows=com.music.aria.data.model.UiState.Loading,
+                ordered=listOf(key), releasesHeading="Lançamentos",
+                amsByTag=mapOf(tag to com.music.aria.data.model.UiState.Success(source)),
+            )
+            val shelves=(display.state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
             val cards=shelves.flatMap { it.items }
-            fun ids(kind: AppleMusicWebKind)=cards.mapNotNull {
-                com.music.aria.ui.AppleMusicWebNativeRoute.parse(it.browseId)
-            }.filter { it.storefront=="br" && it.kind==kind }.distinct()
-            val songs=cards.mapNotNull { it.browseId }.filter { com.music.aria.ui.amsSongStorefront(it)=="br" }.distinct()
-            val albums=ids(AppleMusicWebKind.ALBUM)
-            val artists=ids(AppleMusicWebKind.ARTIST)
-            val releases=shelves.filter { it.title.startsWith("Lançamentos") }.flatMap { it.items }
-                .mapNotNull { com.music.aria.ui.AppleMusicWebNativeRoute.parse(it.browseId) }
-                .filter { it.storefront=="br" && it.kind==AppleMusicWebKind.ALBUM }.distinct()
+            val quality=measureCatalogSurface(shelves,::amsQualityKind)
             val elapsed=(System.nanoTime()-start)/1_000_000
-            val passed=songs.size>=12 && albums.size>=12 && artists.size>=8 && releases.size>=4 &&
-                shelves.count { it.items.isNotEmpty() }>=5
-            shelves.forEach { shelf ->
+            val passed=outcome is AppleMusicWebOutcome.Complete &&
+                display.editorialProvider == key && quality.meetsStyleTarget
+            val readState=when(outcome) {
+                is AppleMusicWebOutcome.Complete -> "complete"
+                is AppleMusicWebOutcome.Partial -> "partial"
+                else -> "unavailable"
+            }
+            if (!aggregateOnly) shelves.forEach { shelf ->
                 println("AMS_STYLE_RICHNESS|tag=$tag|section=${shelf.title}|items=${shelf.items.size}")
                 println("AMS_STYLE_IDS|tag=$tag|section=${shelf.title}|ids=${shelf.items.mapNotNull { it.browseId }.joinToString(",")}")
             }
             observedIds[tag]=cards.mapNotNull { it.browseId }.toSet()
-            println("AMS_STYLE_RICHNESS|tag=$tag|status=${if(passed) "rich" else "sparse"}|songs=${songs.size}|albums=${albums.size}|artists=${artists.size}|releases=${releases.size}|playlists=${ids(AppleMusicWebKind.PLAYLIST).size}|sections=${shelves.size}|artwork=${cards.count { !it.thumbnailUrl.isNullOrBlank() }}|${"ms"}=$elapsed")
+            println("AMS_STYLE_RICHNESS|tag=$tag|status=${if(passed) "rich" else "sparse"}|read=$readState|attempts=$attempts|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
             if(!passed) gaps += tag
         }
         for ((index,entry) in observedIds.entries.withIndex()) {
@@ -135,6 +158,240 @@ class AmsTrackGenreAndHeroLiveTest {
         }
         println("AMS_STYLE_RICHNESS|summary|styles=${tags.size}|passed=${tags.size-gaps.size}|gaps=${gaps.joinToString(",")}")
         assertTrue("Sparse style pages: "+gaps.joinToString(),gaps.isEmpty())
+    }
+
+    /** Route readiness is not live coverage. Inventory every canonical route
+     * without spending a network request, including the newly added shortcuts. */
+    @Test fun editorialRouteReadinessInventory() {
+        val categories = com.music.aria.ui.canonicalAllExploreGenres
+        assertEquals(categories.size, categories.map { it.tag }.distinct().size)
+        val supported = categories.count { com.music.aria.ui.appleMusicWebGenreSupported(it.tag) }
+        categories.forEach { genre ->
+            val mode = when {
+                genre.tag in amsEditorialStyleParents -> "style"
+                com.music.aria.ui.appleMusicWebGenreSupported(genre.tag) -> "curator"
+                else -> "not_configured"
+            }
+            println("AMS_EDITORIAL_ROUTE|tag=${genre.tag}|mode=$mode")
+        }
+        println("AMS_EDITORIAL_ROUTE|summary|total=${categories.size}|configured=$supported|notConfigured=${categories.size-supported}")
+    }
+
+    private fun editorialCoverageStatus(
+        role: String, read: String, admitted: Boolean, meetsStyleTarget: Boolean,
+    ): String = when {
+        read == "partial" -> "partial"
+        read != "complete" -> "unavailable"
+        !admitted -> "not_admitted"
+        role == "style" && meetsStyleTarget -> "rich"
+        role == "style" -> "below_target"
+        else -> "observed"
+    }
+
+    @Test fun primaryCuratorsAreNotJudgedByTheSubgenreTarget() {
+        assertEquals("observed", editorialCoverageStatus("curator","complete",true,false))
+        assertEquals("rich", editorialCoverageStatus("style","complete",true,true))
+        assertEquals("below_target", editorialCoverageStatus("style","complete",true,false))
+        assertEquals("partial", editorialCoverageStatus("style","partial",true,true))
+        assertEquals("not_admitted", editorialCoverageStatus("style","complete",false,true))
+    }
+
+    /** Bounded explicit batches. Unsupported, failed, partial and complete
+     * routes have distinct outcomes; only a real landing supplies counts. */
+    @Test fun editorialCoverageBatch(): Unit = runBlocking {
+        assumeTrue(System.getenv("AMS_EDITORIAL_AUDIT_LIVE") == "1")
+        val tags = requireNotNull(System.getenv("AMS_EDITORIAL_AUDIT_TAGS"))
+            .split("|").map(String::trim).filter(String::isNotEmpty)
+        require(tags.size in 1..8 && tags.distinct().size == tags.size)
+        val known = com.music.aria.ui.canonicalAllExploreGenres.map { it.tag }.toSet()
+        require(tags.all { it in known })
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val caps = setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY, ProviderCapability.CATALOG_SEARCH,
+            ProviderCapability.CHART_MOST_PLAYED)
+        val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            listOf(ProviderDescriptor(key,caps,ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(key,true,0)) }))
+        val session = com.music.aria.ui.AppleMusicWebNativeCatalogSession({ gate }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
+                admission = RateLimitedProviderTransport { gate })),policy)
+        }
+        // Aggregate-only stage diagnostics. Attempt labels keep a recovered
+        // second generation separate from the original partial snapshot.
+        var attempt = 1
+        session.styleQualityAudit = { println("AMS_STYLE_STAGE|attempt=$attempt|$it") }
+        session.styleAudit = { observation ->
+            if (observation.startsWith("playlist-rejected") ||
+                observation.startsWith("playlist-admitted")) {
+                println("AMS_STYLE_PLAYLIST|attempt=$attempt|" +
+                    observation.replace(Regex("\\bid=[^ |]+"), "id=redacted"))
+            }
+        }
+        for (tag in tags) {
+            if (!com.music.aria.ui.appleMusicWebGenreSupported(tag)) {
+                println("AMS_EDITORIAL_AUDIT|tag=$tag|read=not_configured|coverage=unknown")
+                continue
+            }
+            val start = System.nanoTime()
+            var result = kotlinx.coroutines.withTimeoutOrNull(150_000L) {
+                session.genre(tag,"br",refresh=true)
+            }
+            var attempts = 1
+            val firstOutcome = (result as? ProviderCallResult.Success)?.value
+            if (firstOutcome is AppleMusicWebOutcome.Partial &&
+                System.getenv("AMS_EDITORIAL_AUDIT_RETRY_PARTIAL") == "1") {
+                attempts = 2
+                attempt = 2
+                val retry = kotlinx.coroutines.withTimeoutOrNull(150_000L) {
+                    session.genre(tag,"br",refresh=true)
+                }
+                val retryOutcome = (retry as? ProviderCallResult.Success)?.value
+                if (retryOutcome is AppleMusicWebOutcome.Complete) {
+                    result = retry
+                    println("AMS_EDITORIAL_RETRY|tag=$tag|status=recovered|attempts=2")
+                } else {
+                    val retryStatus = when {
+                        retry == null -> "timeout"
+                        retry is ProviderCallResult.Denied -> "denied"
+                        retry is ProviderCallResult.Stale -> "stale"
+                        retry is ProviderCallResult.Failed -> "failed"
+                        retryOutcome is AppleMusicWebOutcome.Partial -> "partial"
+                        else -> "unavailable"
+                    }
+                    println("AMS_EDITORIAL_RETRY|tag=$tag|status=$retryStatus|attempts=2")
+                }
+                attempt = 1
+            }
+            val outcome = (result as? ProviderCallResult.Success)?.value
+            val page = when (outcome) {
+                is AppleMusicWebOutcome.Complete -> outcome.value
+                is AppleMusicWebOutcome.Partial -> outcome.value
+                else -> null
+            }
+            val elapsed = (System.nanoTime()-start)/1_000_000
+            if (page == null) {
+                val read = if (result == null) "timeout" else when (result) {
+                    ProviderCallResult.Denied -> "denied"
+                    ProviderCallResult.Stale -> "stale"
+                    is ProviderCallResult.Failed -> "failed"
+                    else -> "unavailable"
+                }
+                println("AMS_EDITORIAL_AUDIT|tag=$tag|read=$read|coverage=unknown|ms=$elapsed")
+                continue
+            }
+            val source = page.shelves.map { shelf ->
+                shelf.copy(items=shelf.items.filterNot { it.browseId in page.rejectedIds })
+            }.filter { it.items.isNotEmpty() }
+            val display = com.music.aria.ui.projectCanonicalGenreDisplay(
+                tag=tag, genrePlaylists=emptyList(), playlistHeading="Playlists",
+                appleByTag=emptyMap(), musicBrainzRows=com.music.aria.data.model.UiState.Loading,
+                ordered=listOf(key), releasesHeading="Lançamentos",
+                amsByTag=mapOf(tag to com.music.aria.data.model.UiState.Success(source)),
+            )
+            val shelves = (display.state as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
+            val quality = measureCatalogSurface(shelves,::amsQualityKind)
+            val read = if (outcome is AppleMusicWebOutcome.Complete) "complete" else "partial"
+            val role = if (com.music.aria.ui.canonicalExploreSubgenres.any { it.tag == tag }) "style" else "curator"
+            val status = editorialCoverageStatus(
+                role=role, read=read, admitted=display.editorialProvider==key,
+                meetsStyleTarget=quality.meetsStyleTarget,
+            )
+            println("AMS_EDITORIAL_AUDIT|tag=$tag|role=$role|read=$read|status=$status|admitted=${display.editorialProvider==key}|attempts=$attempts|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+            // Aggregate exact native route overlaps by section and semantic role.
+            // Distinct evidence roles can overlap legitimately; measure before
+            // removing any card. Do not emit native IDs or artwork URLs.
+            val routeSets = shelves.map { shelf ->
+                shelf.items.mapNotNull { card ->
+                    card.browseId?.takeIf { amsQualityKind(card) != null }
+                }.toSet()
+            }
+            for ((index, shelf) in shelves.withIndex()) {
+                val identified = shelf.items.count { it.browseId != null && amsQualityKind(it) != null }
+                val distinct = routeSets[index].size
+                println("AMS_EDITORIAL_SECTION|tag=$tag|index=$index|heading=${shelf.title}|role=${shelf.catalogRole}|identified=$identified|distinct=$distinct|withinDuplicates=${identified-distinct}")
+            }
+            for ((first, second, shared) in editorialSectionOverlaps(routeSets)) {
+                println("AMS_EDITORIAL_OVERLAP|tag=$tag|first=$first|firstHeading=${shelves[first].title}|firstRole=${shelves[first].catalogRole}|second=$second|secondHeading=${shelves[second].title}|secondRole=${shelves[second].catalogRole}|shared=$shared|union=${(routeSets[first]+routeSets[second]).size}")
+            }
+        }
+        println("AMS_EDITORIAL_AUDIT|summary|requested=${tags.size}")
+    }
+
+
+    private fun editorialSectionOverlaps(routes: List<Set<String>>): List<Triple<Int, Int, Int>> =
+        routes.flatMapIndexed { first, ids ->
+            ((first + 1) until routes.size).mapNotNull { second ->
+                val shared = ids.intersect(routes[second]).size
+                if (shared == 0) null else Triple(first, second, shared)
+            }
+        }
+
+    @Test fun editorialOverlapAuditUsesDistinctExactRoutesAndStablePairs() {
+        val routes = listOf(setOf("album:1", "album:2"), setOf("album:2", "song:1"),
+            emptySet(), setOf("album:2", "song:1", "album:3"), setOf("artist:2"))
+        assertEquals(listOf(Triple(0, 1, 1), Triple(0, 3, 1), Triple(1, 3, 2)),
+            editorialSectionOverlaps(routes))
+        assertTrue(editorialSectionOverlaps(emptyList()).isEmpty())
+    }
+
+    private fun amsQualityKind(card: com.music.aria.data.model.ShelfItem): CatalogQualityKind? {
+        if (com.music.aria.ui.amsSongStorefront(card.browseId) == "br" &&
+            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId) != null)
+            return CatalogQualityKind.SONG
+        val route = com.music.aria.ui.AppleMusicWebNativeRoute.parse(card.browseId)
+            ?.takeIf { it.storefront == "br" } ?: return null
+        return when (route.kind) {
+            AppleMusicWebKind.ALBUM -> CatalogQualityKind.ALBUM
+            AppleMusicWebKind.ARTIST -> CatalogQualityKind.ARTIST
+            AppleMusicWebKind.PLAYLIST -> CatalogQualityKind.PLAYLIST
+            else -> null
+        }
+    }
+
+    /** A source-owned Home test; no personal or community signals invented. */
+    @Test fun composedNativeHomeQuality(): Unit = runBlocking {
+        assumeTrue(System.getenv("AMS_STYLE_RICHNESS_LIVE") == "1")
+        val key = BuiltInProviderKeys.APPLE_MUSIC_WEB
+        val caps = setOf(ProviderCapability.EDITORIAL_DISCOGRAPHY, ProviderCapability.CATALOG_SEARCH,
+            ProviderCapability.CHART_MOST_PLAYED)
+        val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            listOf(ProviderDescriptor(key,caps,ProviderReadiness.READY)),
+            caps.associateWith { listOf(ProviderChoice(key,true,0)) }))
+        val session = com.music.aria.ui.AppleMusicWebNativeCatalogSession({ gate }) { policy ->
+            AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
+                admission=RateLimitedProviderTransport { gate })),policy)
+        }
+        session.homeArtistAudit = { println("AMS_HOME_ARTISTS|$it") }
+        val start = System.nanoTime()
+        // A timeout is still an observed unavailable scenario. Emit its
+        // zero coverage and elapsed time before the admission assertion fails.
+        val result = kotlinx.coroutines.withTimeoutOrNull(180_000L) { session.home("br") }
+        val outcome = (result as? ProviderCallResult.Success)?.value
+        val page = when(outcome) {
+            is AppleMusicWebOutcome.Complete -> outcome.value
+            is AppleMusicWebOutcome.Partial -> outcome.value
+            else -> null
+        }
+        val source = page?.shelves.orEmpty().map { shelf ->
+            shelf.copy(items=shelf.items.filterNot { it.browseId in page?.rejectedIds.orEmpty() })
+        }.filter { it.items.isNotEmpty() }
+        val selected = com.music.aria.ui.projectCanonicalHomeEditorial(
+            canonicalHomeShelves=emptyList(), appleHomeReleases=com.music.aria.data.model.UiState.Loading,
+            catalogEditorialOrder=listOf(key), canonicalWorldwideLoading=false,
+            releasesHeading="Lançamentos", discoveryHeading="Descobrir",
+            todayIsoDate=java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+            amsEditorial=com.music.aria.data.model.UiState.Success(source),
+        )
+        val displayed = com.music.aria.ui.projectCanonicalHomeDisplay(emptyList(),selected,null)
+        val quality = measureCatalogSurface(displayed,::amsQualityKind)
+        val elapsed = (System.nanoTime()-start)/1_000_000
+        val readState = if (result == null) "timeout" else when(outcome) {
+            is AppleMusicWebOutcome.Complete -> "complete"
+            is AppleMusicWebOutcome.Partial -> "partial"
+            else -> "unavailable"
+        }
+        println("AMS_COMPOSED_HOME|read=$readState|admitted=${selected.admittedProvider==key}|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+        assertEquals(key,selected.admittedProvider)
+        assertTrue("Home must contain a verified native editorial landing",quality.distinctRoutes > 0)
     }
 
     @Test fun allRegisteredStylesFromSongMetadata(): Unit = runBlocking {

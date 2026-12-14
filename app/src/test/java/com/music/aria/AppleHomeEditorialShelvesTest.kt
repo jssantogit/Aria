@@ -143,4 +143,21 @@ class AppleHomeEditorialShelvesTest {
         assertEquals(listOf("itunes:br:album:10"),
             result.flatMap { it.items }.map { it.browseId })
     }
+
+    @Test fun homeDiscoveryDiversifiesWithoutChangingReleaseOrderOrInventingProducts() {
+        val rows = (1L..40L).map { id ->
+            album(id, "Album $id", if (id <= 5) "2026-11-01" else "2024-01-01")
+                .copy(artistId = if (id <= 16) 42 else id,
+                    artistName = if (id <= 16) "Band" else "Artist $id",
+                    format = ItunesEditorialReleaseFormat.ALBUM)
+        }
+        val shelves = appleFirstHomeShelves(rows, emptyList(), "Lançamentos", "Para descobrir", "2026-12-07")
+        val discovery = shelves.single { it.title == "Para descobrir" }
+        val displayed = shelves.flatMap { it.items }.map { it.browseId }
+        assertTrue(discovery.items.map { item -> rows.single { it.appleScopedId == item.browseId }.artistId }.distinct().size > 1)
+        assertEquals(displayed.size, displayed.distinct().size)
+        assertTrue(displayed.all { id -> rows.any { it.appleScopedId == id } })
+        val launches = shelves.single { it.title == "Lançamentos" }.items.map { it.browseId }
+        assertEquals(launches, rows.take(5).map { it.appleScopedId }.filter { it in launches })
+    }
 }

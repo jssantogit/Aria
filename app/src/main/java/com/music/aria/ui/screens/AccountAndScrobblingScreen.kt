@@ -54,6 +54,7 @@ fun AccountAndScrobblingScreen(
     val context = LocalContext.current
     val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsStateWithLifecycle()
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
+    val authenticatedArtistCharts by AppSettings.listenBrainzAuthenticatedArtistCharts.collectAsStateWithLifecycle()
     val listenBrainzPrimaryArtistOnly by AppSettings.listenBrainzPrimaryArtistOnly.collectAsStateWithLifecycle()
     val discordToken by AppSettings.discordToken.collectAsStateWithLifecycle()
     val discordUsername by AppSettings.discordUsername.collectAsStateWithLifecycle()
@@ -150,6 +151,22 @@ fun AccountAndScrobblingScreen(
                     },
                     onClick = onOpenListenBrainzLogin,
                 )
+                if (listenBrainzToken.isNotBlank()) {
+                    RowDivider()
+                    SettingsRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = "Rankings completos de artistas",
+                        subtitle = "Autoriza o uso do token apenas nas consultas de ranking que exigem login.",
+                        trailing = {
+                            Switch(
+                                checked = authenticatedArtistCharts,
+                                onCheckedChange = AppSettings::setListenBrainzAuthenticatedArtistCharts,
+                                colors = appleSettingsSwitchColors(),
+                            )
+                        },
+                        onClick = { AppSettings.setListenBrainzAuthenticatedArtistCharts(!authenticatedArtistCharts) },
+                    )
+                }
                 if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
                     RowDivider()
                     SettingsRow(

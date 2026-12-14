@@ -429,6 +429,8 @@ data class ShelfItem(
     val appleStoreBadgeUrl: String? = null,
     /** Source-observed sample availability, not permission or a full asset. */
     val hasAudioPreview: Boolean = false,
+    /** Display-only exact Recording -> Release evidence; not a navigation or playback ID. */
+    val recordingArtworkReleaseMbid: String? = null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */
@@ -468,6 +470,65 @@ data class AccountChannel(
     val key: String get() = pageId ?: dataSyncId ?: name
 }
 
+/**
+ * Explicit presentation roles emitted by trusted catalog producers.
+ * Wire IDs are stable across translations and provider changes; not browse IDs.
+ * A null role denotes an unmigrated shelf, never inferred evidence.
+ */
+enum class CatalogShelfRole(val moduleId: String) {
+    HOME_RELEASES("home/releases"),
+    HOME_DISCOVERY("home/discovery"),
+    HOME_ALBUMS("home/albums"),
+    HOME_SINGLES_EPS("home/singles-eps"),
+    HOME_MORE("home/more"),
+    HOME_MEMBER_ARTISTS("home/member-artists"),
+    HOME_NEW_THIS_WEEK("home/new-this-week"),
+    HOME_TRENDING_SONGS("home/trending-songs"),
+    HOME_PUBLIC_WEEKLY_SONGS("home/public-weekly-songs"),
+    HOME_PUBLIC_CUMULATIVE_SONGS("home/public-cumulative-songs"),
+    HOME_PUBLIC_SAMPLE_SONGS("home/public-sample-songs"),
+    HOME_BEST_NEW_SONGS("home/best-new-songs"),
+    HOME_UPDATED_PLAYLISTS("home/updated-playlists"),
+    HOME_CITY_CHARTS("home/city-charts"),
+    HOME_ON_TOUR("home/on-tour"),
+    HOME_COMING_SOON("home/coming-soon"),
+    HOME_COUNTRY_CHARTS("home/country-charts"),
+    HOME_CONTINUATION("home/continuation"),
+    HOME_OTHER_RELEASES("home/other-releases"),
+    GENRE_DISCOVERY("genre/discovery"),
+    GENRE_RELEASES("genre/releases"),
+    GENRE_ALBUMS("genre/albums"),
+    GENRE_SINGLES_EPS("genre/singles-eps"),
+    GENRE_OTHER_RELEASES("genre/other-releases"),
+    GENRE_MORE("genre/more"),
+    GENRE_RELATIONS("genre/relations"),
+    GENRE_STYLE_ALBUMS("genre/style-albums"),
+    GENRE_STYLE_SONGS("genre/style-songs"),
+    GENRE_STYLE_ARTISTS("genre/style-artists"),
+    GENRE_PLAYLIST_SONGS("genre/playlist-songs"),
+    GENRE_PLAYLIST_ARTISTS("genre/playlist-artists"),
+    GENRE_PLAYLIST_ALBUMS("genre/playlist-albums"),
+    GENRE_PLAYLIST_RELEASES("genre/playlist-releases"),
+    GENRE_STYLE_ALBUM_SONGS("genre/style-album-songs"),
+    GENRE_STYLE_ALBUM_ARTISTS("genre/style-album-artists"),
+    GENRE_ARTIST_RELEASES("genre/artist-releases"),
+    GENRE_ARTIST_ESSENTIALS("genre/artist-essentials"),
+    GENRE_PLAYLISTS("genre/playlists"),
+    GENRE_ESSENTIAL_ALBUMS("genre/essential-albums"),
+    GENRE_FEATURED_ARTISTS("genre/featured-artists"),
+    GENRE_ARTIST_PLAYLISTS("genre/artist-playlists"),
+    GENRE_DECADE_HITS("genre/decade-hits"),
+    GENRE_YEAR_HITS("genre/year-hits"),
+    GENRE_LIVE_ALBUMS("genre/live-albums"),
+    GENRE_COMING_SOON("genre/coming-soon"),
+    GENRE_EMERGING_ARTISTS("genre/emerging-artists"),
+    GENRE_MEMBER_ARTISTS("genre/member-artists"),
+    GENRE_POPULAR_SONGS("genre/popular-songs"),
+    GENRE_PUBLIC_PLAYLISTS("genre/public-playlists"),
+    GENRE_CONTINUATION("genre/continuation"),
+    GENRE_COMMUNITY_SONGS("genre/community-songs"),
+}
+
 data class HomeShelf(
     val title: String,
     val items: List<ShelfItem>,
@@ -475,6 +536,8 @@ data class HomeShelf(
     val subtitle: String = "",
     val moreBrowseId: String? = null,
     val moreParams: String? = null,
+    /** Optional semantic role; legacy shelves and navigation remain unchanged. */
+    val catalogRole: CatalogShelfRole? = null,
 )
 
 /**

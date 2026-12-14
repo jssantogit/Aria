@@ -112,4 +112,42 @@ class AppleHomeVerifiedPoolCapacityTest {
         assertEquals(pool.map { it.appleScopedId },
             result.releases.map { it.appleScopedId })
     }
+
+    @Test fun provenDuplicateEditionUsesOneSlotButUnknownAndDifferentTracksSurvive() {
+        val mbid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        fun edition(id: Long, trackId: Long, recording: String = mbid): ItunesEditorialRelease {
+            val track = ItunesCatalogItem(ItunesCatalogItemType.TRACK, trackId, "br",
+                "Song", "Artist", 101L, id, null, null, null, 120000L, 1, 1)
+            return album(id, "pop").copy(title = "Exact edition", trackCount = 1,
+                upc = "123456789012", tracks = listOf(track),
+                musicBrainzReleaseId = mbid,
+                musicBrainzRecordingIds = mapOf(track.scopedId to recording))
+        }
+        val first = edition(1, 11)
+        val duplicate = edition(2, 22)
+        val other = edition(3, 33, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+        val unknown = edition(4, 44).copy(tracks = emptyList(), musicBrainzRecordingIds = emptyMap())
+        val pool = listOf(first, duplicate, other, unknown)
+        assertEquals(listOf(first, other, unknown),
+            com.music.aria.ui.distinctAppleEditorialEditions(pool))
+        assertEquals(listOf(other, unknown),
+            com.music.aria.ui.distinctAppleEditorialEditions(pool, setOf(duplicate.appleScopedId)))
+        assertEquals(listOf(first, duplicate.copy(upc = "222222222222")),
+            com.music.aria.ui.distinctAppleEditorialEditions(listOf(first, duplicate.copy(upc = "222222222222"))))
+    }
+
+    @Test fun continuationCannotResurrectProductsRejectedByLandingDateOrIdentity() {
+        val valid = album(1, "pop")
+        val another = album(2, "pop")
+        val pool = listOf(valid, another, album(3, "pop").copy(releaseDate = "2026-02-30"),
+            album(4, "pop").copy(releaseDate = "2026-11-24"),
+            album(5, "pop"), album(5, "pop").copy(title = "Contradictory"),
+            album(6, "pop").copy(artistId = null))
+        val initial = appleFirstHomeShelves(listOf(valid), emptyList(), "Lançamentos",
+            "Descobrir", today.toString())
+        assertEquals(listOf(another), appleHomeUnshownVerified(pool, initial, today.toString()))
+        assertEquals(listOf(another.appleScopedId), appleHomeContinuationShelf(true, initial,
+            pool, 24, today.toString())?.items?.map { it.browseId })
+        assertTrue(appleHomeUnshownVerified(pool, initial, "invalid date").isEmpty())
+    }
 }

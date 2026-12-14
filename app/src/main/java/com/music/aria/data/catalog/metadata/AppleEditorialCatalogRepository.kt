@@ -27,6 +27,8 @@ internal data class AppleEditorialProbeReport(
     val failedRequests: Int,
     val incompleteResponses: Int,
     val budgetLimited: Boolean,
+    /** Conflicting observations for one exact storefront product identity. */
+    val conflictingProducts: Int = 0,
 )
 
 /** Diagnostic evidence from one exact Apple collection lookup, not a

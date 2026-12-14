@@ -1213,4 +1213,117 @@ class DiscogsGranularEditorialCursorTest {
         assertEquals(0, masterReads)
     }
 
+
+    @Test fun initialGenreLandingFillsTwelveVerifiedReleasesWithoutLosingContinuation() = runBlocking {
+        val masterReads=mutableListOf<Long>()
+        val query=DiscogsEditorialQuery("Rock",false)
+        val client=DiscogsNativeGenreEditorial(
+            enabled=true,tokenProvider={"A".repeat(32)},
+            admission=access(),limiter=DiscogsRateLimiter(minimumIntervalMs=0L),
+            transport=object:DiscogsGenreSearchTransport {
+                override suspend fun search(query:DiscogsEditorialQuery,token:String,userAgent:String,page:Int):DiscogsHttpResponse {
+                    val ids=((page-1)*12+1..page*12).joinToString(",") { """{"id":$it,"type":"master"}""" }
+                    return DiscogsHttpResponse(200,
+                        """{"pagination":{"page":$page,"pages":2,"per_page":12},"results":[$ids]}""")
+                }
+            },
+            editions=reader { id -> masterReads+=id; DiscogsLookupResult.FoundMaster(master(id)) },
+        )
+        val landing=requireNotNull(scanDiscogsGenreLanding(listOf(query),client))
+        assertNull(landing.failure)
+        assertEquals((1L..12L).toList(),landing.releases.map { it.masterId })
+        assertEquals((1L..12L).toList(),masterReads)
+        val prior=landing.paging("rock")
+        val next=requireNotNull(scanDiscogsGenreGesture(prior,"rock",listOf(query),client))
+        assertEquals((13L..20L).toList(),next.state.releases.map { it.masterId })
+        assertEquals((1L..20L).toSet(),next.state.knownMasterIds)
+        assertEquals((1L..20L).toList(),masterReads)
+    }
+
+
+    @Test fun recentEditionRequiresExactDateAndMasterYearNotOnlyYearOrReissue() {
+        val today=java.time.LocalDate.parse("2026-12-08")
+        val group=master(1).copy(year=2026)
+        val edition=release(1).copy(year=2026,formats=listOf("CD","Album"),releasedDate="2026-11-30")
+        assertEquals("2026-11-30",discogsEditorialMainEditionDate(group,edition))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(releasedDate="2026-11-00")))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(releasedDate=null)))
+        assertNull(discogsEditorialMainEditionDate(group.copy(year=2020),edition))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(formats=listOf("Vinyl","Album","Reissue"))))
+        assertNull(discogsEditorialMainEditionDate(group,edition.copy(formats=listOf("DVD","Album"))))
+        val candidate=DiscogsEditorialCandidate(1,1001,"Album","Artist",2026,listOf("CD","Album"),
+            mainEditionDate=discogsEditorialMainEditionDate(group,edition))
+        val future=candidate.copy(masterId=2,releaseId=1002,mainEditionDate="2026-12-09")
+        val undated=candidate.copy(masterId=3,releaseId=1003,mainEditionDate=null)
+        val old=candidate.copy(masterId=4,releaseId=1004,mainEditionDate="2026-01-01")
+        val shelf=discogsEditorialShelves(listOf(candidate,future,undated,old),today=today)
+            .single { it.catalogRole==com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES }
+        assertEquals(listOf(candidate.browseId),shelf.items.map { it.browseId })
+    }
+
+
+    @Test fun recentProbePreservesHistoricalCursorAndRequiresExactDateEvidence() = runBlocking {
+        val today = java.time.LocalDate.parse("2026-12-08")
+        val query = DiscogsEditorialQuery("Rock", false)
+        val requested = mutableListOf<DiscogsEditorialQuery>()
+        val hydrated = mutableListOf<Long>()
+        val progress = mutableListOf<List<Long>>()
+        val client = DiscogsNativeGenreEditorial(
+            enabled = true, tokenProvider = { "A".repeat(32) },
+            admission = access(), limiter = DiscogsRateLimiter(minimumIntervalMs = 0L),
+            transport = object : DiscogsGenreSearchTransport {
+                override suspend fun search(query: DiscogsEditorialQuery, token: String,
+                    userAgent: String, page: Int): DiscogsHttpResponse {
+                    requested += query
+                    val range = if (query.releaseYear != null) 101..108 else
+                        ((page - 1) * 12 + 1)..(page * 12)
+                    val ids = range.joinToString(",") { """{"id":$it,"type":"master"}""" }
+                    val pages = if (query.releaseYear != null) 1 else 2
+                    return DiscogsHttpResponse(200,
+                        """{"pagination":{"page":$page,"pages":$pages,"per_page":12},"results":[$ids]}""")
+                }
+            },
+            editions = object : DiscogsNativeEditionReader {
+                override suspend fun master(id: Long): DiscogsLookupResult {
+                    hydrated += id
+                    return DiscogsLookupResult.FoundMaster(this@DiscogsGranularEditorialCursorTest.master(id)
+                        .copy(year = if (id >= 101) 2026 else 2024))
+                }
+                override suspend fun release(id: Long): DiscogsLookupResult {
+                    val key = id - 1000
+                    val row = this@DiscogsGranularEditorialCursorTest.release(key)
+                    return DiscogsLookupResult.Found(if (key < 101) row else row.copy(
+                        year = 2026,
+                        formats = if (key == 101L) listOf("CD", "Album", "Reissue") else listOf("CD", "Album"),
+                        releasedDate = if (key == 102L) "2026-01-01" else "2026-11-30",
+                    ))
+                }
+            },
+        )
+        val landing = requireNotNull(scanDiscogsGenreLanding(listOf(query), client,
+            onProgress = { rows -> progress += rows.map { it.masterId } }, recentDate = today))
+        assertEquals((1L..12L).toList() + (101L..106L).toList(), hydrated)
+        assertEquals((1..16).toList(), progress.map { it.size })
+        assertNull(landing.failure)
+        assertEquals(listOf(query, query.copy(releaseYear = 2026)), requested)
+        assertEquals((1L..12L).toList() + (103L..106L).toList(), landing.releases.map { it.masterId })
+        val recent = discogsEditorialShelves(landing.releases, today = today)
+            .single { it.catalogRole == com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES }
+        assertEquals((103L..106L).map { "discogs:release:${it + 1000}" }.toSet(),
+            recent.items.map { it.browseId }.toSet())
+        val next = requireNotNull(scanDiscogsGenreGesture(landing.paging("rock"), "rock", listOf(query), client))
+        assertEquals((13L..20L).toList(), next.state.releases.map { it.masterId })
+        assertTrue(next.state.knownMasterIds.containsAll((103L..106L).toList()))
+    }
+
+    @Test fun recentProbeReservationCannotExceedLandingBudget() {
+        val budget = DiscogsLandingBudget(maxPositions = 10, maxIndexReads = 2)
+        assertTrue(budget.takeIndex(0))
+        repeat(7) { assertTrue(budget.takePosition(0)) }
+        assertEquals(3, budget.reserveRecentProbe())
+        assertEquals(10, budget.consumedPositions)
+        assertEquals(2, budget.indexReads)
+        assertEquals(0, budget.reserveRecentProbe())
+    }
+
 }

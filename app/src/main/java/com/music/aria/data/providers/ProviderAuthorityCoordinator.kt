@@ -23,6 +23,7 @@ internal class ProviderAuthorityCoordinator(
         runCatching { openSubsonicAccount() }.getOrNull()
 
     private var lastfmReady = false
+    private var lastfmPublicReady = false
     private var listenBrainzReady = false
     private var soulseekReady = false
     private var itunesReady = false
@@ -42,6 +43,7 @@ internal class ProviderAuthorityCoordinator(
         discogsTokenConfigured: Boolean = false,
         lastfmEnabled: Boolean = false,
         listenBrainzEnabled: Boolean = false,
+        lastfmPublicConfigured: Boolean = false,
     ): Boolean {
         val cleanedSources = sources.filterNot {
             it.kind == SourceKind.JIOSAAVN || it.kind == SourceKind.YOUTUBE
@@ -49,8 +51,10 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = cleanedSources,
                 lastfmConfigured = lastfmConfigured,
+                lastfmPublicConfigured = lastfmPublicConfigured,
                 listenBrainzConfigured = listenBrainzConfigured,
                 soulseekConfigured = soulseekConfigured,
                 itunesImplemented = itunesImplemented,
@@ -62,6 +66,7 @@ internal class ProviderAuthorityCoordinator(
         )
         session.refreshDescriptors(descriptors)
         lastfmReady = lastfmConfigured
+        lastfmPublicReady = lastfmPublicConfigured
         listenBrainzReady = listenBrainzConfigured
         soulseekReady = soulseekConfigured
         itunesReady = itunesImplemented
@@ -133,6 +138,9 @@ internal class ProviderAuthorityCoordinator(
             ProviderChoice(BuiltInProviderKeys.LISTENBRAINZ,
                 enabled = false, order = 0),
         )
+        imported[ProviderCapability.COMMUNITY_DISCOVERY] = listOf(
+            ProviderChoice(BuiltInProviderKeys.LASTFM, enabled = false, order = 0),
+        )
         imported[ProviderCapability.LISTENING_STATISTICS] = listOf(
             ProviderChoice(BuiltInProviderKeys.LASTFM, enabled = lastfmEnabled, order = 0),
             ProviderChoice(BuiltInProviderKeys.LISTENBRAINZ, enabled = listenBrainzEnabled, order = 1),
@@ -175,14 +183,18 @@ internal class ProviderAuthorityCoordinator(
         lastfmEnabled: Boolean,
         listenBrainzEnabled: Boolean,
         updateChoices: Boolean = true,
+        lastfmPublicConfigured: Boolean = false,
     ): Boolean {
         lastfmReady = lastfmConfigured
+        lastfmPublicReady = lastfmPublicConfigured
         listenBrainzReady = listenBrainzConfigured
         val remoteAccount = currentOpenSubsonicAccount()
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
+                lastfmPublicConfigured = lastfmPublicReady,
                 listenBrainzConfigured = listenBrainzReady,
                 soulseekConfigured = soulseekReady,
                 itunesImplemented = itunesReady,
@@ -212,8 +224,10 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         session.refreshDescriptors(ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
+                lastfmPublicConfigured = lastfmPublicReady,
                 listenBrainzConfigured = listenBrainzReady,
                 soulseekConfigured = soulseekReady,
                 itunesImplemented = itunesReady,
@@ -247,8 +261,10 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         session.refreshDescriptors(ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = com.music.aria.data.sources.SourceRegistry.configs.value,
                 lastfmConfigured = lastfmReady,
+                lastfmPublicConfigured = lastfmPublicReady,
                 listenBrainzConfigured = listenBrainzReady,
                 soulseekConfigured = soulseekReady,
                 itunesImplemented = itunesReady,
@@ -267,8 +283,10 @@ internal class ProviderAuthorityCoordinator(
         val remoteAccount = currentOpenSubsonicAccount()
         val descriptors = ProviderCapabilityRegistry.descriptorsFrom(
             ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
                 sources = cleanedSources,
                 lastfmConfigured = lastfmReady,
+                lastfmPublicConfigured = lastfmPublicReady,
                 listenBrainzConfigured = listenBrainzReady,
                 soulseekConfigured = soulseekReady,
                 itunesImplemented = itunesReady,
@@ -342,10 +360,12 @@ internal class ProviderAuthorityCoordinator(
     fun inventoryForSettings(sources: List<SourceConfig>): List<ProviderInventoryEntry> {
         val account = currentOpenSubsonicAccount()
         return ProviderCapabilityRegistry.inventory(
+                musicBrainzIndexConfigured = com.music.aria.data.catalog.metadata.MusicBrainzIndexAndroidRuntime.configured,
             sources = sources.filterNot {
                 it.kind == SourceKind.JIOSAAVN || it.kind == SourceKind.YOUTUBE
             },
             lastfmConfigured = lastfmReady,
+                lastfmPublicConfigured = lastfmPublicReady,
             listenBrainzConfigured = listenBrainzReady,
             soulseekConfigured = soulseekReady,
             itunesImplemented = itunesReady,

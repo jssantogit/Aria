@@ -31,6 +31,7 @@ class CanonicalGenreArtistShelfTest {
         ))
         val shelf = canonicalGenreArtistsShelf(snapshot)!!
         assertEquals("Artistas do gênero", shelf.title)
+        assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_MEMBER_ARTISTS, shelf.catalogRole)
         assertEquals(1, shelf.items.size)
         assertEquals("catalog:ARTIST:$mbid", shelf.items.single().browseId)
         assertNull(shelf.items.single().videoId)

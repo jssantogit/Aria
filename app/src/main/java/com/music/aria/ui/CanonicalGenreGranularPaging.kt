@@ -10,6 +10,7 @@ import com.music.aria.data.catalog.metadata.MusicBrainzCatalogPage
 import com.music.aria.data.catalog.metadata.MusicBrainzReleaseGroupHit
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,6 +30,27 @@ internal data class CanonicalGenrePageSnapshot(
     val failed: Boolean = false,
 )
 
+/** A page must consume a plausible raw source range; rejected/duplicate
+ * parsed rows may be fewer than the upstream consumed count. */
+internal fun canonicalGenreRawPageValid(
+    page: MusicBrainzCatalogPage<*>,
+    offset: Int,
+    pageSize: Int,
+): Boolean = offset >= 0 && pageSize > 0 &&
+    page.offset == offset && page.total >= offset &&
+    page.consumedCount in 0..pageSize &&
+    page.consumedCount <= page.total - offset &&
+    (page.consumedCount > 0 || page.total == offset) &&
+    page.items.size <= page.consumedCount
+
+/** Only a complete landing earns the freshness window. Partial rows can
+ * remain useful to display, but must not become a reusable coherent snapshot. */
+internal fun canonicalGenreSnapshotTimestamp(
+    historicalComplete: Boolean,
+    recentComplete: Boolean,
+    now: Long,
+): Long = if (historicalComplete && recentComplete) now else 0L
+
 /** A malformed page is retryable at its *raw* offset, not proof of exhaustion. */
 internal fun appendCanonicalGenrePage(
     previous: CanonicalGenrePageSnapshot,
@@ -38,13 +60,14 @@ internal fun appendCanonicalGenrePage(
     page: MusicBrainzCatalogPage<MusicBrainzReleaseGroupHit>,
     todayIsoDate: String,
 ): CanonicalGenrePageSnapshot? {
+    val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        CatalogEditorialSurface.GENRE, "genre_paging", tag)
     if (previous.tag != tag || previous.nextOffset != offset ||
-        page.offset != offset || page.total < offset ||
-        (page.consumedCount == 0 && page.total > offset) ||
-        page.consumedCount !in 0..pageSize ||
-        page.items.size > page.consumedCount ||
-        page.nextOffset?.let { it <= offset } == true
-    ) return null
+        !canonicalGenreRawPageValid(page, offset, pageSize)
+    ) {
+        trace?.event("paging", "stale_or_invalid_cursor")
+        return null
+    }
     // Each raw page may have more valid items than the 40-item landing sample.
     // Preserve all verified, typed entries before deduplication.
     val additions = if (page.items.isEmpty()) emptyList() else
@@ -55,6 +78,9 @@ internal fun appendCanonicalGenrePage(
     val newRows = additions.filter {
         known.add(it.musicBrainzId.lowercase(Locale.ROOT))
     }
+    trace?.event("paging", "admitted", page.consumedCount, newRows.size,
+        counts = mapOf("parsedRows" to page.items.size, "selectedRows" to additions.size,
+            "count_duplicateRows" to (additions.size - newRows.size), "offset" to offset))
     return previous.copy(
         nextOffset = page.nextOffset,
         rows = previous.rows + newRows,
@@ -92,7 +118,7 @@ internal fun canonicalGenreContinuationShelf(
         }
         .toList()
     return rows.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do gênero", it)
+        HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }
 }
 
@@ -149,4 +175,21 @@ internal fun CanonicalGenreGranularPagingEffect(
             if (active) callback(requestedTag)
         }
     }
+}
+
+
+/** A same-route refresh is not proof that previously verified rows disappeared.
+ * Keep the old traversal when the fresh first page is its exact prefix.
+ * Otherwise restart at the fresh cursor, retaining verified rows for display
+ * and deduplicating subsequent pages against them. Never mix different tags. */
+internal fun reconcileCanonicalGenreRefreshPaging(
+    previous: CanonicalGenrePageSnapshot?,
+    fresh: CanonicalGenrePageSnapshot,
+): CanonicalGenrePageSnapshot {
+    if (previous == null || previous.tag != fresh.tag || previous.rows.isEmpty()) return fresh
+    if (fresh.failed) return previous.copy(loading = false, failed = true)
+    val prefixMatches = fresh.rows.isNotEmpty() && previous.rows.take(fresh.rows.size) == fresh.rows
+    val merged = (fresh.rows + previous.rows).distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }
+    return fresh.copy(rows = merged,
+        nextOffset = if (prefixMatches) previous.nextOffset else fresh.nextOffset)
 }

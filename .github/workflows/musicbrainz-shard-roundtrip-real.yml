@@ -1,0 +1,112 @@
+name: MusicBrainz · signed real shard roundtrip proof
+on:
+  push:
+    branches: [audit/musicbrainz-shard-roundtrip-real-20261203]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: musicbrainz-shard-export-real
+  cancel-in-progress: false
+jobs:
+  global-eligibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SNAPSHOT: '20261202-002233'
+      MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 62d38afc6f7769d82f01f5d572a75ea9d29ede3e
+          path: exporter
+          persist-credentials: false
+      - name: Projection and taxonomy contracts before bulk access
+        run: |
+          python3 -m unittest discover -s exporter/scripts -p 'test_catalog_musicbrainz_shard_projection.py' -v
+          python3 -m unittest discover -s exporter/scripts -p 'test_catalog_recording_tag_taxonomy_capacity.py' -v
+      - name: Require earlier synthetic roundtrip and real export proofs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47034253133 | jq -e '.head_sha == "8374c813f6bbd2c9aaa8e32ad609ac5dd5dcc1ab" and .conclusion == "success"'
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47033997164 | jq -e '.head_sha == "c1976826ab36b9d2c6611574959737ce52dda641" and .conclusion == "success"'
+      - name: Verify reference artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/"$GITHUB_REPOSITORY"/actions/runs/47031612594 | jq -e '.head_sha == "23f04743c70ea05cd262e3f9f03feac12219b35a" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47031612594
+          name: musicbrainz-recording-global-eligibility-aggregate
+          path: evidence
+      - name: Obtain and verify matching official snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11811160064
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          root="https://ftp.musicbrainz.org/pub/musicbrainz/data/fullexport/$SNAPSHOT"
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS" -o SHA256SUMS
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "$root/SHA256SUMS.asc" -o SHA256SUMS.asc
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$MB_FINGERPRINT" -o musicbrainz-signing-key.asc
+          gpg --batch --import musicbrainz-signing-key.asc
+          gpg --batch --with-colons --fingerprint "$MB_FINGERPRINT" | grep -F "fpr:::::::::$MB_FINGERPRINT:"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | tee signature-status.txt
+          grep -E "^\[GNUPG:\] VALIDSIG ($MB_FINGERPRINT |.* $MB_FINGERPRINT$)" signature-status.txt
+          awk '$2 == "mbdump-derived.tar.bz2" || $2 == "*mbdump-derived.tar.bz2" || $2 == "mbdump.tar.bz2" || $2 == "*mbdump.tar.bz2" {print}' SHA256SUMS > snapshots.sha256
+          test "$(wc -l < snapshots.sha256)" -eq 2
+          curl --fail --show-error --silent --location --proto '=https' --max-time 900 --max-filesize 1073741824 "$root/mbdump-derived.tar.bz2" -o mbdump-derived.tar.bz2
+          curl --fail --show-error --silent --location --proto '=https' --connect-timeout 30 --speed-limit 65536 --speed-time 180 --max-time 7200 --max-filesize 10737418240 "$root/mbdump.tar.bz2" -o mbdump.tar.bz2
+          sha256sum --strict -c snapshots.sha256
+      - name: Encode and sign ephemeral real proof bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/mb-roundtrip-real"
+          python3 scripts/catalog_musicbrainz_roundtrip_bundle.py real \
+            --exporter exporter --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 \
+            --database eligibility-scratch.sqlite --query exporter/scripts/catalog_recording_tag_eligibility.sql \
+            --snapshot "$SNAPSHOT" --reference evidence/recording-eligibility.json --output "$bundle"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
+          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
+          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
+      - name: Remove bulk data before JVM build
+        run: rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Decode signed real shards with Android JVM reader
+        env:
+          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-roundtrip-real
+          ARIA_MB_SHARD_BUNDLE_COUNT: '12'
+          ARIA_MB_SHARD_LOOKUP_LIVE: '1'
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest'
+      - name: Verify aggregate only (no identifiers or payload artifacts)
+        run: |
+          python3 scripts/verify_musicbrainz_roundtrip_report.py \
+            "$RUNNER_TEMP/mb-roundtrip-real/expected.properties" \
+            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml --count 12 --require-live
+      - name: Remove all ephemeral data
+        if: always()
+        run: |
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter \
+            "$RUNNER_TEMP/mb-roundtrip-real" app/build/test-results/testDevDebugUnitTest \
+            app/build/reports/tests/testDevDebugUnitTest

@@ -485,10 +485,9 @@ internal class ListenBrainzPublicPlaylistClient(
             BuiltInProviderKeys.LISTENBRAINZ, null) { searchGenreUnchecked(tag) }
 
     private suspend fun searchGenreUnchecked(tag: String): List<ListenBrainzPublicPlaylist>? {
-        if (tag !in setOf("pop", "rock", "hip-hop", "electronic", "k-pop", "rnb",
-                "jazz", "metal", "classical", "folk", "ambient", "punk")) return null
-        return cachedDiscovery("genre:$tag") {
-            search(publicPlaylistGenreQueries(tag), tag)
+        val label = nativeGenreLabelKey(tag) ?: return null
+        return cachedDiscovery("genre:$label") {
+            search(publicPlaylistGenreQueries(label), label)
         }
     }
     /** A typed query is separate from genre discovery and Home curation.

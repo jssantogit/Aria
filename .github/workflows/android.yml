@@ -51,8 +51,25 @@ jobs:
       - name: Grant Gradle wrapper execute permission
         run: chmod +x gradlew
 
+      - name: Download existing authenticated index (no database export)
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-release-public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$RUNNER_TEMP/mb-release-public.der" --output "$RUNNER_TEMP/mb-release-bundle"
       - name: Build signed prod release APK
-        run: ./gradlew :app:assembleProdRelease
+        run: |
+          ./gradlew :app:assembleProdRelease \
+            -Paria.musicBrainzIndexRequired=true \
+            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-release-bundle" \
+            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-release-public.der"
+      - name: Verify exact authenticated index inside production APKs
+        run: |
+          python3 scripts/verify_musicbrainz_apk_assets.py --bundle "$RUNNER_TEMP/mb-release-bundle" --trusted-key "$RUNNER_TEMP/mb-release-public.der" --apk-dir app/build/outputs/apk/prod/release
+
 
       - name: Verify and stage production distribution APKs
         env:
@@ -68,3 +85,6 @@ jobs:
             production-evidence/identity.json
           if-no-files-found: error
           retention-days: 7
+      - name: Remove private index and local signing inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-release-bundle" "$RUNNER_TEMP/mb-release-public.der" app/build/generated/musicbrainzIndexAssets aria-release.jks keystore.properties local.properties

@@ -29,6 +29,8 @@ enum class ProviderCapability {
     /** User-configured addons/modules, not all local or remote audio. */
     EXTENSION_PLAYBACK,
     DOWNLOAD,
+    /** Public community tags and similarity, independent of scrobbling. */
+    COMMUNITY_DISCOVERY,
 }
 
 /** Provider identity plus an optional user-configured account/server instance. */

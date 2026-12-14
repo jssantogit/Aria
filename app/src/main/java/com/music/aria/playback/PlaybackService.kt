@@ -628,7 +628,9 @@ class PlaybackService : MediaLibraryService() {
     private val listenBrainzPlaybackClock = ListenBrainzPlaybackClock()
     private var listenBrainzOccurrenceId: String = UUID.randomUUID().toString()
     private var listenBrainzOccurrenceQueued = false
+    private var listenBrainzOccurrencePersistingId: String? = null
     private var listenBrainzThresholdJob: Job? = null
+    private var serviceDestroyed = false
 
     /**
      * The gateway connection publishing what's playing to Discord, or null when
@@ -906,6 +908,7 @@ class PlaybackService : MediaLibraryService() {
                     listenBrainzPlaybackClock.reset()
                     listenBrainzOccurrenceId = UUID.randomUUID().toString()
                     listenBrainzOccurrenceQueued = false
+                    listenBrainzOccurrencePersistingId = null
                     listenBrainzSong = song
                     listenBrainzStartMs = System.currentTimeMillis()
                     listenBrainzDurationMs = durationMs
@@ -3243,6 +3246,7 @@ class PlaybackService : MediaLibraryService() {
         listenBrainzPlaybackClock.reset()
         listenBrainzOccurrenceId = UUID.randomUUID().toString()
         listenBrainzOccurrenceQueued = false
+        listenBrainzOccurrencePersistingId = null
         listenBrainzSong = newSong
         listenBrainzStartMs = if (exoPlayer.isPlaying) System.currentTimeMillis() else 0L
         listenBrainzDurationMs = durationMs
@@ -5734,14 +5738,16 @@ class PlaybackService : MediaLibraryService() {
     private fun submitListenBrainzFinished(
         song: Song, startMs: Long, durationMs: Long?, listenedMs: Long,
     ) {
+        val occurrenceId = listenBrainzOccurrenceId
         if (song.isAudioPreview || listenBrainzOccurrenceQueued ||
+            listenBrainzOccurrencePersistingId == occurrenceId ||
             !AppSettings.scrobblingAvailable || !AppSettings.listenBrainzEnabled.value
         ) return
         val token = AppSettings.listenBrainzToken.value
         if (token.isBlank()) return
         val entry = ListenBrainzOutbox.capture(
             token = token,
-            occurrenceId = listenBrainzOccurrenceId,
+            occurrenceId = occurrenceId,
             song = song,
             startMs = startMs,
             endMs = System.currentTimeMillis(),
@@ -5750,14 +5756,37 @@ class PlaybackService : MediaLibraryService() {
             primaryArtistOnly = AppSettings.listenBrainzPrimaryArtistOnly.value,
         )
         if (!entry.isQualified()) return
+        // Mark only as persisting until the durable IO operation confirms success.
+        // A failed write leaves the watcher eligible to retry this occurrence.
+        listenBrainzOccurrencePersistingId = occurrenceId
+        val outboxRevision = ListenBrainzOutbox.currentRevision
         try {
-            listenBrainzOccurrenceQueued = ListenBrainzOutbox.enqueue(this, entry)
-            if (!listenBrainzOccurrenceQueued) {
-                Log.w("PlaybackService", "ListenBrainz outbox full; occurrence not yet persisted")
+            ListenBrainzOutbox.enqueueAsync(this,entry,expectedRevision=outboxRevision) { persisted ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (!serviceDestroyed && listenBrainzOccurrenceId == occurrenceId &&
+                        listenBrainzOccurrencePersistingId == occurrenceId) {
+                        val sameAccountGeneration = ListenBrainzOutbox.currentRevision == outboxRevision &&
+                            AppSettings.listenBrainzToken.value == token
+                        if (!sameAccountGeneration) {
+                            // Disabling or changing accounts revokes this occurrence;
+                            // never retry it under a later account's credentials.
+                            listenBrainzOccurrencePersistingId = occurrenceId
+                        } else {
+                            listenBrainzOccurrencePersistingId = null
+                            listenBrainzOccurrenceQueued = persisted
+                            if (!persisted) {
+                                Log.w("PlaybackService", "ListenBrainz outbox admission failed; threshold watcher will retry")
+                                if (player?.isPlaying == true && listenBrainzSong?.videoId == song.videoId)
+                                    startListenBrainzThresholdWatcher()
+                            }
+                        }
+                    }
+                }
             }
         } catch (_: Exception) {
-            // Do not mark it queued: the next audible tick/transition may retry.
-            Log.w("PlaybackService", "ListenBrainz outbox persist/schedule failed")
+            if (listenBrainzOccurrencePersistingId == occurrenceId)
+                listenBrainzOccurrencePersistingId = null
+            Log.w("PlaybackService", "ListenBrainz outbox async admission could not start")
         }
     }
 
@@ -5769,10 +5798,12 @@ class PlaybackService : MediaLibraryService() {
     private fun startListenBrainzThresholdWatcher() {
         if (listenBrainzSong?.isAudioPreview == true || listenBrainzThresholdJob?.isActive == true ||
             listenBrainzOccurrenceQueued ||
+            listenBrainzOccurrencePersistingId == listenBrainzOccurrenceId ||
             !AppSettings.scrobblingAvailable || !AppSettings.listenBrainzEnabled.value
         ) return
         listenBrainzThresholdJob = scope.launch {
-            while (isActive && !listenBrainzOccurrenceQueued) {
+            while (isActive && !listenBrainzOccurrenceQueued &&
+                listenBrainzOccurrencePersistingId != listenBrainzOccurrenceId) {
                 delay(2_000L)
                 val current = player ?: break
                 val song = listenBrainzSong ?: break
@@ -5826,6 +5857,7 @@ class PlaybackService : MediaLibraryService() {
 
 
     override fun onDestroy() {
+        serviceDestroyed = true
         transportFade.reset()
         // Let go of the receiver's player but leave its session alone: a
         // service that idles out while casting is not the listener choosing to
@@ -5853,9 +5885,9 @@ class PlaybackService : MediaLibraryService() {
         trackAnalyzer.release()
         // Also the last chance to close out the track that was playing — a
         // swipe-away or stop never fires STATE_ENDED, so the session would
-        // otherwise end with an un-scrobbled song. Persist synchronously to
-        // the no-backup outbox before the service scope is cancelled. The
-        // WorkManager worker sends it later, including after process death.
+        // otherwise end with an un-scrobbled song. Queue the durable write on
+        // the process-scoped IO worker; it outlives this service scope and
+        // WorkManager sends the persisted occurrence after process death.
         listenBrainzThresholdJob?.cancel()
         listenBrainzThresholdJob = null
         val lastSong = listenBrainzSong

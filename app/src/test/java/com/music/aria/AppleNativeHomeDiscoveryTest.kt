@@ -158,6 +158,36 @@ class AppleNativeHomeDiscoveryTest {
         assertEquals(AppleEditorialReadState.POSSIBLY_TRUNCATED, result.state)
     }
 
+    @Test fun homeSelectionUsesLateRecentProductsAndArtistDiversityWithoutDiscardingPool() = runBlocking {
+        val day = LocalDate.parse("2026-11-17")
+        val tag = AppleNativeHomeDiscovery.sampleTags(day, 1).single()
+        val rows = (1L..50L).map { release(it, tag, date = "2020-01-01").copy(artistId = 7L) } +
+            (51L..60L).map { release(it, tag, date = "2026-11-16") }
+        var pool = emptyList<ItunesEditorialRelease>()
+        val result = AppleNativeHomeDiscovery(AppleNativeHomeGenreSource { _, _ ->
+            AppleEditorialLoad.Success(rows, AppleEditorialReadState.COMPLETE)
+        }).discover("br", day.toString(), maxGenres = 1, onVerifiedPool = { pool = it }) as AppleEditorialLoad.Success
+        assertEquals(60, pool.size)
+        assertEquals(36, result.releases.size)
+        assertEquals(10, result.releases.take(10).count { it.releaseDate == "2026-11-16" })
+        assertEquals(11, result.releases.map { it.artistId }.distinct().size)
+    }
+
+    @Test fun vacantHomeReservationsFavorNewArtistsAcrossTheVerifiedPool() = runBlocking {
+        val day = LocalDate.parse("2026-11-17")
+        val tag = AppleNativeHomeDiscovery.sampleTags(day).first()
+        val rows = (1L..80L).map {
+            release(it, tag, date = "2026-11-16").copy(artistId = 7L)
+        } + (81L..120L).map { release(it, tag, date = "2025-01-01") }
+        var pool = emptyList<ItunesEditorialRelease>()
+        val result = AppleNativeHomeDiscovery(AppleNativeHomeGenreSource { requested, _ ->
+            AppleEditorialLoad.Success(if (requested == tag) rows else emptyList(), AppleEditorialReadState.COMPLETE)
+        }).discover("br", day.toString(), onVerifiedPool = { pool = it }) as AppleEditorialLoad.Success
+        assertEquals(120, pool.size)
+        assertEquals(36, result.releases.size)
+        assertEquals(36, result.releases.map { it.artistId }.distinct().size)
+    }
+
     @Test fun malformedDateAndStorefrontNeverIssueAppleRequest() = runBlocking {
         var probed = false
         val home = AppleNativeHomeDiscovery(

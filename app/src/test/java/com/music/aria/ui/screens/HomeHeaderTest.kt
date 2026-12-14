@@ -150,7 +150,7 @@ class HomeHeaderTest {
             val lefts = compose.onAllNodesWithTag("home-title")
                 .fetchSemanticsNodes().map { it.boundsInRoot.left }
             assertEquals(2, lefts.size)
-            assertTrue("Pushed genre uses the native category gutter", lefts[1] > lefts[0])
+            assertEquals("Pushed genre aligns with the shelf gutter", lefts[0], lefts[1], 0.5f)
         }
     }
 

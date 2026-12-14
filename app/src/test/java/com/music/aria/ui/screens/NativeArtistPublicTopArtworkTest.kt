@@ -37,6 +37,16 @@ class NativeArtistPublicTopArtworkTest {
                 "https://music.apple.com.attacker.invalid/br/album/hot/101")))
     }
 
+    @Test fun preferredArchiveRequiresExactEditionAndTrustedNewProof() {
+        val art = "https://coverartarchive.org/release/exact/front-500"
+        val covers = mapOf(recording.coverReleaseMbid!! to art)
+        assertEquals(art, nativePublicTopArchiveArtwork(recording, true, covers))
+        assertNull(nativePublicTopArchiveArtwork(recording, false, covers))
+        assertNull(nativePublicTopArchiveArtwork(recording.copy(coverReleaseMbid = null), true, covers))
+        assertNull(nativePublicTopArchiveArtwork(recording, true,
+            mapOf(recording.coverReleaseMbid!! to "https://evil.invalid/front.jpg")))
+    }
+
     @Test fun publicTopWithoutAppleProofNeverReactivatesLegacyCaaLookup() {
         assertNull(nativePublicTopVerifiedAppleArtwork(
             recording.copy(artworkUri = null)))

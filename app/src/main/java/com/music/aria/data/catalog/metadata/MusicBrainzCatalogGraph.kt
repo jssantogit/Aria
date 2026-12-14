@@ -79,6 +79,7 @@ internal data class MusicBrainzCatalogReleaseDetail(
     val editionLabelCatalogComplete: Boolean = true,
     /** Explicit direct Release URL linkage; Group/artist links are not evidence. */
     val linkedAppleAlbumIds: List<Long> = emptyList(),
+    val linkedDiscogsReleaseIds: List<Long> = emptyList(),
 )
 
 /** Transient source proof; defaults deliberately deny destructive reconciliation. */
@@ -269,13 +270,16 @@ internal class MusicBrainzCatalogGraph(
      * Tracks are edition-scoped MusicBrainz Track MBIDs, each pointing to a
      * separate Recording MBID. Medium and position preserve CD/vinyl order.
      */
-    suspend fun lookupRelease(mbid: String): MusicBrainzCatalogGraphResult<MusicBrainzCatalogReleaseDetail> {
+    suspend fun lookupRelease(
+        mbid: String, identityOnly: Boolean = false,
+    ): MusicBrainzCatalogGraphResult<MusicBrainzCatalogReleaseDetail> {
         val normalized = mbid.validMbid()
             ?: return MusicBrainzCatalogGraphResult.Failure(MusicBrainzCatalogSearchFailure.INVALID_QUERY)
         val raw = try {
             client.get("release/$normalized", mapOf(
                 "fmt" to "json", "inc" to "recordings+artist-credits+release-groups+labels+url-rels",
-            ), capability = ProviderCapability.EDITORIAL_DISCOGRAPHY)
+            ), capability = if (identityOnly) ProviderCapability.IDENTITY
+                else ProviderCapability.EDITORIAL_DISCOGRAPHY)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -434,6 +438,7 @@ internal class MusicBrainzCatalogGraph(
                 status = data.string("status"),
                 barcode = data.string("barcode"),
                 linkedAppleAlbumIds = musicBrainzAppleReleaseAlbumIds(data["relations"]),
+                linkedDiscogsReleaseIds = musicBrainzDiscogsReleaseIds(data["relations"]),
                 artistCreditNames = data.artistCreditNames(),
                 editionLabels = data.array("label-info").take(12).mapNotNull { entry ->
                     val info = entry as? JsonObject ?: return@mapNotNull null

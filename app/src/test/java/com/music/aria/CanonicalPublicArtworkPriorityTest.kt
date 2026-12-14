@@ -13,6 +13,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CanonicalPublicArtworkPriorityTest {
+    @Test fun archiveAndPortraitResolversUseSeparateExactIdentitiesAndPriority() {
+        val group = "00000000-0000-4000-8000-000000000001"
+        assertEquals(group, com.music.aria.ui.publicArchiveGroupId("catalog:RELEASE_GROUP:$group"))
+        assertEquals(null, com.music.aria.ui.publicArchiveGroupId("catalog:ARTIST:$group"))
+        assertEquals(null, com.music.aria.ui.publicArchiveGroupId("catalog:RELEASE_GROUP:$group/other"))
+        assertEquals("https://music.apple.com/br/artist/123",
+            com.music.aria.ui.exactItunesShelfArtistUrl("itunes:br:artist:123"))
+        assertEquals(null, com.music.aria.ui.exactItunesShelfArtistUrl("itunes:br:album:123"))
+        assertEquals(null, com.music.aria.ui.exactItunesShelfArtistUrl("itunes:br:artist:123/other"))
+        val caa = com.music.aria.data.providers.BuiltInProviderKeys.COVER_ART_ARCHIVE
+        val apple = com.music.aria.data.providers.BuiltInProviderKeys.ITUNES
+        assertTrue(com.music.aria.ui.publicArchiveIsPreferred(listOf(caa, apple)))
+        org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveIsPreferred(listOf(apple, caa)))
+        org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveIsPreferred(emptyList()))
+        assertTrue(com.music.aria.ui.publicArchiveMayResolve(listOf(apple, caa), null))
+        org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveMayResolve(listOf(apple, caa), "verified"))
+        assertTrue(com.music.aria.ui.publicArchiveMayResolve(listOf(caa, apple), "verified"))
+        org.junit.Assert.assertFalse(com.music.aria.ui.publicArchiveMayResolve(listOf(apple), null))
+        assertEquals(group, com.music.aria.ui.publicArchiveReleaseId("catalog:RELEASE:$group"))
+        assertEquals(null, com.music.aria.ui.publicArchiveReleaseId("catalog:RELEASE_GROUP:$group"))
+    }
+
     private fun row(number: Int): CanonicalCatalogSearchRow =
         CanonicalCatalogSearchRow(
             musicBrainzId = "00000000-0000-4000-8000-${number.toString().padStart(12, '0')}",

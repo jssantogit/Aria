@@ -73,6 +73,14 @@ internal fun appleDetailVisibleOnTab(
 ): Boolean = if (originatingTab == null) selectedTab == searchTab
     else selectedTab == originatingTab
 
+/** Album Back must reveal a retained native artist in the same root tab. */
+internal fun appleOriginAfterAlbumBack(
+    originatingTab: Int?,
+    retainedArtist: AppleEditorialSearchRow?,
+): Int? = originatingTab.takeIf {
+    appleNativeDetailRouteKey(AppleNativeDetailKind.ARTIST, retainedArtist, null) != null
+}
+
 /**
  * Artist and album rails can both contain the SAME exact iTunes collection.
  * Distinct sources of presentation artwork do not make it two albums.

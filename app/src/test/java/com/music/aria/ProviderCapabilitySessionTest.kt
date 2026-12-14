@@ -23,6 +23,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -274,19 +275,19 @@ class ProviderCapabilitySessionTest {
             ProviderChoice(BuiltInProviderKeys.DISCOGS, true, 0))))
         val itunes = requireNotNull(session.gate.open(
             ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.ITUNES))
-        val discogs = requireNotNull(session.gate.open(
-            ProviderCapability.EDITION_METADATA, BuiltInProviderKeys.DISCOGS))
+        // The integration is suspended even with persisted opt-in and token.
+        assertNull(session.gate.open(ProviderCapability.EDITION_METADATA, BuiltInProviderKeys.DISCOGS))
         val soulseek = requireNotNull(session.gate.open(
             ProviderCapability.DOWNLOAD, ProviderKey("soulseek")))
 
         authority.onSourcesChanged(emptyList())
         assertTrue(session.gate.accept(itunes))
-        assertTrue(session.gate.accept(discogs))
+        assertNull(session.gate.open(ProviderCapability.EDITION_METADATA, BuiltInProviderKeys.DISCOGS))
         assertTrue(session.gate.accept(soulseek))
 
         authority.updateSoulseekReadiness(configured = true)
         assertTrue(session.gate.accept(itunes))
-        assertTrue(session.gate.accept(discogs))
+        assertNull(session.gate.open(ProviderCapability.EDITION_METADATA, BuiltInProviderKeys.DISCOGS))
         assertTrue(session.gate.accept(soulseek))
     }
 

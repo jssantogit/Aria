@@ -143,6 +143,7 @@ internal suspend fun scanDiscogsGenreLanding(
     scanner: DiscogsNativeGenreEditorial,
     stillCurrent: () -> Boolean = { true },
     onProgress: suspend (List<DiscogsEditorialCandidate>) -> Unit = {},
+    recentDate: java.time.LocalDate? = null,
 ): DiscogsGenreLanding? {
     if (!stillCurrent()) return null
     val verified = linkedMapOf<Long, DiscogsEditorialCandidate>()
@@ -152,8 +153,9 @@ internal suspend fun scanDiscogsGenreLanding(
     val acquisition = DiscogsLandingBudget()
     for ((index, query) in queries.withIndex()) {
         if (!stillCurrent()) return null
-        if (verified.size >= 6 || !acquisition.canStart(queries.size - index - 1)) break
-        val budget = discogsMultiStylePageBudget(verified.size, queries.size - index - 1)
+        if (verified.size >= DISCOGS_GENRE_LANDING_TARGET || !acquisition.canStart(queries.size - index - 1)) break
+        val budget = discogsMultiStylePageBudget(verified.size, queries.size - index - 1,
+            DISCOGS_GENRE_LANDING_TARGET)
         attempted++
         val result = try {
             scanner.discoverDistinct(
@@ -184,6 +186,67 @@ internal suspend fun scanDiscogsGenreLanding(
                 break
             }
             else -> failure = result
+        }
+    }
+    // A normal search sample can be dominated by historical albums. Probe
+    // a single exact source predicate per year only when it has a valid
+    // baseline but fewer than four independently dated recent editions.
+    // Keep the unfiltered paging checkpoint: year-scoped indexes are not
+    // interchangeable with the historical continuation.
+    if (recentDate != null && failure == null && queries.size == 1 && verified.isNotEmpty()) {
+        fun recent(row: DiscogsEditorialCandidate): Boolean {
+            val date = row.mainEditionDate?.let {
+                runCatching { java.time.LocalDate.parse(it) }.getOrNull()
+            } ?: return false
+            return date >= recentDate.minusDays(180) && date <= recentDate
+        }
+        val years = listOf(recentDate.year, recentDate.minusDays(180).year).distinct()
+        for (year in years) {
+            if (!stillCurrent()) return null
+            val missing = 4 - verified.values.count(::recent)
+            if (missing <= 0) break
+            val allowance = acquisition.reserveRecentProbe()
+            if (allowance == 0) break
+            val probe = try {
+                scanner.discoverGranular(
+                    query = queries.single().copy(releaseYear = year),
+                    knownMasterIds = verified.keys.toSet(),
+                    maxCandidates = allowance,
+                    // Stop at the missing coverage, not at the end of the
+                    // entire reserved raw-position allowance.
+                    maxVerifiedReleases = minOf(missing, allowance),
+                    includeCandidate = ::recent,
+                    onVerified = { candidate ->
+                        if (stillCurrent() && verified.putIfAbsent(candidate.masterId, candidate) == null)
+                            onProgress(verified.values.toList())
+                    },
+                )
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) {
+                  failure = DiscogsEditorialResult.Unavailable
+                  break
+              }
+            if (!stillCurrent()) return null
+            val candidates = when (probe) {
+                is DiscogsGranularRead.Page -> probe.releases
+                is DiscogsGranularRead.Interrupted -> {
+                    failure = probe.failure
+                    probe.releases
+                }
+            }
+            val denied = failure == DiscogsEditorialResult.Unauthorized ||
+                failure == DiscogsEditorialResult.Disabled
+            if (!denied) {
+                // Normally every accepted identity was streamed above.
+                // Keep the settled result authoritative without publishing
+                // an identical progress snapshot a second time.
+                var changed = false
+                candidates.filter(::recent).take(missing).forEach {
+                    if (verified.putIfAbsent(it.masterId, it) == null) changed = true
+                }
+                if (changed) onProgress(verified.values.toList())
+            }
+            if (failure != null) break
         }
     }
     return DiscogsGenreLanding(verified.values.toList(), checkpoints.toMap(), failure, attempted)

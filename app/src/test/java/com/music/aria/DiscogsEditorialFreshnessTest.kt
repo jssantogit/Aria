@@ -43,4 +43,34 @@ class DiscogsEditorialFreshnessTest {
         assertFalse(discogsEditorialSnapshotReusable(0L, startedAt, denied))
         assertFalse(discogsEditorialSnapshotReusable(startedAt, startedAt, null))
     }
+
+    @Test fun interruptedRefreshRetainsFreshAuthorizedLandingEvenWithNewPartialContent() {
+        val old = UiState.Success(listOf(one))
+        fun retain(denied: Boolean = false, interrupted: Boolean = true,
+            now: Long = startedAt + 1000L, current: Boolean = true,
+            previous: UiState<List<HomeShelf>>? = old) =
+            com.music.aria.ui.discogsRetainInterruptedLanding(denied, interrupted,
+                startedAt, now, previous, current)
+        assertTrue(retain())
+        assertFalse(retain(denied = true))
+        assertFalse(retain(interrupted = false))
+        assertFalse(retain(current = false))
+        assertFalse(retain(now = startedAt + 2L * 60L * 60L * 1000L))
+        assertFalse(retain(previous = UiState.Success(emptyList())))
+        assertFalse(retain(previous = UiState.Error("old error")))
+    }
+
+    @Test fun partialAndRevokedLandingsNeverReuseTheCompleteSnapshotWindow() {
+        val content = UiState.Success(listOf(one))
+        assertTrue(discogsEditorialSnapshotReusable(
+            startedAt, startedAt + 29_999L, content, completeLanding = false,
+        ))
+        assertFalse(discogsEditorialSnapshotReusable(
+            startedAt, startedAt + 30_000L, content, completeLanding = false,
+        ))
+        assertFalse(discogsEditorialSnapshotReusable(
+            startedAt, startedAt + 1L, content, originalLeaseCurrent = false,
+        ))
+    }
+
 }

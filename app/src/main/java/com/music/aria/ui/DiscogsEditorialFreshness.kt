@@ -14,11 +14,13 @@ internal fun discogsEditorialSnapshotReusable(
     startedAtMillis: Long,
     nowMillis: Long,
     state: UiState<List<HomeShelf>>?,
+    completeLanding: Boolean = true,
+    originalLeaseCurrent: Boolean = true,
 ): Boolean {
-    if (startedAtMillis <= 0L || nowMillis < startedAtMillis) return false
+    if (!originalLeaseCurrent || startedAtMillis <= 0L || nowMillis < startedAtMillis) return false
     val age = nowMillis - startedAtMillis
     val ttl = when (state) {
-        is UiState.Success -> if (state.data.isNotEmpty()) 2L * 60L * 60L * 1_000L
+        is UiState.Success -> if (state.data.isNotEmpty() && completeLanding) 2L * 60L * 60L * 1_000L
             else 30_000L
         is UiState.Error -> 30_000L
         UiState.Loading, null -> return false

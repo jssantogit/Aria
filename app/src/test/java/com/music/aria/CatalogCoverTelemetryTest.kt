@@ -1,7 +1,9 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.CatalogCoverTelemetry
+import com.music.aria.data.catalog.metadata.catalogCoverFailureCategory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -166,4 +168,25 @@ class CatalogCoverTelemetryTest {
         assertEquals(0, meter.snapshot().reconciledRecordingEditionCovers)
         assertEquals(0, meter.snapshot().rejectedGroupDowngrades)
     }
+    @Test fun coilFailureCategoriesExposeNetworkCauseWithoutExceptionMessages() {
+        val privateUrl = "https://private.example/secret-image.jpg"
+        val classify = ::catalogCoverFailureCategory
+        assertEquals("http_404", classify(coil3.network.HttpException(
+            coil3.network.NetworkResponse(code = 404),
+        )))
+        assertEquals("http_429", classify(coil3.network.HttpException(
+            coil3.network.NetworkResponse(code = 429),
+        )))
+        assertEquals("dns", classify(java.io.IOException(privateUrl,
+            java.net.UnknownHostException(privateUrl))))
+        assertEquals("socket_timeout", classify(java.net.SocketTimeoutException(privateUrl)))
+        assertEquals("connect", classify(java.net.ConnectException(privateUrl)))
+        assertEquals("tls", classify(javax.net.ssl.SSLException(privateUrl)))
+        assertEquals("truncated_response", classify(java.io.EOFException(privateUrl)))
+        assertEquals("io", classify(java.io.IOException(privateUrl)))
+        assertEquals("decode_or_other", classify(IllegalArgumentException(privateUrl)))
+        assertFalse(classify(java.io.IOException(privateUrl,
+            java.net.UnknownHostException(privateUrl))).contains(privateUrl))
+    }
+
 }

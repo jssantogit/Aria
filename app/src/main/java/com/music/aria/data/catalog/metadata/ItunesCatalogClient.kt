@@ -16,6 +16,10 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.currentCoroutineContext
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -138,27 +142,57 @@ internal interface ItunesCatalogTransport {
  * process-wide budget serializes starts at >=3.1s spacing, including across
  * independent clients and both endpoints. No automatic retries on HTTP 429.
  */
+internal enum class ItunesRequestPriority { INTERACTIVE, BACKGROUND }
+
+/** Only discovery work explicitly marked as speculative uses the lower lane.
+ * Context changes scheduling, never provider permissions or request scope. */
+internal object ItunesSpeculativeRequest : AbstractCoroutineContextElement(Key) {
+    object Key : CoroutineContext.Key<ItunesSpeculativeRequest>
+}
+
 internal class ItunesCatalogRateLimiter(
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val minimumIntervalMs: Long = 3_100L,
 ) {
     private val mutex = Mutex()
+    private val interactive = AtomicInteger(0)
     private var lastStartedMs: Long? = null
 
     init { require(minimumIntervalMs >= 3_000L) }
 
-    suspend fun <T> run(block: suspend () -> T): T {
-        mutex.lock()
+    suspend fun <T> run(block: suspend () -> T): T =
+        run(ItunesRequestPriority.INTERACTIVE, block)
+
+    suspend fun <T> run(priority: ItunesRequestPriority, block: suspend () -> T): T {
+        val foreground = priority == ItunesRequestPriority.INTERACTIVE
+        if (foreground) interactive.incrementAndGet()
         try {
-            lastStartedMs?.let { last ->
-                val remaining = minimumIntervalMs - (clockMs() - last)
-                if (remaining > 0L) sleep(remaining)
+            while (true) {
+                // Do not join the FIFO mutex queue ahead of a user request.
+                // Active HTTP exchanges are not interrupted or duplicated.
+                if (!foreground && interactive.get() > 0) {
+                    delay(50)
+                    continue
+                }
+                mutex.lock()
+                try {
+                    if (!foreground && interactive.get() > 0) continue
+                    lastStartedMs?.let { last ->
+                        val remaining = minimumIntervalMs - (clockMs() - last)
+                        if (remaining > 0L) sleep(remaining)
+                    }
+                    // A user action may have arrived while this candidate
+                    // was waiting for the shared start interval.
+                    if (!foreground && interactive.get() > 0) continue
+                    lastStartedMs = clockMs()
+                    return block()
+                } finally {
+                    mutex.unlock()
+                }
             }
-            lastStartedMs = clockMs()
-            return block()
         } finally {
-            mutex.unlock()
+            if (foreground) interactive.decrementAndGet()
         }
     }
 }
@@ -196,10 +230,13 @@ internal class KtorItunesCatalogTransport(
                     parameters["id"]?.toLongOrNull()?.let { it > 0L } == true) ||
                  (parameters.keys == setOf("upc", "country", "entity", "limit") &&
                     parameters["upc"]?.matches(Regex("[0-9]{8,14}")) == true))))
+        val priority = if (capability == ProviderCapability.RELEASE_ARTWORK ||
+            currentCoroutineContext()[ItunesSpeculativeRequest.Key] != null)
+            ItunesRequestPriority.BACKGROUND else ItunesRequestPriority.INTERACTIVE
         return admission.execute(
             capability = capability,
             provider = BuiltInProviderKeys.ITUNES,
-            scheduleLimited = { block -> limiter.run(block) },
+            scheduleLimited = { block -> limiter.run(priority, block) },
             networkCall = {
                 testExchange?.invoke(path, parameters) ?: run {
             // Measure the real HTTP exchange, not the 3.1s global-budget

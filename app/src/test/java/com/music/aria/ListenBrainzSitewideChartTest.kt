@@ -49,7 +49,8 @@ class ListenBrainzSitewideChartTest {
         val duplicate = """{"payload":{"range":"week","recordings":[
             {"recording_mbid":"$first","listen_count":4},
             {"recording_mbid":"$first","listen_count":5}]}}"""
-        assertEquals(ListenBrainzSitewideParseResult.Invalid,
+        assertEquals(ListenBrainzSitewideParseResult.Success(
+            listOf(ListenBrainzSitewideRecording(first, 5L)), "week", null),
             parseListenBrainzSitewideRecordings(duplicate, ListenBrainzSitewideRange.WEEK))
         assertEquals(ListenBrainzSitewideParseResult.Invalid,
             parseListenBrainzSitewideRecordings("{}", ListenBrainzSitewideRange.MONTH))
@@ -80,4 +81,25 @@ class ListenBrainzSitewideChartTest {
         assertEquals(listOf(artist), parsed.recordings[2].artistMbids)
     }
 
+
+    @Test fun repeatedExactRecordingVariantsNeverSumCountsOrAttachContradictoryArtists() {
+        val common = "b7ffd2af-418f-4be2-bdd1-22f8b48613da"
+        val otherArtist = "11111111-1111-4111-8111-111111111111"
+        val rows = listOf(
+            """{"recording_mbid":"${first.uppercase()}","listen_count":90,"artist_mbids":["$common","$otherArtist"]}""",
+            """{"recording_mbid":"$second","listen_count":110,"artist_mbids":["$otherArtist"]}""",
+            """{"recording_mbid":"$first","listen_count":80,"artist_mbids":["$common"]}""",
+            """{"recording_mbid":"$first","listen_count":90,"artist_mbids":["$common"]}""",
+        )
+        fun parse(variants: List<String>) = parseListenBrainzSitewideRecordings(
+            """{"payload":{"range":"week","recordings":[${variants.joinToString(",")}]}}""",
+            ListenBrainzSitewideRange.WEEK,
+        )
+        val expected=ListenBrainzSitewideParseResult.Success(listOf(
+            ListenBrainzSitewideRecording(second,110L,listOf(otherArtist)),
+            ListenBrainzSitewideRecording(first,90L,listOf(common)),
+        ),"week",null)
+        assertEquals(expected,parse(rows))
+        assertEquals(expected,parse(rows.reversed()))
+    }
 }

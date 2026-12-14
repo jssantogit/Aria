@@ -1,6 +1,7 @@
 package com.music.aria
 
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.ProviderKey
@@ -109,6 +110,16 @@ class CatalogEditorialPresentationTest {
             musicBrainzHomeEditorialShelves(releases, "Releases")
                 .flatMap { it.items }.map { it.browseId })
     }
+    @Test fun personalProjectionCannotClaimAnEditorialModuleRole() {
+        val mixed = HomeShelf("Releases", listOf(
+            ShelfItem("Local", "", null, null, "local:a"),
+            ShelfItem("Catalog", "", null, null, "catalog:RELEASE_GROUP:b"),
+        ), catalogRole = CatalogShelfRole.HOME_RELEASES)
+        assertNull(personalHomeShelves(listOf(mixed)).single().catalogRole)
+        assertEquals(CatalogShelfRole.HOME_RELEASES,
+            musicBrainzHomeEditorialShelves(listOf(mixed), "Releases").single().catalogRole)
+    }
+
     @Test fun discogsAloneSuppliesOwnReleaseIdsWithoutOtherProviderFallback() {
         val source = UiState.Success(shelf("discogs:release:1579"))
         val one = selectCatalogEditorial(listOf(discogs), mapOf(discogs to source))

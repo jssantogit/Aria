@@ -46,6 +46,35 @@ class AppleMusicWebTransportPolicyTest {
         }
     }
 
+    @Test fun linkedArtistBatchIsAdmittedOnlyForExactBoundedEditorialIds() = runBlocking {
+        val gate = ProviderPolicyGate(policy(setOf(search, disco)))
+        val token = FakeToken()
+        var calls = 0
+        val transport = AppleMusicWebPolicyTransport(
+            AppleMusicWebExchange { _, path, params, _, _ ->
+                calls++
+                assertEquals("/v1/catalog/br/artists", path)
+                assertEquals(mapOf("ids" to "11,22"), params)
+                AppleMusicWebHttpResponse(200, """{"data":[]}""")
+            }, token, RateLimitedProviderTransport { gate },
+        )
+        assertEquals("""{"data":[]}""", transport.get(disco, "/v1/catalog/br/artists", mapOf("ids" to "11,22")))
+        val invalid = listOf(emptyMap(), mapOf("ids" to "11,11"), mapOf("ids" to "0"),
+            mapOf("ids" to (1..13).joinToString(",")), mapOf("ids" to "11", "include" to "library"))
+        for (params in invalid) {
+            try {
+                transport.get(disco, "/v1/catalog/br/artists", params)
+                fail("Invalid batch must not dispatch")
+            } catch (_: IllegalArgumentException) { }
+        }
+        try {
+            transport.get(search, "/v1/catalog/br/artists", mapOf("ids" to "11,22"))
+            fail("Search cannot dispatch editorial batch")
+        } catch (_: IllegalArgumentException) { }
+        assertEquals(1, calls)
+        assertEquals(listOf(false), token.calls)
+    }
+
     @Test fun deniedSearchNeverAttemptsTokenOrNetwork() = runBlocking {
         val gate = ProviderPolicyGate(policy(emptySet()))
         val token = FakeToken()

@@ -1,0 +1,89 @@
+name: MusicBrainz · installed index consumer (offline)
+on:
+  push:
+    branches: [experiment/musicbrainz-installed-session-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: musicbrainz-installed-session
+  cancel-in-progress: true
+jobs:
+  consumer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Prove installed index consumer with synthetic fixtures
+        env:
+          ARIA_MB_SHARD_LOOKUP_LIVE: '0'
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          log="$RUNNER_TEMP/mb-installed-session-gradle.log"
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
+              :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest.installedSession*' \
+              --tests '*MusicBrainzCompactManifestTest.signedSessionResolvesOnlyAuthenticatedCandidates' \
+              --tests '*MusicBrainzCompactManifestTest.cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging' \
+              --tests '*MusicBrainzCompactManifestTest.androidIndexStorageIsConfinedToTheProvidedNoBackupRoot' \
+              --tests '*ProviderCapabilityPolicyTest' \
+              --tests '*MusicBrainzShardLookupAdapterTest' \
+              --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest' >"$log" 2>&1; then
+              cat "$log"
+              exit 0
+            else
+              status=$?
+              cat "$log"
+            fi
+            if [ "$attempt" -lt 3 ] && grep -Eq "Plugin .*com\\.google\\.devtools\\.ksp.*was not found|could not resolve plugin artifact 'com\\.google\\.devtools\\.ksp" "$log"; then
+              echo "Transient Gradle plugin resolution failure; retry $((attempt + 1))/3"
+              sleep 20
+            else
+              exit "$status"
+            fi
+          done
+          exit 1
+      - name: Require named regression to have executed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          directory=Path("app/build/test-results/testDevDebugUnitTest")
+          root=ET.parse(directory / "TEST-com.music.aria.MusicBrainzCompactManifestTest.xml").getroot()
+          expected=[
+              "installedSessionCannotEnrollOrResolveDifferentScope",
+              "installedSessionDropsObservationWhenRequestOrFloorChangesDuringLookup",
+              "cleanupRetainsOnlyCurrentBundleAndDeletesAbandonedStaging",
+              "androidIndexStorageIsConfinedToTheProvidedNoBackupRoot",
+              "signedSessionResolvesOnlyAuthenticatedCandidates",
+          ]
+          for name in expected:
+              found=[c for c in root.findall("testcase") if c.get("name")==name]
+              assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
+          adapter=ET.parse(directory / "TEST-com.music.aria.MusicBrainzShardLookupAdapterTest.xml").getroot()
+          adapter_case=[c for c in adapter.findall("testcase") if c.get("name")=="communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup"]
+          assert len(adapter_case)==1 and not any(adapter_case[0].find(tag) is not None for tag in ("failure","error","skipped"))
+          policy=ET.parse(directory / "TEST-com.music.aria.ProviderCapabilityPolicyTest.xml").getroot()
+          policy_case=[c for c in policy.findall("testcase") if c.get("name")=="musicBrainzCommunityIndexIsSeparateAndFailsClosedUntilImplemented"]
+          assert len(policy_case)==1 and not any(policy_case[0].find(tag) is not None for tag in ("failure","error","skipped"))
+          coordinator=ET.parse(directory / "TEST-com.music.aria.MusicBrainzInstalledIndexDiscoveryCoordinatorTest.xml").getroot()
+          coordinator_expected={
+              "registryCapabilityBlocksIndexBeforeAnyDiskOrNetworkRead",
+              "staleRouteGenerationBlocksIndexBeforeAnyDiskOrNetworkRead",
+              "heldIndexSessionIsRejectedWhenRuntimePolicyGateInstanceChanges",
+              "installedCoordinatorResolvesOneAuthenticatedCandidateWithExplicitCommunityLease",
+          }
+          for name in coordinator_expected:
+              found=[c for c in coordinator.findall("testcase") if c.get("name")==name]
+              assert len(found)==1 and not any(found[0].find(tag) is not None for tag in ("failure","error","skipped")), name
+          print("MB_INSTALLED_SESSION_VERIFIED named_regressions=11 synthetic_only=true")
+          PY

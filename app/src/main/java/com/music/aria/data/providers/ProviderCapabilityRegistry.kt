@@ -62,6 +62,15 @@ internal fun amsReadinessForBuild(debug: Boolean, optIn: Boolean, applicationId:
     }
 
 internal object ProviderCapabilityRegistry {
+    // Temporary product decision: suspend the entire Discogs integration.
+    // Saved choices and credentials are retained but cannot authorize reads.
+    private const val DISCOGS_SUSPENDED = true
+
+    /** Same build decision controls visibility and runtime readiness.
+     * The complete inventory remains available for diagnostics and revocation. */
+    fun visibleInventory(entries: List<ProviderInventoryEntry>): List<ProviderInventoryEntry> =
+        entries.filterNot { DISCOGS_SUSPENDED && it.key == BuiltInProviderKeys.DISCOGS }
+
     private fun amsReadiness() = amsReadinessForBuild(
         BuildConfig.DEBUG, BuildConfig.AMS_PHYSICAL_SMOKE, BuildConfig.APPLICATION_ID,
     )
@@ -76,6 +85,8 @@ internal object ProviderCapabilityRegistry {
         discogsTokenConfigured: Boolean = false,
         openSubsonicAccountId: String? = null,
         openSubsonicConfigured: Boolean = false,
+        lastfmPublicConfigured: Boolean = false,
+        musicBrainzIndexConfigured: Boolean = false,
     ): List<ProviderInventoryEntry> = buildList {
         // 1. Catalog, Identity & Discography
         add(
@@ -109,6 +120,18 @@ internal object ProviderCapabilityRegistry {
                 readiness = ProviderReadiness.READY,
                 supportsReordering = false,
                 notes = "Gated in MusicBrainzClient default IDENTITY boundary",
+            ),
+        )
+        add(
+            ProviderInventoryEntry(
+                key = BuiltInProviderKeys.MUSICBRAINZ,
+                capability = ProviderCapability.COMMUNITY_DISCOVERY,
+                tab = ProviderSettingsTab.CATALOG,
+                displayName = "MusicBrainz (Índice comunitário)",
+                readiness = if (musicBrainzIndexConfigured) ProviderReadiness.READY
+                    else ProviderReadiness.NEEDS_CONFIGURATION,
+                supportsReordering = false,
+                notes = "Índice comunitário assinado; exige chave confiável provisionada e revalidação MusicBrainz",
             ),
         )
         add(
@@ -167,11 +190,13 @@ internal object ProviderCapabilityRegistry {
                 displayName = "Discogs (Busca)",
                 readiness = when {
                     !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
+                    DISCOGS_SUSPENDED -> ProviderReadiness.BLOCKED
                     !discogsTokenConfigured -> ProviderReadiness.NEEDS_CONFIGURATION
                     else -> ProviderReadiness.READY
                 },
-                supportsReordering = true,
-                notes = "Busca de artistas pelo ID Discogs; exige token pessoal",
+                supportsReordering = !DISCOGS_SUSPENDED,
+                notes = if (DISCOGS_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
+                    else "Busca de artistas pelo ID Discogs; exige token pessoal",
             ),
         )
         add(
@@ -180,10 +205,14 @@ internal object ProviderCapabilityRegistry {
                 capability = ProviderCapability.EDITORIAL_DISCOGRAPHY,
                 tab = ProviderSettingsTab.CATALOG,
                 displayName = "Discogs (Discografia)",
-                readiness = if (discogsImplemented) ProviderReadiness.READY
-                    else ProviderReadiness.NOT_IMPLEMENTED,
-                supportsReordering = true,
-                notes = "Discografia por Artist ID Discogs; sem MusicBrainz ou token",
+                readiness = when {
+                    !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
+                    DISCOGS_SUSPENDED -> ProviderReadiness.BLOCKED
+                    else -> ProviderReadiness.READY
+                },
+                supportsReordering = !DISCOGS_SUSPENDED,
+                notes = if (DISCOGS_SUSPENDED) "Catálogo Discogs temporariamente suspenso"
+                    else "Discografia por Artist ID Discogs; sem MusicBrainz ou token",
             ),
         )
         add(
@@ -194,6 +223,7 @@ internal object ProviderCapabilityRegistry {
                 displayName = "Discogs (Edições)",
                 readiness = when {
                     !discogsImplemented -> ProviderReadiness.NOT_IMPLEMENTED
+                    DISCOGS_SUSPENDED -> ProviderReadiness.BLOCKED
                     !discogsTokenConfigured -> ProviderReadiness.NEEDS_CONFIGURATION
                     else -> ProviderReadiness.READY
                 },
@@ -266,6 +296,16 @@ internal object ProviderCapabilityRegistry {
             }
 
         // 4. Listening Statistics, Charts & Public Playlists
+        add(ProviderInventoryEntry(
+            key = BuiltInProviderKeys.LASTFM,
+            capability = ProviderCapability.COMMUNITY_DISCOVERY,
+            tab = ProviderSettingsTab.STATISTICS_AND_CHARTS,
+            displayName = "Last.fm",
+            readiness = if (lastfmPublicConfigured) ProviderReadiness.READY
+                else ProviderReadiness.NEEDS_CONFIGURATION,
+            supportsReordering = false,
+            notes = "Public tag evidence, separate from scrobbling; official API key only",
+        ))
         add(
             ProviderInventoryEntry(
                 key = BuiltInProviderKeys.LASTFM,

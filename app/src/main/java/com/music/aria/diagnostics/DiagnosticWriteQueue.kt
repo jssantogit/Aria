@@ -1,6 +1,6 @@
 package com.music.aria.diagnostics
 
-import java.util.TreeSet
+import java.util.TreeMap
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
@@ -36,6 +36,12 @@ internal class DiagnosticWriteQueue(
     private val completion = CompletionTracker()
     private val dropped = AtomicLong(0L)
     private val failed = AtomicLong(0L)
+    private val offered = AtomicLong(0L)
+    private val peakQueued = AtomicLong(0L)
+    private val configuredCapacity = queueCapacity
+    val offeredWrites: Long get() = offered.get()
+    val peakObservedQueueDepth: Long get() = peakQueued.get()
+    val observedQueueDepth: Int get() = configuredCapacity - dataQueueSlots.availablePermits()
     private val dataQueueSlots = Semaphore(queueCapacity)
     private val submissionLock = ReentrantLock()
     private val controlLock = ReentrantLock()
@@ -65,12 +71,15 @@ internal class DiagnosticWriteQueue(
      */
     fun offer(block: () -> Unit): Boolean = submissionLock.withLock {
         val sequence = completion.issue()
+        offered.incrementAndGet()
         if (!dataQueueSlots.tryAcquire()) {
             dropped.incrementAndGet()
             completion.complete(sequence)
             return@withLock false
         }
 
+        val depth = observedQueueDepth.toLong()
+        peakQueued.accumulateAndGet(depth, ::maxOf)
         try {
             executor.execute {
                 dataQueueSlots.release()
@@ -132,7 +141,9 @@ internal class DiagnosticWriteQueue(
         private val issued = AtomicLong(0L)
         private val lock = ReentrantLock()
         private val changed = lock.newCondition()
-        private val completedOutOfOrder = TreeSet<Long>()
+        // Rejected writes can arrive arbitrarily fast behind one slow IO task.
+        // Store contiguous ranges, not one boxed sequence per rejected write.
+        private val completedOutOfOrder = TreeMap<Long, Long>()
         private var completedThrough = 0L
 
         fun issue(): Long = issued.incrementAndGet()
@@ -142,14 +153,21 @@ internal class DiagnosticWriteQueue(
         fun complete(sequence: Long) {
             lock.withLock {
                 if (sequence <= completedThrough) return
-                if (sequence == completedThrough + 1L) {
-                    completedThrough = sequence
-                    while (completedOutOfOrder.remove(completedThrough + 1L)) {
-                        completedThrough += 1L
-                    }
-                } else {
-                    completedOutOfOrder.add(sequence)
+                var first = sequence
+                var last = sequence
+                val lower = completedOutOfOrder.floorEntry(sequence)
+                if (lower != null && lower.value >= sequence - 1L) {
+                    first = lower.key
+                    last = maxOf(last, lower.value)
+                    completedOutOfOrder.remove(lower.key)
                 }
+                val higher = completedOutOfOrder.ceilingEntry(first)
+                if (higher != null && higher.key <= last + 1L) {
+                    last = maxOf(last, higher.value)
+                    completedOutOfOrder.remove(higher.key)
+                }
+                if (first == completedThrough + 1L) completedThrough = last
+                else completedOutOfOrder[first] = last
                 changed.signalAll()
             }
         }

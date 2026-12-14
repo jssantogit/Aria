@@ -15,12 +15,127 @@ import com.music.aria.data.catalog.metadata.appleApprovedBadgeForStoreUrl
 import com.music.aria.ui.screens.CanonicalCatalogSearchRow
 import com.music.aria.ui.screens.CanonicalSearchKind
 import java.util.Locale
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.ProviderPolicyGate
+import com.music.aria.data.providers.ProviderRequestTicket
+import com.music.aria.data.settings.AppSettings
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+
+/**
+ * Short-lived, exact MusicBrainz recording evidence shared by the public
+ * artist chart, sitewide charts and personal recommendations. The underlying
+ * MusicBrainzClient already coalesces concurrent identical HTTP requests.
+ * This memo also avoids repeated completed reads, without letting a basic
+ * lookup certify an official edition or a previous policy epoch authorize data.
+ * Apple artwork is deliberately not stored here; it has its own proof/gates.
+ */
+internal class CanonicalRecordingMetadataMemo(
+    private val fetch: suspend (String, Boolean) -> RecordingMetadataEnrichment?,
+    private val gateProvider: () -> ProviderPolicyGate? = { ProviderRuntime.gateOrNull() },
+    private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val ttlMs: Long = 15L * 60_000L,
+    private val capacity: Int = 64,
+) {
+    private data class Key(val gate: ProviderPolicyGate, val revision: Long, val mbid: String)
+    private data class Entry(val data: RecordingMetadataEnrichment, val observedAt: Long)
+    private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
+
+    init { require(ttlMs > 0 && capacity > 0) }
+
+    suspend fun lookup(
+        rawMbid: String, requireOfficialAudio: Boolean,
+        allowBasicFallback: Boolean = false,
+    ): RecordingMetadataEnrichment? {
+        val mbid = rawMbid.lowercase(Locale.ROOT)
+        if (!PUBLIC_ARTIST_MBID.matches(mbid)) return null
+        val gate = gateProvider() ?: return null
+        val ticket = gate.open(ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ) ?: return null
+        fun authorized() = gateProvider() === gate && gate.accept(ticket)
+        if (!authorized()) return null
+        val key = Key(gate, ticket.revision, mbid)
+        fun cached(): RecordingMetadataEnrichment? = synchronized(entries) {
+            val entry = entries[key] ?: return@synchronized null
+            val age = clock() - entry.observedAt
+            if (age < 0 || age >= ttlMs) {
+                entries.remove(key)
+                null
+            } else entry.data
+        }
+        val known = cached()
+        if (known != null && (!requireOfficialAudio || known.officialAudioReleaseMbid != null)) {
+            CatalogDecisionTrace.currentDecision("recording_memo", "hit")
+            return known.takeIf { authorized() }
+        }
+        CatalogDecisionTrace.currentDecision("recording_memo",
+            if (known == null) "miss" else "requires_edition_proof")
+        val result = fetch(mbid, requireOfficialAudio)
+        currentCoroutineContext().ensureActive()
+        if (!authorized()) return null
+        val exact = result?.takeIf { it.musicBrainzId.equals(mbid, ignoreCase = true) }
+        if (exact != null) {
+            // A weaker result must not replace an already verified edition.
+            synchronized(entries) {
+                val old = cached()
+                if (authorized() && (old?.officialAudioReleaseMbid == null ||
+                    exact.officialAudioReleaseMbid != null)) {
+                    entries[key] = Entry(exact, clock())
+                    while (entries.size > capacity) entries.remove(entries.keys.first())
+                }
+            }
+            if (!authorized()) return null
+            return exact
+        }
+        return if (allowBasicFallback && authorized()) cached() else null
+    }
+}
+
+/** Rank authorization is an epoch, not just an artist MBID. The token itself
+ * never enters a presentation snapshot. Public fallback remains available. */
+internal data class ArtistPublicTopAccess(
+    val gate: ProviderPolicyGate?,
+    val editorial: ProviderRequestTicket?,
+    val chart: ProviderRequestTicket?,
+    val credentialRevision: Long,
+)
+
+internal fun currentArtistPublicTopAccess(): ArtistPublicTopAccess {
+    val gate = ProviderRuntime.gateOrNull()
+    return ArtistPublicTopAccess(
+        gate,
+        gate?.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ),
+        gate?.open(ProviderCapability.CHART_MOST_PLAYED, BuiltInProviderKeys.LISTENBRAINZ),
+        AppSettings.listenBrainzArtistChartRevision.get(),
+    )
+}
+
+@Composable
+internal fun rememberArtistPublicTop(
+    viewModel: MainViewModel, artistMbid: String?,
+): CanonicalArtistPublicTopState {
+    // Subscribe to authorization and credential consent independently.
+    ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    AppSettings.listenBrainzAuthenticatedArtistCharts.collectAsStateWithLifecycle().value
+    val access = currentArtistPublicTopAccess()
+    val state = viewModel.canonicalArtistPublicTop.collectAsStateWithLifecycle().value
+    LaunchedEffect(viewModel, artistMbid, access) {
+        if (artistMbid != null) viewModel.loadCanonicalArtistPublicTop(artistMbid)
+    }
+    return state.takeIf {
+        it.artistMbid == artistMbid && it.access == access && access.editorial != null
+    }?.let {
+        if (access.chart != null) it else it.copy(rows = emptyList(), sampled = false)
+    } ?: CanonicalArtistPublicTopState(artistMbid = artistMbid, access = access)
+}
 
 /** UI may only render a rank for the exact currently opened artist identity. */
 internal data class CanonicalArtistPublicTopState(
@@ -30,8 +145,9 @@ internal data class CanonicalArtistPublicTopState(
     val fallbackRows: List<CanonicalCatalogSearchRow> = emptyList(),
     /** Successful public fetch time, including a verified empty upstream chart. */
     val fetchedAtMs: Long? = null,
-    /** True for a limited MusicBrainz candidate sample, not a complete chart. */
+    /** True for a bounded sitewide or MusicBrainz candidate sample, not a complete chart. */
     val sampled: Boolean = false,
+    val access: ArtistPublicTopAccess? = null,
 )
 
 /** A visible artist rank cannot outlive the shared public popularity TTL. */
@@ -41,9 +157,10 @@ internal fun canonicalArtistPublicTopIsFresh(
     nowMs: Long,
 ): Boolean {
     val fetched = state.fetchedAtMs ?: return false
+    val ttl = if (state.rows.isEmpty() && state.fallbackRows.isNotEmpty()) 90_000L
+        else com.music.aria.data.catalog.metadata.LISTENBRAINZ_PUBLIC_TTL_MS
     return artistMbid.equals(state.artistMbid, ignoreCase = true) &&
-        nowMs >= fetched && nowMs - fetched < 
-            com.music.aria.data.catalog.metadata.LISTENBRAINZ_PUBLIC_TTL_MS
+        nowMs >= fetched && nowMs - fetched < ttl
 }
 
 private val PUBLIC_ARTIST_MBID =
@@ -69,6 +186,7 @@ internal fun canonicalUnrankedArtistRecordingRows(
     if (!PUBLIC_ARTIST_MBID.matches(artist)) return emptyList()
     return hits.asSequence()
         .filter(::isCuratedMusicBrainzRecording)
+        .filter { hit -> hit.artistCreditMbids?.any { it.equals(artist, ignoreCase = true) } != false }
         .filter { PUBLIC_ARTIST_MBID.matches(it.musicBrainzId.lowercase(Locale.ROOT)) }
         .distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }
         .take(8)
@@ -80,6 +198,12 @@ internal fun canonicalUnrankedArtistRecordingRows(
                 subtitle = hit.artistDisplay,
                 artistScopeMbid = artist,
                 hasCatalogedAsset = false,
+                coverReleaseMbid = hit.coverReleaseMbid?.lowercase(Locale.ROOT)
+                    ?.takeIf(PUBLIC_ARTIST_MBID::matches),
+                coverGroupMbid = hit.coverGroupMbid?.lowercase(Locale.ROOT)
+                    ?.takeIf(PUBLIC_ARTIST_MBID::matches),
+                durationMs = hit.durationMs?.takeIf { it > 0L },
+                artistCreditMbids = hit.artistCreditMbids,
             )
         }
         .toList()

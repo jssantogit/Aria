@@ -708,6 +708,8 @@ internal fun canonicalPublicPopularityShelf(
                 thumbnailUrl = row.artworkUri,
                 videoId = null,
                 browseId = browseId,
+                recordingArtworkReleaseMbid = row.coverReleaseMbid?.lowercase(java.util.Locale.ROOT)
+                    ?.takeIf(CATALOG_RECORDING_MBID::matches),
             )
         }
         .take(limit.coerceAtMost(16)).toList()
@@ -747,6 +749,8 @@ internal fun canonicalSitewideCommunityShelf(
                 thumbnailUrl = row.artworkUri,
                 videoId = null,
                 browseId = "catalog:RECORDING:$mbid",
+                recordingArtworkReleaseMbid = row.coverReleaseMbid?.lowercase(java.util.Locale.ROOT)
+                    ?.takeIf(CATALOG_RECORDING_MBID::matches),
             )
         }.take(limit.coerceAtMost(16)).toList()
     return cards.takeIf { it.isNotEmpty() }?.let { HomeShelf(heading, it) }

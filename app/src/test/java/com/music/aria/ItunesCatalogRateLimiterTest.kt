@@ -16,11 +16,34 @@ import com.music.aria.data.catalog.metadata.ItunesCatalogResult
 import com.music.aria.data.catalog.metadata.ItunesCatalogTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ItunesCatalogRateLimiterTest {
+    @Test fun pendingInteractiveRequestOvertakesSpeculativeWorkWithoutChangingSpacing() = runBlocking {
+        var now = 1000L
+        val limiter = ItunesCatalogRateLimiter(clockMs = { now }, sleep = { now += it })
+        val active = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val starts = mutableListOf<Pair<String, Long>>()
+        val initial = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            limiter.run { starts += "active" to now; active.await() }
+        }
+        val background = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            limiter.run(com.music.aria.data.catalog.metadata.ItunesRequestPriority.BACKGROUND) {
+                starts += "background" to now
+            }
+        }
+        val user = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            limiter.run { starts += "interactive" to now }
+        }
+        active.complete(Unit)
+        joinAll(initial, background, user)
+        assertEquals(listOf("active" to 1000L, "interactive" to 4100L, "background" to 7200L), starts)
+    }
+
 
     @Test fun anEditorialSearchUsesOnlyEditorialPermission() = runBlocking {
         val key = BuiltInProviderKeys.ITUNES

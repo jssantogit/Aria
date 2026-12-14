@@ -8,6 +8,10 @@ import com.music.aria.data.providers.ProviderKey
 import com.music.aria.data.providers.ProviderOperationalHealth
 import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.data.providers.ProviderReadiness
+import com.music.aria.data.providers.ProviderCapabilityRegistry
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.acquireMusicBrainzIndexGenreDiscoveryLease
+import com.music.aria.ui.musicBrainzIndexGenreDiscoveryCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -236,6 +240,61 @@ class ProviderCapabilityPolicyTest {
         assertFalse(discogsStatus.effectiveEligible)
     }
 
+    @Test fun musicBrainzCommunityIndexRequiresSeparateConfigurationAndOptIn() {
+        val required = musicBrainzIndexGenreDiscoveryCapabilities()
+        assertEquals(setOf(
+            ProviderCapability.COMMUNITY_DISCOVERY,
+            ProviderCapability.CATALOG_SEARCH,
+        ), required.map { it.first }.toSet())
+        assertEquals(setOf(musicBrainz), required.map { it.second }.toSet())
+
+        val inventory = ProviderCapabilityRegistry.inventory()
+        val indexEntry = inventory.single {
+            it.key == BuiltInProviderKeys.MUSICBRAINZ &&
+                it.capability == ProviderCapability.COMMUNITY_DISCOVERY
+        }
+        assertEquals(ProviderReadiness.NEEDS_CONFIGURATION, indexEntry.readiness)
+        val configuredDescriptors = ProviderCapabilityRegistry.descriptorsFrom(
+            ProviderCapabilityRegistry.inventory(musicBrainzIndexConfigured = true),
+        )
+        val configuredGate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors = configuredDescriptors,
+            choices = mapOf(
+                ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(musicBrainz, true, 0)),
+                ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(musicBrainz, false, 0)),
+            ),
+        ))
+        assertNull(acquireMusicBrainzIndexGenreDiscoveryLease(configuredGate))
+        val admittedGate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors = configuredDescriptors,
+            choices = mapOf(
+                ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(musicBrainz, true, 0)),
+                ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(musicBrainz, true, 0)),
+            ),
+        ))
+        assertNotNull(acquireMusicBrainzIndexGenreDiscoveryLease(admittedGate))
+
+        val descriptor = ProviderDescriptor(
+            musicBrainz,
+            setOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.COMMUNITY_DISCOVERY),
+            readiness = ProviderReadiness.NOT_IMPLEMENTED,
+            capabilityReadiness = mapOf(
+                ProviderCapability.CATALOG_SEARCH to ProviderReadiness.READY,
+                ProviderCapability.COMMUNITY_DISCOVERY to ProviderReadiness.NOT_IMPLEMENTED,
+            ),
+        )
+        val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+            descriptors = listOf(descriptor),
+            choices = mapOf(
+                ProviderCapability.CATALOG_SEARCH to listOf(ProviderChoice(musicBrainz, true, 0)),
+                ProviderCapability.COMMUNITY_DISCOVERY to listOf(ProviderChoice(musicBrainz, true, 0)),
+            ),
+        ))
+        assertNotNull(gate.open(ProviderCapability.CATALOG_SEARCH, musicBrainz))
+        assertNull(gate.open(ProviderCapability.COMMUNITY_DISCOVERY, musicBrainz))
+        assertNull(acquireMusicBrainzIndexGenreDiscoveryLease(gate))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun duplicateProviderInstanceRegistrationIsRejected() {
         ProviderCapabilityPolicy(
@@ -245,4 +304,59 @@ class ProviderCapabilityPolicyTest {
             ),
         )
     }
+
+    @Test fun suspendedDiscogsCatalogCannotBeEnabledBySavedChoiceOrTokenRefresh() {
+        val discogs = BuiltInProviderKeys.DISCOGS
+        val capabilities = listOf(ProviderCapability.CATALOG_SEARCH, ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        val choices = capabilities.associateWith {
+            listOf(ProviderChoice(discogs,true,0),ProviderChoice(musicBrainz,true,1),
+                ProviderChoice(apple,true,2))
+        } + mapOf(ProviderCapability.EDITION_METADATA to listOf(ProviderChoice(discogs,true,0)))
+        fun policy(token: Boolean): ProviderCapabilityPolicy {
+            val inventory = ProviderCapabilityRegistry.inventory(
+                itunesImplemented=true,discogsImplemented=true,discogsTokenConfigured=token)
+            for (capability in capabilities) {
+                val row=inventory.single { it.key==discogs && it.capability==capability }
+                assertEquals(ProviderReadiness.BLOCKED,row.readiness)
+                assertFalse(row.supportsReordering)
+            }
+            return ProviderCapabilityPolicy(ProviderCapabilityRegistry.descriptorsFrom(inventory),choices)
+        }
+        val gate=ProviderPolicyGate(policy(false))
+        for (capability in capabilities) {
+            assertNull(gate.open(capability,discogs))
+            assertEquals(listOf(musicBrainz,apple),gate.ordered(capability).map { it.key })
+        }
+        assertNull(gate.open(ProviderCapability.EDITION_METADATA,discogs))
+        gate.replace(policy(true))
+        for (capability in capabilities) assertNull(gate.open(capability,discogs))
+        assertNull(gate.open(ProviderCapability.EDITION_METADATA,discogs))
+        val inventory=ProviderCapabilityRegistry.inventory(discogsImplemented=true,discogsTokenConfigured=true)
+        assertEquals(3,inventory.count { it.key==discogs })
+        assertTrue(inventory.filter { it.key==discogs }.all { it.readiness==ProviderReadiness.BLOCKED })
+        assertEquals(inventory.filterNot { it.key==discogs },ProviderCapabilityRegistry.visibleInventory(inventory))
+    }
+
+    @Test fun suspensionRevokesAllExistingDiscogsTickets() {
+        val discogs=BuiltInProviderKeys.DISCOGS
+        val caps=setOf(ProviderCapability.CATALOG_SEARCH,ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            ProviderCapability.EDITION_METADATA)
+        val choices=caps.associateWith { listOf(ProviderChoice(discogs,true,0)) }
+        val gate=ProviderPolicyGate(ProviderCapabilityPolicy(listOf(ready(discogs,caps)),choices))
+        val old=caps.associateWith { requireNotNull(gate.open(it,discogs)) }
+        var cancellations=0
+        gate.onRevoke(old.getValue(ProviderCapability.CATALOG_SEARCH)) { cancellations++ }
+        gate.onRevoke(old.getValue(ProviderCapability.EDITORIAL_DISCOGRAPHY)) { cancellations++ }
+        gate.onRevoke(old.getValue(ProviderCapability.EDITION_METADATA)) { cancellations++ }
+        gate.replace(ProviderCapabilityPolicy(ProviderCapabilityRegistry.descriptorsFrom(
+            ProviderCapabilityRegistry.inventory(discogsImplemented=true,discogsTokenConfigured=true)),choices))
+        assertEquals(3,cancellations)
+        assertFalse(gate.accept(old.getValue(ProviderCapability.CATALOG_SEARCH)))
+        assertFalse(gate.accept(old.getValue(ProviderCapability.EDITORIAL_DISCOGRAPHY)))
+        assertFalse(gate.accept(old.getValue(ProviderCapability.EDITION_METADATA)))
+        // Never silently opt the user into another provider on suspension.
+        assertTrue(gate.ordered(ProviderCapability.CATALOG_SEARCH).isEmpty())
+        assertTrue(gate.ordered(ProviderCapability.EDITORIAL_DISCOGRAPHY).isEmpty())
+    }
+
 }

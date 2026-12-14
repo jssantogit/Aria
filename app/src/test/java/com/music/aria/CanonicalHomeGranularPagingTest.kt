@@ -269,4 +269,112 @@ class CanonicalHomeGranularPagingTest {
             "Lançamentos", "Comunidade", "Explore gêneros", "Mais do catálogo",
         ), combined.map { it.title })
     }
+
+    @Test fun interruptedWindowCannotStarveOtherWindowsAndRetainsExactOffset() {
+        val start = CanonicalHomePageSnapshot(todayIsoDate = date, offsets = listOf(100, 200, 0))
+        val failed = advanceCanonicalHomePage(start, 0, 100, scan(next = 100, failed = true))!!
+        assertEquals(listOf(100, 200, 0), failed.offsets)
+        assertEquals(1, failed.nextWindow)
+        val wide = advanceCanonicalHomePage(failed, 1, 200, scan(listOf(row(1))))!!
+        assertEquals(2, wide.nextWindow)
+        val historic = advanceCanonicalHomePage(wide, 2, 0, scan(listOf(row(2))))!!
+        assertEquals(0, historic.nextWindow)
+        val retry = advanceCanonicalHomePage(historic, 0, 100, scan(listOf(row(3)), next = 200))!!
+        assertEquals(listOf(200, null, null), retry.offsets)
+        assertFalse(retry.failed)
+        assertEquals(listOf(row(1), row(2), row(3)), retry.rows)
+        assertTrue(retry.retryWindows.isEmpty())
+    }
+
+    @Test fun nonAdvancingSuccessfulCursorIsNotAnExhaustedOrConsumedWindow() {
+        val start = CanonicalHomePageSnapshot(todayIsoDate = date, offsets = listOf(100, 0, null))
+        val stalled = advanceCanonicalHomePage(start, 0, 100, scan(next = 100))!!
+        assertTrue(stalled.failed)
+        assertEquals(start.offsets, stalled.offsets)
+        assertEquals(1, stalled.nextWindow)
+    }
+
+
+    @Test fun inconsistentRawHomePageKeepsTheRetryOffsetAndNeverPublishesRows() = runBlocking {
+        val offsets = mutableListOf<Int>()
+        val source = MusicBrainzCatalogSearch(MusicBrainzClient(
+            transport = object : MusicBrainzTransport {
+                override suspend fun get(
+                    path: String, parameters: Map<String, String>,
+                    userAgent: String,
+                ): String {
+                    offsets += parameters["offset"]!!.toInt()
+                    val second = offsets.size > 1
+                    val count = if (second) 102 else 101
+                    return """{"count":$count,"offset":100,"release-groups":[
+                        {"id":"${id(101)}","title":"First","primary-type":"Album",
+                        "first-release-date":"2026-11-01","artist-credit":[{"name":"Artist"}]},
+                        {"id":"${id(102)}","title":"Second","primary-type":"Album",
+                        "first-release-date":"2026-11-01","artist-credit":[{"name":"Artist"}]}
+                    ]}"""
+                }
+            },
+        ))
+        var published = 0
+        val failed = scanMusicBrainzRecentEditorial(
+            source, "2026-10-24", date, maxPages = 1, startOffset = 100,
+            onSourcePage = { published += it.size },
+        )
+        assertTrue(failed.sourceFailure)
+        assertEquals(100, failed.nextOffset)
+        assertEquals(0, failed.sourcePositions)
+        assertTrue(failed.rows.isEmpty())
+        assertEquals(0, published)
+        val retry = scanMusicBrainzRecentEditorial(
+            source, "2026-10-24", date, maxPages = 1, startOffset = 100,
+            onSourcePage = { published += it.size },
+        )
+        assertFalse(retry.sourceFailure)
+        assertEquals(listOf(100, 100), offsets)
+        assertNull(retry.nextOffset)
+        assertEquals(2, retry.sourcePositions)
+        assertEquals(2, published)
+        assertEquals(setOf(id(101), id(102)), retry.rows.map { it.musicBrainzId }.toSet())
+    }
+
+
+    @Test fun partialHomeLandingRetainsVerifiedPreviewAndDoesNotClaimComplete() = runBlocking {
+        var calls=0
+        val previews=mutableListOf<List<String>>()
+        val source=MusicBrainzCatalogSearch(MusicBrainzClient(
+            transport=object:MusicBrainzTransport {
+                override suspend fun get(path:String, parameters:Map<String,String>, userAgent:String):String {
+                    calls++
+                    if(calls>1) return "malformed"
+                    return """{"count":1,"offset":0,"release-groups":[
+                        {"id":"${id(1)}","title":"Verified album","primary-type":"Album",
+                         "first-release-date":"2026-11-01","artist-credit":[{"name":"Artist"}]}
+                    ]}"""
+                }
+            },
+        ))
+        val result=scanMusicBrainzHomeLanding(source,java.time.LocalDate.parse(date)) {
+            previews += it.map { row -> row.musicBrainzId }
+        }
+        assertEquals(listOf(listOf(id(1))),previews)
+        assertEquals(listOf(id(1)),result.rows.map { it.musicBrainzId })
+        assertTrue(result.partial)
+        assertTrue(result.paging.failed)
+        assertEquals(listOf(null,0,0),result.paging.offsets)
+        assertEquals(setOf(1,2),result.paging.retryWindows)
+    }
+
+    @Test fun homeSnapshotLifetimeRequiresOriginalAuthorizationAndCannotUseFutureClock() {
+        val now=1_800_000_000_000L
+        assertTrue(musicBrainzHomeLandingFresh(now-1,now,true))
+        assertFalse(musicBrainzHomeLandingFresh(now-1,now,false))
+        assertFalse(musicBrainzHomeLandingFresh(now+1,now,true))
+        assertFalse(musicBrainzHomeLandingFresh(0,now,true))
+        assertFalse(musicBrainzHomeLandingFresh(now-6L*60*60*1000,now,true))
+        assertFalse(musicBrainzHomeShouldRefresh(now,0L,true))
+        assertFalse(musicBrainzHomeShouldRefresh(now,now+1,true))
+        assertTrue(musicBrainzHomeShouldRefresh(now,now,true))
+        assertTrue(musicBrainzHomeShouldRefresh(now,0L,false))
+    }
+
 }

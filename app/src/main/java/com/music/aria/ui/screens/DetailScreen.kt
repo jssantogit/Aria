@@ -658,8 +658,12 @@ internal fun DetailScreen(
             if (signature != null) return@LaunchedEffect
         }
     }
+    val catalogArtwork = com.music.aria.ui.rememberCatalogShelfArtwork(
+        active = page.browseId.startsWith("catalog:") && detailMotionVisible,
+    )
+    val resolvedCatalogArtwork = catalogArtwork(page.browseId, page.thumbnailUrl)
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: artistHeroOverride ?: releaseHeroOverride ?: page.thumbnailUrl,
+        imageUrl = appleArt?.heroUrl ?: artistHeroOverride ?: releaseHeroOverride ?: resolvedCatalogArtwork ?: page.thumbnailUrl,
         keyColors = appleArt?.keyColors(),
     )
 
@@ -907,6 +911,7 @@ internal fun DetailScreen(
                             metaOverride = folderCategoryMeta,
                             releaseHeroOverride = releaseHeroOverride,
                             sourceArtworkStoreUrl = sourceArtworkStoreUrl,
+                            resolvedCatalogArtwork = resolvedCatalogArtwork,
                         )
                     }
                     DiscogsSourceAttribution(
@@ -1638,6 +1643,7 @@ private fun ReleaseHeader(
     metaOverride: String? = null,
     releaseHeroOverride: String? = null,
     sourceArtworkStoreUrl: String? = null,
+    resolvedCatalogArtwork: String? = null,
 ) {
     // Do not display a partial sum as if the album's total were complete.
     val allCanonicalDurationsKnown = canonicalTracks.isNotEmpty() &&
@@ -1710,8 +1716,9 @@ private fun ReleaseHeader(
     val immersive = amsReleaseUsesImmersiveLayout(releaseHeroOverride)
     var editorialFailed by remember(page.browseId, releaseHeroOverride) { mutableStateOf(false) }
     val editorialHero = releaseHeroOverride.takeUnless { editorialFailed }
+    val displayArtwork = resolvedCatalogArtwork ?: page.thumbnailUrl
     val promotionalArtwork = page.thumbnailUrl.takeIf {
-        sourceArtworkStoreUrl != null && offlinePoster == null && canvas == null
+        resolvedCatalogArtwork == null && sourceArtworkStoreUrl != null && offlinePoster == null && canvas == null
     }
     var promotionLoaded by remember(page.browseId, promotionalArtwork, sourceArtworkStoreUrl) {
         mutableStateOf(false)
@@ -1747,8 +1754,8 @@ private fun ReleaseHeader(
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color.Transparent, 0.60f to Color.Transparent, 1f to palette.background)))
             } else {
-            var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
-            if (page.thumbnailUrl == null || artFailed) {
+            var artFailed by remember(displayArtwork) { mutableStateOf(false) }
+            if (displayArtwork == null || artFailed) {
                 CoverPlaceholder(
                     icon = page.placeholderIcon(),
                     base = palette.elevated,
@@ -1757,7 +1764,7 @@ private fun ReleaseHeader(
                 )
             }
             ResilientAppleCover(
-                model = promotionalArtwork ?: (offlinePoster ?: page.thumbnailUrl).artworkAt(HEADER_ART_PX),
+                model = resolvedCatalogArtwork ?: promotionalArtwork ?: (offlinePoster ?: displayArtwork).artworkAt(HEADER_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onState = { state ->
@@ -2373,11 +2380,12 @@ private fun ArtistCardArtwork(
     item: ShelfItem,
     applePromotion: AppleGroupCardBadge?,
 ) {
-    val observer = rememberCaaCoverLoadObserver(item.thumbnailUrl)
+    val resolve = com.music.aria.ui.rememberCatalogShelfArtwork(active = item.browseId?.startsWith("catalog:") == true)
+    val archive = resolve(item.browseId, item.thumbnailUrl)
+    val observer = rememberCaaCoverLoadObserver(archive ?: item.thumbnailUrl)
     ResilientAppleCover(
-        // Proof is retained solely to avoid rewriting an Apple CDN image
-        // into an unverified resolution. No store emblem is rendered.
-        model = if (applePromotion != null) item.thumbnailUrl
+        // A CAA result is presentation-only; never changes the original route.
+        model = archive ?: if (applePromotion != null) item.thumbnailUrl
             else item.thumbnailUrl.artworkAt(CARD_ART_PX),
         contentDescription = null,
         onState = observer,

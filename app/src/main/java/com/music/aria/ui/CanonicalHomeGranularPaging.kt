@@ -20,9 +20,12 @@ internal data class CanonicalHomePageSnapshot(
     val rows: List<CanonicalCatalogSearchRow> = emptyList(),
     val loading: Boolean = false,
     val failed: Boolean = false,
+    /** Failed windows remain retryable but yield to another open window. */
+    val retryWindows: Set<Int> = emptySet(),
 ) {
-    val nextWindow: Int? get() = offsets.indexOfFirst { it != null }
-        .takeIf { it >= 0 }
+    val nextWindow: Int? get() = offsets.indices.firstOrNull {
+        offsets[it] != null && it !in retryWindows
+    } ?: offsets.indices.firstOrNull { offsets[it] != null }
     val hasMore: Boolean get() = todayIsoDate != null && nextWindow != null
 }
 
@@ -50,6 +53,9 @@ internal fun initialCanonicalHomePageSnapshot(
         todayIsoDate = date,
         offsets = listOf(narrow.nextOffset, wide?.nextOffset ?: if (wide == null) 0 else null,
             historic?.nextOffset ?: if (historic == null) 0 else null),
+        retryWindows = listOf(narrow, wide, historic).mapIndexedNotNull { index, scan ->
+            index.takeIf { scan?.sourceFailure == true }
+        }.toSet(),
     )
 }
 
@@ -64,7 +70,13 @@ internal fun advanceCanonicalHomePage(
         previous.offsets.getOrNull(requestedWindow) != requestedOffset ||
         scanned.nextOffset?.let { it < requestedOffset } == true
     ) return null
-    if (scanned.sourceFailure) return previous.copy(loading = false, failed = true)
+    if (scanned.sourceFailure || scanned.nextOffset == requestedOffset) {
+        val deferred = previous.retryWindows + requestedWindow
+        // Once every open window has had a chance, start another retry cycle.
+        val open = previous.offsets.indices.filter { previous.offsets[it] != null }
+        return previous.copy(loading = false, failed = true,
+            retryWindows = if (open.all { it in deferred }) emptySet() else deferred)
+    }
     val nextOffsets = previous.offsets.toMutableList()
     nextOffsets[requestedWindow] = scanned.nextOffset
     val known = previous.rows.mapTo(hashSetOf()) {
@@ -81,6 +93,7 @@ internal fun advanceCanonicalHomePage(
     return previous.copy(
         offsets = nextOffsets, rows = previous.rows + additions,
         loading = false, failed = false,
+        retryWindows = previous.retryWindows - requestedWindow,
     )
 }
 
@@ -109,6 +122,6 @@ internal fun canonicalHomeContinuationShelf(
         .filter { item -> item.browseId?.let(visible::add) == true }
         .toList()
     return extra.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do catálogo", it)
+        HomeShelf("Mais do catálogo", it, catalogRole = com.music.aria.data.model.CatalogShelfRole.HOME_CONTINUATION)
     }
 }

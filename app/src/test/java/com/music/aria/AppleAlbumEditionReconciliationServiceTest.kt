@@ -271,6 +271,7 @@ class AppleAlbumEditionReconciliationServiceTest {
         appleEnabled: Boolean = true,
         mbEditorialEnabled: Boolean = true,
         discogsEnabled: Boolean = true,
+        mbIdentityEnabled: Boolean = false,
     ): ProviderCapabilityPolicy = ProviderCapabilityPolicy(
         descriptors = listOf(
             BuiltInProviderDescriptors.itunes(ProviderReadiness.READY),
@@ -278,6 +279,9 @@ class AppleAlbumEditionReconciliationServiceTest {
             BuiltInProviderDescriptors.discogs(tokenConfigured = true, implemented = true),
         ),
         choices = mapOf(
+            ProviderCapability.IDENTITY to listOf(
+                ProviderChoice(BuiltInProviderKeys.MUSICBRAINZ, mbIdentityEnabled, 0),
+            ),
             ProviderCapability.CATALOG_SEARCH to listOf(
                 ProviderChoice(BuiltInProviderKeys.MUSICBRAINZ, enabled = false, order = 0),
             ),
@@ -290,6 +294,38 @@ class AppleAlbumEditionReconciliationServiceTest {
             ),
         ),
     )
+
+    @Test fun identityOnlyDoesNotRequireMusicBrainzEditorialOrInvokeDiscogs() = runBlocking {
+        val gate = ProviderPolicyGate(authority(mbEditorialEnabled = false, mbIdentityEnabled = true))
+        var identityCalls = 0
+        val service = AppleAlbumEditionReconciliationService(
+            source = AppleAlbumEditionEvidenceSource { error("Editorial source must not be called") },
+            identitySource = AppleAlbumEditionEvidenceSource {
+                identityCalls++
+                AppleAlbumEditionEvidence(listOf(mb()), emptyList())
+            },
+            discogs = AppleDiscogsEditionEvidenceSource { error("Discogs must not be called") },
+            policyGate = { gate },
+        )
+        assertEquals(recordingId, service.resolveIdentity(apple())?.release
+            ?.musicBrainzRecordingIds?.get("itunes:br:track:201"))
+        assertNull(service.resolve(apple()))
+        gate.replace(authority(mbEditorialEnabled = false, mbIdentityEnabled = false))
+        assertNull(service.resolveIdentity(apple()))
+        assertEquals(1, identityCalls)
+    }
+
+    @Test fun identityRevocationDuringDiscoveryDiscardsProof() = runBlocking {
+        val gate = ProviderPolicyGate(authority(mbEditorialEnabled = false, mbIdentityEnabled = true))
+        val service = AppleAlbumEditionReconciliationService(
+            identitySource = AppleAlbumEditionEvidenceSource {
+                gate.replace(authority(mbEditorialEnabled = false, mbIdentityEnabled = false))
+                AppleAlbumEditionEvidence(listOf(mb()), emptyList())
+            },
+            policyGate = { gate },
+        )
+        assertNull(service.resolveIdentity(apple()))
+    }
 
     @Test fun optionalEditionProofUsesEditorialPermissionAndDoesNotRequireCatalogSearch() =
         runBlocking {

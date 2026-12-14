@@ -48,23 +48,37 @@ class DiscogsNativeProviderIsolationTest {
         assertNotNull(gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, discogs))
     }
 
-    @Test fun publicDiscographyMayBeReadyWithoutSearchTokenButSearchMayNot() {
-        val entries = ProviderCapabilityRegistry.inventory(
-            discogsImplemented = true,
-            discogsTokenConfigured = false,
-        ).filter { it.key == discogs }
-        assertEquals(ProviderReadiness.NEEDS_CONFIGURATION,
-            entries.single { it.capability == ProviderCapability.CATALOG_SEARCH }.readiness)
-        assertEquals(ProviderReadiness.READY,
-            entries.single {
-                it.capability == ProviderCapability.EDITORIAL_DISCOGRAPHY
-            }.readiness)
-        assertTrue(entries.all { it.tab == ProviderSettingsTab.CATALOG })
-        val enabled = ProviderCapabilityRegistry.inventory(
-            discogsImplemented = true,
-            discogsTokenConfigured = true,
-        ).filter { it.key == discogs &&
-            it.capability == ProviderCapability.CATALOG_SEARCH }
-        assertEquals(ProviderReadiness.READY, enabled.single().readiness)
+    @Test fun suspendedRuntimeNeverExposesDiscogsRegardlessOfToken() {
+        for (tokenConfigured in listOf(false, true)) {
+            val inventory = ProviderCapabilityRegistry.inventory(
+                discogsImplemented = true,
+                discogsTokenConfigured = tokenConfigured,
+            )
+            val entries = inventory.filter { it.key == discogs }
+            assertEquals(setOf(
+                ProviderCapability.CATALOG_SEARCH,
+                ProviderCapability.EDITORIAL_DISCOGRAPHY,
+                ProviderCapability.EDITION_METADATA,
+            ), entries.map { it.capability }.toSet())
+            assertTrue(entries.all { it.readiness == ProviderReadiness.BLOCKED })
+            assertTrue(entries.all { it.tab == ProviderSettingsTab.CATALOG })
+            assertTrue(entries.none { it.supportsReordering })
+            assertTrue(ProviderCapabilityRegistry.visibleInventory(inventory).none {
+                it.key == discogs
+            })
+
+            // A saved opt-in may remain for eventual restoration, but the
+            // current runtime registry cannot grant any Discogs capability.
+            val choices = entries.associate { entry ->
+                entry.capability to listOf(ProviderChoice(discogs, true, 0))
+            }
+            val gate = ProviderPolicyGate(ProviderCapabilityPolicy(
+                descriptors = ProviderCapabilityRegistry.descriptorsFrom(inventory),
+                choices = choices,
+            ))
+            entries.forEach { entry ->
+                assertNull(gate.open(entry.capability, discogs))
+            }
+        }
     }
 }

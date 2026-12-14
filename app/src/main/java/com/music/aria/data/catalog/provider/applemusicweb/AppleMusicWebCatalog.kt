@@ -132,6 +132,9 @@ internal data class AppleMusicWebAlbum(
 
 internal class AppleMusicWebProtocolException(message: String) : IllegalStateException(message)
 
+/** Both exact artist root reads returned 404 in the same storefront. */
+internal class AppleMusicWebArtistUnavailableException : java.io.IOException("Artist unavailable in storefront")
+
 internal fun interface AppleMusicWebTransport {
     suspend fun get(capability: ProviderCapability, path: String, params: Map<String, String>): String
 }
@@ -180,9 +183,15 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
     }
 
     private fun parse(body: String): JsonObject {
-        if (body.length > 2_000_000) throw AppleMusicWebProtocolException("Oversized response")
+        if (body.length > 2_000_000) {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_envelope", "oversized_response")
+            throw AppleMusicWebProtocolException("Oversized response")
+        }
         return runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-            ?: throw AppleMusicWebProtocolException("Invalid catalog JSON")
+            ?: run {
+                com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_envelope", "invalid_json")
+                throw AppleMusicWebProtocolException("Invalid catalog JSON")
+            }
     }
 
     private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject
@@ -198,14 +207,39 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         }
     }
 
+    /** Apple catalog rows may expose artist identity in relationship linkage
+     * rather than the optional attribute. A missing name is not an ID; a
+     * conflicting or ambiguous relationship must not nominate an artist. */
+    private fun nativeArtistId(raw: JsonObject, attr: JsonObject): String? {
+        val explicit=attr.str("artistId")?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) }
+        val relationship=raw.obj("relationships")?.obj("artists") ?: return explicit
+        val data=relationship["data"] as? JsonArray ?: return null
+        if (relationship.str("next") != null || data.size != 1) return null
+        val row=data.singleOrNull() as? JsonObject ?: return null
+        val id=row.str("id")?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) } ?: return null
+        if (row.str("type") != AppleMusicWebKind.ARTIST.apiType ||
+            (explicit != null && explicit != id)) return null
+        return id
+    }
+
     private fun convert(raw: JsonObject, sf: String): AppleMusicWebItem? {
         val kind = AppleMusicWebKind.entries.firstOrNull { it.apiType == raw.str("type") }
-            ?: return null
-        val id = raw.str("id") ?: throw AppleMusicWebProtocolException("Missing ID")
-        val attr = raw.obj("attributes")
-            ?: throw AppleMusicWebProtocolException("Missing attributes")
-        val name = attr.str("name") ?: attr.str("title")
-            ?: throw AppleMusicWebProtocolException("Missing title")
+            ?: run {
+                com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "unsupported_resource_kind")
+                return null
+            }
+        val id = raw.str("id") ?: run {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "missing_identity")
+            throw AppleMusicWebProtocolException("Missing ID")
+        }
+        val attr = raw.obj("attributes") ?: run {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "missing_attributes")
+            throw AppleMusicWebProtocolException("Missing attributes")
+        }
+        val name = attr.str("name") ?: attr.str("title") ?: run {
+            com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "missing_title_or_name")
+            throw AppleMusicWebProtocolException("Missing title")
+        }
         val editorial = attr.obj("editorialArtwork")
         val tallHero = if (kind == AppleMusicWebKind.PLAYLIST || kind == AppleMusicWebKind.ALBUM)
             listOf("superHeroTall", "staticDetailTall").firstNotNullOfOrNull { key ->
@@ -226,7 +260,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 (attr["previews"] as? JsonArray).orEmpty().firstNotNullOfOrNull {
                     appleMusicWebAudioPreviewUrl((it as? JsonObject)?.str("url"))
                 } else null,
-            artistName = if (kind == AppleMusicWebKind.PLAYLIST) attr.str("curatorName") else attr.str("artistName"), artistId = attr.str("artistId"),
+            artistName = if (kind == AppleMusicWebKind.PLAYLIST) attr.str("curatorName") else attr.str("artistName"), artistId = if (kind in setOf(AppleMusicWebKind.ALBUM,AppleMusicWebKind.SONG)) nativeArtistId(raw,attr) else attr.str("artistId"),
             albumId = attr.str("albumId"),
             albumName = attr.str("albumName"),
             artworkUrl = attr.obj("artwork")?.str("url")?.takeIf { it.startsWith("https://") },
@@ -245,8 +279,15 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         )
     }
 
-    private fun items(block: JsonObject?, sf: String): List<AppleMusicWebItem> =
-        block?.objects("data").orEmpty().mapNotNull { convert(it, sf) }
+    private fun items(block: JsonObject?, sf: String): List<AppleMusicWebItem> {
+        val raw = block?.objects("data").orEmpty()
+        val rows = raw.mapNotNull { convert(it, sf) }
+        if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow())
+            com.music.aria.ui.CatalogDecisionTrace.observeCurrent("parser", "decoded", mapOf(
+                "inputCount" to raw.size.toString(), "outputCount" to rows.size.toString(),
+                "count_artworkDeclared" to rows.count { !it.artworkUrl.isNullOrBlank() }.toString()))
+        return rows
+    }
 
     private data class ArtistShelfItems(
         val items: List<AppleMusicWebItem>,
@@ -651,7 +692,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         room: AppleMusicWebRoomRef, kind: AppleMusicWebKind, limit: Int = 25,
         cursor: String? = null,
     ): AppleMusicWebRoomPage {
-        require(kind in setOf(AppleMusicWebKind.SONG, AppleMusicWebKind.ALBUM, AppleMusicWebKind.PLAYLIST))
+        require(kind in setOf(AppleMusicWebKind.SONG, AppleMusicWebKind.ALBUM, AppleMusicWebKind.PLAYLIST, AppleMusicWebKind.ARTIST))
         require(limit in 1..100 && room.id.matches(Regex("[0-9]{1,12}")))
         val sf = storefront(room.storefront)
         val path = "/v1/editorial/$sf/rooms/" + room.id + "/contents"
@@ -680,7 +721,10 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
                 null
             } else {
                 val id = resourceId(row.str("id") ?: throw AppleMusicWebProtocolException("Missing ID"), kind)
-                if (!seen.add(id)) throw AppleMusicWebProtocolException("Duplicate room resource")
+                if (!seen.add(id)) {
+                    com.music.aria.ui.CatalogDecisionTrace.currentDecision("parser_row", "duplicate_room_identity")
+                    throw AppleMusicWebProtocolException("Duplicate room resource")
+                }
                 if (row["attributes"] == null || row["attributes"].toString() == "null") {
                     unresolved++
                     null
@@ -693,6 +737,23 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             if (next == cursor) throw AppleMusicWebProtocolException("Cyclic room cursor")
         }
         val projected = if (kind == AppleMusicWebKind.PLAYLIST) playlistRoomArtwork(sf,rows) else rows
+        if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow()) {
+            val parserAttributes = linkedMapOf(
+                "inputCount" to raw.size.toString(),
+                "outputCount" to projected.size.toString(),
+                "count_wrongKind" to excluded.toString(),
+                "unresolvedReferences" to unresolved.toString(),
+                "hasNext" to if (next == null) "0" else "1",
+                "roomKind" to kind.name.lowercase(Locale.ROOT),
+                "count_artworkDeclared" to projected.count { !it.artworkUrl.isNullOrBlank() }.toString(),
+            )
+            if (com.music.aria.ui.CatalogDecisionTrace.observationEpoch().detailed) {
+                parserAttributes["roomRef"] = com.music.aria.ui.CatalogDecisionTrace.scopeRef(room.id)
+                cursor?.let { parserAttributes["cursorRef"] = com.music.aria.ui.CatalogDecisionTrace.scopeRef(it) }
+                next?.let { parserAttributes["nextCursorRef"] = com.music.aria.ui.CatalogDecisionTrace.scopeRef(it) }
+            }
+            com.music.aria.ui.CatalogDecisionTrace.observeCurrent("room_parser", "decoded", parserAttributes)
+        }
         return AppleMusicWebRoomPage(room, kind, projected, raw.size, excluded, unresolved, next)
     }
 
@@ -710,15 +771,31 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         return resource
     }
 
-    suspend fun artist(id: String, country: String): AppleMusicWebArtist {
+    suspend fun artist(id: String, country: String, editorialOnly: Boolean = false): AppleMusicWebArtist {
         val sf = storefront(country)
         val artistId = resourceId(id, AppleMusicWebKind.ARTIST)
-        val raw = detail(sf, AppleMusicWebKind.ARTIST, artistId, mapOf(
-            "views" to listOf("latest-release", "top-songs", "featured-albums",
-                "full-albums", "singles", "similar-artists", "playlists").joinToString(","),
-            "extend" to "artistBio,editorialArtwork,plainEditorialNotes",
-            "include" to "genres,station",
-        ))
+        val raw = try {
+            detail(sf, AppleMusicWebKind.ARTIST, artistId, mapOf(
+                "views" to (listOf("latest-release", "top-songs", "featured-albums",
+                    "full-albums", "singles") + if (editorialOnly) emptyList()
+                    else listOf("similar-artists", "playlists")).joinToString(","),
+                "extend" to "artistBio,editorialArtwork,plainEditorialNotes",
+                "include" to "genres,station",
+            ))
+        } catch (failure: AppleMusicWebHttpException) {
+            if (!editorialOnly || failure.status != 404) throw failure
+            // An expanded request can fail independently of the artist.
+            // Confirm absence using the exact unexpanded identity endpoint.
+            // An available identity is NOT proof that its editorial views
+            // succeeded, so keep the original failure in that case.
+            try {
+                detail(sf, AppleMusicWebKind.ARTIST, artistId, emptyMap())
+            } catch (confirmation: AppleMusicWebHttpException) {
+                if (confirmation.status == 404) throw AppleMusicWebArtistUnavailableException()
+                throw confirmation
+            }
+            throw failure
+        }
         // Identity is mandatory. If an expanded view only returns root
         // linkage, obtain the same artist directly without expanded views.
         val root = if (raw["attributes"] == null || raw["attributes"].toString() == "null")
@@ -728,8 +805,40 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         val unresolved = linkedMapOf<AppleMusicWebArtistShelf, Int>()
         val cursors = linkedMapOf<AppleMusicWebArtistShelf,String>()
         suspend fun shelf(shelf: AppleMusicWebArtistShelf): List<AppleMusicWebItem> {
+            // These views belong to the full artist detail, not the genre
+            // acquisition contract. Do not read or recover them in that scope.
+            if (editorialOnly && shelf in setOf(AppleMusicWebArtistShelf.SIMILAR_ARTISTS,
+                    AppleMusicWebArtistShelf.ARTIST_PLAYLISTS)) return emptyList()
             val block = views?.obj(shelf.endpoint.removePrefix("view/"))
-            val initial = artistShelfItems(block, sf, shelf)
+            val initial = try {
+                artistShelfItems(block, sf, shelf)
+            } catch (malformed: AppleMusicWebProtocolException) {
+                if (!editorialOnly) throw malformed
+                // Discard the entire malformed expanded view. A separate,
+                // same-artist/same-storefront native view can replace it only
+                // after its own strict type, ID, envelope and cursor checks.
+                // No items or cursors from the rejected response survive.
+                val replacement = try {
+                    artistCollection(artistId, sf, shelf, limit = 25)
+                } catch (failure: AppleMusicWebHttpException) {
+                    if (failure.status in setOf(401,403,429)) throw failure
+                    null
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: java.io.IOException) {
+                    null
+                } catch (_: AppleMusicWebProtocolException) {
+                    null
+                }
+                if (replacement == null) {
+                    unresolved[shelf] = 1
+                    return emptyList()
+                }
+                if (replacement.unresolvedReferences > 0)
+                    unresolved[shelf] = replacement.unresolvedReferences
+                replacement.nextCursor?.let { cursors[shelf] = it }
+                return replacement.items
+            }
             if (initial.unresolved.isEmpty()) {
                 if (shelf in setOf(AppleMusicWebArtistShelf.STUDIO_ALBUMS,
                     AppleMusicWebArtistShelf.SINGLES_AND_EPS,AppleMusicWebArtistShelf.ESSENTIAL_ALBUMS,
@@ -929,13 +1038,31 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         return partial?.let { AppleMusicWebOutcome.Partial(result,it) } ?: AppleMusicWebOutcome.Complete(result)
     }
 
+    /** One bounded request for independently linked artist identities. */
+    suspend fun linkedArtistMetadata(ids: List<String>, country: String): List<AppleMusicWebItem> {
+        require(ids.size in 1..12 && ids.distinct().size == ids.size)
+        val sf = storefront(country)
+        ids.forEach { resourceId(it, AppleMusicWebKind.ARTIST) }
+        val body = parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY,
+            "/v1/catalog/$sf/artists", mapOf("ids" to ids.joinToString(","))))
+        if ("errors" in body || body["data"] !is JsonArray)
+            throw AppleMusicWebProtocolException("Invalid linked artist metadata envelope")
+        val seen = hashSetOf<String>()
+        return body.objects("data").map { raw ->
+            val id = raw.str("id") ?: throw AppleMusicWebProtocolException("Missing linked artist ID")
+            if (id !in ids || raw.str("type") != "artists" || !seen.add(id))
+                throw AppleMusicWebProtocolException("Wrong linked artist identity")
+            convert(raw, sf) ?: throw AppleMusicWebProtocolException("Invalid linked artist")
+        }
+    }
+
     /** One bounded public metadata batch for already linked albums. */
     suspend fun linkedAlbumMetadata(ids: List<String>, country: String): List<AppleMusicWebItem> {
         require(ids.size in 1..25 && ids.distinct().size == ids.size)
         val sf = storefront(country)
         ids.forEach { resourceId(it,AppleMusicWebKind.ALBUM) }
         val body = parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY,
-            "/v1/catalog/$sf/albums",mapOf("ids" to ids.joinToString(","))))
+            "/v1/catalog/$sf/albums",mapOf("ids" to ids.joinToString(","),"include" to "artists")))
         if ("errors" in body || body["data"] !is JsonArray)
             throw AppleMusicWebProtocolException("Invalid linked album metadata envelope")
         val seen = hashSetOf<String>()

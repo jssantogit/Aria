@@ -1,0 +1,113 @@
+name: MusicBrainz · published index prodRelease reuse (disposable signer)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/musicbrainz-index-lifecycle-20261206]
+    paths: ['.github/workflows/musicbrainz-index-reuse-validation.yml']
+
+concurrency:
+  group: musicbrainz-index-reuse-validation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-prod-release:
+    name: Android · published index reuse (no APK distribution)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Create disposable validation-only signing identity
+        run: |
+          set -euo pipefail
+          umask 077
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          keytool -genkeypair -alias validation -keyalg RSA -keysize 2048 -validity 7 \
+            -dname 'CN=Aria index reuse validation' -storetype PKCS12 \
+            -keystore aria-release.jks -storepass "$password" -keypass "$password"
+          fingerprint="$(keytool -exportcert -alias validation -keystore aria-release.jks -storepass "$password" | sha256sum | cut -d ' ' -f 1)"
+          [[ "$fingerprint" =~ ^[0-9a-f]{64}$ ]]
+          echo "ARIA_EXPECTED_CERT_SHA256=$fingerprint" >> "$GITHUB_ENV"
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          printf 'storeFile=aria-release.jks\nstorePassword=%s\nkeyAlias=validation\nkeyPassword=%s\n' "$password" "$password" > keystore.properties
+      - name: Grant Gradle wrapper execute permission
+        run: chmod +x gradlew
+
+      - name: Download existing authenticated index (no database export)
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
+          printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-release-public.der"
+          python3 scripts/aria_index_release.py download --trusted-key "$RUNNER_TEMP/mb-release-public.der" --output "$RUNNER_TEMP/mb-release-bundle"
+      - name: Verify generated asset producer precedes the release Lint model
+        run: |
+          set -euo pipefail
+          ./gradlew --console=plain :app:generateProdReleaseLintVitalReportModel --dry-run \
+            -Paria.musicBrainzIndexRequired=true \
+            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-release-bundle" \
+            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-release-public.der" \
+            > "$RUNNER_TEMP/mb-lint-task-graph.txt"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          lines = (Path(os.environ["RUNNER_TEMP"]) / "mb-lint-task-graph.txt").read_text().splitlines()
+          tasks = [line.split()[0] for line in lines if line.startswith(":app:")]
+          producer = tasks.index(":app:stageMusicBrainzIndexAssets")
+          consumer = tasks.index(":app:generateProdReleaseLintVitalReportModel")
+          assert producer < consumer, "generated index must precede Lint even without assemble"
+          print("ARIA_INDEX_LINT_DEPENDENCY_VERIFIED")
+          PY
+      - name: Run focused index rollback and revocation regressions
+        run: |
+          ./gradlew :app:testDevDebugUnitTest \
+            --tests '*MusicBrainzIndexPackageProvisionerTest' \
+            -Pbitchord.bundleWear=false \
+            -Paria.musicBrainzIndexRequired=true \
+            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-release-bundle" \
+            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-release-public.der"
+      - name: Build signed prod release APK
+        run: |
+          ./gradlew :app:assembleProdRelease \
+            -Paria.musicBrainzIndexRequired=true \
+            -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-release-bundle" \
+            -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-release-public.der"
+      - name: Verify exact authenticated index inside production APKs
+        run: |
+          python3 scripts/verify_musicbrainz_apk_assets.py --bundle "$RUNNER_TEMP/mb-release-bundle" --trusted-key "$RUNNER_TEMP/mb-release-public.der" --apk-dir app/build/outputs/apk/prod/release
+
+
+      - name: Verify and stage production distribution APKs
+        run: python3 scripts/verify-aria-production-apks.py app/build/outputs/apk/prod/release production-evidence/identity.json --output verified-release
+
+      - name: Confirm exactly the approved real generation was reused
+        run: |
+          python3 - <<'PY'
+          import os, struct
+          from pathlib import Path
+          data = (Path(os.environ["RUNNER_TEMP"]) / "mb-release-bundle/manifest.bin").read_bytes()
+          magic, version, generation, snapshot, count = struct.unpack_from(">8sHqqH", data)
+          assert (magic, version, generation, snapshot, count) == (b"ARIAMBMF", 1, 1796170953, 1796170953, 12)
+          print("ARIA_INDEX_REAL_REUSE_VERIFIED generation=1796170953 shards=12")
+          PY
+      - name: Remove private index and local signing inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mb-release-bundle" "$RUNNER_TEMP/mb-release-public.der" app/build/generated/musicbrainzIndexAssets aria-release.jks keystore.properties local.properties verified-release production-evidence app/build/outputs/apk/prod/release

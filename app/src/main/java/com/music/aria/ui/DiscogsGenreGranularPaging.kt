@@ -4,6 +4,7 @@ import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCandidate
 import com.music.aria.data.catalog.metadata.discogs.DiscogsEditorialCursor
 import com.music.aria.data.catalog.metadata.discogs.DiscogsGranularRead
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
 
@@ -148,7 +149,7 @@ internal fun discogsGenreContinuationShelf(
         }
         .toList()
     return rows.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do gênero", it)
+        HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }
 }
 

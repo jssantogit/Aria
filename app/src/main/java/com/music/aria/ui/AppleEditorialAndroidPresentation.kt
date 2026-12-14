@@ -9,6 +9,7 @@ import com.music.aria.data.catalog.metadata.AppleExploreGenrePolicy
 import java.time.LocalDate
 import com.music.aria.data.catalog.metadata.ItunesEditorialReleaseFormat
 import com.music.aria.data.model.HomeShelf
+import com.music.aria.data.model.CatalogShelfRole
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.ui.screens.AppleEditorialSearchRow
 
@@ -67,25 +68,62 @@ private fun ItunesEditorialRelease.asAttributableShelfItem(): ShelfItem {
 internal fun appleHomeUnshownVerified(
     sourcePool: List<ItunesEditorialRelease>,
     initialShelves: List<HomeShelf>,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<ItunesEditorialRelease> {
     val shownIds = initialShelves.flatMap { it.items }
         .mapNotNull { it.browseId }.toSet()
-    return sourcePool.asSequence()
-        .filter { item ->
-            item.storefront.matches(Regex("^[a-z]{2}$")) &&
-                item.appleCollectionId > 0L &&
-                item.artistId?.let { it > 0L } == true &&
-                item.appleScopedId ==
-                    "itunes:${item.storefront}:album:${item.appleCollectionId}" &&
-                AppleCatalogBrowseRoute.parse(item.appleScopedId)?.kind ==
-                    ItunesCatalogItemType.ALBUM &&
-                item.title.isNotBlank() && item.artistName.isNotBlank()
-        }
-        .groupBy { it.appleScopedId }
-        .values.mapNotNull { group ->
-            group.firstOrNull()?.takeIf { first -> group.all { it == first } }
-        }
-        .filterNot { it.appleScopedId in shownIds }
+    return distinctAppleEditorialEditions(appleHomeEditorialCandidates(sourcePool, todayIsoDate), shownIds)
+}
+
+/** Only exact same-edition evidence can collapse two commercial products.
+ * The raw catalog and direct product routes remain unchanged. No title-only,
+ * release-group-only or UPC-only grouping. Editions with differing track
+ * identities, dates, credits or formats remain individually accessible. */
+private data class AppleEditorialEditionKey(
+    val storefront: String,
+    val artistId: Long,
+    val title: String,
+    val artist: String,
+    val date: String?,
+    val format: ItunesEditorialReleaseFormat,
+    val upc: String?,
+    val exactEdition: String?,
+    val tracks: List<Triple<Int, Int, String>>,
+)
+
+private fun appleEditorialEditionKey(row: ItunesEditorialRelease): AppleEditorialEditionKey? {
+    val artist = row.artistId?.takeIf { it > 0 } ?: return null
+    val count = row.trackCount?.takeIf { it > 0 } ?: return null
+    if (row.tracks.size != count) return null
+    val upc = row.upc?.takeIf { it.matches(Regex("[0-9]{8,14}")) }
+    val edition = row.musicBrainzReleaseId?.lowercase(java.util.Locale.ROOT)?.takeIf {
+        it.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"))
+    }
+    if (upc == null && edition == null) return null
+    val tracks = row.tracks.map { track ->
+        if (track.type != ItunesCatalogItemType.TRACK || track.storefront != row.storefront ||
+            track.collectionId != row.appleCollectionId || track.id <= 0
+        ) return null
+        val disc = track.discNumber?.takeIf { it > 0 } ?: return null
+        val number = track.trackNumber?.takeIf { it > 0 } ?: return null
+        val mbid = row.musicBrainzRecordingIds[track.scopedId]?.lowercase(java.util.Locale.ROOT)
+            ?.takeIf { it.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) }
+        Triple(disc, number, mbid?.let { "mb:$it" } ?: track.scopedId)
+    }.sortedWith(compareBy<Triple<Int, Int, String>> { it.first }.thenBy { it.second })
+    if (tracks.map { it.first to it.second }.distinct().size != count ||
+        row.tracks.map { it.scopedId }.distinct().size != count) return null
+    return AppleEditorialEditionKey(row.storefront, artist, row.title, row.artistName,
+        row.releaseDate, row.displayFormat, upc, edition, tracks)
+}
+
+internal fun distinctAppleEditorialEditions(
+    rows: List<ItunesEditorialRelease>,
+    visibleIds: Set<String> = emptySet(),
+): List<ItunesEditorialRelease> {
+    val seen = rows.filter { it.appleScopedId in visibleIds }.mapNotNull(::appleEditorialEditionKey).toMutableSet()
+    return rows.filter { row ->
+        row.appleScopedId !in visibleIds && (appleEditorialEditionKey(row)?.let(seen::add) != false)
+    }
 }
 
 /** One immutable additional rail; source pool is verified, not a new API page. */
@@ -94,14 +132,15 @@ internal fun appleHomeContinuationShelf(
     initialShelves: List<HomeShelf>,
     sourcePool: List<ItunesEditorialRelease>,
     revealedCount: Int,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): HomeShelf? {
     if (!selectedProviderIsApple || revealedCount <= 0) return null
-    val items = appleHomeUnshownVerified(sourcePool, initialShelves).asSequence()
+    val items = appleHomeUnshownVerified(sourcePool, initialShelves, todayIsoDate).asSequence()
         .take(revealedCount)
         .map(ItunesEditorialRelease::asAttributableShelfItem)
         .toList()
     return items.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do catálogo", it)
+        HomeShelf("Mais do catálogo", it, catalogRole = CatalogShelfRole.HOME_CONTINUATION)
     }
 }
 
@@ -165,6 +204,34 @@ internal fun appleEditorialShelves(
  * unverified metadata rows cannot be fallback cards in the Apple-first feed.
  * Local playback picks remain independently verified and are not Apple titles.
  */
+/** Same verified native product pool for dispatch, landing and continuation. */
+internal fun appleHomeEditorialCandidates(
+    appleAlbums: List<ItunesEditorialRelease>,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+): List<ItunesEditorialRelease> {
+    val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
+        ?: return emptyList()
+    // Resolve duplicate product observations before filtering malformed
+    // records, so a bad duplicate cannot disappear and certify its rival.
+    return appleAlbums.groupBy { it.appleScopedId }
+        .values.mapNotNull { rows ->
+            rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
+        }.filter { album ->
+            album.appleCollectionId > 0L && album.artistId?.let { it > 0L } == true &&
+                album.appleScopedId ==
+                    "itunes:${album.storefront}:album:${album.appleCollectionId}" &&
+                AppleCatalogBrowseRoute.parse(album.appleScopedId)?.kind ==
+                    ItunesCatalogItemType.ALBUM &&
+                album.title.isNotBlank() && album.artistName.isNotBlank()
+        }
+        .filter { album ->
+            val releaseDate = album.releaseDate?.takeIf(String::isNotBlank)
+                ?: return@filter true
+            val date = runCatching { LocalDate.parse(releaseDate.take(10)) }.getOrNull()
+            date != null && date <= today
+        }
+}
+
 internal fun appleFirstHomeShelves(
     appleAlbums: List<ItunesEditorialRelease>,
     existingLocalShelves: List<HomeShelf>,
@@ -174,25 +241,7 @@ internal fun appleFirstHomeShelves(
 ): List<HomeShelf> {
     val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
         ?: return emptyList()
-    val clean = appleAlbums.asSequence()
-        .filter { album ->
-            album.appleCollectionId > 0L && album.artistId?.let { it > 0L } == true &&
-                album.appleScopedId ==
-                    "itunes:${album.storefront}:album:${album.appleCollectionId}" &&
-                AppleCatalogBrowseRoute.parse(album.appleScopedId)?.kind ==
-                    ItunesCatalogItemType.ALBUM &&
-                album.title.isNotBlank() && album.artistName.isNotBlank()
-        }
-        .groupBy { it.appleScopedId }
-        .values.mapNotNull { rows ->
-            rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
-        }
-        .filter { album ->
-            val releaseDate = album.releaseDate?.takeIf(String::isNotBlank)
-                ?: return@filter true
-            val date = runCatching { LocalDate.parse(releaseDate.take(10)) }.getOrNull()
-            date != null && date <= today
-        }
+    val clean = distinctAppleEditorialEditions(appleHomeEditorialCandidates(appleAlbums, todayIsoDate))
         // Source-order is append-stable while public Apple probes complete.
         // Do not re-sort whole shelves every time a newly found album arrives.
     fun cards(releases: List<ItunesEditorialRelease>): List<ShelfItem> =
@@ -210,10 +259,13 @@ internal fun appleFirstHomeShelves(
     // A format is source-typed or omitted: never infer Album from
     // collectionType=Album or label a sampled catalogue as "Em alta".
     val assigned = mutableSetOf<String>()
-    fun takeUnique(rows: List<ItunesEditorialRelease>, limit: Int): List<ItunesEditorialRelease> {
-        val selected = rows.asSequence()
-            .filter { it.appleScopedId !in assigned }
-            .take(limit).toList()
+    fun takeUnique(
+        rows: List<ItunesEditorialRelease>, limit: Int, diverse: Boolean = false,
+    ): List<ItunesEditorialRelease> {
+        val available = rows.filter { it.appleScopedId !in assigned }
+        val selected = if (diverse) editorialDiversePrefix(available, limit) { row ->
+            row.artistId?.takeIf { it > 0L }?.let { "${row.storefront}:$it" }
+        } else available.take(limit)
         selected.forEach { assigned += it.appleScopedId }
         return selected
     }
@@ -228,11 +280,11 @@ internal fun appleFirstHomeShelves(
     val singleSeed = takeUnique(singlesKind, 1)
     val otherSeed = takeUnique(otherKind, 1)
     val launches = launchSeed + takeUnique(recent, 11 - launchSeed.size)
-    val discovery = takeUnique(clean, if (clean.size >= 12) 5 else 2)
+    val discovery = takeUnique(clean, if (clean.size >= 12) 5 else 2, diverse = true)
     val albums = albumSeed + takeUnique(albumKind, 11)
     val singles = singleSeed + takeUnique(singlesKind, 11)
     val other = otherSeed + takeUnique(otherKind, 11)
-    val more = takeUnique(clean, 16)
+    val more = takeUnique(clean, 16, diverse = true)
 
     val local = existingLocalShelves.mapNotNull { shelf ->
         val items = shelf.items.filter { item ->
@@ -243,12 +295,12 @@ internal fun appleFirstHomeShelves(
         if (items.isEmpty()) null else shelf.copy(items = items)
     }
     return buildList {
-        if (launches.isNotEmpty()) add(HomeShelf(releasesHeading, cards(launches)))
-        if (discovery.isNotEmpty()) add(HomeShelf(discoveryHeading, cards(discovery)))
-        if (albums.isNotEmpty()) add(HomeShelf("Álbuns", cards(albums)))
-        if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", cards(singles)))
-        if (other.isNotEmpty()) add(HomeShelf("Outros lançamentos", cards(other)))
-        if (more.isNotEmpty()) add(HomeShelf("Mais para explorar", cards(more)))
+        if (launches.isNotEmpty()) add(HomeShelf(releasesHeading, cards(launches), catalogRole = CatalogShelfRole.HOME_RELEASES))
+        if (discovery.isNotEmpty()) add(HomeShelf(discoveryHeading, cards(discovery), catalogRole = CatalogShelfRole.HOME_DISCOVERY))
+        if (albums.isNotEmpty()) add(HomeShelf("Álbuns", cards(albums), catalogRole = CatalogShelfRole.HOME_ALBUMS))
+        if (singles.isNotEmpty()) add(HomeShelf("Singles e EPs", cards(singles), catalogRole = CatalogShelfRole.HOME_SINGLES_EPS))
+        if (other.isNotEmpty()) add(HomeShelf("Outros lançamentos", cards(other), catalogRole = CatalogShelfRole.HOME_OTHER_RELEASES))
+        if (more.isNotEmpty()) add(HomeShelf("Mais para explorar", cards(more), catalogRole = CatalogShelfRole.HOME_MORE))
         addAll(local)
     }
 }
@@ -266,21 +318,13 @@ internal fun appleFirstHomeShelves(
 internal fun appleSourceGenreCandidates(
     tag: String,
     appleAlbums: List<ItunesEditorialRelease>,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<ItunesEditorialRelease> {
-    return appleAlbums.asSequence()
-        .filter { album ->
-            AppleExploreGenrePolicy.matches(tag, album.genre) &&
-                album.appleCollectionId > 0L &&
-                album.artistId?.let { it > 0L } == true &&
-                album.appleScopedId ==
-                    "itunes:${album.storefront}:album:${album.appleCollectionId}" &&
-                AppleCatalogBrowseRoute.parse(album.appleScopedId)?.kind ==
-                    ItunesCatalogItemType.ALBUM
-        }
-        .groupBy { it.appleScopedId }
-        .values.mapNotNull { rows ->
-            rows.firstOrNull()?.takeIf { first -> rows.all { it == first } }
-        }
+    // Genre and Home share identity, credit and release-date admission.
+    // Resolve conflicting snapshots BEFORE filtering the genre: a second,
+    // contradictory genre observation must not disappear behind the filter.
+    return distinctAppleEditorialEditions(appleHomeEditorialCandidates(appleAlbums, todayIsoDate)
+        .filter { album -> album.storefront == "br" && AppleExploreGenrePolicy.matches(tag, album.genre) })
 }
 
 /** Reveal additional verified Apple products, without moving existing shelves. */
@@ -290,19 +334,18 @@ internal fun appleGenreContinuationShelf(
     original: List<HomeShelf>,
     sourceRows: List<ItunesEditorialRelease>,
     revealedCount: Int = 24,
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): HomeShelf? {
     if (!selectedProviderIsApple || revealedCount <= 24) return null
     val shownIds = original.flatMap { it.items }
         .mapNotNull { it.browseId }.toMutableSet()
-    val additional = appleSourceGenreCandidates(tag, sourceRows)
+    val additional = appleSourceGenreCandidates(tag, sourceRows, todayIsoDate)
         .drop(24)
+        .filter { it.appleScopedId !in shownIds }
         .take((revealedCount - 24).coerceIn(0, 176))
         .map(ItunesEditorialRelease::asAttributableShelfItem)
-        .filter { item ->
-            item.browseId?.let(shownIds::add) == true
-        }
     return additional.takeIf { it.isNotEmpty() }?.let {
-        HomeShelf("Mais do gênero", it)
+        HomeShelf("Mais do gênero", it, catalogRole = CatalogShelfRole.GENRE_CONTINUATION)
     }
 }
 
@@ -314,17 +357,13 @@ internal fun appleFirstGenreShelves(
     todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
 ): List<HomeShelf> {
     // Keep the original curated landing viewport fixed as the source pool grows.
-    val releases = appleSourceGenreCandidates(tag, appleAlbums).take(24)
+    val pool = appleSourceGenreCandidates(tag, appleAlbums, todayIsoDate)
+    val releases = pool.take(24)
     val today = runCatching { LocalDate.parse(todayIsoDate) }.getOrNull()
-    val recentCutoff = today?.minusDays(180)
-    val recent = releases.filter { row ->
-        row.releaseDate?.take(10)?.let { raw ->
-            runCatching { LocalDate.parse(raw) }.getOrNull()?.let { date ->
-                today != null && recentCutoff != null &&
-                    date >= recentCutoff && date <= today
-            }
-        } == true
+    val recent = pool.filter { row ->
+        today != null && com.music.aria.data.catalog.metadata.appleGenreEditorialRecentDate(row, today) != null
     }
+    val visibleRecent = recent.filter { it in releases }
     val albums = releases.filter { it.format == ItunesEditorialReleaseFormat.ALBUM }
     val singles = releases.filter {
         it.format == ItunesEditorialReleaseFormat.SINGLE ||
@@ -334,34 +373,40 @@ internal fun appleFirstGenreShelves(
         it.format == ItunesEditorialReleaseFormat.UNCLASSIFIED
     }
     val assigned = mutableSetOf<String>()
-    fun takeUnique(rows: List<ItunesEditorialRelease>, max: Int): List<ItunesEditorialRelease> {
-        val selected = rows.asSequence().filter { it.appleScopedId !in assigned }
-            .take(max).toList()
+    fun takeUnique(rows: List<ItunesEditorialRelease>, max: Int, diverse: Boolean = false): List<ItunesEditorialRelease> {
+        val available = rows.filter { it.appleScopedId !in assigned }
+        val selected = if (diverse) editorialDiversePrefix(available, max) { row ->
+            row.artistId?.takeIf { it > 0L }?.let { "${row.storefront}:$it" }
+        } else available.take(max)
         selected.forEach { assigned += it.appleScopedId }
         return selected
     }
-    val recentSeed = takeUnique(recent, 1)
+    // Protect up to four independently dated releases from generic
+    // discovery/format assignment, including fresh candidates past the
+    // fixed prefix. Paging still uses the original source order and
+    // excludes already displayed routes.
+    val recentSeed = takeUnique(recent, 4)
     val albumSeed = takeUnique(albums, 1)
     val singlesSeed = takeUnique(singles, 1)
     val otherSeed = takeUnique(unclassified, 1)
-    val discovery = takeUnique(releases, if (releases.size >= 12) 4 else 2)
-    val launches = recentSeed + takeUnique(recent, 11)
-    val albumRail = albumSeed + takeUnique(albums, 11)
-    val singleRail = singlesSeed + takeUnique(singles, 11)
-    val otherRail = otherSeed + takeUnique(unclassified, 11)
-    val more = takeUnique(releases, 16)
-    fun shelf(title: String, items: List<ItunesEditorialRelease>): HomeShelf? =
+    val discovery = takeUnique(releases, if (releases.size >= 12) 4 else 2, diverse = true)
+    val launches = recentSeed + takeUnique(visibleRecent, 12 - recentSeed.size)
+    val albumRail = albumSeed + takeUnique(albums, 11, diverse = true)
+    val singleRail = singlesSeed + takeUnique(singles, 11, diverse = true)
+    val otherRail = otherSeed + takeUnique(unclassified, 11, diverse = true)
+    val more = takeUnique(releases, 16, diverse = true)
+    fun shelf(title: String, items: List<ItunesEditorialRelease>, role: CatalogShelfRole): HomeShelf? =
         items.takeIf { it.isNotEmpty() }?.let {
-            HomeShelf(title, it.map(ItunesEditorialRelease::asAttributableShelfItem))
+            HomeShelf(title, it.map(ItunesEditorialRelease::asAttributableShelfItem), catalogRole = role)
         }
     return listOfNotNull(
-        shelf("Para descobrir", discovery),
-        shelf(releaseHeading, launches),
+        shelf("Para descobrir", discovery, CatalogShelfRole.GENRE_DISCOVERY),
+        shelf(releaseHeading, launches, CatalogShelfRole.GENRE_RELEASES),
         publicPlaylists?.takeIf { it.items.isNotEmpty() },
-        shelf("Álbuns", albumRail),
-        shelf("Singles e EPs", singleRail),
-        shelf("Outros lançamentos", otherRail),
-        shelf("Mais para explorar", more),
+        shelf("Álbuns", albumRail, CatalogShelfRole.GENRE_ALBUMS),
+        shelf("Singles e EPs", singleRail, CatalogShelfRole.GENRE_SINGLES_EPS),
+        shelf("Outros lançamentos", otherRail, CatalogShelfRole.GENRE_OTHER_RELEASES),
+        shelf("Mais para explorar", more, CatalogShelfRole.GENRE_MORE),
     )
 }
 
@@ -370,18 +415,28 @@ internal fun appleFirstGenreShelves(
 internal fun appleExploreGenreCoverMap(
     appleAlbums: List<ItunesEditorialRelease>,
     tags: List<String>,
-): Map<String, String> = tags.distinct().mapNotNull { tag ->
-    val cover = appleAlbums.firstOrNull { release ->
-        AppleExploreGenrePolicy.matches(tag, release.genre) &&
-            release.appleCollectionId > 0L &&
-            release.appleScopedId ==
-                "itunes:${release.storefront}:album:${release.appleCollectionId}" &&
-            AppleCatalogBrowseRoute.parse(release.appleScopedId)?.kind ==
-                ItunesCatalogItemType.ALBUM &&
-            !release.artworkUrl.isNullOrBlank()
-    }?.artworkUrl
-    if (cover == null) null else tag to cover
-}.toMap()
+    todayIsoDate: String = LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+): Map<String, String> {
+    // A higher-resolution cover is not a conflicting product observation.
+    // Compare the other fields first, then choose only actual safe Apple art.
+    val verified = appleHomeEditorialCandidates(
+        appleAlbums.map { it.copy(artworkUrl = null) }, todayIsoDate,
+    ).filter { it.storefront == "br" }
+    val byId = appleAlbums.groupBy { it.appleScopedId }
+    // Keep the first verified cover for each distinct source label in
+    // candidate order. Classification no longer scans every album per tag.
+    val coversByLabel = linkedMapOf<String?, String>()
+    for (row in verified) {
+        if (coversByLabel.containsKey(row.genre)) continue
+        val cover = byId[row.appleScopedId].orEmpty()
+            .firstNotNullOfOrNull { safeAppleArtwork(it.artworkUrl) } ?: continue
+        coversByLabel[row.genre] = cover
+    }
+    return tags.distinct().mapNotNull { tag ->
+        coversByLabel.entries.firstOrNull { AppleExploreGenrePolicy.matches(tag, it.key) }
+            ?.let { tag to it.value }
+    }.toMap()
+}
 
 /**
  * A failed/empty MusicBrainz seed fetch does not imply an Apple catalog

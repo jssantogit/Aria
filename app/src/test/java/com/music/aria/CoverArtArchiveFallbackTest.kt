@@ -23,8 +23,203 @@ import kotlinx.coroutines.CoroutineStart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.Assert.assertFalse
+import com.music.aria.ui.CatalogDecisionTrace
 
 class CoverArtArchiveFallbackTest {
+    @Test fun publicCoverDiagnosticsDistinguishCacheAbsenceAndTransientFailure() = runBlocking {
+        val events = mutableListOf<Map<String, String>>()
+        val prior = CatalogDecisionTrace.sink
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun record(fields: Map<String, String>) { events += fields }
+        }
+        try {
+            for ((status, expected, cached) in listOf(
+                Triple(200, "found", "positive_cache_hit"),
+                Triple(404, "missing", "negative_cache_hit"),
+                Triple(503, "unavailable", null),
+            )) {
+                events.clear()
+                var requests = 0
+                val archive = CoverArtArchive(object : CoverArtArchiveTransport {
+                    override suspend fun get(path: String): CoverArtArchiveResponse {
+                        requests++
+                        return CoverArtArchiveResponse(status, if (status == 200)
+                            """{"images":[{"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/front.jpg"}]}"""
+                            else null)
+                    }
+                })
+                val flows = (1..2).map {
+                    requireNotNull(CatalogDecisionTrace.begin(
+                        BuiltInProviderKeys.MUSICBRAINZ, null, "archive_shelf_artwork",
+                    ))
+                }
+                for (flow in flows) {
+                    CatalogDecisionTrace.within(flow) {
+                        archive.findPublicGroupFront(group)
+                    }
+                }
+                val outcomes = events.filter { it["stage"] == "cover_lookup_result" }
+                assertEquals(listOf(expected, expected), outcomes.map { it["reason"] })
+                assertEquals(flows.map { it.id }, outcomes.map { it["catalogFlow"] })
+                assertEquals(if (cached == null) 2 else 1, requests)
+                val admissions = events.filter { it["reason"] == "network_admitted" }
+                assertEquals(requests, admissions.size)
+                assertEquals(true, admissions.all { it["count_queue_wait_ms"]?.toLongOrNull() != null })
+                if (cached != null) assertEquals(1, events.count { it["reason"] == cached })
+                assertFalse(events.toString().contains(group))
+                assertFalse(events.toString().contains("https://archive.org"))
+            }
+        } finally {
+            CatalogDecisionTrace.sink = prior
+        }
+    }
+
+    @Test fun malformedPublicImageArrayDoesNotPoisonNegativeCache() = runBlocking {
+        var requests = 0
+        val archive = CoverArtArchive(object : CoverArtArchiveTransport {
+            override suspend fun get(path: String): CoverArtArchiveResponse {
+                requests++
+                return CoverArtArchiveResponse(200, if (requests == 1)
+                    """{"images":[null,17]}"""
+                    else """{"images":[null,{"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/recovered.jpg"}]}""")
+            }
+        })
+        assertNull(archive.findPublicGroupFront(group))
+        assertEquals("https://archive.org/recovered.jpg", archive.findPublicGroupFront(group))
+        assertEquals("https://archive.org/recovered.jpg", archive.findPublicGroupFront(group))
+        assertEquals(2, requests)
+    }
+
+    @Test fun publicGroupThumbnailAndHeroShareVerifiedFrontEvidence() = runBlocking {
+        var requests = 0
+        val archive = CoverArtArchive(object : CoverArtArchiveTransport {
+            override suspend fun get(path: String): CoverArtArchiveResponse {
+                requests++
+                assertEquals("release-group/$group", path)
+                return CoverArtArchiveResponse(200, """{"images":[
+                    {"front":true,"approved":true,"types":["Front"],"thumbnails":{
+                        "500":"https://archive.org/group-500.jpg",
+                        "1200":"https://archive.org/group-1200.jpg"}}
+                ]}""")
+            }
+        })
+        assertEquals("https://archive.org/group-500.jpg",
+            archive.findPublicGroupFront(group, CoverArtSize.THUMBNAIL))
+        assertEquals("https://archive.org/group-1200.jpg", archive.findPublicGroupFront(group))
+        assertEquals(1, requests)
+    }
+
+    @Test fun cachedPublicCoverDoesNotWaitForOccupiedNetworkWorker() = runBlocking {
+        val permits = kotlinx.coroutines.sync.Semaphore(1)
+        var requests = 0
+        val archive = CoverArtArchive(object : CoverArtArchiveTransport {
+            override suspend fun get(path: String): CoverArtArchiveResponse {
+                requests++
+                return CoverArtArchiveResponse(200, """{"images":[
+                    {"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/front.jpg"}
+                ]}""")
+            }
+        }, networkPermits = permits)
+        assertEquals("https://archive.org/front.jpg", archive.findPublicGroupFront(group))
+        permits.acquire()
+        try {
+            assertEquals("https://archive.org/front.jpg", withTimeout(1000L) {
+                archive.findPublicGroupFront(group, CoverArtSize.THUMBNAIL)
+            })
+        } finally {
+            permits.release()
+        }
+        assertEquals(1, requests)
+    }
+
+    @Test fun queuedPublicCoverRechecksOriginalAuthorizationBeforeNetwork() = runBlocking {
+        val permits = kotlinx.coroutines.sync.Semaphore(1)
+        var requests = 0
+        var authorized = true
+        val archive = CoverArtArchive(object : CoverArtArchiveTransport {
+            override suspend fun get(path: String): CoverArtArchiveResponse {
+                requests++
+                return CoverArtArchiveResponse(404, null)
+            }
+        }, networkPermits = permits)
+        permits.acquire()
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            archive.findPublicGroupFront(group, CoverArtSize.THUMBNAIL) { authorized }
+        }
+        authorized = false
+        permits.release()
+        assertNull(withTimeout(1000L) { pending.await() })
+        assertEquals(0, requests)
+        authorized = true
+        assertNull(archive.findPublicGroupFront(group, CoverArtSize.THUMBNAIL) { authorized })
+        assertEquals(1, requests)
+    }
+
+    @Test fun revokedRequestCannotPersistPositiveOrNegativeCoverEvidence() = runBlocking {
+        for (status in listOf(200, 404)) {
+            var authorized = true
+            var requests = 0
+            val writes = mutableListOf<MusicBrainzCoverArtCacheEntry>()
+            val archive = CoverArtArchive(
+                transport = object : CoverArtArchiveTransport {
+                    override suspend fun get(path: String): CoverArtArchiveResponse {
+                        requests++
+                        if (requests == 1) authorized = false
+                        return CoverArtArchiveResponse(status, if (status == 200)
+                            """{"images":[{"front":true,"approved":true,"types":["Front"],"image":"https://archive.org/front.jpg"}]}"""
+                            else null)
+                    }
+                },
+                store = object : MusicBrainzCoverArtStore {
+                    override suspend fun read(type: String, mbid: String) =
+                        writes.lastOrNull { it.entityType == type && it.mbid == mbid }
+                    override suspend fun write(value: MusicBrainzCoverArtCacheEntry) {
+                        writes += value
+                    }
+                },
+            )
+            assertNull(archive.findPublicGroupFront(group) { authorized })
+            assertEquals(0, writes.size)
+            authorized = true
+            assertEquals(if (status == 200) "https://archive.org/front.jpg" else null,
+                archive.findPublicGroupFront(group) { authorized })
+            assertEquals(2, requests)
+            assertEquals(1, writes.size)
+        }
+    }
+
+    @Test fun publicGroupFrontDoesNotReadLegacyCoversOrAdmitUnapprovedOrPosterArt() = runBlocking {
+        val readTypes = mutableListOf<String>()
+        val writes = mutableListOf<MusicBrainzCoverArtCacheEntry>()
+        val transport = object : CoverArtArchiveTransport {
+            override suspend fun get(path: String): CoverArtArchiveResponse {
+                assertEquals("release-group/$group", path)
+                return CoverArtArchiveResponse(200, """{"images":[
+                  {"front":true,"approved":true,"types":["Poster"],"image":"https://coverartarchive.org/poster.jpg"},
+                  {"front":true,"types":["Front"],"image":"https://coverartarchive.org/unapproved.jpg"},
+                  {"front":true,"approved":true,"types":["Front"],"image":"https://coverartarchive.org/verified.jpg"}
+                ]}""")
+            }
+        }
+        val archive = CoverArtArchive(transport, object : MusicBrainzCoverArtStore {
+            override suspend fun read(type: String, mbid: String): MusicBrainzCoverArtCacheEntry? {
+                readTypes += type
+                return MusicBrainzCoverArtCacheEntry(
+                    "release-group", mbid, "https://coverartarchive.org/legacy.jpg", 1000L,
+                )
+            }
+            override suspend fun write(value: MusicBrainzCoverArtCacheEntry) { writes += value }
+        }, nowEpochMs = { 1001L })
+        assertEquals("https://coverartarchive.org/verified.jpg", archive.findPublicGroupFront(group))
+        assertEquals(listOf("public-release-group"), readTypes)
+        assertEquals("public-release-group", writes.single().entityType)
+        assertEquals("release-group:public-front-v1",
+            com.music.aria.data.catalog.metadata.verifiedFrontCacheType(writes.single().entityType))
+        assertNull(archive.findPublicGroupFront("not-an-id"))
+    }
+
     @Test fun revokedArchiveCannotPublishPreviouslyVerifiedCachedArtwork(): Unit = runBlocking {
         val key = BuiltInProviderKeys.COVER_ART_ARCHIVE
         fun policy(enabled: Boolean) = ProviderCapabilityPolicy(
@@ -688,4 +883,28 @@ class CoverArtArchiveFallbackTest {
             )
             assertEquals(2, networkRequests)
         }
+    @Test fun verifiedGroupCacheRechecksRequestAuthorizationBeforeAndAfterRoomRead() = runBlocking {
+        val now = 10_000L
+        val entry = MusicBrainzCoverArtCacheEntry(
+            "verified-artist-group", group, "https://archive.org/front.jpg", now,
+        )
+        var authorized = true
+        var reads = 0
+        val archive = CoverArtArchive(
+            store = object : MusicBrainzCoverArtStore {
+                override suspend fun read(type: String, mbid: String): MusicBrainzCoverArtCacheEntry? {
+                    reads++
+                    authorized = false
+                    return entry
+                }
+                override suspend fun write(value: MusicBrainzCoverArtCacheEntry) = Unit
+            },
+            nowEpochMs = { now + 1L },
+        )
+        assertNull(archive.cachedVerifiedGroupCover(group) { false })
+        assertEquals(0, reads)
+        assertNull(archive.cachedVerifiedGroupCover(group) { authorized })
+        assertEquals(1, reads)
+    }
+
 }

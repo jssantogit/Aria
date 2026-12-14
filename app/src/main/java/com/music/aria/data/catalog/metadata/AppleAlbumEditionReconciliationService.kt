@@ -38,6 +38,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
     private val graph: MusicBrainzCatalogGraph = MusicBrainzCatalogGraph(),
     private val upcVerifier: AppleUpcReverseLookupVerifier =
         AppleUpcReverseLookupVerifier(),
+    private val identityOnly: Boolean = false,
 ) : AppleAlbumEditionEvidenceSource {
     private val suffix = Regex("""\s(?:[-–—]\s(?:EP|Single)|\((?:EP|Single)\)|\[(?:EP|Single)\])$""", RegexOption.IGNORE_CASE)
     private val space = Regex("""\s+""")
@@ -59,7 +60,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
                     normalized(hit.artistDisplay.orEmpty()) == appleArtist
             },
             searchPage = { limit, offset ->
-                search.searchReleasesByBarcode(barcode, limit, offset)
+                search.searchReleasesByBarcode(barcode, limit, offset, identityOnly = identityOnly)
             },
         ) ?: return null
         if (relevant.isEmpty() ||
@@ -68,7 +69,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
 
         val editions = ArrayList<MusicBrainzCatalogReleaseDetail>(relevant.size)
         for (hit in relevant) {
-            val lookup = graph.lookupRelease(hit.musicBrainzId)
+            val lookup = graph.lookupRelease(hit.musicBrainzId, identityOnly = identityOnly)
             val detail = when (lookup) {
                 is MusicBrainzCatalogGraphResult.Success -> lookup.value
                 is MusicBrainzCatalogGraphResult.Failure -> return null
@@ -82,7 +83,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
         val verified = AppleMusicBrainzEditionMatcher.match(album, editions)
             as? AppleMusicBrainzEditionMatch.Verified
             ?: return null
-        val group = when (val lookup = graph.lookupReleaseGroup(
+        val group = if (identityOnly) emptyList() else when (val lookup = graph.lookupReleaseGroup(
             verified.musicBrainzReleaseGroupId,
         )) {
             is MusicBrainzCatalogGraphResult.Success -> listOf(lookup.value)
@@ -119,7 +120,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
             },
             searchPage = { limit, offset ->
                 search.searchOfficialReleasesForTitleArtist(
-                    title, artist, limit, offset,
+                    title, artist, limit, offset, identityOnly = identityOnly,
                 )
             },
         ) ?: return null
@@ -131,7 +132,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
 
         val editions = ArrayList<MusicBrainzCatalogReleaseDetail>(relevant.size)
         for (hit in relevant) {
-            val lookup = graph.lookupRelease(hit.musicBrainzId)
+            val lookup = graph.lookupRelease(hit.musicBrainzId, identityOnly = identityOnly)
             val detail = when (lookup) {
                 is MusicBrainzCatalogGraphResult.Success -> lookup.value
                 is MusicBrainzCatalogGraphResult.Failure -> return null
@@ -148,7 +149,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
         val linked = AppleMusicBrainzEditionMatcher.matchWithExplicitAlbumLinks(album, editions)
             as? AppleMusicBrainzEditionMatch.Verified
         if (linked != null) {
-            val groups = when (val result = graph.lookupReleaseGroup(linked.musicBrainzReleaseGroupId)) {
+            val groups = if (identityOnly) emptyList() else when (val result = graph.lookupReleaseGroup(linked.musicBrainzReleaseGroupId)) {
                 is MusicBrainzCatalogGraphResult.Success -> listOf(result.value)
                 is MusicBrainzCatalogGraphResult.Failure -> emptyList()
             }
@@ -170,7 +171,7 @@ internal class MusicBrainzBarcodeEditionEvidenceSource(
         val exactLink = AppleMusicBrainzEditionMatcher.match(
             album.copy(upc = barcode), editions,
         ) as? AppleMusicBrainzEditionMatch.Verified ?: return null
-        val groups = when (val result = graph.lookupReleaseGroup(
+        val groups = if (identityOnly) emptyList() else when (val result = graph.lookupReleaseGroup(
             exactLink.musicBrainzReleaseGroupId,
         )) {
             is MusicBrainzCatalogGraphResult.Success -> listOf(result.value)
@@ -203,8 +204,19 @@ internal class AppleAlbumEditionReconciliationService(
     private val policyGate: () -> ProviderPolicyGate? = {
         ProviderRuntime.gateForCacheReadOrNull()
     },
+    private val identitySource: AppleAlbumEditionEvidenceSource =
+        MusicBrainzBarcodeEditionEvidenceSource(identityOnly = true),
 ) {
-    suspend fun resolve(album: ItunesEditorialRelease): AppleTriSourceEditorialEntry? {
+    suspend fun resolve(album: ItunesEditorialRelease): AppleTriSourceEditorialEntry? =
+        resolveScoped(album, identityOnly = false)
+
+    /** Identity-only proof must not fetch optional editorial formats or Discogs. */
+    suspend fun resolveIdentity(album: ItunesEditorialRelease): AppleTriSourceEditorialEntry? =
+        resolveScoped(album, identityOnly = true)
+
+    private suspend fun resolveScoped(
+        album: ItunesEditorialRelease, identityOnly: Boolean,
+    ): AppleTriSourceEditorialEntry? {
         if (album.appleCollectionId <= 0L ||
             album.artistId == null || album.artistId <= 0L ||
             album.appleScopedId != "itunes:${album.storefront}:album:${album.appleCollectionId}" ||
@@ -233,11 +245,12 @@ internal class AppleAlbumEditionReconciliationService(
         val gate = policyGate()
         val editorialLease = ProviderReadLease.acquire(gate, listOf(
             ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES,
-            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+            (if (identityOnly) ProviderCapability.IDENTITY else ProviderCapability.EDITORIAL_DISCOGRAPHY)
+                to BuiltInProviderKeys.MUSICBRAINZ,
         )) ?: return null
 
         val data = try {
-            source.discover(album)
+            if (identityOnly) identitySource.discover(album) else source.discover(album)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -289,6 +302,8 @@ internal class AppleAlbumEditionReconciliationService(
             first.release.tracks != album.tracks
         ) return null
         if (!editorialLease.isCurrent()) return null
+
+        if (identityOnly) return first
 
         // Discogs is a third, optional permission. Revoking/omitting it
         // removes its enrichment, NEVER the verified Apple+MB proof.

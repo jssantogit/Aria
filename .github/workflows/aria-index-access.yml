@@ -1,0 +1,34 @@
+name: Aria-Index · private distribution access preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/dynamic-catalog-completion-20261206]
+    paths: ['.github/workflows/aria-index-access.yml']
+permissions:
+  contents: read
+jobs:
+  access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate reader access to private index repository
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api repos/jssantogit/Aria-Index | jq -e '.full_name == "jssantogit/Aria-Index" and .private == true' >/dev/null
+          gh api repos/jssantogit/Aria-Index/contents/README.md --jq '.type' | grep -Fxq file
+          gh api repos/jssantogit/Aria-Index/releases --jq 'length' >/dev/null
+          echo 'ARIA_INDEX_READER_ACCESS_VERIFIED'
+      - name: Validate publisher access without publishing any data
+        env:
+          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api repos/jssantogit/Aria-Index | jq -e '.full_name == "jssantogit/Aria-Index" and .private == true' >/dev/null
+          gh api repos/jssantogit/Aria-Index/contents/README.md --jq '.type' | grep -Fxq file
+          gh api repos/jssantogit/Aria-Index/releases --jq 'length' >/dev/null
+          echo 'ARIA_INDEX_PUBLISHER_READ_ACCESS_VERIFIED'
+          echo 'Write permission is not proven by read-only checks; verify during draft release creation.'

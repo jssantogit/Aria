@@ -25,22 +25,34 @@ internal fun rememberCanonicalPublicPlaylistUi(
     @Suppress("UNUSED_PARAMETER") homeSelected: Boolean,
     exploreSelected: Boolean,
     genreTag: String?,
+    genreQuery: String? = null,
 ): CanonicalPublicPlaylistUi {
     val playlists by viewModel.canonicalPublicPlaylists.collectAsStateWithLifecycle()
     val detail by viewModel.canonicalPublicPlaylistDetail.collectAsStateWithLifecycle()
+    val policy = com.music.aria.data.providers.ProviderRuntime.state
+    policy?.collectAsStateWithLifecycle()
+    val authorized = com.music.aria.data.providers.ProviderRuntime.gateOrNull()?.open(
+        com.music.aria.data.providers.ProviderCapability.PUBLIC_PLAYLISTS,
+        com.music.aria.data.providers.BuiltInProviderKeys.LISTENBRAINZ,
+    ) != null
 
     // Home no longer promotes unverified user-created playlist searches.
     // Do not spend ListenBrainz requests on a hidden, uncurated shelf.
     // Search and contextual genre playlists remain available independently.
-    LaunchedEffect(exploreSelected, genreTag) {
+    LaunchedEffect(exploreSelected, genreTag, genreQuery, authorized) {
         when {
+            !authorized -> viewModel.clearContextualPublicPlaylists()
             exploreSelected && genreTag == null -> viewModel.loadCanonicalExploreGenreCovers()
-            exploreSelected -> viewModel.loadCanonicalPublicPlaylists(genreTag)
+            exploreSelected && genreQuery != null ->
+                viewModel.loadCanonicalPublicPlaylists(genreTag, genreQuery)
         }
     }
 
     val homeShelf: HomeShelf? = null
-    return CanonicalPublicPlaylistUi(playlists, detail, homeShelf)
+    // No cached rows for a withdrawn or no-longer-discovered category.
+    val visible = if (authorized && genreTag != null && genreQuery != null)
+        playlists.filterKeys { it == genreTag } else emptyMap()
+    return CanonicalPublicPlaylistUi(visible, detail, homeShelf)
 }
 
 

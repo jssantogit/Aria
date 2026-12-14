@@ -81,7 +81,8 @@ class AmsStyleArtworkLiveTest {
             val albums=items.count { AppleMusicWebNativeRoute.parse(it.browseId)?.kind==AppleMusicWebKind.ALBUM }
             val playlists=items.count { AppleMusicWebNativeRoute.parse(it.browseId)?.kind==AppleMusicWebKind.PLAYLIST }
             val parent=page?.curator?.let { amsVerifiedStyleParent(it,tag) } == true
-            assertTrue(items.all { it.videoId==null && AppleMusicWebNativeRoute.parse(it.browseId)?.storefront=="br" })
+            assertTrue(items.all { it.videoId==null &&
+                (AppleMusicWebNativeRoute.parse(it.browseId)?.storefront=="br" || amsSongStorefront(it.browseId)=="br") })
             println("AMS_STYLE_ART|scope=style|tag=$tag|parent=$parent|albums=$albums|playlists=$playlists|pending=${page?.pending?.size?:0}")
             if (albums < 6 || playlists < 1) uncovered+=tag
         }
@@ -93,18 +94,50 @@ class AmsStyleArtworkLiveTest {
         require(shard in 0..3)
         val tags = amsEditorialStyleParents.keys.toList().filterIndexed { i,_ -> i % 4 == shard }
         val gaps = mutableListOf<String>()
+        val invalidRoutes = mutableListOf<String>()
         for (tag in tags) {
-            val page = content(withTimeout(240_000) { native.genre(tag,"br") })
-            val shelves = page?.shelves.orEmpty()
-            val items = shelves.flatMap { it.items }.distinctBy { it.browseId }
+            val result = kotlinx.coroutines.withTimeoutOrNull(240_000) { native.genre(tag,"br") }
+            val page = result?.let(::content)
+            val shelves = page?.shelves.orEmpty().filter { it.items.isNotEmpty() }
+            val all = shelves.flatMap { it.items }
+            val invalid = all.count { item ->
+                item.videoId != null || item.title.isBlank() ||
+                    (amsSongStorefront(item.browseId) != "br" &&
+                        AppleMusicWebNativeRoute.parse(item.browseId)?.storefront != "br")
+            }
+            val items = all.filter { item ->
+                item.videoId == null && item.title.isNotBlank() &&
+                    (amsSongStorefront(item.browseId) == "br" ||
+                        AppleMusicWebNativeRoute.parse(item.browseId)?.storefront == "br")
+            }.distinctBy { it.browseId }
             val albums = items.count { AppleMusicWebNativeRoute.parse(it.browseId)?.kind == AppleMusicWebKind.ALBUM }
             val playlists = items.count { AppleMusicWebNativeRoute.parse(it.browseId)?.kind == AppleMusicWebKind.PLAYLIST }
+            val artists = items.count { AppleMusicWebNativeRoute.parse(it.browseId)?.kind == AppleMusicWebKind.ARTIST }
+            val songs = items.count { amsSongStorefront(it.browseId) == "br" }
+            val releases = shelves.filter { it.catalogRole in setOf(
+                com.music.aria.data.model.CatalogShelfRole.GENRE_RELEASES,
+                com.music.aria.data.model.CatalogShelfRole.GENRE_PLAYLIST_RELEASES,
+                com.music.aria.data.model.CatalogShelfRole.GENRE_ARTIST_RELEASES,
+            ) }.flatMap { it.items }.mapNotNull { AppleMusicWebNativeRoute.parse(it.browseId) }
+                .filter { it.storefront == "br" && it.kind == AppleMusicWebKind.ALBUM }.distinct().size
             val exact = shelves.filter { it.title == "Álbuns do estilo" }.sumOf { it.items.size }
             val curated = shelves.filter { it.title == "Álbuns das playlists" }.sumOf { it.items.size }
-            assertTrue(items.all { it.videoId == null && AppleMusicWebNativeRoute.parse(it.browseId)?.storefront == "br" })
-            println("AMS_STYLE_ART|scope=integrated|shard=$shard|tag=$tag|uniqueAlbums=$albums|playlists=$playlists|metadata=$exact|playlistAlbums=$curated|pending=${page?.pending?.size ?: 0}")
+            val status = when (result) {
+                null -> "timeout"
+                ProviderCallResult.Denied -> "denied"
+                ProviderCallResult.Stale -> "stale"
+                is ProviderCallResult.Failed -> "failed"
+                is ProviderCallResult.Success -> when (result.value) {
+                    is AppleMusicWebOutcome.Complete -> "complete"
+                    is AppleMusicWebOutcome.Partial -> "partial"
+                    is AppleMusicWebOutcome.Unavailable -> "unavailable"
+                }
+            }
+            println("AMS_STYLE_ART|scope=integrated|shard=$shard|tag=$tag|status=$status|uniqueAlbums=$albums|songs=$songs|artists=$artists|releases=$releases|sections=${shelves.size}|playlists=$playlists|metadata=$exact|playlistAlbums=$curated|invalidRoutes=$invalid|pending=${page?.pending?.size ?: 0}")
+            if (invalid != 0) invalidRoutes += tag
             if (albums < 6) gaps += tag
         }
+        assertTrue("Invalid native routes: " + invalidRoutes.joinToString(), invalidRoutes.isEmpty())
         assertTrue("Insufficient actual style pages: " + gaps.joinToString(),gaps.isEmpty())
     }
 

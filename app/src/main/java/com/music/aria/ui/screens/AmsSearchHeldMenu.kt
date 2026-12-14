@@ -203,8 +203,13 @@ internal data class AmsShelfHeldTarget(
     val scope: AmsShelfHoldScope,
     val card: com.music.aria.data.model.ShelfItem? = null,
     val track: NativeMetadataTrack? = null,
+    val fromCommunity: Boolean = false,
+    val communityProof: Any? = null,
 ) {
-    init { require((card != null) != (track != null)) }
+    init {
+        require((card != null) != (track != null))
+        require(!fromCommunity || (card != null && communityProof != null))
+    }
 }
 internal class AmsShelfHeldState {
     var target by mutableStateOf<AmsShelfHeldTarget?>(null)
@@ -212,14 +217,20 @@ internal class AmsShelfHeldState {
     var origin by mutableStateOf<HeldItem?>(null)
         private set
     val visible get() = target != null && origin != null
-    fun hold(card: com.music.aria.data.model.ShelfItem, scope: AmsShelfHoldScope) {
+    fun hold(
+        card: com.music.aria.data.model.ShelfItem, scope: AmsShelfHoldScope,
+        fromCommunity: Boolean = false, communityProof: Any? = null,
+    ) {
         val song = scope.detail == null && com.music.aria.ui.amsSongStorefront(card.browseId) != null &&
             appleMusicWebVerifiedRouteUrl(card.appleStoreUrl,card.browseId) != null
         if ((!song && com.music.aria.ui.AppleMusicWebNativeRoute.parse(card.browseId) == null) ||
-            card.videoId != null || card.title.isBlank()) return
+            card.videoId != null || card.title.isBlank() || (fromCommunity && communityProof == null)) {
+            LongPressOrigin.consume()?.releaseLift()
+            return
+        }
         origin = LongPressOrigin.consume()
         if (origin == null) return
-        target = AmsShelfHeldTarget(scope,card=card)
+        target = AmsShelfHeldTarget(scope,card=card,fromCommunity=fromCommunity,communityProof=communityProof)
     }
     fun holdTrack(track: NativeMetadataTrack, scope: AmsShelfHoldScope) {
         if (scope.detail == null || com.music.aria.ui.amsSongStorefront(track.key) == null) return
@@ -339,30 +350,53 @@ internal fun AmsShelfHeldMenu(
             onViewSource=link?.let { url ->
                 { if (latestAllowed(item)) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
             },
-            viewSourceLabel="Abrir no Apple Music",
+            viewSourceLabel=if (item.fromCommunity) "Abrir página original" else "Abrir no Apple Music",
         )
     }
 }
 
 
 /** The source-specific route never changes the native held-card presentation. */
+/** Metadata-only menu; the exact native proof is compared again on every action. */
+internal data class GenreCommunityHeldProof(
+    val proof: Any,
+    val openLabel: String,
+    val sourceUrl: String? = null,
+)
+
 internal class ProviderShelfHeldState {
     var target by mutableStateOf<com.music.aria.data.model.ShelfItem?>(null)
         private set
     var origin by mutableStateOf<HeldItem?>(null)
         private set
     val visible get() = target != null && origin != null
+    var communityOrigin by mutableStateOf(false)
+        private set
+    var communityGenreRoute by mutableStateOf<String?>(null)
+        private set
+    var communityProof by mutableStateOf<Any?>(null)
+        private set
 
-    fun hold(card: com.music.aria.data.model.ShelfItem) {
+    fun hold(
+        card: com.music.aria.data.model.ShelfItem,
+        fromCommunity: Boolean = false,
+        genreRoute: String? = null,
+        proof: Any? = null,
+    ) {
         val captured = LongPressOrigin.consume()
+        val positionRoute = card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true
         if (captured == null || card.videoId != null ||
-            canonicalCatalogEntityMenuSpec(card.browseId, card.appleStoreUrl) == null ||
-            com.music.aria.ui.providerHeldOverflowRoute(card.browseId, true, true) == null
+            (fromCommunity && (genreRoute.isNullOrBlank() || proof == null)) ||
+            (!fromCommunity && !positionRoute && (canonicalCatalogEntityMenuSpec(card.browseId, card.appleStoreUrl) == null ||
+                com.music.aria.ui.providerHeldOverflowRoute(card.browseId, true, true) == null))
         ) {
             captured?.releaseLift()
             return
         }
         origin = captured
+        communityOrigin = fromCommunity
+        communityGenreRoute = genreRoute.takeIf { fromCommunity }
+        communityProof = proof.takeIf { fromCommunity }
         target = card
     }
 
@@ -382,10 +416,16 @@ internal fun ProviderShelfHeldMenu(
     openFor: (com.music.aria.data.model.ShelfItem) -> (() -> Unit)?,
     hazeState: HazeState,
     bottomChromeClearance: Dp,
+    discogsRecordingFor: (com.music.aria.data.model.ShelfItem) -> com.music.aria.ui.DiscogsGenreRecordingProof? = { null },
+    communityFor: (com.music.aria.data.model.ShelfItem) -> GenreCommunityHeldProof? = { null },
 ) {
+    val uri = LocalUriHandler.current
+    val latestRecordingFor by androidx.compose.runtime.rememberUpdatedState(discogsRecordingFor)
+    val latestCommunityFor by androidx.compose.runtime.rememberUpdatedState(communityFor)
     val latestAllowed by androidx.compose.runtime.rememberUpdatedState(allowed)
     val latestOpenFor by androidx.compose.runtime.rememberUpdatedState(openFor)
     fun open(card: com.music.aria.data.model.ShelfItem) {
+        if (held.communityOrigin && held.target != card) return
         if (!latestAllowed(card)) return
         val action = latestOpenFor(card) ?: return
         held.dismiss()
@@ -409,7 +449,46 @@ internal fun ProviderShelfHeldMenu(
         onDismiss = held::dismiss,
         onPreviewClick = if (target?.let(latestOpenFor) != null) ::open else null,
     ) { card ->
-        CanonicalCatalogEntityMenuBody(
+        if (held.communityOrigin) {
+            val proof = latestCommunityFor(card)
+            if (proof != null) {
+                val current = { held.target == card && latestAllowed(card) && latestCommunityFor(card) == proof }
+                BrowseActionsSheet(
+                    target = BrowseTarget(
+                        browseId = card.browseId.orEmpty(), title = card.title, subtitle = card.subtitle,
+                        type = BrowseType.OTHER, fromCard = false,
+                    ),
+                    presentation = SongActionsPresentation.Menu,
+                    onOpenLabel = proof.openLabel,
+                    onOpen = { if (current()) open(card) },
+                    onShare = AmsHeldTrackShare(card.title, card.subtitle, proof.sourceUrl, current, held::dismiss),
+                    onViewSource = proof.sourceUrl?.let { url ->
+                        { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
+                    },
+                    viewSourceLabel = "Abrir página original",
+                )
+            }
+        } else if (card.browseId?.startsWith(com.music.aria.ui.DISCOGS_GENRE_RECORDING_ROUTE_PREFIX) == true) {
+            val proof = latestRecordingFor(card)
+            if (proof != null) {
+                val source = com.music.aria.ui.discogsNativeAttributionUrl("discogs:release:${proof.releaseId}")
+                val current = { latestAllowed(card) && latestRecordingFor(card) == proof }
+                BrowseActionsSheet(
+                    target = BrowseTarget(
+                        browseId = card.browseId, title = card.title, subtitle = card.subtitle,
+                        type = BrowseType.OTHER, fromCard = false,
+                    ),
+                    presentation = SongActionsPresentation.Menu,
+                    onOpenLabel = "Abrir álbum",
+                    onOpen = { if (current()) open(card) },
+                    onShare = AmsHeldTrackShare(card.title, card.subtitle, source, current, held::dismiss),
+                    onViewSource = source?.let { url ->
+                        { if (current()) { held.dismiss(); runCatching { uri.openUri(url) }; Unit } }
+                    },
+                    viewSourceLabel = "Abrir edição no Discogs",
+                )
+            }
+        } else CanonicalCatalogEntityMenuBody(
             browseId = card.browseId.orEmpty(), title = card.title,
             subtitle = card.subtitle.orEmpty(), artworkUrl = card.thumbnailUrl,
             sourceStoreUrl = card.appleStoreUrl, onDismiss = held::dismiss,

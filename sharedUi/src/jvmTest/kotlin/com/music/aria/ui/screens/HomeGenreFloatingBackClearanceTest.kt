@@ -16,12 +16,15 @@ class HomeGenreFloatingBackClearanceTest {
         assertEquals(libraryCategoryTextTop, genreTextTop)
     }
 
-    @Test fun pushedGenreTextClearsTheIndependentFloatingBackButton() {
-        val backRight = com.music.aria.ui.components.PAGE_GUTTER + 40.dp
+    @Test fun pushedGenreTextUsesShelfGutterAndKeepsTheIndependentBackRow() {
         val titleLeft = com.music.aria.ui.components.PAGE_GUTTER +
             homePushedGenreTitleLeadingInset()
-        assertEquals(68.dp, titleLeft)
-        assertTrue(titleLeft > backRight)
+        assertEquals(com.music.aria.ui.components.PAGE_GUTTER, titleLeft)
+        assertEquals(0.dp, homePushedGenreTitleLeadingInset())
+        val safe = 100.dp
+        val pushed = homeTitleTopInset(safe, reserveFloatingBackSpace = true)
+        val root = homeTitleTopInset(safe, reserveFloatingBackSpace = false)
+        assertTrue(pushed - root >= 40.dp)
     }
 
     @Test fun rootHomeTitleSharesTheSameBaselineAsLibraryAndExplore() {

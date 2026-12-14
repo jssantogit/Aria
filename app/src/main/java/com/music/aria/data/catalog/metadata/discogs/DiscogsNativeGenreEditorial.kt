@@ -1,6 +1,7 @@
 package com.music.aria.data.catalog.metadata.discogs
 
 import com.music.aria.BuildConfig
+import com.music.aria.data.catalog.metadata.discogsNativeLabelKey
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderRequestDeniedException
@@ -36,18 +37,17 @@ internal data class DiscogsEditorialQuery(
     val isStyle: Boolean,
     /** Optional exact Discogs Genre required in addition to a Style. */
     val requiredGenre: String? = null,
+    /** Optional source search predicate, not proof of a recent edition. */
+    val releaseYear: Int? = null,
 ) {
-    fun isValid(): Boolean = sourceName.length in 2..80 &&
-        sourceName.none(Character::isISOControl) &&
-        sourceName.none { it == '\\' || it == '/' } &&
-        (requiredGenre == null || (isStyle &&
-            requiredGenre.length in 2..80 &&
-            requiredGenre.none(Character::isISOControl) &&
-            requiredGenre.none { it == '\\' || it == '/' }))
+    fun isValid(): Boolean = discogsNativeLabelKey(sourceName) != null &&
+        (requiredGenre == null || (isStyle && discogsNativeLabelKey(requiredGenre) != null)) &&
+        (releaseYear == null || releaseYear in 1000..9999)
 }
 
 /** Per-gesture verified output target; raw positions remain capped at twelve. */
 internal const val DISCOGS_SCROLL_VERIFIED_TARGET = 8
+internal const val DISCOGS_GENRE_LANDING_TARGET = 12
 
 internal data class DiscogsEditorialCandidate(
     val masterId: Long,
@@ -58,6 +58,10 @@ internal data class DiscogsEditorialCandidate(
     val formats: List<String>,
     /** Exact artist IDs from the same verified release, never a name match. */
     val creditedArtists: List<Pair<Long, String>> = emptyList(),
+    val nativeGenres: List<String> = emptyList(),
+    val nativeStyles: List<String> = emptyList(),
+    /** Date of a verified main edition, with corroborated Master year. */
+    val mainEditionDate: String? = null,
 ) {
     val browseId: String get() = "discogs:release:$releaseId"
 }
@@ -120,6 +124,16 @@ internal class DiscogsLandingBudget(
         return true
     }
 
+    /** Reserve one extra index page and a bounded position allowance inside
+     * the SAME landing budget; unused reserved positions are not reclaimed. */
+    fun reserveRecentProbe(maxProbePositions: Int = 8): Int {
+        if (!canStart() || maxProbePositions <= 0) return 0
+        val positions = minOf(maxProbePositions, maxPositions - consumedPositions)
+        if (!takeIndex(0)) return 0
+        consumedPositions += positions
+        return positions
+    }
+
     fun takePosition(laterPredicates: Int): Boolean {
         if (consumedPositions >= maxPositions - laterPredicates.coerceAtLeast(0))
             return false
@@ -178,6 +192,7 @@ internal class KtorDiscogsGenreSearchTransport(
             parameter("type", "master")
             parameter(if (query.isStyle) "style" else "genre", query.sourceName)
             query.requiredGenre?.let { parameter("genre", it) }
+            query.releaseYear?.let { parameter("year", it) }
             parameter("per_page", 12)
             parameter("page", page)
         }
@@ -276,11 +291,28 @@ internal object DiscogsEditorialMasterParsing {
     fun candidates(body: String): List<Long>? = page(body, 1)?.masterIds
 }
 
+/** A recent pressing of an older work is not a recent original edition.
+ * Require the actual main edition and exact release date, consistent with
+ * both source years, and an explicit non-compilation audio format. */
+internal fun discogsEditorialMainEditionDate(master: DiscogsMasterRecord, release: DiscogsRecord): String? {
+    if (master.link.kind != DiscogsKind.MASTER || release.link.kind != DiscogsKind.RELEASE ||
+        master.mainReleaseId != release.link.id || release.masterId != master.link.id || release.unofficial)
+        return null
+    val date=release.releasedDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return null
+    if (master.year != date.year || release.year != date.year) return null
+    val formats=release.formats.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()
+    if (formats.none { it in setOf("album","single","ep") } ||
+        formats.none { it in setOf("cd","vinyl","file","cassette","digital media","sacd","flac","mp3","wav") } ||
+        formats.any { it in setOf("reissue","repress","remastered","compilation","unofficial release","partially unofficial") })
+        return null
+    return date.toString()
+}
+
 internal fun discogsEditorialMasterMatches(
     master: DiscogsMasterRecord,
     query: DiscogsEditorialQuery,
 ): Boolean {
-    if (!query.isValid()) return false
+    if (!query.isValid() || (query.releaseYear != null && master.year != query.releaseYear)) return false
     val entries = if (query.isStyle) master.styles else master.genres
     return entries.any { it.trim().equals(query.sourceName, ignoreCase = true) } &&
         (query.requiredGenre == null || master.genres.any {
@@ -551,6 +583,9 @@ internal class DiscogsNativeGenreEditorial(
             year = release.year ?: master.year, formats = release.formats,
             creditedArtists = if (release.artistIds.size == release.artistNames.size)
                 release.artistIds.zip(release.artistNames) else emptyList(),
+            nativeGenres = master.genres,
+            nativeStyles = master.styles,
+            mainEditionDate = discogsEditorialMainEditionDate(master,release),
         )
     }
 
@@ -579,6 +614,10 @@ internal class DiscogsNativeGenreEditorial(
         stopAfterVerifiedChunk: Int? = null,
         /** Stop at a verified output target without consuming a later row. */
         maxVerifiedReleases: Int = maxCandidates,
+        /** Optional editorial predicate over already verified identities.
+         * Nonmatching candidates still consume raw positions and are cached
+         * only as ordinary source evidence. The predicate grants no identity. */
+        includeCandidate: (DiscogsEditorialCandidate) -> Boolean = { true },
         /** Fully verified source identity, emitted before the bounded batch ends. */
         onVerified: suspend (DiscogsEditorialCandidate) -> Unit = {},
     ): DiscogsGranularRead {
@@ -642,8 +681,10 @@ internal class DiscogsNativeGenreEditorial(
             }
             val previouslyVerified = cachedCandidate(masterId, query, tokenDigest)
             if (previouslyVerified != null) {
-                releases += previouslyVerified
-                onVerified(previouslyVerified)
+                if (includeCandidate(previouslyVerified)) {
+                    releases += previouslyVerified
+                    onVerified(previouslyVerified)
+                }
                 position++
                 continue
             }
@@ -703,10 +744,12 @@ internal class DiscogsNativeGenreEditorial(
             val verified = release?.let { verifiedCandidate(masterId, master, it, query) }
             if (verified != null && release != null) {
                 rememberVerifiedPair(masterId, master, release, tokenDigest)
-                releases += verified
-                // In-place streaming changes presentation latency, not source
-                // authorization, cursor advancement or HTTP request budget.
-                onVerified(verified)
+                if (includeCandidate(verified)) {
+                    releases += verified
+                    // In-place streaming changes presentation latency, not source
+                    // authorization, cursor advancement or HTTP request budget.
+                    onVerified(verified)
+                }
             }
             position++
         }
@@ -744,7 +787,7 @@ internal class DiscogsNativeGenreEditorial(
         landingBudget: DiscogsLandingBudget? = null,
         laterPredicates: Int = 0,
     ): DiscogsEditorialResult {
-        if (!query.isValid() || maxReleases !in 1..6)
+        if (!query.isValid() || maxReleases !in 1..DISCOGS_GENRE_LANDING_TARGET)
             return DiscogsEditorialResult.InvalidQuery
         if (!enabled || !admission.permitted(
             ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.DISCOGS,
