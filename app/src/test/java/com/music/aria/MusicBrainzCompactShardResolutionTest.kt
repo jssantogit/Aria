@@ -106,7 +106,7 @@ class MusicBrainzCompactShardResolutionTest {
         assertTrue(result.artistDiversityFloorReached)
         assertEquals(listOf(10,10,9,9,8,7,6,5,10,10,4,3),
             result.candidates.map { it.candidate.netVotes })
-        assertEquals(listOf(100,200,300,400,500,600,700,800,100,200,100,200),
+        assertEquals(listOf(100L,200L,300L,400L,500L,600L,700L,800L,100L,200L,100L,200L),
             result.candidates.map { it.candidate.orderedArtistMbids.first().leastSignificantBits - Long.MIN_VALUE })
     }
 
