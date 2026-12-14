@@ -953,6 +953,45 @@ data class MusicBrainzGenreDiscoverySession(
         return com.music.aria.ui.screens.amsCollectionRecordingLabels(browseId,detail.metadataTracks,detail.notice == null)
     }
 
+    /** Resolve the recording's own artist, never the local asset's artist or a name search. */
+    internal suspend fun resolveCatalogPlaybackArtist(sourceId: String, name: String): String? {
+        if (name.isBlank()) return null
+        val provider = when {
+            sourceId.startsWith("apple_music_web:") -> BuiltInProviderKeys.APPLE_MUSIC_WEB
+            sourceId.startsWith("itunes:") -> BuiltInProviderKeys.ITUNES
+            sourceId.startsWith("catalog:RECORDING:") -> BuiltInProviderKeys.MUSICBRAINZ
+            else -> return null
+        }
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to provider)) ?: return null
+        val resolved = withTimeoutOrNull(16_000L) {
+            when (provider) {
+                BuiltInProviderKeys.APPLE_MUSIC_WEB -> appleMusicWebNativeCatalog.songArtistRoute(sourceId, name)
+                BuiltInProviderKeys.ITUNES -> {
+                    val route = AppleCatalogBrowseRoute.parse(sourceId)
+                        ?.takeIf { it.kind == ItunesCatalogItemType.TRACK } ?: return@withTimeoutOrNull null
+                    val track = com.music.aria.data.catalog.metadata.ItunesCatalogClient()
+                        .lookupTrackForArtist(route.id, route.storefront) ?: return@withTimeoutOrNull null
+                    val artist = track.artistId?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
+                    if (!track.artistName.orEmpty().trim().equals(name.trim(), ignoreCase = true)) null
+                    else "itunes:${route.storefront}:artist:$artist"
+                }
+                BuiltInProviderKeys.MUSICBRAINZ -> {
+                    val id = sourceId.substringAfterLast(':')
+                    if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(id)) return@withTimeoutOrNull null
+                    val row = (artistTopMetadataProvider.lookupRecording(id) as? MetadataLookupResult.Success)?.value
+                        ?.takeIf { it.musicBrainzId == id } ?: return@withTimeoutOrNull null
+                    row.artistCredits.orEmpty().filter { it.name.trim().equals(name.trim(), ignoreCase = true) }
+                        .map { it.musicBrainzArtistId }.distinct().singleOrNull()
+                        ?.takeIf { com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it) }
+                        ?.let { "catalog:ARTIST:$it" }
+                }
+                else -> null
+            }
+        }
+        return resolved.takeIf { lease.isCurrent() }
+    }
+
     internal fun openAppleMusicWebDetail(item: ShelfItem): Boolean {
         val chart = amsDailyCharts.tile(item.browseId)
         val opened = if (chart != null) {

@@ -3895,6 +3895,9 @@ private fun AriaApp(
                     try {
                         val evidence = com.music.aria.ui.components
                             .verifiedPlayerSourceOwnedArtist(context, displayedSong)
+                        val catalogArtistRoute = displayedSong.catalogRecordingSourceId?.let {
+                            viewModel.resolveCatalogPlaybackArtist(it, name)
+                        }
                         // A slow provider/Room read must not navigate away from
                         // a different track that played while this tap awaited.
                         if (!currentPlayerSheetVisible ||
@@ -3906,6 +3909,7 @@ private fun AriaApp(
                             clickedId = id,
                             clickedName = name,
                             sourceOwned = evidence,
+                            catalogArtistRoute = catalogArtistRoute,
                         )) {
                             is com.music.aria.ui.components.PlayerArtistTapRoute.SourceOwned -> {
                                 openVerifiedPlayerArtistInLibrary(target.artist)
@@ -3914,13 +3918,26 @@ private fun AriaApp(
                                 dismissPlayer()
                                 showReplay = false
                                 settingsSubScreen = null
-                                viewModel.openDetail(
-                                    target.browseId,
-                                    target.artistName,
-                                    context.getString(R.string.artist),
-                                    null,
-                                    BrowseType.ARTIST,
-                                )
+                                when {
+                                    target.browseId.startsWith("apple_music_web:") -> {
+                                        if (viewModel.openAppleMusicWebDetail(ShelfItem(
+                                            title = target.artistName, subtitle = "", thumbnailUrl = null,
+                                            videoId = null, browseId = target.browseId,
+                                        ))) appleShelfReturnTab = selectedTab
+                                    }
+                                    target.browseId.startsWith("itunes:") -> {
+                                        viewModel.openAppleEditorialEntry(com.music.aria.ui.screens.AppleEditorialSearchRow(
+                                            browseId = target.browseId, title = target.artistName,
+                                            artistName = target.artistName, artworkUri = null, releaseDate = null,
+                                            kind = com.music.aria.ui.screens.AppleEditorialSearchKind.ARTIST,
+                                        ))
+                                        appleShelfReturnTab = selectedTab
+                                    }
+                                    else -> viewModel.openDetail(
+                                        target.browseId, target.artistName, context.getString(R.string.artist),
+                                        null, BrowseType.ARTIST,
+                                    )
+                                }
                             }
                             null -> showQueueNotice("Artista não identificado nesta fonte")
                         }

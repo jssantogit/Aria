@@ -357,6 +357,18 @@ internal class ItunesCatalogClient(
             collectionId = collectionId, capability = ProviderCapability.CATALOG_SEARCH)
     }
 
+    /** Exact track lookup for an explicitly requested catalog artist navigation. */
+    suspend fun lookupTrackForArtist(trackId: Long, country: String): ItunesCatalogItem? {
+        val storefront = normalizedStorefront(country) ?: return null
+        if (trackId <= 0) return null
+        val result = request("lookup", linkedMapOf(
+            "id" to trackId.toString(), "country" to storefront,
+        ), storefront, expectedType = ItunesCatalogItemType.TRACK,
+            capability = ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        return (result as? ItunesCatalogResult.Success)?.items
+            ?.filter { it.id == trackId && it.storefront == storefront }?.singleOrNull()
+    }
+
     suspend fun lookupAlbum(
         collectionId: Long,
         country: String = "br",
