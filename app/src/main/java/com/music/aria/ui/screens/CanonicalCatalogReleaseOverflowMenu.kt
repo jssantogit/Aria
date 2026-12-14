@@ -31,6 +31,7 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
     onAmsShuffle: (() -> Unit)? = null,
     onAmsPlayNext: (() -> Unit)? = null,
     onAmsAddToQueue: (() -> Unit)? = null,
+    onLocalCollectionAction: ((com.music.aria.playback.CanonicalCollectionIntent, Boolean) -> Unit)? = null,
     onSettings: () -> Unit,
     isCurrent: () -> Boolean = { true },
 ) {
@@ -87,6 +88,8 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                     onAddAmsCollection = loadAmsLabels?.let { { playlistOpen=true } },
                     onAmsPlay = onAmsPlay, onAmsShuffle = onAmsShuffle,
                     onAmsPlayNext = onAmsPlayNext, onAmsAddToQueue = onAmsAddToQueue,
+                    onLocalCollectionAction = onLocalCollectionAction,
+                    hideAlbumPrimaryPlayback = true,
                 )
             }
             com.music.aria.FrostedMenuRow(

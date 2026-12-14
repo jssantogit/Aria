@@ -4917,7 +4917,7 @@ private fun AriaApp(
                                     playFrom(songs,songs.indices.random(),QueueSource(appleSharedVisual?.page?.title.orEmpty(),PlaybackSourceType.BROWSE,key))
                                 }
                             },
-                            onCatalogLibraryCollection = { route, tracks, requireFirst, shuffle, fallback ->
+                            onCatalogLibraryCollection = { route, tracks, selectedIndex, shuffle, fallback ->
                                 val entryAtTap = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
                                 val tabAtTap = selectedTab
                                 val isDiscogs = route.startsWith("discogs:release:")
@@ -4991,7 +4991,7 @@ private fun AriaApp(
                                     }
                                     if (references.size == tracks.size && references.isNotEmpty()) {
                                         val generation = ++playRequestGeneration
-                                        executeCatalogLibraryCollection(references, requireFirst, shuffle,
+                                        executeCatalogLibraryCollection(references, selectedIndex, shuffle,
                                             { generation == playRequestGeneration && admitted() }, fallback)
                                     } else fallback()
                                 }
@@ -5190,7 +5190,7 @@ private fun AriaApp(
                             }
                             val generation = ++playRequestGeneration
                             executeCatalogLibraryCollection(
-                                references, false, shuffle,
+                                references, null, shuffle,
                                 { canonicalPlaybackIsCurrent(routeAtTap, generation) },
                                 {
                                     android.widget.Toast.makeText(context,
@@ -7285,6 +7285,13 @@ private fun AriaApp(
                     onDismiss = { catalogAlbumOverflowOpen = false },
                     hazeState = hazeState,
                     anchorBounds = catalogAlbumOverflowAnchor,
+                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(catalogDetail.browseId).isNotEmpty())
+                        ({ intent, shuffle ->
+                            runCurrentCatalogCollectionAction(catalogDetail.browseId, catalogDetail.title, intent, shuffle) {
+                                !showSettings && viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
+                                    viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
+                            }
+                        }) else null,
                     isCurrent = {
                         !showSettings && viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
                             viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
@@ -7313,21 +7320,6 @@ private fun AriaApp(
                                 ?: appleAlbumNavigation?.appleStoreUrl
                         else -> null
                     }
-                // Read the exact live navigation entry again at invocation.
-                // Never fetch a different page or replace the active route.
-                fun currentCollectionPreviews(): List<Song> {
-                    if (!ams || pageRouteKey != source.browseId ||
-                        CastController.state.value.casting || ListenTogether.state.value.inParty ||
-                        !com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) return emptyList()
-                    val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
-                        ?.takeIf { it.route.browseId == source.browseId && it.lease.isCurrent() }
-                        ?.visible() ?: return emptyList()
-                    return com.music.aria.ui.screens.amsCollectionPreviewSongs(
-                        source.browseId,live.page,live.metadataTracks)
-                }
-                val collectionPreviewPolicy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
-                val collectionPreviews = collectionPreviewPolicy != null && currentCollectionPreviews().isNotEmpty()
-                val collectionSource = QueueSource(source.title,PlaybackSourceType.BROWSE,source.browseId)
                 val overflowAdmission = com.music.aria.ui.rememberProviderOverflowAdmission(
                     viewModel, source.browseId,
                 )
@@ -7339,15 +7331,10 @@ private fun AriaApp(
                     sourceStoreUrl = sourceUrl,
                     loadAmsLabels = if (ams) ({ viewModel.loadAmsCollectionLabels(source.browseId) }) else null,
                     isCurrent = overflowAdmission,
-                    onAmsPlay = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
-                        if (songs.isNotEmpty()) playFrom(songs,0,collectionSource) }) else null,
-                    onAmsShuffle = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
-                        if (songs.isNotEmpty()) {
-                            QueueShuffle.enableForNextQueue()
-                            playFrom(songs,songs.indices.random(),collectionSource)
-                        } }) else null,
-                    onAmsPlayNext = if (collectionPreviews) ({ playSongsNext(currentCollectionPreviews()) }) else null,
-                    onAmsAddToQueue = if (collectionPreviews) ({ addSongsToQueue(currentCollectionPreviews()) }) else null,
+                    onLocalCollectionAction = if (viewModel.currentCatalogCollectionReferences(source.browseId).isNotEmpty())
+                        ({ intent, shuffle ->
+                            runCurrentCatalogCollectionAction(source.browseId, source.title, intent, shuffle, overflowAdmission)
+                        }) else null,
                     expanded = providerDetailOverflowOpen,
                     onDismiss = { providerDetailOverflowOpen = false },
                     hazeState = hazeState,

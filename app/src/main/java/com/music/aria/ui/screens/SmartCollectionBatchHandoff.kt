@@ -803,6 +803,11 @@ internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybac
         provisionalLocalRecordingId = identity::resolveLocalRecordingId,
         browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
         planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
+        traceOutcome = { reason -> Diagnostics.event(
+            category = DiagnosticCategory.CATALOG,
+            name = "catalog_library_resolution_v1",
+            metadata = mapOf("reason" to reason),
+        ) },
     )
 }
 
@@ -810,10 +815,10 @@ internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybac
 @Composable
 internal fun rememberCatalogLibraryCollectionAction(
     controller: MediaController?,
-): (List<CatalogLibraryTrackReference>, Boolean, Boolean, () -> Boolean, () -> Unit) -> Unit {
-    val execute = rememberCatalogLibraryCollectionIntentAction(controller)
-    return { references, requireFirst, shuffle, isCurrent, onUnavailable ->
-        execute(references, CanonicalCollectionIntent.PLAY_NOW, requireFirst, shuffle, isCurrent, onUnavailable)
+): (List<CatalogLibraryTrackReference>, Int?, Boolean, () -> Boolean, () -> Unit) -> Unit {
+    val execute = rememberIndexedCatalogLibraryCollectionIntentAction(controller)
+    return { references, selectedIndex, shuffle, isCurrent, onUnavailable ->
+        execute(references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, isCurrent, onUnavailable)
     }
 }
 
@@ -821,19 +826,29 @@ internal fun rememberCatalogLibraryCollectionAction(
 internal fun rememberCatalogLibraryCollectionIntentAction(
     controller: MediaController?,
 ): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Boolean, Boolean, () -> Boolean, () -> Unit) -> Unit {
+    val execute = rememberIndexedCatalogLibraryCollectionIntentAction(controller)
+    return { references, intent, requireFirst, shuffle, isCurrent, onUnavailable ->
+        execute(references, intent, if (requireFirst) 0 else null, shuffle, isCurrent, onUnavailable)
+    }
+}
+
+@Composable
+private fun rememberIndexedCatalogLibraryCollectionIntentAction(
+    controller: MediaController?,
+): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Int?, Boolean, () -> Boolean, () -> Unit) -> Unit {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val gate = remember(context) { catalogLibraryPlaybackGate(context) }
     val generation = remember { mutableStateOf(0L) }
     val failed = stringResource(Res.string.smart_collection_batch_failed)
-    return { references, intent, requireFirst, shuffle, isCurrent, onUnavailable ->
+    return { references, intent, selectedIndex, shuffle, isCurrent, onUnavailable ->
         if (isCurrent()) {
             val request = generation.value + 1L
             generation.value = request
             scope.launch {
                 val result = try {
                     withContext(Dispatchers.IO) {
-                        gate.planCollection(references, intent, requireFirst, shuffle)
+                        gate.planCollection(references, intent, selectedIndex != null, shuffle, selectedIndex)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -856,7 +871,7 @@ internal fun rememberCatalogLibraryCollectionIntentAction(
                         else if (result.omittedOccurrences > 0) Toast.makeText(
                             context, (if (intent == CanonicalCollectionIntent.PLAY_NOW)
                                 "Reproduzindo" else "Adicionando à fila") + " as faixas disponíveis na biblioteca (" +
-                                result.plan.selections.size + "/" + references.size + ").",
+                                result.availableCount + "/" + references.size + " faixas carregadas).",
                             Toast.LENGTH_SHORT,
                         ).show()
                     }

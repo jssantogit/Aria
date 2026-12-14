@@ -404,7 +404,7 @@ internal fun DetailScreen(
     onMetadataTrackHold: ((NativeMetadataTrack) -> Unit)? = null,
     onMetadataTrackOpenAlbum: ((NativeMetadataTrack) -> Unit)? = null,
     /** Explicit provider-owned track action; the host resolves audio at invocation. */
-    onMetadataLibraryPlay: ((List<NativeMetadataTrack>, Boolean, Boolean) -> Unit)? = null,
+    onMetadataLibraryPlay: ((List<NativeMetadataTrack>, Int?, Boolean) -> Unit)? = null,
     sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
     /** Explicit Apple Music URL → MusicBrainz artist relation; never inferred. */
     verifiedAppleArtistMbid: String? = null,
@@ -715,8 +715,9 @@ internal fun DetailScreen(
     fun playMetadataRow(originalIndex: Int) {
         val action = onMetadataLibraryPlay
         if (action != null) {
-            val selected = metadataVisibleTrackIndices.indexOf(originalIndex)
-            if (selected >= 0) action(metadataVisibleTrackIndices.drop(selected).map(metadataTracks::get), true, false)
+            // Membership is the complete loaded release, independent of the tapped row or search filter.
+            if (originalIndex in metadataVisibleTrackIndices && originalIndex in metadataTracks.indices)
+                action(metadataTracks, originalIndex, false)
             return
         }
         val selected = metadataFilteredQueue.indexOf(originalIndex)
@@ -724,7 +725,7 @@ internal fun DetailScreen(
     }
     fun playMetadataCollection(shuffle: Boolean) {
         val action = onMetadataLibraryPlay
-        if (action != null && metadataTracks.isNotEmpty()) action(metadataTracks, false, shuffle)
+        if (action != null && metadataTracks.isNotEmpty()) action(metadataTracks, null, shuffle)
         else if (metadataHeaderQueue.isNotEmpty()) {
             if (shuffle) onShuffle(metadataHeaderQueue) else onSongClick(metadataHeaderQueue,0)
         }

@@ -132,6 +132,31 @@ class CatalogLibraryPlaybackGateTest {
     }
 
     @Test
+    fun selectedIndexChangesQueueSuffixButNotFullCollectionAvailability() = runBlocking {
+        val second = ref.copy(externalId = "second")
+        val missing = ref.copy(externalId = "missing")
+        val third = ref.copy(externalId = "third")
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { when (it.externalId) {
+                ref.externalId -> "a"
+                "second" -> "b"
+                "third" -> "c"
+                else -> null
+            } },
+            browseSelected = { ids -> CanonicalBrowseLibrary(ids.flatMap { library(it).tracks }) },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        val album = listOf(ref, missing, second, third)
+        val first = gate.planCollection(album, CanonicalCollectionIntent.PLAY_NOW, true, selectedIndex = 0)
+        val later = gate.planCollection(album, CanonicalCollectionIntent.PLAY_NOW, true, selectedIndex = 2)
+        assertEquals(3, first?.availableCount)
+        assertEquals(3, later?.availableCount)
+        assertEquals(1, later?.omittedOccurrences)
+        assertEquals(listOf("b", "c"), later?.plan?.selections?.map { it.recordingId })
+        assertNull(gate.planCollection(album, CanonicalCollectionIntent.PLAY_NOW, true, selectedIndex = 1))
+    }
+
+    @Test
     fun collectionDoesNotStartAnotherTrackWhenTappedAssetDisappears() = runBlocking {
         val second = ref.copy(externalId = "second")
         val gate = CatalogLibraryPlaybackGate(

@@ -75,7 +75,7 @@ internal fun CanonicalProviderDetailHost(
     isPlaying: Boolean = false,
     onPlayMetadataSongs: ((List<Song>, Int) -> Unit)? = null,
     onShuffleMetadataSongs: ((List<Song>) -> Unit)? = null,
-    onCatalogLibraryCollection: ((String, List<NativeMetadataTrack>, Boolean, Boolean, () -> Unit) -> Unit)? = null,
+    onCatalogLibraryCollection: ((String, List<NativeMetadataTrack>, Int?, Boolean, () -> Unit) -> Unit)? = null,
     detailMotionVisible: Boolean = true,
 ) {
     val isDiscogs = routeKey.startsWith("discogs:")
@@ -348,17 +348,19 @@ internal fun CanonicalProviderDetailHost(
                 (isDiscogs && detailAuthorized && discogsPage?.page?.browseId == routeKey &&
                     page.type == com.music.aria.data.model.BrowseType.ALBUM) ||
                 (!isDiscogs && !isAms && detailAuthorized && liveApplePage != null &&
-                    page.type == com.music.aria.data.model.BrowseType.ALBUM))) ({ tracks, requireFirst, shuffle ->
-            onCatalogLibraryCollection(routeKey, tracks, requireFirst, shuffle) {
+                    page.type == com.music.aria.data.model.BrowseType.ALBUM))) ({ tracks, selectedIndex, shuffle ->
+            onCatalogLibraryCollection(routeKey, tracks, selectedIndex, shuffle) {
                 // The tapped track must not silently become another preview.
-                val selected = tracks.firstOrNull()
+                val selected = selectedIndex?.let(tracks::getOrNull)
                 val samples = amsDetailPreviewSongs(page, tracks)
-                val ordered = tracks.indices.mapNotNull(samples::get)
+                val playableIndices = tracks.indices.filter { it in samples }
+                val ordered = playableIndices.mapNotNull(samples::get)
+                val previewStart = selectedIndex?.let(playableIndices::indexOf) ?: 0
                 if (isAms && appleReadAllowed && amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
-                    ordered.isNotEmpty() && (!requireFirst || 0 in samples)) {
+                    ordered.isNotEmpty() && previewStart >= 0) {
                     if (shuffle) onShuffleMetadataSongs?.invoke(ordered)
-                    else onPlayMetadataSongs?.invoke(ordered, 0)
-                } else if (isAms && requireFirst && selected != null &&
+                    else onPlayMetadataSongs?.invoke(ordered, previewStart)
+                } else if (isAms && selectedIndex != null && selected != null &&
                     (page.type == com.music.aria.data.model.BrowseType.ARTIST ||
                         page.type == com.music.aria.data.model.BrowseType.PLAYLIST)) {
                     viewModel.appleMusicWebDetailNavigation.openTrackAlbum(selected) {
@@ -384,7 +386,7 @@ internal fun CanonicalProviderDetailHost(
                 trackNumber = null, discNumber = null, durationMs = track.durationMs,
                 artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
             )
-            onCatalogLibraryCollection(routeKey, listOf(nativeTrack), true, false) {
+            onCatalogLibraryCollection(routeKey, listOf(nativeTrack), 0, false) {
                 if (isAms) {
                     viewModel.appleMusicWebDetailNavigation.openTrackAlbum(nativeTrack) {
                         android.widget.Toast.makeText(appContext, "Faixa indisponível na biblioteca.",

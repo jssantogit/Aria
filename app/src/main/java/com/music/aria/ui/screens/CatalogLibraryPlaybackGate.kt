@@ -122,6 +122,7 @@ internal class CatalogLibraryPlaybackGate(
         intent: CanonicalCollectionIntent,
         requireFirst: Boolean,
         shuffle: Boolean = false,
+        selectedIndex: Int? = if (requireFirst) 0 else null,
     ): CatalogLibraryCollectionPlan? {
         if (references.isEmpty() || references.size > CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE) return null
         val memo = mutableMapOf<CatalogLibraryTrackReference, String?>()
@@ -131,7 +132,10 @@ internal class CatalogLibraryPlaybackGate(
             }
             memo[reference]
         }
-        if (requireFirst && resolved.first() == null) return null
+        if (selectedIndex != null && (selectedIndex !in resolved.indices || resolved[selectedIndex] == null)) {
+            traceOutcome("selected_unlinked")
+            return null
+        }
         val ids = resolved.filterNotNull().distinct()
         if (ids.isEmpty()) return null
         val snapshot = browseSelected(ids)
@@ -142,7 +146,12 @@ internal class CatalogLibraryPlaybackGate(
         })
         val planned = planner.preview(ids, intent, library, preferSingleLocalCopy = true)
         val selected = planned.selections
-        if (selected.isEmpty() || (requireFirst && selected.first().recordingId != resolved.first())) return null
+        if (selected.isEmpty()) { traceOutcome("collection_unavailable"); return null }
+        val selectedById = selected.associateBy { it.recordingId }
+        if (selectedIndex != null && resolved[selectedIndex] !in selectedById) {
+            traceOutcome("selected_unavailable")
+            return null
+        }
         // A scan or another reference in this collection may have invalidated
         // an earlier identity while we were planning the queue. Never submit
         // a stale selection, even if its audio asset still exists.
@@ -153,10 +162,19 @@ internal class CatalogLibraryPlaybackGate(
                 return null
             }
         }
-        val ordered = if (shuffle && !requireFirst) selected.shuffled() else selected
+        // Only the suffix is inserted after the selected song in the existing queue.
+        // The availability count, however, always describes the complete source membership.
+        val ordered = when {
+            selectedIndex != null -> resolved.drop(selectedIndex).filterNotNull().distinct()
+                .mapNotNull(selectedById::get)
+            shuffle -> selected.shuffled()
+            else -> selected
+        }
+        traceOutcome("collection_ready")
         return CatalogLibraryCollectionPlan(
             plan = planned.copy(selections = ordered, rejected = emptyList()),
             omittedOccurrences = references.size - selected.size,
+            availableCount = selected.size,
         )
     }
 
@@ -175,6 +193,7 @@ internal class CatalogLibraryPlaybackGate(
 internal data class CatalogLibraryCollectionPlan(
     val plan: CanonicalCollectionIntentPlan,
     val omittedOccurrences: Int,
+    val availableCount: Int = plan.selections.size,
 )
 
 /** A current source-owned collection snapshot; previews are fallback only. */
