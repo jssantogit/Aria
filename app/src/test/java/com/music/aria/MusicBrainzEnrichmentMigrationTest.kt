@@ -44,10 +44,15 @@ class MusicBrainzEnrichmentMigrationTest {
                 CanonicalCatalogDatabase.MIGRATION_15_16,
                 CanonicalCatalogDatabase.MIGRATION_16_17,
                 CanonicalCatalogDatabase.MIGRATION_17_18,
+                CanonicalCatalogDatabase.MIGRATION_18_19,
             )
             .allowMainThreadQueries()
             .build()
         val sql = database.openHelper.writableDatabase
+        sql.query("SELECT COUNT(*) FROM catalog_local_recording_identity_evidence").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Migrated identity evidence must start empty", 0, cursor.getInt(0))
+        }
         sql.query("SELECT COUNT(*) FROM catalog_ams_landing_cache").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("New AMS cache must start empty", 0, cursor.getInt(0))
