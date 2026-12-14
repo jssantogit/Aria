@@ -33,7 +33,6 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
     onAmsAddToQueue: (() -> Unit)? = null,
     onSettings: () -> Unit,
     isCurrent: () -> Boolean = { true },
-    onLocalCollectionAction: ((com.music.aria.playback.CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val spec = remember(browseId, sourceStoreUrl) {
         canonicalCatalogEntityMenuSpec(browseId, sourceStoreUrl)
@@ -88,7 +87,6 @@ internal fun CanonicalCatalogReleaseOverflowMenu(
                     onAddAmsCollection = loadAmsLabels?.let { { playlistOpen=true } },
                     onAmsPlay = onAmsPlay, onAmsShuffle = onAmsShuffle,
                     onAmsPlayNext = onAmsPlayNext, onAmsAddToQueue = onAmsAddToQueue,
-                    onLocalCollectionAction = onLocalCollectionAction,
                 )
             }
             com.music.aria.FrostedMenuRow(
