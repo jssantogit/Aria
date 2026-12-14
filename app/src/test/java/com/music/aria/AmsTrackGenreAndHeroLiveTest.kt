@@ -259,8 +259,41 @@ class AmsTrackGenreAndHeroLiveTest {
                 meetsStyleTarget=quality.meetsStyleTarget,
             )
             println("AMS_EDITORIAL_AUDIT|tag=$tag|role=$role|read=$read|status=$status|admitted=${display.editorialProvider==key}|sourceSections=${source.size}|${quality.summary()}|ms=$elapsed")
+            // Aggregate exact native route overlaps by section and semantic role.
+            // Distinct evidence roles can overlap legitimately; measure before
+            // removing any card. Do not emit native IDs or artwork URLs.
+            val routeSets = shelves.map { shelf ->
+                shelf.items.mapNotNull { card ->
+                    card.browseId?.takeIf { amsQualityKind(card) != null }
+                }.toSet()
+            }
+            for ((index, shelf) in shelves.withIndex()) {
+                val identified = shelf.items.count { it.browseId != null && amsQualityKind(it) != null }
+                val distinct = routeSets[index].size
+                println("AMS_EDITORIAL_SECTION|tag=$tag|index=$index|role=${shelf.catalogRole}|identified=$identified|distinct=$distinct|withinDuplicates=${identified-distinct}")
+            }
+            for ((first, second, shared) in editorialSectionOverlaps(routeSets)) {
+                println("AMS_EDITORIAL_OVERLAP|tag=$tag|first=$first|second=$second|firstRole=${shelves[first].catalogRole}|secondRole=${shelves[second].catalogRole}|shared=$shared|union=${(routeSets[first]+routeSets[second]).size}")
+            }
         }
         println("AMS_EDITORIAL_AUDIT|summary|requested=${tags.size}")
+    }
+
+
+    private fun editorialSectionOverlaps(routes: List<Set<String>>): List<Triple<Int, Int, Int>> =
+        routes.flatMapIndexed { first, ids ->
+            ((first + 1) until routes.size).mapNotNull { second ->
+                val shared = ids.intersect(routes[second]).size
+                if (shared == 0) null else Triple(first, second, shared)
+            }
+        }
+
+    @Test fun editorialOverlapAuditUsesDistinctExactRoutesAndStablePairs() {
+        val routes = listOf(setOf("album:1", "album:2"), setOf("album:2", "song:1"),
+            emptySet(), setOf("album:2", "song:1", "album:3"), setOf("artist:2"))
+        assertEquals(listOf(Triple(0, 1, 1), Triple(0, 3, 1), Triple(1, 3, 2)),
+            editorialSectionOverlaps(routes))
+        assertTrue(editorialSectionOverlaps(emptyList()).isEmpty())
     }
 
     private fun amsQualityKind(card: com.music.aria.data.model.ShelfItem): CatalogQualityKind? {
