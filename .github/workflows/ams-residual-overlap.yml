@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d3a50bd0a156e504999bbb9c916a6a21552f5921
+          ref: 269b86afe1e7a462780fa049a575d8cdd2d44607
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Measure exact BR editorial coverage and section overlap
         run: |
           echo "AMS_AUDIT_CHECKED_OUT_COMMIT=$(git rev-parse HEAD)"
-          test "$(git rev-parse HEAD)" = d3a50bd0a156e504999bbb9c916a6a21552f5921
+          test "$(git rev-parse HEAD)" = 269b86afe1e7a462780fa049a575d8cdd2d44607
           chmod +x gradlew
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
@@ -39,7 +39,8 @@ jobs:
             --tests '*AppleMusicWebEditorialUiSessionTest.recentReleaseShelfUsesExplicitOneYearFallbackAndRejectsAmbiguousOrFutureDates' \
             --tests '*AppleMusicWebEditorialUiSessionTest.droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit' \
             --tests '*AppleMusicWebEditorialUiSessionTest.searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence' \
-            --tests '*AppleMusicWebEditorialUiSessionTest.exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists'
+            --tests '*AppleMusicWebEditorialUiSessionTest.exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists' \
+            --tests '*AppleMusicWebEditorialUiSessionTest.similarArtistShelfIsOnlyEvidenceWhenTheSameNativeArtistHasTheExactStyleTag'
       - name: Verify and retain aggregate-only observations
         if: always()
         run: |
@@ -68,7 +69,7 @@ jobs:
               'droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit',
               'searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence',
               'exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists',
-              'exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists',
+              'similarArtistShelfIsOnlyEvidenceWhenTheSameNativeArtistHasTheExactStyleTag',
           }
           assert required_tests <= test_names, f'Missing regression tests: {sorted(required_tests-test_names)}'
           rows={}
