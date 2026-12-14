@@ -5697,7 +5697,7 @@ private fun AriaApp(
                                     val query = viewModel.query.value
                                     executeCatalogLibraryTrack(
                                         com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                            "itunes", row.key, row.title, row.artistName, row.durationMs,
+                                            "itunes", row.key, row.title, row.artistName, row.durationMs, row.recordingIsrc,
                                         ),
                                         CanonicalCollectionIntent.PLAY_NOW,
                                         { generation == playRequestGeneration && selectedTab == TAB_SEARCH &&
