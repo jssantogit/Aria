@@ -56,12 +56,20 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
         }
         tier={"status":"fits","cap":1024,"eligible_pool":12,"complete_tier_candidates":12,
               "cutoff_votes":1,"strictly_above_cutoff":0,"tied_at_cutoff":12,
-              "diversity":{"distinct_artists":12},"artist_floor_8_possible":True}
+              "diversity":{"distinct_artists":12},"artist_floor_8_possible":True,
+              "release_group_diversity":{"recordings":12,"recordings_with_album_group":12,
+                  "album_recording_coverage":1.0,"release_group_memberships":12,
+                  "distinct_release_groups":12,"distinct_album_groups":12,
+                  "mean_release_groups_per_recording":1.0,"max_release_groups_per_recording":1,
+                  "largest_release_group_recordings":1,"largest_release_group_share":1/12,
+                  "largest_album_group_recordings":1,"largest_album_group_share":1/12,
+                  "primary_type_groups":{"Album":12,"EP":0,"Single":0}}}
         self.diversity={
-            "scope":"editorial_artist_diversity_planning_only","snapshot":SNAPSHOT,
+            "scope":"editorial_artist_and_release_group_diversity_planning_only","snapshot":SNAPSHOT,
             "shards_approved":0,
             "recommendation_summary":{"matched_categories":1,"target_distribution":{"12":1},
-                "artist_floor_reached":1,"best_effort_without_floor":0,"skipped":0,"candidate_rows":12},
+                "artist_floor_reached":1,"recommended_at_least_8_release_groups":1,
+                "recommended_at_least_8_album_groups":1,"best_effort_without_floor":0,"skipped":0,"candidate_rows":12},
             "categories":[
                 {"route":"jazz fusion","matched":True,"evidence_status":"exact_official","recommended_target":12,
                  "recommendation_reason":"artist_floor","recommended_candidate_rows":12,
@@ -82,6 +90,9 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
         self.assertEqual({"12":1},report["target_distribution"])
         self.assertEqual(1,report["artist_floor_reached"])
         self.assertEqual(0,report["shards_approved"])
+        self.assertEqual(1,report["release_group_floor_8"])
+        self.assertEqual(1,report["album_group_floor_8"])
+        self.assertIn("release-group metrics are offline membership evidence only",report["limitations"])
         properties=dict(line.split("=",1) for line in (self.output/"expected.properties").read_text().splitlines())
         self.assertEqual("1",properties["entries"])
         self.assertEqual("12",properties["entry.0.target"])
@@ -144,7 +155,9 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
     def test_rejects_recommended_target_without_a_complete_tier(self):
         bad=json.loads(json.dumps(self.diversity))
         bad["categories"][0]["tiers"]["12"]["complete_tier_candidates"]=11
+        bad["categories"][0]["tiers"]["12"]["release_group_diversity"]["recordings"]=11
         bad["categories"][0]["recommended_candidate_rows"]=11
+        bad["categories"][0]["recommended_release_group_diversity"]["recordings"]=11
         bad["recommendation_summary"]["candidate_rows"]=11
         official={"jazz fusion":("jazz fusion",str(self.genre))}
         with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
