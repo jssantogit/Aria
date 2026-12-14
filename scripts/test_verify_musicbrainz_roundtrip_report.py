@@ -192,6 +192,22 @@ class RoundtripReportTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing or duplicated"):
                 validate(expected, result, 12, require_live=True)
 
+    def test_packed_proof_required_only_for_packed_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            expected, result = fixture(Path(directory))
+            with self.assertRaisesRegex(ValueError, "packed transport"):
+                validate(expected, result, 12, require_packed=True)
+            original = result.read_text(encoding="utf-8")
+            result.write_text(original.replace(INTEGRITY, INTEGRITY +
+                "\nMB_ROUNDTRIP_PACKED entries=12 payload_matches=true"), encoding="utf-8")
+            self.assertEqual((12,12,None), validate(expected,result,12,require_packed=True))
+            with self.assertRaisesRegex(ValueError, "unexpected packed"):
+                validate(expected,result,12)
+            result.write_text(result.read_text(encoding="utf-8").replace(
+                "payload_matches=true","payload_matches=false"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "packed transport"):
+                validate(expected,result,12,require_packed=True)
+
     def test_report_requires_durable_persistence_proof(self):
         with tempfile.TemporaryDirectory() as directory:
             expected, result = fixture(Path(directory))

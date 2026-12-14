@@ -94,15 +94,38 @@ class MusicBrainzShardBundleRoundtripTest {
             assertTrue("every shard must carry the manifest snapshot",
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
             println("MB_ROUNDTRIP_INTEGRITY entries=$count shards=${bundle.shards.size} signature_verified=true digests_verified=true")
+            val packedLocation=System.getenv("ARIA_MB_PACKED_PROOF")
+            val packedSource=packedLocation?.takeIf { it.isNotBlank() }?.let {
+                val path=Path.of(it)
+                assertEquals(count, MusicBrainzPackedIndex.count(path.fileName.toString()))
+                requireNotNull(MusicBrainzPackedIndex.parse(bounded(path,MusicBrainzPackedIndex.MAX_BYTES),count))
+            }
+            if (packedSource != null) {
+                assertArrayEquals(manifest, readMusicBrainzIndexFile(packedSource,"manifest.bin",MusicBrainzCompactManifestVerifier.MAX_BYTES))
+                assertArrayEquals(signature, readMusicBrainzIndexFile(packedSource,"signature.der",80))
+                payloads.forEachIndexed { index, payload ->
+                    assertArrayEquals(payload,readMusicBrainzIndexFile(packedSource,"shard-$index.bin",payload.size))
+                }
+                assertNull(packedSource.open("shard-$count.bin"))
+            }
             val durableStorage=Files.createTempDirectory(directory,"durable-")
             try {
                 val durableStore=MusicBrainzDurableBundleStore(durableStorage,publicKey)
-                val installed=durableStore.install(
-                    manifest,signature,payloads,now,604800,
-                    allowInitialEnrollment=true,isAuthorized=authorizedNow,
-                )
-                assertTrue("production durable bundle installation must succeed",
-                    installed is MusicBrainzManifestBundleAdmission.Available)
+                if (packedSource != null) {
+                    val installed = MusicBrainzIndexPackageProvisioner(
+                        durableStore,publicKey,packedSource,expectedGeneration=verified.floor.generation,
+                        expectedEntries=count,allowFallback=false,
+                    ).currentManifest(now,604800,authorizedNow)
+                    assertEquals("packed transport must install the same authenticated generation",verified.floor,installed?.floor)
+                    println("MB_ROUNDTRIP_PACKED entries=$count payload_matches=true")
+                } else {
+                    val installed=durableStore.install(
+                        manifest,signature,payloads,now,604800,
+                        allowInitialEnrollment=true,isAuthorized=authorizedNow,
+                    )
+                    assertTrue("production durable bundle installation must succeed",
+                        installed is MusicBrainzManifestBundleAdmission.Available)
+                }
                 val reopenedStore=MusicBrainzDurableBundleStore(durableStorage,publicKey)
                 val persisted=reopenedStore.readCurrent(now,604800,authorizedNow)
                 assertTrue("production durable bundle must reauthenticate after reopening storage",
