@@ -185,6 +185,8 @@ class AppleMusicWebSharedDetailAdapterTest {
         assertEquals(listOf(top.scopedId,second.scopedId),page.metadataTracks.map { it.key })
         assertEquals("Album · 2025",page.metadataTracks.first().releaseCaption)
         assertEquals("Other album",page.metadataTracks.last().releaseCaption)
+        assertEquals("Album",page.metadataTracks.first().albumTitle)
+        assertEquals("Other album",page.metadataTracks.last().albumTitle)
         assertNotNull(page.metadataTracks.first().artworkUri)
         val mismatch = record.copy(topSongs=listOf(top.copy(albumName="Different album")))
         assertEquals("Different album",appleMusicWebAsSharedDetail(artist.scopedId,
