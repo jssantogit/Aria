@@ -89,8 +89,9 @@ internal class CatalogLibraryLocalIdentityRepository(
                     if (candidates.size != rows.size ||
                         candidates.map { it.recordingId }.distinct().size != 1
                     ) return@withTransaction null
-                    val recordingId = uniqueCatalogLocalMetadataRecording(reference, candidates)
-                        ?: return@withTransaction null
+                    val recordingId = uniqueCatalogLocalMetadataRecording(
+                        reference, candidates, requireDuration = false,
+                    ) ?: return@withTransaction null
 
                     // Multiple local copies of one canonical Recording are
                     // fine; the queue resolver selects one asset. Different

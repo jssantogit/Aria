@@ -101,6 +101,7 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             ))
             val repo = CatalogLibraryLocalIdentityRepository(db)
             assertEquals("recording", repo.resolveLocalRecordingId(reference))
+            assertEquals("recording", repo.resolveLocalRecordingId(reference.copy(durationMs = null)))
             assertEquals(2, db.catalogDao().localRecordingIdentityEvidence(
                 "verified-provider:apple_music_web", reference.externalId).size)
         } finally { db.close() }

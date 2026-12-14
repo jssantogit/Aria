@@ -48,6 +48,17 @@ class LocalMp4TagParserTest {
         assertEquals(listOf("Jane Doe", "John Doe"), tags.composers)
     }
 
+    @Test fun freeformRecordingIdsAreRetainedAsTypedEvidence() {
+        val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+        val tags = requireNotNull(read(m4a(
+            freeform("ISRC", "US-ABC-24-12345"),
+            freeform("MUSICBRAINZ_TRACKID", mbid),
+            freeform("MUSICBRAINZ_RELEASETRACKID", "550e8400-e29b-41d4-a716-446655440000"),
+        )))
+        assertEquals(listOf(mbid), tags.recordingMbids)
+        assertEquals(listOf("USABC2412345"), tags.isrcs)
+    }
+
     @Test fun moovAfterGiganticMdatIsLocatedBySeekWithoutReadingAudio() {
         val ftyp = atom("ftyp", "M4A ".toByteArray() + be32(0))
         val audioLength = 250_000_000

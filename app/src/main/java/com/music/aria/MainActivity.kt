@@ -4878,12 +4878,12 @@ private fun AriaApp(
                         val canonicalTracksForPage = com.music.aria.ui.canonicalNativeDetailTracksForPage(
                             page.browseId, artistPublicTop, canonicalDetailState,
                         )
+                        val tabAtCanonicalPlayback = selectedTab
                         fun canonicalPlaybackIsCurrent(route: String, generation: Long): Boolean =
                             generation == playRequestGeneration && selectedTab == tabAtCanonicalPlayback &&
                                 viewModel.detailStack.value.lastOrNull()?.browseId == route &&
                                 !showSettings && !CastController.state.value.casting &&
                                 !ListenTogether.state.value.inParty
-                        val tabAtCanonicalPlayback = selectedTab
                         fun playCanonicalRecording(row: com.music.aria.ui.screens.CanonicalCatalogSearchRow) {
                             val routeAtTap = page.browseId
                             if (!row.musicBrainzId.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))) return
@@ -4924,9 +4924,9 @@ private fun AriaApp(
                             }
                             val generation = ++playRequestGeneration
                             executeCatalogLibraryCollection(
-                                references, requireFirst = false, shuffle = shuffle,
-                                isCurrent = { canonicalPlaybackIsCurrent(routeAtTap, generation) },
-                                onUnavailable = {
+                                references, false, shuffle,
+                                { canonicalPlaybackIsCurrent(routeAtTap, generation) },
+                                {
                                     android.widget.Toast.makeText(context,
                                         "Nenhuma faixa do álbum está disponível na biblioteca.",
                                         android.widget.Toast.LENGTH_SHORT).show()
@@ -5020,17 +5020,7 @@ private fun AriaApp(
                                 artistPublicTop.artistMbid?.equals(publicArtistMbid, ignoreCase = true) == true
                             ) artistPublicTop.rows else emptyList(),
                             canonicalPublicTopSampled = artistPublicTop.sampled,
-                            onCanonicalPublicTopOpen = { recording ->
-                                // A MusicBrainz Recording MBID is metadata, not
-                                // permission to play or open a blank detail.
-                                // The player action rechecks canonical assets.
-                                if (recording.hasCatalogedAsset ||
-                                    recording.hasVerifiedLocalAsset
-                                ) executeMusicBrainzCatalog(
-                                    recording.musicBrainzId,
-                                    CanonicalCollectionIntent.PLAY_NOW,
-                                )
-                            },
+                            onCanonicalPublicTopOpen = ::playCanonicalRecording,
                             canonicalFeaturedRelease = artistFeaturedRelease,
                             onCanonicalFeaturedReleaseOpen = { release ->
                                 viewModel.openCanonicalNativeDetail(release)

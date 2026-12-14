@@ -67,6 +67,19 @@ class CatalogLibraryPlaybackGateTest {
     }
 
     @Test
+    fun collectionCannotChooseRemoteAssetsForTrustedProviderIds() = runBlocking {
+        val second = ref.copy(externalId = "second")
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { "recording" },
+            browseSelected = { library("recording", "opensubsonic:server") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(gate.planCollection(
+            listOf(ref, second), CanonicalCollectionIntent.PLAY_NOW, requireFirst = false,
+        ))
+    }
+
+    @Test
     fun provisionalMatchCanUseLocalButNotRemoteAsset() = runBlocking {
         val localGate = CatalogLibraryPlaybackGate(
             trustedRecordingId = { null },
