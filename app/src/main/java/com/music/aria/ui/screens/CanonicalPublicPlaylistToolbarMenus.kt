@@ -59,7 +59,6 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
     hazeState: dev.chrisbanes.haze.HazeState,
     anchorBounds: androidx.compose.ui.unit.IntRect? = null,
     onSettings: () -> Unit,
-    onLocalCollectionAction: ((com.music.aria.playback.CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val repository = remember(context) {
@@ -109,18 +108,6 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     fromCard = false,
                 ),
                 presentation = SongActionsPresentation.Menu,
-                onPlay = onLocalCollectionAction?.let { action ->
-                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.PLAY_NOW, false) }
-                },
-                onShuffle = onLocalCollectionAction?.let { action ->
-                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.PLAY_NOW, true) }
-                },
-                onPlayNext = onLocalCollectionAction?.let { action ->
-                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.ADD_NEXT, false) }
-                },
-                onAddToQueue = onLocalCollectionAction?.let { action ->
-                    { onDismiss(); action(com.music.aria.playback.CanonicalCollectionIntent.ADD_TO_QUEUE, false) }
-                },
                 onAddToPlaylist = if (ratingTarget != null) {
                     { onDismiss(); importing = true }
                 } else null,
@@ -159,7 +146,7 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     }
                 } else null,
                 viewSourceLabel = "Ver no ListenBrainz",
-                // Download remains out of scope; source metadata is not audio.
+                // Public playlist metadata is not itself an audio source.
             )
             com.music.aria.FrostedMenuRow(
                 label = "Configurações",
