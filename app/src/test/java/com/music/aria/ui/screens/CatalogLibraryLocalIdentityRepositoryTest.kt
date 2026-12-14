@@ -173,6 +173,8 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.verifyEmbeddedMusicBrainz(
                 CatalogLibraryTrackReference("musicbrainz", mbid, "Magnetic", "ILLIT", 160_000L),
             ))
+            assertTrue(db.catalogDao().localRecordingIdentityEvidence(
+                "verified-provider:musicbrainz", mbid).isEmpty())
         } finally { db.close() }
     }
 

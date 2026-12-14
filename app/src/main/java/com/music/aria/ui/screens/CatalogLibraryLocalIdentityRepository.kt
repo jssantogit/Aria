@@ -213,9 +213,8 @@ internal class CatalogLibraryLocalIdentityRepository(
             requestedCode != null && localCodes == listOf(requestedCode)
         if (providerAliases.any { it != reference.externalId } && !sameIsrcScopedProvider)
             return false
-        if (reference.providerKey != "apple_music_web" && !sameIsrcScopedProvider &&
-            hasContraryCanonicalAlias(reference, recordingId)
-        ) return false
+        if (!sameIsrcScopedProvider && hasContraryCanonicalAlias(reference, recordingId))
+            return false
         return true
     }
 
