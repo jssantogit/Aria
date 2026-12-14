@@ -68,6 +68,10 @@ def download(info, destination, trusted_key, allow_draft=False):
         gh("release", "download", info["tagName"], "--dir", str(raw))
         if {p.name for p in raw.iterdir()} != names:
             raise ValueError("download asset set mismatch")
+        for asset in info["assets"]:
+            path = raw / asset["name"]
+            if path.is_symlink() or not path.is_file() or path.stat().st_size != asset["size"]:
+                raise ValueError("download asset size or type mismatch")
         if len(names) == 1:
             name = next(iter(names))
             expected_count = packed_count(name)
@@ -115,16 +119,20 @@ def publish(bundle, trusted_key, provenance, *, packed=False):
                 "https://musicbrainz.org/doc/MusicBrainz_Database/Download\n" \
                 "https://creativecommons.org/licenses/by-nc-sa/3.0/\n" \
                 "Modified: eligibility-filtered compact catalog candidates.\n" + provenance
-        gh("release", "create", tag, "--draft", "--title", tag, "--notes", notes)
         if packed:
             asset = root / f"bundle-{count}.bin"
             pack(verified, asset, count)
-            gh("release", "upload", tag, str(asset))
+            upload = [asset]
         else:
-            gh("release", "upload", tag, *[str(p) for p in sorted(verified.iterdir())])
+            upload = sorted(verified.iterdir())
+        # Complete all local preparation before creating a remote draft.
+        gh("release", "create", tag, "--draft", "--title", tag, "--notes", notes)
+        gh("release", "upload", tag, *map(str, upload))
         info = json.loads(gh("release", "view", tag, "--json", FIELDS))
-        if not info["isDraft"]:
+        if not info["isDraft"] or info["tagName"] != tag:
             raise ValueError("expected unpublished draft")
+        if asset_names(info) != {p.name for p in upload}:
+            raise ValueError("draft transport differs from requested upload")
         download(info, root / "readback", trusted_key, allow_draft=True)
         for p in verified.iterdir():
             if p.read_bytes() != (root / "readback" / p.name).read_bytes():
