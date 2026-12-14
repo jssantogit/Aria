@@ -201,7 +201,8 @@ internal fun appleAlbumAsSharedDetail(
                 trackNumber = track.trackNumber,
                 discNumber = track.discNumber,
                 durationMs = track.durationMs?.takeIf { it >= 0L },
-                recordingIsrc = track.recordingIsrc,
+                // The public iTunes album track model has no source ISRC.
+                // Preserve absence; local resolution can still use its scoped ID and metadata.
             )
         },
         notice = if (source.partialTracklist || admittedTracks.size != source.tracks.size)

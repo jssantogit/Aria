@@ -2950,18 +2950,22 @@ private fun AriaApp(
         row: CanonicalPublicPlaylistSearchRow,
         intent: CanonicalCollectionIntent,
         shuffle: Boolean,
+        currentPageRoute: () -> String,
     ) {
         val selected = com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist(
             row.mbid, row.title, row.creator, null,
         )
         val tabAtTap = selectedTab
-        val routeAtTap = pageRouteKey
+        val routeAtTap = currentPageRoute()
+        val queryAtTap = viewModel.query.value
+        val detailAtTap = viewModel.detailStack.value.lastOrNull()?.browseId
         if (!viewModel.isPublicPlaylistPlaybackAllowed() || showSettings || refusedByHost() ||
             CastController.state.value.casting || ListenTogether.state.value.inParty) return
         val generation = ++playRequestGeneration
         fun current() = generation == playRequestGeneration && selectedTab == tabAtTap &&
-            pageRouteKey == routeAtTap && !showSettings && !refusedByHost() &&
-            viewModel.isPublicPlaylistPlaybackAllowed() &&
+            currentPageRoute() == routeAtTap && viewModel.query.value == queryAtTap &&
+            viewModel.detailStack.value.lastOrNull()?.browseId == detailAtTap &&
+            !showSettings && !refusedByHost() && viewModel.isPublicPlaylistPlaybackAllowed() &&
             !CastController.state.value.casting && !ListenTogether.state.value.inParty
         scope.launch {
             val snapshot = viewModel.loadPublicPlaylistPlaybackSnapshot(selected)
@@ -4279,6 +4283,7 @@ private fun AriaApp(
                 playlistRoute != null -> playlistRoute
                 else -> "$TAB_KEY$selectedTab"
             }
+        val latestPublicPlaylistPageRoute = androidx.compose.runtime.rememberUpdatedState(pageRouteKey)
         com.music.aria.ui.CatalogPublicationObservation(
             active = pageRouteKey == "$TAB_KEY$TAB_HOME",
             provider = canonicalHomeEditorialSelection.admittedProvider,
@@ -5136,7 +5141,7 @@ private fun AriaApp(
                             page.browseId, artistPublicTop, canonicalDetailState,
                         )
                         val tabAtCanonicalPlayback = selectedTab
-                        fun canonicalPlaybackIsCurrent(route: String, generation: Long): Boolean =
+                        fun canonicalPlaybackIsCurrent(route: String, generation: Int): Boolean =
                             generation == playRequestGeneration && selectedTab == tabAtCanonicalPlayback &&
                                 viewModel.detailStack.value.lastOrNull()?.browseId == route &&
                                 viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() &&
@@ -8059,7 +8064,11 @@ private fun AriaApp(
                     plateTint = detail?.let { detailPalette.elevated },
                     onCatalogTrackPlayback = heldCatalogTrackAction,
                     onPublicPlaylistPlayback = if (viewModel.isPublicPlaylistPlaybackAllowed())
-                        ::runPublicPlaylistCardAction else null,
+                        { row, intent, shuffle ->
+                            runPublicPlaylistCardAction(row, intent, shuffle) {
+                                latestPublicPlaylistPageRoute.value
+                            }
+                        } else null,
                     onCatalogAlbumPlayback = { row, intent, shuffle ->
                         val route = "catalog:${row.kind.name}:${row.musicBrainzId}"
                         runCatalogAlbumCardAction(route, row.title, intent, shuffle) {

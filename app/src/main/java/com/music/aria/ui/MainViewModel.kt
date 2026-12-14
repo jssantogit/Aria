@@ -60,6 +60,7 @@ import com.music.aria.data.catalog.metadata.ApplePublicSearchPager
 import com.music.aria.data.catalog.metadata.ApplePublicSearchPageLoad
 import com.music.aria.data.catalog.metadata.ApplePublicSearchSnapshot
 import com.music.aria.data.catalog.metadata.ItunesCatalogEntity
+import com.music.aria.data.catalog.metadata.ItunesCatalogItemType
 import com.music.aria.data.catalog.metadata.ItunesPublicSearchSource
 import com.music.aria.data.catalog.metadata.ItunesEditorialCatalog
 import com.music.aria.data.catalog.metadata.MusicBrainzDiscogsAppleTitleHintSource
