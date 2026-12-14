@@ -178,6 +178,23 @@ class CatalogLibraryLocalIdentityRepositoryTest {
         } finally { db.close() }
     }
 
+    @Test fun embeddedMbidAlsoRejectsAnIsrcClaimedByAnotherRecording() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "correct", "USABC2412345")
+            seed(db, "other", "USABC2412345")
+            val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("correct-asset", "musicbrainz-recording", mbid, "fp"),
+            ))
+            val ref = CatalogLibraryTrackReference(
+                "musicbrainz", mbid, "Magnetic", "ILLIT", 160_000L, "USABC2412345",
+            )
+            assertNull(CatalogLibraryLocalIdentityRepository(db).verifyEmbeddedMusicBrainz(ref))
+        } finally { db.close() }
+    }
+
     @Test fun embeddedMbidNeedsExactCurrentCatalogMetadataBeforeBecomingPlayableLink() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()

@@ -201,6 +201,17 @@ internal class CatalogLibraryLocalIdentityRepository(
         if (localCodes.size > 1 ||
             (requestedCode != null && localCodes.isNotEmpty() && requestedCode !in localCodes)
         ) return false
+        if (requestedCode != null) {
+            val matchingCodeRows = dao.localRecordingIdentityEvidence("isrc", requestedCode)
+            if (matchingCodeRows.size >= MAX_EVIDENCE_ROWS) return false
+            val matchingCodeRecordingIds = matchingCodeRows.mapNotNull {
+                dao.mediaAssetById(it.mediaAssetId)?.recordingId
+            }.distinct()
+            if (matchingCodeRows.any { dao.mediaAssetById(it.mediaAssetId) == null } ||
+                matchingCodeRecordingIds.size > 1 ||
+                (matchingCodeRecordingIds.isNotEmpty() && matchingCodeRecordingIds.single() != recordingId)
+            ) return false
+        }
         val localMbids = observations.filter { it.kind == "musicbrainz-recording" }
             .map { it.externalId }.distinct()
         if (localMbids.size > 1 ||
