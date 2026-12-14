@@ -201,6 +201,7 @@ internal fun appleAlbumAsSharedDetail(
                 trackNumber = track.trackNumber,
                 discNumber = track.discNumber,
                 durationMs = track.durationMs?.takeIf { it >= 0L },
+                recordingIsrc = track.recordingIsrc,
             )
         },
         notice = if (source.partialTracklist || admittedTracks.size != source.tracks.size)
