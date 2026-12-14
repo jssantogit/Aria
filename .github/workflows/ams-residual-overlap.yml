@@ -31,25 +31,45 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
-            --tests '*AmsTrackGenreAndHeroLiveTest.editorialOverlapAuditUsesDistinctExactRoutesAndStablePairs'
+            --tests '*AmsTrackGenreAndHeroLiveTest.editorialOverlapAuditUsesDistinctExactRoutesAndStablePairs' \
+            --tests '*AppleMusicWebEditorialUiSessionTest'
       - name: Verify and retain aggregate-only observations
         if: always()
         run: |
           python3 - <<'PY'
-          import json, os
+          import json, os, subprocess
           import xml.etree.ElementTree as ET
           from pathlib import Path
           expected=set(os.environ['AMS_EDITORIAL_AUDIT_TAGS'].split('|'))
-          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
-          assert len(files)==1, 'Missing AMS editorial test report'
-          root=ET.parse(files[0]).getroot()
+          report_dir=Path('app/build/test-results/testDevDebugUnitTest')
+          files=[]
+          for pattern in ('*AmsTrackGenreAndHeroLiveTest.xml','*AppleMusicWebEditorialUiSessionTest.xml'):
+              files.extend(report_dir.glob(pattern))
+          assert len(files)==2, f'Missing targeted regression reports: {[p.name for p in files]}'
+          roots=[ET.parse(path).getroot() for path in files]
+          tests=sum(int(root.get('tests',0)) for root in roots)
+          failures=sum(int(root.get('failures',0)) for root in roots)
+          errors=sum(int(root.get('errors',0)) for root in roots)
+          skipped=sum(int(root.get('skipped',0)) for root in roots)
+          test_names={case.get('name') for root in roots for case in root.iter('testcase')}
+          required_tests={
+              'editorialCoverageBatch',
+              'editorialOverlapAuditUsesDistinctExactRoutesAndStablePairs',
+              'equivalentStyleAlbumRailsKeepOnePlacementWithoutCollapsingDistinctRoles',
+              'albumDiscoveryContinuesWhenArtistDiversityIsStillBelowItsFloor',
+              'recentReleaseShelfUsesExplicitOneYearFallbackAndRejectsAmbiguousOrFutureDates',
+              'droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit',
+              'searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence',
+          }
+          assert required_tests <= test_names, f'Missing regression tests: {sorted(required_tests-test_names)}'
           rows={}
           sections=[]
           overlaps=[]
           stages=[]
           playlists=[]
           retries=[]
-          for node in root.iter('system-out'):
+          for root in roots:
+            for node in root.iter('system-out'):
               for line in (node.text or '').splitlines():
                   if line.startswith('AMS_EDITORIAL_AUDIT|tag='):
                       tag=line.split('|tag=',1)[1].split('|',1)[0]
@@ -66,10 +86,11 @@ jobs:
                   elif line.startswith('AMS_EDITORIAL_RETRY|'):
                       retries.append(line)
           assert rows.keys()==expected, f'missing audit rows: {sorted(expected-rows.keys())}'
-          assert int(root.get('failures',0))==0 and int(root.get('errors',0))==0
-          assert int(root.get('skipped',0))==0 and int(root.get('tests',0))==2
+          assert failures==0 and errors==0 and skipped==0, f'unit test failures: tests={tests} failures={failures} errors={errors} skipped={skipped}'
+          checked_out_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
           Path('ams-residual-overlap.json').write_text(json.dumps({
-              'storefront':'br','snapshot_source':'live_provider_observation',
+              'storefront':'br','snapshot_source':'live_provider_observation','checked_out_commit':checked_out_commit,
+              'unit_tests':{'tests':tests,'failures':failures,'errors':errors,'skipped':skipped},
               'requested':sorted(expected),'coverage':rows,'sections':sections,'overlaps':overlaps,
               'stages':stages,'playlists':playlists,'retries':retries,
               'section_observations':len(sections),'overlap_pairs':len(overlaps),
