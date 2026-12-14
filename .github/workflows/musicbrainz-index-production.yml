@@ -297,7 +297,7 @@ jobs:
               --properties "$RUNNER_TEMP/mb-production-bundle/expected.properties" \
               --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
               --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
-              --env "$GITHUB_ENV"
+              --live-count 22 --env "$GITHUB_ENV"
             echo "EXPORTER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           fi
           rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter "$RUNNER_TEMP/mb-refresh-scratch" \
