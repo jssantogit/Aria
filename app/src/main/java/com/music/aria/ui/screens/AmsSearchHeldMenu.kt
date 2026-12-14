@@ -304,6 +304,8 @@ internal fun AmsShelfHeldMenu(
     hazeState: HazeState,
     bottomChromeClearance: Dp,
     loadCollection: (suspend (String) -> List<CatalogMetadataRecordingLabel>?)? = null,
+    onLocalCollectionAction: ((String, String, CanonicalCollectionIntent, Boolean, () -> Boolean) -> Unit)? = null,
+    isLocalCollectionAvailable: (String) -> Boolean = { false },
     onCollectionPlayback: AmsCardCollectionPlayback? = null,
     onPreviewPlay: ((com.music.aria.data.model.Song) -> Unit)? = null,
     onPreviewNext: ((com.music.aria.data.model.Song) -> Unit)? = null,
@@ -405,6 +407,16 @@ internal fun AmsShelfHeldMenu(
                 sourceStoreUrl=link,onDismiss=held::dismiss,
                 onRate={ pendingTarget=item; rating=AmsHeldRating(it,card.thumbnailUrl) },
                 onOpen={ open(item) },onOpenLabel="Ver detalhes",isCurrent={ latestAllowed(item) },
+                onLocalCollectionAction = onLocalCollectionAction?.takeIf {
+                    route?.kind in setOf(
+                        com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM,
+                        com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST,
+                    ) && isLocalCollectionAvailable(id)
+                }?.let { execute ->
+                    { intent, shuffle ->
+                        execute(id, card.title, intent, shuffle) { latestAllowed(item) }
+                    }
+                },
                 onAddAmsCollection=loadCollection?.let { { pendingTarget=item; collection=card } },
                 onAmsPlay=amsCardCollectionAction(id,card.title,AmsCollectionPlaybackAction.PLAY,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { latestAllowed(item) },
                 onAmsShuffle=amsCardCollectionAction(id,card.title,AmsCollectionPlaybackAction.SHUFFLE,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { latestAllowed(item) },
