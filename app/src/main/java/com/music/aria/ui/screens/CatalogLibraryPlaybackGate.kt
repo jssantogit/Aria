@@ -78,9 +78,7 @@ internal class CatalogLibraryPlaybackGate(
             traceOutcome("invalid_reference")
             return null
         }
-        val trusted = trustedRecordingId(reference)
-        val recordingId = (trusted ?: provisionalLocalRecordingId(reference))
-            ?.takeIf(::safePart) ?: run {
+        val recordingId = resolve(reference) ?: run {
             traceOutcome("unlinked_recording")
             return null
         }
@@ -100,6 +98,10 @@ internal class CatalogLibraryPlaybackGate(
             preferSingleLocalCopy = true,
         )
         val allowed = plan.rejected.isEmpty() && plan.selections.size == 1
+        if (allowed && resolve(reference) != recordingId) {
+            traceOutcome("identity_changed")
+            return null
+        }
         val reason = if (allowed) "ready" else when (plan.rejected.firstOrNull()?.reason) {
             CollectionIntentRejection.AMBIGUOUS_ASSET -> "ambiguous_asset"
             CollectionIntentRejection.NO_ASSET -> "no_asset"
@@ -125,12 +127,7 @@ internal class CatalogLibraryPlaybackGate(
         val memo = mutableMapOf<CatalogLibraryTrackReference, String?>()
         val resolved = references.map { reference ->
             if (reference !in memo) {
-                memo[reference] = if (!safePart(reference.providerKey) || !safePart(reference.externalId)) {
-                    null
-                } else {
-                    val trusted = trustedRecordingId(reference)
-                    (trusted ?: provisionalLocalRecordingId(reference))?.takeIf(::safePart)
-                }
+                memo[reference] = resolve(reference)
             }
             memo[reference]
         }
@@ -146,11 +143,27 @@ internal class CatalogLibraryPlaybackGate(
         val planned = planner.preview(ids, intent, library, preferSingleLocalCopy = true)
         val selected = planned.selections
         if (selected.isEmpty() || (requireFirst && selected.first().recordingId != resolved.first())) return null
+        // A scan or another reference in this collection may have invalidated
+        // an earlier identity while we were planning the queue. Never submit
+        // a stale selection, even if its audio asset still exists.
+        val selectedIds = selected.mapTo(HashSet()) { it.recordingId }
+        for ((reference, id) in memo) {
+            if (id != null && id in selectedIds && resolve(reference) != id) {
+                traceOutcome("identity_changed")
+                return null
+            }
+        }
         val ordered = if (shuffle && !requireFirst) selected.shuffled() else selected
         return CatalogLibraryCollectionPlan(
             plan = planned.copy(selections = ordered, rejected = emptyList()),
             omittedOccurrences = references.size - selected.size,
         )
+    }
+
+    private suspend fun resolve(reference: CatalogLibraryTrackReference): String? {
+        if (!safePart(reference.providerKey) || !safePart(reference.externalId)) return null
+        return (trustedRecordingId(reference) ?: provisionalLocalRecordingId(reference))
+            ?.takeIf(::safePart)
     }
 
     private fun safePart(value: String): Boolean =
