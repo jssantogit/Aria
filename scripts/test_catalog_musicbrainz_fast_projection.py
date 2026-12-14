@@ -78,6 +78,13 @@ class FastProjectionTest(unittest.TestCase):
         self.assertEqual(old,new)
         self.assertEqual(("fits",19),(new[0].status,new[0].complete_rows))
         self.assertEqual(("tie_overflow",3000,None),(new[-1].status,new[-1].complete_rows,new[-1].payload))
+        # A complete 2212-row tie fits only under the explicitly expanded cap.
+        db.execute("DELETE FROM fast_association WHERE tag=12 AND recording>2212")
+        expanded=from_materialized(db,synthetic_id(10012),tags[-1],1800000000,12,{1:2212},cap=2304)
+        baseline=from_materialized(db,synthetic_id(10012),tags[-1],1800000000,12,{1:2212})
+        self.assertEqual(("fits",2212,2212),(expanded.status,expanded.complete_rows,expanded.tied))
+        self.assertIsNotNone(expanded.payload)
+        self.assertEqual(("tie_overflow",2212,None),(baseline.status,baseline.complete_rows,baseline.payload))
         self.assertEqual(n,db.execute("SELECT COUNT(*) FROM fast_eligible").fetchone()[0])
         print(f"MB_FAST_BENCHMARK synthetic=true recordings={n} associations={len(inputs)} tags={len(tags)} old_seconds={old_seconds:.6f} prepare_seconds={prep_seconds:.6f} export_seconds={export_seconds:.6f}")
         db.close()
