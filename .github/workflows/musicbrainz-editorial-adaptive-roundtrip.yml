@@ -43,7 +43,8 @@ jobs:
             'test_aria_index_release.py' \
             'test_stage_musicbrainz_index_assets.py' \
             'test_select_musicbrainz_adaptive_live_sample.py' \
-            'test_verify_musicbrainz_roundtrip_report.py'; do
+            'test_verify_musicbrainz_roundtrip_report.py' \
+            'test_musicbrainz_production_workflow_contract.py'; do
             python3 -m unittest discover -s scripts -p "$pattern" -v
           done
       - uses: actions/setup-java@v4
@@ -62,11 +63,13 @@ jobs:
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
             --tests '*AriaIndexReleaseClientTest'
           ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
             --tests '*AriaIndexReleaseClientTest' \
             --tests '*MusicBrainzShardBundleRoundtripTest'
           rm -rf app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
@@ -207,6 +210,7 @@ jobs:
             :app:testDevDebugUnitTest --tests '*MusicBrainzCompactManifestTest' \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*MusicBrainzShardLookupAdapterTest' \
+            --tests '*MusicBrainzCompactShardResolutionTest' \
             --tests '*MusicBrainzShardBundleRoundtripTest'
       - name: Verify aggregate-only roundtrip report
         if: success()
@@ -247,6 +251,8 @@ jobs:
           name: musicbrainz-editorial-adaptive-roundtrip-aggregate
           path: |
             ${{ runner.temp }}/editorial-reports/adaptive-bundle.json
+            ${{ runner.temp }}/editorial-reports/diversity.json
+            ${{ runner.temp }}/editorial-reports/inventory.json
             ${{ runner.temp }}/editorial-reports/roundtrip-verified.txt
           if-no-files-found: error
           retention-days: 14

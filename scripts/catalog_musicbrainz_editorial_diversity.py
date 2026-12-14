@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure artist diversity across complete MusicBrainz vote tiers.
+"""Measure artist and official release-group diversity across MusicBrainz vote tiers.
 
 Read-only trusted scratch workspace. No recording or artist identifiers leave
 the aggregate report. This is planning, not authorization to publish shards.
@@ -38,6 +38,63 @@ def diversity(db, label, minimum_votes, expected):
     return {"recordings":len(recordings), "distinct_artists":len(per_artist),
             "max_recordings_per_artist":largest,
             "largest_artist_share":round(largest/expected,6) if expected else None}
+
+def release_group_diversity(db, label, minimum_votes, expected):
+    """Measure official Album/EP/Single release-group coverage without exporting IDs."""
+    rows = db.execute("""
+        SELECT f.recording, rg.id, rgpt.name
+        FROM tag t
+        JOIN fast_association f ON f.tag=t.id
+        JOIN track tr ON tr.recording=f.recording
+        JOIN medium m ON m.id=tr.medium
+        JOIN "release" rel ON rel.id=m.release
+        JOIN release_status rs ON rs.id=rel.status AND rs.name='Official'
+        JOIN release_group rg ON rg.id=rel.release_group
+        JOIN release_group_primary_type rgpt ON rgpt.id=rg.type
+        WHERE t.name=? AND f.votes>=?
+          AND tr.position>0 AND tr.is_data_track=0
+          AND rgpt.name IN ('Album','EP','Single')
+        GROUP BY f.recording,rg.id,rgpt.name
+    """, (label, minimum_votes))
+    recordings = set()
+    per_group = Counter()
+    per_recording = Counter()
+    group_types = {}
+    album_recordings = set()
+    memberships = 0
+    for recording, group, primary_type in rows:
+        previous = group_types.setdefault(group, primary_type)
+        if previous != primary_type:
+            raise ValueError("release-group primary type conflict: " + label)
+        recordings.add(recording)
+        per_group[group] += 1
+        per_recording[recording] += 1
+        memberships += 1
+        if primary_type == "Album":
+            album_recordings.add(recording)
+    if len(recordings) != expected:
+        raise ValueError("release-group coverage disagrees with candidate accounting: " + label)
+    by_type = Counter(group_types.values())
+    album_sizes = [per_group[group] for group, kind in group_types.items() if kind == "Album"]
+    largest = max(per_group.values(), default=0)
+    largest_album = max(album_sizes, default=0)
+    return {
+        "recordings": len(recordings),
+        "release_group_memberships": memberships,
+        "distinct_release_groups": len(per_group),
+        "distinct_album_groups": by_type["Album"],
+        "distinct_ep_groups": by_type["EP"],
+        "distinct_single_groups": by_type["Single"],
+        "recordings_with_album_group": len(album_recordings),
+        "album_recording_coverage": round(len(album_recordings)/expected, 6) if expected else None,
+        "mean_release_groups_per_recording": round(memberships/expected, 6) if expected else None,
+        "max_release_groups_per_recording": max(per_recording.values(), default=0),
+        "max_recordings_per_release_group": largest,
+        "largest_release_group_share": round(largest/expected, 6) if expected else None,
+        "max_recordings_per_album_group": largest_album,
+        "largest_album_group_share": round(largest_album/expected, 6) if expected else None,
+    }
+
 
 def choose_target(tiers):
     """Choose the smallest complete tier that reaches the artist floor;
@@ -83,6 +140,12 @@ def summarize(categories):
             "complete_tier_candidates":sum(r["complete_tier_candidates"] for r in rows),
             "max_complete_tier_candidates":max((r["complete_tier_candidates"] for r in rows),default=0),
             "overflow_candidates":sum(r["complete_tier_candidates"] for r in rows if r["status"]=="tie_overflow"),
+            "at_least_8_release_groups":sum(
+                r["tiers"][str(target)]["release_group_diversity"]["distinct_release_groups"]>=8
+                for r in matched),
+            "at_least_8_album_groups":sum(
+                r["tiers"][str(target)]["release_group_diversity"]["distinct_album_groups"]>=8
+                for r in matched),
         }
     return result
 
@@ -116,11 +179,15 @@ def evaluate(db, inventory, capacity_report):
                     "strictly_above_cutoff":cap["strictly_above_cutoff"],
                     "tied_at_cutoff":cap["tied_at_cutoff"],
                     "diversity":measured,
+                    "release_group_diversity":release_group_diversity(
+                        db,label,cap["cutoff_votes"] or 1,cap["complete_tier_candidates"]),
                     "artist_floor_8_possible":measured["distinct_artists"]>=ARTIST_FLOOR,
                 }
             item["tiers"]=tiers
             item["capacity_status"]=tiers["12"]["status"]
             item["multi_vote_pool"]=diversity(db,label,2,row["eligible_two_or_more"])
+            item["multi_vote_release_group_diversity"]=release_group_diversity(
+                db,label,2,row["eligible_two_or_more"])
             item["multi_vote_artist_floor_8_possible"]=item["multi_vote_pool"]["distinct_artists"]>=ARTIST_FLOOR
             # Keep compatibility with the original target-12 report fields.
             item["complete_tier"]=tiers["12"]["diversity"]
@@ -131,10 +198,12 @@ def evaluate(db, inventory, capacity_report):
                 item["recommended_candidate_rows"]=recommended["complete_tier_candidates"]
                 item["recommended_distinct_artists"]=recommended["diversity"]["distinct_artists"]
                 item["recommended_artist_floor_reached"]=recommended["artist_floor_8_possible"]
+                item["recommended_release_group_diversity"]=recommended["release_group_diversity"]
             else:
                 item["recommended_candidate_rows"]=0
                 item["recommended_distinct_artists"]=0
                 item["recommended_artist_floor_reached"]=False
+                item["recommended_release_group_diversity"]=None
         result.append(item)
     summary_by_target=summarize(result)
     matched=[r for r in result if r["matched"]]
@@ -148,8 +217,14 @@ def evaluate(db, inventory, capacity_report):
                                         not r["recommended_artist_floor_reached"] for r in matched),
         "skipped":sum(r["recommended_target"] is None for r in matched),
         "candidate_rows":sum(r["recommended_candidate_rows"] for r in matched),
+        "recommended_at_least_8_release_groups":sum(
+            r["recommended_release_group_diversity"]["distinct_release_groups"]>=8
+            for r in matched if r["recommended_release_group_diversity"] is not None),
+        "recommended_at_least_8_album_groups":sum(
+            r["recommended_release_group_diversity"]["distinct_album_groups"]>=8
+            for r in matched if r["recommended_release_group_diversity"] is not None),
     }
-    return {"scope":"editorial_artist_diversity_planning_only","snapshot":inventory["snapshot"],
+    return {"scope":"editorial_artist_and_release_group_diversity_planning_only","snapshot":inventory["snapshot"],
             "categories":result,"summary_by_target":summary_by_target,
             "recommendation_summary":recommendation_summary,
             "shards_approved":0,"attribution":"MusicBrainz contributors",
@@ -157,7 +232,8 @@ def evaluate(db, inventory, capacity_report):
             "limitations":["complete vote tiers are candidate pools, not curated shelves",
                            "artist counts use distinct credited MBIDs; joint credits may overlap",
                            "multi-vote pool is a feasibility ceiling, not the bounded export selection",
-                           "no album or release-group diversity in compact workspace",
+                           "release-group counts are snapshot membership evidence, not proof of storefront availability or artwork",
+                            "a recording may belong to multiple official release groups; memberships are not unique recordings",
                            "no live playback, relevance, or storefront proof"]}
 
 def main():

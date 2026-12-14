@@ -6,10 +6,9 @@ import com.music.aria.ui.CatalogEditorialSurface
 import com.music.aria.data.providers.BuiltInProviderKeys
 
 /**
- * Evidence supplied by a future exact-recording lookup adapter. In particular,
- * officialAudioRelease must be proved from the SAME recording's official audio
- * edition, and currentTag must come from that recording's exact positive tag.
- * This contract does not implement or authorize that adapter.
+ * Evidence supplied by the exact-recording lookup adapter. Release-group identity
+ * comes from the same official release whose non-data track membership was proved.
+ * This contract does not itself grant metadata or playback.
  */
 internal data class MusicBrainzShardCurrentProof(
     val recordingMbid: UUID,
@@ -21,6 +20,8 @@ internal data class MusicBrainzShardCurrentProof(
     val officialAudioRelease: UUID?,
     /** Start of the exact Recording lookup that supplied this proof; 0 only for legacy test fixtures. */
     val observedAtEpochSeconds: Long = 0L,
+    val officialAudioReleaseGroup: UUID? = null,
+    val officialAudioReleaseGroupPrimaryType: String? = null,
 )
 
 internal sealed interface MusicBrainzShardLookup {
@@ -36,6 +37,8 @@ internal data class MusicBrainzShardRevalidatedCandidate(
     val officialAudioRelease: UUID,
     /** Time the exact Recording/tag/credit/audio evidence was observed, not the session's first attempt. */
     val observedAtEpochSeconds: Long = 0L,
+    val officialAudioReleaseGroup: UUID? = null,
+    val officialAudioReleaseGroupPrimaryType: String? = null,
 )
 
 internal enum class MusicBrainzShardResolutionStatus {
@@ -55,6 +58,15 @@ internal data class MusicBrainzShardResolution(
         get() = candidates.asSequence().flatMap { it.candidate.orderedArtistMbids.asSequence() }.toSet().size
     val artistDiversityFloorReached: Boolean
         get() = minimumDistinctArtists == 0 || distinctArtistCount >= minimumDistinctArtists
+    val releaseGroupProofCount: Int
+        get() = candidates.count { it.officialAudioReleaseGroup != null &&
+            it.officialAudioReleaseGroupPrimaryType in setOf("Album", "EP", "Single") }
+    val distinctReleaseGroupCount: Int
+        get() = candidates.mapNotNull { it.officialAudioReleaseGroup }.toSet().size
+    val distinctAlbumGroupCount: Int
+        get() = candidates.asSequence()
+            .filter { it.officialAudioReleaseGroupPrimaryType == "Album" }
+            .mapNotNull { it.officialAudioReleaseGroup }.toSet().size
 }
 
 /**
@@ -146,6 +158,9 @@ internal suspend fun resolveMusicBrainzCompactShard(
                     tag == null || tag.tag != shard.descriptor.exactTag || tag.netVotes <= 0 -> "genre_proof_rejected"
                     p.isVideo != false -> "video_or_unknown_media"
                     release == null || release == nilUuid -> "official_audio_release_unproved"
+                    p.officialAudioReleaseGroup == null || p.officialAudioReleaseGroup == nilUuid ||
+                        p.officialAudioReleaseGroupPrimaryType !in setOf("Album", "EP", "Single") ->
+                        "official_release_group_identity_unproved"
                     else -> null
                 }
                 if (rejection != null) {
@@ -158,11 +173,14 @@ internal suspend fun resolveMusicBrainzCompactShard(
                 val acceptedArtist = requireNotNull(artistDisplay)
                 val acceptedTag = requireNotNull(tag)
                 val acceptedRelease = requireNotNull(release)
+                val acceptedReleaseGroup = p.officialAudioReleaseGroup
+                val acceptedReleaseGroupType = p.officialAudioReleaseGroupPrimaryType
                 trace?.event("candidate", "verified", 1, 1, candidate = chosen.recordingMbid.toString())
                 // Snapshot vote and current vote are distinct observations.
                 // A changed positive count does not rewrite the signed tier.
                 accepted += MusicBrainzShardRevalidatedCandidate(
-                    chosen, acceptedTitle.trim(), acceptedArtist.trim(), acceptedTag.netVotes, acceptedRelease, observedAt,
+                    chosen, acceptedTitle.trim(), acceptedArtist.trim(), acceptedTag.netVotes, acceptedRelease,
+                    observedAt, acceptedReleaseGroup, acceptedReleaseGroupType,
                 )
                 val lead = chosen.orderedArtistMbids.first()
                 acceptedLeadCounts[lead] = (acceptedLeadCounts[lead] ?: 0) + 1

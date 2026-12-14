@@ -17,7 +17,20 @@ class AdaptiveLiveSampleTest(unittest.TestCase):
                 "recommended_target": 24 if chosen else None,
                 "recommended_candidate_rows": 24 if chosen else 0,
                 "recommended_artist_floor_reached": chosen,
-                "recommended_distinct_artists": 10 if chosen else 0})
+                "recommended_distinct_artists": 10 if chosen else 0,
+                "recommended_release_group_diversity": ({
+                    "recordings":24,"release_group_memberships":30,
+                    "distinct_release_groups":8,"distinct_album_groups":6,
+                    "largest_album_group_share":1/12,"largest_release_group_share":1/12,
+                } if chosen and i==0 else ({
+                    "recordings":24,"release_group_memberships":40,
+                    "distinct_release_groups":12,"distinct_album_groups":8,
+                    "largest_album_group_share":1/12,"largest_release_group_share":1/12,
+                } if chosen and i==1 else ({
+                    "recordings":24,"release_group_memberships":32,
+                    "distinct_release_groups":10,"distinct_album_groups":5,
+                    "largest_album_group_share":1/12,"largest_release_group_share":1/12,
+                } if chosen else None))})
             if chosen:
                 props.update({f"entry.{i}.tag": tag, f"entry.{i}.target": "24",
                               f"entry.{i}.rows": "24"})
@@ -27,8 +40,27 @@ class AdaptiveLiveSampleTest(unittest.TestCase):
         props, inv, div = self.fixture()
         live, diverse = select(props, inv, div, 3, 2)
         self.assertEqual({"hip hop", "r&b", "indie pop"}, set(live))
-        self.assertEqual(["indie pop", "hip hop"], diverse)
+        self.assertEqual(["r&b", "hip hop"], diverse)
         self.assertTrue(set(diverse) <= set(live))
+
+    def test_lower_album_concentration_breaks_a_diversity_count_tie(self):
+        props, inv, div = self.fixture()
+        div["categories"][1]["recommended_release_group_diversity"].update({
+            "distinct_release_groups":8,"distinct_album_groups":6,
+            "largest_album_group_share":0.05,"largest_release_group_share":0.1,
+        })
+        div["categories"][0]["recommended_release_group_diversity"].update({
+            "largest_album_group_share":0.5,"largest_release_group_share":0.75,
+        })
+        live, diverse = select(props, inv, div, 3, 1)
+        self.assertEqual(["r&b"], diverse)
+        self.assertEqual(3,len(live))
+
+    def test_missing_release_group_evidence_fails_closed(self):
+        props, inv, div = self.fixture()
+        div["categories"][0].pop("recommended_release_group_diversity")
+        with self.assertRaisesRegex(ValueError,"release-group"):
+            select(props, inv, div, 3, 2)
 
     def test_descriptor_mismatch_fails_closed(self):
         props, inv, div = self.fixture()

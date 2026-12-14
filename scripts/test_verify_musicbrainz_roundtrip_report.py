@@ -35,8 +35,9 @@ def projection(index, expected=1, actual=1, identity_matches="true"):
 
 def diversity_stage(index):
     return (f"MB_ROUNDTRIP_DIVERSITY_STAGE index={index} status=TARGET_REACHED attempts=8 "
-            "accepted=8 unavailable=0 rejected=0 distinct_artists=8 floor_reached=true "
-            "oldest_candidate_age_seconds=12 identity_rejected=0 evidence_rejected=0 "
+            "accepted=8 unavailable=0 rejected=0 distinct_artists=8 "
+            "release_group_proofs=8 distinct_release_groups=8 distinct_album_groups=6 "
+            "floor_reached=true oldest_candidate_age_seconds=12 identity_rejected=0 evidence_rejected=0 "
             "tag_rejected=0 video_rejected=0 release_rejected=0")
 
 
@@ -66,7 +67,9 @@ def fixture(root, *, live=None, stages=None, projections=None, entry_count=12, l
         lines.append(live)
     if diversity_count:
         lines.append(f"MB_REAL_INDEX_DIVERSITY genres={diversity_count} attempts={diversity_count*8} "
-                     f"accepted={diversity_count*8} unavailable=0 rejected=0 floor_reached={diversity_count}")
+                     f"accepted={diversity_count*8} unavailable=0 rejected=0 floor_reached={diversity_count} "
+                     f"release_group_proofs={diversity_count*8} distinct_release_groups={diversity_count*8} "
+                     f"distinct_album_groups={diversity_count*6}")
         lines.extend(diversity_stage(i) for i in range(diversity_count))
         lines.extend(diversity_projection(i) for i in range(diversity_count))
     xml = root / "result.xml"
@@ -109,6 +112,8 @@ class RoundtripReportTest(unittest.TestCase):
             self.assertEqual((316,316,22,3,3),(count,rows,stats["attempts"],stats["accepted"],stats["projections_verified"]))
             self.assertEqual((2,16,16,2),(stats["diversity"]["genres"],stats["diversity"]["attempts"],
                 stats["diversity"]["accepted"],stats["diversity"]["floor_reached"]))
+            self.assertEqual((16,16,12),(stats["diversity"]["release_group_proofs"],
+                stats["diversity"]["distinct_release_groups"],stats["diversity"]["distinct_album_groups"]))
 
     def test_diversity_proof_fails_when_artist_floor_is_not_reached(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -119,6 +124,16 @@ class RoundtripReportTest(unittest.TestCase):
                 "distinct_artists=8 floor_reached=true","distinct_artists=7 floor_reached=false"),
                 encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"live diversity floor"):
+                validate(expected,result,12,require_live=True,required_live=1,required_diversity=1)
+
+    def test_diversity_proof_requires_exact_release_group_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = ("MB_REAL_INDEX_LIVE genres=1 attempts=20 accepted=1 "
+                    "unavailable=7 rejected=12 changed_votes=0 identity_rejected=2 evidence_rejected=4")
+            expected, result = fixture(Path(directory), live=live, live_count=1, diversity_count=1)
+            result.write_text(result.read_text(encoding="utf-8").replace(
+                "distinct_artists=8 release_group_proofs=8","distinct_artists=8 release_group_proofs=7"),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"release-group"):
                 validate(expected,result,12,require_live=True,required_live=1,required_diversity=1)
 
     def test_live_stage_breakdown_is_reported(self):

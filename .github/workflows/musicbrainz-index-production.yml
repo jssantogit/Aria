@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   schedule:
-    # The signed snapshot expires after 14 days; a monthly refresh leaves a gap.
+    # Keep the 14-day signed generation fresh with two weekly checks.
     - cron: '17 5 * * 1,4'
 permissions:
   contents: read
@@ -26,7 +26,6 @@ jobs:
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
       EXPORTER_SHA: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
       PYTHONDONTWRITEBYTECODE: '1'
-      ARIA_MB_BZIP2_DECODER: lbzip2
       ARIA_MB_BZIP2_THREADS: '2'
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
           BOOTSTRAP: ${{ github.event_name == 'push' || inputs.approved_bootstrap == true }}
+          PACKED_TRANSPORT_ENABLED: ${{ vars.ARIA_INDEX_PACKED_TRANSPORT_ENABLED }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
@@ -62,6 +62,11 @@ jobs:
           test "$age" -ge 0 && test "$age" -le 1209600
           action="$(python3 scripts/aria_index_release.py check --generation "$generation")"
           [[ "$action" == generate || "$action" == skip ]]
+          if [[ "$action" == generate && "$BOOTSTRAP" != true && "$PACKED_TRANSPORT_ENABLED" != true ]]; then
+            action=skip
+            echo "reason=packed_transport_rollout_gate_disabled" >> "$GITHUB_OUTPUT"
+            echo '::notice::Packed release publication is gated until the compatible Android APK is rolled out.'
+          fi
           echo "action=$action" >> "$GITHUB_OUTPUT"
           echo "bootstrap=$BOOTSTRAP" >> "$GITHUB_OUTPUT"
           echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
@@ -70,6 +75,7 @@ jobs:
         if: steps.select.outputs.action == 'generate'
         env:
           GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+          BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
@@ -170,7 +176,9 @@ jobs:
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*MusicBrainzIndexPackageProvisionerTest' \
             --tests '*AriaIndexReleaseClientTest' \
-            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest'
+            --tests '*MusicBrainzInstalledIndexDiscoveryCoordinatorTest' \
+             --tests '*MusicBrainzShardLookupAdapterTest' \
+             --tests '*MusicBrainzCompactShardResolutionTest'
       - name: Adaptive exporter and transport regression gates
         if: steps.select.outputs.action == 'generate' && steps.select.outputs.bootstrap != 'true'
         run: |
@@ -190,7 +198,8 @@ jobs:
             'test_catalog_recording_tag_index_capacity.py' \
             'test_catalog_recording_tag_taxonomy_capacity.py' \
             'test_select_musicbrainz_adaptive_live_sample.py' \
-            'test_verify_musicbrainz_roundtrip_report.py'; do
+            'test_verify_musicbrainz_roundtrip_report.py' \
+            'test_musicbrainz_production_workflow_contract.py'; do
             python3 -m unittest discover -s scripts -p "$pattern" -v
           done
       - name: Obtain and verify matching official snapshots
@@ -220,6 +229,8 @@ jobs:
         if: steps.select.outputs.action == 'generate'
         env:
           BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}
+          ARIA_MB_BZIP2_DECODER: ${{ steps.select.outputs.bootstrap == 'true' && 'bzip2' || 'lbzip2' }}
+          ARIA_MB_BZIP2_THREADS: '2'
         run: |
           set -euo pipefail
           if [ "$BOOTSTRAP" = true ]; then
@@ -249,7 +260,45 @@ jobs:
               set -e
               cat "$RUNNER_TEMP/seeded.log"
               if (( status != 0 )); then
-                grep -Eq '^ValueError: taxonomy seed differs from verified snapshot: missing=[0-9]+ extra=[0-9]+ changed=[0-9]+
+                grep -Eq '^ValueError: taxonomy seed differs from verified snapshot: missing=[0-9]+ extra=[0-9]+ changed=[0-9]+' "$RUNNER_TEMP/seeded.log" || exit "$status"
+                echo "MB_API_SEED differs from historical snapshot; use snapshot-only preparation"
+                test ! -e "$RUNNER_TEMP/fast-workspace"
+                /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' \
+                  python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
+                  --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
+                  --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
+                  --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls
+              fi
+            else
+              /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' \
+                python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
+                --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
+                --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
+                --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls
+            fi
+            mkdir -p "$RUNNER_TEMP/editorial-reports"
+            python3 scripts/catalog_musicbrainz_editorial_inventory.py --root . \
+              --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" \
+              --output "$RUNNER_TEMP/editorial-reports/inventory.json"
+            python3 scripts/catalog_musicbrainz_editorial_diversity.py --root . \
+              --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" \
+              --output "$RUNNER_TEMP/editorial-reports/diversity.json"
+            python3 scripts/catalog_musicbrainz_editorial_bundle.py \
+              --workspace "$RUNNER_TEMP/fast-workspace" \
+              --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
+              --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
+              --snapshot "$SNAPSHOT" --generation "$GENERATION" \
+              --output "$RUNNER_TEMP/mb-production-bundle" \
+              --report "$RUNNER_TEMP/editorial-reports/adaptive-bundle.json"
+            python3 scripts/select_musicbrainz_adaptive_live_sample.py \
+              --properties "$RUNNER_TEMP/mb-production-bundle/expected.properties" \
+              --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
+              --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
+              --env "$GITHUB_ENV"
+            echo "EXPORTER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          fi
+          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter "$RUNNER_TEMP/mb-refresh-scratch" \
+            "$RUNNER_TEMP/fast-workspace" "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log"
       - name: Authenticate candidate for Kotlin proof with ephemeral key
         if: steps.select.outputs.action == 'generate'
         run: |
@@ -262,7 +311,7 @@ jobs:
           openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
           openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
           if [ "${{ steps.select.outputs.bootstrap }}" != true ]; then
-            packed="$bundle/bundle-$ARIA_MB_SHARD_BUNDLE_COUNT.bin"
+            packed="$RUNNER_TEMP/bundle-$ARIA_MB_SHARD_BUNDLE_COUNT.bin"
             python3 scripts/aria_index_packed_transport.py --source "$bundle" --destination "$packed" --count "$ARIA_MB_SHARD_BUNDLE_COUNT"
             echo "ARIA_MB_PACKED_PROOF=$packed" >> "$GITHUB_ENV"
           fi
@@ -328,117 +377,7 @@ jobs:
         if: always()
         run: |
           rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter evidence approved-export \
-            "$RUNNER_TEMP/mb-refresh-scratch" "$RUNNER_TEMP/mb-production-bundle" \
             "$RUNNER_TEMP/fast-workspace" "$RUNNER_TEMP/editorial-reports" "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log" \
-            "$RUNNER_TEMP/mb-production-public.der" "$RUNNER_TEMP/mb-release-readback" \
-            app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest
- "$RUNNER_TEMP/seeded.log" || exit "$status"
-                echo "MB_API_SEED differs from historical snapshot; use snapshot-only preparation"
-                test ! -e "$RUNNER_TEMP/fast-workspace"
-                /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' \
-                  python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
-                  --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
-                  --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
-                  --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls
-              fi
-            else
-              /usr/bin/time -f 'MB_FAST_FALLBACK elapsed=%e peak_rss_kib=%M' \
-                python3 scripts/catalog_musicbrainz_fast_workspace.py prepare \
-                --core mbdump.tar.bz2 --derived mbdump-derived.tar.bz2 --checksums snapshots.sha256 \
-                --snapshot "$SNAPSHOT" --query scripts/catalog_recording_tag_eligibility.sql \
-                --output "$RUNNER_TEMP/fast-workspace" --benchmark-controls
-            fi
-            mkdir -p "$RUNNER_TEMP/editorial-reports"
-            python3 scripts/catalog_musicbrainz_editorial_inventory.py --root . \
-              --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" \
-              --output "$RUNNER_TEMP/editorial-reports/inventory.json"
-            python3 scripts/catalog_musicbrainz_editorial_diversity.py --root . \
-              --workspace "$RUNNER_TEMP/fast-workspace" --snapshot "$SNAPSHOT" \
-              --output "$RUNNER_TEMP/editorial-reports/diversity.json"
-            python3 scripts/catalog_musicbrainz_editorial_bundle.py \
-              --workspace "$RUNNER_TEMP/fast-workspace" \
-              --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
-              --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
-              --snapshot "$SNAPSHOT" --generation "$GENERATION" \
-              --output "$RUNNER_TEMP/mb-production-bundle" \
-              --report "$RUNNER_TEMP/editorial-reports/adaptive-bundle.json"
-            python3 scripts/select_musicbrainz_adaptive_live_sample.py \
-              --properties "$RUNNER_TEMP/mb-production-bundle/expected.properties" \
-              --inventory "$RUNNER_TEMP/editorial-reports/inventory.json" \
-              --diversity "$RUNNER_TEMP/editorial-reports/diversity.json" \
-              --env "$GITHUB_ENV"
-            echo "EXPORTER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          fi
-          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter "$RUNNER_TEMP/mb-refresh-scratch" \
-            "$RUNNER_TEMP/fast-workspace" "$RUNNER_TEMP/taxonomy-seed.json" "$RUNNER_TEMP/seeded.log"
-      - name: Authenticate candidate for Kotlin proof with ephemeral key
-        if: steps.select.outputs.action == 'generate'
-        run: |
-          set -euo pipefail
-          umask 077
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          bundle="$RUNNER_TEMP/mb-production-bundle"
-          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/key.pem"
-          openssl pkey -in "$scratch/key.pem" -pubout -outform DER -out "$bundle/public.der"
-          openssl dgst -sha256 -sign "$scratch/key.pem" -out "$bundle/signature.der" "$bundle/manifest.bin"
-      - name: Kotlin roundtrip; new snapshots require current live evidence
-        if: steps.select.outputs.action == 'generate'
-        env:
-          ARIA_MB_SHARD_BUNDLE_DIR: ${{ runner.temp }}/mb-production-bundle
-          ARIA_MB_SHARD_BUNDLE_COUNT: '12'
-          ARIA_MB_SHARD_LOOKUP_LIVE: ${{ steps.select.outputs.bootstrap == 'true' && '0' || '1' }}
-        run: |
-          set -euo pipefail
-          ./gradlew --offline --no-daemon --no-build-cache -Pbitchord.bundleWear=false \
-            :app:testDevDebugUnitTest --tests '*MusicBrainzShardBundleRoundtripTest'
-          proof=()
-          if [ "$ARIA_MB_SHARD_LOOKUP_LIVE" = 1 ]; then proof+=(--require-live); fi
-          python3 scripts/verify_musicbrainz_roundtrip_report.py \
-            "$ARIA_MB_SHARD_BUNDLE_DIR/expected.properties" \
-            app/build/test-results/testDevDebugUnitTest/TEST-com.music.aria.MusicBrainzShardBundleRoundtripTest.xml \
-            --count 12 "${proof[@]}"
-          rm -f "$ARIA_MB_SHARD_BUNDLE_DIR/public.der"
-      - name: Sign only validated candidate with production key
-        if: steps.select.outputs.action == 'generate'
-        env:
-          MB_PRIVATE: ${{ secrets.ARIA_MB_INDEX_PRIVATE_KEY }}
-          MB_PUBLIC: ${{ vars.ARIA_MB_INDEX_PUBLIC_KEY_BASE64 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          printf '%s\n' "$MB_PRIVATE" > "$scratch/private.pem"
-          printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-production-public.der"
-          openssl pkey -in "$scratch/private.pem" -pubout -outform DER -out "$scratch/derived.der"
-          cmp -s "$RUNNER_TEMP/mb-production-public.der" "$scratch/derived.der"
-          openssl dgst -sha256 -sign "$scratch/private.pem" -out "$RUNNER_TEMP/mb-production-bundle/signature.der" "$RUNNER_TEMP/mb-production-bundle/manifest.bin"
-      - name: Publish verified private draft after complete readback
-        if: steps.select.outputs.action == 'generate'
-        env:
-          GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
-        run: |
-          set -euo pipefail
-          python3 scripts/aria_index_release.py publish \
-            --bundle "$RUNNER_TEMP/mb-production-bundle" \
-            --trusted-key "$RUNNER_TEMP/mb-production-public.der" \
-            --provenance "Official snapshot $SNAPSHOT; exporter $EXPORTER_SHA; validation $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID; validated code $(git rev-parse HEAD); orchestration $GITHUB_SHA."
-      - name: Verify published generation independently with reader credential
-        if: steps.select.outputs.action == 'generate'
-        env:
-          GH_TOKEN: ${{ secrets.ARIA_INDEX_READ_TOKEN }}
-        run: |
-          set -euo pipefail
-          python3 scripts/aria_index_release.py download \
-            --trusted-key "$RUNNER_TEMP/mb-production-public.der" --output "$RUNNER_TEMP/mb-release-readback"
-          cmp -s "$RUNNER_TEMP/mb-production-bundle/manifest.bin" "$RUNNER_TEMP/mb-release-readback/manifest.bin"
-          cmp -s "$RUNNER_TEMP/mb-production-bundle/signature.der" "$RUNNER_TEMP/mb-release-readback/signature.der"
-          echo 'ARIA_INDEX_PRIVATE_READBACK_VERIFIED'
-      - name: Remove ephemeral data
-        if: always()
-        run: |
-          rm -rf mbdump.tar.bz2 mbdump-derived.tar.bz2 eligibility-scratch.sqlite* exporter evidence approved-export \
             "$RUNNER_TEMP/mb-refresh-scratch" "$RUNNER_TEMP/mb-production-bundle" \
-            "$RUNNER_TEMP/mb-production-public.der" "$RUNNER_TEMP/mb-release-readback" \
+            "$RUNNER_TEMP/mb-production-public.der" "$RUNNER_TEMP/mb-release-readback" "$RUNNER_TEMP"/bundle-*.bin \
             app/build/test-results/testDevDebugUnitTest app/build/reports/tests/testDevDebugUnitTest

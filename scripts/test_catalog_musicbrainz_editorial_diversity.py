@@ -1,6 +1,6 @@
 import sqlite3
 import unittest
-from catalog_musicbrainz_editorial_diversity import diversity,evaluate,choose_target
+from catalog_musicbrainz_editorial_diversity import diversity,release_group_diversity,evaluate,choose_target
 
 class EditorialDiversityTest(unittest.TestCase):
     def setUp(self):
@@ -11,10 +11,24 @@ class EditorialDiversityTest(unittest.TestCase):
         CREATE TABLE fast_association(tag INTEGER,votes INTEGER,recording INTEGER,artist_credit INTEGER);
         CREATE TABLE artist_credit_name(artist_credit INTEGER,position INTEGER,artist INTEGER);
         CREATE TABLE artist(id INTEGER PRIMARY KEY,gid TEXT);
+        CREATE TABLE track(recording INTEGER,medium INTEGER,position INTEGER,is_data_track INTEGER);
+        CREATE TABLE medium(id INTEGER PRIMARY KEY,release INTEGER);
+        CREATE TABLE "release"(id INTEGER PRIMARY KEY,status INTEGER,release_group INTEGER);
+        CREATE TABLE release_status(id INTEGER PRIMARY KEY,name TEXT);
+        CREATE TABLE release_group(id INTEGER PRIMARY KEY,type INTEGER);
+        CREATE TABLE release_group_primary_type(id INTEGER PRIMARY KEY,name TEXT);
         INSERT INTO tag VALUES(1,'jazz fusion');
         INSERT INTO artist VALUES(1,'a'),(2,'b'),(3,'c'),(4,'a'),(5,'d');
         INSERT INTO artist_credit_name VALUES(1,0,1),(1,1,4),(1,2,2),(2,0,1),(3,0,3),(4,0,5);
         INSERT INTO fast_association VALUES(1,3,100,1),(1,2,101,2),(1,1,102,3),(1,1,103,4);
+        INSERT INTO release_status VALUES(1,'Official'),(2,'Bootleg');
+        INSERT INTO release_group_primary_type VALUES(1,'Album'),(2,'EP'),(3,'Single'),(4,'Other');
+        INSERT INTO release_group VALUES(30,1),(31,2),(32,3),(33,1),(34,4);
+        INSERT INTO "release" VALUES(20,1,30),(21,1,31),(22,1,30),(23,1,32),
+            (24,1,33),(25,2,34);
+        INSERT INTO medium VALUES(10,20),(11,21),(12,22),(13,23),(14,24),(15,25);
+        INSERT INTO track VALUES(100,10,1,0),(101,11,1,0),(102,12,1,0),
+            (103,13,1,0),(100,14,2,0),(103,15,1,0),(103,15,0,0),(103,15,2,1);
         """)
 
     def test_counts_distinct_identities_and_overlapping_credits(self):
@@ -24,6 +38,27 @@ class EditorialDiversityTest(unittest.TestCase):
         self.assertIsNone(diversity(self.db,"missing",1,0)["largest_artist_share"])
         with self.assertRaisesRegex(ValueError,"candidate accounting"):
             diversity(self.db,"jazz fusion",1,5)
+
+    def test_release_group_metrics_count_album_ep_single_and_deduplicate_mediums(self):
+        result=release_group_diversity(self.db,"jazz fusion",1,4)
+        self.assertEqual(4,result["recordings"])
+        self.assertEqual(5,result["release_group_memberships"])
+        self.assertEqual(4,result["distinct_release_groups"])
+        self.assertEqual((2,1,1),(result["distinct_album_groups"],
+            result["distinct_ep_groups"],result["distinct_single_groups"]))
+        self.assertEqual(2,result["recordings_with_album_group"])
+        self.assertEqual(0.5,result["album_recording_coverage"])
+        self.assertEqual(2,result["max_release_groups_per_recording"])
+        self.assertEqual(2,result["max_recordings_per_release_group"])
+        self.assertEqual(0.5,result["largest_release_group_share"])
+        self.assertEqual(0.5,result["largest_album_group_share"])
+        self.assertEqual(1.25,result["mean_release_groups_per_recording"])
+
+    def test_release_group_metrics_use_the_same_vote_tier_and_fail_closed_on_missing_membership(self):
+        self.assertEqual(3,release_group_diversity(self.db,"jazz fusion",2,2)["release_group_memberships"])
+        self.db.execute("DELETE FROM track WHERE recording=103")
+        with self.assertRaisesRegex(ValueError,"release-group coverage"):
+            release_group_diversity(self.db,"jazz fusion",1,4)
 
     def test_all_supported_target_tiers_are_measured_without_approving_shards(self):
         tiers=[]
@@ -45,6 +80,10 @@ class EditorialDiversityTest(unittest.TestCase):
         self.assertFalse(first["artist_floor_8_possible"])
         self.assertIsNone(second["tiers"])
         self.assertEqual(0,result["shards_approved"])
+        self.assertEqual(4,first["tiers"]["12"]["release_group_diversity"]["recordings"])
+        self.assertEqual(2,first["tiers"]["12"]["release_group_diversity"]["distinct_album_groups"])
+        self.assertEqual(1,result["summary_by_target"]["12"]["matched_categories"])
+        self.assertEqual(0,result["summary_by_target"]["12"]["at_least_8_release_groups"])
         self.assertEqual(1,result["summary_by_target"]["48"]["underfilled"])
         self.assertEqual(0,result["summary_by_target"]["48"]["tie_overflow"])
 

@@ -185,6 +185,9 @@ class MusicBrainzShardBundleRoundtripTest {
             var diversityNoOfficialRelease=0
             var diversityGenresVerified=0
             var diversityFloorReached=0
+            var diversityReleaseGroupProofs=0
+            var diversityDistinctReleaseGroups=0
+            var diversityDistinctAlbumGroups=0
             var diversityProjectionFailures=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
@@ -235,7 +238,9 @@ class MusicBrainzShardBundleRoundtripTest {
                                 it.tag==d.exactTag && it.netVotes>0
                             } != true
                             val videoInvalid=proof.isVideo!=false
-                            val releaseInvalid=proof.officialAudioRelease==null
+                            val releaseInvalid=proof.officialAudioRelease==null ||
+                                    proof.officialAudioReleaseGroup==null ||
+                                    proof.officialAudioReleaseGroupPrimaryType !in setOf("Album","EP","Single")
                             if(identityInvalid) liveIdentityRejected++
                             else if(tagInvalid || videoInvalid || releaseInvalid) {
                                 liveEvidenceRejected++
@@ -338,7 +343,9 @@ class MusicBrainzShardBundleRoundtripTest {
                                     proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids
                                 val tagInvalid=proof.currentTag?.let { it.tag==d.exactTag && it.netVotes>0 } != true
                                 val videoInvalid=proof.isVideo!=false
-                                val releaseInvalid=proof.officialAudioRelease==null
+                                val releaseInvalid=proof.officialAudioRelease==null ||
+                                proof.officialAudioReleaseGroup==null ||
+                                proof.officialAudioReleaseGroupPrimaryType !in setOf("Album","EP","Single")
                                 if(identityInvalid) diversityIdentityRejected++
                                 else if(tagInvalid || videoInvalid || releaseInvalid) {
                                     diversityEvidenceRejected++
@@ -361,6 +368,12 @@ class MusicBrainzShardBundleRoundtripTest {
                         assertEquals("diversity resolver keeps its eight-artist floor",8,resolution.minimumDistinctArtists)
                         assertTrue("diversity resolver reaches eight distinct artists",
                             resolution.artistDiversityFloorReached && resolution.distinctArtistCount>=8)
+                         assertEquals("every accepted candidate has exact official release-group identity",
+                            8,resolution.releaseGroupProofCount)
+                         assertTrue("release-group diversity has at least one exact group",
+                            resolution.distinctReleaseGroupCount in 1..8)
+                         assertTrue("album groups are a subset of official release groups",
+                            resolution.distinctAlbumGroupCount in 0..resolution.distinctReleaseGroupCount)
                         val stageNow=System.currentTimeMillis()/1000L
                         val candidateAges=resolution.candidates.map { stageNow-it.observedAtEpochSeconds }
                         val oldestCandidateAge=candidateAges.maxOrNull() ?: -1L
@@ -385,7 +398,7 @@ class MusicBrainzShardBundleRoundtripTest {
                         assertEquals("all eight diversity candidates project",8,currentRows.size)
                         assertTrue("diversity projection preserves exact identities",projectionIdentityMatches)
                         assertTrue("oldest diversity proof remains fresh",oldestCandidateAge in 0..300)
-                        println("MB_ROUNDTRIP_DIVERSITY_STAGE index=$diversityIndex status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} distinct_artists=${resolution.distinctArtistCount} floor_reached=${resolution.artistDiversityFloorReached} oldest_candidate_age_seconds=$oldestCandidateAge identity_rejected=${diversityIdentityRejected-identityBefore} evidence_rejected=${diversityEvidenceRejected-evidenceBefore} tag_rejected=${diversityTagMissing-tagBefore} video_rejected=${diversityNotAudioRecording-videoBefore} release_rejected=${diversityNoOfficialRelease-releaseBefore}")
+                        println("MB_ROUNDTRIP_DIVERSITY_STAGE index=$diversityIndex status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} distinct_artists=${resolution.distinctArtistCount} release_group_proofs=${resolution.releaseGroupProofCount} distinct_release_groups=${resolution.distinctReleaseGroupCount} distinct_album_groups=${resolution.distinctAlbumGroupCount} floor_reached=${resolution.artistDiversityFloorReached} oldest_candidate_age_seconds=$oldestCandidateAge identity_rejected=${diversityIdentityRejected-identityBefore} evidence_rejected=${diversityEvidenceRejected-evidenceBefore} tag_rejected=${diversityTagMissing-tagBefore} video_rejected=${diversityNotAudioRecording-videoBefore} release_rejected=${diversityNoOfficialRelease-releaseBefore}")
                         println("MB_ROUNDTRIP_DIVERSITY_PROJECTION index=$diversityIndex expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
                         diversityAttempts+=resolution.attemptedLookups
                         diversityAccepted+=resolution.candidates.size
@@ -393,10 +406,13 @@ class MusicBrainzShardBundleRoundtripTest {
                         diversityRejected+=resolution.rejectedEvidence
                         diversityGenresVerified++
                         if(resolution.artistDiversityFloorReached) diversityFloorReached++
+                         diversityReleaseGroupProofs+=resolution.releaseGroupProofCount
+                         diversityDistinctReleaseGroups+=resolution.distinctReleaseGroupCount
+                         diversityDistinctAlbumGroups+=resolution.distinctAlbumGroupCount
                     }
                     assertEquals("all selected genres reach the live diversity floor",diversityTags.size,diversityFloorReached)
                     assertEquals("all diversity projections preserve identities",0,diversityProjectionFailures)
-                    println("MB_REAL_INDEX_DIVERSITY genres=$diversityGenresVerified attempts=$diversityAttempts accepted=$diversityAccepted unavailable=$diversityUnavailable rejected=$diversityRejected floor_reached=$diversityFloorReached")
+                    println("MB_REAL_INDEX_DIVERSITY genres=$diversityGenresVerified attempts=$diversityAttempts accepted=$diversityAccepted unavailable=$diversityUnavailable rejected=$diversityRejected floor_reached=$diversityFloorReached release_group_proofs=$diversityReleaseGroupProofs distinct_release_groups=$diversityDistinctReleaseGroups distinct_album_groups=$diversityDistinctAlbumGroups")
                 }
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)

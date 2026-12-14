@@ -41,7 +41,7 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
     report_path.parent.mkdir(parents=True,exist_ok=True)
     if inventory.get("scope") != "aria_editorial_index_planning_only":
         raise ValueError("inventory scope mismatch")
-    if diversity.get("scope") != "editorial_artist_diversity_planning_only":
+    if diversity.get("scope") != "editorial_artist_and_release_group_diversity_planning_only":
         raise ValueError("diversity scope mismatch")
     if (inventory.get("snapshot") != snapshot or diversity.get("snapshot") != snapshot
             or inventory.get("shards_approved") != 0 or diversity.get("shards_approved") != 0):
@@ -95,7 +95,8 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
                 reasons[reason]+=1
                 if (row.get("recommended_candidate_rows")!=0
                         or row.get("recommended_distinct_artists")!=0
-                        or row.get("recommended_artist_floor_reached") is not False):
+                        or row.get("recommended_artist_floor_reached") is not False
+                        or row.get("recommended_release_group_diversity") is not None):
                     raise ValueError("skipped recommendation carries candidate metrics: "+route)
                 skipped+=1
                 continue
@@ -118,9 +119,21 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
             tier=row.get("tiers",{}).get(str(target))
             if not isinstance(tier,dict) or tier.get("cap")!=CAP:
                 raise ValueError("recommended target has no compatible measured tier: "+route)
+            group_metrics=row.get("recommended_release_group_diversity")
+            if not isinstance(group_metrics,dict) or group_metrics!=tier.get("release_group_diversity"):
+                raise ValueError("recommendation release-group evidence differs from selected tier: "+route)
+            group_count=group_metrics.get("distinct_release_groups")
+            album_count=group_metrics.get("distinct_album_groups")
+            memberships=group_metrics.get("release_group_memberships")
+            if (group_metrics.get("recordings")!=tier.get("complete_tier_candidates")
+                    or type(group_count) is not int or group_count<1
+                    or type(album_count) is not int or not 0<=album_count<=group_count
+                    or type(memberships) is not int or memberships<group_count):
+                raise ValueError("recommended release-group metrics are inconsistent: "+route)
             if (row.get("recommended_candidate_rows")!=tier.get("complete_tier_candidates")
                     or row.get("recommended_distinct_artists")!=tier.get("diversity",{}).get("distinct_artists")
                     or row.get("recommended_artist_floor_reached")!=tier.get("artist_floor_8_possible")
+                    or row.get("recommended_release_group_diversity")!=tier.get("release_group_diversity")
                     or row.get("recommended_artist_floor_reached") is not (reason=="artist_floor")):
                 raise ValueError("recommendation summary differs from selected tier: "+route)
             expected_tiers=_load_tiers(db,tag)
@@ -162,6 +175,15 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
     if len(results)+skipped != matched_inventory:
         raise ValueError("adaptive recommendation accounting differs from matched inventory")
     recommendation_summary=diversity.get("recommendation_summary")
+    recommended_rows=[row for row in diversity_rows if row.get("recommended_target") is not None]
+    release_group_floor_8=sum(
+        row["recommended_release_group_diversity"]["distinct_release_groups"]>=8
+        for row in recommended_rows
+    )
+    album_group_floor_8=sum(
+        row["recommended_release_group_diversity"]["distinct_album_groups"]>=8
+        for row in recommended_rows
+    )
     expected_distribution=dict(target_counts)
     if skipped:
         expected_distribution["skip"]=skipped
@@ -169,6 +191,8 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         recommendation_summary.get("matched_categories")!=matched_inventory,
         recommendation_summary.get("target_distribution")!=expected_distribution,
         recommendation_summary.get("artist_floor_reached")!=floor_reached,
+        recommendation_summary.get("recommended_at_least_8_release_groups")!=release_group_floor_8,
+        recommendation_summary.get("recommended_at_least_8_album_groups")!=album_group_floor_8,
         recommendation_summary.get("best_effort_without_floor")!=best_effort,
         recommendation_summary.get("skipped")!=skipped,
         recommendation_summary.get("candidate_rows")!=total_candidate_rows,
@@ -209,6 +233,8 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         "status_counts":dict(status_counts),
         "recommendation_reasons":dict(reasons),
         "artist_floor_reached":floor_reached,
+        "release_group_floor_8":release_group_floor_8,
+        "album_group_floor_8":album_group_floor_8,
         "best_effort_without_artist_floor":best_effort,
         "skipped_recommendations":skipped,
         "candidate_rows":total_candidate_rows,
@@ -218,7 +244,9 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
         "max_shard_bytes":max_shard_bytes,
         "shards_approved":0,
         "limitations":["unsigned scratch bundle only","no live provider revalidation",
-                       "no release-group or album diversity proof","not approved for publication"],
+                       "release-group metrics are offline membership evidence only",
+                       "no live release-group diversity floor, storefront availability or artwork proof",
+                       "not approved for publication"],
     }
     with report_path.open("x",encoding="utf-8") as out:
         json.dump(report,out,indent=2,allow_nan=False)
