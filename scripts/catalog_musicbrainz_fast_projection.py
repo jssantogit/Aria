@@ -9,7 +9,7 @@ from collections import Counter
 from uuid import UUID
 
 from catalog_musicbrainz_compact_shard import (
-    Build, Candidate, MAX_ROWS, MAX_INT32, MAX_CREDIT_ARTISTS, TARGETS,
+    Build, Candidate, DEFAULT_ROWS, MAX_ROWS, MAX_INT32, MAX_CREDIT_ARTISTS, TARGETS,
     valid_id, encode_selection,
 )
 from catalog_musicbrainz_shard_projection import exact_uuid
@@ -87,7 +87,7 @@ def plan(tiers, target, cap):
     raise AssertionError("unreachable tier")
 
 
-def from_materialized(db,genre,tag,snapshot,target,expected_tiers,cap=MAX_ROWS):
+def from_materialized(db,genre,tag,snapshot,target,expected_tiers,cap=DEFAULT_ROWS):
     if not valid_id(genre) or type(snapshot) is not int or not 0<=snapshot<=2**63-1:
         raise ValueError("invalid genre/snapshot")
     if (not isinstance(tag,str) or not tag or tag.strip()!=tag
