@@ -1920,6 +1920,34 @@ internal interface CanonicalCatalogDao {
     ): List<SpotifyCanonicalAssetCandidate>
 
     /**
+     * Local-only candidate window for reactive catalog matching. SQLite's
+     * lower/trim does not normalize Unicode or internal whitespace, so the
+     * final title and credit checks belong to the Kotlin identity matcher.
+     * A full window is treated as truncated by the caller.
+     */
+    @Query("""
+        SELECT recording.id AS recordingId,
+               asset.id AS mediaAssetId,
+               asset.provider AS providerKey,
+               recording.title AS title,
+               recording.artistDisplay AS artistDisplay,
+               recording.durationMs AS durationMs,
+               asset.uri AS uri,
+               asset.path AS path,
+               asset.artworkUri AS artworkUri
+        FROM catalog_recording recording
+        INNER JOIN catalog_media_asset asset ON asset.recordingId = recording.id
+        WHERE recording.durationMs BETWEEN :minimumDurationMs AND :maximumDurationMs
+          AND asset.provider = 'local-mediastore'
+        ORDER BY recording.id, asset.id
+        LIMIT 500
+    """)
+    suspend fun catalogLibraryDurationCandidates(
+        minimumDurationMs: Long,
+        maximumDurationMs: Long,
+    ): List<SpotifyCanonicalAssetCandidate>
+
+    /**
      * Bounded normal-playlist picker. Identity comes from the Recording table,
      * eligibility from an actual asset in one of the CURRENT configured sources.
      * Search never falls back to provider-native/video IDs or another account.
