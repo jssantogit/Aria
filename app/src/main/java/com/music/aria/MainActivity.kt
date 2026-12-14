@@ -4642,31 +4642,61 @@ private fun AriaApp(
                             onCatalogLibraryCollection = { route, tracks, requireFirst, shuffle, fallback ->
                                 val entryAtTap = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
                                 val tabAtTap = selectedTab
+                                val isDiscogs = route.startsWith("discogs:release:")
                                 val isItunes = route.startsWith("itunes:")
+                                val releaseId = route.removePrefix("discogs:release:")
+                                    .takeIf { isDiscogs && it.matches(Regex("[1-9][0-9]{0,11}")) }
                                 val admitted = {
-                                    selectedTab == tabAtTap && !showSettings &&
-                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty &&
-                                        if (isItunes) viewModel.isCurrentItunesAlbumTracks(route, tracks)
-                                        else {
+                                    val common = selectedTab == tabAtTap && !showSettings &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                    common && when {
+                                        isDiscogs -> {
+                                            val owner = ProviderRuntime.gateOrNull()
+                                            val ticket = owner?.open(
+                                                com.music.aria.data.providers.ProviderCapability.EDITORIAL_DISCOGRAPHY,
+                                                com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS,
+                                            )
+                                            val live = (viewModel.discogsNativeCatalog.detail.value
+                                                as? UiState.Success)?.data
+                                            ticket != null && owner.accept(ticket) &&
+                                                viewModel.discogsNativeCatalog.browseId.value == route &&
+                                                live?.page?.browseId == route && live.tracks == tracks
+                                        }
+                                        isItunes -> viewModel.isCurrentItunesAlbumTracks(route, tracks)
+                                        else -> {
                                             val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
                                             live != null && live.route.browseId == route && live.lease.isCurrent() &&
                                                 live.lease === entryAtTap?.lease &&
                                                 live.visible()?.let { page -> tracks.all { it in page.metadataTracks } } == true
                                         }
+                                    }
                                 }
                                 if (admitted()) {
                                     val parent = com.music.aria.ui.AppleMusicWebNativeRoute.parse(route)
                                     val itunesParent = com.music.aria.ui.AppleCatalogBrowseRoute.parse(route)
                                     val references = tracks.mapNotNull { track ->
-                                        val valid = if (isItunes) {
-                                            val native = com.music.aria.ui.AppleCatalogBrowseRoute.parse(track.key)
-                                            native?.kind == com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK &&
-                                                native.storefront == itunesParent?.storefront
-                                        } else com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
-                                            ?.let { it.storefront == parent?.storefront } == true
+                                        val valid = when {
+                                            isDiscogs -> releaseId != null &&
+                                                track.key.startsWith("discogs:track:$releaseId:") &&
+                                                track.key.removePrefix("discogs:track:$releaseId:")
+                                                    .matches(Regex("[0-9]{1,3}")) &&
+                                                !track.credit.isNullOrBlank() &&
+                                                track.durationMs?.let { it > 0 } == true
+                                            isItunes -> {
+                                                val native = com.music.aria.ui.AppleCatalogBrowseRoute.parse(track.key)
+                                                native?.kind == com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK &&
+                                                    native.storefront == itunesParent?.storefront
+                                            }
+                                            else -> com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
+                                                ?.let { it.storefront == parent?.storefront } == true
+                                        }
                                         if (!valid) null else com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                            if (isItunes) "itunes" else "apple_music_web", track.key, track.title,
-                                            track.credit.orEmpty(), track.durationMs, track.recordingIsrc,
+                                            when {
+                                                isDiscogs -> "discogs"
+                                                isItunes -> "itunes"
+                                                else -> "apple_music_web"
+                                            }, track.key, track.title, track.credit.orEmpty(),
+                                            track.durationMs, track.recordingIsrc,
                                         )
                                     }
                                     if (references.size == tracks.size && references.isNotEmpty()) {

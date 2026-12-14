@@ -50,7 +50,9 @@ internal fun uniqueCatalogLocalMetadataRecording(
             (row.uri.startsWith("content://", ignoreCase = true) ||
                 row.uri.startsWith("file://", ignoreCase = true))
     }.distinctBy { it.recordingId to it.mediaAssetId }
-    return matches.singleOrNull()?.recordingId
+    // Multiple local assets may be copies of the same canonical Recording.
+    // Identity is ambiguous only when more than one Recording survives.
+    return matches.map { it.recordingId }.distinct().singleOrNull()
 }
 
 /**

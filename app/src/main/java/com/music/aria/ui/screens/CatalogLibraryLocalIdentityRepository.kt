@@ -108,14 +108,14 @@ internal class CatalogLibraryLocalIdentityRepository(
                         com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) != null
                     ) {
                         val evidenceByAsset = rows.associateBy { it.mediaAssetId }
-                        dao.insertLocalRecordingIdentityEvidence(candidates.map { candidate ->
+                        dao.insertLocalRecordingIdentityEvidence(candidates.mapNotNull { candidate ->
                             val source = evidenceByAsset[candidate.mediaAssetId]
                                 ?: return@mapNotNull null
                             LocalRecordingIdentityEvidenceEntity(
                                 candidate.mediaAssetId, verifiedKind(reference.providerKey),
                                 reference.externalId, source.sourceFingerprint,
                             )
-                        }.filterNotNull())
+                        })
                     } else if (hasContraryCanonicalAlias(reference, recordingId)) {
                         return@withTransaction null
                     }
@@ -205,13 +205,13 @@ internal class CatalogLibraryLocalIdentityRepository(
         // Persist only a verified provider alias, scoped to each exact asset
         // fingerprint. Never merge canonical Recording rows from an embedded tag.
         val evidenceByAsset = rows.associateBy { it.mediaAssetId }
-        dao.insertLocalRecordingIdentityEvidence(candidates.map { candidate ->
+        dao.insertLocalRecordingIdentityEvidence(candidates.mapNotNull { candidate ->
             val source = evidenceByAsset[candidate.mediaAssetId] ?: return@mapNotNull null
             LocalRecordingIdentityEvidenceEntity(
                 candidate.mediaAssetId, verifiedKind("musicbrainz"),
                 reference.externalId, source.sourceFingerprint,
             )
-        }.filterNotNull())
+        })
         return recordingId
     }
 

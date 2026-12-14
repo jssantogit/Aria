@@ -343,8 +343,10 @@ internal fun CanonicalProviderDetailHost(
         onSearchingChange = onSearchingChange,
         metadataTracks = metadata,
         metadataPlayableSongs = previewSongs,
-        onMetadataLibraryPlay = if (onCatalogLibraryCollection != null && appleReadAllowed &&
-            ((isAms && amsEntry?.lease?.isCurrent() == true) ||
+        onMetadataLibraryPlay = if (onCatalogLibraryCollection != null &&
+            ((isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true) ||
+                (isDiscogs && detailAuthorized && discogsPage?.page?.browseId == routeKey &&
+                    page.type == com.music.aria.data.model.BrowseType.ALBUM) ||
                 (!isDiscogs && !isAms && detailAuthorized && liveApplePage != null &&
                     page.type == com.music.aria.data.model.BrowseType.ALBUM))) ({ tracks, requireFirst, shuffle ->
             onCatalogLibraryCollection(routeKey, tracks, requireFirst, shuffle) {
