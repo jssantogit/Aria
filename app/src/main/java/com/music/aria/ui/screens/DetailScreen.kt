@@ -423,7 +423,7 @@ internal fun DetailScreen(
     footerContent: LazyListScope.(ArtworkPalette) -> Unit = {},
     onCanonicalTrackPlay: ((CanonicalCatalogSearchRow) -> Unit)? = null,
     /** Local-only play/shuffle for a verified MusicBrainz album tracklist. */
-    onCanonicalCollectionPlay: ((List<CanonicalCatalogSearchRow>, Boolean) -> Unit)? = null,
+    onCanonicalCollectionPlay: ((List<CanonicalCatalogSearchRow>, Int?, Boolean) -> Unit)? = null,
     /** Full-screen lifted metadata menu owned by the root, not an M3 dropdown. */
     onCanonicalTrackHold: ((CanonicalCatalogSearchRow) -> Unit)? = null,
     /** Verified ListenBrainz order plus independent MusicBrainz recording credits. */
@@ -919,14 +919,14 @@ internal fun DetailScreen(
                                 if (songs.isNotEmpty()) onSongClick(songs, 0)
                                 else if (canPlaySourceMetadata) playMetadataCollection(false)
                                 else if (canonicalTracks.isNotEmpty() && onCanonicalCollectionPlay != null)
-                                    onCanonicalCollectionPlay(canonicalTracks, false)
+                                    onCanonicalCollectionPlay(canonicalTracks, null, false)
                                 else canonicalTracks.firstOrNull { it.hasCatalogedAsset }
                                     ?.let { onCanonicalTrackPlay?.invoke(it) }
                             },
                             onShuffle = { if (songs.isNotEmpty()) onShuffle(songs)
                                 else if (canPlaySourceMetadata) playMetadataCollection(true)
                                 else if (canonicalTracks.isNotEmpty() && onCanonicalCollectionPlay != null)
-                                    onCanonicalCollectionPlay(canonicalTracks, true) },
+                                    onCanonicalCollectionPlay(canonicalTracks, null, true) },
                             // A folder's credit says where its tracks live, not who made them.
                             onArtistClick = onArtistClick.takeIf { folder == null },
                             onToggleLibrary = onToggleLibrary,
@@ -1193,7 +1193,9 @@ internal fun DetailScreen(
                         val hasMetadataActions = isVerifiedCatalogRecordingId(row.musicBrainzId)
                         NativeDetailTrackRowLayout(
                             onClick = if (canPlay) ({
-                                onCanonicalTrackPlay?.invoke(row)
+                                if (page.type == BrowseType.ALBUM && onCanonicalCollectionPlay != null)
+                                    onCanonicalCollectionPlay(canonicalTracks, originalIndex, false)
+                                else onCanonicalTrackPlay?.invoke(row)
                             }) else null,
                             onLongPress = if (hasMetadataActions)
                                 onCanonicalTrackHold?.let { hold -> { hold(row) } } else null,

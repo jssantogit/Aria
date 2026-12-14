@@ -5188,6 +5188,7 @@ private fun AriaApp(
                             executeCanonicalRecording(row, CanonicalCollectionIntent.PLAY_NOW)
                         fun playCanonicalCollection(
                             rows: List<com.music.aria.ui.screens.CanonicalCatalogSearchRow>,
+                            selectedIndex: Int?,
                             shuffle: Boolean,
                         ) {
                             val routeAtTap = page.browseId
@@ -5197,17 +5198,18 @@ private fun AriaApp(
                                 }?.let { mbid ->
                                     com.music.aria.ui.screens.CatalogLibraryTrackReference(
                                         "musicbrainz", mbid, row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs,
+                                        albumTitle = page.title.takeIf { page.type == BrowseType.ALBUM },
                                     )
                                 }
                             }
-                            if (references.isEmpty()) {
+                            if (references.isEmpty() || (selectedIndex != null && references.size != rows.size)) {
                                 android.widget.Toast.makeText(context,
                                     "Nenhuma faixa identificada para reprodução.", android.widget.Toast.LENGTH_SHORT).show()
                                 return
                             }
                             val generation = ++playRequestGeneration
                             executeCatalogLibraryCollection(
-                                references, null, shuffle,
+                                references, selectedIndex, shuffle,
                                 { canonicalPlaybackIsCurrent(routeAtTap, generation) },
                                 {
                                     android.widget.Toast.makeText(context,

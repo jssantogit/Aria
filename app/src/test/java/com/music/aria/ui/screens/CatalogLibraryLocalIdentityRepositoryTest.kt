@@ -312,4 +312,28 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.trustedRecordingId(reference.copy(artist = "", durationMs = 180_000L)))
         } finally { db.close() }
     }
+    @Test fun albumMembershipCorroboratesMissingDurationWithoutCreatingIdentity() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording")
+            val dao = db.catalogDao()
+            dao.upsertRelease(com.music.aria.data.catalog.ReleaseEntity(
+                id = "album", title = "Exact Album", artistDisplay = "ILLIT", artworkUri = null))
+            dao.upsertReleaseTrack(com.music.aria.data.catalog.ReleaseTrackEntity(
+                releaseId = "album", recordingId = "recording", trackNumber = 2))
+            dao.upsertCatalogReleaseTrackSource(com.music.aria.data.catalog.CatalogReleaseTrackSourceEntity(
+                "album", "recording", "local-tags"))
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            val candidate = reference.copy(durationMs = null, isrc = null,
+                albumTitle = "Exact Album", trackNumber = 2)
+            assertEquals("recording", repo.resolveLocalRecordingId(candidate))
+            assertNull(repo.trustedRecordingId(candidate))
+            assertNull(repo.resolveLocalRecordingId(candidate.copy(albumTitle = "Other Album")))
+            assertNull(repo.resolveLocalRecordingId(candidate.copy(trackNumber = 3)))
+            assertNull(repo.resolveLocalRecordingId(candidate.copy(title = "Magnetic (Live)")))
+            assertNull(repo.resolveLocalRecordingId(candidate.copy(durationMs = 180_000L)))
+        } finally { db.close() }
+    }
+
 }

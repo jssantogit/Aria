@@ -261,4 +261,17 @@ class PlayerArtistEvidenceTest {
         ))
     }
 
+    @Test fun catalogOriginWinsOverPhysicalLocalAssetWithoutFallingBackToLibrary() {
+        val local = com.music.aria.data.model.Song(
+            videoId = "content://media/external/audio/media/45", title = "Faixa",
+            artist = "BTS", thumbnailUrl = null, localUri = "content://media/external/audio/media/45")
+        val evidence = SourceOwnedArtistEvidence("artist-1", "BTS", "local-mediastore")
+        assertEquals(PlayerArtistTapRoute.SourceOwned(evidence),
+            planPlayerArtistTapRoute(local, null, "BTS", evidence))
+        val catalog = local.copy(catalogRecordingSourceId = "apple_music_web:br:song:123")
+        assertNull(planPlayerArtistTapRoute(catalog, null, "BTS", evidence))
+        assertEquals(PlayerArtistTapRoute.Catalog("apple_music_web:br:artist:456", "BTS"),
+            planPlayerArtistTapRoute(catalog, null, "BTS", evidence, "apple_music_web:br:artist:456"))
+    }
+
 }
