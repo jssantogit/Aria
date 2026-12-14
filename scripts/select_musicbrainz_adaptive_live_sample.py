@@ -82,7 +82,12 @@ def select(properties, inventory, diversity, live_count=12, diversity_count=3):
     diversity_tags = eligible[:diversity_count]
     if len(diversity_tags) != diversity_count:
         raise ValueError("insufficient live diversity-floor genres")
-    live = (diversity_tags + [tag for tag in ranked if tag not in diversity_tags])[:live_count]
+    # Recovered overflow shards must receive live coverage when the bounded
+    # sample has room; retain diversity controls and fill the rest normally.
+    recovered = [tag for tag in ranked if tags[tag].get("recommended_cap",1024)>1024
+                 and tag not in diversity_tags]
+    live = (diversity_tags + recovered +
+            [tag for tag in ranked if tag not in diversity_tags and tag not in recovered])[:live_count]
     return live, diversity_tags
 
 
