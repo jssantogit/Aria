@@ -73,6 +73,13 @@ class AdaptiveLiveSampleTest(unittest.TestCase):
             self.assertEqual(["r&b", "hip hop"], [x["tag"] for x in report["diversity_genres"]])
             self.assertIn("ARIA_MB_SHARD_DIVERSITY_TAGS=r&b|hip hop", (root/"env").read_text())
 
+    def test_recovered_route_prioritized_after_diversity_controls(self):
+        properties, inventory, diversity = self.fixture()
+        diversity["categories"][0]["recommended_cap"] = 2304
+        live, diverse = select(properties, inventory, diversity, 2, 1)
+        self.assertEqual(["r&b"], diverse)
+        self.assertEqual(["r&b", "hip hop"], live)
+
     def test_descriptor_mismatch_fails_closed(self):
         properties, inventory, diversity = self.fixture()
         properties["entry.0.tag"] = "hip-hop"
