@@ -16,7 +16,7 @@ internal class MusicBrainzPackedIndex private constructor(
 
     companion object {
         private const val MAX_PAYLOAD = 32_000_000L
-        const val MAX_BYTES = 36_000_080 + 20 + 4 * 8192
+        const val MAX_BYTES = 32_000_000 + MusicBrainzCompactManifestVerifier.MAX_BYTES + 80 + 20 + 4 * MusicBrainzCompactManifestVerifier.MAX_ENTRIES
         private val magic = "ARIAMBPK".toByteArray(Charsets.US_ASCII)
         private val namePattern = Regex("bundle-([1-9][0-9]{0,3})\\.bin")
 
