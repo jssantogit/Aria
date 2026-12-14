@@ -44,7 +44,9 @@ internal class AmsSearchHeldState {
         private set
     val visible get() = target != null && origin != null
     fun hold(row: AppleEditorialSearchRow) {
-        if (!row.browseId.startsWith("apple_music_web:")) return
+        val itunesAlbum = com.music.aria.ui.AppleCatalogBrowseRoute.parse(row.browseId)?.kind ==
+            com.music.aria.data.catalog.metadata.ItunesCatalogItemType.ALBUM
+        if (!row.browseId.startsWith("apple_music_web:") && !itunesAlbum) return
         origin = LongPressOrigin.consume()
         target = AmsSearchHeldTarget(row=row)
     }
@@ -105,6 +107,7 @@ internal fun AmsSearchHeldMenu(
     bottomChromeClearance: Dp,
     searchRouteActive: Boolean,
     onCollectionPlayback: AmsCardCollectionPlayback? = null,
+    onItunesAlbumPlayback: ((String, String, CanonicalCollectionIntent, Boolean, () -> Boolean) -> Unit)? = null,
     onPreviewPlay: ((com.music.aria.data.model.Song) -> Unit)? = null,
     onPreviewNext: ((com.music.aria.data.model.Song) -> Unit)? = null,
     onPreviewQueue: ((com.music.aria.data.model.Song) -> Unit)? = null,
@@ -126,13 +129,15 @@ internal fun AmsSearchHeldMenu(
         if (!routeActive) return false
         val itunesTrack = target.track?.takeIf { it.key.startsWith("itunes:") }
         if (itunesTrack != null) return viewModel.isCurrentItunesTrackSearchRow(itunesTrack)
+        val itunesAlbum = target.row?.takeIf { it.browseId.startsWith("itunes:") }
+        if (itunesAlbum != null) return viewModel.isCurrentItunesAlbumSearchRow(itunesAlbum)
         val live = session.state.value
         return live.selected && session.current() && session.admittedItems().any { item ->
             (target.row != null && amsSearchRow(item) == target.row) ||
                 (target.track != null && amsSearchTrack(item) == target.track)
         }
     }
-    val admitted = admittedHeldAction(pendingTarget) { snapshot.selected && allowed(it) }
+    val admitted = admittedHeldAction(pendingTarget) { allowed(it) }
     LaunchedEffect(pendingTarget, admitted) {
         if (admitted == null) {
             pendingTarget = null; rating = null; recordingRating = null
@@ -207,6 +212,11 @@ internal fun AmsSearchHeldMenu(
                 sourceStoreUrl=item.storeUrl,onDismiss=held::dismiss,
                 onRate={ pendingTarget=item; rating=AmsHeldRating(it,item.art) },
                 onOpen={ open(item) },onOpenLabel="Ver detalhes",isCurrent={ allowed(item) },
+                onLocalCollectionAction = onItunesAlbumPlayback?.takeIf {
+                    item.id.startsWith("itunes:") && item.type == BrowseType.ALBUM
+                }?.let { execute ->
+                    { intent, shuffle -> execute(item.id, item.title, intent, shuffle) { allowed(item) } }
+                },
                 onAddAmsCollection={ pendingTarget=item; collection=item },
                 onAmsPlay=amsCardCollectionAction(item.id,item.title,AmsCollectionPlaybackAction.PLAY,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { allowed(item) },
                 onAmsShuffle=amsCardCollectionAction(item.id,item.title,AmsCollectionPlaybackAction.SHUFFLE,(previewAllowed || onCollectionPlayback != null),onCollectionPlayback) { allowed(item) },
@@ -492,6 +502,7 @@ internal fun ProviderShelfHeldMenu(
     bottomChromeClearance: Dp,
     discogsRecordingFor: (com.music.aria.data.model.ShelfItem) -> com.music.aria.ui.DiscogsGenreRecordingProof? = { null },
     communityFor: (com.music.aria.data.model.ShelfItem) -> GenreCommunityHeldProof? = { null },
+    onAlbumPlayback: ((String, String, CanonicalCollectionIntent, Boolean, () -> Boolean) -> Unit)? = null,
 ) {
     val uri = LocalUriHandler.current
     val latestRecordingFor by androidx.compose.runtime.rememberUpdatedState(discogsRecordingFor)
@@ -568,6 +579,14 @@ internal fun ProviderShelfHeldMenu(
             sourceStoreUrl = card.appleStoreUrl, onDismiss = held::dismiss,
             onRate = { ratingCard = card; rating = AmsHeldRating(it, card.thumbnailUrl) },
             isCurrent = { latestAllowed(card) },
+            onLocalCollectionAction = onAlbumPlayback?.takeIf {
+                com.music.aria.ui.AppleCatalogBrowseRoute.parse(card.browseId)?.kind ==
+                    com.music.aria.data.catalog.metadata.ItunesCatalogItemType.ALBUM
+            }?.let { execute ->
+                { intent, shuffle ->
+                    execute(card.browseId.orEmpty(), card.title, intent, shuffle) { latestAllowed(card) }
+                }
+            },
             onOpen = if (latestOpenFor(card) != null) ({ open(card) }) else null,
             onOpenLabel = "Ver detalhes",
         )
