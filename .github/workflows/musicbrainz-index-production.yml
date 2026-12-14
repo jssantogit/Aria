@@ -345,6 +345,7 @@ jobs:
         if: steps.select.outputs.action == 'generate'
         env:
           GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
+          BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}
         run: |
           set -euo pipefail
           transport=()
