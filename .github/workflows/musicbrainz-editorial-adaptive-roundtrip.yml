@@ -1,4 +1,5 @@
 name: MusicBrainz editorial adaptive bundle roundtrip
+# Retry checkpoint: recommended release-group evidence fixture corrected.
 on:
   push:
     branches:
