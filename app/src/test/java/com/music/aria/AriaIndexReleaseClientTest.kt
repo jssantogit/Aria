@@ -106,6 +106,45 @@ class AriaIndexReleaseClientTest {
         assertNull(connections[2].getRequestProperty("Authorization"))
     }
 
+
+    @Test fun legacyMultiAssetReleaseRemainsReadableByTheNewClient() {
+        val manifest=byteArrayOf(11,12,13)
+        val signature=byteArrayOf(14,15)
+        val shard=byteArrayOf(16,17)
+        val assets=mapOf(1 to manifest,2 to signature,3 to shard)
+        val metadata="""{"draft":false,"prerelease":false,"tag_name":"musicbrainz-1800000000","assets":[{"name":"manifest.bin","id":1,"size":${manifest.size},"state":"uploaded"},{"name":"signature.der","id":2,"size":${signature.size},"state":"uploaded"},{"name":"shard-0.bin","id":3,"size":${shard.size},"state":"uploaded"}]}"""
+        val connections=mutableListOf<FakeConnection>()
+        val token="github_pat_"+"B".repeat(80)
+        val client=AriaIndexReleaseClient(token,{true},openConnection={ url ->
+            val connection=when {
+                url.path.endsWith("/latest") -> FakeConnection(url,200,metadata.toByteArray())
+                url.path.contains("/assets/") -> {
+                    val id=url.path.substringAfterLast("/").toInt()
+                    FakeConnection(url,302,redirect="https://release-assets.githubusercontent.com/$id.bin?sig=legacy")
+                }
+                url.host=="release-assets.githubusercontent.com" -> {
+                    val id=url.path.substringAfterLast("/").removeSuffix(".bin").toInt()
+                    FakeConnection(url,200,requireNotNull(assets[id]))
+                }
+                else -> throw AssertionError("unexpected legacy release URL: $url")
+            }
+            connections+=connection
+            connection
+        })
+        val release=requireNotNull(client.latest())
+        assertEquals(1_800_000_000L,release.generation)
+        assertEquals(1,release.entryCount)
+        assertArrayEquals(manifest,release.source.open("manifest.bin")!!.readBytes())
+        assertArrayEquals(signature,release.source.open("signature.der")!!.readBytes())
+        assertArrayEquals(shard,release.source.open("shard-0.bin")!!.readBytes())
+        assertNull(release.source.open("shard-1.bin"))
+        assertEquals(7,connections.size)
+        connections.forEachIndexed { index, connection ->
+            if (index % 2 == 0) assertEquals("Bearer $token",connection.getRequestProperty("Authorization"))
+            else assertNull(connection.getRequestProperty("Authorization"))
+        }
+    }
+
     @Test fun deviceCredentialRejectsClassicOrMalformedTokens() {
         assertTrue(isValidAriaIndexReaderToken("github_pat_" + "A".repeat(80)))
         assertFalse(isValidAriaIndexReaderToken("ghp_" + "A".repeat(80)))
