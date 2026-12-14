@@ -13,11 +13,11 @@ class MusicBrainzProductionWorkflowContractTest(unittest.TestCase):
 
     def test_production_steps_are_unique_and_complete(self):
         expected = (
-            "Select fresh official snapshot and classify bootstrap",
+            "Select fresh official snapshot and skip already published generation",
             "Adaptive exporter and transport regression gates",
             "Obtain and verify matching official snapshots",
             "Generate candidate against exact official snapshot",
-            "Authenticate candidate with production key",
+            "Authenticate candidate for Kotlin proof with ephemeral key",
             "Kotlin roundtrip; new snapshots require current live evidence",
             "Sign only validated candidate with production key",
             "Publish verified private draft after complete readback",
