@@ -31,6 +31,17 @@ def select(properties, inventory, diversity, live_count=12, diversity_count=3):
         tag = item["mb_query_candidate"]
         if not tag or "|" in tag or "\n" in tag or "\r" in tag or tag in tags:
             raise ValueError("ambiguous or invalid official descriptor tag")
+        group = row.get("recommended_release_group_diversity")
+        if not isinstance(group, dict):
+            raise ValueError("missing recommended release-group evidence")
+        group_count = group.get("distinct_release_groups")
+        album_count = group.get("distinct_album_groups")
+        if (group.get("recordings") != row["recommended_candidate_rows"]
+                or not isinstance(group_count, int) or group_count < 1
+                or not isinstance(album_count, int) or not 0 <= album_count <= group_count
+                or not isinstance(group.get("release_group_memberships"), int)
+                or group["release_group_memberships"] < group_count):
+            raise ValueError("inconsistent recommended release-group evidence")
         tags[tag] = row
     if inventory_routes != set(by_route):
         raise ValueError("inventory/diversity route mismatch")
@@ -51,8 +62,15 @@ def select(properties, inventory, diversity, live_count=12, diversity_count=3):
     ranked = preferred + sorted(set(order) - set(preferred))
     eligible = [tag for tag in ranked
                 if tags[tag].get("recommended_artist_floor_reached") is True
-                and tags[tag]["recommended_distinct_artists"] >= 8]
-    eligible.sort(key=lambda tag: (tag not in preferred, -tags[tag]["recommended_distinct_artists"], tag))
+                and tags[tag]["recommended_distinct_artists"] >= 8
+                and tags[tag]["recommended_release_group_diversity"]["distinct_release_groups"] >= 1]
+    preferred_rank = {tag: index for index, tag in enumerate(PREFERRED)}
+    eligible.sort(key=lambda tag: (
+        -tags[tag]["recommended_release_group_diversity"]["distinct_album_groups"],
+        -tags[tag]["recommended_release_group_diversity"]["distinct_release_groups"],
+        -tags[tag]["recommended_distinct_artists"],
+        preferred_rank.get(tag, len(PREFERRED)), tag,
+    ))
     diversity_tags = eligible[:diversity_count]
     if len(diversity_tags) != diversity_count:
         raise ValueError("insufficient live diversity-floor genres")
@@ -79,8 +97,16 @@ def main():
         env.write("ARIA_MB_SHARD_LIVE_TAGS=" + "|".join(live) + "\n")
         env.write(f"ARIA_MB_SHARD_DIVERSITY_COUNT={len(diverse)}\n")
         env.write("ARIA_MB_SHARD_DIVERSITY_TAGS=" + "|".join(diverse) + "\n")
-    print("MB_ADAPTIVE_LIVE_SAMPLE " + json.dumps({"entries":int(properties["entries"]),
-          "live_sample_size":len(live),"diversity_sample_size":len(diverse)}, sort_keys=True))
+    print("MB_ADAPTIVE_LIVE_SAMPLE " + json.dumps({
+          "entries":int(properties["entries"]),
+          "live_sample_size":len(live),
+          "diversity_sample_size":len(diverse),
+          "diversity_genres":[{"tag":tag,
+              "artists":tags[tag]["recommended_distinct_artists"],
+              "release_groups":tags[tag]["recommended_release_group_diversity"]["distinct_release_groups"],
+              "album_groups":tags[tag]["recommended_release_group_diversity"]["distinct_album_groups"]}
+              for tag in diverse],
+          }, sort_keys=True))
 
 
 if __name__ == "__main__":
