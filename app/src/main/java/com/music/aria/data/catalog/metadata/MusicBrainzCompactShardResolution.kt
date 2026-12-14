@@ -158,10 +158,9 @@ internal suspend fun resolveMusicBrainzCompactShard(
                     tag == null || tag.tag != shard.descriptor.exactTag || tag.netVotes <= 0 -> "genre_proof_rejected"
                     p.isVideo != false -> "video_or_unknown_media"
                     release == null || release == nilUuid -> "official_audio_release_unproved"
-                    (p.officialAudioReleaseGroup == null) != (p.officialAudioReleaseGroupPrimaryType == null) ||
-                        (p.officialAudioReleaseGroupPrimaryType != null &&
-                            p.officialAudioReleaseGroupPrimaryType !in setOf("Album", "EP", "Single")) ||
-                        p.officialAudioReleaseGroup == nilUuid -> "official_release_group_identity_unproved"
+                    p.officialAudioReleaseGroup == null || p.officialAudioReleaseGroup == nilUuid ||
+                        p.officialAudioReleaseGroupPrimaryType !in setOf("Album", "EP", "Single") ->
+                        "official_release_group_identity_unproved"
                     else -> null
                 }
                 if (rejection != null) {

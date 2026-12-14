@@ -25,7 +25,8 @@ class MusicBrainzCompactShardResolutionTest {
     private fun proof(candidate: MusicBrainzCompactCandidate, votes: Int = candidate.netVotes) =
         MusicBrainzShardCurrentProof(candidate.recordingMbid, "Track ${candidate.recordingMbid}",
             "Artist ${candidate.orderedArtistMbids.first()}", candidate.orderedArtistMbids,
-            MusicBrainzRecordingTagEvidence(tag, votes), false, id(901))
+            MusicBrainzRecordingTagEvidence(tag, votes), false, id(901),
+            snapshot+60, id(902), "Album")
     private fun observed(candidate: MusicBrainzCompactCandidate, votes: Int = candidate.netVotes) =
         MusicBrainzShardLookup.Observed(proof(candidate, votes))
     private suspend fun resolve(
@@ -37,6 +38,23 @@ class MusicBrainzCompactShardResolutionTest {
         lookup: suspend (MusicBrainzCompactCandidate) -> MusicBrainzShardLookup = { observed(it) },
     ) = resolveMusicBrainzCompactShard(verified(candidates), limit, budget, 3600, clock, allowed) { mbid ->
         lookup(candidates.single { it.recordingMbid == mbid })
+    }
+
+    @Test fun exactOfficialReleaseGroupIdentityIsRequiredForEveryAcceptedCandidate() = runBlocking {
+        val candidate=rows.first()
+        val invalid=listOf(
+            proof(candidate).copy(officialAudioReleaseGroup=null),
+            proof(candidate).copy(officialAudioReleaseGroup=UUID(0L,0L)),
+            proof(candidate).copy(officialAudioReleaseGroupPrimaryType=null),
+            proof(candidate).copy(officialAudioReleaseGroupPrimaryType="Other"),
+        )
+        for (observedProof in invalid) {
+            val result=resolve(candidates=listOf(candidate),limit=1,budget=1) {
+                MusicBrainzShardLookup.Observed(observedProof)
+            }
+            assertTrue(result.candidates.isEmpty())
+            assertEquals(1,result.rejectedEvidence)
+        }
     }
 
     @Test fun progressivePublicationContainsOnlyVerifiedCandidatesInFinalOrder() = runBlocking {

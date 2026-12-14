@@ -239,8 +239,8 @@ class MusicBrainzShardBundleRoundtripTest {
                             } != true
                             val videoInvalid=proof.isVideo!=false
                             val releaseInvalid=proof.officialAudioRelease==null ||
-                                proof.officialAudioReleaseGroup==null ||
-                                proof.officialAudioReleaseGroupPrimaryType !in setOf("Album","EP","Single")
+                                    proof.officialAudioReleaseGroup==null ||
+                                    proof.officialAudioReleaseGroupPrimaryType !in setOf("Album","EP","Single")
                             if(identityInvalid) liveIdentityRejected++
                             else if(tagInvalid || videoInvalid || releaseInvalid) {
                                 liveEvidenceRejected++
