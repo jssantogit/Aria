@@ -28,6 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Measure exact BR editorial coverage and section overlap
         run: |
+          echo "AMS_AUDIT_CHECKED_OUT_COMMIT=$(git rev-parse HEAD)"
           chmod +x gradlew
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
