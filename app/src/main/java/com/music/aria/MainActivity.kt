@@ -8325,6 +8325,10 @@ private fun AriaApp(
             com.music.aria.ui.screens.AmsShelfHeldMenu(
                 held = amsShelfHeld,
                 loadCollection = viewModel::loadAmsCollectionLabels,
+                onLocalCollectionAction = ::runCurrentCatalogCollectionAction,
+                isLocalCollectionAvailable = { id ->
+                    viewModel.currentCatalogCollectionReferences(id).isNotEmpty()
+                },
                 onCollectionPlayback = ::runAmsCardCollectionAction,
                 onPreviewPlay = { song ->
                     val source = if (amsHoldScope.detail == null)
