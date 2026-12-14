@@ -2552,6 +2552,39 @@ private fun AriaApp(
         }
     }
 
+    fun runCatalogAlbumCardAction(
+        id: String, title: String, intent: CanonicalCollectionIntent, shuffle: Boolean,
+        admitted: () -> Boolean,
+    ) {
+        val tabAtTap = selectedTab
+        val queryAtTap = viewModel.query.value
+        val detailAtTap = viewModel.detailStack.value.lastOrNull()?.browseId
+        val appleAlbumAtTap = viewModel.appleAlbumNavigation.value?.browseId
+        val appleArtistAtTap = viewModel.appleArtistNavigation.value?.browseId
+        fun current() = selectedTab == tabAtTap && viewModel.query.value == queryAtTap &&
+            viewModel.detailStack.value.lastOrNull()?.browseId == detailAtTap &&
+            viewModel.appleAlbumNavigation.value?.browseId == appleAlbumAtTap &&
+            viewModel.appleArtistNavigation.value?.browseId == appleArtistAtTap &&
+            admitted() && !showSettings && !refusedByHost() &&
+            !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        if (!current()) return
+        val generation = ++playRequestGeneration
+        scope.launch {
+            val loaded = viewModel.loadCatalogAlbumPlayback(id, title)
+            if (generation != playRequestGeneration || !current()) return@launch
+            if (loaded == null || loaded.references.isEmpty()) {
+                Toast.makeText(context, "Não foi possível verificar as faixas do álbum.",
+                    Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            executeCatalogLibraryCollectionIntent(loaded.references, intent, false, shuffle,
+                { generation == playRequestGeneration && current() && loaded.isCurrent() }) {
+                Toast.makeText(context, "Nenhuma faixa do álbum disponível na biblioteca.",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     fun runCurrentCatalogCollectionAction(
         route: String, title: String, intent: CanonicalCollectionIntent, shuffle: Boolean,
         admitted: () -> Boolean,
@@ -7825,15 +7858,32 @@ private fun AriaApp(
                 if (catalogId != null &&
                     com.music.aria.ui.screens.canonicalCatalogEntityMenuSpec(catalogId) != null
                 ) {
-                    // A MusicBrainz Artist/Release is a metadata identity, not
-                    // an authorized MediaAsset. Reuse Library menu geometry,
-                    // but never feed its legacy playback/queue callbacks.
+                    val tabAtMenu = selectedTab
+                    val genreAtMenu = activeGenrePagingTag
+                    val routeAtMenu = viewModel.detailStack.value.lastOrNull()?.browseId
+                    val catalogAlbumAdmitted = {
+                        val shelves = if (routeAtMenu != null) {
+                            viewModel.detailStack.value.lastOrNull()
+                                ?.takeIf { it.browseId == routeAtMenu }?.sections.orEmpty()
+                        } else if (tabAtMenu == TAB_HOME) {
+                            (latestCatalogHome.value as? UiState.Success)?.data.orEmpty()
+                        } else if (tabAtMenu == TAB_EXPLORE && latestCatalogGenreTag.value == genreAtMenu) {
+                            (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty()
+                        } else emptyList()
+                        selectedTab == tabAtMenu && viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() &&
+                            shelves.any { shelf -> shelf.items.any { it.browseId == catalogId && it.title == target.title } }
+                    }
                     com.music.aria.ui.screens.CanonicalCatalogEntityMenuBody(
                         browseId = catalogId,
                         title = target.title,
                         subtitle = target.subtitle,
                         artworkUrl = target.thumbnailUrl,
                         presentation = presentation,
+                        onLocalCollectionAction = if ((catalogId.startsWith("catalog:RELEASE:") ||
+                            catalogId.startsWith("catalog:RELEASE_GROUP:")) && catalogAlbumAdmitted())
+                            ({ intent, shuffle ->
+                                runCatalogAlbumCardAction(catalogId, target.title, intent, shuffle, catalogAlbumAdmitted)
+                            }) else null,
                         onDismiss = { browseActions = null },
                         onRate = { spec ->
                             searchMetadataRatingTarget = catalogId to spec.ratingLabel
@@ -7983,6 +8033,12 @@ private fun AriaApp(
                     hostProvidesBlur = true,
                     plateTint = detail?.let { detailPalette.elevated },
                     onCatalogTrackPlayback = heldCatalogTrackAction,
+                    onCatalogAlbumPlayback = { row, intent, shuffle ->
+                        val route = "catalog:${row.kind.name}:${row.musicBrainzId}"
+                        runCatalogAlbumCardAction(route, row.title, intent, shuffle) {
+                            selectedTab == TAB_SEARCH && viewModel.isCurrentMusicBrainzSearchAlbum(row)
+                        }
+                    },
                     onDismissCatalog = {
                         heldCatalogSearchRow = null
                         heldCatalogSearchOrigin = null
@@ -8140,6 +8196,7 @@ private fun AriaApp(
             com.music.aria.ui.screens.AmsSearchHeldMenu(amsSearchHeld, viewModel, hazeState,
                 heldChromeClearance, searchRouteActive = pageRouteKey == "$TAB_KEY$TAB_SEARCH",
                 onCollectionPlayback = ::runAmsCardCollectionAction,
+                onItunesAlbumPlayback = ::runCatalogAlbumCardAction,
                 onPreviewPlay = { song -> playFrom(listOf(song),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH)) },
                 onLibraryTrackAction = { reference, intent, current, fallback ->
                     val generation = ++playRequestGeneration
@@ -8190,6 +8247,7 @@ private fun AriaApp(
             }
             com.music.aria.ui.screens.ProviderShelfHeldMenu(
                 held = providerShelfHeld,
+                onAlbumPlayback = ::runCatalogAlbumCardAction,
                 communityFor = communityHeldFor,
                 discogsRecordingFor = discogsHeldRecordingFor,
                 allowed = { card ->
