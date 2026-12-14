@@ -844,4 +844,27 @@ class AppleMusicWebEditorialUiSessionTest {
         ))
     }
 
+    @Test fun exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists() {
+        val exactTrack = AppleMusicWebItem(
+            "301",AppleMusicWebKind.SONG,"br","Ambient Techno Track",
+            artistName="Guest Artist",artistId="999",albumId="201",
+            storeUrl="https://music.apple.com/br/album/ambient-techno/201?i=301",
+            genreNames=listOf("Ambient Techno"),
+        )
+        val broadTrack = exactTrack.copy(genreNames=listOf("Electronic"))
+        val conflictingTrack = exactTrack.copy(artistId="1000")
+
+        assertEquals(listOf("999"),
+            amsStyleExactSongArtistIds(listOf(exactTrack),"br","ambient techno"))
+        assertTrue(amsStyleExactSongArtistIds(listOf(broadTrack),"br","ambient techno").isEmpty())
+        assertTrue(amsStyleExactSongArtistIds(
+            listOf(exactTrack,conflictingTrack),"br","ambient techno",
+        ).isEmpty())
+        assertTrue(amsStyleExactSongArtistIds(
+            listOf(exactTrack.copy(storefront="us",
+                storeUrl="https://music.apple.com/us/album/ambient-techno/201?i=301")),
+            "br","ambient techno",
+        ).isEmpty())
+    }
+
 }
