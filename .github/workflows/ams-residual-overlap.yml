@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: da7f3db91e3e449a720896fd0f9e870321245882
+          ref: d3a50bd0a156e504999bbb9c916a6a21552f5921
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Measure exact BR editorial coverage and section overlap
         run: |
           echo "AMS_AUDIT_CHECKED_OUT_COMMIT=$(git rev-parse HEAD)"
-          test "$(git rev-parse HEAD)" = da7f3db91e3e449a720896fd0f9e870321245882
+          test "$(git rev-parse HEAD)" = d3a50bd0a156e504999bbb9c916a6a21552f5921
           chmod +x gradlew
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
