@@ -1,0 +1,70 @@
+name: AMS editorial coverage · final targeted validation
+on:
+  push:
+    branches: [audit/ams-editorial-final-20261213]
+    paths: ['.github/workflows/ams-editorial-final.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ams-editorial-final-20261213
+  cancel-in-progress: false
+jobs:
+  ams-live:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        batch:
+          - id: new-routes
+            tags: 'arabic pop|uplifting trance|música caipira|jazz fusion'
+          - id: previous-gaps
+            tags: 'drone|ambient techno|doom metal|opera'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      AMS_EDITORIAL_AUDIT_LIVE: '1'
+      AMS_EDITORIAL_AUDIT_TAGS: ${{ matrix.batch.tags }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3da1a18c158ad47355fb62717a204a4691f83922
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Measure real BR composed coverage
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch'
+      - name: Verify every requested route and export aggregates
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          xml=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(xml)==1
+          root=ET.parse(xml[0]).getroot()
+          expected=set(os.environ['AMS_EDITORIAL_AUDIT_TAGS'].split('|'))
+          rows={}
+          for node in root.iter('system-out'):
+              for line in (node.text or '').splitlines():
+                  if not line.startswith('AMS_EDITORIAL_AUDIT|tag='): continue
+                  tag=line.split('|tag=',1)[1].split('|',1)[0]
+                  assert tag in expected and tag not in rows
+                  rows[tag]=line
+                  print(line)
+          Path('ams-coverage.json').write_text(json.dumps({'storefront':'br','requested':sorted(expected),'observations':rows,'missing':sorted(expected-rows.keys())},ensure_ascii=False,indent=2))
+          assert rows.keys()==expected
+          assert all(int(root.get(k,0))==0 for k in ('skipped','failures','errors')) and int(root.get('tests',0))==1
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ams-editorial-coverage-${{ matrix.batch.id }}
+          path: ams-coverage.json
+          if-no-files-found: error
+          retention-days: 14
