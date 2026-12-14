@@ -21,10 +21,13 @@ class CatalogDecisionTraceTest {
             val output = composeCatalogEditorialModules(BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, listOf(shelf))
             assertEquals(1, output.single().items.size)
             val dropped = rows.single { it["reason"] == "duplicate_route" }
-            val kept = rows.single { it["stage"] == "output_card" }
+            val kept = rows.single { it["stage"] == "composition_output_module" }
             assertNotNull(dropped["cardRef"])
-            assertEquals(dropped["cardRef"], kept["cardRef"])
-            assertEquals(CatalogDecisionTrace.scopeRef(card.thumbnailUrl!!), kept["imageRef"])
+            assertEquals(dropped["cardRef"], kept["cardRefs"])
+            assertEquals("1", kept["cardCount"])
+            assertEquals("0", kept["cardRefsOmitted"])
+            assertEquals(CatalogDecisionTrace.scopeRef(card.thumbnailUrl!!), dropped["imageRef"])
+            assertEquals("1", kept["artworkDeclared"])
             assertFalse(rows.toString().contains("private-title"))
             assertFalse(rows.toString().contains("example.invalid"))
             assertFalse(rows.toString().contains("catalog:RELEASE_GROUP:fixture"))
