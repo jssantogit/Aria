@@ -2,7 +2,7 @@ name: MusicBrainz editorial adaptive bundle roundtrip
 on:
   push:
     branches:
-      - audit/musicbrainz-editorial-adaptive-20261213
+      - audit/musicbrainz-overflow-final-20261214
   workflow_dispatch:
 permissions:
   contents: read
