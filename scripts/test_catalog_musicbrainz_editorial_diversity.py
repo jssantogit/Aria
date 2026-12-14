@@ -11,10 +11,24 @@ class EditorialDiversityTest(unittest.TestCase):
         CREATE TABLE fast_association(tag INTEGER,votes INTEGER,recording INTEGER,artist_credit INTEGER);
         CREATE TABLE artist_credit_name(artist_credit INTEGER,position INTEGER,artist INTEGER);
         CREATE TABLE artist(id INTEGER PRIMARY KEY,gid TEXT);
+        CREATE TABLE track(recording INTEGER,medium INTEGER,position INTEGER,is_data_track INTEGER);
+        CREATE TABLE medium(id INTEGER PRIMARY KEY,release INTEGER);
+        CREATE TABLE "release"(id INTEGER PRIMARY KEY,status INTEGER,release_group INTEGER);
+        CREATE TABLE release_status(id INTEGER PRIMARY KEY,name TEXT);
+        CREATE TABLE release_group(id INTEGER PRIMARY KEY,type INTEGER);
+        CREATE TABLE release_group_primary_type(id INTEGER PRIMARY KEY,name TEXT);
         INSERT INTO tag VALUES(1,'jazz fusion');
         INSERT INTO artist VALUES(1,'a'),(2,'b'),(3,'c'),(4,'a'),(5,'d');
         INSERT INTO artist_credit_name VALUES(1,0,1),(1,1,4),(1,2,2),(2,0,1),(3,0,3),(4,0,5);
         INSERT INTO fast_association VALUES(1,3,100,1),(1,2,101,2),(1,1,102,3),(1,1,103,4);
+        INSERT INTO release_status VALUES(1,'Official'),(2,'Bootleg');
+        INSERT INTO release_group_primary_type VALUES(1,'Album'),(2,'EP'),(3,'Single'),(4,'Other');
+        INSERT INTO release_group VALUES(30,1),(31,2),(32,3),(33,1),(34,4);
+        INSERT INTO "release" VALUES(20,1,30),(21,1,31),(22,1,30),(23,1,32),
+            (24,1,33),(25,2,34);
+        INSERT INTO medium VALUES(10,20),(11,21),(12,22),(13,23),(14,24),(15,25);
+        INSERT INTO track VALUES(100,10,1,0),(101,11,1,0),(102,12,1,0),
+            (103,13,1,0),(100,14,2,0),(103,15,1,0),(103,15,0,0),(103,15,2,1);
         """)
 
     def test_counts_distinct_identities_and_overlapping_credits(self):

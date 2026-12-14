@@ -232,7 +232,8 @@ def evaluate(db, inventory, capacity_report):
             "limitations":["complete vote tiers are candidate pools, not curated shelves",
                            "artist counts use distinct credited MBIDs; joint credits may overlap",
                            "multi-vote pool is a feasibility ceiling, not the bounded export selection",
-                           "no album or release-group diversity in compact workspace",
+                           "release-group counts are snapshot membership evidence, not proof of storefront availability or artwork",
+                            "a recording may belong to multiple official release groups; memberships are not unique recordings",
                            "no live playback, relevance, or storefront proof"]}
 
 def main():
