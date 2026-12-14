@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: work/dynamic-catalog-closure-20261214
+          ref: b60e3f25a45aedb05f92d67cd30e6267a6f9538f
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -29,6 +29,7 @@ jobs:
       - name: Measure exact BR editorial coverage and section overlap
         run: |
           echo "AMS_AUDIT_CHECKED_OUT_COMMIT=$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = b60e3f25a45aedb05f92d67cd30e6267a6f9538f
           chmod +x gradlew
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
@@ -61,6 +62,7 @@ jobs:
               'recentReleaseShelfUsesExplicitOneYearFallbackAndRejectsAmbiguousOrFutureDates',
               'droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit',
               'searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence',
+              'exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists',
           }
           assert required_tests <= test_names, f'Missing regression tests: {sorted(required_tests-test_names)}'
           rows={}
