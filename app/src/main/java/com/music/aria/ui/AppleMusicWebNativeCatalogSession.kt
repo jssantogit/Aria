@@ -1507,11 +1507,14 @@ internal class AppleMusicWebNativeCatalogSession(
             if (exactAlbumEvidence) emptyList() else verifiedPlaylistSongs,market) else emptyList()
         val exactArtistNominations=(seedArtistIds+recentArtists+albumArtists+
             (if (exactAlbumEvidence) exactSongArtistIds else emptyList())).distinct()
-        val searchArtistNominations = if (exactArtistNominations.size < 8)
-            searchCandidateArtistIds.distinct().filterNot { it in exactArtistNominations }.take(12)
-        else emptyList()
-        val artistIds=(exactArtistNominations+searchArtistNominations).toMutableList()
+        // Search results are only supplementary nominations. First inspect
+        // already verified exact albums for exact-style track credits; a
+        // compilation may expose additional credited artists not represented
+        // by the album's primary artist relationship.
+        val artistIds=exactArtistNominations.toMutableList()
         val artistEvidence=mutableListOf<AppleMusicWebItem>()
+        val albumTrackArtistIds=linkedSetOf<String>()
+        var albumDetailsExamined=0
         var searchCandidateAdmitted=0
         var searchCandidateRejected=0
         if (artistIds.distinct().size<8) {
@@ -1538,17 +1541,27 @@ internal class AppleMusicWebNativeCatalogSession(
                             else -> null
                         }
                         if (album?.identity?.id==albumId) {
+                            albumDetailsExamined++
                             val linked=album.artists.filter {
                                 it.storefront==market && it.kind==AppleMusicWebKind.ARTIST &&
                                 AppleMusicWebNativeRoute.parse(it.scopedId)!=null
                             }
                             artistEvidence += linked
                             artistIds += linked.map { it.id }
+                            val exactTrackArtists=amsStyleExactSongArtistIds(album.tracks,market,tag)
+                            albumTrackArtistIds += exactTrackArtists
+                            artistIds += exactTrackArtists
                         }
                     }
                 }
             }
         }
+        traceStyle(tag,"album-track-artist-nominations","observed",
+            "albumsExamined=$albumDetailsExamined|distinctExactTrackArtists=${albumTrackArtistIds.size}")
+        val searchArtistNominations = if (artistIds.distinct().size < 8)
+            searchCandidateArtistIds.distinct().filterNot { it in artistIds }.take(12)
+        else emptyList()
+        artistIds += searchArtistNominations
         val artistReleases=mutableListOf<AppleMusicWebItem>()
         val latestArtistReleases=mutableListOf<AppleMusicWebItem>()
         val releaseContinuations=mutableListOf<Triple<String,AppleMusicWebArtistShelf,String>>()
@@ -1564,7 +1577,9 @@ internal class AppleMusicWebNativeCatalogSession(
                 ?.items.orEmpty().mapNotNull { it.browseId }).size
         val artistBudget=if (releasesUnderfilled) 36 else 24
         if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"artist-nominations","observed",
-            "albumArtists=${albumArtists.size}|recentRanked=${recentArtists.size}|searchCandidates=${searchArtistNominations.size}|distinct=${artistIds.distinct().size}|budget=$artistBudget")
+            "albumArtists=${albumArtists.size}|albumTrackArtists=${albumTrackArtistIds.size}|" +
+            "recentRanked=${recentArtists.size}|searchCandidates=${searchArtistNominations.size}|" +
+            "distinct=${artistIds.distinct().size}|budget=$artistBudget")
         for ((index,artistId) in artistIds.distinct().take(artistBudget).withIndex()) {
             val visibleArtistIds=amsStylePlaylistArtistCards(artistEvidence,market)?.items.orEmpty()
                 .mapNotNull { AppleMusicWebNativeRoute.parse(it.browseId)?.id }
