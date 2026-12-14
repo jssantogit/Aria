@@ -19,7 +19,7 @@ from catalog_musicbrainz_editorial_inventory import read_verified_workspace
 from catalog_musicbrainz_fast_projection import from_materialized
 from catalog_musicbrainz_roundtrip_bundle import write_bundle
 
-CAP = 1024
+from catalog_musicbrainz_editorial_diversity import CAP, EXPANDED_CAP, choose_target, overflow_recovery_tiers
 # Must match MusicBrainzDurableBundleStore.MAX_PAYLOAD_BYTES in Android.
 MAX_TOTAL_PAYLOAD_BYTES = 32_000_000
 
@@ -117,7 +117,15 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
             if workspace_gid is None or workspace_gid[0] != str(genre):
                 raise ValueError("workspace genre identity mismatch: "+route)
             tier=row.get("tiers",{}).get(str(target))
-            if not isinstance(tier,dict) or tier.get("cap")!=CAP:
+            cap=row.get("recommended_cap",CAP)
+            if cap==EXPANDED_CAP:
+                recovery=overflow_recovery_tiers(route,row.get("tiers",{}))
+                if recovery is None or choose_target(recovery)!=(target,reason):
+                    raise ValueError("unapproved overflow recovery: "+route)
+                tier=recovery[str(target)]
+            elif cap!=CAP:
+                raise ValueError("unsupported adaptive row cap: "+route)
+            if not isinstance(tier,dict) or tier.get("cap")!=cap:
                 raise ValueError("recommended target has no compatible measured tier: "+route)
             group_metrics=row.get("recommended_release_group_diversity")
             if not isinstance(group_metrics,dict) or group_metrics!=tier.get("release_group_diversity"):
@@ -140,7 +148,7 @@ def build_bundle(workspace, inventory, diversity, output, report_path, snapshot,
             if not expected_tiers:
                 raise ValueError("recommended route has no vote tiers: "+route)
             result=from_materialized(db,genre,tag,_snapshot_epoch(snapshot),target,
-                                     expected_tiers,cap=CAP)
+                                     expected_tiers,cap=cap)
             for field,actual in (
                 ("status",result.status),
                 ("eligible_pool",result.eligible),
