@@ -1094,6 +1094,13 @@ internal fun DetailScreen(
                         tracks = appleArtistTracks,
                         palette = palette,
                         onTrackClick = onAppleArtistTrackPlay,
+                        onTrackHold = onMetadataTrackHold?.let { hold -> { track ->
+                            hold(NativeMetadataTrack(
+                                key = track.key, title = track.title, credit = track.artistName,
+                                trackNumber = null, discNumber = null, durationMs = track.durationMs,
+                                artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
+                            ))
+                        } },
                     )
                 }
             }
@@ -1259,6 +1266,7 @@ internal fun DetailScreen(
                             onClick = if (originalIndex in metadataPlayableSongs || onMetadataLibraryPlay != null) ({ playMetadataRow(originalIndex) })
                                 else if (playlist) onMetadataTrackOpenAlbum?.let { open -> { open(track) } } else null,
                             onLongPress = if (track.sourceStoreUrl != null ||
+                                onMetadataLibraryPlay != null ||
                                 (playlist && onMetadataTrackOpenAlbum != null))
                                 onMetadataTrackHold?.let { hold -> { hold(track) } } else null,
                             onMore = null,
