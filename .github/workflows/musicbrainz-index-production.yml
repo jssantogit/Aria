@@ -46,6 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.ARIA_INDEX_PUBLISH_TOKEN }}
           BOOTSTRAP: ${{ github.event_name == 'push' || inputs.approved_bootstrap == true }}
+          PACKED_TRANSPORT_ENABLED: ${{ vars.ARIA_INDEX_PACKED_TRANSPORT_ENABLED }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
@@ -61,6 +62,11 @@ jobs:
           test "$age" -ge 0 && test "$age" -le 1209600
           action="$(python3 scripts/aria_index_release.py check --generation "$generation")"
           [[ "$action" == generate || "$action" == skip ]]
+          if [[ "$action" == generate && "$BOOTSTRAP" != true && "$PACKED_TRANSPORT_ENABLED" != true ]]; then
+            action=skip
+            echo "reason=packed_transport_rollout_gate_disabled" >> "$GITHUB_OUTPUT"
+            echo '::notice::Packed release publication is gated until the compatible Android APK is rolled out.'
+          fi
           echo "action=$action" >> "$GITHUB_OUTPUT"
           echo "bootstrap=$BOOTSTRAP" >> "$GITHUB_OUTPUT"
           echo "SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
