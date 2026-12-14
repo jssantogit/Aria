@@ -6558,6 +6558,9 @@ data class MusicBrainzGenreDiscoverySession(
         appleTrackSearchJob = startApplePublicSearch(query, AppleSearchSection.TRACKS)
     }
 
+    internal fun isMusicBrainzEditorialPlaybackReferenceAllowed(): Boolean =
+        canonicalMusicBrainzDetailLease(ProviderRuntime.gateOrNull())?.isCurrent() == true
+
     /** Only an admitted, current MusicBrainz search recording can initiate
      * reactive metadata matching. Artwork refreshes do not change identity. */
     internal fun currentMusicBrainzSearchRecording(mbid: String): CanonicalCatalogSearchRow? {
