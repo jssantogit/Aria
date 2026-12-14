@@ -113,7 +113,7 @@ internal fun amsExactStylePlaylistTitle(title: String,tag: String): Boolean {
     return labels.any { appleMusicWebGenreNameMatches(it,tag) } ||
         (tag == "baroque" && labels.any { it in setOf("musica barroca","baroque music") }) ||
         (tag == "death metal" && labels.any { it == "technical death metal" }) ||
-        (tag == "jazz fusion" && labels.any { it in setOf("fusion jazz", "fusion jazz rock in the 70 s") }) ||
+        (tag == "jazz fusion" && labels.any { it in setOf("fusion jazz", "fusion jazz rock in the 70s", "fusion jazz rock in the 70 s") }) ||
         (tag == "heavy metal" && labels.any { it in setOf("metal classico","classic metal") }) ||
         (tag == "thrash metal" && name == "thrash") ||
         (tag == "trap" && labels.any { it in setOf("trap stars brasil","trap stars brazil") }) ||
