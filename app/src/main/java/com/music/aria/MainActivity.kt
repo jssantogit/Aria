@@ -394,7 +394,6 @@ import com.music.aria.playback.CanonicalCollectionIntent
 import com.music.aria.playback.CanonicalRemotePlaybackRequest
 import com.music.aria.playback.CanonicalRemotePlaybackMetadata
 import com.music.aria.playback.playCanonicalRemote
-import com.music.aria.ui.screens.rememberMusicBrainzCatalogAction
 import com.music.aria.ui.screens.rememberSmartCollectionBatchAction
 import com.music.aria.ui.screens.SmartCollectionActionSource
 import com.music.aria.ui.screens.SmartPlaylistBuilderEntry
@@ -1829,7 +1828,6 @@ private fun AriaApp(
     )
     val controller = rememberMediaController()
     val executeSmartCollection = rememberSmartCollectionBatchAction(controller)
-    val executeMusicBrainzCatalog = rememberMusicBrainzCatalogAction(controller)
     val executeCatalogLibraryTrack = com.music.aria.ui.screens.rememberCatalogLibraryTrackAction(controller)
     val executeCatalogLibraryCollection = com.music.aria.ui.screens.rememberCatalogLibraryCollectionAction(controller)
     val executeCatalogLibraryCollectionIntent = com.music.aria.ui.screens.rememberCatalogLibraryCollectionIntentAction(controller)
@@ -5848,11 +5846,13 @@ private fun AriaApp(
                             canonicalSearchLoadingMore = viewModel.canonicalSearchLoadingMore.collectAsStateWithLifecycle().value,
                             onCanonicalPlay = { mbid ->
                                 if (!tryCurrentMusicBrainzSearchPlayback(mbid, CanonicalCollectionIntent.PLAY_NOW))
-                                    executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.PLAY_NOW)
+                                    Toast.makeText(context, "Faixa indisponível ou resultado desatualizado.",
+                                        Toast.LENGTH_SHORT).show()
                             },
                             onCanonicalAddToQueue = { mbid ->
                                 if (!tryCurrentMusicBrainzSearchPlayback(mbid, CanonicalCollectionIntent.ADD_TO_QUEUE))
-                                    executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.ADD_TO_QUEUE)
+                                    Toast.makeText(context, "Faixa indisponível ou resultado desatualizado.",
+                                        Toast.LENGTH_SHORT).show()
                             },
                             serverResults = viewModel.serverResults.collectAsStateWithLifecycle().value,
                             onServerPlay = { row ->
