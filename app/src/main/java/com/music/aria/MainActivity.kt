@@ -7866,8 +7866,11 @@ private fun AriaApp(
                         subtitle = target.subtitle,
                         artworkUrl = target.thumbnailUrl,
                         presentation = presentation,
-                        onLocalCollectionAction = if ((catalogId.startsWith("catalog:RELEASE:") ||
-                            catalogId.startsWith("catalog:RELEASE_GROUP:")) && catalogAlbumAdmitted())
+                        // Local collection playback is deliberately a long-press action.
+                        // The same menu body also serves the release-page overflow and sheet.
+                        onLocalCollectionAction = if (browseMenuOrigin != null &&
+                            (catalogId.startsWith("catalog:RELEASE:") ||
+                                catalogId.startsWith("catalog:RELEASE_GROUP:")) && catalogAlbumAdmitted())
                             ({ intent, shuffle ->
                                 runCatalogAlbumCardAction(catalogId, target.title, intent, shuffle, catalogAlbumAdmitted)
                             }) else null,
