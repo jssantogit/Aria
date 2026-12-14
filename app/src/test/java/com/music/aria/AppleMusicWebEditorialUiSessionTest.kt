@@ -708,4 +708,104 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(2,calls)
     }
 
+    @Test fun equivalentStyleAlbumRailsKeepOnePlacementWithoutCollapsingDistinctRoles() {
+        fun album(id: String) = ShelfItem("Album $id","Artist",null,null,"apple_music_web:br:album:$id")
+        val playlistReleases = HomeShelf("Lançamentos das playlists",
+            listOf(album("101"),album("102")),catalogRole=CatalogShelfRole.GENRE_PLAYLIST_RELEASES)
+        val artistReleases = HomeShelf("Lançamentos dos artistas",
+            listOf(album("101"),album("103")),catalogRole=CatalogShelfRole.GENRE_ARTIST_RELEASES)
+        val playlistAlbums = HomeShelf("Álbuns das playlists",
+            listOf(album("101"),album("102"),album("103"),album("104")),
+            catalogRole=CatalogShelfRole.GENRE_PLAYLIST_ALBUMS)
+        val exactStyleAlbums = HomeShelf("Álbuns do estilo",listOf(album("101")),
+            catalogRole=CatalogShelfRole.GENRE_STYLE_ALBUMS)
+        val playlistSongs = HomeShelf("Músicas das playlists",
+            listOf(ShelfItem("Song","Artist",null,null,"apple_music_web:br:song:201")),
+            catalogRole=CatalogShelfRole.GENRE_PLAYLIST_SONGS)
+
+        val normalized = amsNormalizeStyleRails(
+            listOf(playlistAlbums,artistReleases,playlistReleases,exactStyleAlbums,playlistSongs),
+            emptySet(),
+        ).associateBy { it.title }
+
+        assertEquals(listOf("apple_music_web:br:album:101","apple_music_web:br:album:102"),
+            normalized.getValue("Lançamentos das playlists").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:album:103"),
+            normalized.getValue("Lançamentos dos artistas").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:album:104"),
+            normalized.getValue("Álbuns das playlists").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:album:101"),
+            normalized.getValue("Álbuns do estilo").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:song:201"),
+            normalized.getValue("Músicas das playlists").items.mapNotNull { it.browseId })
+    }
+
+    @Test fun albumDiscoveryContinuesWhenArtistDiversityIsStillBelowItsFloor() {
+        assertTrue(amsStyleNeedsAlbumDiscovery(albumCount=15,artistCount=7))
+        assertTrue(amsStyleNeedsAlbumDiscovery(albumCount=11,artistCount=8))
+        assertFalse(amsStyleNeedsAlbumDiscovery(albumCount=15,artistCount=8))
+    }
+
+    @Test fun recentReleaseShelfUsesExplicitOneYearFallbackAndRejectsAmbiguousOrFutureDates() {
+        val today = java.time.LocalDate.of(2026,12,14)
+        fun album(id: String, daysAgo: Long) = AppleMusicWebItem(
+            id,AppleMusicWebKind.ALBUM,"br","Album $id",artistName="Artist",
+            storeUrl="https://music.apple.com/br/album/album-$id/$id",
+            releaseDate=today.minusDays(daysAgo).toString(),
+        )
+        val recent = album("101",90)
+        val older = album("102",300)
+        val future = AppleMusicWebItem(
+            "103",AppleMusicWebKind.ALBUM,"br","Future",artistName="Artist",
+            storeUrl="https://music.apple.com/br/album/future/103",
+            releaseDate=today.plusDays(1).toString(),
+        )
+        val conflicting = album("104",50)
+        val conflictingDate = conflicting.copy(releaseDate=today.minusDays(60).toString())
+        val rows = listOf(recent,older,future,conflicting,conflictingDate)
+        val ids = rows.map { it.id }
+
+        val sixMonths = amsStyleRecentReleaseShelf(
+            ids,"br",rows,today=today,heading="Lançamentos",maxAgeDays=180,
+        )
+        val oneYear = amsStyleRecentReleaseShelf(
+            ids,"br",rows,today=today,heading="Lançamentos",maxAgeDays=365,
+        )
+
+        assertEquals(setOf("apple_music_web:br:album:101"),
+            sixMonths?.items.orEmpty().mapNotNull { it.browseId }.toSet())
+        assertEquals(setOf("apple_music_web:br:album:101","apple_music_web:br:album:102"),
+            oneYear?.items.orEmpty().mapNotNull { it.browseId }.toSet())
+    }
+
+    @Test fun droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit() {
+        val id = "pl.61c6956ec0f848dda593a2405a989ead"
+        val identity = AppleMusicWebItem(
+            id,AppleMusicWebKind.PLAYLIST,"br","Intense Focus Ambient Drone",
+            artistName="Nettwerk Records",
+            storeUrl="https://music.apple.com/br/playlist/intense-focus-ambient-drone/$id",
+            playlistType="editorial",
+        )
+        val card = ShelfItem(identity.title,"Nettwerk Records",null,null,identity.scopedId)
+
+        assertTrue(amsStyleCuratorPlaylistDetailMatches(identity,id,"br","drone",card))
+        val wrongTitle = identity.copy(title="Ambient Drone")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            wrongTitle,id,"br","drone",card.copy(title="Ambient Drone"),
+        ))
+        val wrongCredit = identity.copy(artistName="Another label")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            wrongCredit,id,"br","drone",card.copy(subtitle="Another label"),
+        ))
+        val wrongId = identity.copy(id="pl.unknown",
+            storeUrl="https://music.apple.com/br/playlist/intense-focus-ambient-drone/pl.unknown")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            wrongId,"pl.unknown","br","drone",card.copy(browseId=wrongId.scopedId),
+        ))
+        val nonEditorial = identity.copy(playlistType="external")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            nonEditorial,id,"br","drone",card,
+        ))
+    }
+
 }
