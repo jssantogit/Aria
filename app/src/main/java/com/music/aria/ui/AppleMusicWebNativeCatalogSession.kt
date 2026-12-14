@@ -2288,6 +2288,22 @@ internal class AppleMusicWebNativeCatalogSession(
             val exactArtistIds = exactArtists?.items.orEmpty().mapNotNull {
                 AppleMusicWebNativeRoute.parse(it.browseId)?.id
             }.toSet()
+            val searchArtistKindRows = artists.count { it.kind==AppleMusicWebKind.ARTIST }
+            val searchArtistMarketRows = artists.count {
+                it.kind==AppleMusicWebKind.ARTIST && it.storefront==storefront
+            }
+            val searchArtistRouteRows = artists.count {
+                it.kind==AppleMusicWebKind.ARTIST && it.storefront==storefront &&
+                    AppleMusicWebNativeRoute.parse(it.scopedId)!=null
+            }
+            val searchArtistIds = if (exactArtistIds.size < 8)
+                artists.filter { it.kind==AppleMusicWebKind.ARTIST && it.storefront==storefront &&
+                    AppleMusicWebNativeRoute.parse(it.scopedId)!=null }
+                    .map { it.id }.distinct().filterNot { it in exactArtistIds }.take(12)
+            else emptyList()
+            traceStyle(tag,"artist-search-candidate-pool","observed",
+                "rows=${artists.size}|artistKind=$searchArtistKindRows|storefront=$searchArtistMarketRows|" +
+                    "validNativeRoutes=$searchArtistRouteRows|selected=${searchArtistIds.size}|exactAlreadyKnown=${exactArtistIds.size}")
             val exactReleaseIds = exactReleases?.items.orEmpty().mapNotNull { it.browseId }.toSet()
             val directSongs = amsStyleSongShelf(songs,storefront,tag)
             val mergedPrior = amsMergeStyleMetadataShelf(exactAlbums,priorShelves,storefront)
@@ -2310,10 +2326,7 @@ internal class AppleMusicWebNativeCatalogSession(
                     exactAlbumEvidence=true, knownReleaseIds=exactReleaseIds + priorCoverage.releases, artistCache=artistCache,
                     exactAlbumIds=amsStyleVerifiedLinkedAlbumIds(combined.filter { it.id in provenIds },storefront),
                     exactSongArtistIds=amsStyleExactSongArtistIds(songs,storefront,tag),
-                    searchCandidateArtistIds=if (exactArtistIds.size < 8) artists
-                        .filter { it.kind==AppleMusicWebKind.ARTIST && it.storefront==storefront &&
-                            AppleMusicWebNativeRoute.parse(it.scopedId)!=null }
-                        .map { it.id }.distinct().take(12) else emptyList())) {
+                    searchCandidateArtistIds=searchArtistIds)) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                     is ProviderCallResult.Failed -> return@admitted enriched
