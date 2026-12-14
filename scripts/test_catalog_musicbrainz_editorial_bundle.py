@@ -119,6 +119,16 @@ class EditorialAdaptiveBundleTest(unittest.TestCase):
                         (self.output/"expected.properties").read_text(encoding="utf-8").splitlines())
         self.assertEqual(tag,properties["entry.0.tag"])
 
+    def test_rejects_expanded_cap_outside_recovery_scope(self):
+        self.diversity["categories"][0]["recommended_cap"]=2304
+        official={"jazz fusion":("jazz fusion",str(self.genre))}
+        with patch("catalog_musicbrainz_editorial_bundle.read_verified_workspace",
+                   return_value=(official,{})):
+            with self.assertRaisesRegex(ValueError,"unapproved overflow recovery"):
+                build_bundle(self.workspace,self.inventory,self.diversity,
+                             self.output,self.report,SNAPSHOT)
+        self.assertFalse(self.output.exists())
+
     def test_rejects_bundle_over_android_durable_payload_limit(self):
         payload=b"x"*11
         result=Build("fits",12,1,0,12,12,payload,
