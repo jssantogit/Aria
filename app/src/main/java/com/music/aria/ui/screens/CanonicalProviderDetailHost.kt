@@ -375,16 +375,22 @@ internal fun CanonicalProviderDetailHost(
             ?: applePage?.albumArtistDisplayName,
         appleArtistTracks = applePage?.artistTracks.orEmpty(),
         onAppleArtistTrackPlay = if (onCatalogLibraryCollection != null &&
-            !isDiscogs && !isAms && detailAuthorized &&
             page.type == com.music.aria.data.model.BrowseType.ARTIST &&
-            applePage?.page?.browseId == routeKey) ({ track ->
+            applePage?.page?.browseId == routeKey &&
+            ((isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true) ||
+                (!isDiscogs && !isAms && detailAuthorized))) ({ track ->
             val nativeTrack = NativeMetadataTrack(
                 key = track.key, title = track.title, credit = track.artistName,
                 trackNumber = null, discNumber = null, durationMs = track.durationMs,
                 artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
             )
             onCatalogLibraryCollection(routeKey, listOf(nativeTrack), true, false) {
-                viewModel.openAppleEditorialTrackAlbum(track)
+                if (isAms) {
+                    viewModel.appleMusicWebDetailNavigation.openTrackAlbum(nativeTrack) {
+                        android.widget.Toast.makeText(appContext, "Faixa indisponível na biblioteca.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } else viewModel.openAppleEditorialTrackAlbum(track)
             }
         }) else null,
         sourceArtistTracksRanked = applePage?.sourceArtistTracksRanked == true,

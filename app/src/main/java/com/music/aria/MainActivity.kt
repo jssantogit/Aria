@@ -4695,7 +4695,18 @@ private fun AriaApp(
                                             val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
                                             live != null && live.route.browseId == route && live.lease.isCurrent() &&
                                                 live.lease === entryAtTap?.lease &&
-                                                live.visible()?.let { page -> tracks.all { it in page.metadataTracks } } == true
+                                                live.visible()?.let { page ->
+                                                    tracks.all { native ->
+                                                        page.metadataTracks.any { it == native } ||
+                                                            page.artistTracks.any { source ->
+                                                                source.key == native.key &&
+                                                                    source.title == native.title &&
+                                                                    source.artistName == native.credit &&
+                                                                    source.durationMs == native.durationMs &&
+                                                                    source.recordingIsrc == native.recordingIsrc
+                                                            }
+                                                    }
+                                                } == true
                                         }
                                     }
                                 }
