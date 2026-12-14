@@ -217,6 +217,30 @@ internal data class AmsStyleCoverage(
 internal fun amsStyleNeedsAlbumDiscovery(albumCount: Int, artistCount: Int): Boolean =
     albumCount < AMS_STYLE_METADATA_TARGET || artistCount < 8
 
+/** A search-nominated artist is displayable only when its own native metadata
+ * independently confirms the exact style through the artist, a track or an album. */
+internal fun amsArtistSearchCandidateHasExactStyleEvidence(
+    identity: AppleMusicWebItem,
+    topSongs: List<AppleMusicWebItem>,
+    albums: List<AppleMusicWebItem>,
+    singlesAndEps: List<AppleMusicWebItem>,
+    featuredAlbums: List<AppleMusicWebItem>,
+    tag: String,
+    market: String,
+): Boolean {
+    if (identity.kind != AppleMusicWebKind.ARTIST || identity.storefront != market) return false
+    val exactArtist = identity.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
+    val exactSong = topSongs.any { row ->
+        row.kind == AppleMusicWebKind.SONG && row.storefront == market &&
+            row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
+    }
+    val exactAlbum = (albums + singlesAndEps + featuredAlbums).any { row ->
+        row.kind == AppleMusicWebKind.ALBUM && row.storefront == market &&
+            row.genreNames.any { appleMusicWebGenreNameMatches(it,tag) }
+    }
+    return exactArtist || exactSong || exactAlbum
+}
+
 /** Optional artist-owned enrichment is not a prerequisite when existing
  * verified modules already satisfy every floor. Direct exact evidence still
  * has its original semantics; combined coverage is only a request budget. */
@@ -618,7 +642,8 @@ internal fun amsStyleCuratorPlaylistDetailMatches(
     roomCard: ShelfItem?,
 ): Boolean {
     if (!amsStyleCuratorPlaylistIdentityMatches(identity,candidateId,market,roomCard)) return false
-    if (roomCard == null) return amsVerifiedStylePlaylistReference(identity,tag,market)
+    if (roomCard == null) return amsVerifiedStylePlaylistReference(identity,tag,market) ||
+        amsVerifiedProfessionalStylePlaylist(identity,tag,market)
     return amsExactStylePlaylistTitle(identity.title,tag) ||
         identity.genreNames.any { appleMusicWebGenreNameMatches(it,tag) } ||
         amsVerifiedProfessionalStylePlaylist(identity,tag,market)
@@ -1457,6 +1482,7 @@ internal class AppleMusicWebNativeCatalogSession(
         exactAlbumIds: List<String> = emptyList(),
         exactSongArtistIds: List<String> = emptyList(),
         verifiedPlaylistSongs: List<AppleMusicWebItem> = emptyList(),
+        searchCandidateArtistIds: List<String> = emptyList(),
     ): ProviderCallResult<PlaylistStyleEnrichment> {
         val shelves=mutableListOf<HomeShelf>()
         var incomplete=false
@@ -1478,9 +1504,15 @@ internal class AppleMusicWebNativeCatalogSession(
         val releasesUnderfilled=(knownReleaseIds+amsStyleCoverage(shelves,market).releases).size<4
         val recentArtists=if (releasesUnderfilled) amsRecentArtistNominations(admittedAlbums,
             if (exactAlbumEvidence) emptyList() else verifiedPlaylistSongs,market) else emptyList()
-        val artistIds=(seedArtistIds+recentArtists+albumArtists+
-            (if (exactAlbumEvidence) exactSongArtistIds else emptyList())).toMutableList()
+        val exactArtistNominations=(seedArtistIds+recentArtists+albumArtists+
+            (if (exactAlbumEvidence) exactSongArtistIds else emptyList())).distinct()
+        val searchArtistNominations = if (exactArtistNominations.size < 8)
+            searchCandidateArtistIds.distinct().filterNot { it in exactArtistNominations }.take(12)
+        else emptyList()
+        val artistIds=(exactArtistNominations+searchArtistNominations).toMutableList()
         val artistEvidence=mutableListOf<AppleMusicWebItem>()
+        var searchCandidateAdmitted=0
+        var searchCandidateRejected=0
         if (artistIds.distinct().size<8) {
             val alreadyLinked=admittedAlbums.filter { it.artistId in artistIds }.map { it.id }.toSet()
             val dateRank=admittedAlbums.groupBy { it.id }.mapValues { (_,rows) ->
@@ -1531,7 +1563,7 @@ internal class AppleMusicWebNativeCatalogSession(
                 ?.items.orEmpty().mapNotNull { it.browseId }).size
         val artistBudget=if (releasesUnderfilled) 36 else 24
         if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"artist-nominations","observed",
-            "albumArtists=${albumArtists.size}|recentRanked=${recentArtists.size}|distinct=${artistIds.distinct().size}|budget=$artistBudget")
+            "albumArtists=${albumArtists.size}|recentRanked=${recentArtists.size}|searchCandidates=${searchArtistNominations.size}|distinct=${artistIds.distinct().size}|budget=$artistBudget")
         for ((index,artistId) in artistIds.distinct().take(artistBudget).withIndex()) {
             val visibleArtistIds=amsStylePlaylistArtistCards(artistEvidence,market)?.items.orEmpty()
                 .mapNotNull { AppleMusicWebNativeRoute.parse(it.browseId)?.id }
@@ -1589,7 +1621,15 @@ internal class AppleMusicWebNativeCatalogSession(
                 null -> null
             }
             if (artist?.identity?.id==artistId && artist.identity.storefront==market) {
-                        artistEvidence += artist.identity
+                val isSearchNominee = artistId in searchArtistNominations
+                if (isSearchNominee && !amsArtistSearchCandidateHasExactStyleEvidence(
+                        artist.identity,artist.topSongs,artist.albums,artist.singlesAndEps,
+                        artist.featuredAlbums,tag,market)) {
+                    searchCandidateRejected++
+                    continue
+                }
+                if (isSearchNominee) searchCandidateAdmitted++
+                artistEvidence += artist.identity
                     featuredAlbums += artist.featuredAlbums.filter {
                         it.kind==AppleMusicWebKind.ALBUM && it.storefront==market &&
                             (it.artistId==null || it.artistId==artistId)
@@ -1613,6 +1653,8 @@ internal class AppleMusicWebNativeCatalogSession(
                 }
             }
         }
+        traceStyle(tag,"artist-search-candidates","observed",
+            "nominated=${searchArtistNominations.size}|admitted=$searchCandidateAdmitted|rejected=$searchCandidateRejected")
         if (styleQualityAudit != null || CatalogDecisionTrace.enabled()) traceStyle(tag,"artist-releases","observed","candidates=${artistReleases.distinctBy { it.id }.size}|dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }}|recent=${releaseCoverage()}|cursors=${releaseContinuations.size}")
         styleAudit?.invoke("artist-releases tag=$tag candidates=${artistReleases.distinctBy { it.id }.size} dated=${artistReleases.count { !it.releaseDate.isNullOrBlank() }} recent=${releaseCoverage()} cursors=${releaseContinuations.size}")
         if (releaseCoverage()<4) styleAudit?.invoke("artist-releases-dates tag=$tag rows="+artistReleases.distinctBy { it.id }.take(80).joinToString(";") { "${it.id}:${it.releaseDate}:${it.artistName}" })
@@ -2243,7 +2285,11 @@ internal class AppleMusicWebNativeCatalogSession(
                     exactAlbums?.items.orEmpty(),combined, exactArtistIds,
                     exactAlbumEvidence=true, knownReleaseIds=exactReleaseIds + priorCoverage.releases, artistCache=artistCache,
                     exactAlbumIds=amsStyleVerifiedLinkedAlbumIds(combined.filter { it.id in provenIds },storefront),
-                    exactSongArtistIds=amsStyleExactSongArtistIds(songs,storefront,tag))) {
+                    exactSongArtistIds=amsStyleExactSongArtistIds(songs,storefront,tag),
+                    searchCandidateArtistIds=if (exactArtistIds.size < 8) artists
+                        .filter { it.kind==AppleMusicWebKind.ARTIST && it.storefront==storefront &&
+                            AppleMusicWebNativeRoute.parse(it.scopedId)!=null }
+                        .map { it.id }.distinct().take(12) else emptyList())) {
                     ProviderCallResult.Denied -> return@admitted ProviderCallResult.Denied
                     ProviderCallResult.Stale -> return@admitted ProviderCallResult.Stale
                     is ProviderCallResult.Failed -> return@admitted enriched
