@@ -4237,9 +4237,8 @@ data class MusicBrainzGenreDiscoverySession(
                     dao.localRecordingIdentityEvidenceIds("musicbrainz-recording", it)
                 }.toSet()
                 val identity = com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository(database)
-                loaded.tracks.filter { it.recordingMbid in tagged }.distinctBy {
-                    it.recordingMbid
-                }.forEach { track ->
+                loaded.tracks.filter { it.recordingMbid?.let(tagged::contains) == true }
+                    .forEach { track ->
                     val mbid = track.recordingMbid ?: return@forEach
                     identity.verifyEmbeddedMusicBrainz(
                         com.music.aria.ui.screens.CatalogLibraryTrackReference(

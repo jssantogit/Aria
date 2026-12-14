@@ -1,6 +1,9 @@
 package com.music.aria.ui.screens
 
 import androidx.room.withTransaction
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.abs
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.LocalRecordingIdentityEvidenceEntity
 import com.music.aria.data.catalog.SpotifyCanonicalAssetCandidate
@@ -43,6 +46,7 @@ internal class CatalogLibraryLocalIdentityRepository(
                     dao.mediaAssetById(it.mediaAssetId) == null
                 } || (observedIds.isNotEmpty() && observedIds.single() != selected)
             ) return@withTransaction null
+            if (!metadataAgrees(reference, selected)) return@withTransaction null
             selected
         }
 
@@ -213,6 +217,27 @@ internal class CatalogLibraryLocalIdentityRepository(
             )
         })
         return recordingId
+    }
+
+    private suspend fun metadataAgrees(
+        reference: CatalogLibraryTrackReference,
+        recordingId: String,
+    ): Boolean {
+        val hasAnyMetadata = reference.title.isNotBlank() ||
+            reference.artist.isNotBlank() || reference.durationMs != null
+        if (!hasAnyMetadata) return true
+        if (reference.title.isBlank() || reference.artist.isBlank()) return false
+        val recording = dao.recordingById(recordingId) ?: return false
+        fun normalized(value: String): String =
+            Normalizer.normalize(value.trim(), Normalizer.Form.NFKC)
+                .replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+        if (normalized(recording.title) != normalized(reference.title) ||
+            normalized(recording.artistDisplay) != normalized(reference.artist)
+        ) return false
+        val expectedDuration = reference.durationMs?.takeIf { it > 0 }
+        return expectedDuration == null || recording.durationMs?.let {
+            it > 0 && abs(it.toDouble() - expectedDuration.toDouble()) <= 2_000
+        } == true
     }
 
     private suspend fun sourceIdentityEvidence(

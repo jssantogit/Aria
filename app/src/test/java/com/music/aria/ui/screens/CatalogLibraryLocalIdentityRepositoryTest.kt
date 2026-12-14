@@ -46,6 +46,7 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertEquals("recording", repo.resolveLocalRecordingId(reference))
             assertEquals("recording", CatalogLibraryLocalIdentityRepository(db).trustedRecordingId(
                 reference.copy(title = "", artist = "", durationMs = null, isrc = null)))
+            assertNull(repo.trustedRecordingId(reference.copy(title = "Magnetic (Live)")))
             // No fabricated global ExternalIdentity or canonical merge.
             assertNull(db.catalogDao().entityIdForExternalIdentity("apple_music_web", "recording", reference.externalId))
             db.catalogDao().upsertMediaAssetTags(MediaAssetTagsEntity("recording-asset", null, null,
@@ -120,10 +121,12 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.verifyEmbeddedMusicBrainz(ref.copy(title = "Magnetic (Live)")))
             assertEquals("r", repo.verifyEmbeddedMusicBrainz(ref))
             assertEquals("r", repo.trustedRecordingId(ref.copy(durationMs = null)))
+            assertNull(repo.trustedRecordingId(ref.copy(title = "Magnetic (Live)")))
             // A source-owned playlist may omit duration. The embedded MBID,
             // exact title and artist still corroborate a unique local Recording.
             val noDuration = CatalogLibraryTrackReference("musicbrainz", mbid, "Magnetic", "ILLIT")
             assertEquals("r", CatalogLibraryLocalIdentityRepository(db).verifyEmbeddedMusicBrainz(noDuration))
+            assertEquals("r", db.catalogDao().musicBrainzRecordingIds(listOf(mbid)).single().recordingId)
             assertEquals(listOf(mbid), db.catalogDao().musicBrainzRecordingMbidsWithPersonalAssets(
                 listOf(mbid), listOf("local-mediastore")))
         } finally { db.close() }
