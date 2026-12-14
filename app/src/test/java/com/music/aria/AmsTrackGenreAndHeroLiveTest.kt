@@ -215,6 +215,15 @@ class AmsTrackGenreAndHeroLiveTest {
             AppleMusicWebEditorialGateway(AppleMusicWebCatalog(AppleMusicWebPolicyTransport(
                 admission = RateLimitedProviderTransport { gate })),policy)
         }
+        // The quality sink is aggregate-only (no source IDs, titles or URLs).
+        session.styleQualityAudit = { println("AMS_STYLE_STAGE|$it") }
+        session.styleAudit = { observation ->
+            if (observation.startsWith("playlist-rejected") ||
+                observation.startsWith("playlist-admitted")) {
+                println("AMS_STYLE_PLAYLIST|" +
+                    observation.replace(Regex("\\bid=[^ |]+"), "id=redacted"))
+            }
+        }
         for (tag in tags) {
             if (!com.music.aria.ui.appleMusicWebGenreSupported(tag)) {
                 println("AMS_EDITORIAL_AUDIT|tag=$tag|read=not_configured|coverage=unknown")
