@@ -2795,6 +2795,41 @@ private fun AriaApp(
     // Public recording metadata is a detail-only destination, not a local
     // RecordingId or a synthetic media item. Reuse the native recording shell.
     var communityMetadataRecording by remember { mutableStateOf<CanonicalCatalogSearchRow?>(null) }
+    fun tryCurrentMusicBrainzSearchPlayback(
+        mbid: String,
+        intent: CanonicalCollectionIntent,
+        expected: CanonicalCatalogSearchRow? = null,
+    ): Boolean {
+        val row = viewModel.currentMusicBrainzSearchRecording(mbid) ?: return false
+        fun sameRecording(candidate: CanonicalCatalogSearchRow?) =
+            candidate != null && candidate.musicBrainzId == row.musicBrainzId &&
+                candidate.title == row.title && candidate.subtitle == row.subtitle &&
+                candidate.durationMs == row.durationMs
+        if (expected != null && !sameRecording(expected)) return false
+        if (selectedTab != TAB_SEARCH || showSettings ||
+            CastController.state.value.casting || ListenTogether.state.value.inParty) return false
+        val queryAtTap = viewModel.query.value
+        val generation = ++playRequestGeneration
+        executeCatalogLibraryTrack(
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", mbid, row.title, row.subtitle.orEmpty(), row.durationMs,
+            ),
+            intent,
+            {
+                generation == playRequestGeneration && selectedTab == TAB_SEARCH &&
+                    !showSettings && viewModel.query.value == queryAtTap &&
+                    sameRecording(viewModel.currentMusicBrainzSearchRecording(mbid)) &&
+                    !CastController.state.value.casting && !ListenTogether.state.value.inParty
+            },
+            {
+                if (row.hasCatalogedAsset) executeMusicBrainzCatalog(mbid, intent)
+                else if (intent == CanonicalCollectionIntent.PLAY_NOW) communityMetadataRecording = row
+                else android.widget.Toast.makeText(context, "Faixa indisponível na biblioteca.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            },
+        )
+        return true
+    }
     // Home/Explore Apple cards use the existing Search-owned Apple detail.
     // Track the original tab so album back restores its origin, not Search.
     LaunchedEffect(selectedTab) {
@@ -5644,7 +5679,11 @@ private fun AriaApp(
                                 heldCatalogSearchOrigin = LongPressOrigin.consume()
                                 heldCatalogSearchRow = row
                             },
-                            onCanonicalRecordingInfo = { communityMetadataRecording = it },
+                            onCanonicalRecordingInfo = { row ->
+                                if (!tryCurrentMusicBrainzSearchPlayback(
+                                        row.musicBrainzId, CanonicalCollectionIntent.PLAY_NOW, row,
+                                    )) communityMetadataRecording = row
+                            },
                             onCanonicalBack = viewModel::backCanonicalCatalogEntry,
                             onCanonicalLoadMore = viewModel::loadMoreCanonicalDetail,
                             canonicalLoadingMore = viewModel.canonicalLoadingMore.collectAsStateWithLifecycle().value,
@@ -5652,10 +5691,12 @@ private fun AriaApp(
                             canonicalSearchHasMore = viewModel.canonicalSearchHasMore.collectAsStateWithLifecycle().value,
                             canonicalSearchLoadingMore = viewModel.canonicalSearchLoadingMore.collectAsStateWithLifecycle().value,
                             onCanonicalPlay = { mbid ->
-                                executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.PLAY_NOW)
+                                if (!tryCurrentMusicBrainzSearchPlayback(mbid, CanonicalCollectionIntent.PLAY_NOW))
+                                    executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.PLAY_NOW)
                             },
                             onCanonicalAddToQueue = { mbid ->
-                                executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.ADD_TO_QUEUE)
+                                if (!tryCurrentMusicBrainzSearchPlayback(mbid, CanonicalCollectionIntent.ADD_TO_QUEUE))
+                                    executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.ADD_TO_QUEUE)
                             },
                             serverResults = viewModel.serverResults.collectAsStateWithLifecycle().value,
                             onServerPlay = { row ->
