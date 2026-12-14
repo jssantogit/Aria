@@ -26,7 +26,6 @@ jobs:
       MB_FINGERPRINT: D5E63B4BDCCE195642948684B8FC2375C777580F
       EXPORTER_SHA: 9948341cc7d8a023e3c58cfc3b69f6a3515cb509
       PYTHONDONTWRITEBYTECODE: '1'
-      ARIA_MB_BZIP2_DECODER: lbzip2
       ARIA_MB_BZIP2_THREADS: '2'
     steps:
       - uses: actions/checkout@v4
@@ -223,6 +222,8 @@ jobs:
         if: steps.select.outputs.action == 'generate'
         env:
           BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}
+          ARIA_MB_BZIP2_DECODER: ${{ steps.select.outputs.bootstrap == 'true' && 'bzip2' || 'lbzip2' }}
+          ARIA_MB_BZIP2_THREADS: '2'
         run: |
           set -euo pipefail
           if [ "$BOOTSTRAP" = true ]; then
