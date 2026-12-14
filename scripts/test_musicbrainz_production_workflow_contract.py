@@ -50,13 +50,20 @@ class MusicBrainzProductionWorkflowContractTest(unittest.TestCase):
     def test_packed_proof_stays_outside_canonical_bundle_before_publish(self):
         packed = 'packed="$RUNNER_TEMP/bundle-$ARIA_MB_SHARD_BUNDLE_COUNT.bin"'
         publisher = 'python3 scripts/aria_index_release.py publish "${transport[@]}"'
-        self.assertIn(packed, self.text)
+        auth = self.text.split("- name: Authenticate candidate for Kotlin proof with ephemeral key", 1)[1].split(
+            "- name: Kotlin roundtrip; new snapshots require current live evidence", 1)[0]
+        self.assertIn(packed, auth)
+        self.assertIn('python3 scripts/aria_index_packed_transport.py --source "$bundle" --destination "$packed" --count "$ARIA_MB_SHARD_BUNDLE_COUNT"', auth)
         self.assertIn(publisher, self.text)
         self.assertLess(self.text.index(packed), self.text.index(publisher))
         self.assertIn('if [ -n "${ARIA_MB_PACKED_PROOF:-}" ]; then rm -f "$ARIA_MB_PACKED_PROOF"; fi', self.text)
 
     def test_bootstrap_and_adaptive_exporters_are_separated(self):
-        self.assertIn('if [ "$BOOTSTRAP" = true ]; then', self.text)
+        generate = self.text.split("- name: Generate candidate against exact official snapshot", 1)[1].split(
+            "- name: Authenticate candidate for Kotlin proof with ephemeral key", 1)[0]
+        self.assertIn("BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}", generate)
+        self.assertIn("ARIA_MB_BZIP2_DECODER:", generate)
+        self.assertIn('if [ "$BOOTSTRAP" = true ]; then', generate)
         publish = self.text.split("- name: Publish verified private draft after complete readback", 1)[1].split(
             "- name: Verify published generation independently with reader credential", 1)[0]
         self.assertIn("BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}", publish)
