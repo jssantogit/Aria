@@ -4267,6 +4267,50 @@ data class MusicBrainzGenreDiscoverySession(
         return gate.accept(ticket)
     }
 
+    /** Resolve a public playlist only after an explicit long-press menu action.
+     * The snapshot is read-only, bounded, and tied to the current ListenBrainz lease. */
+    internal suspend fun loadPublicPlaylistPlaybackSnapshot(
+        selected: ListenBrainzPublicPlaylist,
+    ): com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot? {
+        if (com.music.aria.data.catalog.metadata.publicPlaylistMbid(selected.browseId) != selected.mbid)
+            return null
+        val owner = ProviderRuntime.gateOrNull() ?: return null
+        val lease = ProviderReadLease.acquire(owner, listOf(
+            ProviderCapability.PUBLIC_PLAYLISTS to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return null
+        fun current() = lease.isCurrent() && ProviderRuntime.gateOrNull() === owner
+        val job = currentCoroutineContext()[Job] ?: return null
+        val unregister = lease.cancelJobOnRevoke(job)
+        try {
+            if (!current()) return null
+            val detail = withContext(Dispatchers.IO) {
+                publicPlaylistClient.detail(selected)
+            } ?: return null
+            val limit = com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+            // Never present a truncated public playlist as a complete collection.
+            if (!current() || detail.playlist.mbid != selected.mbid ||
+                detail.tracks.isEmpty() || detail.sourceTrackCount != detail.tracks.size ||
+                detail.tracks.size > limit
+            ) return null
+            val references = detail.tracks.mapNotNull { track ->
+                val mbid = track.recordingMbid?.takeIf {
+                    com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it)
+                } ?: return@mapNotNull null
+                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                    "musicbrainz", mbid, track.title, track.artist,
+                )
+            }
+            if (!current() || references.isEmpty()) return null
+            return com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot(references, ::current)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        } finally {
+            unregister()
+        }
+    }
+
     internal fun loadCanonicalPublicPlaylistDetail(selected: ListenBrainzPublicPlaylist) {
         val startedNanos = System.nanoTime()
         val generation = publicPlaylistDetailEpoch.next()
