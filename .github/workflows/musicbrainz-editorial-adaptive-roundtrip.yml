@@ -1,4 +1,5 @@
 name: MusicBrainz editorial adaptive bundle roundtrip
+# Retry checkpoint: adaptive sample fixture syntax corrected.
 on:
   push:
     branches:
