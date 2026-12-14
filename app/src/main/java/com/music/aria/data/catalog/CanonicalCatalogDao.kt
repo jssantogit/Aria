@@ -82,6 +82,11 @@ internal data class CanonicalMusicBrainzLocalAssetClaim(
     val provider: String,
 )
 
+internal data class CanonicalMusicBrainzRecordingIdRow(
+    val musicBrainzId: String,
+    val recordingId: String,
+)
+
 internal data class CanonicalRecordingAlbumArtistRow(
     val recordingId: String,
     val releaseId: String,
@@ -1715,6 +1720,30 @@ internal interface CanonicalCatalogDao {
     suspend fun searchKnownMusicBrainzPersonalRecordings(
         query: String, limit: Int, personalProviderKeys: List<String>,
     ): List<com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit>
+
+    /** Resolve exact MusicBrainz Recording IDs to canonical rows. Conflicting
+     * claims from canonical identities and verified local file evidence remain
+     * multiple rows so callers can reject ambiguity instead of choosing one. */
+    @Query("""
+        SELECT identity.externalId AS musicBrainzId, identity.entityId AS recordingId
+        FROM catalog_external_identity identity
+        WHERE identity.provider = 'musicbrainz'
+          AND identity.entityType = 'recording'
+          AND identity.externalId IN (:mbids)
+        UNION
+        SELECT evidence.externalId AS musicBrainzId, asset.recordingId AS recordingId
+        FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = 'verified-provider:musicbrainz'
+          AND evidence.externalId IN (:mbids)
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+    """)
+    suspend fun musicBrainzRecordingIds(
+        mbids: List<String>,
+    ): List<CanonicalMusicBrainzRecordingIdRow>
 
     /** Catalogued renditions are evidence, not a guarantee of account access. */
     @Query(

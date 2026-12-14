@@ -196,19 +196,34 @@ internal suspend fun canonicalNormalPlaylistSelectedRows(
     val keys = activeCanonicalPlaylistProviderKeys(app, sourceProviderKey)
     val dao = CanonicalCatalogDatabase.get(app).catalogDao()
     val distinctIds = ids.distinct()
-    val recordings = distinctIds.chunked(400).flatMap { dao.recordingsByIds(it) }
+    // Saved playlists normally contain canonical RecordingIds. Public
+    // MusicBrainz playlists contain Recording MBIDs; resolve those only through
+    // an existing canonical identity or a fingerprint-current verified local
+    // file alias. Raw embedded tags never become playable by themselves.
+    val directIds = dao.recordingsByIds(distinctIds).mapTo(HashSet()) { it.id }
+    val mbidClaims = distinctIds.chunked(400).flatMap { dao.musicBrainzRecordingIds(it) }
+    val claimsById = mbidClaims.groupBy { it.musicBrainzId }
+    val canonicalIdByRequestedId = distinctIds.associateWith { requested ->
+        val claims = (listOf(requested).takeIf { directIds.contains(requested) }.orEmpty() +
+            claimsById[requested].orEmpty().map { it.recordingId }).distinct()
+        claims.singleOrNull()
+    }
+    val recordingIds = canonicalIdByRequestedId.values.filterNotNull().distinct()
+    val recordings = recordingIds.chunked(400).flatMap { dao.recordingsByIds(it) }
     // A recording can survive in the canonical DB after its chosen source
     // disappears. Metadata alone must not mark it as playable/available.
-    val available = if (keys.isEmpty()) emptySet() else distinctIds.chunked(400)
+    val available = if (keys.isEmpty()) emptySet() else recordingIds.chunked(400)
         .flatMap { dao.browseAssetsForRecordingIds(keys, it) }
         .mapTo(HashSet()) { it.recordingId }
     val indexed = canonicalNormalRows(dao, recordings, keys).associateBy { it.id }
     val labels = CatalogMetadataRecordingLabelRepository.get(app).labels.value
         .associateBy { it.recordingId }
-    ids.map { id ->
-        // Saved MusicBrainz metadata remains visible without claiming it is playable.
-        val unavailable = metadataOnlyUnavailablePlaylistRow(id, labels[id])
-        if (id in available) indexed[id] ?: unavailable else unavailable
+    ids.map { requested ->
+        val canonicalId = canonicalIdByRequestedId[requested]
+        val unavailable = metadataOnlyUnavailablePlaylistRow(requested, canonicalId?.let(labels::get))
+        if (canonicalId != null && canonicalId in available)
+            indexed[canonicalId]?.copy(id = requested) ?: unavailable
+        else unavailable
     }
 }
 

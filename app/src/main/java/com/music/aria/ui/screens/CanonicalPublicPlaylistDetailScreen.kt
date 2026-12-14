@@ -108,7 +108,7 @@ internal fun CanonicalPublicPlaylistDetailScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onRetry: () -> Unit,
-    onVerifiedRecordingPlay: (String) -> Unit,
+    onRecordingPlay: (ListenBrainzPublicPlaylistTrack) -> Unit,
     searching: Boolean = false,
     onSearchingChange: (Boolean) -> Unit = {},
     query: String = "",
@@ -179,8 +179,9 @@ internal fun CanonicalPublicPlaylistDetailScreen(
     ) {
         value = if (ids.isEmpty()) emptyList() else try {
             withContext(Dispatchers.IO) {
-                canonicalNormalPlaylistSelectedRows(context, ids)
-                    .filter { it.isAvailablePlaylistMember() }
+                canonicalNormalPlaylistSelectedRows(
+                    context, ids, CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER,
+                ).filter { it.isAvailablePlaylistMember() }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { emptyList() }
@@ -218,7 +219,10 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                 onPreviewClick = if (heldMetadataTrack?.first?.let { it in availableIds } == true) {
                     { chosen ->
                         dismissHeldMetadata()
-                        onVerifiedRecordingPlay(chosen.first)
+                        entries.firstOrNull {
+                            it.recordingMbid == chosen.first && it.title == chosen.second &&
+                                it.artist == chosen.third
+                        }?.let(onRecordingPlay)
                     }
                 } else null,
             ) { (recording, title, artist) ->
@@ -341,7 +345,7 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                     NativeDetailTrackRowLayout(
                         modifier = Modifier.heightIn(min = 68.dp),
                         onClick = if (playable && recordingId != null)
-                            ({ onVerifiedRecordingPlay(recordingId) }) else null,
+                            ({ onRecordingPlay(entry) }) else null,
                         onLongPress = if (recordingId?.let(::isVerifiedCatalogRecordingId) == true)
                             ({
                                 LongPressOrigin.consume()?.let { origin ->

@@ -4385,10 +4385,34 @@ private fun AriaApp(
                             contentPadding = listPadding,
                             onBack = { openedPublicPlaylist = null },
                             onRetry = viewModel::loadCanonicalPublicPlaylistDetail,
-                            onVerifiedRecordingPlay = { recordingId ->
-                                executeMusicBrainzCatalog(
-                                    recordingId, CanonicalCollectionIntent.PLAY_NOW,
-                                )
+                            onRecordingPlay = { track ->
+                                val mbid = track.recordingMbid
+                                if (mbid != null) {
+                                    val tabAtTap = selectedTab
+                                    val playlistAtTap = openedPublicPlaylist?.mbid
+                                    val generation = ++playRequestGeneration
+                                    executeCatalogLibraryTrack(
+                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            "musicbrainz", mbid, track.title, track.artist,
+                                        ),
+                                        CanonicalCollectionIntent.PLAY_NOW,
+                                        {
+                                            generation == playRequestGeneration &&
+                                                selectedTab == tabAtTap &&
+                                                openedPublicPlaylist?.mbid == playlistAtTap &&
+                                                (viewModel.canonicalPublicPlaylistDetail.value
+                                                    as? UiState.Success)?.data?.tracks?.contains(track) == true &&
+                                                !CastController.state.value.casting &&
+                                                !ListenTogether.state.value.inParty
+                                        },
+                                        {
+                                            android.widget.Toast.makeText(
+                                                context, "Faixa indisponível na biblioteca.",
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            ).show()
+                                        },
+                                    )
+                                }
                             },
                             searching = publicPlaylistSearching,
                             onSearchingChange = { publicPlaylistSearching = it },

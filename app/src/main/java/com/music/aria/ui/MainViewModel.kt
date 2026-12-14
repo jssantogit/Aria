@@ -4219,12 +4219,43 @@ data class MusicBrainzGenreDiscoverySession(
         publicPlaylistDetailJob = viewModelScope.launch(Dispatchers.IO) {
             val details = publicPlaylistClient.detail(selected)
             if (!publicPlaylistDetailEpoch.isCurrent(generation)) return@launch
-            _canonicalPublicPlaylistDetail.value = if (details != null)
-                UiState.Success(details)
-            else UiState.Error("Não foi possível carregar esta playlist pública.")
-            recordCanonicalLoadTiming("playlist_detail_ready", startedNanos,
-                details?.tracks?.size ?: 0)
-            val loaded = details ?: return@launch
+            val loaded = details ?: run {
+                _canonicalPublicPlaylistDetail.value = UiState.Error(
+                    "Não foi possível carregar esta playlist pública.",
+                )
+                recordCanonicalLoadTiming("playlist_detail_ready", startedNanos, 0)
+                return@launch
+            }
+            // A public playlist's exact MBID, title and artist can corroborate
+            // an existing embedded Recording tag. This is local-only: no
+            // MusicBrainz request, title-based alias, or canonical merge.
+            try {
+                val database = CanonicalCatalogDatabase.get(getApplication<Application>())
+                val dao = database.catalogDao()
+                val mbids = loaded.tracks.mapNotNull { it.recordingMbid }.distinct()
+                val tagged = mbids.chunked(400).flatMap {
+                    dao.localRecordingIdentityEvidenceIds("musicbrainz-recording", it)
+                }.toSet()
+                val identity = com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository(database)
+                loaded.tracks.filter { it.recordingMbid in tagged }.distinctBy {
+                    it.recordingMbid
+                }.forEach { track ->
+                    val mbid = track.recordingMbid ?: return@forEach
+                    identity.verifyEmbeddedMusicBrainz(
+                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                            "musicbrainz", mbid, track.title, track.artist,
+                        ),
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The public playlist remains readable even if local indexing
+                // is unavailable; it simply won't advertise unverified audio.
+            }
+            if (!publicPlaylistDetailEpoch.isCurrent(generation)) return@launch
+            _canonicalPublicPlaylistDetail.value = UiState.Success(loaded)
+            recordCanonicalLoadTiming("playlist_detail_ready", startedNanos, loaded.tracks.size)
             // Display the JSPF immediately. Covers enrich asynchronously from
             // exact Recording MBIDs, never a title-based search or an audio source.
             // Shared ListenBrainz budget spaces requests without blocking the UI.
