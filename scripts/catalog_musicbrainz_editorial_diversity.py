@@ -42,19 +42,12 @@ def diversity(db, label, minimum_votes, expected):
 def release_group_diversity(db, label, minimum_votes, expected):
     """Measure official Album/EP/Single release-group coverage without exporting IDs."""
     rows = db.execute("""
-        SELECT f.recording, rg.id, rgpt.name
+        SELECT f.recording, g.release_group, g.primary_type
         FROM tag t
         JOIN fast_association f ON f.tag=t.id
-        JOIN track tr ON tr.recording=f.recording
-        JOIN medium m ON m.id=tr.medium
-        JOIN "release" rel ON rel.id=m.release
-        JOIN release_status rs ON rs.id=rel.status AND rs.name='Official'
-        JOIN release_group rg ON rg.id=rel.release_group
-        JOIN release_group_primary_type rgpt ON rgpt.id=rg.type
+        JOIN recording_release_group g ON g.recording=f.recording
         WHERE t.name=? AND f.votes>=?
-          AND tr.position>0 AND tr.is_data_track=0
-          AND rgpt.name IN ('Album','EP','Single')
-        GROUP BY f.recording,rg.id,rgpt.name
+        GROUP BY f.recording,g.release_group,g.primary_type
     """, (label, minimum_votes))
     recordings = set()
     per_group = Counter()
@@ -92,7 +85,7 @@ def release_group_diversity(db, label, minimum_votes, expected):
         "max_recordings_per_release_group": largest,
         "largest_release_group_share": round(largest/expected, 6) if expected else None,
         "max_recordings_per_album_group": largest_album,
-        "largest_album_group_share": round(largest_album/expected, 6) if expected else None,
+        "largest_album_group_share": round(largest_album/expected, 6) if album_sizes else None,
     }
 
 
