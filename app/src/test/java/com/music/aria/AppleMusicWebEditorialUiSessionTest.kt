@@ -873,6 +873,20 @@ class AppleMusicWebEditorialUiSessionTest {
         ))
     }
 
+    @Test fun linkedExactAlbumsRemainEligibleForBoundedGuestArtistDiscovery() {
+        val known = listOf("1","2","3","4","5","6")
+        assertEquals(listOf("1","2","3","4"),
+            amsStyleArtistAlbumDetailIds(emptyList(),known,known.toSet(),true))
+        assertEquals(emptyList<String>(),
+            amsStyleArtistAlbumDetailIds(emptyList(),known,known.toSet(),false))
+        val unresolved = (10..35).map { it.toString() }
+        val result = amsStyleArtistAlbumDetailIds(
+            unresolved + unresolved,known + unresolved,known.toSet(),true,
+        )
+        assertEquals(unresolved.take(18) + known.take(4),result)
+        assertEquals(result.size,result.distinct().size)
+    }
+
     @Test fun exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists() {
         val exactTrack = AppleMusicWebItem(
             "301",AppleMusicWebKind.SONG,"br","Ambient Techno Track",
