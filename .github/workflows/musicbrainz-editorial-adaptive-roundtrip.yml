@@ -250,6 +250,8 @@ jobs:
           name: musicbrainz-editorial-adaptive-roundtrip-aggregate
           path: |
             ${{ runner.temp }}/editorial-reports/adaptive-bundle.json
+            ${{ runner.temp }}/editorial-reports/diversity.json
+            ${{ runner.temp }}/editorial-reports/inventory.json
             ${{ runner.temp }}/editorial-reports/roundtrip-verified.txt
           if-no-files-found: error
           retention-days: 14
