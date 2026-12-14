@@ -788,6 +788,7 @@ class AppleMusicWebEditorialUiSessionTest {
         )
         val card = ShelfItem(identity.title,"Nettwerk Records",null,null,identity.scopedId)
 
+        assertTrue(amsVerifiedProfessionalStylePlaylist(identity,"drone","br"))
         assertTrue(amsStyleCuratorPlaylistDetailMatches(identity,id,"br","drone",card))
         // The curated-room path may not carry the original room card into the
         // detail validator; the exact native professional seed remains valid.
