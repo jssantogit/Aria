@@ -99,13 +99,11 @@ def main():
     if inventory["snapshot"] != diversity["snapshot"]:
         raise ValueError("inventory/diversity snapshot mismatch")
     live, diverse = select(properties, inventory, diversity, args.live_count, args.diversity_count)
-    with args.env.open("a", encoding="utf-8") as env:
-        env.write("ARIA_MB_SHARD_BUNDLE_COUNT=" + properties["entries"] + "\n")
-        env.write(f"ARIA_MB_SHARD_LIVE_COUNT={len(live)}\n")
-        env.write("ARIA_MB_SHARD_LIVE_TAGS=" + "|".join(live) + "\n")
-        env.write(f"ARIA_MB_SHARD_DIVERSITY_COUNT={len(diverse)}\n")
-        env.write("ARIA_MB_SHARD_DIVERSITY_TAGS=" + "|".join(diverse) + "\n")
-    print("MB_ADAPTIVE_LIVE_SAMPLE " + json.dumps({
+    by_route = {row["route"]: row for row in diversity["categories"]}
+    tags = {item["mb_query_candidate"]: by_route[item["route"]]
+            for item in inventory["categories"] if item.get("mbid") is not None
+            and by_route[item["route"]].get("recommended_target") is not None}
+    report = {
           "entries":int(properties["entries"]),
           "live_sample_size":len(live),
           "diversity_sample_size":len(diverse),
@@ -114,7 +112,14 @@ def main():
               "release_groups":tags[tag]["recommended_release_group_diversity"]["distinct_release_groups"],
               "album_groups":tags[tag]["recommended_release_group_diversity"]["distinct_album_groups"]}
               for tag in diverse],
-          }, sort_keys=True))
+          }
+    with args.env.open("a", encoding="utf-8") as env:
+        env.write("ARIA_MB_SHARD_BUNDLE_COUNT=" + properties["entries"] + "\n")
+        env.write(f"ARIA_MB_SHARD_LIVE_COUNT={len(live)}\n")
+        env.write("ARIA_MB_SHARD_LIVE_TAGS=" + "|".join(live) + "\n")
+        env.write(f"ARIA_MB_SHARD_DIVERSITY_COUNT={len(diverse)}\n")
+        env.write("ARIA_MB_SHARD_DIVERSITY_TAGS=" + "|".join(diverse) + "\n")
+    print("MB_ADAPTIVE_LIVE_SAMPLE " + json.dumps(report, sort_keys=True))
 
 
 if __name__ == "__main__":
