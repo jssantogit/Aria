@@ -172,4 +172,33 @@ class CatalogLibraryPlaybackGateTest {
             candidateLimit = 500))
         assertNull(uniqueCatalogLocalMetadataRecording(ref, List(500) { row }, candidateLimit = 500))
     }
+
+    @Test
+    fun identityRevokedDuringAssetPlanningNeverReachesQueue() = runBlocking {
+        var linked = true
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { if (linked) "recording" else null },
+            browseSelected = { linked = false; library("recording") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(gate.plan(ref, CanonicalCollectionIntent.PLAY_NOW))
+    }
+
+    @Test
+    fun changedCollectionIdentityCannotSubmitAnEarlierSelection() = runBlocking {
+        val second = ref.copy(externalId = "second")
+        var changed = false
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = {
+                if (it == second) "b" else if (changed) "different" else "a"
+            },
+            browseSelected = { ids ->
+                changed = true
+                CanonicalBrowseLibrary(ids.flatMap { library(it).tracks })
+            },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(gate.planCollection(listOf(ref, second), CanonicalCollectionIntent.ADD_TO_QUEUE,
+            requireFirst = false))
+    }
 }
