@@ -78,6 +78,7 @@ class PrivateReleaseTransactionTest(unittest.TestCase):
         self.uploaded = {}
         self.tags = []
         self.corrupt = False
+        self.wrong_size = False
 
     def openssl(self, *args):
         subprocess.run(["openssl", *map(str,args)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -92,11 +93,11 @@ class PrivateReleaseTransactionTest(unittest.TestCase):
             self.uploaded = {Path(p).name: Path(p).read_bytes() for p in args[3:]}
         elif args[:2] == ("release", "view"):
             return json.dumps({**self.tags[-1], "assets": [
-                {"name": n, "size": len(b)} for n,b in self.uploaded.items()]})
+                {"name": n, "size": len(b) + int(self.wrong_size)} for n,b in self.uploaded.items()]})
         elif args[:2] == ("release", "download"):
             root = Path(args[args.index("--dir") + 1])
             for n,b in self.uploaded.items():
-                if self.corrupt and n == "shard-0.bin":
+                if self.corrupt and (n == "shard-0.bin" or n.startswith("bundle-")):
                     b = b[:-1] + bytes([b[-1] ^ 1])
                 (root / n).write_bytes(b)
         elif args[:2] == ("release", "edit"):
@@ -148,6 +149,30 @@ class PrivateReleaseTransactionTest(unittest.TestCase):
             self.assertNotIn(("release","edit"), self.calls)
             with self.assertRaises(ValueError):
                 needs_generation(2)
+
+    def test_corrupt_packed_draft_never_promotes(self):
+        self.corrupt = True
+        with patch("aria_index_release.gh", side_effect=self.fake_gh):
+            with self.assertRaises(ValueError):
+                publish(self.bundle, self.trust, "synthetic packed corruption", packed=True)
+            self.assertNotIn(("release","edit"), self.calls)
+            with self.assertRaises(ValueError):
+                needs_generation(2)
+
+    def test_packed_preparation_failure_does_not_create_remote_draft(self):
+        with patch("aria_index_release.gh", side_effect=self.fake_gh), \
+             patch("aria_index_release.pack", side_effect=ValueError("local preparation failed")):
+            with self.assertRaisesRegex(ValueError, "local preparation failed"):
+                publish(self.bundle, self.trust, "synthetic local failure", packed=True)
+            self.assertNotIn(("release","create"), self.calls)
+            self.assertTrue(needs_generation(2))
+
+    def test_advertised_size_mismatch_blocks_promotion(self):
+        self.wrong_size = True
+        with patch("aria_index_release.gh", side_effect=self.fake_gh):
+            with self.assertRaisesRegex(ValueError, "download asset size or type mismatch"):
+                publish(self.bundle, self.trust, "synthetic metadata mismatch", packed=True)
+            self.assertNotIn(("release","edit"), self.calls)
 
     def test_wrong_generation_and_extra_assets_are_rejected_before_install(self):
         self.uploaded = {p.name:p.read_bytes() for p in self.bundle.iterdir()}
