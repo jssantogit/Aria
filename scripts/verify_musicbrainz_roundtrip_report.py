@@ -28,11 +28,13 @@ PROJECTION_PATTERN = re.compile(
 )
 DIVERSITY_PATTERN = re.compile(
     r"MB_REAL_INDEX_DIVERSITY genres=(\d+) attempts=(\d+) accepted=(\d+) "
-    r"unavailable=(\d+) rejected=(\d+) floor_reached=(\d+)"
+    r"unavailable=(\d+) rejected=(\d+) floor_reached=(\d+) "
+    r"release_group_proofs=(\d+) distinct_release_groups=(\d+) distinct_album_groups=(\d+)"
 )
 DIVERSITY_STAGE_PATTERN = re.compile(
     r"MB_ROUNDTRIP_DIVERSITY_STAGE index=(\d+) status=([A-Z_]+) attempts=(\d+) "
     r"accepted=(\d+) unavailable=(\d+) rejected=(\d+) distinct_artists=(\d+) "
+    r"release_group_proofs=(\d+) distinct_release_groups=(\d+) distinct_album_groups=(\d+) "
     r"floor_reached=(true|false) oldest_candidate_age_seconds=(-?\d+) "
     r"identity_rejected=(\d+) evidence_rejected=(\d+) "
     r"tag_rejected=(\d+) video_rejected=(\d+) release_rejected=(\d+)"
@@ -94,7 +96,8 @@ def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
         raise ValueError("live diversity stage/projection count missing or duplicated")
     totals = dict.fromkeys(
         ("attempts","accepted","unavailable","rejected","identity_rejected",
-         "evidence_rejected","tag_rejected","video_rejected","release_rejected"),0
+         "evidence_rejected","tag_rejected","video_rejected","release_rejected",
+         "release_group_proofs","distinct_release_groups","distinct_album_groups"),0
     )
     for expected_index,line in enumerate(stage_lines):
         match=DIVERSITY_STAGE_PATTERN.fullmatch(line)
@@ -105,12 +108,15 @@ def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
         attempts,accepted,unavailable,rejected,distinct_artists,oldest_age,identity,evidence,tag,video,release=map(
             int,(attempts,accepted,unavailable,rejected,distinct_artists,oldest_age,identity,evidence,tag,video,release))
         if (int(index)!=expected_index or accepted!=8 or distinct_artists<8 or floor_reached!="true"
+                or group_proofs!=accepted or not 1<=distinct_groups<=group_proofs
+                or not 0<=album_groups<=distinct_groups
                 or not 8<=attempts<=24 or attempts!=accepted+unavailable+rejected
                 or status!=("TARGET_REACHED_WITH_GAPS" if unavailable else "TARGET_REACHED")
                 or not 0<=oldest_age<=300 or identity+evidence>rejected
                 or tag+video+release!=evidence):
             raise ValueError("live diversity floor, accounting or freshness inconsistent")
-        for key,value in zip(totals,(attempts,accepted,unavailable,rejected,identity,evidence,tag,video,release)):
+        for key,value in zip(totals,(attempts,accepted,unavailable,rejected,identity,evidence,tag,video,release,
+                                      group_proofs,distinct_groups,album_groups)):
             totals[key]+=value
     for expected_index,line in enumerate(projection_lines):
         match=DIVERSITY_PROJECTION_PATTERN.fullmatch(line)
@@ -127,6 +133,9 @@ def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
         "floor_reached":count,"projections_verified":count,
         "tag_rejected":totals["tag_rejected"],"video_rejected":totals["video_rejected"],
         "release_rejected":totals["release_rejected"],
+        "release_group_proofs":totals["release_group_proofs"],
+        "distinct_release_groups":totals["distinct_release_groups"],
+        "distinct_album_groups":totals["distinct_album_groups"],
     }
 
 
@@ -218,14 +227,20 @@ def validate(expected_path, result_path, required, require_live=False, required_
             match=DIVERSITY_PATTERN.fullmatch(diversity[0])
             if match is None:
                 raise ValueError("live diversity aggregate format invalid")
-            genres,attempts,accepted,unavailable,rejected,floor_reached=map(int,match.groups())
+            (genres,attempts,accepted,unavailable,rejected,floor_reached,group_proofs,
+             distinct_groups,album_groups)=map(int,match.groups())
             if (genres!=required_diversity or accepted!=required_diversity*8
-                    or floor_reached!=required_diversity
+                    or floor_reached!=required_diversity or group_proofs!=accepted
+                    or not required_diversity<=distinct_groups<=group_proofs
+                    or not 0<=album_groups<=distinct_groups
                     or not accepted<=attempts<=required_diversity*24
                     or accepted+unavailable+rejected!=attempts):
                 raise ValueError("live diversity aggregate incomplete or inconsistent")
             diversity_result={"attempts":attempts,"accepted":accepted,"unavailable":unavailable,
-                              "rejected":rejected,"floor_reached":floor_reached}
+                              "rejected":rejected,"floor_reached":floor_reached,
+                              "release_group_proofs":group_proofs,
+                              "distinct_release_groups":distinct_groups,
+                              "distinct_album_groups":album_groups}
             diversity_result.update(validate_diversity_stages(
                 diversity_stages,diversity_projections,required_diversity,diversity_result))
             live_result["diversity"]=diversity_result

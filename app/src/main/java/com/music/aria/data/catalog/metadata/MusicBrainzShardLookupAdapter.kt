@@ -63,9 +63,14 @@ internal class MusicBrainzShardLookupAdapter(
         val title = root.string("title")?.trim()?.takeIf { it.isNotBlank() && it.length <= 240 && it.none(Char::isISOControl) }
         val tag = exactRecordingTagEvidence(root["tags"], exactTag)
         val video = root.flag("video")
-        fun observed(release: UUID?) = MusicBrainzShardLookup.Observed(
+        fun observed(
+            release: UUID?,
+            releaseGroup: UUID? = null,
+            releaseGroupPrimaryType: String? = null,
+        ) = MusicBrainzShardLookup.Observed(
             MusicBrainzShardCurrentProof(
-                responseRecording, title, artistDisplay, credits, tag, video, release, recordingObservedAt,
+                responseRecording, title, artistDisplay, credits, tag, video, release,
+                recordingObservedAt, releaseGroup, releaseGroupPrimaryType,
             ),
         )
         // Preserve a valid but mismatched response MBID as observed identity evidence.
@@ -196,7 +201,7 @@ internal class MusicBrainzShardLookupAdapter(
                         position != null && position > 0 &&
                         track.obj("recording")?.mbid("id") == recording &&
                         (track["isDataTrack"] == null || track.flag("isDataTrack") == false)
-                }) return observed(releaseId)
+                }) return observed(releaseId, group.mbid("id"), group.string("primary-type"))
         }
         return if (incomplete) MusicBrainzShardLookup.Unavailable else observed(null)
     }

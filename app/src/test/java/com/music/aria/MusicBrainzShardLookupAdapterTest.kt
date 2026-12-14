@@ -68,10 +68,21 @@ class MusicBrainzShardLookupAdapterTest {
         assertEquals(MusicBrainzRecordingTagEvidence(tag,3),proof.currentTag)
         assertEquals(false,proof.isVideo)
         assertEquals(release,proof.officialAudioRelease)
+        assertEquals(group,proof.officialAudioReleaseGroup)
+        assertEquals("Album",proof.officialAudioReleaseGroupPrimaryType)
         assertEquals(1_800_000_000L,proof.observedAtEpochSeconds)
         assertEquals(listOf("recording/$recording","release/$release"),f.calls.map{it.first})
         assertEquals("artist-credits+tags+releases+release-groups",f.calls[0].second["inc"])
         assertEquals("recordings+release-groups+media",f.calls[1].second["inc"])
+    }
+
+    @Test fun releaseGroupIdentityComesFromTheExactVerifiedRelease() = runBlocking {
+        val exactGroup=id(88)
+        val rel=releaseJson(group="""{"id":"$exactGroup","primary-type":"EP"}""")
+        val proof=(adapter(fixture(rel=rel)).lookup(recording,tag) as MusicBrainzShardLookup.Observed).proof
+        assertEquals(release,proof.officialAudioRelease)
+        assertEquals(exactGroup,proof.officialAudioReleaseGroup)
+        assertEquals("EP",proof.officialAudioReleaseGroupPrimaryType)
     }
 
     @Test fun communityLeaseRevocationAfterRecordingStopsBeforeReleaseLookup() = runBlocking {
