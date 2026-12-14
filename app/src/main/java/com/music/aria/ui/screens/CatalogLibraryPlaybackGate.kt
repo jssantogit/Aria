@@ -183,3 +183,9 @@ internal data class AmsCatalogCollectionPlayback(
     val previews: List<com.music.aria.data.model.Song>,
     val isCurrent: () -> Boolean,
 )
+
+/** Explicitly acquired catalog collection, bound to its source read lease. */
+internal data class CatalogCollectionPlaybackSnapshot(
+    val references: List<CatalogLibraryTrackReference>,
+    val isCurrent: () -> Boolean,
+)
