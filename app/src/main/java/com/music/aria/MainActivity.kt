@@ -2867,7 +2867,7 @@ private fun AriaApp(
         val generation = ++playRequestGeneration
         executeCatalogLibraryTrack(
             com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                "musicbrainz", mbid, row.title, row.subtitle.orEmpty(), row.durationMs,
+                "musicbrainz", mbid, row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs,
             ),
             intent,
             {
@@ -2923,7 +2923,7 @@ private fun AriaApp(
         val generation = ++playRequestGeneration
         executeCatalogLibraryTrack(
             com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                "musicbrainz", row.musicBrainzId, row.title, row.subtitle.orEmpty(), row.durationMs,
+                "musicbrainz", row.musicBrainzId, row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs,
             ),
             CanonicalCollectionIntent.PLAY_NOW,
             {
@@ -5049,7 +5049,7 @@ private fun AriaApp(
                             val generation = ++playRequestGeneration
                             executeCatalogLibraryTrack(
                                 com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                    "musicbrainz", row.musicBrainzId, row.title,
+                                    "musicbrainz", row.musicBrainzId, row.recordingTitle ?: row.title,
                                     row.subtitle.orEmpty(), row.durationMs,
                                 ),
                                 intent,
@@ -5074,7 +5074,7 @@ private fun AriaApp(
                                     it.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
                                 }?.let { mbid ->
                                     com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                        "musicbrainz", mbid, row.title, row.subtitle.orEmpty(), row.durationMs,
+                                        "musicbrainz", mbid, row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs,
                                     )
                                 }
                             }
