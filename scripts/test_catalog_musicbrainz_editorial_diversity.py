@@ -1,6 +1,6 @@
 import sqlite3
 import unittest
-from catalog_musicbrainz_editorial_diversity import diversity,evaluate,choose_target
+from catalog_musicbrainz_editorial_diversity import diversity,release_group_diversity,evaluate,choose_target
 
 class EditorialDiversityTest(unittest.TestCase):
     def setUp(self):
@@ -25,6 +25,27 @@ class EditorialDiversityTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"candidate accounting"):
             diversity(self.db,"jazz fusion",1,5)
 
+    def test_release_group_metrics_count_album_ep_single_and_deduplicate_mediums(self):
+        result=release_group_diversity(self.db,"jazz fusion",1,4)
+        self.assertEqual(4,result["recordings"])
+        self.assertEqual(5,result["release_group_memberships"])
+        self.assertEqual(4,result["distinct_release_groups"])
+        self.assertEqual((2,1,1),(result["distinct_album_groups"],
+            result["distinct_ep_groups"],result["distinct_single_groups"]))
+        self.assertEqual(3,result["recordings_with_album_group"])
+        self.assertEqual(0.75,result["album_recording_coverage"])
+        self.assertEqual(2,result["max_release_groups_per_recording"])
+        self.assertEqual(2,result["max_recordings_per_release_group"])
+        self.assertEqual(0.5,result["largest_release_group_share"])
+        self.assertEqual(0.5,result["largest_album_group_share"])
+        self.assertEqual(1.25,result["mean_release_groups_per_recording"])
+
+    def test_release_group_metrics_use_the_same_vote_tier_and_fail_closed_on_missing_membership(self):
+        self.assertEqual(3,release_group_diversity(self.db,"jazz fusion",2,2)["release_group_memberships"])
+        self.db.execute("DELETE FROM track WHERE recording=103")
+        with self.assertRaisesRegex(ValueError,"release-group coverage"):
+            release_group_diversity(self.db,"jazz fusion",1,4)
+
     def test_all_supported_target_tiers_are_measured_without_approving_shards(self):
         tiers=[]
         for target in (12,24,48,96):
@@ -45,6 +66,9 @@ class EditorialDiversityTest(unittest.TestCase):
         self.assertFalse(first["artist_floor_8_possible"])
         self.assertIsNone(second["tiers"])
         self.assertEqual(0,result["shards_approved"])
+        self.assertEqual(4,first["tiers"]["12"]["release_group_diversity"]["recordings"])
+        self.assertEqual(2,first["tiers"]["12"]["release_group_diversity"]["distinct_album_groups"])
+        self.assertEqual(0,second["tiers"]["12"]["release_group_diversity"]["recordings"])
         self.assertEqual(1,result["summary_by_target"]["48"]["underfilled"])
         self.assertEqual(0,result["summary_by_target"]["48"]["tie_overflow"])
 
