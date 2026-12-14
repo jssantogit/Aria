@@ -8,12 +8,9 @@ import com.music.aria.data.catalog.identity.IsrcNormalizer
 import com.music.aria.playback.RoomCanonicalQueueResolver
 
 /**
- * Resolves durable, typed links without a network request. Existing canonical
- * external identities remain authoritative. New local links require a source
- * recording code plus concordant current-file evidence and metadata.
- *
- * A verified local link is scoped to an asset's exact scan fingerprint; it
- * does not merge RecordingIds or overwrite a canonical external identity.
+ * Resolves durable, typed links without a network request. File observations
+ * are asset-scoped; source aliases are admitted only after independent
+ * metadata corroboration. No text-only match becomes a canonical identity.
  */
 internal class CatalogLibraryLocalIdentityRepository(
     private val database: CanonicalCatalogDatabase,
@@ -22,66 +19,105 @@ internal class CatalogLibraryLocalIdentityRepository(
 
     suspend fun trustedRecordingId(reference: CatalogLibraryTrackReference): String? =
         database.withTransaction {
-            val canonical = dao.entityIdForExternalIdentity(reference.providerKey, "recording", reference.externalId)
+            val canonical = dao.entityIdForExternalIdentity(
+                reference.providerKey, "recording", reference.externalId,
+            )
             val verified = verifiedRows(reference)
-            if (verified.size >= 50) return@withTransaction null
-            val code = IsrcNormalizer.normalize(reference.isrc)
-            if (code != null && verified.any { row ->
-                    val codes = dao.localRecordingIdentityEvidenceForAsset(row.mediaAssetId)
-                        .filter { it.kind == "isrc" }.map { it.externalId }.distinct()
-                    codes.size > 1 || (codes.isNotEmpty() && code !in codes)
-                }) return@withTransaction null
-            val localIds = verified.mapNotNull { row -> dao.mediaAssetById(row.mediaAssetId)?.recordingId }.distinct()
-            (listOfNotNull(canonical) + localIds).distinct().singleOrNull()
+            if (verified.size >= MAX_EVIDENCE_ROWS) return@withTransaction null
+            val verifiedIds = verified.mapNotNull {
+                dao.mediaAssetById(it.mediaAssetId)?.recordingId
+            }.distinct()
+            if (verifiedIds.size > 1 || (verified.isNotEmpty() && verifiedIds.size != 1))
+                return@withTransaction null
+            val selected = (listOfNotNull(canonical) + verifiedIds).distinct().singleOrNull()
+                ?: return@withTransaction null
+
+            // Even a canonical provider alias must agree with any exact ID
+            // found in the current local files. A collision fails closed.
+            val observed = sourceIdentityEvidence(reference)
+            if (observed.size >= MAX_EVIDENCE_ROWS) return@withTransaction null
+            val observedIds = observed.mapNotNull {
+                dao.mediaAssetById(it.mediaAssetId)?.recordingId
+            }.distinct()
+            if (observedIds.size > 1 || observed.any {
+                    dao.mediaAssetById(it.mediaAssetId) == null
+                } || (observedIds.isNotEmpty() && observedIds.single() != selected)
+            ) return@withTransaction null
+            selected
         }
 
     suspend fun resolveLocalRecordingId(reference: CatalogLibraryTrackReference): String? =
         database.withTransaction {
-            // An existing exact-but-conflicting claim is not permission to
-            // silently choose a similar title.
-            if (dao.entityIdForExternalIdentity(reference.providerKey, "recording", reference.externalId) != null ||
-                verifiedRows(reference).isNotEmpty()) return@withTransaction null
+            // A canonical claim is handled by trustedRecordingId. A persisted
+            // source alias that failed trust is a conflict, not permission to
+            // select another title-matching recording.
+            if (dao.entityIdForExternalIdentity(
+                    reference.providerKey, "recording", reference.externalId,
+                ) != null || verifiedRows(reference).isNotEmpty()
+            ) return@withTransaction null
+
+            if (reference.providerKey == "musicbrainz") {
+                val mbidEvidence = dao.localRecordingIdentityEvidence(
+                    "musicbrainz-recording", reference.externalId,
+                )
+                // Positive but contradictory embedded evidence must not fall
+                // through to a weaker text match.
+                if (mbidEvidence.isNotEmpty())
+                    return@withTransaction verifyEmbeddedMusicBrainzInTransaction(reference)
+            }
 
             val code = IsrcNormalizer.normalize(reference.isrc)
             if (code != null) {
                 val rows = dao.localRecordingIdentityEvidence("isrc", code)
                 if (rows.isNotEmpty()) {
-                    // Do not fall back to text when positive ID evidence is
-                    // ambiguous or contradicts the provider's metadata.
-                    if (rows.size >= 50) return@withTransaction null
+                    if (rows.size >= MAX_EVIDENCE_ROWS) return@withTransaction null
                     val candidates = rows.mapNotNull { row ->
                         val asset = dao.mediaAssetById(row.mediaAssetId) ?: return@mapNotNull null
                         val recording = dao.recordingById(asset.recordingId) ?: return@mapNotNull null
-                        if (asset.provider != RoomCanonicalQueueResolver.LOCAL_PROVIDER) return@mapNotNull null
-                        SpotifyCanonicalAssetCandidate(recording.id, asset.id, asset.provider,
-                            recording.title, recording.artistDisplay, recording.durationMs,
-                            asset.uri, asset.path, asset.artworkUri)
+                        if (asset.provider != RoomCanonicalQueueResolver.LOCAL_PROVIDER)
+                            return@mapNotNull null
+                        SpotifyCanonicalAssetCandidate(
+                            recording.id, asset.id, asset.provider, recording.title,
+                            recording.artistDisplay, recording.durationMs,
+                            asset.uri, asset.path, asset.artworkUri,
+                        )
                     }
-                    // A positive ISRC shared by two local files remains
-                    // ambiguous, even if only one has matching display text.
-                    if (candidates.size != 1 || rows.size != 1) return@withTransaction null
-                    val candidate = candidates.single()
+                    if (candidates.size != rows.size ||
+                        candidates.map { it.recordingId }.distinct().size != 1
+                    ) return@withTransaction null
                     val recordingId = uniqueCatalogLocalMetadataRecording(reference, candidates)
                         ?: return@withTransaction null
-                    if (hasContraryCanonicalAlias(reference, recordingId)) return@withTransaction null
-                    val observations = dao.localRecordingIdentityEvidenceForAsset(candidate.mediaAssetId)
-                    if (observations.filter { it.kind == "isrc" }.map { it.externalId }.distinct() != listOf(code))
-                        return@withTransaction null
-                    if (observations.filter { it.kind == "musicbrainz-recording" }.map { it.externalId }.distinct().size > 1)
-                        return@withTransaction null
 
-                    // Only the admitted AMS native song identity has a
-                    // source-owned ISRC contract at this stage. Extend by
-                    // provider adapters, never by treating arbitrary IDs alike.
+                    // Multiple local copies of one canonical Recording are
+                    // fine; the queue resolver selects one asset. Different
+                    // Recordings sharing an ISRC remain ambiguous.
+                    val allObservations = candidates.flatMap {
+                        dao.localRecordingIdentityEvidenceForAsset(it.mediaAssetId)
+                    }
+                    if (allObservations.filter { it.kind == "isrc" }
+                            .map { it.externalId }.distinct() != listOf(code)
+                    ) return@withTransaction null
+                    if (allObservations.filter { it.kind == "musicbrainz-recording" }
+                            .map { it.externalId }.distinct().size > 1
+                    ) return@withTransaction null
+
+                    // Apple Music's source contract supplies a recording ISRC.
+                    // A second storefront-scoped Apple song ID with the same
+                    // ISRC is another alias of this Recording, not a conflict.
                     if (reference.providerKey == "apple_music_web" &&
-                        com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) != null) {
-                        val source = rows.single()
-                        dao.insertLocalRecordingIdentityEvidence(listOf(
+                        com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) != null
+                    ) {
+                        val evidenceByAsset = rows.associateBy { it.mediaAssetId }
+                        dao.insertLocalRecordingIdentityEvidence(candidates.map { candidate ->
+                            val source = evidenceByAsset[candidate.mediaAssetId]
+                                ?: return@mapNotNull null
                             LocalRecordingIdentityEvidenceEntity(
                                 candidate.mediaAssetId, verifiedKind(reference.providerKey),
                                 reference.externalId, source.sourceFingerprint,
-                            ),
-                        ))
+                            )
+                        }.filterNotNull())
+                    } else if (hasContraryCanonicalAlias(reference, recordingId)) {
+                        return@withTransaction null
                     }
                     return@withTransaction recordingId
                 }
@@ -92,60 +128,118 @@ internal class CatalogLibraryLocalIdentityRepository(
             )
             val recordingId = uniqueCatalogLocalMetadataRecording(reference, candidates)
                 ?: return@withTransaction null
-            if (hasContraryCanonicalAlias(reference, recordingId)) return@withTransaction null
-            val asset = candidates.filter { it.recordingId == recordingId }.singleOrNull()
-                ?: return@withTransaction null
-            val observations = dao.localRecordingIdentityEvidenceForAsset(asset.mediaAssetId)
-            val localCodes = observations.filter { it.kind == "isrc" }.map { it.externalId }.distinct()
+            if (hasContraryCanonicalAlias(reference, recordingId))
+                return@withTransaction null
+            val matchedAssets = candidates.filter { it.recordingId == recordingId }
+            if (matchedAssets.isEmpty()) return@withTransaction null
+            val observations = matchedAssets.flatMap {
+                dao.localRecordingIdentityEvidenceForAsset(it.mediaAssetId)
+            }
+            val localCodes = observations.filter { it.kind == "isrc" }
+                .map { it.externalId }.distinct()
             if (localCodes.size > 1 || (code != null && localCodes.isNotEmpty() && code !in localCodes))
                 return@withTransaction null
-            if (observations.any { it.kind == verifiedKind(reference.providerKey) && it.externalId != reference.externalId })
-                return@withTransaction null
-            // Text is a playback hypothesis only, never a persisted alias.
+            if (observations.any {
+                    it.kind == verifiedKind(reference.providerKey) &&
+                        it.externalId != reference.externalId
+                }
+            ) return@withTransaction null
+            // Text is a provisional playback hypothesis only; no alias is written.
             recordingId
         }
 
-    /** A catalog-owned MBID and concordant file metadata can corroborate
-     * a Picard Recording tag. Never accept a release-track ID or a text-only
-     * match as durable MusicBrainz identity evidence. */
+    /** Public seam used by search and source-owned playlists after authorization. */
     suspend fun verifyEmbeddedMusicBrainz(reference: CatalogLibraryTrackReference): String? =
-        database.withTransaction {
-            if (reference.providerKey != "musicbrainz" ||
-                !reference.externalId.matches(Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")))
-                return@withTransaction null
-            if (dao.entityIdForExternalIdentity("musicbrainz", "recording", reference.externalId) != null)
-                return@withTransaction null
-            val verified = verifiedRows(reference)
-            if (verified.isNotEmpty()) {
-                return@withTransaction verified.singleOrNull()?.let { dao.mediaAssetById(it.mediaAssetId)?.recordingId }
-            }
-            val evidence = dao.localRecordingIdentityEvidence("musicbrainz-recording", reference.externalId)
-                .singleOrNull() ?: return@withTransaction null
-            val asset = dao.mediaAssetById(evidence.mediaAssetId) ?: return@withTransaction null
-            val recording = dao.recordingById(asset.recordingId) ?: return@withTransaction null
-            val candidate = SpotifyCanonicalAssetCandidate(recording.id, asset.id, asset.provider,
-                recording.title, recording.artistDisplay, recording.durationMs, asset.uri, asset.path, asset.artworkUri)
-            val matched = uniqueCatalogLocalMetadataRecording(reference, listOf(candidate))
-                ?: return@withTransaction null
-            if (hasContraryCanonicalAlias(reference, matched)) return@withTransaction null
-            val observations = dao.localRecordingIdentityEvidenceForAsset(asset.id)
-            if (observations.filter { it.kind == "musicbrainz-recording" }.map { it.externalId }.distinct() !=
-                listOf(reference.externalId)) return@withTransaction null
-            if (observations.any { it.kind == verifiedKind("musicbrainz") && it.externalId != reference.externalId })
-                return@withTransaction null
-            dao.insertLocalRecordingIdentityEvidence(listOf(
-                LocalRecordingIdentityEvidenceEntity(asset.id, verifiedKind("musicbrainz"),
-                    reference.externalId, evidence.sourceFingerprint),
-            ))
-            matched
+        database.withTransaction { verifyEmbeddedMusicBrainzInTransaction(reference) }
+
+    private suspend fun verifyEmbeddedMusicBrainzInTransaction(
+        reference: CatalogLibraryTrackReference,
+    ): String? {
+        if (reference.providerKey != "musicbrainz" ||
+            !MBID.matches(reference.externalId) ||
+            reference.title.isBlank() || reference.artist.isBlank()
+        ) return null
+        if (dao.entityIdForExternalIdentity("musicbrainz", "recording", reference.externalId) != null)
+            return null
+        val rows = dao.localRecordingIdentityEvidence(
+            "musicbrainz-recording", reference.externalId,
+        )
+        if (rows.isEmpty() || rows.size >= MAX_EVIDENCE_ROWS) return null
+        val candidates = rows.mapNotNull { row ->
+            val asset = dao.mediaAssetById(row.mediaAssetId) ?: return@mapNotNull null
+            val recording = dao.recordingById(asset.recordingId) ?: return@mapNotNull null
+            if (asset.provider != RoomCanonicalQueueResolver.LOCAL_PROVIDER) return@mapNotNull null
+            SpotifyCanonicalAssetCandidate(
+                recording.id, asset.id, asset.provider, recording.title,
+                recording.artistDisplay, recording.durationMs,
+                asset.uri, asset.path, asset.artworkUri,
+            )
         }
+        if (candidates.size != rows.size) return null
+        val recordingId = uniqueCatalogLocalMetadataRecording(
+            reference, candidates, requireDuration = false,
+        ) ?: return null
+        if (hasContraryCanonicalAlias(reference, recordingId)) return null
+
+        val observations = candidates.flatMap {
+            dao.localRecordingIdentityEvidenceForAsset(it.mediaAssetId)
+        }
+        if (observations.filter { it.kind == "musicbrainz-recording" }
+                .map { it.externalId }.distinct() != listOf(reference.externalId)
+        ) return null
+        val localCodes = observations.filter { it.kind == "isrc" }
+            .map { it.externalId }.distinct()
+        val expectedCode = IsrcNormalizer.normalize(reference.isrc)
+        if (localCodes.size > 1 ||
+            (expectedCode != null && localCodes.isNotEmpty() && expectedCode !in localCodes)
+        ) return null
+        localCodes.singleOrNull()?.let { code ->
+            val shared = dao.localRecordingIdentityEvidence("isrc", code)
+            if (shared.size >= MAX_EVIDENCE_ROWS) return null
+            val sharedIds = shared.mapNotNull {
+                dao.mediaAssetById(it.mediaAssetId)?.recordingId
+            }.distinct()
+            if (sharedIds != listOf(recordingId)) return null
+        }
+
+        // Persist only a verified provider alias, scoped to each exact asset
+        // fingerprint. Never merge canonical Recording rows from an embedded tag.
+        val evidenceByAsset = rows.associateBy { it.mediaAssetId }
+        dao.insertLocalRecordingIdentityEvidence(candidates.map { candidate ->
+            val source = evidenceByAsset[candidate.mediaAssetId] ?: return@mapNotNull null
+            LocalRecordingIdentityEvidenceEntity(
+                candidate.mediaAssetId, verifiedKind("musicbrainz"),
+                reference.externalId, source.sourceFingerprint,
+            )
+        }.filterNotNull())
+        return recordingId
+    }
+
+    private suspend fun sourceIdentityEvidence(
+        reference: CatalogLibraryTrackReference,
+    ): List<LocalRecordingIdentityEvidenceEntity> = when {
+        reference.providerKey == "musicbrainz" ->
+            dao.localRecordingIdentityEvidence("musicbrainz-recording", reference.externalId)
+        reference.providerKey == "apple_music_web" ->
+            IsrcNormalizer.normalize(reference.isrc)?.let {
+                dao.localRecordingIdentityEvidence("isrc", it)
+            }.orEmpty()
+        else -> emptyList()
+    }
 
     private suspend fun verifiedRows(reference: CatalogLibraryTrackReference) =
         dao.localRecordingIdentityEvidence(verifiedKind(reference.providerKey), reference.externalId)
 
-    private suspend fun hasContraryCanonicalAlias(reference: CatalogLibraryTrackReference, recordingId: String): Boolean =
-        dao.externalIdentitiesForEntity(reference.providerKey, "recording", recordingId)
-            .any { it.externalId != reference.externalId }
+    private suspend fun hasContraryCanonicalAlias(
+        reference: CatalogLibraryTrackReference, recordingId: String,
+    ): Boolean = dao.externalIdentitiesForEntity(
+        reference.providerKey, "recording", recordingId,
+    ).any { it.externalId != reference.externalId }
 
     private fun verifiedKind(providerKey: String): String = "verified-provider:$providerKey"
+
+    private companion object {
+        const val MAX_EVIDENCE_ROWS = 50
+        val MBID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    }
 }

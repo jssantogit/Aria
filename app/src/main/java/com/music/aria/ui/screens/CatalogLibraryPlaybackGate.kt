@@ -30,9 +30,11 @@ internal data class CatalogLibraryTrackReference(
 internal fun uniqueCatalogLocalMetadataRecording(
     reference: CatalogLibraryTrackReference,
     candidates: List<SpotifyCanonicalAssetCandidate>,
+    requireDuration: Boolean = true,
 ): String? {
-    val duration = reference.durationMs?.takeIf { it > 0 } ?: return null
-    if (reference.title.isBlank() || reference.artist.isBlank() || candidates.size >= 50) return null
+    val duration = reference.durationMs?.takeIf { it > 0 }
+    if ((requireDuration && duration == null) || reference.title.isBlank() ||
+        reference.artist.isBlank() || candidates.size >= 50) return null
     fun normalized(raw: String): String = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
         .replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
     val expectedTitle = normalized(reference.title)
@@ -42,7 +44,9 @@ internal fun uniqueCatalogLocalMetadataRecording(
             row.recordingId.isNotBlank() && row.mediaAssetId.isNotBlank() &&
             normalized(row.title) == expectedTitle &&
             normalized(row.artistDisplay) == expectedArtist &&
-            row.durationMs?.let { it > 0 && abs(it.toDouble() - duration.toDouble()) <= 2_000 } == true &&
+            (duration == null || row.durationMs?.let {
+                it > 0 && abs(it.toDouble() - duration.toDouble()) <= 2_000
+            } == true) &&
             (row.uri.startsWith("content://", ignoreCase = true) ||
                 row.uri.startsWith("file://", ignoreCase = true))
     }.distinctBy { it.recordingId to it.mediaAssetId }
@@ -78,15 +82,14 @@ internal class CatalogLibraryPlaybackGate(
             return null
         }
         val snapshot = browseSelected(listOf(recordingId))
-        // A text-only match cannot grant remote playback. Recheck the local
-        // rendition even if the provider selection changes during resolution.
-        val library = if (trusted != null) snapshot else CanonicalBrowseLibrary(
-            snapshot.tracks.map { row ->
-                row.copy(availableAssets = row.availableAssets.filter {
-                    it.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER
-                })
-            },
-        )
+        // This bridge exists specifically for full audio owned by the local
+        // library. A canonical provider link must never silently choose a
+        // remote/server asset when the local copy is missing.
+        val library = CanonicalBrowseLibrary(snapshot.tracks.map { row ->
+            row.copy(availableAssets = row.availableAssets.filter {
+                it.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER
+            })
+        })
         val plan = planner.preview(
             recordingIds = listOf(recordingId),
             intent = intent,
@@ -132,14 +135,11 @@ internal class CatalogLibraryPlaybackGate(
         if (requireFirst && resolved.first() == null) return null
         val ids = resolved.mapNotNull { it?.first }.distinct()
         if (ids.isEmpty()) return null
-        val provisional = resolved.filterNotNull().filterNot { it.second }.map { it.first }.toSet()
         val snapshot = browseSelected(ids)
         val library = CanonicalBrowseLibrary(snapshot.tracks.map { row ->
-            if (row.recordingId !in provisional) row else row.copy(
-                availableAssets = row.availableAssets.filter {
-                    it.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER
-                },
-            )
+            row.copy(availableAssets = row.availableAssets.filter {
+                it.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER
+            })
         })
         val planned = planner.preview(ids, intent, library, preferSingleLocalCopy = true)
         val selected = planned.selections

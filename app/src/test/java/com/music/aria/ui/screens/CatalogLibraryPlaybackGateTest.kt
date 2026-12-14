@@ -57,6 +57,16 @@ class CatalogLibraryPlaybackGateTest {
     }
 
     @Test
+    fun trustedProviderIdentityStillRequiresAFullLocalAsset() = runBlocking {
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { "recording" },
+            browseSelected = { library("recording", "opensubsonic:server") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(gate.plan(ref, CanonicalCollectionIntent.PLAY_NOW))
+    }
+
+    @Test
     fun provisionalMatchCanUseLocalButNotRemoteAsset() = runBlocking {
         val localGate = CatalogLibraryPlaybackGate(
             trustedRecordingId = { null },
@@ -79,7 +89,7 @@ class CatalogLibraryPlaybackGateTest {
         val row = candidate()
         assertEquals("recording", uniqueCatalogLocalMetadataRecording(ref, listOf(row)))
         assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row, candidate("another"))))
-        assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row, candidate(asset = "second"))))
+        assertEquals("recording", uniqueCatalogLocalMetadataRecording(ref, listOf(row, candidate(asset = "second"))))
         assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(title = "Magnetic (Live)"))))
         assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(artistDisplay = "Another artist"))))
         assertNull(uniqueCatalogLocalMetadataRecording(ref, listOf(row.copy(durationMs = 163_000L))))

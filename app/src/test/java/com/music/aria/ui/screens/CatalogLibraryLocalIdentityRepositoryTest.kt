@@ -86,6 +86,25 @@ class CatalogLibraryLocalIdentityRepositoryTest {
         } finally { db.close() }
     }
 
+    @Test fun duplicateLocalCopiesWithOneIsrcResolveToTheirSharedRecording() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording", reference.isrc)
+            db.catalogDao().upsertMediaAsset(MediaAssetEntity("recording-copy", "recording",
+                "local-mediastore", "copy", "content://media/audio/copy", null, null, 11L, null))
+            db.catalogDao().upsertMediaAssetTags(MediaAssetTagsEntity("recording-copy", null, null,
+                localSourceFingerprint = "fp-copy", localParsedFingerprint = "fp-copy"))
+            db.catalogDao().insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("recording-copy", "isrc", reference.isrc!!, "fp-copy"),
+            ))
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("recording", repo.resolveLocalRecordingId(reference))
+            assertEquals(2, db.catalogDao().localRecordingIdentityEvidence(
+                "verified-provider:apple_music_web", reference.externalId).size)
+        } finally { db.close() }
+    }
+
     @Test fun embeddedMbidNeedsExactCurrentCatalogMetadataBeforeBecomingPlayableLink() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
@@ -101,6 +120,10 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.verifyEmbeddedMusicBrainz(ref.copy(title = "Magnetic (Live)")))
             assertEquals("r", repo.verifyEmbeddedMusicBrainz(ref))
             assertEquals("r", repo.trustedRecordingId(ref.copy(durationMs = null)))
+            // A source-owned playlist may omit duration. The embedded MBID,
+            // exact title and artist still corroborate a unique local Recording.
+            val noDuration = CatalogLibraryTrackReference("musicbrainz", mbid, "Magnetic", "ILLIT")
+            assertEquals("r", CatalogLibraryLocalIdentityRepository(db).verifyEmbeddedMusicBrainz(noDuration))
             assertEquals(listOf(mbid), db.catalogDao().musicBrainzRecordingMbidsWithPersonalAssets(
                 listOf(mbid), listOf("local-mediastore")))
         } finally { db.close() }
