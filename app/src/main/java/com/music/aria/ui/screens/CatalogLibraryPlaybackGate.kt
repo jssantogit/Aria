@@ -163,3 +163,10 @@ internal data class CatalogLibraryCollectionPlan(
     val plan: CanonicalCollectionIntentPlan,
     val omittedOccurrences: Int,
 )
+
+/** A current source-owned collection snapshot; previews are fallback only. */
+internal data class AmsCatalogCollectionPlayback(
+    val references: List<CatalogLibraryTrackReference>,
+    val previews: List<com.music.aria.data.model.Song>,
+    val isCurrent: () -> Boolean,
+)
