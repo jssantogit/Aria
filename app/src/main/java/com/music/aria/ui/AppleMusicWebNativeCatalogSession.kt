@@ -1646,10 +1646,12 @@ internal class AppleMusicWebNativeCatalogSession(
         for ((artistId,view,cursor) in amsArtistReleaseContinuationOrder(releaseContinuations).take(6)) {
             if (releaseCoverage() >= 4) break
             var result = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)
+            var retried = false
             if (result is ProviderCallResult.Failed) {
                 val status = (result.cause as? AppleMusicWebHttpException)?.status
                 val retryable = result.cause is java.io.IOException || (status != null && status in 500..599)
                 if (retryable) {
+                    retried = true
                     traceStyle(tag,"artist-release-continuation","retry",
                         "view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
                     result = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)
@@ -1674,33 +1676,39 @@ internal class AppleMusicWebNativeCatalogSession(
                         is AppleMusicWebOutcome.Partial -> {
                             traceStyle(tag,"artist-release-continuation","partial",
                                 "view=${view.name}|reason=${value.reason.name}|items=${value.value.items.size}")
-                            when (val retry = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)) {
-                                ProviderCallResult.Denied -> return ProviderCallResult.Denied
-                                ProviderCallResult.Stale -> return ProviderCallResult.Stale
-                                is ProviderCallResult.Failed -> {
-                                    val status = (retry.cause as? AppleMusicWebHttpException)?.status
-                                    traceStyle(tag,"artist-release-continuation","retry_failed",
-                                        "view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
-                                    if (status in listOf(401,403,429)) return retry
-                                    incomplete=true
-                                    value.value
-                                }
-                                is ProviderCallResult.Success -> when (val recovered=retry.value.outcome) {
-                                    is AppleMusicWebOutcome.Complete -> recovered.value.also {
-                                        traceStyle(tag,"artist-release-continuation","recovered",
-                                            "view=${view.name}|items=${it.items.size}")
-                                    }
-                                    is AppleMusicWebOutcome.Partial -> {
+                            if (retried) {
+                                incomplete=true
+                                value.value
+                            } else {
+                                retried = true
+                                when (val retry = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)) {
+                                    ProviderCallResult.Denied -> return ProviderCallResult.Denied
+                                    ProviderCallResult.Stale -> return ProviderCallResult.Stale
+                                    is ProviderCallResult.Failed -> {
+                                        val status = (retry.cause as? AppleMusicWebHttpException)?.status
+                                        traceStyle(tag,"artist-release-continuation","retry_failed",
+                                            "view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
+                                        if (status in listOf(401,403,429)) return retry
                                         incomplete=true
-                                        traceStyle(tag,"artist-release-continuation","retry_partial",
-                                            "view=${view.name}|reason=${recovered.reason.name}|items=${recovered.value.items.size}")
                                         value.value
                                     }
-                                    is AppleMusicWebOutcome.Unavailable -> {
-                                        incomplete=true
-                                        traceStyle(tag,"artist-release-continuation","retry_unavailable",
-                                            "view=${view.name}")
-                                        value.value
+                                    is ProviderCallResult.Success -> when (val recovered=retry.value.outcome) {
+                                        is AppleMusicWebOutcome.Complete -> recovered.value.also {
+                                            traceStyle(tag,"artist-release-continuation","recovered",
+                                                "view=${view.name}|items=${it.items.size}")
+                                        }
+                                        is AppleMusicWebOutcome.Partial -> {
+                                            incomplete=true
+                                            traceStyle(tag,"artist-release-continuation","retry_partial",
+                                                "view=${view.name}|reason=${recovered.reason.name}|items=${recovered.value.items.size}")
+                                            value.value
+                                        }
+                                        is AppleMusicWebOutcome.Unavailable -> {
+                                            incomplete=true
+                                            traceStyle(tag,"artist-release-continuation","retry_unavailable",
+                                                "view=${view.name}")
+                                            value.value
+                                        }
                                     }
                                 }
                             }
