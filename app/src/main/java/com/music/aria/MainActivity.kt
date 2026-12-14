@@ -1081,6 +1081,7 @@ private fun AriaApp(
     // Search holds are native metadata rows, not synthetic YouTube browse targets.
     var heldCatalogSearchRow by remember { mutableStateOf<CanonicalCatalogSearchRow?>(null) }
     var heldCatalogSearchOrigin by remember { mutableStateOf<HeldItem?>(null) }
+    var heldCatalogTrackAction by remember { mutableStateOf<((CanonicalCollectionIntent) -> Unit)?>(null) }
     val amsSearchHeld = remember { com.music.aria.ui.screens.AmsSearchHeldState() }
     val amsShelfHeld = remember { com.music.aria.ui.screens.AmsShelfHeldState() }
     var heldPublicPlaylistSearchRow by remember { mutableStateOf<CanonicalPublicPlaylistSearchRow?>(null) }
@@ -2843,8 +2844,7 @@ private fun AriaApp(
                     !CastController.state.value.casting && !ListenTogether.state.value.inParty
             },
             {
-                if (row.hasCatalogedAsset) executeMusicBrainzCatalog(mbid, intent)
-                else if (intent == CanonicalCollectionIntent.PLAY_NOW) communityMetadataRecording = row
+                if (intent == CanonicalCollectionIntent.PLAY_NOW) communityMetadataRecording = row
                 else android.widget.Toast.makeText(context, "Faixa indisponível na biblioteca.",
                     android.widget.Toast.LENGTH_SHORT).show()
             },
@@ -5034,9 +5034,11 @@ private fun AriaApp(
                         fun canonicalPlaybackIsCurrent(route: String, generation: Long): Boolean =
                             generation == playRequestGeneration && selectedTab == tabAtCanonicalPlayback &&
                                 viewModel.detailStack.value.lastOrNull()?.browseId == route &&
+                                viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() &&
                                 !showSettings && !CastController.state.value.casting &&
                                 !ListenTogether.state.value.inParty
-                        fun playCanonicalRecording(row: com.music.aria.ui.screens.CanonicalCatalogSearchRow) {
+                        fun executeCanonicalRecording(row: com.music.aria.ui.screens.CanonicalCatalogSearchRow,
+                            intent: CanonicalCollectionIntent) {
                             val routeAtTap = page.browseId
                             if (!row.musicBrainzId.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))) return
                             val generation = ++playRequestGeneration
@@ -5045,7 +5047,7 @@ private fun AriaApp(
                                     "musicbrainz", row.musicBrainzId, row.title,
                                     row.subtitle.orEmpty(), row.durationMs,
                                 ),
-                                CanonicalCollectionIntent.PLAY_NOW,
+                                intent,
                                 { canonicalPlaybackIsCurrent(routeAtTap, generation) },
                                 {
                                     android.widget.Toast.makeText(
@@ -5055,6 +5057,8 @@ private fun AriaApp(
                                 },
                             )
                         }
+                        fun playCanonicalRecording(row: com.music.aria.ui.screens.CanonicalCatalogSearchRow) =
+                            executeCanonicalRecording(row, CanonicalCollectionIntent.PLAY_NOW)
                         fun playCanonicalCollection(
                             rows: List<com.music.aria.ui.screens.CanonicalCatalogSearchRow>,
                             shuffle: Boolean,
@@ -5166,6 +5170,7 @@ private fun AriaApp(
                                 if (origin != null) {
                                     heldCatalogSearchOrigin = origin
                                     heldCatalogSearchRow = recording
+                                    heldCatalogTrackAction = { intent -> executeCanonicalRecording(recording, intent) }
                                 }
                             },
                             canonicalPublicTopTracks = if (publicArtistMbid != null &&
@@ -5184,6 +5189,9 @@ private fun AriaApp(
                                     heldPublicPlaylistSearchOrigin = null
                                     heldCatalogSearchOrigin = origin
                                     heldCatalogSearchRow = row
+                                    heldCatalogTrackAction = if (row.kind == CanonicalSearchKind.RECORDING &&
+                                        artistPublicTop.rows.any { it == row })
+                                        ({ intent -> executeCanonicalRecording(row, intent) }) else null
                                 }
                             },
                             onCanonicalArtistPlaylistHold = { mbid, title, creator, _ ->
@@ -5750,6 +5758,10 @@ private fun AriaApp(
                                 heldPublicPlaylistSearchOrigin = null
                                 heldCatalogSearchOrigin = LongPressOrigin.consume()
                                 heldCatalogSearchRow = row
+                                heldCatalogTrackAction = if (row.kind == CanonicalSearchKind.RECORDING &&
+                                    viewModel.currentMusicBrainzSearchRecording(row.musicBrainzId) != null)
+                                    ({ intent -> tryCurrentMusicBrainzSearchPlayback(row.musicBrainzId, intent, row); Unit })
+                                else null
                             },
                             onCanonicalRecordingInfo = { row ->
                                 if (!tryCurrentMusicBrainzSearchPlayback(
@@ -7914,9 +7926,11 @@ private fun AriaApp(
                     bottomChromeClearance = heldChromeClearance,
                     hostProvidesBlur = true,
                     plateTint = detail?.let { detailPalette.elevated },
+                    onCatalogTrackPlayback = heldCatalogTrackAction,
                     onDismissCatalog = {
                         heldCatalogSearchRow = null
                         heldCatalogSearchOrigin = null
+                        heldCatalogTrackAction = null
                     },
                     onDismissPublicPlaylist = {
                         heldPublicPlaylistSearchRow = null
