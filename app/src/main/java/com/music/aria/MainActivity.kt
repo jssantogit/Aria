@@ -2819,6 +2819,37 @@ private fun AriaApp(
     // Public recording metadata is a detail-only destination, not a local
     // RecordingId or a synthetic media item. Reuse the native recording shell.
     var communityMetadataRecording by remember { mutableStateOf<CanonicalCatalogSearchRow?>(null) }
+    fun executePublicPlaylistRecording(
+        track: com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistTrack,
+        intent: CanonicalCollectionIntent,
+    ) {
+        val mbid = track.recordingMbid?.takeIf {
+            com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it)
+        } ?: return
+        val tabAtTap = selectedTab
+        val playlistAtTap = openedPublicPlaylist?.mbid ?: return
+        val generation = ++playRequestGeneration
+        executeCatalogLibraryTrack(
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", mbid, track.title, track.artist,
+            ),
+            intent,
+            {
+                generation == playRequestGeneration && !showSettings &&
+                    selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
+                    (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)
+                        ?.data?.tracks?.any {
+                            it.recordingMbid == mbid && it.title == track.title && it.artist == track.artist
+                        } == true &&
+                    !CastController.state.value.casting && !ListenTogether.state.value.inParty
+            },
+            {
+                android.widget.Toast.makeText(
+                    context, "Faixa indisponível na biblioteca.", android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            },
+        )
+    }
     fun tryCurrentMusicBrainzSearchPlayback(
         mbid: String,
         intent: CanonicalCollectionIntent,
@@ -4495,37 +4526,9 @@ private fun AriaApp(
                             onBack = { openedPublicPlaylist = null },
                             onRetry = viewModel::loadCanonicalPublicPlaylistDetail,
                             onRecordingPlay = { track ->
-                                val mbid = track.recordingMbid
-                                if (mbid != null) {
-                                    val tabAtTap = selectedTab
-                                    val playlistAtTap = openedPublicPlaylist?.mbid
-                                    val generation = ++playRequestGeneration
-                                    executeCatalogLibraryTrack(
-                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                            "musicbrainz", mbid, track.title, track.artist,
-                                        ),
-                                        CanonicalCollectionIntent.PLAY_NOW,
-                                        {
-                                            generation == playRequestGeneration && !showSettings &&
-                                                selectedTab == tabAtTap &&
-                                                playlistAtTap != null && openedPublicPlaylist?.mbid == playlistAtTap &&
-                                                (viewModel.canonicalPublicPlaylistDetail.value
-                                                    as? UiState.Success)?.data?.tracks?.any {
-                                                        it.recordingMbid == mbid && it.title == track.title &&
-                                                            it.artist == track.artist
-                                                    } == true &&
-                                                !CastController.state.value.casting &&
-                                                !ListenTogether.state.value.inParty
-                                        },
-                                        {
-                                            android.widget.Toast.makeText(
-                                                context, "Faixa indisponível na biblioteca.",
-                                                android.widget.Toast.LENGTH_SHORT,
-                                            ).show()
-                                        },
-                                    )
-                                }
+                                executePublicPlaylistRecording(track, CanonicalCollectionIntent.PLAY_NOW)
                             },
+                            onRecordingAction = ::executePublicPlaylistRecording,
                             onCollectionPlay = { tracks, shuffle ->
                                 val playlistAtTap = openedPublicPlaylist?.mbid
                                 val tabAtTap = selectedTab
