@@ -227,6 +227,7 @@ fun Song.toSongBundle(): Bundle = bundleOf(
     "playbackSource" to playbackSource,
     "playbackSourceType" to playbackSourceType?.name,
     "playbackSourceId" to playbackSourceId,
+    "catalogRecordingSourceId" to catalogRecordingSourceId,
     "isExplicit" to (isExplicit ?: false),
     "queueTier" to queueTier.name,
     "queueEntryId" to queueEntryId,
@@ -262,6 +263,7 @@ fun songFromBundle(b: Bundle): Song {
         playbackSource = b.getString("playbackSource"),
         playbackSourceType = b.getString("playbackSourceType")?.let { runCatching { com.music.aria.data.model.PlaybackSourceType.valueOf(it) }.getOrNull() },
         playbackSourceId = b.getString("playbackSourceId"),
+        catalogRecordingSourceId = b.getString("catalogRecordingSourceId"),
         isExplicit = if (b.containsKey("isExplicit")) b.getBoolean("isExplicit") else null,
         queueTier = queueTier,
         queueEntryId = b.getString("queueEntryId"),
@@ -453,6 +455,7 @@ fun MediaItem.toSong() = Song(
     playbackSourceType = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_TYPE)
         ?.let { runCatching { PlaybackSourceType.valueOf(it) }.getOrNull() },
     playbackSourceId = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_ID),
+    catalogRecordingSourceId = mediaMetadata.extras?.getString(EXTRA_CATALOG_RECORDING_SOURCE_ID),
     localUri = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI),
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
 )
@@ -524,6 +527,7 @@ private const val EXTRA_RADIO_NAME = "bitchord.radioName"
 private const val EXTRA_PLAYBACK_SOURCE = "bitchord.playbackSource"
 private const val EXTRA_PLAYBACK_SOURCE_TYPE = "bitchord.playbackSourceType"
 private const val EXTRA_PLAYBACK_SOURCE_ID = "bitchord.playbackSourceId"
+private const val EXTRA_CATALOG_RECORDING_SOURCE_ID = "aria.catalogRecordingSourceId"
 
 /**
  * The artist and album pages this track hangs under, when they are known.
@@ -740,7 +744,7 @@ fun Song.toMediaItem(): MediaItem {
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || radioName != null ||
                     sourceQuality != null || isAudioPreview ||
-                    playbackSource != null || playbackSourceType != null || playbackSourceId != null
+                    playbackSource != null || playbackSourceType != null || playbackSourceId != null || catalogRecordingSourceId != null
                 ) {
                     setExtras(
                         bundleOf(
@@ -751,6 +755,7 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_PLAYBACK_SOURCE to playbackSource,
                             EXTRA_PLAYBACK_SOURCE_TYPE to playbackSourceType?.name,
                             EXTRA_PLAYBACK_SOURCE_ID to playbackSourceId,
+                            EXTRA_CATALOG_RECORDING_SOURCE_ID to catalogRecordingSourceId,
                             EXTRA_LOCAL_URI to offlineUri,
                             EXTRA_LOCAL_PATH to localPath.takeUnless { isAudioPreview },
                             EXTRA_DURATION to durationText,

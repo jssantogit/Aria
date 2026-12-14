@@ -128,9 +128,14 @@ internal fun planPlayerArtistTapRoute(
     clickedId: String?,
     clickedName: String,
     sourceOwned: SourceOwnedArtistEvidence?,
+    catalogArtistRoute: String? = null,
 ): PlayerArtistTapRoute? {
     val name = clickedName.trim()
     if (name.isBlank()) return null
+
+    if (song.catalogRecordingSourceId != null) {
+        return catalogArtistRoute?.let { PlayerArtistTapRoute.Catalog(it, name) }
+    }
 
     // The provider's verified recording + artist relation takes precedence over
     // any stale Song.artistId. Do not send a second credit to the lead artist.
@@ -170,6 +175,7 @@ internal suspend fun verifiedPlayerSourceOwnedArtist(
     context: Context,
     song: Song,
 ): SourceOwnedArtistEvidence? = withContext(Dispatchers.IO) {
+    if (song.catalogRecordingSourceId != null) return@withContext null
     val dao = CanonicalCatalogDatabase.get(context.applicationContext).catalogDao()
     try {
         // A local file already has an exact, persisted MediaStore sourceKey.

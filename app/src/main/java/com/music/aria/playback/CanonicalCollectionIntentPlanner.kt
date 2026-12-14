@@ -28,6 +28,7 @@ internal data class CanonicalCollectionSelection(
     val identity: CanonicalQueueIdentity,
     val title: String,
     val artistDisplay: String,
+    val catalogRecordingSourceId: String? = null,
 ) {
     val recordingId: String get() = identity.recordingId
 }

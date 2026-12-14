@@ -4482,6 +4482,7 @@ class PlaybackService : MediaLibraryService() {
                         videoId = resolved.uri,
                         title = selected.title,
                         artist = selected.artistDisplay,
+                        catalogRecordingSourceId = selected.catalogRecordingSourceId,
                         thumbnailUrl = resolved.artworkUri,
                         localUri = resolved.uri,
                         localPath = resolved.path,

@@ -115,7 +115,11 @@ internal class CatalogLibraryPlaybackGate(
             else -> "not_ready"
         }
         traceOutcome(reason)
-        return plan.takeIf { allowed }
+        return plan.takeIf { allowed }?.let { accepted ->
+            accepted.copy(selections = accepted.selections.map {
+                it.copy(catalogRecordingSourceId = reference.sourceRecordingRoute())
+            })
+        }
     }
 
     /** Resolve an explicitly requested available subset in one canonical
@@ -173,9 +177,17 @@ internal class CatalogLibraryPlaybackGate(
             shuffle -> selected.shuffled()
             else -> selected
         }
+        val sourceByRecording = mutableMapOf<String, String>()
+        val start = selectedIndex ?: 0
+        for (index in start until references.size) {
+            val recordingId = resolved[index] ?: continue
+            sourceByRecording.putIfAbsent(recordingId, references[index].sourceRecordingRoute())
+        }
         traceOutcome("collection_ready")
         return CatalogLibraryCollectionPlan(
-            plan = planned.copy(selections = ordered, rejected = emptyList()),
+            plan = planned.copy(selections = ordered.map {
+                it.copy(catalogRecordingSourceId = sourceByRecording[it.recordingId])
+            }, rejected = emptyList()),
             omittedOccurrences = references.size - selected.size,
             availableCount = selected.size,
         )
@@ -186,6 +198,13 @@ internal class CatalogLibraryPlaybackGate(
         return (trustedRecordingId(reference) ?: provisionalLocalRecordingId(reference))
             ?.takeIf(::safePart)
     }
+
+    private fun CatalogLibraryTrackReference.sourceRecordingRoute(): String =
+        when (providerKey) {
+            "musicbrainz" -> "catalog:RECORDING:$externalId"
+            "apple_music_web", "itunes", "discogs" -> externalId
+            else -> "$providerKey:$externalId"
+        }
 
     private fun safePart(value: String): Boolean =
         value.isNotBlank() && value == value.trim() && value.length <= 256 &&

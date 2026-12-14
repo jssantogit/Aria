@@ -69,6 +69,7 @@ internal object CanonicalQueueSnapshotCodec {
         val playbackSource: String? = null,
         val playbackSourceType: String? = null,
         val playbackSourceId: String? = null,
+        val catalogRecordingSourceId: String? = null,
         val isAudioPreview: Boolean = false,
     ) {
         fun toSong(compatibilityId: String): Song? {
@@ -94,6 +95,7 @@ internal object CanonicalQueueSnapshotCodec {
                 playbackSource = playbackSource,
                 playbackSourceType = sourceType,
                 playbackSourceId = playbackSourceId,
+                catalogRecordingSourceId = catalogRecordingSourceId,
                 isAudioPreview = isAudioPreview,
             )
         }
@@ -114,6 +116,7 @@ internal object CanonicalQueueSnapshotCodec {
                 playbackSource = song.playbackSource,
                 playbackSourceType = song.playbackSourceType?.name,
                 playbackSourceId = song.playbackSourceId,
+                catalogRecordingSourceId = song.catalogRecordingSourceId,
                 isAudioPreview = song.isAudioPreview,
             )
         }
@@ -152,6 +155,7 @@ internal object CanonicalQueueSnapshotCodec {
         val playbackSource: String? = null,
         val playbackSourceType: String? = null,
         val playbackSourceId: String? = null,
+        val catalogRecordingSourceId: String? = null,
         val isAudioPreview: Boolean = false,
     ) {
         fun toSong(): Song? {
@@ -187,6 +191,7 @@ internal object CanonicalQueueSnapshotCodec {
                 playbackSource = playbackSource,
                 playbackSourceType = sourceType,
                 playbackSourceId = playbackSourceId,
+                catalogRecordingSourceId = catalogRecordingSourceId,
                 isAudioPreview = isAudioPreview,
             )
         }
@@ -218,6 +223,7 @@ internal object CanonicalQueueSnapshotCodec {
                 playbackSource = song.playbackSource,
                 playbackSourceType = song.playbackSourceType?.name,
                 playbackSourceId = song.playbackSourceId,
+                catalogRecordingSourceId = song.catalogRecordingSourceId,
                 isAudioPreview = song.isAudioPreview,
             )
         }
