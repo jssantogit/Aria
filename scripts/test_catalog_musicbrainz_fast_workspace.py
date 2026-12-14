@@ -8,6 +8,7 @@ from catalog_recording_tag_global_eligibility import TAGS,audit
 from catalog_recording_tag_taxonomy_capacity import audit as global_audit
 from catalog_musicbrainz_shard_export_audit import prove
 from catalog_musicbrainz_fast_workspace import prepare,export,sha,dump
+from catalog_musicbrainz_editorial_diversity import release_group_diversity
 from test_catalog_recording_tag_global_eligibility import GlobalEligibilityTest,archive
 
 class FastWorkspaceTest(unittest.TestCase):
@@ -36,7 +37,10 @@ class FastWorkspaceTest(unittest.TestCase):
             self.assertEqual("export_only_v1",receipt["layout"])
             with sqlite3.connect(root/"workspace/projection.sqlite") as db:
                 tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                self.assertEqual({"tag","recording_identity","artist","artist_credit","artist_credit_name","fast_association","workspace_genre","workspace_tier"},tables)
+                self.assertEqual({"tag","recording_identity","artist","artist_credit","artist_credit_name","fast_association","workspace_genre","workspace_tier","recording_release_group"},tables)
+                for tag in TAGS:
+                    expected=db.execute("""SELECT COUNT(*) FROM fast_association f JOIN tag t ON t.id=f.tag WHERE t.name=?""",(tag,)).fetchone()[0]
+                    self.assertEqual(expected,release_group_diversity(db,tag,1,expected)["recordings"])
                 self.assertGreater(receipt["full_projection_bytes"],(root/"workspace/projection.sqlite").stat().st_size)
             self.assertEqual("external_exact_match",receipt["capacity_evidence"])
             integrated=prepare(*args[:5],None,None,root/"integrated")
