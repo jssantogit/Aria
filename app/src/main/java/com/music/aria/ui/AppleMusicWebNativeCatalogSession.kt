@@ -1704,16 +1704,18 @@ internal class AppleMusicWebNativeCatalogSession(
         var artistCollectionRetryBudget = 1
         for ((artistId,view,cursor) in amsArtistReleaseContinuationOrder(releaseContinuations).take(6)) {
             if (releaseCoverage() >= 4) break
+            val isSearchNominee = artistId in searchArtistNominations
+            val candidateSource = if (isSearchNominee) "search" else "exact"
             var result = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)
             var retried = false
             if (result is ProviderCallResult.Failed) {
                 val status = (result.cause as? AppleMusicWebHttpException)?.status
                 val retryable = result.cause is java.io.IOException || (status != null && status in 500..599)
-                if (retryable && artistCollectionRetryBudget > 0) {
+                if (retryable && !isSearchNominee && artistCollectionRetryBudget > 0) {
                     artistCollectionRetryBudget--
                     retried = true
                     traceStyle(tag,"artist-release-continuation","retry",
-                        "view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
+                        "source=$candidateSource|view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
                     result = gateway.artistCollection(artistId,market,view,limit=25,continuation=cursor)
                 }
             }
@@ -1723,20 +1725,24 @@ internal class AppleMusicWebNativeCatalogSession(
                 is ProviderCallResult.Failed -> {
                     val status = (result.cause as? AppleMusicWebHttpException)?.status
                     traceStyle(tag,"artist-release-continuation","failed",
-                        "view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
-                    if (status in listOf(401,403,429)) return result
-                    incomplete=true
+                        "source=$candidateSource|view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
+                    if (status in listOf(401,403,429)) {
+                        if (isSearchNominee) break else return result
+                    }
+                    if (!isSearchNominee) incomplete=true
                 }
                 is ProviderCallResult.Success -> {
                     val page = when (val value=result.value.outcome) {
                         is AppleMusicWebOutcome.Complete -> value.value.also {
                             traceStyle(tag,"artist-release-continuation","complete",
-                                "view=${view.name}|items=${it.items.size}")
+                                "source=$candidateSource|view=${view.name}|items=${it.items.size}")
                         }
                         is AppleMusicWebOutcome.Partial -> {
                             traceStyle(tag,"artist-release-continuation","partial",
-                                "view=${view.name}|reason=${value.reason.name}|items=${value.value.items.size}")
-                            if (retried || artistCollectionRetryBudget <= 0) {
+                                "source=$candidateSource|view=${view.name}|reason=${value.reason.name}|items=${value.value.items.size}")
+                            if (isSearchNominee) {
+                                value.value
+                            } else if (retried || artistCollectionRetryBudget <= 0) {
                                 incomplete=true
                                 value.value
                             } else {
@@ -1748,7 +1754,7 @@ internal class AppleMusicWebNativeCatalogSession(
                                     is ProviderCallResult.Failed -> {
                                         val status = (retry.cause as? AppleMusicWebHttpException)?.status
                                         traceStyle(tag,"artist-release-continuation","retry_failed",
-                                            "view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
+                                            "source=$candidateSource|view=${view.name}|httpStatus=${status ?: 0}|transportFailure=${if (status == null) 1 else 0}")
                                         if (status in listOf(401,403,429)) return retry
                                         incomplete=true
                                         value.value
@@ -1756,18 +1762,18 @@ internal class AppleMusicWebNativeCatalogSession(
                                     is ProviderCallResult.Success -> when (val recovered=retry.value.outcome) {
                                         is AppleMusicWebOutcome.Complete -> recovered.value.also {
                                             traceStyle(tag,"artist-release-continuation","recovered",
-                                                "view=${view.name}|items=${it.items.size}")
+                                                "source=$candidateSource|view=${view.name}|items=${it.items.size}")
                                         }
                                         is AppleMusicWebOutcome.Partial -> {
                                             incomplete=true
                                             traceStyle(tag,"artist-release-continuation","retry_partial",
-                                                "view=${view.name}|reason=${recovered.reason.name}|items=${recovered.value.items.size}")
+                                                "source=$candidateSource|view=${view.name}|reason=${recovered.reason.name}|items=${recovered.value.items.size}")
                                             value.value
                                         }
                                         is AppleMusicWebOutcome.Unavailable -> {
                                             incomplete=true
                                             traceStyle(tag,"artist-release-continuation","retry_unavailable",
-                                                "view=${view.name}")
+                                                "source=$candidateSource|view=${view.name}")
                                             value.value
                                         }
                                     }
@@ -1775,7 +1781,8 @@ internal class AppleMusicWebNativeCatalogSession(
                             }
                         }
                         is AppleMusicWebOutcome.Unavailable -> {
-                            traceStyle(tag,"artist-release-continuation","unavailable","view=${view.name}")
+                            traceStyle(tag,"artist-release-continuation","unavailable",
+                                "source=$candidateSource|view=${view.name}")
                             null
                         }
                     }
