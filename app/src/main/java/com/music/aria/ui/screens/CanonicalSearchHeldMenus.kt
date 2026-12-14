@@ -67,6 +67,7 @@ internal fun CanonicalSearchHeldMenus(
     onSharePublicPlaylist: (CanonicalPublicPlaylistSearchRow) -> Unit,
     onCatalogTrackPlayback: ((CanonicalCollectionIntent) -> Unit)? = null,
     onCatalogAlbumPlayback: ((CanonicalCatalogSearchRow, CanonicalCollectionIntent, Boolean) -> Unit)? = null,
+    onPublicPlaylistPlayback: ((CanonicalPublicPlaylistSearchRow, CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val details = stringResource(Res.string.apple_search_view_details)
     val context = LocalContext.current
@@ -171,6 +172,15 @@ internal fun CanonicalSearchHeldMenus(
     ) { row ->
         val pin = LibraryPlaylistPin("public:${row.mbid}", row.title, row.creator)
         val verified = canonicalPublicPlaylistRatingTarget(row.mbid) != null
+        fun playlistAction(intent: CanonicalCollectionIntent, shuffle: Boolean): (() -> Unit)? {
+            val execute = onPublicPlaylistPlayback ?: return null
+            if (!verified) return null
+            return {
+                // Start the explicit read while the held row is still admitted.
+                execute(row, intent, shuffle)
+                onDismissPublicPlaylist()
+            }
+        }
         BrowseActionsSheet(
             target = BrowseTarget(
                 browseId = "public:${row.mbid}",
@@ -180,6 +190,10 @@ internal fun CanonicalSearchHeldMenus(
                 fromCard = false,
             ),
             presentation = SongActionsPresentation.Menu,
+            onPlay = playlistAction(CanonicalCollectionIntent.PLAY_NOW, false),
+            onShuffle = playlistAction(CanonicalCollectionIntent.PLAY_NOW, true),
+            onPlayNext = playlistAction(CanonicalCollectionIntent.ADD_NEXT, false),
+            onAddToQueue = playlistAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
             onOpenLabel = details,
             onOpen = { onDismissPublicPlaylist(); onOpenPublicPlaylist(row) },
             onAddToPlaylist = if (verified) {
@@ -195,7 +209,7 @@ internal fun CanonicalSearchHeldMenus(
             onShare = if (verified) {
                 { onDismissPublicPlaylist(); onSharePublicPlaylist(row) }
             } else null,
-            // Public ListenBrainz playlist metadata cannot be played or downloaded.
+            // Playlist metadata resolves to verified local recordings only.
         )
     }
 }
