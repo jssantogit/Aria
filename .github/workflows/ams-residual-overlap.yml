@@ -15,11 +15,11 @@ jobs:
     env:
       AMS_EDITORIAL_AUDIT_LIVE: '1'
       AMS_EDITORIAL_AUDIT_RETRY_PARTIAL: '1'
-      AMS_EDITORIAL_AUDIT_TAGS: 'ambient techno'
+      AMS_EDITORIAL_AUDIT_TAGS: 'ambient techno|opera|drone|uplifting trance|doom metal'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 269b86afe1e7a462780fa049a575d8cdd2d44607
+          ref: 2a380c26cbe1e78518b06c60a847012899115650
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Measure exact BR editorial coverage and section overlap
         run: |
           echo "AMS_AUDIT_CHECKED_OUT_COMMIT=$(git rev-parse HEAD)"
-          test "$(git rev-parse HEAD)" = 269b86afe1e7a462780fa049a575d8cdd2d44607
+          test "$(git rev-parse HEAD)" = 2a380c26cbe1e78518b06c60a847012899115650
           chmod +x gradlew
           ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
             --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
@@ -40,7 +40,8 @@ jobs:
             --tests '*AppleMusicWebEditorialUiSessionTest.droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit' \
             --tests '*AppleMusicWebEditorialUiSessionTest.searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence' \
             --tests '*AppleMusicWebEditorialUiSessionTest.exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists' \
-            --tests '*AppleMusicWebEditorialUiSessionTest.similarArtistShelfIsOnlyEvidenceWhenTheSameNativeArtistHasTheExactStyleTag'
+            --tests '*AppleMusicWebEditorialUiSessionTest.similarArtistShelfIsOnlyEvidenceWhenTheSameNativeArtistHasTheExactStyleTag' \
+            --tests '*AppleMusicWebEditorialUiSessionTest.linkedExactAlbumsRemainEligibleForBoundedGuestArtistDiscovery'
       - name: Verify and retain aggregate-only observations
         if: always()
         run: |
@@ -70,6 +71,7 @@ jobs:
               'searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence',
               'exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists',
               'similarArtistShelfIsOnlyEvidenceWhenTheSameNativeArtistHasTheExactStyleTag',
+              'linkedExactAlbumsRemainEligibleForBoundedGuestArtistDiscovery',
           }
           assert required_tests <= test_names, f'Missing regression tests: {sorted(required_tests-test_names)}'
           rows={}
