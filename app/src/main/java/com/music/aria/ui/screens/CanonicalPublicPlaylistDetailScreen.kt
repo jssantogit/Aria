@@ -116,6 +116,7 @@ internal fun CanonicalPublicPlaylistDetailScreen(
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     sort: PlaylistLibrarySort = PlaylistLibrarySort.DEFAULT,
+    onRecordingAction: ((ListenBrainzPublicPlaylistTrack, com.music.aria.playback.CanonicalCollectionIntent) -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current.applicationContext
@@ -236,6 +237,12 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                     onRate = { editingRecording = it },
                     onAddToPlaylist = { id, label, credit ->
                         addingRecording = Triple(id, label, credit)
+                    },
+                    onPlayback = onRecordingAction?.let { execute ->
+                        entries.firstOrNull { it.recordingMbid == recording &&
+                            it.title == title && it.artist == artist }?.let { track ->
+                            { intent -> execute(track, intent) }
+                        }
                     },
                 )
             }
