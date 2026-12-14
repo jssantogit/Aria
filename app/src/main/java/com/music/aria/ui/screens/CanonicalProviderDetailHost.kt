@@ -343,18 +343,20 @@ internal fun CanonicalProviderDetailHost(
         onSearchingChange = onSearchingChange,
         metadataTracks = metadata,
         metadataPlayableSongs = previewSongs,
-        onMetadataLibraryPlay = if (isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true &&
-            onCatalogLibraryCollection != null) ({ tracks, requireFirst, shuffle ->
+        onMetadataLibraryPlay = if (onCatalogLibraryCollection != null && appleReadAllowed &&
+            ((isAms && amsEntry?.lease?.isCurrent() == true) ||
+                (!isDiscogs && !isAms && detailAuthorized && liveApplePage != null &&
+                    page.type == com.music.aria.data.model.BrowseType.ALBUM))) ({ tracks, requireFirst, shuffle ->
             onCatalogLibraryCollection(routeKey, tracks, requireFirst, shuffle) {
                 // The tapped track must not silently become another preview.
                 val selected = tracks.firstOrNull()
                 val samples = amsDetailPreviewSongs(page, tracks)
                 val ordered = tracks.indices.mapNotNull(samples::get)
-                if (appleReadAllowed && amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
+                if (isAms && appleReadAllowed && amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
                     ordered.isNotEmpty() && (!requireFirst || 0 in samples)) {
                     if (shuffle) onShuffleMetadataSongs?.invoke(ordered)
                     else onPlayMetadataSongs?.invoke(ordered, 0)
-                } else if (requireFirst && selected != null &&
+                } else if (isAms && requireFirst && selected != null &&
                     (page.type == com.music.aria.data.model.BrowseType.ARTIST ||
                         page.type == com.music.aria.data.model.BrowseType.PLAYLIST)) {
                     viewModel.appleMusicWebDetailNavigation.openTrackAlbum(selected) {

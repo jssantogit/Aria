@@ -4640,23 +4640,33 @@ private fun AriaApp(
                             },
                             onCatalogLibraryCollection = { route, tracks, requireFirst, shuffle, fallback ->
                                 val entryAtTap = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                                val tabAtTap = selectedTab
+                                val isItunes = route.startsWith("itunes:")
                                 val admitted = {
-                                    val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
-                                    live != null && live.route.browseId == route && live.lease.isCurrent() &&
-                                        live.lease === entryAtTap?.lease &&
-                                        live.visible()?.let { page -> tracks.all { it in page.metadataTracks } } == true &&
-                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                    selectedTab == tabAtTap && !showSettings &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty &&
+                                        if (isItunes) viewModel.isCurrentItunesAlbumTracks(route, tracks)
+                                        else {
+                                            val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                                            live != null && live.route.browseId == route && live.lease.isCurrent() &&
+                                                live.lease === entryAtTap?.lease &&
+                                                live.visible()?.let { page -> tracks.all { it in page.metadataTracks } } == true
+                                        }
                                 }
                                 if (admitted()) {
                                     val parent = com.music.aria.ui.AppleMusicWebNativeRoute.parse(route)
+                                    val itunesParent = com.music.aria.ui.AppleCatalogBrowseRoute.parse(route)
                                     val references = tracks.mapNotNull { track ->
-                                        com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
-                                            ?.takeIf { it.storefront == parent?.storefront }?.let {
-                                                com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                                                    "apple_music_web", track.key, track.title,
-                                                    track.credit.orEmpty(), track.durationMs, track.recordingIsrc,
-                                                )
-                                            }
+                                        val valid = if (isItunes) {
+                                            val native = com.music.aria.ui.AppleCatalogBrowseRoute.parse(track.key)
+                                            native?.kind == com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK &&
+                                                native.storefront == itunesParent?.storefront
+                                        } else com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
+                                            ?.let { it.storefront == parent?.storefront } == true
+                                        if (!valid) null else com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            if (isItunes) "itunes" else "apple_music_web", track.key, track.title,
+                                            track.credit.orEmpty(), track.durationMs, track.recordingIsrc,
+                                        )
                                     }
                                     if (references.size == tracks.size && references.isNotEmpty()) {
                                         val generation = ++playRequestGeneration

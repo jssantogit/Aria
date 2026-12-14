@@ -6504,7 +6504,7 @@ data class MusicBrainzGenreDiscoverySession(
     /** Revalidate the exact current iTunes search row before a local playback lookup. */
     internal fun isCurrentItunesTrackSearchRow(track: AppleEditorialTrackSearchRow): Boolean {
         val route = AppleCatalogBrowseRoute.parse(track.key) ?: return false
-        if (route.kind != ItunesCatalogItemType.TRACK ||
+        if (route.kind != com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK ||
             _searchSource.value != SearchSource.CANONICAL ||
             appleMusicWebSearchUi.state.value.selected) return false
         val order = applePublicPagerOrders[AppleSearchSection.TRACKS] ?: return false
@@ -6513,6 +6513,19 @@ data class MusicBrainzGenreDiscoverySession(
         return catalogSearchOrderIsCurrent(BuiltInProviderKeys.ITUNES, order, eligibleCatalogSearchProviders()) &&
             (_appleEditorialTracks.value as? UiState.Success)?.data?.contains(track) == true &&
             gate.accept(ticket)
+    }
+
+    internal fun isCurrentItunesAlbumTracks(
+        route: String, tracks: List<com.music.aria.ui.screens.NativeMetadataTrack>,
+    ): Boolean {
+        if (activeAppleAlbumId != route || _appleAlbumNavigation.value?.browseId != route ||
+            _searchSource.value != SearchSource.CANONICAL) return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES) ?: return false
+        val source = (_appleEditorialDetail.value as? UiState.Success)?.data ?: return false
+        val live = com.music.aria.ui.screens.appleAlbumAsSharedDetail(source) ?: return false
+        return live.page.browseId == route && tracks.isNotEmpty() &&
+            tracks.all { it in live.metadataTracks } && gate.accept(ticket)
     }
 
     /** A song tap may open its Apple album, never invent a playable Song. */

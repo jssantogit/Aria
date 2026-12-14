@@ -25,6 +25,12 @@ internal class CatalogLibraryLocalIdentityRepository(
             val canonical = dao.entityIdForExternalIdentity(reference.providerKey, "recording", reference.externalId)
             val verified = verifiedRows(reference)
             if (verified.size >= 50) return@withTransaction null
+            val code = IsrcNormalizer.normalize(reference.isrc)
+            if (code != null && verified.any { row ->
+                    val codes = dao.localRecordingIdentityEvidenceForAsset(row.mediaAssetId)
+                        .filter { it.kind == "isrc" }.map { it.externalId }.distinct()
+                    codes.size > 1 || (codes.isNotEmpty() && code !in codes)
+                }) return@withTransaction null
             val localIds = verified.mapNotNull { row -> dao.mediaAssetById(row.mediaAssetId)?.recordingId }.distinct()
             (listOfNotNull(canonical) + localIds).distinct().singleOrNull()
         }
