@@ -1,6 +1,6 @@
 import sqlite3
 import unittest
-from catalog_musicbrainz_editorial_diversity import diversity,release_group_diversity,evaluate,choose_target
+from catalog_musicbrainz_editorial_diversity import diversity,release_group_diversity,evaluate,choose_target,overflow_recovery_tiers,EXPANDED_CAP
 
 class EditorialDiversityTest(unittest.TestCase):
     def setUp(self):
@@ -126,6 +126,22 @@ class EditorialDiversityTest(unittest.TestCase):
         self.assertEqual((None,"no_candidates"),choose_target(empty))
         overflow={str(t):{"status":"tie_overflow","complete_tier_candidates":1300,"diversity":{"distinct_artists":24}} for t in (12,24,48,96)}
         self.assertEqual((None,"tie_overflow_all_targets"),choose_target(overflow))
+
+    def test_expanded_recovery_is_scoped_and_preserves_complete_tiers(self):
+        tiers={str(t):{"status":"tie_overflow","cap":1024,
+            "complete_tier_candidates":2212,"diversity":{"distinct_artists":24}}
+            for t in (12,24,48,96)}
+        recovered=overflow_recovery_tiers("hard techno",tiers)
+        self.assertEqual((12,"artist_floor"),choose_target(recovered))
+        self.assertEqual(2212,recovered["12"]["complete_tier_candidates"])
+        self.assertEqual(EXPANDED_CAP,recovered["12"]["cap"])
+        self.assertEqual("tie_overflow",tiers["12"]["status"])
+        self.assertIsNone(overflow_recovery_tiers("unrelated",tiers))
+        too_large={k:dict(v,complete_tier_candidates=EXPANDED_CAP+1) for k,v in tiers.items()}
+        self.assertEqual((None,"tie_overflow_all_targets"),choose_target(overflow_recovery_tiers("hard techno",too_large)))
+        with_baseline=dict(tiers)
+        with_baseline["12"]=dict(tiers["12"],status="fits",complete_tier_candidates=1000)
+        self.assertIsNone(overflow_recovery_tiers("hard techno",with_baseline))
 
     def test_missing_target_or_duplicate_capacity_rows_fail_closed(self):
         inventory={"snapshot":"s","categories":[{"route":"jazz fusion","evidence_status":"exact_official",
