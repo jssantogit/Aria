@@ -33,6 +33,7 @@ internal fun CanonicalPublicPlaylistRoute(
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     sort: PlaylistLibrarySort = PlaylistLibrarySort.DEFAULT,
+    onRecordingAction: ((ListenBrainzPublicPlaylistTrack, com.music.aria.playback.CanonicalCollectionIntent) -> Unit)? = null,
 ) {
     var held by remember(routeKey) { mutableStateOf(selected) }
     if (selected != null && routeKey == "public_playlist:${selected.mbid}") {
@@ -48,6 +49,7 @@ internal fun CanonicalPublicPlaylistRoute(
             onRetry = { onRetry(playlist) },
             onRecordingPlay = onRecordingPlay,
             onCollectionPlay = onCollectionPlay,
+            onRecordingAction = onRecordingAction,
             searching = searching,
             onSearchingChange = onSearchingChange,
             query = query,
