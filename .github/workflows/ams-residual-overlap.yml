@@ -14,11 +14,12 @@ jobs:
     timeout-minutes: 65
     env:
       AMS_EDITORIAL_AUDIT_LIVE: '1'
+      AMS_EDITORIAL_AUDIT_RETRY_PARTIAL: '1'
       AMS_EDITORIAL_AUDIT_TAGS: 'drone|ambient techno|opera|uplifting trance|doom metal'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4b8299f79d5debd36852d11a14dc418e49423b51
+          ref: work/dynamic-catalog-closure-20261214
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -47,6 +48,7 @@ jobs:
           overlaps=[]
           stages=[]
           playlists=[]
+          retries=[]
           for node in root.iter('system-out'):
               for line in (node.text or '').splitlines():
                   if line.startswith('AMS_EDITORIAL_AUDIT|tag='):
@@ -61,13 +63,17 @@ jobs:
                       stages.append(line)
                   elif line.startswith('AMS_STYLE_PLAYLIST|'):
                       playlists.append(line)
+                  elif line.startswith('AMS_EDITORIAL_RETRY|'):
+                      retries.append(line)
           assert rows.keys()==expected, f'missing audit rows: {sorted(expected-rows.keys())}'
           assert int(root.get('failures',0))==0 and int(root.get('errors',0))==0
           assert int(root.get('skipped',0))==0 and int(root.get('tests',0))==2
           Path('ams-residual-overlap.json').write_text(json.dumps({
               'storefront':'br','snapshot_source':'live_provider_observation',
-              'requested':sorted(expected),'coverage':rows,'sections':sections,'overlaps':overlaps,'stages':stages,'playlists':playlists,
-              'section_observations':len(sections),'overlap_pairs':len(overlaps),'stages':len(stages),'playlist_observations':len(playlists),
+              'requested':sorted(expected),'coverage':rows,'sections':sections,'overlaps':overlaps,
+              'stages':stages,'playlists':playlists,'retries':retries,
+              'section_observations':len(sections),'overlap_pairs':len(overlaps),
+              'stage_observations':len(stages),'playlist_observations':len(playlists),'retry_observations':len(retries),
               'raw_ids_retained':False,'artwork_urls_retained':False
           },ensure_ascii=False,indent=2)+'\\n')
           for line in rows.values(): print(line)
@@ -75,8 +81,10 @@ jobs:
           for line in overlaps: print(line)
           for line in stages: print(line)
           for line in playlists: print(line)
+          for line in retries: print(line)
           print('AMS_RESIDUAL_OVERLAP_SUMMARY',json.dumps({
-              'genres':len(rows),'section_observations':len(sections),'overlap_pairs':len(overlaps)
+              'genres':len(rows),'section_observations':len(sections),'overlap_pairs':len(overlaps),
+              'stage_observations':len(stages),'playlist_observations':len(playlists),'retry_observations':len(retries)
           },sort_keys=True))
           PY
       - uses: actions/upload-artifact@v4
