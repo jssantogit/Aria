@@ -38,6 +38,8 @@ class FastWorkspaceTest(unittest.TestCase):
             with sqlite3.connect(root/"workspace/projection.sqlite") as db:
                 tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 self.assertEqual({"tag","recording_identity","artist","artist_credit","artist_credit_name","fast_association","workspace_genre","workspace_tier","recording_release_group"},tables)
+                self.assertEqual([(1,1,"Album"),(4,1,"Album"),(10,1,"Album")],
+                    db.execute("SELECT recording,release_group,primary_type FROM recording_release_group ORDER BY recording,release_group").fetchall())
                 for tag in TAGS:
                     expected=db.execute("""SELECT COUNT(*) FROM fast_association f JOIN tag t ON t.id=f.tag WHERE t.name=?""",(tag,)).fetchone()[0]
                     self.assertEqual(expected,release_group_diversity(db,tag,1,expected)["recordings"])
