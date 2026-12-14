@@ -75,6 +75,7 @@ internal suspend fun resolveInstalledMusicBrainzShard(
     clock: () -> Long,
     isAuthorized: () -> Boolean,
     isRequestCurrent: () -> Boolean,
+    onProgress: (suspend (MusicBrainzSignedShardSessionResult.Resolved) -> Unit)? = null,
     lookup: suspend (UUID) -> MusicBrainzShardLookup,
 ): MusicBrainzSignedShardSessionResult {
     require(expectedDescriptor.target in setOf(12, 24, 48, 96))
@@ -101,7 +102,7 @@ internal suspend fun resolveInstalledMusicBrainzShard(
         )
     return resolveAdmittedMusicBrainzShard(
         bundle.manifest, shard, limit, maxLookups, maxAgeSeconds, clock,
-        isAuthorized, ::current, lookup,
+        isAuthorized, ::current, lookup, onProgress,
     )
 }
 
@@ -115,6 +116,7 @@ private suspend fun resolveAdmittedMusicBrainzShard(
     isAuthorized: () -> Boolean,
     isCurrent: (MusicBrainzManifestFloor) -> Boolean,
     lookup: suspend (UUID) -> MusicBrainzShardLookup,
+    onProgress: (suspend (MusicBrainzSignedShardSessionResult.Resolved) -> Unit)? = null,
 ): MusicBrainzSignedShardSessionResult {
     // The live-proof window starts before the first lookup, not when the
     // last lookup finishes. This prevents an early accepted candidate from
@@ -132,6 +134,14 @@ private suspend fun resolveAdmittedMusicBrainzShard(
     // No file lock is held across a suspend or network call.
     val result = resolveMusicBrainzCompactShard(shard, limit, maxLookups, maxAgeSeconds, clock,
         isAuthorized = { isAuthorized() && isCurrent(verified.floor) },
+        onProgress = if (onProgress == null) null else { partial ->
+            val observedAt = clock()
+            if (observedAt >= proofStartedAt && observedAt - verified.floor.snapshotEpochSeconds <= maxAgeSeconds &&
+                isAuthorized() && isCurrent(verified.floor)) {
+                onProgress(MusicBrainzSignedShardSessionResult.Resolved(verified.floor, partial,
+                    proofStartedAt, observedAt, shard.shard.descriptor))
+            }
+        },
         lookup = lookup,
     )
     val resolvedAt = clock()

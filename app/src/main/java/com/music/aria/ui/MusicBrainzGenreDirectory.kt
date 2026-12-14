@@ -105,7 +105,8 @@ internal fun observedMusicBrainzExploreGenres(
     val admitted = dynamicNativeGenres(rows, ordered.toSet())
         .filter { it.key.provider == BuiltInProviderKeys.MUSICBRAINZ }
     val known = canonicalAllExploreGenres.flatMap {
-        listOfNotNull(nativeGenreLabelKey(it.tag), nativeGenreLabelKey(it.title))
+        listOfNotNull(nativeGenreLabelKey(it.tag), nativeGenreLabelKey(it.title),
+            canonicalMusicBrainzGenreLabel(it.tag)?.let(::nativeGenreLabelKey))
     }.toSet()
     val roots = canonicalExploreGenres.associate { it.tag to it.tag }.toMutableMap()
     admitted.groupBy { nativeGenreLabelKey(it.title) }.forEach { (label, matches) ->

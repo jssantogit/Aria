@@ -275,6 +275,36 @@ internal fun projectCanonicalGenreState(
     mbIndexResolution = mbIndexResolution,
 ).state
 
+/**
+ * Order the final genre landing by semantic function, not provider room order
+ * or translated headings. Within a band preserve producer order and card rank.
+ * Navigation is appended by HomeScreen after all real editorial modules.
+ */
+internal fun orderGenreEditorialShelves(shelves: List<HomeShelf>): List<HomeShelf> =
+    shelves.sortedBy { shelf ->
+        when (shelf.catalogRole) {
+            CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_PLAYLIST_RELEASES,
+            CatalogShelfRole.GENRE_ARTIST_RELEASES -> 0
+            CatalogShelfRole.GENRE_ESSENTIAL_ALBUMS, CatalogShelfRole.GENRE_ARTIST_ESSENTIALS -> 1
+            CatalogShelfRole.GENRE_PLAYLISTS, CatalogShelfRole.GENRE_ARTIST_PLAYLISTS,
+            CatalogShelfRole.GENRE_PUBLIC_PLAYLISTS -> 2
+            CatalogShelfRole.GENRE_POPULAR_SONGS, CatalogShelfRole.GENRE_STYLE_SONGS,
+            CatalogShelfRole.GENRE_PLAYLIST_SONGS, CatalogShelfRole.GENRE_STYLE_ALBUM_SONGS -> 3
+            CatalogShelfRole.GENRE_FEATURED_ARTISTS, CatalogShelfRole.GENRE_MEMBER_ARTISTS,
+            CatalogShelfRole.GENRE_STYLE_ARTISTS, CatalogShelfRole.GENRE_PLAYLIST_ARTISTS,
+            CatalogShelfRole.GENRE_STYLE_ALBUM_ARTISTS, CatalogShelfRole.GENRE_EMERGING_ARTISTS -> 4
+            CatalogShelfRole.GENRE_ALBUMS, CatalogShelfRole.GENRE_SINGLES_EPS,
+            CatalogShelfRole.GENRE_OTHER_RELEASES, CatalogShelfRole.GENRE_STYLE_ALBUMS,
+            CatalogShelfRole.GENRE_PLAYLIST_ALBUMS, CatalogShelfRole.GENRE_LIVE_ALBUMS,
+            CatalogShelfRole.GENRE_DECADE_HITS, CatalogShelfRole.GENRE_YEAR_HITS,
+            CatalogShelfRole.GENRE_COMING_SOON -> 5
+            CatalogShelfRole.GENRE_DISCOVERY, CatalogShelfRole.GENRE_COMMUNITY_SONGS -> 6
+            CatalogShelfRole.GENRE_MORE, CatalogShelfRole.GENRE_CONTINUATION -> 8
+            CatalogShelfRole.GENRE_RELATIONS -> 9
+            else -> 7
+        }
+    }
+
 /** Keep the admitted editorial owner separate from the mixed display shelves. */
 internal data class CatalogGenreDisplay(
     val state: UiState<List<HomeShelf>>,
@@ -356,7 +386,7 @@ internal fun projectCanonicalGenreDisplay(
         BuiltInProviderKeys.ITUNES to appleState,
         BuiltInProviderKeys.DISCOGS to nonEmptyEditorialShelfState(discogsByTag[tag]),
         BuiltInProviderKeys.APPLE_MUSIC_WEB to nonEmptyEditorialShelfState(amsByTag[tag]),
-    ), surface = CatalogEditorialSurface.GENRE)
+    ), surface = CatalogEditorialSurface.GENRE, scope = tag)
     val initialReleases = (chosen.state as? UiState.Success)?.data.orEmpty()
     val releases = if (chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB)
         amsGenreWithPlaylistContinuation(initialReleases,amsPagingByTag[tag]) else initialReleases
@@ -434,9 +464,12 @@ internal fun projectCanonicalGenreDisplay(
     val base = all + listOfNotNull(amsContinuation)
     // The signed index keeps snapshot vote tiers; Last.fm remains an
     // independent alternative, never a second ranker over index candidates.
-    val signedIndex = if (chosen.admittedProvider == BuiltInProviderKeys.MUSICBRAINZ &&
-        chosen.state is UiState.Success && musicBrainzResultTag == tag &&
-        mbIndexResolution != null)
+    val indexForPrimary = chosen.admittedProvider == BuiltInProviderKeys.MUSICBRAINZ &&
+        musicBrainzResultTag == tag
+    val indexForAms = chosen.admittedProvider == BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+        shouldSupplementAmsWithSignedIndex(tag, ordered, amsByTag[tag])
+    val signedIndex = if ((indexForPrimary || indexForAms) &&
+        chosen.state is UiState.Success && mbIndexResolution != null)
         musicBrainzShardCommunityShelf(mbIndexResolution, base,
             visibleGenreRecordingMbids(base, nativeRecordingEvidence + amsRecordingEvidence, discogsRecordingEvidence))
     else null
@@ -463,7 +496,19 @@ internal fun projectCanonicalGenreDisplay(
             ),
         )
     } else base
-    val displayed = enrichedBase + listOfNotNull(community)
+    val displayed = orderGenreEditorialShelves(enrichedBase + listOfNotNull(community))
+    val diagnostic = CatalogDecisionTrace.begin(chosen.admittedProvider, CatalogEditorialSurface.GENRE, "genre_supplements", tag)
+    diagnostic?.event("supplement", if (hasDirectMemberArtists) "native_artists_already_present"
+        else if (knownArtists != null) "artist_rail_admitted" else "artist_rail_unavailable",
+        output = knownArtists?.items?.size ?: 0)
+    diagnostic?.event("supplement", if (!genrePopularityAuthorized) "popularity_not_authorized"
+        else if (popular == null) "popularity_no_verified_cards" else "popularity_rail_admitted",
+        output = popular?.items?.size ?: 0)
+    diagnostic?.event("supplement", if (signedIndex != null) "signed_index_admitted"
+        else if (community != null) "community_rail_admitted"
+        else if (enrichedBase != base) "community_reordered_existing" else "community_no_new_rail",
+        output = community?.items?.size ?: 0)
+    diagnostic?.snapshot("genre_display", "projected", displayed)
     val state = when {
         displayed.isNotEmpty() -> UiState.Success(displayed)
         chosen.state is UiState.Loading -> UiState.Loading

@@ -11,7 +11,7 @@ internal val amsEditorialGenreCorpus = listOf(
 
 /** Separate from the frozen 15-genre main corpus; style navigation has its
  * own source-evidence contract. A parent is a discovery anchor, not proof. */
-internal val amsEditorialStyleParents = mapOf(
+internal val amsEditorialBaselineStyleParents = mapOf(
     "indie pop" to "pop", "dance-pop" to "pop", "art pop" to "pop", "synthpop" to "pop",
     "alternative rock" to "rock", "hard rock" to "rock", "progressive rock" to "rock", "post-rock" to "rock",
     "trap" to "rap", "drill" to "rap", "boom bap" to "rap", "conscious hip hop" to "rap",
@@ -24,5 +24,14 @@ internal val amsEditorialStyleParents = mapOf(
     "dark ambient" to "ambient", "drone" to "ambient", "ambient techno" to "ambient",
     "hardcore punk" to "punk", "post-punk" to "punk", "pop punk" to "punk",
 )
+/** Playlist-led acquisition additions. The parent is an acquisition anchor,
+ * not a claim that every item in the parent belongs to the style. */
+internal val amsEditorialExpandedStyleParents = mapOf(
+    "arabic pop" to "pop",
+    "uplifting trance" to "trance",
+    "música caipira" to "sertanejo",
+)
+internal val amsEditorialStyleParents = amsEditorialBaselineStyleParents + amsEditorialExpandedStyleParents
+
 internal fun amsSupportsEditorialTag(tag: String): Boolean =
     tag in amsEditorialGenreCorpus || tag in amsEditorialStyleParents

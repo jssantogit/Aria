@@ -1,6 +1,10 @@
 package com.music.aria
 
 import com.music.aria.data.catalog.metadata.*
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.ui.CatalogDecisionTrace
+import com.music.aria.ui.CatalogEditorialSurface
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -82,8 +86,118 @@ class MusicBrainzIndexPackageProvisionerTest {
             assertNull(installed.discoveryDescriptor(tag, UUID(9, 9)))
             assertNull(installed.discoveryDescriptor("different tag", genre))
             assertNull(installed.discoveryDescriptor(tag, genre, 24))
+            assertEquals("genre_not_in_manifest", installed.discoveryDescriptorMiss("different tag", genre))
+            assertEquals("genre_identity_mismatch", installed.discoveryDescriptorMiss(tag, UUID(9, 9)))
+            assertEquals("target_not_in_manifest", installed.discoveryDescriptorMiss(tag, genre, 24))
             assertEquals(installed.floor, store.tryCurrentFloor())
         } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun discoveryDescriptorAcceptsOneAdaptiveTargetAndRejectsAmbiguity() {
+        val digestHex=MessageDigest.getInstance("SHA-256").digest(shard)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val floor=MusicBrainzManifestFloor(2,snapshot,"0".repeat(64))
+        fun entry(target:Int)=MusicBrainzManifestEntry(
+            MusicBrainzCompactShardDescriptor(genre,tag,snapshot,target,digestHex),shard.size,
+        )
+        val target48=MusicBrainzVerifiedManifest(floor,listOf(entry(48)))
+        assertEquals(48,target48.discoveryDescriptor(tag,genre)?.target)
+        assertNull(target48.discoveryDescriptor(tag,genre,12))
+        assertEquals("target_not_in_manifest",target48.discoveryDescriptorMiss(tag,genre,12))
+        val ambiguous=MusicBrainzVerifiedManifest(floor,listOf(entry(12),entry(48)))
+        assertNull(ambiguous.discoveryDescriptor(tag,genre))
+        assertEquals("ambiguous_descriptor",ambiguous.discoveryDescriptorMiss(tag,genre))
+        assertEquals(12,ambiguous.discoveryDescriptor(tag,genre,12)?.target)
+        assertEquals(48,ambiguous.discoveryDescriptor(tag,genre,48)?.target)
+    }
+
+    @Test fun packageProvisionerSeparatesMissingManifestFromMissingSignatureInTrace() = runBlocking {
+        val old = CatalogDecisionTrace.sink
+        val events = mutableListOf<Map<String, String>>()
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun detailEnabled() = true
+            override fun record(fields: Map<String, String>) { events += fields }
+        }
+        val directory = Files.createTempDirectory("mb-package-trace")
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            val missingManifest = MusicBrainzIndexPackageProvisioner(
+                store, trusted.public, MusicBrainzIndexPackageSource { null },
+            )
+            val firstFlow = CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE,
+                "index_refresh", tag,
+            )!!
+            CatalogDecisionTrace.within(firstFlow) {
+                assertNull(missingManifest.currentManifest(now, 3600L) { true })
+            }
+            assertTrue(events.any {
+                it["stage"] == "index_package" && it["reason"] == "manifest_missing_or_unreadable"
+            })
+
+            events.clear()
+            val files = signedPackage(trusted, 2) - "signature.der"
+            val missingSignature = MusicBrainzIndexPackageProvisioner(
+                store, trusted.public, MusicBrainzIndexPackageSource { files[it]?.let(::ByteArrayInputStream) },
+            )
+            val secondFlow = CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE,
+                "index_refresh", tag,
+            )!!
+            CatalogDecisionTrace.within(secondFlow) {
+                assertNull(missingSignature.currentManifest(now, 3600L) { true })
+            }
+            assertTrue(events.any {
+                it["stage"] == "index_package" && it["reason"] == "signature_missing_or_unreadable"
+            })
+        } finally {
+            CatalogDecisionTrace.sink = old
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun installedBundleTraceDistinguishesMissingFloorCorruptionAndRevocation() = runBlocking {
+        val old = CatalogDecisionTrace.sink
+        val reasons = mutableListOf<String>()
+        val directory = Files.createTempDirectory("mb-bundle-trace")
+        CatalogDecisionTrace.sink = object : CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun record(fields: Map<String, String>) {
+                if (fields["stage"] == "index_bundle_read") fields["reason"]?.let { reasons += it }
+            }
+        }
+        try {
+            val trusted = key()
+            val store = MusicBrainzDurableBundleStore(directory, trusted.public)
+            val flow = requireNotNull(CatalogDecisionTrace.begin(
+                BuiltInProviderKeys.MUSICBRAINZ, CatalogEditorialSurface.GENRE, "index_refresh", tag,
+            ))
+            CatalogDecisionTrace.within(flow) {
+                assertNull(store.readCurrent(now, 3600L) { false })
+                assertNull(store.readCurrent(now, 3600L) { true })
+                assertEquals(listOf("not_authorized", "floor_unavailable"), reasons)
+                val files = signedPackage(trusted, 2)
+                val installed = requireNotNull(MusicBrainzIndexPackageProvisioner(
+                    store, trusted.public, MusicBrainzIndexPackageSource { files[it]?.let(::ByteArrayInputStream) },
+                ).currentManifest(now, 3600L) { true })
+                reasons.clear()
+                assertNotNull(store.readCurrent(now, 3600L) { true })
+                val bundle = directory.resolve("musicbrainz-bundle-${installed.floor.manifestSha256}.bin")
+                Files.write(bundle, byteArrayOf(0, 0, 0, 0))
+                assertNull(store.readCurrent(now, 3600L) { true })
+                assertEquals(installed.floor, store.currentFloor())
+                Files.delete(bundle)
+                assertNull(store.readCurrent(now, 3600L) { true })
+                assertNull(store.readCurrent(now, 3600L) { false })
+                assertEquals(listOf("verified", "invalid_bundle_header", "storage_io_failure",
+                    "not_authorized"), reasons)
+            }
+        } finally {
+            CatalogDecisionTrace.sink = old
             directory.toFile().deleteRecursively()
         }
     }

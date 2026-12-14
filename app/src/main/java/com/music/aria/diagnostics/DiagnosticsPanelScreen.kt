@@ -1,6 +1,14 @@
 package com.music.aria.diagnostics
 
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.CircularProgressIndicator
+import kotlinx.coroutines.CancellationException
+import java.io.File
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -51,7 +59,6 @@ import kotlin.math.ceil
 @Composable
 internal fun DiagnosticsPanel(
     onBack: () -> Unit,
-    onShare: () -> Unit,
     embedded: Boolean = false,
 ) {
     var status by remember { mutableStateOf(Diagnostics.captureStatus()) }
@@ -59,6 +66,62 @@ internal fun DiagnosticsPanel(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var exportPhase by remember { mutableStateOf<String?>(null) }
+    var pendingDocumentPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val path = pendingDocumentPath
+        pendingDocumentPath = null
+        if (uri == null || path == null) {
+            busy = false
+            exportPhase = null
+            message = "Salvamento cancelado. As Logs foram preservadas."
+        } else {
+            busy = true
+            exportPhase = "Salvando ZIP…"
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { DiagnosticsShare.copyToDocument(context.applicationContext, File(path), uri) }
+                    message = "ZIP salvo: " + File(path).name
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { message = "Não foi possível salvar o ZIP. As Logs foram preservadas." }
+                finally { busy = false; exportPhase = null }
+            }
+        }
+    }
+
+    fun export(save: Boolean) {
+        if (busy || pendingDocumentPath != null) return
+        busy = true
+        message = null
+        exportPhase = "Preparando relatório ZIP…"
+        scope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { Diagnostics.createExport() }
+                if (!save) {
+                    exportPhase = "Abrindo compartilhamento…"
+                    context.startActivity(Intent.createChooser(DiagnosticsShare.createIntent(context, report), "Compartilhar Logs do Aria"))
+                    message = "Relatório preparado. Você também pode salvar o ZIP em Downloads."
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    exportPhase = "Salvando em Downloads/Aria…"
+                    withContext(Dispatchers.IO) { DiagnosticsShare.saveToDownloads(context.applicationContext, report) }
+                    message = "ZIP salvo em Downloads/Aria: " + report.name
+                } else {
+                    pendingDocumentPath = report.absolutePath
+                    documentPicker.launch(report.name)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                pendingDocumentPath = null
+                message = "Não foi possível exportar. As Logs foram preservadas. Tente novamente ou escolha a outra opção."
+            } finally {
+                busy = pendingDocumentPath != null
+                exportPhase = null
+                status = Diagnostics.captureStatus()
+            }
+        }
+    }
 
     fun refresh() {
         status = Diagnostics.captureStatus()
@@ -107,7 +170,7 @@ internal fun DiagnosticsPanel(
             )
         }
         Text(
-            "Inicie a captura, reproduza o problema e compartilhe o relatório. A coleta termina automaticamente após uma hora.",
+            "Inicie a captura, reproduza o problema e compartilhe o relatório. A coleta termina automaticamente após seis horas.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -121,7 +184,7 @@ internal fun DiagnosticsPanel(
                     "Eventos estruturados e avisos importantes"
                 else "Inclui eventos detalhados para investigação",
                 reserveIconSpace = false,
-                enabled = !busy,
+                enabled = !busy && pendingDocumentPath == null,
                 onClick = {
                     val target = if (mode == DiagnosticMode.STANDARD) {
                         DiagnosticMode.VERBOSE
@@ -135,8 +198,8 @@ internal fun DiagnosticsPanel(
             )
         }
         PlaylistWizardPrimaryAction(
-            label = if (status.active) "Parar captura" else "Iniciar captura · 1h",
-            enabled = !busy,
+            label = if (status.active) "Parar captura" else "Iniciar captura · 6h",
+            enabled = !busy && pendingDocumentPath == null,
             onClick = {
                 if (status.active) runControl("Captura parada") {
                     Diagnostics.stopCapture()
@@ -149,7 +212,7 @@ internal fun DiagnosticsPanel(
         )
         PlaylistWizardSecondaryAction(
             label = "Limpar eventos",
-            enabled = !busy,
+            enabled = !busy && pendingDocumentPath == null,
             onClick = {
                 runControl("Eventos limpos; estado da captura preservado") {
                     Diagnostics.clear()
@@ -158,9 +221,20 @@ internal fun DiagnosticsPanel(
         )
         PlaylistWizardSecondaryAction(
             label = "Compartilhar relatório",
-            enabled = !busy,
-            onClick = onShare,
+            enabled = !busy && pendingDocumentPath == null,
+            onClick = { export(save = false) },
         )
+        PlaylistWizardSecondaryAction(
+            label = if (Build.VERSION.SDK_INT >= 29) "Salvar ZIP em Downloads" else "Salvar ZIP…",
+            enabled = !busy && pendingDocumentPath == null,
+            onClick = { export(save = true) },
+        )
+        exportPhase?.let { phase ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(modifier = Modifier.width(24.dp))
+                Text(phase, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         message?.let { result ->
             Text(
                 result,

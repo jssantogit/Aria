@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import androidx.compose.runtime.Composable
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -12,11 +13,13 @@ import com.music.aria.data.canvas.AppleArtistArtRepository
 import com.music.aria.data.canvas.exactAppleArtistPageUrl
 import com.music.aria.data.catalog.metadata.CoverArtArchive
 import com.music.aria.data.catalog.metadata.CoverArtSize
+import com.music.aria.data.catalog.metadata.MusicBrainzArtistApplePortraitResolver
 import com.music.aria.data.catalog.metadata.RoomMusicBrainzCoverArtStore
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.ProviderKey
 import com.music.aria.data.providers.ProviderRuntime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -51,6 +54,10 @@ internal fun publicArchiveMayResolve(ordered: List<ProviderKey>, currentArtwork:
         (publicArchiveIsPreferred(ordered) || currentArtwork.isNullOrBlank())
 
 private val publicCatalogArtworkWorkers = Semaphore(3)
+// MusicBrainz URL-relation lookups stay serialized; Apple page artwork uses
+// the shared three-worker artwork budget below instead of holding this permit.
+private val publicArtistIdentityWorkers = Semaphore(1)
+private val publicArchiveArtistRoute = Regex("catalog:ARTIST:([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
 
 /** An exact Apple storefront artist ID, never a name lookup or a release ID. */
 internal fun exactItunesShelfArtistUrl(browseId: String?): String? {
@@ -86,6 +93,13 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
     val artistArtTicket = if (active && policy != null) gate?.open(
         ProviderCapability.ARTIST_ARTWORK, BuiltInProviderKeys.APPLE_ARTIST_ART,
     ) else null
+    val mbArtistIdentityTicket = if (active && policy != null) gate?.open(
+        ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ,
+    ) else null
+    val mbArtistEditorialTicket = if (active && policy != null) gate?.open(
+        ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.MUSICBRAINZ,
+    ) else null
+    val portraitResolver = remember(context) { MusicBrainzArtistApplePortraitResolver() }
     val itunesEditorialTicket = if (active && policy != null) gate?.open(
         ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES,
     ) else null
@@ -102,7 +116,78 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
         val release = publicArchiveReleaseId(browseId) ?: recordingRelease
         val id = group ?: release
         val artistUrl = exactItunesShelfArtistUrl(browseId)
-        if (currentArtwork.isNullOrBlank() && artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
+        val mbArtistId = publicArchiveArtistRoute.matchEntire(browseId.orEmpty())?.groupValues?.get(1)
+        if (currentArtwork.isNullOrBlank() && mbArtistId != null && gate != null &&
+            artistArtTicket != null && mbArtistIdentityTicket != null && mbArtistEditorialTicket != null &&
+            gate.accept(artistArtTicket) && gate.accept(mbArtistIdentityTicket) && gate.accept(mbArtistEditorialTicket)
+        ) key(browseId, gate, artistArtTicket, mbArtistIdentityTicket, mbArtistEditorialTicket) {
+            val image by produceState<String?>(null, browseId) {
+                fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(artistArtTicket) &&
+                    gate.accept(mbArtistIdentityTicket) && gate.accept(mbArtistEditorialTicket)
+                val trace = CatalogDecisionTrace.begin(
+                    BuiltInProviderKeys.MUSICBRAINZ, null, "artist_portrait_link", mbArtistId,
+                )
+                val resolved = withContext(Dispatchers.IO) {
+                    CatalogDecisionTrace.within(trace) {
+                        val identityQueuedAt = SystemClock.elapsedRealtime()
+                        val outcome = publicArtistIdentityWorkers.withPermit {
+                            val queueWait = (SystemClock.elapsedRealtime() - identityQueuedAt).coerceAtLeast(0L)
+                            CatalogDecisionTrace.observeCurrent("artist_portrait_queue", "admitted",
+                                mapOf("count_queue_wait_ms" to queueWait.toString()))
+                            if (!authorized()) {
+                                trace?.event("artist_portrait_identity", "not_authorized",
+                                    counts = mapOf("cacheHit" to 0), candidate = mbArtistId)
+                                null
+                            } else {
+                                val lookupStarted = SystemClock.elapsedRealtime()
+                                val result = portraitResolver.resolveDetailed(
+                                    mbArtistId, gate, mbArtistIdentityTicket.revision, ::authorized,
+                                )
+                                val lookupMs = (SystemClock.elapsedRealtime() - lookupStarted).coerceAtLeast(0L)
+                                trace?.event("artist_portrait_identity",
+                                    result.reason.name.lowercase(java.util.Locale.ROOT),
+                                    output = if (result.link == null) 0 else 1,
+                                    counts = mapOf("cacheHit" to if (result.fromCache) 1 else 0,
+                                        "lookupMs" to lookupMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
+                                    candidate = mbArtistId)
+                                result
+                            }
+                        }
+                        val link = outcome?.link
+                        if (link == null || !authorized()) null else {
+                            val artworkQueuedAt = SystemClock.elapsedRealtime()
+                            workers.withPermit {
+                                val artworkQueueWait = (SystemClock.elapsedRealtime() - artworkQueuedAt)
+                                    .coerceAtLeast(0L)
+                                CatalogDecisionTrace.observeCurrent("artist_portrait_art_queue", "admitted",
+                                    mapOf("count_queue_wait_ms" to artworkQueueWait.toString()))
+                                if (!authorized()) null else {
+                                    val artStarted = SystemClock.elapsedRealtime()
+                                    val artwork = try {
+                                        AppleArtistArtRepository.artForExactStoreArtist(
+                                            link.browseId, link.pageUrl,
+                                        )?.heroUrl
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    trace?.event("artist_portrait_artwork",
+                                        if (artwork.isNullOrBlank()) "unavailable" else "available",
+                                        output = if (artwork.isNullOrBlank()) 0 else 1,
+                                        counts = mapOf("lookupMs" to (SystemClock.elapsedRealtime() - artStarted)
+                                            .coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
+                                        candidate = mbArtistId)
+                                    artwork
+                                }
+                            }
+                        }
+                    }
+                }
+                if (authorized()) value = resolved
+            }
+            image
+        } else if (currentArtwork.isNullOrBlank() && artistUrl != null && gate != null && artistArtTicket != null && itunesEditorialTicket != null &&
             gate.accept(artistArtTicket) && gate.accept(itunesEditorialTicket)
         ) key(browseId, gate, artistArtTicket, itunesEditorialTicket) {
             val image by produceState<String?>(null, browseId) {
@@ -126,19 +211,37 @@ internal fun rememberCatalogShelfArtwork(active: Boolean): @Composable (String?,
             !publicArchiveMayResolve(ordered, currentArtwork)
         ) null else key(browseId, gate, artworkTicket, editorialTicket, recordingIdentityTicket, currentArtwork) {
             val image by produceState<String?>(null, id) {
-                val resolved = withContext(Dispatchers.IO) {
-                    fun authorized() = ProviderRuntime.gateOrNull() === gate &&
-                        gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
-                        (recordingRelease == null || (recordingIdentityTicket != null && gate.accept(recordingIdentityTicket)))
-                    if (!authorized()) null
-                    else if (group != null) archive.value.findPublicGroupFront(group, CoverArtSize.THUMBNAIL, ::authorized)
-                    else if (release != null) archive.value.findPublicReleaseFront(release, ::authorized) else null
-                }
-                if (ProviderRuntime.gateOrNull() === gate &&
+                fun authorized() = ProviderRuntime.gateOrNull() === gate &&
                     gate.accept(artworkTicket) && gate.accept(editorialTicket) &&
                     (recordingRelease == null || (recordingIdentityTicket != null && gate.accept(recordingIdentityTicket))) &&
                     publicArchiveMayResolve(gate.ordered(ProviderCapability.RELEASE_ARTWORK).map { it.key }, currentArtwork)
-                ) value = resolved
+                val trace = CatalogDecisionTrace.begin(
+                    BuiltInProviderKeys.MUSICBRAINZ, null, "archive_shelf_artwork",
+                )
+                val cardFields = if (trace != null) mapOf(
+                    "cardRef" to CatalogDecisionTrace.scopeRef(requireNotNull(browseId)),
+                    "dataSource" to if (group != null) "release_group" else "release",
+                ) else emptyMap()
+                trace?.attributes("cover_resolution", "started", cardFields)
+                try {
+                    val resolved = withContext(Dispatchers.IO) {
+                        CatalogDecisionTrace.within(trace) {
+                            if (!authorized()) null
+                            else if (group != null) archive.value.findPublicGroupFront(group, CoverArtSize.THUMBNAIL, ::authorized)
+                            else if (release != null) archive.value.findPublicReleaseFront(release, ::authorized) else null
+                        }
+                    }
+                    if (authorized()) {
+                        value = resolved
+                        trace?.attributes("cover_resolution",
+                            if (resolved.isNullOrBlank()) "no_model" else "model_available",
+                            cardFields + (if (trace != null && !resolved.isNullOrBlank())
+                                mapOf("imageRef" to CatalogDecisionTrace.scopeRef(resolved)) else emptyMap()))
+                    } else trace?.attributes("cover_resolution", "not_authorized", cardFields)
+                } catch (cancelled: CancellationException) {
+                    trace?.attributes("cover_resolution", "cancelled", cardFields)
+                    throw cancelled
+                }
             }
             image
         }

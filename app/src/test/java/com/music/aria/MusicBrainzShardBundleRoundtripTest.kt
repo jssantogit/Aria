@@ -24,12 +24,20 @@ class MusicBrainzShardBundleRoundtripTest {
         return Files.readAllBytes(path).also { require(it.size.toLong()==size) }
     }
 
+    private fun readMusicBrainzIndexFile(
+        source: MusicBrainzIndexPackageSource,
+        name: String,
+        max: Int,
+    ): ByteArray = requireNotNull(source.open(name)).use { input ->
+        input.readBytes().also { require(it.size in 1..max) { "invalid packed entry size" } }
+    }
+
     @Test fun everySignedBundleEntryMatchesProducerAggregate() = kotlinx.coroutines.runBlocking {
         val location=System.getenv("ARIA_MB_SHARD_BUNDLE_DIR")
         assumeTrue(!location.isNullOrBlank())
         val directory=Path.of(requireNotNull(location))
         val expected=Properties().apply {
-            Files.newInputStream(directory.resolve("expected.properties")).use { load(it) }
+            Files.newBufferedReader(directory.resolve("expected.properties"), Charsets.UTF_8).use { load(it) }
         }
         fun number(name:String)=requireNotNull(expected.getProperty(name)).toInt()
         val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()
@@ -94,13 +102,74 @@ class MusicBrainzShardBundleRoundtripTest {
             assertTrue("every shard must carry the manifest snapshot",
                 verified.entries.all { it.descriptor.snapshotEpochSeconds==snapshot })
             println("MB_ROUNDTRIP_INTEGRITY entries=$count shards=${bundle.shards.size} signature_verified=true digests_verified=true")
-            var total=0
-            if(live) {
-                assertEquals(setOf("indie pop","alternative rock","neo soul","jazz fusion",
-                    "death metal","baroque","dark ambient","trap","house","black metal",
-                    "indie folk","post-punk"),verified.entries.map { it.descriptor.exactTag }.toSet())
-                assertEquals(12,count)
+            val packedLocation=System.getenv("ARIA_MB_PACKED_PROOF")
+            val packedSource=packedLocation?.takeIf { it.isNotBlank() }?.let {
+                val path=Path.of(it)
+                assertEquals(count, MusicBrainzPackedIndex.count(path.fileName.toString()))
+                requireNotNull(MusicBrainzPackedIndex.parse(bounded(path,MusicBrainzPackedIndex.MAX_BYTES),count))
             }
+            if (packedSource != null) {
+                assertArrayEquals(manifest, readMusicBrainzIndexFile(packedSource,"manifest.bin",MusicBrainzCompactManifestVerifier.MAX_BYTES))
+                assertArrayEquals(signature, readMusicBrainzIndexFile(packedSource,"signature.der",80))
+                payloads.forEachIndexed { index, payload ->
+                    assertArrayEquals(payload,readMusicBrainzIndexFile(packedSource,"shard-$index.bin",payload.size))
+                }
+                assertNull(packedSource.open("shard-$count.bin"))
+            }
+            val durableStorage=Files.createTempDirectory(directory,"durable-")
+            try {
+                val durableStore=MusicBrainzDurableBundleStore(durableStorage,publicKey)
+                if (packedSource != null) {
+                    val installed = MusicBrainzIndexPackageProvisioner(
+                        durableStore,publicKey,packedSource,expectedGeneration=verified.floor.generation,
+                        expectedEntries=count,allowFallback=false,
+                    ).currentManifest(now,604800,authorizedNow)
+                    assertEquals("packed transport must install the same authenticated generation",verified.floor,installed?.floor)
+                    println("MB_ROUNDTRIP_PACKED entries=$count payload_matches=true")
+                } else {
+                    val installed=durableStore.install(
+                        manifest,signature,payloads,now,604800,
+                        allowInitialEnrollment=true,isAuthorized=authorizedNow,
+                    )
+                    assertTrue("production durable bundle installation must succeed",
+                        installed is MusicBrainzManifestBundleAdmission.Available)
+                }
+                val reopenedStore=MusicBrainzDurableBundleStore(durableStorage,publicKey)
+                val persisted=reopenedStore.readCurrent(now,604800,authorizedNow)
+                assertTrue("production durable bundle must reauthenticate after reopening storage",
+                    persisted is MusicBrainzManifestBundleAdmission.Available)
+                val durableBundle=persisted as MusicBrainzManifestBundleAdmission.Available
+                assertEquals(verified.floor,reopenedStore.currentFloor())
+                assertEquals(count,durableBundle.shards.size)
+                assertEquals(verified.entries.map { it.descriptor },durableBundle.manifest.entries.map { it.descriptor })
+                println("MB_ROUNDTRIP_DURABLE entries=$count persisted=true reauthenticated=true")
+            } finally {
+                durableStorage.toFile().deleteRecursively()
+            }
+            var total=0
+            val liveTags = if(live) {
+                val configured = System.getenv("ARIA_MB_SHARD_LIVE_TAGS")
+                val configuredTags = configured?.takeIf { it.isNotBlank() }
+                    ?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                if (configuredTags != null) {
+                    assertEquals("live sample tags must be unique",configuredTags.size,configuredTags.toSet().size)
+                }
+                val selected = configuredTags?.toSet()
+                    ?: verified.entries.map { it.descriptor.exactTag }.toSet()
+                assertTrue("live sample must be nonempty and bounded",selected.isNotEmpty() && selected.size<=count)
+                assertTrue("live sample must exist in the signed bundle",
+                    verified.entries.map { it.descriptor.exactTag }.toSet().containsAll(selected))
+                selected
+            } else emptySet()
+            val diversityTags = if(live) {
+                val configured=System.getenv("ARIA_MB_SHARD_DIVERSITY_TAGS")
+                val selected=configured?.takeIf { it.isNotBlank() }
+                    ?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+                val raw=configured?.takeIf { it.isNotBlank() }?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                if(raw!=null) assertEquals("diversity sample tags must be unique",raw.size,raw.toSet().size)
+                assertTrue("diversity sample must be a subset of the live sample",liveTags.containsAll(selected))
+                selected
+            } else emptySet()
             var liveAttempts=0
             var liveAccepted=0
             var liveUnavailable=0
@@ -113,6 +182,21 @@ class MusicBrainzShardBundleRoundtripTest {
             var liveNoOfficialRelease=0
             var genresLiveVerified=0
             var projectionFailures=0
+            var diversityAttempts=0
+            var diversityAccepted=0
+            var diversityUnavailable=0
+            var diversityRejected=0
+            var diversityIdentityRejected=0
+            var diversityEvidenceRejected=0
+            var diversityTagMissing=0
+            var diversityNotAudioRecording=0
+            var diversityNoOfficialRelease=0
+            var diversityGenresVerified=0
+            var diversityFloorReached=0
+            var diversityReleaseGroupProofs=0
+            var diversityDistinctReleaseGroups=0
+            var diversityDistinctAlbumGroups=0
+            var diversityProjectionFailures=0
             verified.entries.forEachIndexed { index, entry ->
                 val d=entry.descriptor
                 val prefix="entry.$index."
@@ -130,7 +214,12 @@ class MusicBrainzShardBundleRoundtripTest {
             assertTrue(store.isCurrent(verified.floor))
             println("MB_ROUNDTRIP_READER entries=$count rows=$total")
             if(live) {
-                verified.entries.forEachIndexed { index, entry ->
+                val liveEntries=verified.entries.withIndex()
+                    .filter { it.value.descriptor.exactTag in liveTags }
+                assertEquals("all requested live sample tags must be present",liveTags.size,liveEntries.size)
+                liveEntries.forEachIndexed { liveIndex, indexedEntry ->
+                    val index=indexedEntry.index
+                    val entry=indexedEntry.value
                     val d=entry.descriptor
                     val bytes=payloads[index]
                     val shard=bundle.shards[index].shard
@@ -157,7 +246,9 @@ class MusicBrainzShardBundleRoundtripTest {
                                 it.tag==d.exactTag && it.netVotes>0
                             } != true
                             val videoInvalid=proof.isVideo!=false
-                            val releaseInvalid=proof.officialAudioRelease==null
+                            val releaseInvalid=proof.officialAudioRelease==null ||
+                                    proof.officialAudioReleaseGroup==null ||
+                                    proof.officialAudioReleaseGroupPrimaryType !in setOf("Album","EP","Single")
                             if(identityInvalid) liveIdentityRejected++
                             else if(tagInvalid || videoInvalid || releaseInvalid) {
                                 liveEvidenceRejected++
@@ -180,7 +271,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     val candidateAge=resolution.candidates.singleOrNull()
                         ?.let { stageNow-it.observedAtEpochSeconds } ?: -1L
                     // Only bounded numeric counters and enum status; never print provider text or identifiers.
-                    println("MB_ROUNDTRIP_STAGE index=$index status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore} tag_rejected=${liveTagMissing-tagMissingBefore} video_rejected=${liveNotAudioRecording-notAudioBefore} release_rejected=${liveNoOfficialRelease-noReleaseBefore}")
+                    println("MB_ROUNDTRIP_STAGE index=$liveIndex status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} proof_age_seconds=$proofAge candidate_age_seconds=$candidateAge identity_rejected=${liveIdentityRejected-identityRejectedBefore} evidence_rejected=${liveEvidenceRejected-evidenceRejectedBefore} tag_rejected=${liveTagMissing-tagMissingBefore} video_rejected=${liveNotAudioRecording-notAudioBefore} release_rejected=${liveNoOfficialRelease-noReleaseBefore}")
                     // A candidate shortage is diagnostic, not a reason to skip the
                     // remaining signed genres. Continue all shards unless authorization,
                     // the persisted floor, or the session itself is invalid.
@@ -204,7 +295,7 @@ class MusicBrainzShardBundleRoundtripTest {
                     val projectionMatches =
                         freshCandidates.size == currentRows.size && projectionIdentityMatches
                     if(!projectionMatches) projectionFailures++
-                    println("MB_ROUNDTRIP_PROJECTION index=$index expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
+                    println("MB_ROUNDTRIP_PROJECTION index=$liveIndex expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
                     assertTrue("provider authorization must remain valid after projection",authorizedNow())
                     assertEquals("generation must remain current after projection",verified.floor,store.currentFloor())
 
@@ -223,13 +314,114 @@ class MusicBrainzShardBundleRoundtripTest {
             assertEquals("provider authorization must remain valid",0,authorizationDenied)
             println("MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=$authorizationChecks denied=$authorizationDenied")
             if(live) {
-                assertEquals("all per-shard projections must preserve fresh candidates",0,projectionFailures)
-                assertEquals("every real dump genre must have a live exact proof",count,genresLiveVerified)
-                assertTrue("bounded resolver attempts",liveAttempts in count..(count*24))
+                assertEquals("all sampled projections must preserve fresh candidates",0,projectionFailures)
+                assertEquals("every sampled genre must have a live exact proof",liveTags.size,genresLiveVerified)
+                assertTrue("bounded resolver attempts",liveAttempts in liveTags.size..(liveTags.size*24))
                 assertEquals("candidate accounting must be complete",liveAttempts,liveAccepted+liveUnavailable+liveRejected)
                 assertTrue("identity mismatches are rejected evidence",liveIdentityRejected<=liveRejected)
                 assertTrue("invalid current evidence is rejected",liveEvidenceRejected<=liveRejected)
-                assertEquals("one accepted candidate for every genre",count,liveAccepted)
+                assertEquals("one accepted candidate for every sampled genre",liveTags.size,liveAccepted)
+                if(diversityTags.isNotEmpty()) {
+                    val selectedEntries=verified.entries.withIndex()
+                        .filter { it.value.descriptor.exactTag in diversityTags }
+                    assertEquals("all requested diversity sample tags must be present",diversityTags.size,selectedEntries.size)
+                    selectedEntries.forEachIndexed { diversityIndex,indexedEntry ->
+                        val index=indexedEntry.index
+                        val entry=indexedEntry.value
+                        val d=entry.descriptor
+                        val bytes=payloads[index]
+                        val shard=bundle.shards[index].shard
+                        val identityBefore=diversityIdentityRejected
+                        val evidenceBefore=diversityEvidenceRejected
+                        val tagBefore=diversityTagMissing
+                        val videoBefore=diversityNotAudioRecording
+                        val releaseBefore=diversityNoOfficialRelease
+                        val session=resolveMusicBrainzSignedShard(
+                            store,manifest,signature,bytes,d.genreMbid,d.exactTag,d.target,
+                            limit=8,maxLookups=24,maxAgeSeconds=604800,clock={System.currentTimeMillis()/1000L},
+                            allowInitialEnrollment=false,isAuthorized=authorizedNow,
+                        ) { mbid ->
+                            val expectedCandidate=shard.candidates.single { it.recordingMbid==mbid }
+                            val observation=withTimeoutOrNull(45_000L) {
+                                requireNotNull(liveAdapter).lookup(mbid,d.exactTag,authorizedNow)
+                            } ?: MusicBrainzShardLookup.Unavailable
+                            if(observation is MusicBrainzShardLookup.Observed) {
+                                val proof=observation.proof
+                                val identityInvalid=proof.recordingMbid!=mbid ||
+                                    proof.orderedArtistMbids!=expectedCandidate.orderedArtistMbids
+                                val tagInvalid=proof.currentTag?.let { it.tag==d.exactTag && it.netVotes>0 } != true
+                                val videoInvalid=proof.isVideo!=false
+                                val releaseInvalid=proof.officialAudioRelease==null ||
+                                proof.officialAudioReleaseGroup==null ||
+                                proof.officialAudioReleaseGroupPrimaryType !in setOf("Album","EP","Single")
+                                if(identityInvalid) diversityIdentityRejected++
+                                else if(tagInvalid || videoInvalid || releaseInvalid) {
+                                    diversityEvidenceRejected++
+                                    when {
+                                        tagInvalid -> diversityTagMissing++
+                                        videoInvalid -> diversityNotAudioRecording++
+                                        else -> diversityNoOfficialRelease++
+                                    }
+                                }
+                            }
+                            observation
+                        }
+                        assertTrue("signed diversity session must resolve",session is MusicBrainzSignedShardSessionResult.Resolved)
+                        val resolved=session as MusicBrainzSignedShardSessionResult.Resolved
+                        val resolution=resolved.result
+                        assertTrue("diversity resolution reaches its requested target",
+                            resolution.status in setOf(MusicBrainzShardResolutionStatus.TARGET_REACHED,
+                                MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS))
+                        assertEquals("diversity request returns eight candidates",8,resolution.candidates.size)
+                        assertEquals("diversity resolver keeps its eight-artist floor",8,resolution.minimumDistinctArtists)
+                        assertTrue("diversity resolver reaches eight distinct artists",
+                            resolution.artistDiversityFloorReached && resolution.distinctArtistCount>=8)
+                         assertEquals("every accepted candidate has exact official release-group identity",
+                            8,resolution.releaseGroupProofCount)
+                         assertTrue("release-group diversity has at least one exact group",
+                            resolution.distinctReleaseGroupCount in 1..8)
+                         assertTrue("album groups are a subset of official release groups",
+                            resolution.distinctAlbumGroupCount in 0..resolution.distinctReleaseGroupCount)
+                        val stageNow=System.currentTimeMillis()/1000L
+                        val candidateAges=resolution.candidates.map { stageNow-it.observedAtEpochSeconds }
+                        val oldestCandidateAge=candidateAges.maxOrNull() ?: -1L
+                        val freshCandidates=resolution.candidates.filter { candidate ->
+                            candidate.observedAtEpochSeconds>=resolved.proofStartedAtEpochSeconds &&
+                                candidate.observedAtEpochSeconds<=resolved.resolvedAtEpochSeconds &&
+                                candidate.observedAtEpochSeconds<=stageNow && stageNow-candidate.observedAtEpochSeconds<=300
+                        }
+                        val projectionFloor=store.currentFloor()
+                        assertEquals("diversity projection retains the admitted generation",verified.floor,projectionFloor)
+                        assertTrue("provider authorization remains valid at diversity projection",authorizedNow())
+                        val currentRows=musicBrainzShardGenreDiscoveryRows(
+                            session,projectionFloor,stageNow,604800,300,authorizedNow(),
+                        )
+                        val projectionIdentityMatches=freshCandidates.map { it.candidate.recordingMbid.toString() }==
+                            currentRows.map { it.musicBrainzId }
+                        assertTrue("provider authorization remains valid after diversity projection",authorizedNow())
+                        assertEquals("diversity generation remains current",verified.floor,store.currentFloor())
+                        if(freshCandidates.size!=8 || currentRows.size!=8 || !projectionIdentityMatches)
+                            diversityProjectionFailures++
+                        assertEquals("all eight diversity candidates remain fresh",8,freshCandidates.size)
+                        assertEquals("all eight diversity candidates project",8,currentRows.size)
+                        assertTrue("diversity projection preserves exact identities",projectionIdentityMatches)
+                        assertTrue("oldest diversity proof remains fresh",oldestCandidateAge in 0..300)
+                        println("MB_ROUNDTRIP_DIVERSITY_STAGE index=$diversityIndex status=${resolution.status.name} attempts=${resolution.attemptedLookups} accepted=${resolution.candidates.size} unavailable=${resolution.unavailableLookups} rejected=${resolution.rejectedEvidence} distinct_artists=${resolution.distinctArtistCount} release_group_proofs=${resolution.releaseGroupProofCount} distinct_release_groups=${resolution.distinctReleaseGroupCount} distinct_album_groups=${resolution.distinctAlbumGroupCount} floor_reached=${resolution.artistDiversityFloorReached} oldest_candidate_age_seconds=$oldestCandidateAge identity_rejected=${diversityIdentityRejected-identityBefore} evidence_rejected=${diversityEvidenceRejected-evidenceBefore} tag_rejected=${diversityTagMissing-tagBefore} video_rejected=${diversityNotAudioRecording-videoBefore} release_rejected=${diversityNoOfficialRelease-releaseBefore}")
+                        println("MB_ROUNDTRIP_DIVERSITY_PROJECTION index=$diversityIndex expected=${freshCandidates.size} actual=${currentRows.size} identity_matches=$projectionIdentityMatches")
+                        diversityAttempts+=resolution.attemptedLookups
+                        diversityAccepted+=resolution.candidates.size
+                        diversityUnavailable+=resolution.unavailableLookups
+                        diversityRejected+=resolution.rejectedEvidence
+                        diversityGenresVerified++
+                        if(resolution.artistDiversityFloorReached) diversityFloorReached++
+                         diversityReleaseGroupProofs+=resolution.releaseGroupProofCount
+                         diversityDistinctReleaseGroups+=resolution.distinctReleaseGroupCount
+                         diversityDistinctAlbumGroups+=resolution.distinctAlbumGroupCount
+                    }
+                    assertEquals("all selected genres reach the live diversity floor",diversityTags.size,diversityFloorReached)
+                    assertEquals("all diversity projections preserve identities",0,diversityProjectionFailures)
+                    println("MB_REAL_INDEX_DIVERSITY genres=$diversityGenresVerified attempts=$diversityAttempts accepted=$diversityAccepted unavailable=$diversityUnavailable rejected=$diversityRejected floor_reached=$diversityFloorReached release_group_proofs=$diversityReleaseGroupProofs distinct_release_groups=$diversityDistinctReleaseGroups distinct_album_groups=$diversityDistinctAlbumGroups")
+                }
                 assertTrue("authorization is checked during admission, lookups and projection",authorizationChecks>0)
                 assertEquals("authorization remains valid throughout accepted live roundtrip",0,authorizationDenied)
                 println("MB_REAL_INDEX_LIVE genres=$genresLiveVerified attempts=$liveAttempts accepted=$liveAccepted unavailable=$liveUnavailable rejected=$liveRejected changed_votes=$liveChangedVotes identity_rejected=$liveIdentityRejected evidence_rejected=$liveEvidenceRejected")
@@ -244,7 +436,7 @@ class MusicBrainzShardBundleRoundtripTest {
         assumeTrue(!location.isNullOrBlank())
         val directory=Path.of(requireNotNull(location))
         val expected=Properties().apply {
-            Files.newInputStream(directory.resolve("expected.properties")).use { load(it) }
+            Files.newBufferedReader(directory.resolve("expected.properties"), Charsets.UTF_8).use { load(it) }
         }
         val count=requireNotNull(expected.getProperty("entries")).toInt()
         val snapshot=requireNotNull(expected.getProperty("snapshot")).toLong()

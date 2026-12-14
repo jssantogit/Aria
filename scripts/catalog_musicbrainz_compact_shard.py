@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from uuid import UUID
 
 TARGETS = {12,24,48,96}
-MAX_ROWS = 1024
+DEFAULT_ROWS = 1024
+# Bounded expanded wire reader/export ceiling; ordinary exports remain at 1024.
+MAX_ROWS = 2304
 MAX_BYTES = 1_200_000
 MAX_CREDIT_ARTISTS = 64
 MAX_INT32 = 2**31-1
@@ -36,7 +38,7 @@ class Build:
 def valid_id(value):
     return isinstance(value,UUID) and value.int!=0
 
-def build(genre,tag,snapshot,target,candidates,cap=MAX_ROWS):
+def build(genre,tag,snapshot,target,candidates,cap=DEFAULT_ROWS):
     if not valid_id(genre) or type(snapshot) is not int or not 0<=snapshot<=2**63-1:
         raise ValueError("invalid genre/snapshot")
     if type(target) is not int or target not in TARGETS or type(cap) is not int or not target<=cap<=MAX_ROWS:
@@ -72,6 +74,13 @@ def build(genre,tag,snapshot,target,candidates,cap=MAX_ROWS):
             return Build("tie_overflow",eligible,cutoff,above,tied,above+tied,None,None)
         selected=rows[:above+tied]
         status="fits"
+    return encode_selection(genre,tag,snapshot,target,status,eligible,cutoff,above,tied,selected)
+
+def encode_selection(genre,tag,snapshot,target,status,eligible,cutoff,above,tied,selected):
+    """Internal shared wire encoder. Callers must validate complete selection."""
+    if len(selected)>MAX_ROWS:
+        raise ValueError("shard exceeds row contract")
+    tag_bytes=tag.encode('utf-8')
     header=struct.pack(">8sHq16sH",b"ARIAMBTG",1,snapshot,genre.bytes,len(tag_bytes))+tag_bytes
     payload=bytearray(header+struct.pack(">HiiHHH",target,eligible,cutoff or 0,above,tied,len(selected)))
     for r in selected:

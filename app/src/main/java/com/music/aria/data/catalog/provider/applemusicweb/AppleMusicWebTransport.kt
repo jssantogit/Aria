@@ -1,6 +1,7 @@
 package com.music.aria.data.catalog.provider.applemusicweb
 
 import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.catalog.metadata.measureMetadataHttp
 import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.data.providers.RateLimitedProviderTransport
 import io.ktor.client.HttpClient
@@ -26,6 +27,26 @@ import java.io.IOException
 internal enum class AppleMusicWebHost(val baseUrl: String) {
     MUSIC("https://music.apple.com"),
     API("https://amp-api.music.apple.com"),
+}
+
+/** Allowlisted endpoint families only; never emit a path, query, cursor or token. */
+internal fun appleMusicWebHttpEndpoint(host: AppleMusicWebHost, path: String): String {
+    if (host == AppleMusicWebHost.MUSIC) return if (path.startsWith("/assets/")) "token_bundle" else "token_page"
+    val segments = path.trim('/').split('/')
+    if (segments.getOrNull(0) != "v1") return "other"
+    val family = segments.getOrNull(3)
+    return when (family) {
+        "artists" -> if (segments.size > 5) "artist_collection" else "artist"
+        "albums" -> "album"
+        "songs" -> "song"
+        "playlists" -> if (segments.lastOrNull() == "tracks") "playlist_tracks" else "playlist"
+        "apple-curators" -> "curator"
+        "groupings" -> "groupings"
+        "rooms" -> "room"
+        "search" -> "search"
+        "charts" -> "charts"
+        else -> "other"
+    }
 }
 
 internal data class AppleMusicWebHttpResponse(
@@ -62,7 +83,11 @@ internal class KtorAppleMusicWebExchange(
     override suspend fun get(
         host: AppleMusicWebHost, path: String,
         parameters: Map<String, String>, headers: Map<String, String>, maxBytes: Int,
-    ): AppleMusicWebHttpResponse {
+    ): AppleMusicWebHttpResponse = measureMetadataHttp(
+        provider = "ams",
+        endpoint = appleMusicWebHttpEndpoint(host, path),
+        status = { response: AppleMusicWebHttpResponse -> response.status },
+    ) {
         require(path.startsWith("/") && !path.startsWith("//") &&
             !path.contains("..") && !path.contains("?") && !path.contains("#") &&
             path.length <= 1024)
@@ -89,7 +114,7 @@ internal class KtorAppleMusicWebExchange(
             }
             out.write(chunk, 0, count)
         }
-        return AppleMusicWebHttpResponse(
+        AppleMusicWebHttpResponse(
             response.status.value, out.toString(Charsets.UTF_8.name()),
             response.headers[HttpHeaders.RetryAfter]?.let {
                 mapOf("Retry-After" to it.take(64))

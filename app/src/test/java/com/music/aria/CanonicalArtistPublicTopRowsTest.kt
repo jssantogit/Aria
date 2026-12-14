@@ -29,6 +29,62 @@ class CanonicalArtistPublicTopRowsTest {
     private val second = "22ad712e-ce73-9f0c-4e97-9f0e53144411"
     private val officialRelease = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
+    private fun recordingMemoPolicy(enabled: Boolean): com.music.aria.data.providers.ProviderCapabilityPolicy {
+        val provider = com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ
+        val capability = com.music.aria.data.providers.ProviderCapability.IDENTITY
+        return com.music.aria.data.providers.ProviderCapabilityPolicy(
+            descriptors = listOf(com.music.aria.data.providers.ProviderDescriptor(
+                provider, setOf(capability), com.music.aria.data.providers.ProviderReadiness.READY)),
+            choices = mapOf(capability to listOf(com.music.aria.data.providers.ProviderChoice(provider, enabled, 0))),
+        )
+    }
+
+    @Test fun recordingMemoSharesOnlyExactFreshEvidenceAndUpgradesBasicLookup() = runBlocking {
+        val gate = com.music.aria.data.providers.ProviderPolicyGate(recordingMemoPolicy(true))
+        var now = 1000L
+        val calls = mutableListOf<Boolean>()
+        val memo = com.music.aria.ui.CanonicalRecordingMetadataMemo(
+            fetch = { id, official ->
+                calls += official
+                RecordingMetadataEnrichment(id, "Song", artistDisplay = "Artist",
+                    officialAudioReleaseMbid = officialRelease.takeIf { official })
+            },
+            gateProvider = { gate }, clock = { now }, ttlMs = 100L,
+        )
+        assertEquals(null, memo.lookup(first, false)?.officialAudioReleaseMbid)
+        assertEquals(officialRelease, memo.lookup(first, true)?.officialAudioReleaseMbid)
+        assertEquals(officialRelease, memo.lookup(first, false)?.officialAudioReleaseMbid)
+        assertEquals(listOf(false, true), calls)
+        now += 100L
+        assertEquals(officialRelease, memo.lookup(first, true)?.officialAudioReleaseMbid)
+        assertEquals(listOf(false, true, true), calls)
+    }
+
+    @Test fun recordingMemoDoesNotReuseRevokedOrMismatchedEvidence() = runBlocking {
+        val gate = com.music.aria.data.providers.ProviderPolicyGate(recordingMemoPolicy(true))
+        var calls = 0
+        val memo = com.music.aria.ui.CanonicalRecordingMetadataMemo(
+            fetch = { id, _ ->
+                calls++
+                if (calls == 1) gate.replace(recordingMemoPolicy(false))
+                RecordingMetadataEnrichment(if (calls == 2) second else id, "Song",
+                    artistDisplay = "Artist", officialAudioReleaseMbid = officialRelease)
+            },
+            gateProvider = { gate }, clock = { 1000L },
+        )
+        assertEquals(null, memo.lookup(first, true))
+        assertEquals(null, memo.lookup(first, true))
+        assertEquals(1, calls)
+        gate.replace(recordingMemoPolicy(true))
+        assertEquals(null, memo.lookup(first, true))
+        assertEquals(officialRelease, memo.lookup(first, true)?.officialAudioReleaseMbid)
+        assertEquals(3, calls)
+        gate.replace(recordingMemoPolicy(false))
+        gate.replace(recordingMemoPolicy(true))
+        assertEquals(officialRelease, memo.lookup(first, true)?.officialAudioReleaseMbid)
+        assertEquals(4, calls)
+    }
+
     @Test fun unrankedFallbackUsesOnlyExactArtistScopedMusicBrainzMetadata() {
         val eligible = com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit(
             musicBrainzId = first,

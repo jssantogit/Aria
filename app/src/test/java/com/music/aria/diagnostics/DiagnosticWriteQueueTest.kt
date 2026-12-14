@@ -10,6 +10,26 @@ import org.junit.Test
 
 class DiagnosticWriteQueueTest {
 
+    @Test fun burstRejectionsKeepFlushWatermarkAndReportPressure() {
+        val queue = DiagnosticWriteQueue(queueCapacity = 1)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            assertTrue(queue.offer { entered.countDown(); release.await(10, TimeUnit.SECONDS) })
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            assertTrue(queue.offer {})
+            repeat(25_000) { assertFalse(queue.offer { error("rejected") }) }
+            assertEquals(25_002L, queue.offeredWrites)
+            assertEquals(25_000L, queue.droppedWrites)
+            assertEquals(1L, queue.peakObservedQueueDepth)
+            assertFalse(queue.awaitWritesIssuedBeforeCall(1L))
+            release.countDown()
+            assertTrue(queue.awaitWritesIssuedBeforeCall(2_000L))
+            assertEquals(0, queue.observedQueueDepth)
+        } finally { release.countDown() }
+    }
+
+
     @Test
     fun `flush does not skip earlier accepted writes when a later write is rejected`() {
         val firstStarted = CountDownLatch(1)

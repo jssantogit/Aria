@@ -34,12 +34,12 @@ def write_bundle(directory, snapshot, results, generation=1):
             lines.append(prefix + name + "=" + str(value))
         lines.append(prefix + "target=" + str(result_target))
         lines.append(prefix + "tag=" + tag)
-    (directory / "expected.properties").write_text("\n".join(lines)+"\n", encoding="ascii")
+    (directory / "expected.properties").write_text("\n".join(lines)+"\n", encoding="utf-8")
     return len(entries)
 
 def validate_approved_aggregate(expected_path, approved_path):
     """Match a regenerated ephemeral bundle to the previously approved aggregate."""
-    values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="ascii").splitlines())
+    values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="utf-8").splitlines())
     report = json.loads(approved_path.read_text(encoding="utf-8"))
     if (report.get("scope") != "ephemeral_fixed_corpus_compact_export_aggregate"
             or report.get("target") != 12 or report.get("cap") != 1024

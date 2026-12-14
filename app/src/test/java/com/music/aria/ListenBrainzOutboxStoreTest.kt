@@ -1,6 +1,7 @@
 package com.music.aria
 
 import com.music.aria.data.scrobbling.ListenBrainzOutboxStore
+import com.music.aria.data.scrobbling.ListenBrainzOutboxStoreEnqueueResult
 import com.music.aria.data.scrobbling.PendingListenBrainzListen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +35,21 @@ class ListenBrainzOutboxStoreTest {
             assertTrue(file.readText().contains("봄날"))
             assertTrue(ListenBrainzOutboxStore(file).remove("repeat-1", "accountA"))
             assertTrue(ListenBrainzOutboxStore(file).pending("accountA").isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun admissionOutcomeAvoidsAmbiguousDuplicateAndAcknowledgementReads() {
+        val dir = Files.createTempDirectory("listenbrainz-outcome").toFile()
+        try {
+            val store = ListenBrainzOutboxStore(File(dir, "pending.json"))
+            assertEquals(ListenBrainzOutboxStoreEnqueueResult.ENQUEUED,store.enqueueOutcome(listen("one")))
+            assertEquals(ListenBrainzOutboxStoreEnqueueResult.ALREADY_PENDING,store.enqueueOutcome(listen("one")))
+            assertTrue(store.remove("one","accountA"))
+            assertEquals(ListenBrainzOutboxStoreEnqueueResult.ALREADY_ACKNOWLEDGED,store.enqueueOutcome(listen("one")))
+            assertEquals(ListenBrainzOutboxStoreEnqueueResult.INVALID,
+                store.enqueueOutcome(listen("invalid").copy(title=" ")))
         } finally {
             dir.deleteRecursively()
         }

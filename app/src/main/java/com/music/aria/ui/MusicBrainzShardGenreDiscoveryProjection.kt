@@ -52,13 +52,21 @@ internal fun musicBrainzShardCommunityShelf(
     existing: List<HomeShelf>,
     visibleRecordingMbids: Set<String>,
 ): HomeShelf? {
+    val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        CatalogEditorialSurface.GENRE, "index_community_projection")
     val existingRoutes = genreVisibleSongRoutes(existing)
-    val cards = musicBrainzShardGenreDiscoveryRows(resolution).mapNotNull { row ->
+    val projected = musicBrainzShardGenreDiscoveryRows(resolution).mapNotNull { row ->
         musicBrainzGenreDiscoveryCard(row)?.let { GenreDiscoveryCard(row.musicBrainzId, it) }
-    }.filter { candidate ->
+    }
+    val novel = projected.filter { candidate ->
         candidate.recordingMbid !in visibleRecordingMbids &&
             candidate.card.browseId !in existingRoutes
-    }.distinctBy { it.recordingMbid }.take(12).map { it.card }
+    }
+    val distinct = novel.distinctBy { it.recordingMbid }
+    val cards = distinct.take(12).map { it.card }
+    trace?.event("supplement", "index_community_cards", resolution.candidates.size, cards.size,
+        counts = mapOf("count_projected" to projected.size, "count_alreadyVisible" to (projected.size - novel.size),
+            "count_distinct" to distinct.size))
     if (cards.isEmpty()) return null
     return HomeShelf(
         GENRE_COMMUNITY_DISCOVERY_HEADING,

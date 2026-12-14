@@ -45,17 +45,31 @@ internal fun selectCatalogEditorial(
     ordered: List<ProviderKey>,
     byProvider: Map<ProviderKey, UiState<List<HomeShelf>>>,
     surface: CatalogEditorialSurface? = null,
+    scope: String? = null,
 ): CatalogEditorialSelection {
     var lastError: String? = null
     for (provider in ordered) {
-        when (val result = byProvider[provider] ?: continue) {
-            UiState.Loading -> return CatalogEditorialSelection(provider, UiState.Loading)
+        val trace = CatalogDecisionTrace.begin(provider, surface, "select", scope)
+        val result = byProvider[provider]
+        if (result == null) {
+            trace?.event("selection", "not_started")
+            continue
+        }
+        when (result) {
+            UiState.Loading -> {
+                trace?.event("selection", "await_primary")
+                return CatalogEditorialSelection(provider, UiState.Loading)
+            }
             is UiState.Success -> {
                 val shelves = if (surface == null) result.data.filter { it.items.isNotEmpty() }
-                else composeCatalogEditorialModules(provider, surface, result.data)
+                else composeCatalogEditorialModules(provider, surface, result.data, scope, trace)
+                trace?.event("selection", if (shelves.isNotEmpty()) "admitted" else "empty_after_composition", result.data.size, shelves.size)
                 if (shelves.isNotEmpty()) return CatalogEditorialSelection(provider, UiState.Success(shelves))
             }
-            is UiState.Error -> lastError = result.message
+            is UiState.Error -> {
+                trace?.event("selection", "provider_error")
+                lastError = result.message
+            }
         }
     }
     return CatalogEditorialSelection(

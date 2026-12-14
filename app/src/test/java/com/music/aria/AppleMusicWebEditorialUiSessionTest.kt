@@ -195,6 +195,44 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(3,calls)
     }
 
+    @Test fun sparseRoomYieldsToProductiveRoomWithoutLosingCursor(): Unit = runBlocking {
+        val g = gate()
+        val firstRoom = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room,"first"),
+            homeKind=AppleMusicWebHomeShelf.RECENT_RELEASES)
+        val nextSparse = firstRoom.copy(position=firstRoom.position.copy(cursor="sparse-next"))
+        val secondRoom = firstRoom.copy(position=AppleMusicWebRoomContinuation(room.copy(id="999"),"second"))
+        val nextHealthy = secondRoom.copy(position=secondRoom.position.copy(cursor="healthy-next"))
+        val firstExtra = shelf.items.single().copy(browseId="apple_music_web:br:album:11")
+        val secondExtra = shelf.items.single().copy(browseId="apple_music_web:br:album:12")
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this,{ g },
+            { ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(shelf),listOf(firstRoom,secondRoom)))) },
+            { _,_,_ -> error("unexpected genre") },
+            readNext = { request ->
+                calls += request
+                val page = when(request) {
+                    firstRoom -> AmsEditorialPage(emptyList(),listOf(nextSparse))
+                    secondRoom -> AmsEditorialPage(listOf(shelf.copy(items=listOf(firstExtra))),listOf(nextHealthy))
+                    nextHealthy -> AmsEditorialPage(listOf(shelf.copy(items=listOf(secondExtra))))
+                    nextSparse -> AmsEditorialPage(emptyList())
+                    else -> error("Unexpected cursor")
+                }
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(page))
+            })
+        session.loadHome(); yield()
+        session.loadNext(null); yield()
+        assertEquals(mapOf(nextSparse to 1),session.state.value.paging[null]!!.zeroYieldStreaks)
+        session.loadNext(null); yield()
+        session.loadNext(null); yield()
+        assertEquals(listOf(firstRoom,secondRoom,nextHealthy),calls)
+        assertEquals(listOf(nextSparse),session.state.value.paging[null]!!.pending)
+        assertEquals(listOf(firstExtra,secondExtra),session.state.value.paging[null]!!.additional)
+        session.loadNext(null); yield()
+        assertEquals(nextSparse,calls.last())
+        assertFalse(session.state.value.paging[null]!!.hasMore)
+    }
+
     @Test fun targetedHomeContinuationConsumesOnlyTheRequestedRoom(): Unit = runBlocking {
         val g = gate()
         val release = AmsEditorialRequest.Room(AppleMusicWebRoomContinuation(room, "release-cursor"),
@@ -230,6 +268,74 @@ class AppleMusicWebEditorialUiSessionTest {
         assertEquals(songShelf.items, session.state.value.paging[null]!!.additional)
         session.loadHomeModuleNext(role); yield()
         assertEquals(2, calls.size)
+    }
+
+    @Test fun yearHitContinuationDoesNotRepeatPlaylistAlreadyVisibleInRelatedRole(): Unit = runBlocking {
+        val g = gate()
+        val curator = AppleMusicWebCuratorRef("976439543", "br", "Apple Music Metal")
+        val playlistRoom = room.copy(curatorId = curator.id, title = "Playlists", id = "124")
+        val yearRoom = room.copy(curatorId = curator.id, title = "Sucessos por ano", id = "125")
+        val yearRequest = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(yearRoom, "year-cursor"),
+            curator = curator, tag = "metal", resourceKind = AppleMusicWebKind.PLAYLIST,
+        )
+        val shared = ShelfItem("Playlist shared", "", null, null,
+            "apple_music_web:br:playlist:pl.123456")
+        val unique = ShelfItem("Playlist unique", "", null, null,
+            "apple_music_web:br:playlist:pl.654321")
+        val playlists = HomeShelf("Playlists", listOf(shared),
+            catalogRole = CatalogShelfRole.GENRE_PLAYLISTS)
+        val yearHits = HomeShelf("Sucessos por ano", listOf(shared, unique),
+            catalogRole = CatalogShelfRole.GENRE_YEAR_HITS)
+        val calls = mutableListOf<AmsEditorialRequest>()
+        val session = AppleMusicWebEditorialUiSession(this, { g },
+            { error("unexpected Home") },
+            { _, _, _ -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(playlists), listOf(yearRequest), curator))) },
+            readNext = { request ->
+                calls += request
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(yearHits), curator = curator),
+                ))
+            })
+        session.loadGenre("metal"); yield()
+        session.loadGenreModuleNext("metal", CatalogShelfRole.GENRE_YEAR_HITS); yield()
+        assertEquals(listOf(yearRequest), calls)
+        assertEquals(listOf(unique), session.state.value.paging["metal"]!!
+            .additionalByHeading["Sucessos por ano"])
+        assertTrue(session.containsCard("metal", unique))
+    }
+
+    @Test fun liveAlbumContinuationDoesNotRepeatReleaseAlreadyVisible(): Unit = runBlocking {
+        val g = gate()
+        val curator = AppleMusicWebCuratorRef("976439543", "br", "Apple Music Metal")
+        val liveRoom = room.copy(curatorId = curator.id, title = "Música ao vivo", id = "126")
+        val liveRequest = AmsEditorialRequest.Room(
+            AppleMusicWebRoomContinuation(liveRoom, "live-cursor"),
+            curator = curator, tag = "metal", resourceKind = AppleMusicWebKind.ALBUM,
+        )
+        val shared = ShelfItem("Album already released", "", null, null,
+            "apple_music_web:br:album:10")
+        val unique = ShelfItem("Live album", "", null, null,
+            "apple_music_web:br:album:11")
+        val releases = HomeShelf("Lançamentos", listOf(shared),
+            catalogRole = CatalogShelfRole.GENRE_RELEASES)
+        val live = HomeShelf("Música ao vivo", listOf(shared, unique),
+            catalogRole = CatalogShelfRole.GENRE_LIVE_ALBUMS)
+        val session = AppleMusicWebEditorialUiSession(this, { g },
+            { error("unexpected Home") },
+            { _, _, _ -> ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                AmsEditorialPage(listOf(releases), listOf(liveRequest), curator))) },
+            readNext = {
+                ProviderCallResult.Success(AppleMusicWebOutcome.Complete(
+                    AmsEditorialPage(listOf(live), curator = curator),
+                ))
+            })
+        session.loadGenre("metal"); yield()
+        session.loadGenreModuleNext("metal", CatalogShelfRole.GENRE_LIVE_ALBUMS); yield()
+        assertEquals(listOf(unique), session.state.value.paging["metal"]!!
+            .additionalByHeading["Música ao vivo"])
+        assertTrue(session.containsCard("metal", unique))
     }
 
     @Test fun partialRefreshWithdrawsPreviouslyVisibleConflictingCards(): Unit = runBlocking {
@@ -600,6 +706,208 @@ class AppleMusicWebEditorialUiSessionTest {
         clock += 30_000L
         session.loadHome(); yield()
         assertEquals(2,calls)
+    }
+
+    @Test fun equivalentStyleAlbumRailsKeepOnePlacementWithoutCollapsingDistinctRoles() {
+        fun album(id: String) = ShelfItem("Album $id","Artist",null,null,"apple_music_web:br:album:$id")
+        val playlistReleases = HomeShelf("Lançamentos das playlists",
+            listOf(album("101"),album("102")),catalogRole=CatalogShelfRole.GENRE_PLAYLIST_RELEASES)
+        val artistReleases = HomeShelf("Lançamentos dos artistas",
+            listOf(album("101"),album("103")),catalogRole=CatalogShelfRole.GENRE_ARTIST_RELEASES)
+        val playlistAlbums = HomeShelf("Álbuns das playlists",
+            listOf(album("101"),album("102"),album("103"),album("104")),
+            catalogRole=CatalogShelfRole.GENRE_PLAYLIST_ALBUMS)
+        val exactStyleAlbums = HomeShelf("Álbuns do estilo",listOf(album("101")),
+            catalogRole=CatalogShelfRole.GENRE_STYLE_ALBUMS)
+        val playlistSongs = HomeShelf("Músicas das playlists",
+            listOf(ShelfItem("Song","Artist",null,null,"apple_music_web:br:song:201")),
+            catalogRole=CatalogShelfRole.GENRE_PLAYLIST_SONGS)
+
+        val normalized = amsNormalizeStyleRails(
+            listOf(playlistAlbums,artistReleases,playlistReleases,exactStyleAlbums,playlistSongs),
+            emptySet(),
+        ).associateBy { it.title }
+
+        assertEquals(listOf("apple_music_web:br:album:101","apple_music_web:br:album:102"),
+            normalized.getValue("Lançamentos das playlists").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:album:103"),
+            normalized.getValue("Lançamentos dos artistas").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:album:104"),
+            normalized.getValue("Álbuns das playlists").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:album:101"),
+            normalized.getValue("Álbuns do estilo").items.mapNotNull { it.browseId })
+        assertEquals(listOf("apple_music_web:br:song:201"),
+            normalized.getValue("Músicas das playlists").items.mapNotNull { it.browseId })
+    }
+
+    @Test fun albumDiscoveryContinuesWhenArtistDiversityIsStillBelowItsFloor() {
+        assertTrue(amsStyleNeedsAlbumDiscovery(albumCount=15,artistCount=7))
+        assertTrue(amsStyleNeedsAlbumDiscovery(albumCount=11,artistCount=8))
+        assertFalse(amsStyleNeedsAlbumDiscovery(albumCount=15,artistCount=8))
+    }
+
+    @Test fun recentReleaseShelfUsesExplicitOneYearFallbackAndRejectsAmbiguousOrFutureDates() {
+        val today = java.time.LocalDate.of(2026,12,14)
+        fun album(id: String, daysAgo: Long) = AppleMusicWebItem(
+            id,AppleMusicWebKind.ALBUM,"br","Album $id",artistName="Artist",
+            storeUrl="https://music.apple.com/br/album/album-$id/$id",
+            releaseDate=today.minusDays(daysAgo).toString(),
+        )
+        val recent = album("101",90)
+        val older = album("102",300)
+        val future = AppleMusicWebItem(
+            "103",AppleMusicWebKind.ALBUM,"br","Future",artistName="Artist",
+            storeUrl="https://music.apple.com/br/album/future/103",
+            releaseDate=today.plusDays(1).toString(),
+        )
+        val conflicting = album("104",50)
+        val conflictingDate = conflicting.copy(releaseDate=today.minusDays(60).toString())
+        val rows = listOf(recent,older,future,conflicting,conflictingDate)
+        val ids = rows.map { it.id }
+
+        val sixMonths = amsStyleRecentReleaseShelf(
+            ids,"br",rows,today=today,heading="Lançamentos",maxAgeDays=180,
+        )
+        val oneYear = amsStyleRecentReleaseShelf(
+            ids,"br",rows,today=today,heading="Lançamentos",maxAgeDays=365,
+        )
+
+        assertEquals(setOf("apple_music_web:br:album:101"),
+            sixMonths?.items.orEmpty().mapNotNull { it.browseId }.toSet())
+        assertEquals(setOf("apple_music_web:br:album:101","apple_music_web:br:album:102"),
+            oneYear?.items.orEmpty().mapNotNull { it.browseId }.toSet())
+    }
+
+    @Test fun droneProfessionalPlaylistSeedRequiresExactEditorialIdentityAndCredit() {
+        val id = "pl.61c6956ec0f848dda593a2405a989ead"
+        val identity = AppleMusicWebItem(
+            id,AppleMusicWebKind.PLAYLIST,"br","Intense Focus Ambient Drone",
+            artistName="Nettwerk Records",
+            storeUrl="https://music.apple.com/br/playlist/intense-focus-ambient-drone/$id",
+            playlistType="editorial",
+        )
+        val card = ShelfItem(identity.title,"Nettwerk Records",null,null,identity.scopedId)
+
+        assertTrue(amsVerifiedProfessionalStylePlaylist(identity,"drone","br"))
+        assertTrue(amsStyleCuratorPlaylistDetailMatches(identity,id,"br","drone",card))
+        // The curated-room path may not carry the original room card into the
+        // detail validator; the exact native professional seed remains valid.
+        assertTrue(amsStyleCuratorPlaylistDetailMatches(identity,id,"br","drone",null))
+        val wrongTitle = identity.copy(title="Ambient Drone")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            wrongTitle,id,"br","drone",card.copy(title="Ambient Drone"),
+        ))
+        val wrongCredit = identity.copy(artistName="Another label")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            wrongCredit,id,"br","drone",card.copy(subtitle="Another label"),
+        ))
+        val wrongId = identity.copy(id="pl.unknown",
+            storeUrl="https://music.apple.com/br/playlist/intense-focus-ambient-drone/pl.unknown")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            wrongId,"pl.unknown","br","drone",card.copy(browseId=wrongId.scopedId),
+        ))
+        val nonEditorial = identity.copy(playlistType="external")
+        assertFalse(amsStyleCuratorPlaylistDetailMatches(
+            nonEditorial,id,"br","drone",card,
+        ))
+    }
+
+    @Test fun searchNominatedArtistRequiresExactArtistTrackOrAlbumEvidence() {
+        val candidate = AppleMusicWebItem(
+            "artist-201",AppleMusicWebKind.ARTIST,"br","Ambient Artist",
+            genreNames=listOf("Electronic"),
+        )
+        val exactAlbum = AppleMusicWebItem(
+            "album-201",AppleMusicWebKind.ALBUM,"br","Ambient Techno Album",
+            genreNames=listOf("Ambient Techno"),
+        )
+        val exactSong = AppleMusicWebItem(
+            "song-201",AppleMusicWebKind.SONG,"br","Ambient Techno Track",
+            genreNames=listOf("Ambient Techno"),
+        )
+
+        assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,emptyList(),listOf(exactAlbum),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,listOf(exactSong),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertTrue(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,exactAlbum,emptyList(),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,emptyList(),emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,emptyList(),listOf(exactAlbum.copy(storefront="us")),emptyList(),emptyList(),
+            "ambient techno","br",
+        ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,emptyList(),listOf(exactAlbum.copy(artistId="artist-202")),
+            emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,listOf(exactSong.copy(artistId="artist-202")),
+            emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+    }
+
+    @Test fun similarArtistShelfIsOnlyEvidenceWhenTheSameNativeArtistHasTheExactStyleTag() {
+        val identity = AppleMusicWebItem(
+            "201",AppleMusicWebKind.ARTIST,"br","Ambient Artist",
+            genreNames=listOf("Electronic"),
+        )
+        val exactSimilar = identity.copy(genreNames=listOf("Ambient Techno"))
+
+        assertTrue(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar.copy(id="202")),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar.copy(storefront="us")),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar.copy(genreNames=listOf("Electronic"))),"ambient techno","br",
+        ))
+    }
+
+    @Test fun linkedExactAlbumsRemainEligibleForBoundedGuestArtistDiscovery() {
+        val known = listOf("1","2","3","4","5","6")
+        assertEquals(listOf("1","2","3","4"),
+            amsStyleArtistAlbumDetailIds(emptyList(),known,known.toSet(),true))
+        assertEquals(emptyList<String>(),
+            amsStyleArtistAlbumDetailIds(emptyList(),known,known.toSet(),false))
+        val unresolved = (10..35).map { it.toString() }
+        val result = amsStyleArtistAlbumDetailIds(
+            unresolved + unresolved,known + unresolved,known.toSet(),true,
+        )
+        assertEquals(unresolved.take(18) + known.take(4),result)
+        assertEquals(result.size,result.distinct().size)
+    }
+
+    @Test fun exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists() {
+        val exactTrack = AppleMusicWebItem(
+            "301",AppleMusicWebKind.SONG,"br","Ambient Techno Track",
+            artistName="Guest Artist",artistId="999",albumId="201",
+            storeUrl="https://music.apple.com/br/album/ambient-techno/201?i=301",
+            genreNames=listOf("Ambient Techno"),
+        )
+        val broadTrack = exactTrack.copy(genreNames=listOf("Electronic"))
+        val conflictingTrack = exactTrack.copy(artistId="1000")
+
+        assertEquals(listOf("999"),
+            amsStyleExactSongArtistIds(listOf(exactTrack),"br","ambient techno"))
+        assertTrue(amsStyleExactSongArtistIds(listOf(broadTrack),"br","ambient techno").isEmpty())
+        assertTrue(amsStyleExactSongArtistIds(
+            listOf(exactTrack,conflictingTrack),"br","ambient techno",
+        ).isEmpty())
+        assertTrue(amsStyleExactSongArtistIds(
+            listOf(exactTrack.copy(storefront="us",
+                storeUrl="https://music.apple.com/us/album/ambient-techno/201?i=301")),
+            "br","ambient techno",
+        ).isEmpty())
     }
 
 }

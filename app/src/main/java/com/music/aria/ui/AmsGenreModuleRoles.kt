@@ -32,6 +32,20 @@ internal fun amsGenreModuleRole(canonicalHeading: String): CatalogShelfRole? =
         else -> null
     }
 
+/**
+ * Exact cross-module overlaps observed in AMS genre landings. These are
+ * alternate editorial views of the same native playlist/album identities;
+ * unrelated evidence roles deliberately remain independent.
+ */
+internal fun amsGenreRelatedOverlapRoles(role: CatalogShelfRole?): Set<CatalogShelfRole> =
+    when (role) {
+        CatalogShelfRole.GENRE_PLAYLISTS, CatalogShelfRole.GENRE_YEAR_HITS ->
+            setOf(CatalogShelfRole.GENRE_PLAYLISTS, CatalogShelfRole.GENRE_YEAR_HITS)
+        CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_LIVE_ALBUMS ->
+            setOf(CatalogShelfRole.GENRE_RELEASES, CatalogShelfRole.GENRE_LIVE_ALBUMS)
+        else -> emptySet()
+    }
+
 /** Only use on a producer's canonical shelf before presentation/localization. */
 internal fun HomeShelf.withAmsGenreRole(): HomeShelf =
     if (catalogRole != null) this else copy(catalogRole = amsGenreModuleRole(title))

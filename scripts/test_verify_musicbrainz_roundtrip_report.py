@@ -33,25 +33,45 @@ def projection(index, expected=1, actual=1, identity_matches="true"):
     )
 
 
-def fixture(root, *, live=None, stages=None, projections=None):
+def diversity_stage(index):
+    return (f"MB_ROUNDTRIP_DIVERSITY_STAGE index={index} status=TARGET_REACHED attempts=8 "
+            "accepted=8 unavailable=0 rejected=0 distinct_artists=8 "
+            "release_group_proofs=8 distinct_release_groups=8 distinct_album_groups=6 "
+            "floor_reached=true oldest_candidate_age_seconds=12 identity_rejected=0 evidence_rejected=0 "
+            "tag_rejected=0 video_rejected=0 release_rejected=0")
+
+
+def diversity_projection(index):
+    return f"MB_ROUNDTRIP_DIVERSITY_PROJECTION index={index} expected=8 actual=8 identity_matches=true"
+
+
+def fixture(root, *, live=None, stages=None, projections=None, entry_count=12, live_count=12, diversity_count=0):
     expected = root / "expected.properties"
     expected.write_text(
-        "entries=12\n" + "".join(f"entry.{i}.rows=1\n" for i in range(12)),
+        f"entries={entry_count}\n" + "".join(f"entry.{i}.rows=1\n" for i in range(entry_count)),
         encoding="ascii",
     )
     lines = [
-        "MB_ROUNDTRIP_READER entries=12 rows=12",
-        INTEGRITY,
+        f"MB_ROUNDTRIP_READER entries={entry_count} rows={entry_count}",
+        f"MB_ROUNDTRIP_INTEGRITY entries={entry_count} shards={entry_count} signature_verified=true digests_verified=true",
+        f"MB_ROUNDTRIP_DURABLE entries={entry_count} persisted=true reauthenticated=true",
         AUTHORIZATION,
     ]
     if stages is None:
-        stages = [stage(i) for i in range(12)] if live is not None else []
+        stages = [stage(i) for i in range(live_count)] if live is not None else []
     if projections is None:
-        projections = [projection(i) for i in range(12)] if live is not None else []
+        projections = [projection(i) for i in range(live_count)] if live is not None else []
     lines.extend(stages)
     lines.extend(projections)
     if live is not None:
         lines.append(live)
+    if diversity_count:
+        lines.append(f"MB_REAL_INDEX_DIVERSITY genres={diversity_count} attempts={diversity_count*8} "
+                     f"accepted={diversity_count*8} unavailable=0 rejected=0 floor_reached={diversity_count} "
+                     f"release_group_proofs={diversity_count*8} distinct_release_groups={diversity_count*8} "
+                     f"distinct_album_groups={diversity_count*6}")
+        lines.extend(diversity_stage(i) for i in range(diversity_count))
+        lines.extend(diversity_projection(i) for i in range(diversity_count))
     xml = root / "result.xml"
     xml.write_text(
         '<testsuite tests="2" skipped="0" failures="0" errors="0">'
@@ -82,6 +102,42 @@ class RoundtripReportTest(unittest.TestCase):
             self.assertEqual((2, 4), (stats["identity_rejected"], stats["evidence_rejected"]))
             self.assertEqual(6, stats["unclassified_rejected"])
             self.assertEqual(12, stats["projections_verified"])
+
+    def test_live_sample_can_validate_a_large_signed_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = ("MB_REAL_INDEX_LIVE genres=3 attempts=22 accepted=3 "
+                    "unavailable=7 rejected=12 changed_votes=1 identity_rejected=2 evidence_rejected=4")
+            expected, result = fixture(Path(directory), live=live, entry_count=316, live_count=3, diversity_count=2)
+            count, rows, stats = validate(expected, result, 316, require_live=True, required_live=3, required_diversity=2)
+            self.assertEqual((316,316,22,3,3),(count,rows,stats["attempts"],stats["accepted"],stats["projections_verified"]))
+            self.assertEqual((2,16,16,2),(stats["diversity"]["genres"],stats["diversity"]["attempts"],
+                stats["diversity"]["accepted"],stats["diversity"]["floor_reached"]))
+            self.assertEqual((16,16,12),(stats["diversity"]["release_group_proofs"],
+                stats["diversity"]["distinct_release_groups"],stats["diversity"]["distinct_album_groups"]))
+
+    def test_diversity_proof_fails_when_artist_floor_is_not_reached(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = ("MB_REAL_INDEX_LIVE genres=1 attempts=20 accepted=1 "
+                    "unavailable=7 rejected=12 changed_votes=0 identity_rejected=2 evidence_rejected=4")
+            expected, result = fixture(Path(directory), live=live, live_count=1, diversity_count=1)
+            result.write_text(result.read_text(encoding="utf-8").replace(
+                "distinct_artists=8 release_group_proofs=8",
+                "distinct_artists=7 release_group_proofs=8").replace(
+                "floor_reached=true oldest_candidate_age_seconds=12",
+                "floor_reached=false oldest_candidate_age_seconds=12"),
+                encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"live diversity floor"):
+                validate(expected,result,12,require_live=True,required_live=1,required_diversity=1)
+
+    def test_diversity_proof_requires_exact_release_group_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = ("MB_REAL_INDEX_LIVE genres=1 attempts=20 accepted=1 "
+                    "unavailable=7 rejected=12 changed_votes=0 identity_rejected=2 evidence_rejected=4")
+            expected, result = fixture(Path(directory), live=live, live_count=1, diversity_count=1)
+            result.write_text(result.read_text(encoding="utf-8").replace(
+                "distinct_artists=8 release_group_proofs=8","distinct_artists=8 release_group_proofs=7"),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"release-group"):
+                validate(expected,result,12,require_live=True,required_live=1,required_diversity=1)
 
     def test_live_stage_breakdown_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -153,6 +209,31 @@ class RoundtripReportTest(unittest.TestCase):
             expected, result = fixture(Path(directory))
             with self.assertRaisesRegex(ValueError, "missing or duplicated"):
                 validate(expected, result, 12, require_live=True)
+
+    def test_packed_proof_required_only_for_packed_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            expected, result = fixture(Path(directory))
+            with self.assertRaisesRegex(ValueError, "packed transport"):
+                validate(expected, result, 12, require_packed=True)
+            original = result.read_text(encoding="utf-8")
+            result.write_text(original.replace(INTEGRITY, INTEGRITY +
+                "\nMB_ROUNDTRIP_PACKED entries=12 payload_matches=true"), encoding="utf-8")
+            self.assertEqual((12,12,None), validate(expected,result,12,require_packed=True))
+            with self.assertRaisesRegex(ValueError, "unexpected packed"):
+                validate(expected,result,12)
+            result.write_text(result.read_text(encoding="utf-8").replace(
+                "payload_matches=true","payload_matches=false"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "packed transport"):
+                validate(expected,result,12,require_packed=True)
+
+    def test_report_requires_durable_persistence_proof(self):
+        with tempfile.TemporaryDirectory() as directory:
+            expected, result = fixture(Path(directory))
+            result.write_text(result.read_text().replace(
+                "MB_ROUNDTRIP_DURABLE entries=12 persisted=true reauthenticated=true", ""),
+                encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"durable bundle persistence"):
+                validate(expected,result,12)
 
     def test_report_requires_separate_integrity_identity_and_authorization(self):
         with tempfile.TemporaryDirectory() as directory:

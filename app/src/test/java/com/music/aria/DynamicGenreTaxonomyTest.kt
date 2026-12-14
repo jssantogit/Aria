@@ -18,13 +18,13 @@ class DynamicGenreTaxonomyTest {
             com.music.aria.ui.observedMusicBrainzExploreGenres(listOf(mb), observations),
             interpretNativeGenres(observations, listOf(mb)),
         )
-        val country = categories.single { it.title == "country" }
-        assertEquals(country.tag, categories.single { it.title == "country pop" }.parentTag)
+        val country = com.music.aria.ui.canonicalExploreGenres.single { it.tag == "country" }
+        assertEquals(listOf("cantu a tenore"), categories.map { it.title })
         val root = com.music.aria.ui.canonicalExploreGenreShelf("Genres", discovered = categories)
-        assertTrue(root.items.any { it.title == "country" })
-        assertFalse(root.items.any { it.title == "country pop" || it.title == "cantu a tenore" })
+        assertEquals(1, root.items.count { it.title == "Country" })
+        assertFalse(root.items.any { it.title == "Country Pop" || it.title == "cantu a tenore" })
         assertTrue(com.music.aria.ui.canonicalExploreGenreRelationsShelf(country, categories)!!.items
-            .any { it.title == "country pop" })
+            .any { it.title == "Country Pop" })
         assertTrue(com.music.aria.ui.canonicalExploreGenreSearchHits("cantu a tenore", discovered = categories)
             .any { it.title == "cantu a tenore" })
     }

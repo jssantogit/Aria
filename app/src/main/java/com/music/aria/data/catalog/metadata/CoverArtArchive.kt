@@ -11,6 +11,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import com.music.aria.ui.CatalogDecisionTrace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
@@ -38,11 +39,15 @@ internal class KtorCoverArtArchiveTransport(
     private val baseUrl: String = "https://coverartarchive.org",
     private val client: HttpClient = HttpClient(OkHttp) { expectSuccess = false },
 ) : CoverArtArchiveTransport {
-    override suspend fun get(path: String): CoverArtArchiveResponse {
+    override suspend fun get(path: String): CoverArtArchiveResponse = measureMetadataHttp(
+        provider = "coverartarchive",
+        endpoint = metadataEndpointLabel(path),
+        status = { response: CoverArtArchiveResponse -> response.status },
+    ) {
         val response = client.get("${baseUrl.trimEnd('/')}/$path") {
             header(HttpHeaders.UserAgent, defaultMusicBrainzUserAgent())
         }
-        return CoverArtArchiveResponse(
+        CoverArtArchiveResponse(
             status = response.status.value,
             body = if (response.status.value == 200) response.bodyAsText() else null,
         )
@@ -229,14 +234,16 @@ internal class CoverArtArchive(
      */
     suspend fun cachedVerifiedGroupCover(
         groupMbid: String, size: CoverArtSize = CoverArtSize.THUMBNAIL,
+        requestAllowed: () -> Boolean = { true },
     ): String? {
-        if (!validMbid(groupMbid) || !cachePermitted()) return null
+        if (!validMbid(groupMbid) || !cachePermitted() || !requestAllowed()) return null
         val cached = try { store.read("verified-artist-group", groupMbid.lowercase(Locale.ROOT)) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null } ?: return null
+        if (!cachePermitted() || !requestAllowed()) return null
         val url = eligibleVerifiedGroupFrontUrl(cached, nowEpochMs(), size)
             ?: return null
-        if (!cachePermitted()) return null
+        if (!cachePermitted() || !requestAllowed()) return null
         telemetry.recordCacheHit()
         return url
     }
@@ -250,11 +257,12 @@ internal class CoverArtArchive(
     suspend fun cachedVerifiedGroupCovers(
         groupMbids: List<String>,
         size: CoverArtSize = CoverArtSize.THUMBNAIL,
+        requestAllowed: () -> Boolean = { true },
     ): Map<String, String> {
         val ids = groupMbids.asSequence()
             .map { it.lowercase(Locale.ROOT) }
             .filter(::validMbid).distinct().toList()
-        if (ids.isEmpty() || !cachePermitted()) return emptyMap()
+        if (ids.isEmpty() || !cachePermitted() || !requestAllowed()) return emptyMap()
         val records = try {
             store.readVerifiedGroupFronts(ids)
         } catch (cancelled: CancellationException) {
@@ -262,6 +270,7 @@ internal class CoverArtArchive(
         } catch (_: Exception) {
             return emptyMap()
         }
+        if (!cachePermitted() || !requestAllowed()) return emptyMap()
         val eligible = ids.toSet()
         val now = nowEpochMs()
         val verified = buildMap<String, String> {
@@ -273,7 +282,7 @@ internal class CoverArtArchive(
                 telemetry.recordCacheHit()
             }
         }
-        if (!cachePermitted()) return emptyMap()
+        if (!cachePermitted() || !requestAllowed()) return emptyMap()
         telemetry.recordVerifiedGroupCachedBatch(verified.size)
         return verified
     }
@@ -309,12 +318,18 @@ internal class CoverArtArchive(
     ): CoverLookup {
         val key = type to mbid
         while (true) {
+            if (!requestAllowed() || !cachePermitted()) {
+                CatalogDecisionTrace.currentDecision("cover_lookup", "not_authorized")
+                return CoverLookup.Unavailable
+            }
             val proposed = CompletableDeferred<CoverLookup>()
             val existing = inFlight.putIfAbsent(key, proposed)
             if (existing != null) {
                 telemetry.recordJoinedRequest()
                 try {
-                    return existing.await()
+                    val result = existing.await()
+                    observeLookupResult(result, "joined")
+                    return result
                 } catch (cancelled: CancellationException) {
                     // A prior screen may own this fetch and be closed while
                     // the next screen is waiting. Retry only when our own
@@ -328,17 +343,27 @@ internal class CoverArtArchive(
             try {
                 val result = fetchUnshared(type, mbid, requestAllowed)
                 proposed.complete(result)
+                observeLookupResult(result, "owner")
                 return result
             } catch (cancelled: CancellationException) {
                 proposed.cancel(cancelled)
                 throw cancelled
             } catch (_: Exception) {
                 proposed.complete(CoverLookup.Unavailable)
+                observeLookupResult(CoverLookup.Unavailable, "owner")
                 return CoverLookup.Unavailable
             } finally {
                 inFlight.remove(key, proposed)
             }
         }
+    }
+
+    private fun observeLookupResult(result: CoverLookup, source: String) {
+        CatalogDecisionTrace.observeCurrent("cover_lookup_result", when (result) {
+            is CoverLookup.Found -> "found"
+            CoverLookup.Missing -> "missing"
+            CoverLookup.Unavailable -> "unavailable"
+        }, mapOf("dataSource" to source))
     }
 
     private suspend fun fetchUnshared(
@@ -361,6 +386,7 @@ internal class CoverArtArchive(
             // artwork URLs without the same allowlist used for fresh responses.
             if (cached.artworkUri == null) {
                 telemetry.recordNegativeCacheHit()
+                CatalogDecisionTrace.currentDecision("cover_lookup", "negative_cache_hit")
                 return CoverLookup.Missing
             }
             // A 250px image can be the ONLY artwork the archive publishes.
@@ -372,6 +398,7 @@ internal class CoverArtArchive(
                 (!smallArtwork || now - cached.fetchedAtEpochMs < SMALL_ART_RECHECK_MS)
             ) {
                 telemetry.recordCacheHit()
+                CatalogDecisionTrace.currentDecision("cover_lookup", "positive_cache_hit")
                 return CoverLookup.Found(
                     cached.artworkUri, cached.thumbnailUri?.takeIf(::safeImageUrl),
                 )
@@ -385,6 +412,10 @@ internal class CoverArtArchive(
             .coerceAtLeast(0L)
         suspend fun request(): CoverArtArchiveResponse? {
             if (!requestAllowed() || !cachePermitted()) return null
+            if (CatalogDecisionTrace.hasActiveFlow()) {
+                CatalogDecisionTrace.observeCurrent("cover_lookup", "network_admitted",
+                    mapOf("count_queue_wait_ms" to elapsedMs().toString()))
+            }
             return withTimeoutOrNull(requestTimeoutMs) {
                 val endpoint = type.removePrefix("public-")
                 transport.get("$endpoint/$mbid")
@@ -403,14 +434,22 @@ internal class CoverArtArchive(
         }
         if (answer == null) {
             telemetry.recordNetwork(-1, elapsedMs())
+            CatalogDecisionTrace.currentDecision("cover_lookup", "request_unavailable")
             return CoverLookup.Unavailable
         }
         telemetry.recordNetwork(answer.status, elapsedMs())
+        // Revocation/navigation may have happened while the HTTP call was
+        // running. Neither positive nor negative cache evidence should be
+        // written by an obsolete request.
+        if (!requestAllowed() || !cachePermitted()) return CoverLookup.Unavailable
         val art: CoverLookup.Found? = when (answer.status) {
             200 -> try {
                 val root = json.parseToJsonElement(answer.body.orEmpty()) as? JsonObject
-                    ?: return CoverLookup.Unavailable
-                val pictures = root["images"] as? JsonArray ?: return CoverLookup.Unavailable
+                val pictures = root?.get("images") as? JsonArray
+                if (pictures == null) {
+                    CatalogDecisionTrace.currentDecision("cover_parse", "malformed_response")
+                    return CoverLookup.Unavailable
+                }
                 val frontImages = pictures.mapNotNull { it as? JsonObject }
                     .filter { entry ->
                         if (entry["front"]?.jsonPrimitive?.booleanOrNull != true ||
@@ -457,17 +496,33 @@ internal class CoverArtArchive(
                             thumb("500") ?: thumb("250") ?: verified)
                     }
                 }
-                if (front == null && frontImages.isNotEmpty()) return CoverLookup.Unavailable
+                if (front == null && frontImages.isNotEmpty()) {
+                    CatalogDecisionTrace.currentDecision("cover_parse", "front_url_unavailable")
+                    return CoverLookup.Unavailable
+                }
+                // A partial malformed array cannot establish a negative cache
+                // entry. Preserve any independently verified Front, though.
+                if (front == null && pictures.any { it !is JsonObject }) {
+                    CatalogDecisionTrace.currentDecision("cover_parse", "malformed_response")
+                    return CoverLookup.Unavailable
+                }
+                CatalogDecisionTrace.currentDecision("cover_parse",
+                    if (front == null) "no_eligible_front" else "verified_front")
                 front
             } catch (_: Exception) {
+                CatalogDecisionTrace.currentDecision("cover_parse", "malformed_response")
                 return CoverLookup.Unavailable
             }
-            404 -> null
+            404 -> {
+                CatalogDecisionTrace.currentDecision("cover_parse", "not_found")
+                null
+            }
             else -> return CoverLookup.Unavailable
         }
+        if (!requestAllowed() || !cachePermitted()) return CoverLookup.Unavailable
         try {
             store.write(MusicBrainzCoverArtCacheEntry(
-                type, mbid, art?.uri, now, art?.thumbnailUri,
+                type, mbid, art?.uri, nowEpochMs(), art?.thumbnailUri,
             ))
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -48,6 +48,7 @@ internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
         activeRequest: () -> MusicBrainzIndexGenreDiscoveryRequest?,
         limit: Int = 12,
         maxLookups: Int = 24,
+        onProgress: (suspend (MusicBrainzIndexGenreDiscoveryLeaseSession) -> Unit)? = null,
     ): MusicBrainzIndexGenreDiscoveryLeaseSession? {
         if (request.route.isBlank() || request.generation < 0L ||
             !mutex.tryLock()
@@ -76,6 +77,13 @@ internal class MusicBrainzInstalledIndexDiscoveryCoordinator(
                         clock = clock,
                         isAuthorized = ::authorized,
                         isRequestCurrent = ::currentRequest,
+                        onProgress = if (onProgress == null) null else { partial ->
+                            if (current() && store.isCurrent(expectedFloor) &&
+                                partial.floor == expectedFloor && partial.descriptor == request.descriptor) {
+                                onProgress(MusicBrainzIndexGenreDiscoveryLeaseSession(
+                                    MusicBrainzIndexGenreDiscoverySession(request, partial), lease, owner))
+                            }
+                        },
                         lookup = { recording ->
                             lookupAdapter.lookup(recording, request.descriptor.exactTag, ::current)
                         },

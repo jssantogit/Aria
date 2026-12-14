@@ -1,5 +1,6 @@
 package com.music.aria.data.catalog.metadata
 
+import com.music.aria.ui.CatalogDecisionTrace
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.FileOutputStream
@@ -75,45 +76,54 @@ internal class MusicBrainzDurableBundleStore(
         maxAgeSeconds: Long,
         isAuthorized: () -> Boolean,
     ): MusicBrainzManifestBundleAdmission? {
-        if (!isAuthorized()) return null
-        val floor = floors.currentFloor() ?: return null
+        fun miss(reason: String): MusicBrainzManifestBundleAdmission? {
+            CatalogDecisionTrace.currentDecision("index_bundle_read", reason)
+            return null
+        }
+        if (!isAuthorized()) return miss("not_authorized")
+        val floor = floors.currentFloor() ?: return miss("floor_unavailable")
         return try {
             val admitted = DataInputStream(Files.newInputStream(bundlePath(floor))).use { input ->
-                if (input.readInt() != MAGIC) throw IOException("invalid bundle header")
+                if (input.readInt() != MAGIC) return miss("invalid_bundle_header")
                 val manifestBytes = input.readBounded(MusicBrainzCompactManifestVerifier.MAX_BYTES)
                 val signature = input.readBounded(80)
                 val verified = when (val result = MusicBrainzCompactManifestVerifier.verify(
                     manifestBytes, signature, pinnedKey, floor, nowEpochSeconds, maxAgeSeconds, isAuthorized,
                 )) {
-                    is MusicBrainzManifestRead.Rejected -> return null
+                    is MusicBrainzManifestRead.Rejected -> return miss("manifest_" + result.reason.name.lowercase(java.util.Locale.ROOT))
                     is MusicBrainzManifestRead.Available -> result.manifest
                 }
-                if (verified.floor != floor || input.readInt() != verified.entries.size) return null
+                if (verified.floor != floor) return miss("floor_mismatch")
+                if (input.readInt() != verified.entries.size) return miss("entry_count_mismatch")
                 var total = 0L
                 val shards = ArrayList<MusicBrainzCompactShardRead.Available>(verified.entries.size)
                 for (entry in verified.entries) {
                     total += entry.sizeBytes
-                    if (total > MAX_PAYLOAD_BYTES || input.readInt() != entry.sizeBytes) return null
+                    if (total > MAX_PAYLOAD_BYTES) return miss("payload_limit")
+                    if (input.readInt() != entry.sizeBytes) return miss("shard_size_mismatch")
                     val bytes = ByteArray(entry.sizeBytes).also { input.readFully(it) }
                     val descriptor = entry.descriptor
                     when (val result = MusicBrainzCompactManifestVerifier.readShard(
                         verified, descriptor.genreMbid, descriptor.exactTag, descriptor.target,
                         bytes, nowEpochSeconds, maxAgeSeconds, isAuthorized,
                     )) {
-                        is MusicBrainzCompactShardRead.Rejected -> return null
+                        is MusicBrainzCompactShardRead.Rejected -> return miss("shard_" + result.reason.name.lowercase(java.util.Locale.ROOT))
                         is MusicBrainzCompactShardRead.Available -> shards += result
                     }
                 }
-                if (input.read() != -1) return null
+                if (input.read() != -1) return miss("trailing_bytes")
                 MusicBrainzManifestBundleAdmission.Available(verified, shards.toList())
             }
             // Another installer may have advanced the floor during disk I/O.
             // Consumers must also re-check floor and policy at use time.
-            if (!floors.isCurrent(floor) || !isAuthorized()) null else admitted
+            if (!isAuthorized()) return miss("authorization_changed")
+            if (!floors.isCurrent(floor)) return miss("floor_superseded")
+            CatalogDecisionTrace.currentDecision("index_bundle_read", "verified")
+            admitted
         } catch (_: IOException) {
-            null
+            miss("storage_io_failure")
         } catch (_: SecurityException) {
-            null
+            miss("storage_access_denied")
         }
     }
 

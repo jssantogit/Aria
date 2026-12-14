@@ -606,6 +606,7 @@ class CanonicalEditorialFeedProjectionTest {
             ShelfItem("Native artist", "Artist", null, null, "apple_music_web:br:artist:51"),
         ), catalogRole = CatalogShelfRole.GENRE_STYLE_ARTISTS)
         val playlistArtists = direct.copy(title = "Playlist credits",
+            items = listOf(ShelfItem("Playlist artist", "Artist", null, null, "apple_music_web:br:artist:52")),
             catalogRole = CatalogShelfRole.GENRE_PLAYLIST_ARTISTS)
         val supplement = CanonicalGenreArtistSnapshot(tag, listOf(CanonicalCatalogSearchRow(
             "11111111-1111-4111-8111-111111111111", CanonicalSearchKind.ARTIST, "Independent artist", null,
@@ -616,7 +617,7 @@ class CanonicalEditorialFeedProjectionTest {
             ordered = listOf(ams, mb), releasesHeading = "Releases", genreArtists = supplement,
             amsByTag = mapOf(tag to UiState.Success(source)),
         ).state as UiState.Success).data
-        assertEquals(listOf(albums, direct, playlistArtists),
+        assertEquals(listOf(direct, playlistArtists, albums),
             project(listOf(albums, direct, playlistArtists)))
         val independent = project(listOf(albums, playlistArtists))
         assertTrue(playlistArtists in independent)

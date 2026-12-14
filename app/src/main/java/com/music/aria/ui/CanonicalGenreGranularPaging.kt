@@ -60,9 +60,14 @@ internal fun appendCanonicalGenrePage(
     page: MusicBrainzCatalogPage<MusicBrainzReleaseGroupHit>,
     todayIsoDate: String,
 ): CanonicalGenrePageSnapshot? {
+    val trace = CatalogDecisionTrace.begin(com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+        CatalogEditorialSurface.GENRE, "genre_paging", tag)
     if (previous.tag != tag || previous.nextOffset != offset ||
         !canonicalGenreRawPageValid(page, offset, pageSize)
-    ) return null
+    ) {
+        trace?.event("paging", "stale_or_invalid_cursor")
+        return null
+    }
     // Each raw page may have more valid items than the 40-item landing sample.
     // Preserve all verified, typed entries before deduplication.
     val additions = if (page.items.isEmpty()) emptyList() else
@@ -73,6 +78,9 @@ internal fun appendCanonicalGenrePage(
     val newRows = additions.filter {
         known.add(it.musicBrainzId.lowercase(Locale.ROOT))
     }
+    trace?.event("paging", "admitted", page.consumedCount, newRows.size,
+        counts = mapOf("parsedRows" to page.items.size, "selectedRows" to additions.size,
+            "count_duplicateRows" to (additions.size - newRows.size), "offset" to offset))
     return previous.copy(
         nextOffset = page.nextOffset,
         rows = previous.rows + newRows,
@@ -167,4 +175,21 @@ internal fun CanonicalGenreGranularPagingEffect(
             if (active) callback(requestedTag)
         }
     }
+}
+
+
+/** A same-route refresh is not proof that previously verified rows disappeared.
+ * Keep the old traversal when the fresh first page is its exact prefix.
+ * Otherwise restart at the fresh cursor, retaining verified rows for display
+ * and deduplicating subsequent pages against them. Never mix different tags. */
+internal fun reconcileCanonicalGenreRefreshPaging(
+    previous: CanonicalGenrePageSnapshot?,
+    fresh: CanonicalGenrePageSnapshot,
+): CanonicalGenrePageSnapshot {
+    if (previous == null || previous.tag != fresh.tag || previous.rows.isEmpty()) return fresh
+    if (fresh.failed) return previous.copy(loading = false, failed = true)
+    val prefixMatches = fresh.rows.isNotEmpty() && previous.rows.take(fresh.rows.size) == fresh.rows
+    val merged = (fresh.rows + previous.rows).distinctBy { it.musicBrainzId.lowercase(Locale.ROOT) }
+    return fresh.copy(rows = merged,
+        nextOffset = if (prefixMatches) previous.nextOffset else fresh.nextOffset)
 }

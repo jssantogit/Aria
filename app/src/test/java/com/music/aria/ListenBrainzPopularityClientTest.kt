@@ -67,6 +67,43 @@ class ListenBrainzPopularityClientTest {
         assertEquals(2, requests)
     }
 
+    @Test fun missingArtistAccessAndServerRejectionHaveDistinctDiagnosticReasons() = runBlocking {
+        val artist = "b7ffd2af-418f-4be2-bdd1-22f8b48613da"
+        val reasons = mutableListOf<String>()
+        val previous = com.music.aria.ui.CatalogDecisionTrace.sink
+        var revision: Long? = null
+        var requests = 0
+        val transport = object : ListenBrainzPopularityTransport {
+            override fun artistTopAccessVersion(): Long? = revision
+            override suspend fun recordingPopularity(recordingMbids: List<String>) =
+                ListenBrainzPopularityHttpResponse(503, "")
+            override suspend fun topRecordingsForArtist(artistMbid: String): ListenBrainzPopularityHttpResponse {
+                requests++
+                return ListenBrainzPopularityHttpResponse(403, "")
+            }
+        }
+        com.music.aria.ui.CatalogDecisionTrace.sink = object : com.music.aria.ui.CatalogDecisionTrace.Sink {
+            override fun enabled() = true
+            override fun record(fields: Map<String, String>) {
+                if (fields["stage"] == "artist_top_access") fields["reason"]?.let { reasons.add(it) }
+            }
+        }
+        try {
+            val client = ListenBrainzPopularityClient(transport, ListenBrainzRateLimiter(waitMillis = {}),
+                nowMillis = { 1000L })
+            assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+            assertEquals(0, requests)
+            revision = 1L
+            assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+            assertEquals(ListenBrainzArtistTopFetchResult.Unavailable, client.topRecordingsForArtist(artist))
+            assertEquals(1, requests)
+            assertEquals(listOf("authenticated_artist_access_not_configured", "http_forbidden",
+                "endpoint_authorization_cooldown"), reasons)
+        } finally {
+            com.music.aria.ui.CatalogDecisionTrace.sink = previous
+        }
+    }
+
     @Test fun artistAccessChangeDuringRetryDoesNotSendRequestUnderNewEpoch() = runBlocking {
         val artist = "b7ffd2af-418f-4be2-bdd1-22f8b48613da"
         var revision: Long? = 1L
@@ -145,6 +182,36 @@ class ListenBrainzPopularityClientTest {
         assertEquals(false, (client.recordingPopularity(listOf(a, b))
             as ListenBrainzPopularityFetchResult.Success).fromCache)
         assertEquals(2, transport.calls)
+    }
+
+    @Test fun partialPopularityRecoversSoonerWithoutExpiringCompleteEvidenceEarly() = runBlocking {
+        var now = 100_000L
+        val partial = ListenBrainzPopularityHttpResponse(200,
+            """[{"recording_mbid":"$a","total_listen_count":23,"total_user_count":4},
+            {"recording_mbid":"$b","total_listen_count":null,"total_user_count":null}]""")
+        val complete = ListenBrainzPopularityHttpResponse(200,
+            """[{"recording_mbid":"$a","total_listen_count":23,"total_user_count":4},
+            {"recording_mbid":"$b","total_listen_count":7,"total_user_count":2}]""")
+        val transport = FakeTransport(mutableListOf(partial, complete, complete))
+        val client = ListenBrainzPopularityClient(transport,
+            ListenBrainzRateLimiter(nowMillis = { now }, waitMillis = { now += it }),
+            nowMillis = { now })
+        val first = client.recordingPopularity(listOf(a, b)) as ListenBrainzPopularityFetchResult.Success
+        assertEquals(ListenBrainzPopularityEvidence.Unknown(b), first.observations.last())
+        now += 15L * 60 * 1000 - 1
+        assertTrue((client.recordingPopularity(listOf(b, a)) as ListenBrainzPopularityFetchResult.Success).fromCache)
+        assertEquals(1, transport.calls)
+        now++
+        val recovered = client.recordingPopularity(listOf(b, a)) as ListenBrainzPopularityFetchResult.Success
+        assertEquals(false, recovered.fromCache)
+        assertEquals(ListenBrainzPopularityEvidence.Known(b, 7, 2), recovered.observations.first())
+        assertEquals(2, transport.calls)
+        now += 6L * 60 * 60 * 1000 - 1
+        assertTrue((client.recordingPopularity(listOf(a, b)) as ListenBrainzPopularityFetchResult.Success).fromCache)
+        assertEquals(2, transport.calls)
+        now++
+        assertEquals(false, (client.recordingPopularity(listOf(a, b)) as ListenBrainzPopularityFetchResult.Success).fromCache)
+        assertEquals(3, transport.calls)
     }
 
     @Test fun retry429OnceWithBoundedWaitThenSucceed() = runBlocking {

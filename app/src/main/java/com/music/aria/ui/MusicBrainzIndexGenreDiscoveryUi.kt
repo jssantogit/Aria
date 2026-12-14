@@ -16,20 +16,21 @@ import kotlin.coroutines.coroutineContext
 /** The mounted canonical genre owns the read; no background scan of the library. */
 @Composable
 internal fun rememberMusicBrainzInstalledIndexResolution(
-    viewModel: MainViewModel, tag: String?,
+    viewModel: MainViewModel, tag: String?, amsSupplement: Boolean = false,
 ): MusicBrainzShardResolution? {
     val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
     val editorial by viewModel.canonicalGenreResults.collectAsStateWithLifecycle()
-    val generation = if (editorial is UiState.Success) viewModel.musicBrainzIndexEditorialGeneration(tag) else null
+    val generation = if (amsSupplement || editorial is UiState.Success)
+        viewModel.musicBrainzIndexEditorialGeneration(tag, amsSupplement) else null
     // Appending a page or changing artwork must not restart the signed-index read.
-    var resolution by remember(viewModel, tag, policy, generation) {
+    var resolution by remember(viewModel, tag, policy, generation, amsSupplement) {
         mutableStateOf<MusicBrainzShardResolution?>(null)
     }
-    DisposableEffect(viewModel, tag) {
+    DisposableEffect(viewModel, tag, amsSupplement) {
         viewModel.setMusicBrainzIndexVisibleRoute(tag)
         onDispose { if (tag != null) viewModel.clearMusicBrainzIndexVisibleRoute(tag) }
     }
-    LaunchedEffect(viewModel, tag, policy, generation) {
+    LaunchedEffect(viewModel, tag, policy, generation, amsSupplement) {
         resolution = null
         if (tag == null || generation == null ||
             !MusicBrainzIndexAndroidRuntime.configured) return@LaunchedEffect
@@ -38,7 +39,14 @@ internal fun rememberMusicBrainzInstalledIndexResolution(
         while (lease.isCurrent() && ProviderRuntime.gateOrNull() === owner) {
             val current = try {
                 withContext(Dispatchers.IO) {
-                    viewModel.refreshMusicBrainzIndexGenreDiscovery(tag)
+                    viewModel.refreshMusicBrainzIndexGenreDiscovery(tag, amsSupplement) { partial ->
+                        withContext(Dispatchers.Main.immediate) {
+                            if (lease.isCurrent() && ProviderRuntime.gateOrNull() === owner &&
+                                viewModel.musicBrainzIndexEditorialGeneration(tag, amsSupplement) == generation) {
+                                resolution = partial
+                            }
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -48,7 +56,7 @@ internal fun rememberMusicBrainzInstalledIndexResolution(
             coroutineContext.ensureActive()
             resolution = current?.takeIf {
                 lease.isCurrent() && ProviderRuntime.gateOrNull() === owner &&
-                    viewModel.musicBrainzIndexEditorialGeneration(tag) == generation
+                    viewModel.musicBrainzIndexEditorialGeneration(tag, amsSupplement) == generation
             }
             delay(if (resolution == null) 60_000L else 15_000L)
         }

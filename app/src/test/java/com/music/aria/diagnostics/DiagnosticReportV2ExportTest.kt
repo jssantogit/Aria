@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.zip.ZipInputStream
 
 class DiagnosticReportV2ExportTest {
     @get:Rule val temp = TemporaryFolder()
@@ -61,6 +62,112 @@ class DiagnosticReportV2ExportTest {
         assertEquals(1L, store.captureRotationsSinceOpen)
         assertEquals(2, store.captureFiles().size)
     }
+
+    @Test fun catalogDecisionZipPreservesOpaqueCandidateAndCoverageCounters() {
+        val event = DiagnosticEvent(
+            epochMillis = 1_700_000_000_000L,
+            monotonicNanos = 456L,
+            sessionId = "s-catalog",
+            level = DiagnosticLevel.INFO,
+            category = DiagnosticCategory.CATALOG,
+            name = "catalog_decision_v1",
+            message = null,
+            threadName = "test",
+            durationNanos = null,
+            metadata = mapOf(
+                "catalogProvider" to "ams",
+                "surface" to "GENRE",
+                "operation" to "style_acquisition",
+                "stage" to "final-coverage",
+                "reason" to "underfilled",
+                "genreRef" to "opaque-genre-3",
+                "candidateRef" to "opaque-candidate-7",
+                "roomRef" to "opaque-room-3",
+                "cursorRef" to "opaque-cursor-2",
+                "nextCursorRef" to "opaque-cursor-3",
+                "count_albums" to "7",
+                "count_missingAlbums" to "5",
+                "count_no_exact_genre" to "4",
+                "count_source_rows" to "25",
+                "count_excluded_rows" to "2",
+                "count_parsed_rows" to "23",
+                "count_new_albums" to "2",
+                "count_consecutive_empty" to "2",
+                "count_has_next" to "true",
+                "count_songs" to "10",
+            ),
+            error = null,
+            sequence = 7,
+        )
+        val line = DiagnosticFormatter.format(event)
+        val store = DiagnosticFileStore(temp.newFolder(), 4096L)
+        store.appendCapture(line)
+        val zip = store.createZipExport(
+            metadataLines = emptyList(),
+            recentEventLines = listOf(line),
+            fileName = "catalog.zip",
+            reportV2Input = DiagnosticReportV2Input(
+                recentEvents = listOf(event),
+                flushComplete = true,
+                rejectedWrites = 0L,
+                evictedMemoryEvents = 0L,
+                ioFailures = 0L,
+                captureRotations = 0L,
+            ),
+        )
+        val jsonl = ZipInputStream(zip.inputStream()).use { input ->
+            var entry = input.nextEntry
+            var events = ""
+            while (entry != null) {
+                if (entry.name == "events.jsonl") events = input.readBytes().toString(Charsets.UTF_8)
+                input.closeEntry()
+                entry = input.nextEntry
+            }
+            events
+        }
+        assertTrue(jsonl.contains("\"candidateRef\":\"opaque-candidate-7\""))
+        assertTrue(jsonl.contains("\"roomRef\":\"opaque-room-3\""))
+        assertTrue(jsonl.contains("\"cursorRef\":\"opaque-cursor-2\""))
+        assertTrue(jsonl.contains("\"nextCursorRef\":\"opaque-cursor-3\""))
+        assertTrue(jsonl.contains("\"count_albums\":\"7\""))
+        assertTrue(jsonl.contains("\"count_missingAlbums\":\"5\""))
+        assertTrue(jsonl.contains("\"count_no_exact_genre\":\"4\""))
+        assertTrue(jsonl.contains("\"count_source_rows\":\"25\""))
+        assertTrue(jsonl.contains("\"count_excluded_rows\":\"2\""))
+        assertTrue(jsonl.contains("\"count_parsed_rows\":\"23\""))
+        assertTrue(jsonl.contains("\"count_new_albums\":\"2\""))
+        assertTrue(jsonl.contains("\"count_consecutive_empty\":\"2\""))
+        assertTrue(jsonl.contains("\"count_has_next\":\"true\""))
+        assertFalse(jsonl.contains("pl.018ddac105ed408187a8f1297570a08d"))
+        assertFalse(jsonl.contains("room-456"))
+    }
+
+    @Test fun indexDiagnosticFieldsRetainOnlyTypedValues() {
+        val line = "catalogProvider=musicbrainz stage=index_package entryCount=12 generation=1796170953 " +
+            "packageBytes=4096 reusedShardCount=4 shardIndex=2 shardCount=12 localGeneration=none " +
+            "remoteGeneration=1796170953 lastSuccessfulCheck=1800000000 " +
+            "fallbackAvailable=true fallbackReason=shard_missing privatePath=/private/index.bin"
+        val fields = catalogDecisionAttributes(line, "catalog_decision_v1")
+        assertEquals("12", fields["entryCount"])
+        assertEquals("1796170953", fields["generation"])
+        assertEquals("4096", fields["packageBytes"])
+        assertEquals("4", fields["reusedShardCount"])
+        assertEquals("2", fields["shardIndex"])
+        assertEquals("12", fields["shardCount"])
+        assertEquals("none", fields["localGeneration"])
+        assertEquals("1796170953", fields["remoteGeneration"])
+        assertEquals("1800000000", fields["lastSuccessfulCheck"])
+        assertEquals("true", fields["fallbackAvailable"])
+        assertEquals("shard_missing", fields["fallbackReason"])
+        assertFalse(fields.containsKey("privatePath"))
+        val invalid = catalogDecisionAttributes(
+            "entryCount=-1 generation=private-id fallbackAvailable=maybe fallbackReason=/private/index.bin",
+            "catalog_decision_v1",
+        )
+        assertTrue(invalid.isEmpty())
+        assertFalse(catalogDecisionAttributes(line, "metadata_http").containsKey("entryCount"))
+    }
+
     @Test fun legacyCaptureAndCrashCannotLeakPreSanitizerSecretsInSharedTxt() {
         val store = DiagnosticFileStore(temp.newFolder(), 4096L)
         val privateId = "dd51b6f2-2a2a-4f7b-aa8f-a8aa0136a70e"

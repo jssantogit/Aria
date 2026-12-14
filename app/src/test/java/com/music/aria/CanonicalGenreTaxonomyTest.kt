@@ -20,8 +20,9 @@ class CanonicalGenreTaxonomyTest {
     }
 
     @Test fun exploreIndexRemainsGenreOnlyWhileSubgenresHaveUniqueCanonicalIds() {
-        assertEquals(12, canonicalExploreGenres.size)
-        assertTrue(canonicalExploreGenres.all { it.parentTag == null })
+        assertTrue(canonicalExploreGenres.size > 12)
+        assertTrue(canonicalExploreGenres.all { it.rootEligible })
+        assertTrue(canonicalExploreGenres.any { it.tag == "metal" && it.parentTag == "rock" })
         assertFalse(canonicalExploreGenres.any { it.tag == "death metal" })
         assertEquals(
             canonicalAllExploreGenres.size,
@@ -35,20 +36,25 @@ class CanonicalGenreTaxonomyTest {
         val metal = canonicalExploreGenreForBrowseId("catalog:GENRE:metal")!!
         val death = canonicalExploreGenreForBrowseId("catalog:GENRE:death metal")!!
         val children = canonicalExploreGenreRelationsShelf(metal)!!
-        val siblings = canonicalExploreGenreRelationsShelf(death)!!
+        val deathChildren = canonicalExploreGenreRelationsShelf(death)!!
+        val siblings = canonicalExploreGenreRelationsShelf(
+            canonicalExploreGenreForBrowseId("catalog:GENRE:technical death metal")!!)!!
         assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_RELATIONS, children.catalogRole)
         assertEquals(com.music.aria.data.model.CatalogShelfRole.GENRE_RELATIONS, siblings.catalogRole)
         assertEquals("Subgêneros", children.title)
+        assertEquals("Subgêneros", deathChildren.title)
         assertEquals("Estilos relacionados", siblings.title)
         assertTrue(children.items.any { it.browseId == canonicalGenreBrowseId(death) })
         assertTrue(siblings.items.none { it.browseId == canonicalGenreBrowseId(death) })
-        assertTrue(siblings.items.any { it.title == "Black Metal" })
+        assertTrue(siblings.items.any { it.title == "Melodic Death Metal" })
+        assertTrue(deathChildren.items.any { it.title == "Progressive Death Metal" })
+        assertFalse(deathChildren.items.any { it.title == "Black Metal" })
         assertTrue(children.items.all { it.videoId == null && it.thumbnailUrl == null })
     }
 
     @Test fun searchIsAccentInsensitiveAndCategoriesAreNotAudio() {
         assertEquals("catalog:GENRE:metal", canonicalExploreGenreSearchHits("metal").first().browseId)
-        val death = canonicalExploreGenreSearchHits("death metal").single()
+        val death = canonicalExploreGenreSearchHits("death metal").first()
         assertEquals("Death Metal", death.title)
         assertEquals("Categoria", death.subtitle)
         assertTrue(canonicalExploreGenreSearchHits("metal").all { it.subtitle == "Categoria" })
@@ -58,16 +64,37 @@ class CanonicalGenreTaxonomyTest {
         assertTrue(canonicalExploreGenreSearchHits("fabricated-tag").isEmpty())
     }
 
-    @Test fun relatedEdgesDoNotLeaveTheKnownParent() {
-        canonicalExploreSubgenres.forEach { subgenre ->
-            assertTrue(canonicalExploreGenres.any { it.tag == subgenre.parentTag })
-            val related = canonicalExploreGenreRelationsShelf(subgenre).orEmptyItems()
-            assertTrue(related.all { item ->
-                val other = canonicalExploreGenreForBrowseId(item.browseId)
-                other != null && other.parentTag == subgenre.parentTag &&
-                    other.tag != subgenre.tag
-            })
+    @Test fun relatedEdgesAreDirectAndAcyclicAtEveryDepth() {
+        val byTag = canonicalAllExploreGenres.associateBy { it.tag }
+        assertEquals(canonicalAllExploreGenres.size, byTag.size)
+        for (genre in canonicalAllExploreGenres) {
+            val seen = mutableSetOf(genre.tag)
+            var parent = genre.parentTag
+            while (parent != null) {
+                val node = requireNotNull(byTag[parent])
+                assertTrue("Cycle from ${genre.tag}", seen.add(node.tag))
+                parent = node.parentTag
+            }
+            val children = canonicalAllExploreGenres.filter { it.parentTag == genre.tag }
+            val related = canonicalExploreGenreRelationsShelf(genre).orEmptyItems()
+            val expected = if (children.isNotEmpty()) children else
+                genre.parentTag?.let { p ->
+                    canonicalAllExploreGenres.filter { it.parentTag == p && it.tag != genre.tag }
+                }.orEmpty()
+            assertEquals(expected.map(::canonicalGenreBrowseId), related.map { it.browseId })
         }
+    }
+
+    @Test fun rockDoesNotFlattenMetalGrandchildrenAndMetalKeepsExploreShortcut() {
+        fun ids(tag: String) = canonicalExploreGenreRelationsShelf(
+            requireNotNull(canonicalExploreGenreForBrowseId("catalog:GENRE:$tag")))
+            .orEmptyItems().map { it.browseId }
+        assertTrue("catalog:GENRE:metal" in ids("rock"))
+        assertFalse("catalog:GENRE:death metal" in ids("rock"))
+        assertTrue("catalog:GENRE:death metal" in ids("metal"))
+        assertFalse("catalog:GENRE:technical death metal" in ids("metal"))
+        assertTrue("catalog:GENRE:technical death metal" in ids("death metal"))
+        assertTrue(canonicalExploreGenreShelf("Genres").items.any { it.browseId == "catalog:GENRE:metal" })
     }
 
     private fun com.music.aria.data.model.HomeShelf?.orEmptyItems() =
@@ -93,6 +120,44 @@ class CanonicalGenreTaxonomyTest {
                     ?.items.orEmpty().any { it.browseId == "catalog:GENRE:$tag" })
             }
         }
+    }
+
+    @Test fun asianPopShortcutsAndCpopChildrenRemainDirect() {
+        val roots = canonicalExploreGenres.map { it.tag }.toSet()
+        assertTrue(roots.containsAll(listOf("c-pop", "k-pop", "j-pop", "t-pop",
+            "v-pop", "p-pop", "indian pop", "afrobeats", "afrobeat", "amapiano",
+            "regional mexican", "axé", "choro", "frevo")))
+        fun children(tag: String) = canonicalExploreGenreRelationsShelf(
+            requireNotNull(canonicalExploreGenreForBrowseId("catalog:GENRE:$tag")))
+            .orEmptyItems().map { it.browseId }.toSet()
+        assertEquals(setOf("catalog:GENRE:mandopop", "catalog:GENRE:cantopop",
+            "catalog:GENRE:hokkien pop"), children("c-pop"))
+        assertTrue("catalog:GENRE:c-pop" in children("pop"))
+        assertFalse("catalog:GENRE:mandopop" in children("pop"))
+        assertTrue("catalog:GENRE:indian classical" in roots.map { "catalog:GENRE:$it" })
+        assertFalse("catalog:GENRE:corridos tumbados" in children("regional mexican"))
+        assertTrue("catalog:GENRE:corridos tumbados" in children("corrido"))
+    }
+
+    @Test fun musicBrainzLabelsDoNotChangeCanonicalBrowseIdsOrInferParentIdentity() {
+        val expected = mapOf("hip-hop" to "hip hop", "rnb" to "r&b",
+            "alt-country" to "alternative country", "regional mexican" to "regional mexicano",
+            "corridos tumbados" to "corrido tumbado", "cold wave" to "coldwave",
+            "euro disco" to "euro-disco", "italo disco" to "italo-disco",
+            "nu-disco" to "nu disco", "samba rock" to "samba-rock",
+            "synthpop" to "synth-pop", "uplifting trance" to "melodic trance")
+        assertEquals(expected, canonicalMusicBrainzGenreLabels)
+        for ((route,label) in expected) {
+            val category = requireNotNull(canonicalExploreGenreForBrowseId("catalog:GENRE:$route"))
+            assertEquals("catalog:GENRE:$route", canonicalGenreBrowseId(category))
+            assertEquals(label, canonicalMusicBrainzGenreLabel(route))
+        }
+        assertEquals("c-pop", canonicalMusicBrainzGenreLabel("c-pop"))
+        assertEquals("mandopop", canonicalMusicBrainzGenreLabel("mandopop"))
+        assertEquals("progressive death metal", canonicalMusicBrainzGenreLabel("progressive death metal"))
+        assertEquals("funk carioca", canonicalMusicBrainzGenreLabel("funk carioca"))
+        assertNull(canonicalMusicBrainzGenreLabel("hard metal"))
+        assertNull(canonicalMusicBrainzGenreLabel("not-a-genre"))
     }
 
 }

@@ -11,6 +11,7 @@ LIVE_PATTERN = re.compile(
     r"identity_rejected=(\d+) evidence_rejected=(\d+)"
 )
 INTEGRITY_PATTERN = "MB_ROUNDTRIP_INTEGRITY entries={count} shards={count} signature_verified=true digests_verified=true"
+DURABLE_PATTERN = "MB_ROUNDTRIP_DURABLE entries={count} persisted=true reauthenticated=true"
 AUTHORIZATION_PATTERN = re.compile(
     r"MB_ROUNDTRIP_AUTHORIZATION bundle_preflight_denied=1 provider_preflight_denied=1 checks=(\d+) denied=0"
 )
@@ -24,6 +25,22 @@ STAGE_PATTERN = re.compile(
 )
 PROJECTION_PATTERN = re.compile(
     r"MB_ROUNDTRIP_PROJECTION index=(\d+) expected=(\d+) actual=(\d+) identity_matches=(true|false)"
+)
+DIVERSITY_PATTERN = re.compile(
+    r"MB_REAL_INDEX_DIVERSITY genres=(\d+) attempts=(\d+) accepted=(\d+) "
+    r"unavailable=(\d+) rejected=(\d+) floor_reached=(\d+) "
+    r"release_group_proofs=(\d+) distinct_release_groups=(\d+) distinct_album_groups=(\d+)"
+)
+DIVERSITY_STAGE_PATTERN = re.compile(
+    r"MB_ROUNDTRIP_DIVERSITY_STAGE index=(\d+) status=([A-Z_]+) attempts=(\d+) "
+    r"accepted=(\d+) unavailable=(\d+) rejected=(\d+) distinct_artists=(\d+) "
+    r"release_group_proofs=(\d+) distinct_release_groups=(\d+) distinct_album_groups=(\d+) "
+    r"floor_reached=(true|false) oldest_candidate_age_seconds=(-?\d+) "
+    r"identity_rejected=(\d+) evidence_rejected=(\d+) "
+    r"tag_rejected=(\d+) video_rejected=(\d+) release_rejected=(\d+)"
+)
+DIVERSITY_PROJECTION_PATTERN = re.compile(
+    r"MB_ROUNDTRIP_DIVERSITY_PROJECTION index=(\d+) expected=(\d+) actual=(\d+) identity_matches=(true|false)"
 )
 
 
@@ -74,8 +91,56 @@ def validate_projections(lines, count):
     return len(lines)
 
 
-def validate(expected_path, result_path, required, require_live=False):
-    values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="ascii").splitlines())
+def validate_diversity_stages(stage_lines, projection_lines, count, aggregate):
+    if len(stage_lines) != count or len(projection_lines) != count:
+        raise ValueError("live diversity stage/projection count missing or duplicated")
+    totals = dict.fromkeys(
+        ("attempts","accepted","unavailable","rejected","identity_rejected",
+         "evidence_rejected","tag_rejected","video_rejected","release_rejected",
+         "release_group_proofs","distinct_release_groups","distinct_album_groups"),0
+    )
+    for expected_index,line in enumerate(stage_lines):
+        match=DIVERSITY_STAGE_PATTERN.fullmatch(line)
+        if match is None:
+            raise ValueError("invalid live diversity stage format")
+        (index,status,attempts,accepted,unavailable,rejected,distinct_artists,
+         group_proofs,distinct_groups,album_groups,floor_reached,oldest_age,identity,evidence,tag,video,release)=match.groups()
+        attempts,accepted,unavailable,rejected,distinct_artists,group_proofs,distinct_groups,album_groups,oldest_age,identity,evidence,tag,video,release=map(
+            int,(attempts,accepted,unavailable,rejected,distinct_artists,group_proofs,distinct_groups,album_groups,oldest_age,identity,evidence,tag,video,release))
+        if (int(index)!=expected_index or accepted!=8 or distinct_artists<8 or floor_reached!="true"
+                or group_proofs!=accepted or not 1<=distinct_groups<=group_proofs
+                or not 0<=album_groups<=distinct_groups
+                or not 8<=attempts<=24 or attempts!=accepted+unavailable+rejected
+                or status!=("TARGET_REACHED_WITH_GAPS" if unavailable else "TARGET_REACHED")
+                or not 0<=oldest_age<=300 or identity+evidence>rejected
+                or tag+video+release!=evidence):
+            raise ValueError("live diversity floor, release-group evidence, accounting or freshness inconsistent")
+        for key,value in zip(totals,(attempts,accepted,unavailable,rejected,identity,evidence,tag,video,release,
+                                      group_proofs,distinct_groups,album_groups)):
+            totals[key]+=value
+    for expected_index,line in enumerate(projection_lines):
+        match=DIVERSITY_PROJECTION_PATTERN.fullmatch(line)
+        if match is None:
+            raise ValueError("invalid live diversity projection format")
+        index,expected,actual,identity_matches=match.groups()
+        if int(index)!=expected_index or int(expected)!=8 or int(actual)!=8 or identity_matches!="true":
+            raise ValueError("live diversity projection identity or cardinality mismatch")
+    if any(totals[key]!=aggregate[key] for key in totals if key in aggregate):
+        raise ValueError("live diversity stages disagree with aggregate")
+    return {
+        "genres":count,"attempts":totals["attempts"],"accepted":totals["accepted"],
+        "unavailable":totals["unavailable"],"rejected":totals["rejected"],
+        "floor_reached":count,"projections_verified":count,
+        "tag_rejected":totals["tag_rejected"],"video_rejected":totals["video_rejected"],
+        "release_rejected":totals["release_rejected"],
+        "release_group_proofs":totals["release_group_proofs"],
+        "distinct_release_groups":totals["distinct_release_groups"],
+        "distinct_album_groups":totals["distinct_album_groups"],
+    }
+
+
+def validate(expected_path, result_path, required, require_live=False, required_live=None, required_diversity=0, require_packed=False):
+    values = dict(line.split("=", 1) for line in expected_path.read_text(encoding="utf-8").splitlines())
     count = int(values["entries"])
     rows = sum(int(values[f"entry.{i}.rows"]) for i in range(count))
     if count != required:
@@ -106,6 +171,14 @@ def validate(expected_path, result_path, required, require_live=False):
     integrity = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_INTEGRITY ")]
     if integrity != [INTEGRITY_PATTERN.format(count=count)]:
         raise ValueError("signature, digest or complete-shard integrity proof missing")
+    durable = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_DURABLE ")]
+    if durable != [DURABLE_PATTERN.format(count=count)]:
+        raise ValueError("durable bundle persistence/re-authentication proof missing or inconsistent")
+    packed = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_PACKED ")]
+    if require_packed and packed != [f"MB_ROUNDTRIP_PACKED entries={count} payload_matches=true"]:
+        raise ValueError("packed transport roundtrip proof missing or inconsistent")
+    if not require_packed and packed:
+        raise ValueError("unexpected packed transport proof")
     authorization = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_AUTHORIZATION ")]
     if len(authorization) != 1:
         raise ValueError("authorization proof missing or duplicated")
@@ -116,7 +189,13 @@ def validate(expected_path, result_path, required, require_live=False):
     live = [line for line in output_lines if line.startswith("MB_REAL_INDEX_LIVE ")]
     stages = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_STAGE ")]
     projections = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_PROJECTION ")]
+    diversity = [line for line in output_lines if line.startswith("MB_REAL_INDEX_DIVERSITY ")]
+    diversity_stages = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_DIVERSITY_STAGE ")]
+    diversity_projections = [line for line in output_lines if line.startswith("MB_ROUNDTRIP_DIVERSITY_PROJECTION ")]
     if require_live:
+        live_count = required if required_live is None else required_live
+        if not 1 <= live_count <= count:
+            raise ValueError("invalid live sample size")
         if len(live) != 1:
             raise ValueError("live MusicBrainz proof missing or duplicated")
         match = LIVE_PATTERN.fullmatch(live[0])
@@ -124,8 +203,8 @@ def validate(expected_path, result_path, required, require_live=False):
             raise ValueError("live MusicBrainz proof has invalid aggregate format")
         (genres, attempts, accepted, unavailable, rejected, changed_votes,
          identity_rejected, evidence_rejected) = map(int, match.groups())
-        if (genres != count or not count <= attempts <= count * 24
-                or accepted != count or accepted + unavailable + rejected != attempts
+        if (genres != live_count or not live_count <= attempts <= live_count * 24
+                or accepted != live_count or accepted + unavailable + rejected != attempts
                 or changed_votes > accepted or identity_rejected > rejected
                 or evidence_rejected > rejected
                 or identity_rejected + evidence_rejected > rejected):
@@ -140,10 +219,37 @@ def validate(expected_path, result_path, required, require_live=False):
             "identity_rejected": identity_rejected,
             "evidence_rejected": evidence_rejected,
         }
-        live_result.update(validate_stages(stages, count, live_result))
-        live_result["projections_verified"] = validate_projections(projections, count)
+        live_result.update(validate_stages(stages, live_count, live_result))
+        live_result["projections_verified"] = validate_projections(projections, live_count)
+        if required_diversity:
+            if not 1 <= required_diversity <= live_count or len(diversity)!=1:
+                raise ValueError("live diversity proof missing or invalid sample size")
+            match=DIVERSITY_PATTERN.fullmatch(diversity[0])
+            if match is None:
+                raise ValueError("live diversity aggregate format invalid")
+            (genres,attempts,accepted,unavailable,rejected,floor_reached,group_proofs,
+             distinct_groups,album_groups)=map(int,match.groups())
+            if (genres!=required_diversity or accepted!=required_diversity*8
+                    or floor_reached!=required_diversity or group_proofs!=accepted
+                    or not required_diversity<=distinct_groups<=group_proofs
+                    or not 0<=album_groups<=distinct_groups
+                    or not accepted<=attempts<=required_diversity*24
+                    or accepted+unavailable+rejected!=attempts):
+                raise ValueError("live diversity aggregate incomplete or inconsistent")
+            diversity_result={"attempts":attempts,"accepted":accepted,"unavailable":unavailable,
+                              "rejected":rejected,"floor_reached":floor_reached,
+                              "release_group_proofs":group_proofs,
+                              "distinct_release_groups":distinct_groups,
+                              "distinct_album_groups":album_groups}
+            diversity_result.update(validate_diversity_stages(
+                diversity_stages,diversity_projections,required_diversity,diversity_result))
+            live_result["diversity"]=diversity_result
+        else:
+            if diversity or diversity_stages or diversity_projections:
+                raise ValueError("unexpected live diversity proof")
+            live_result["diversity"]=None
     else:
-        if live or stages or projections:
+        if live or stages or projections or diversity or diversity_stages or diversity_projections:
             raise ValueError("unexpected live proof in synthetic-only validation")
         live_result = None
     return count, rows, live_result
@@ -154,8 +260,12 @@ if __name__ == "__main__":
     parser.add_argument("result", type=Path)
     parser.add_argument("--count", type=int, required=True)
     parser.add_argument("--require-live", action="store_true")
+    parser.add_argument("--require-packed", action="store_true")
+    parser.add_argument("--live-count", type=int)
+    parser.add_argument("--diversity-count", type=int, default=0)
     args = parser.parse_args()
-    count, rows, live = validate(args.expected, args.result, args.count, args.require_live)
+    count, rows, live = validate(args.expected, args.result, args.count, args.require_live,
+                                 args.live_count, args.diversity_count, args.require_packed)
     print(f"MB_ROUNDTRIP_VERIFIED entries={count} rows={rows}")
     if live is not None:
         print(
@@ -169,3 +279,12 @@ if __name__ == "__main__":
             f"unclassified_rejected={live['unclassified_rejected']} "
             f"projections_verified={live['projections_verified']}"
         )
+        if live["diversity"] is not None:
+            diversity=live["diversity"]
+            print(
+                "MB_REAL_INDEX_DIVERSITY_VERIFIED "
+                f"genres={diversity['genres']} attempts={diversity['attempts']} "
+                f"accepted={diversity['accepted']} unavailable={diversity['unavailable']} "
+                f"rejected={diversity['rejected']} floor_reached={diversity['floor_reached']} "
+                f"projections_verified={diversity['projections_verified']}"
+            )

@@ -7,7 +7,12 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderRuntime
 import androidx.compose.ui.platform.LocalContext
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.metadata.RoomMusicBrainzCoverArtStore
@@ -61,29 +66,42 @@ internal fun NativeArtistPublicFeaturedRelease(
             CanonicalCatalogDatabase.get(context).catalogDao(),
         ))
     }
-    val resolvedCover by produceState(
-        initialValue = release.artworkUri?.takeIf(String::isNotBlank),
-        key1 = release.musicBrainzId,
-        key2 = release.artworkUri,
-    ) {
-        if (!value.isNullOrBlank()) return@produceState
-        val verifiedGroup = nativeArtistFeaturedReleaseCoverTarget(release)
-            ?: return@produceState
-        val fetched = try {
-            withContext(Dispatchers.IO) {
-                nativeArtistFeaturedCoverFromCachedGroup(
-                    verifiedGroup,
-                    readVerified = {
-                        featuredCoverArchive.cachedVerifiedGroupCover(it, CoverArtSize.THUMBNAIL)
-                    },
-                    onlineLookup = {
-                        featuredCoverArchive.findCover(null, it, CoverArtSize.THUMBNAIL)
-                    },
-                )
-            }
-        } catch (cancelled: CancellationException) { throw cancelled }
-          catch (_: Exception) { null }
-        if (!fetched.isNullOrBlank()) value = fetched
+    val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val gate = ProviderRuntime.gateOrNull()
+    val archiveTicket = if (policy != null) gate?.open(
+        ProviderCapability.RELEASE_ARTWORK, BuiltInProviderKeys.COVER_ART_ARCHIVE,
+    ) else null
+    // produceState retains its remembered value when only producer keys change.
+    // Scope the state itself to the release and policy so an old cover cannot
+    // suppress a new lookup or remain visible after a release/policy change.
+    val resolvedCover by key(release.kind, release.musicBrainzId, release.artworkUri, gate, archiveTicket) {
+        produceState(initialValue = release.artworkUri?.takeIf(String::isNotBlank)) {
+            if (!value.isNullOrBlank()) return@produceState
+            val verifiedGroup = nativeArtistFeaturedReleaseCoverTarget(release)
+                ?: return@produceState
+            if (gate == null || archiveTicket == null) return@produceState
+            fun authorized() = ProviderRuntime.gateOrNull() === gate && gate.accept(archiveTicket)
+            if (!authorized()) return@produceState
+            val fetched = try {
+                withContext(Dispatchers.IO) {
+                    nativeArtistFeaturedCoverFromCachedGroup(
+                        verifiedGroup,
+                        readVerified = {
+                            if (authorized()) featuredCoverArchive.cachedVerifiedGroupCover(
+                                it, CoverArtSize.THUMBNAIL, ::authorized,
+                            ) else null
+                        },
+                        onlineLookup = {
+                            if (authorized()) featuredCoverArchive.findPublicGroupFront(
+                                it, CoverArtSize.THUMBNAIL, ::authorized,
+                            ) else null
+                        },
+                    )
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) { null }
+            if (authorized() && !fetched.isNullOrBlank()) value = fetched
+        }
     }
     val label = when (canonicalEditorialReleaseType(release)) {
         "Single" -> stringResource(R.string.recent_single)

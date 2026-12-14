@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.StateFlow
  * either way. Installed once at start, beside [com.music.aria.ui.player.PlayerPlatform].
  */
 interface AppUiHost {
+    /** Optional local diagnostic hook; the host must sanitize identities before recording. */
+    fun catalogArtworkObservationEnabled(): Boolean = false
+    fun observeCatalogArtwork(route: String?, declared: String?, requested: String?, stage: String, layout: String) = Unit
+
     /** A swipe on a track row plays it next rather than adding it to the end of the queue. */
     val swipeToPlayNext: StateFlow<Boolean>
 

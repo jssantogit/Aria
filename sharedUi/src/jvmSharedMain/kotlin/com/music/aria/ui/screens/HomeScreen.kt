@@ -538,9 +538,8 @@ fun HomeScreen(
                         // not guessed listening history. Keep the editorial hero
                         // in the first slot, then insert one native square card.
                         continueShelf?.let { add(if (isEmpty()) 0 else 1, it) }
-                        categoryNavigationShelf?.let {
-                            add(if (isEmpty()) 0 else 1, it)
-                        }
+                        // Navigation is the final module, after music discovery and all supplements.
+                        categoryNavigationShelf?.let { add(it) }
                     }
                     itemsIndexedShelves(
                         shelves = visibleShelves,
@@ -899,6 +898,37 @@ internal fun catalogShelfArtworkLookupRoute(item: ShelfItem): String? {
     ) "catalog:RECORDING_ARTWORK:$recording:$edition" else browse
 }
 
+/** Reports a mounted card model and painter outcomes, not actual pixels or viewport exposure. */
+@Composable
+private fun observeCatalogCardArtwork(
+    item: ShelfItem, model: String?, layout: String,
+    downstream: ((AsyncImagePainter.State) -> Unit)? = null,
+): ((AsyncImagePainter.State) -> Unit)? {
+    val host = com.music.aria.ui.AppUi.hostOrNull
+    if (host?.catalogArtworkObservationEnabled() != true) return downstream
+    LaunchedEffect(item.browseId, item.thumbnailUrl, model, layout) {
+        host.observeCatalogArtwork(item.browseId, item.thumbnailUrl, model,
+            if (model.isNullOrBlank()) "placeholder_no_model" else "model_mounted", layout)
+    }
+    return remember(host, item.browseId, item.thumbnailUrl, model, layout, downstream) {
+        { state: AsyncImagePainter.State ->
+            val actual = when (state) {
+                is AsyncImagePainter.State.Success -> state.result.request.data as? String
+                is AsyncImagePainter.State.Error -> state.result.request.data as? String
+                else -> model
+            }
+            val stage = when (state) {
+                is AsyncImagePainter.State.Success -> "painter_success"
+                is AsyncImagePainter.State.Error -> "painter_error"
+                is AsyncImagePainter.State.Loading -> "painter_loading"
+                else -> "painter_empty"
+            }
+            host.observeCatalogArtwork(item.browseId, item.thumbnailUrl, actual ?: model, stage, layout)
+            downstream?.invoke(state)
+        }
+    }
+}
+
 /** Both the rail and its expanded page consume the same display-only artwork. */
 @Composable
 internal fun CatalogEditorialTrackRow(
@@ -910,10 +940,12 @@ internal fun CatalogEditorialTrackRow(
 ) {
     val proof = editorialShelfArtworkFor(item.browseId, LocalEditorialShelfArtwork.current)
     val resolved = LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
+    val model = editorialTrackArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
     CompactTrackRow(
         title = item.title,
         subtitle = item.subtitle,
-        thumbnailUrl = editorialTrackArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl),
+        thumbnailUrl = model,
+        onArtworkState = observeCatalogCardArtwork(item, model.artworkAt(ROW_ART_PX), "track_row"),
         onClick = onClick,
         onLongPress = onLongPress,
         isCurrent = isCurrent,
@@ -949,8 +981,10 @@ internal fun CatalogEssentialAlbumRow(
         val shape = RoundedCornerShape(7.dp)
         Box(Modifier.size(if (featured) 112.dp else 88.dp).clip(shape).thumbnailBorder(shape)) {
             CatalogArtworkFallback(hero = false, modifier = Modifier.fillMaxSize())
+            val model = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl)
             AsyncImage(
-                model = nativeShelfArtworkModel(item.browseId, proof?.artworkUrl ?: resolved ?: item.thumbnailUrl),
+                model = model,
+                onState = observeCatalogCardArtwork(item, model, "essential_row") ?: {},
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -985,6 +1019,7 @@ fun CompactTrackRow(
     onLongPress: (() -> Unit)?,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    onArtworkState: ((AsyncImagePainter.State) -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -997,6 +1032,7 @@ fun CompactTrackRow(
         Box(Modifier.size(48.dp)) {
             AsyncImage(
                 model = thumbnailUrl.artworkAt(ROW_ART_PX),
+                onState = onArtworkState ?: {},
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1069,15 +1105,12 @@ data class HomeHeaderAction(val label: String, val onClick: () -> Unit)
  * not in another floating pill above the feed.
  */
 /**
- * Genre detail has an independent 40dp floating Back above its in-list
- * title. The Library's 32dp category gutter is NOT sufficient here:
- * the K in "K-pop" would sit beneath the overlapping Back touch target.
- * Reserve that target plus a small optical gap without changing Library.
+ * Genre detail clears the floating Back vertically via homeTitleTopInset.
+ * The title uses the same horizontal gutter as the shelves, not a second
+ * inset for a control on the preceding row.
  */
 internal fun homePushedGenreTitleLeadingInset(): Dp =
-    // The global 40dp toolbar button lives in the Android host; sharedUi
-    // cannot depend on app-only AppleFloatingControlMetrics.
-    NativePageHeaderMetrics.pushedTitleStartInset + 36.dp
+    0.dp
 
 @Composable
 fun HomeTitle(
@@ -1110,7 +1143,6 @@ fun HomeTitle(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // The pushed genre uses the same native category gutter as Library.
         // An optional in-feed Back remains supported for legacy callers.
         if (onBack != null) {
             NativeHomeHeaderIconAction(
@@ -1500,13 +1532,15 @@ private fun HeroCard(
         if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
             hero = true, modifier = Modifier.fillMaxSize(),
         )
+        val model = if (proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(HEADER_ART_PX)
+        val observedArtwork = observeCatalogCardArtwork(item, model, "hero", onArtworkState)
         if (prominent != null || !(hasCatalogIdentity || isAppleCard)) {
             ResilientAppleCover(
-                model = if (proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(HEADER_ART_PX),
+                model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                onState = onArtworkState,
+                onState = observedArtwork,
             )
         }
         if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -1953,11 +1987,16 @@ internal fun ShelfCard(
                         Icon(Icons.Rounded.Person, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(44.dp))
-                        val portrait = appleProminentArtworkOrNull(item.thumbnailUrl)
-                            ?: LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl)
-                        portrait?.let { portrait ->
+                        val nativePortrait = nativeShelfArtworkModel(item.browseId, item.thumbnailUrl)
+                        val portrait = nativePortrait ?: nativeShelfArtworkModel(item.browseId,
+                            LocalCatalogResolvedArtwork.current(catalogShelfArtworkLookupRoute(item), item.thumbnailUrl))
+                        val portraitModel = if (item.browseId?.startsWith("apple_music_web:") == true)
+                            portrait else portrait.artworkAt(CARD_ART_PX)
+                        val observedPortrait = observeCatalogCardArtwork(item, portraitModel, "artist_portrait")
+                        portrait?.let {
                             ResilientAppleCover(
-                                model = portrait.artworkAt(CARD_ART_PX),
+                                model = portraitModel,
+                                onState = observedPortrait,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -1984,13 +2023,15 @@ internal fun ShelfCard(
                     if (hasCatalogIdentity || (isAppleCard && prominent == null)) CatalogArtworkFallback(
                         hero = false, modifier = Modifier.fillMaxSize(),
                     )
+                    val model = if (proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(CARD_ART_PX)
+                    val observedArtwork = observeCatalogCardArtwork(item, model, "square", onArtworkState)
                     if (prominent != null || !(hasCatalogIdentity || isAppleCard)) {
                         ResilientAppleCover(
-                            model = if (proof != null || item.browseId?.startsWith("apple_music_web:") == true) prominent else prominent.artworkAt(CARD_ART_PX),
+                            model = model,
                             contentDescription = null,
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
-                            onState = onArtworkState,
+                            onState = observedArtwork,
                         )
                     }
                     if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))

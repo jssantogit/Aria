@@ -31,6 +31,74 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+/**
+ * Short-lived, exact MusicBrainz recording evidence shared by the public
+ * artist chart, sitewide charts and personal recommendations. The underlying
+ * MusicBrainzClient already coalesces concurrent identical HTTP requests.
+ * This memo also avoids repeated completed reads, without letting a basic
+ * lookup certify an official edition or a previous policy epoch authorize data.
+ * Apple artwork is deliberately not stored here; it has its own proof/gates.
+ */
+internal class CanonicalRecordingMetadataMemo(
+    private val fetch: suspend (String, Boolean) -> RecordingMetadataEnrichment?,
+    private val gateProvider: () -> ProviderPolicyGate? = { ProviderRuntime.gateOrNull() },
+    private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val ttlMs: Long = 15L * 60_000L,
+    private val capacity: Int = 64,
+) {
+    private data class Key(val gate: ProviderPolicyGate, val revision: Long, val mbid: String)
+    private data class Entry(val data: RecordingMetadataEnrichment, val observedAt: Long)
+    private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
+
+    init { require(ttlMs > 0 && capacity > 0) }
+
+    suspend fun lookup(
+        rawMbid: String, requireOfficialAudio: Boolean,
+        allowBasicFallback: Boolean = false,
+    ): RecordingMetadataEnrichment? {
+        val mbid = rawMbid.lowercase(Locale.ROOT)
+        if (!PUBLIC_ARTIST_MBID.matches(mbid)) return null
+        val gate = gateProvider() ?: return null
+        val ticket = gate.open(ProviderCapability.IDENTITY, BuiltInProviderKeys.MUSICBRAINZ) ?: return null
+        fun authorized() = gateProvider() === gate && gate.accept(ticket)
+        if (!authorized()) return null
+        val key = Key(gate, ticket.revision, mbid)
+        fun cached(): RecordingMetadataEnrichment? = synchronized(entries) {
+            val entry = entries[key] ?: return@synchronized null
+            val age = clock() - entry.observedAt
+            if (age < 0 || age >= ttlMs) {
+                entries.remove(key)
+                null
+            } else entry.data
+        }
+        val known = cached()
+        if (known != null && (!requireOfficialAudio || known.officialAudioReleaseMbid != null)) {
+            CatalogDecisionTrace.currentDecision("recording_memo", "hit")
+            return known.takeIf { authorized() }
+        }
+        CatalogDecisionTrace.currentDecision("recording_memo",
+            if (known == null) "miss" else "requires_edition_proof")
+        val result = fetch(mbid, requireOfficialAudio)
+        currentCoroutineContext().ensureActive()
+        if (!authorized()) return null
+        val exact = result?.takeIf { it.musicBrainzId.equals(mbid, ignoreCase = true) }
+        if (exact != null) {
+            // A weaker result must not replace an already verified edition.
+            synchronized(entries) {
+                val old = cached()
+                if (authorized() && (old?.officialAudioReleaseMbid == null ||
+                    exact.officialAudioReleaseMbid != null)) {
+                    entries[key] = Entry(exact, clock())
+                    while (entries.size > capacity) entries.remove(entries.keys.first())
+                }
+            }
+            if (!authorized()) return null
+            return exact
+        }
+        return if (allowBasicFallback && authorized()) cached() else null
+    }
+}
+
 /** Rank authorization is an epoch, not just an artist MBID. The token itself
  * never enters a presentation snapshot. Public fallback remains available. */
 internal data class ArtistPublicTopAccess(

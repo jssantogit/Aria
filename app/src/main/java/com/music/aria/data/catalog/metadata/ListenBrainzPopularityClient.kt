@@ -19,6 +19,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
+import com.music.aria.ui.CatalogDecisionTrace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.encodeToString
@@ -26,6 +27,7 @@ import kotlinx.serialization.json.Json
 import java.util.Locale
 
 internal const val LISTENBRAINZ_PUBLIC_TTL_MS = 6L * 60 * 60 * 1_000
+private const val LISTENBRAINZ_INCOMPLETE_TTL_MS = 15L * 60 * 1_000
 
 /** Read-only popularity: public batch and sitewide reads; protected artist ranking requires independent opt-in. */
 internal interface ListenBrainzPopularityTransport {
@@ -254,6 +256,35 @@ internal class ListenBrainzPopularityClient(
     private val retryDelay: suspend (Long) -> Unit = { delay(it) },
     private val cacheRead: ProviderCachedReadAccess = ProviderCachedReadAccess(),
 ) {
+    private suspend fun <T> observeRanking(operation: String, block: suspend () -> T, describe: (CatalogDecisionTrace.Flow, T) -> Unit): T {
+        val flow = CatalogDecisionTrace.begin(BuiltInProviderKeys.LISTENBRAINZ, null, operation)
+        if (flow == null) return block()
+        flow.event("ranking", "requested")
+        try {
+            val result = CatalogDecisionTrace.within(flow) { block() }
+            describe(flow, result)
+            return result
+        } catch (cancelled: CancellationException) {
+            flow.event("ranking", "cancelled")
+            throw cancelled
+        }
+    }
+
+    private fun observeSitewide(flow: CatalogDecisionTrace.Flow, result: ListenBrainzSitewideFetchResult) {
+        when (result) {
+            is ListenBrainzSitewideFetchResult.Success -> flow.attributes("ranking",
+                if (result.recordings.isEmpty()) "empty" else if (!listenBrainzSitewideSnapshotIsCurrent(
+                    result.range, result.lastUpdatedSeconds, nowMillis())) "stale_snapshot" else "available",
+                mapOf("range" to result.range.name, "outputCount" to result.recordings.size.toString(),
+                    "fromCache" to result.fromCache.toString()))
+            is ListenBrainzSitewideFetchResult.HttpFailure -> flow.attributes("ranking", "http_failure",
+                mapOf("httpStatus" to result.status.toString()))
+            ListenBrainzSitewideFetchResult.InvalidRequest -> flow.event("ranking", "invalid_request")
+            ListenBrainzSitewideFetchResult.Unavailable -> flow.event("ranking", "unavailable_or_denied")
+            ListenBrainzSitewideFetchResult.Malformed -> flow.event("ranking", "malformed")
+        }
+    }
+
     private data class CacheValue(
         val evidence: List<ListenBrainzPopularityEvidence>,
         val atMs: Long,
@@ -311,7 +342,7 @@ internal class ListenBrainzPopularityClient(
     ): Long =
         if (value.recordings.isNotEmpty() &&
             listenBrainzSitewideSnapshotIsCurrent(range, value.lastUpdatedSeconds, nowMs)
-        ) LISTENBRAINZ_PUBLIC_TTL_MS else 15L * 60L * 1_000L
+        ) LISTENBRAINZ_PUBLIC_TTL_MS else LISTENBRAINZ_INCOMPLETE_TTL_MS
 
     /**
      * Explicit sitewide time-window discovery. Rankings are independent from
@@ -321,10 +352,12 @@ internal class ListenBrainzPopularityClient(
         range: ListenBrainzSitewideRange = ListenBrainzSitewideRange.WEEK,
         count: Int = 25,
     ): ListenBrainzSitewideFetchResult =
-        cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
-            BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzSitewideFetchResult.Unavailable) {
-            sitewideRecordingsUnchecked(range, count)
-        }
+        observeRanking("sitewide_recordings", {
+            cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
+                BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzSitewideFetchResult.Unavailable) {
+                sitewideRecordingsUnchecked(range, count)
+            }
+        }, ::observeSitewide)
 
     /** Weekly may not be computed upstream. Preserve the actual period of
      * an independently read cumulative fallback, never relabel its counts. */
@@ -336,6 +369,8 @@ internal class ListenBrainzPopularityClient(
         if (week == ListenBrainzSitewideFetchResult.InvalidRequest ||
             week is ListenBrainzSitewideFetchResult.HttpFailure && week.status in setOf(401,403,429))
             return ListenBrainzHomeChartRead(week,null)
+        CatalogDecisionTrace.begin(BuiltInProviderKeys.LISTENBRAINZ, null, "home_chart")
+            ?.event("ranking_fallback", "weekly_unavailable_empty_or_stale")
         return ListenBrainzHomeChartRead(week,sitewideRecordings(ListenBrainzSitewideRange.ALL_TIME,count))
     }
 
@@ -343,7 +378,9 @@ internal class ListenBrainzPopularityClient(
     suspend fun weeklySitewideArtists(count: Int = 25): ListenBrainzWeeklyArtistChart? =
         cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
             BuiltInProviderKeys.LISTENBRAINZ, null as ListenBrainzWeeklyArtistChart?) {
-            val read = sitewideRecordingsUnchecked(ListenBrainzSitewideRange.WEEK, count, artists = true)
+            val read = observeRanking("sitewide_artists", {
+                sitewideRecordingsUnchecked(ListenBrainzSitewideRange.WEEK, count, artists = true)
+            }, ::observeSitewide)
             (read as? ListenBrainzSitewideFetchResult.Success)?.let {
                 ListenBrainzWeeklyArtistChart(it.recordings.map { row ->
                     ListenBrainzSitewideArtist(row.recordingMbid, row.listenCount)
@@ -421,12 +458,27 @@ internal class ListenBrainzPopularityClient(
     }
 
     suspend fun topRecordingsForArtist(artistMbid: String): ListenBrainzArtistTopFetchResult =
-        cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
-            BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzArtistTopFetchResult.Unavailable) {
-            topRecordingsForArtistUnchecked(artistMbid)
+        observeRanking("artist_top_recordings", {
+            cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
+                BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzArtistTopFetchResult.Unavailable) {
+                topRecordingsForArtistUnchecked(artistMbid)
+            }
+        }) { flow, result ->
+            when (result) {
+                is ListenBrainzArtistTopFetchResult.Success -> flow.attributes("ranking",
+                    if (result.recordings.isEmpty()) "empty" else "available",
+                    mapOf("outputCount" to result.recordings.size.toString(), "fromCache" to result.fromCache.toString()))
+                ListenBrainzArtistTopFetchResult.InvalidRequest -> flow.event("ranking", "invalid_request")
+                ListenBrainzArtistTopFetchResult.Unavailable -> flow.event("ranking", "unavailable_or_denied")
+                ListenBrainzArtistTopFetchResult.Malformed -> flow.event("ranking", "malformed")
+            }
         }
 
     private suspend fun topRecordingsForArtistUnchecked(artistMbid: String): ListenBrainzArtistTopFetchResult {
+        fun unavailable(reason: String): ListenBrainzArtistTopFetchResult {
+            CatalogDecisionTrace.currentDecision("artist_top_access", reason)
+            return ListenBrainzArtistTopFetchResult.Unavailable
+        }
         val id = artistMbid.lowercase(Locale.ROOT)
         if (!MBID.matches(id)) return ListenBrainzArtistTopFetchResult.InvalidRequest
         artistFetchMutex.lock()
@@ -438,16 +490,17 @@ internal class ListenBrainzPopularityClient(
             artistEndpointUnauthorizedAt = null
             artistAccessVersion = version
         }
-        if (version == null) return ListenBrainzArtistTopFetchResult.Unavailable
+        if (version == null) return unavailable("authenticated_artist_access_not_configured")
         cacheMutex.lock()
         try {
             val saved = artistCache[id]
-            if (saved != null && nowMillis() >= saved.atMs &&
-                nowMillis() - saved.atMs < LISTENBRAINZ_PUBLIC_TTL_MS
-            ) {
+            val now = nowMillis()
+            val lifetime = if (saved?.recordings?.isNotEmpty() == true)
+                LISTENBRAINZ_PUBLIC_TTL_MS else LISTENBRAINZ_INCOMPLETE_TTL_MS
+            if (saved != null && now >= saved.atMs && now - saved.atMs < lifetime) {
                 return if (transport.artistTopAccessVersion() == version)
                     ListenBrainzArtistTopFetchResult.Success(saved.recordings, saved.atMs, fromCache = true)
-                else ListenBrainzArtistTopFetchResult.Unavailable
+                else unavailable("access_epoch_changed")
             }
         } finally {
             cacheMutex.unlock()
@@ -456,11 +509,11 @@ internal class ListenBrainzPopularityClient(
         artistEndpointUnauthorizedAt?.let { at ->
             val now = nowMillis()
             if (now >= at && now - at < artistUnavailableCooldownMs)
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("endpoint_authorization_cooldown")
         }
         unavailableArtistAt[id]?.let { at ->
             if (nowMillis() >= at && nowMillis() - at < artistUnavailableCooldownMs) {
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("artist_failure_cooldown")
             }
         }
         for (attempt in 0..1) {
@@ -469,19 +522,19 @@ internal class ListenBrainzPopularityClient(
                     // The shared budget may suspend after the access epoch was captured.
                     if (transport.artistTopAccessVersion() != version) null
                     else transport.topRecordingsForArtist(id)
-                } ?: return ListenBrainzArtistTopFetchResult.Unavailable
+                } ?: return unavailable("access_epoch_changed")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 rememberArtistUnavailable(id)
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("transport_exception")
             }
             limiter.observeRateLimit(response.rateLimitRemaining, response.rateLimitResetInSeconds)
             if (transport.artistTopAccessVersion() != version)
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable("access_epoch_changed")
             if (response.status in setOf(401, 403)) {
                 artistEndpointUnauthorizedAt = nowMillis()
-                return ListenBrainzArtistTopFetchResult.Unavailable
+                return unavailable(if (response.status == 401) "http_unauthorized" else "http_forbidden")
             }
             if (response.status == 200) {
                 artistEndpointUnauthorizedAt = null
@@ -494,7 +547,7 @@ internal class ListenBrainzPopularityClient(
                 cacheMutex.lock()
                 try {
                     if (transport.artistTopAccessVersion() != version)
-                        return ListenBrainzArtistTopFetchResult.Unavailable
+                        return unavailable("access_epoch_changed")
                     if (artistCache.size >= MAX_CACHED_BATCHES) artistCache.clear()
                     artistCache[id] = ArtistCacheValue(parsed.recordings, time)
                 } finally {
@@ -502,13 +555,16 @@ internal class ListenBrainzPopularityClient(
                 }
                 return if (transport.artistTopAccessVersion() == version)
                     ListenBrainzArtistTopFetchResult.Success(parsed.recordings, time, fromCache = false)
-                else ListenBrainzArtistTopFetchResult.Unavailable
+                else unavailable("access_epoch_changed")
             }
             if (attempt == 0 && response.status in setOf(429, 503)) {
+                CatalogDecisionTrace.currentDecision("artist_top_access", if (response.status == 429) "rate_limited_retry" else "service_unavailable_retry")
                 retryDelay((response.retryAfterSeconds ?: 1L).coerceIn(1L, 30L) * 1_000L)
                 continue
             }
             rememberArtistUnavailable(id)
+            CatalogDecisionTrace.observeCurrent("artist_top_access", "http_failure",
+                mapOf("httpStatus" to metadataHttpStatusLabel(response.status)))
             return ListenBrainzArtistTopFetchResult.Unavailable
         }
         rememberArtistUnavailable(id)
@@ -519,9 +575,24 @@ internal class ListenBrainzPopularityClient(
     }
 
     suspend fun recordingPopularity(ids: List<String>): ListenBrainzPopularityFetchResult =
-        cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
-            BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzPopularityFetchResult.Unavailable) {
-            recordingPopularityUnchecked(ids)
+        observeRanking("recording_popularity", {
+            cacheRead.read(ProviderCapability.CHART_MOST_PLAYED,
+                BuiltInProviderKeys.LISTENBRAINZ, ListenBrainzPopularityFetchResult.Unavailable) {
+                recordingPopularityUnchecked(ids)
+            }
+        }) { flow, result ->
+            when (result) {
+                is ListenBrainzPopularityFetchResult.Success -> flow.attributes("ranking",
+                    if (result.observations.any { it is ListenBrainzPopularityEvidence.Unknown })
+                        "partial_evidence" else "available", mapOf(
+                    "inputCount" to ids.size.toString(), "outputCount" to result.observations.size.toString(),
+                    "evidenceKnown" to result.observations.count { it is ListenBrainzPopularityEvidence.Known }.toString(),
+                    "evidenceUnknown" to result.observations.count { it is ListenBrainzPopularityEvidence.Unknown }.toString(),
+                    "fromCache" to result.fromCache.toString()))
+                ListenBrainzPopularityFetchResult.InvalidRequest -> flow.event("ranking", "invalid_request", input = ids.size)
+                ListenBrainzPopularityFetchResult.Unavailable -> flow.event("ranking", "unavailable_or_denied", input = ids.size)
+                ListenBrainzPopularityFetchResult.Malformed -> flow.event("ranking", "malformed", input = ids.size)
+            }
         }
 
     private suspend fun recordingPopularityUnchecked(ids: List<String>): ListenBrainzPopularityFetchResult {
@@ -540,9 +611,12 @@ internal class ListenBrainzPopularityClient(
         cacheMutex.lock()
         try {
             val saved = cache[batch]
-            if (saved != null && nowMillis() >= saved.atMs &&
-                nowMillis() - saved.atMs < LISTENBRAINZ_PUBLIC_TTL_MS
-            ) {
+            val now = nowMillis()
+            // Unknown is not a zero count or a complete popularity snapshot.
+            // Revisit incomplete batches sooner, without hammering the service.
+            val lifetime = if (saved?.evidence?.all { it is ListenBrainzPopularityEvidence.Known } == true)
+                LISTENBRAINZ_PUBLIC_TTL_MS else LISTENBRAINZ_INCOMPLETE_TTL_MS
+            if (saved != null && now >= saved.atMs && now - saved.atMs < lifetime) {
                 return ListenBrainzPopularityFetchResult.Success(
                     orderObservations(saved.evidence, normalized), saved.atMs, fromCache = true)
             }

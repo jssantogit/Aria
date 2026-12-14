@@ -64,7 +64,7 @@ internal fun stallStackSummary(frames: Array<StackTraceElement>): String =
         .take(1200)
 
 /**
- * Debug-only process watchdog. A main-thread heartbeat is observed from a dedicated
+ * Capture-aware process watchdog. A main-thread heartbeat is observed from a dedicated
  * lightweight worker. Diagnostics are emitted only when a stalled episode recovers,
  * never from the main thread and never once per heartbeat while it remains blocked.
  */
@@ -73,62 +73,79 @@ internal object MainThreadStallDetector {
     private const val STALL_THRESHOLD_NANOS = 250_000_000L
 
     private val installLock = Any()
+    private class Run(val worker: HandlerThread, val main: Handler, val samplerHandler: Handler,
+                      val captureOnly: Boolean) {
+        lateinit var heartbeat: Runnable
+        lateinit var sampler: Runnable
+    }
+    @Volatile private var running: Run? = null
 
-    @Volatile
-    private var installed = false
+    /** Debug preserves its existing always-on watchdog; release is opt-in. */
+    fun install() = start(captureOnly = false)
 
-    private val lastMainHeartbeatNanos = AtomicLong(0L)
-
-    fun install() {
-        if (installed) return
-        synchronized(installLock) {
-            if (installed) return
-            installed = true
-
-            val mainHandler = Handler(Looper.getMainLooper())
-            val workerThread = HandlerThread("main-thread-stall-watchdog").apply { start() }
-            val workerHandler = Handler(workerThread.looper)
-            val state = MainThreadStallState(STALL_THRESHOLD_NANOS)
-
-            lastMainHeartbeatNanos.set(SystemClock.elapsedRealtimeNanos())
-
-            val heartbeat = object : Runnable {
-                override fun run() {
-                    lastMainHeartbeatNanos.set(SystemClock.elapsedRealtimeNanos())
-                    mainHandler.postDelayed(this, HEARTBEAT_INTERVAL_MILLIS)
-                }
-            }
-            val sampler = object : Runnable {
-                private var capturedStack: String? = null
-                override fun run() {
-                    val now = SystemClock.elapsedRealtimeNanos()
-                    val heartbeatAt = lastMainHeartbeatNanos.get()
-                    val delay = (now - heartbeatAt).coerceAtLeast(0L)
-                    // Capture while the UI is blocked, once per episode, not
-                    // after recovery (when the interesting frame is gone).
-                    if (delay >= STALL_THRESHOLD_NANOS && capturedStack == null) {
-                        capturedStack = runCatching {
-                            stallStackSummary(Looper.getMainLooper().thread.stackTrace)
-                        }.getOrDefault("")
-                    }
-                    state.sample(delay)?.let { observation ->
-                        Diagnostics.event(
-                            category = DiagnosticCategory.UI,
-                            name = "main_thread_stall",
-                            level = DiagnosticLevel.WARN,
-                            durationNanos = observation.durationNanos,
-                            metadata = mapOf("severity" to observation.severity.wireName) +
-                                RuntimeUiStallCorrelation.metadata(now) +
-                                mapOf("mainStack" to capturedStack.orEmpty()),
-                        )
-                        capturedStack = null
-                    }
-                    workerHandler.postDelayed(this, HEARTBEAT_INTERVAL_MILLIS)
-                }
-            }
-
-            mainHandler.post(heartbeat)
-            workerHandler.postDelayed(sampler, HEARTBEAT_INTERVAL_MILLIS)
+    fun captureChanged(active: Boolean) {
+        if (active) {
+            start(captureOnly = true)
+        } else synchronized(installLock) {
+            running?.takeIf { it.captureOnly }?.let(::stopLocked)
         }
+    }
+
+    private fun stopLocked(run: Run) {
+        if (running !== run) return
+        running = null
+        run.main.removeCallbacks(run.heartbeat)
+        run.samplerHandler.removeCallbacks(run.sampler)
+        run.worker.quitSafely()
+    }
+
+    private fun start(captureOnly: Boolean) = synchronized(installLock) {
+        if (running != null) return@synchronized
+        val mainHandler = Handler(Looper.getMainLooper())
+        val workerThread = HandlerThread("main-thread-stall-watchdog").apply { start() }
+        val workerHandler = Handler(workerThread.looper)
+        val run = Run(workerThread, mainHandler, workerHandler, captureOnly)
+        val state = MainThreadStallState(STALL_THRESHOLD_NANOS)
+        val lastMainHeartbeatNanos = AtomicLong(SystemClock.elapsedRealtimeNanos())
+        run.heartbeat = object : Runnable {
+            override fun run() {
+                if (running !== run) return
+                lastMainHeartbeatNanos.set(SystemClock.elapsedRealtimeNanos())
+                if (running === run) mainHandler.postDelayed(this, HEARTBEAT_INTERVAL_MILLIS)
+            }
+        }
+        run.sampler = object : Runnable {
+            private var capturedStack: String? = null
+            override fun run() {
+                if (running !== run) return
+                if (run.captureOnly && !Diagnostics.captureStatus().active) {
+                    synchronized(installLock) { stopLocked(run) }
+                    return
+                }
+                val now = SystemClock.elapsedRealtimeNanos()
+                val delay = (now - lastMainHeartbeatNanos.get()).coerceAtLeast(0L)
+                if (delay >= STALL_THRESHOLD_NANOS && capturedStack == null) {
+                    capturedStack = runCatching {
+                        stallStackSummary(Looper.getMainLooper().thread.stackTrace)
+                    }.getOrDefault("")
+                }
+                state.sample(delay)?.let { observation ->
+                    if (running === run) Diagnostics.event(
+                        category = DiagnosticCategory.UI,
+                        name = "main_thread_stall",
+                        level = DiagnosticLevel.WARN,
+                        durationNanos = observation.durationNanos,
+                        metadata = mapOf("severity" to observation.severity.wireName) +
+                            RuntimeUiStallCorrelation.metadata(now) +
+                            mapOf("mainStack" to capturedStack.orEmpty()),
+                    )
+                    capturedStack = null
+                }
+                if (running === run) workerHandler.postDelayed(this, HEARTBEAT_INTERVAL_MILLIS)
+            }
+        }
+        running = run
+        mainHandler.post(run.heartbeat)
+        workerHandler.postDelayed(run.sampler, HEARTBEAT_INTERVAL_MILLIS)
     }
 }

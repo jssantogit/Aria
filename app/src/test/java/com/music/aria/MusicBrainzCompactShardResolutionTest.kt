@@ -25,7 +25,8 @@ class MusicBrainzCompactShardResolutionTest {
     private fun proof(candidate: MusicBrainzCompactCandidate, votes: Int = candidate.netVotes) =
         MusicBrainzShardCurrentProof(candidate.recordingMbid, "Track ${candidate.recordingMbid}",
             "Artist ${candidate.orderedArtistMbids.first()}", candidate.orderedArtistMbids,
-            MusicBrainzRecordingTagEvidence(tag, votes), false, id(901))
+            MusicBrainzRecordingTagEvidence(tag, votes), false, id(901),
+            snapshot+60, id(902), "Album")
     private fun observed(candidate: MusicBrainzCompactCandidate, votes: Int = candidate.netVotes) =
         MusicBrainzShardLookup.Observed(proof(candidate, votes))
     private suspend fun resolve(
@@ -39,6 +40,49 @@ class MusicBrainzCompactShardResolutionTest {
         lookup(candidates.single { it.recordingMbid == mbid })
     }
 
+    @Test fun exactOfficialReleaseGroupIdentityIsRequiredForEveryAcceptedCandidate() = runBlocking {
+        val candidate=rows.first()
+        val invalid=listOf(
+            proof(candidate).copy(officialAudioReleaseGroup=null),
+            proof(candidate).copy(officialAudioReleaseGroup=UUID(0L,0L)),
+            proof(candidate).copy(officialAudioReleaseGroupPrimaryType=null),
+            proof(candidate).copy(officialAudioReleaseGroupPrimaryType="Other"),
+        )
+        for (observedProof in invalid) {
+            val result=resolve(candidates=listOf(candidate),limit=1,budget=1) {
+                MusicBrainzShardLookup.Observed(observedProof)
+            }
+            assertTrue(result.candidates.isEmpty())
+            assertEquals(1,result.rejectedEvidence)
+        }
+    }
+
+    @Test fun progressivePublicationContainsOnlyVerifiedCandidatesInFinalOrder() = runBlocking {
+        val progress = mutableListOf<MusicBrainzShardResolution>()
+        val final = resolveMusicBrainzCompactShard(verified(), 3, 5, 3600,
+            { snapshot + 60 }, { true }, onProgress = { progress += it }) { mbid ->
+            observed(rows.single { it.recordingMbid == mbid })
+        }
+        assertEquals(listOf(1, 2), progress.map { it.candidates.size })
+        assertTrue(progress.all { it.status == MusicBrainzShardResolutionStatus.IN_PROGRESS })
+        progress.forEach { partial -> assertEquals(final.candidates.take(partial.candidates.size), partial.candidates) }
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED, final.status)
+    }
+
+    @Test fun progressivePublicationNeverEmitsRejectedOrRevokedCandidate() = runBlocking {
+        var allowed = true
+        val progress = mutableListOf<MusicBrainzShardResolution>()
+        val final = resolveMusicBrainzCompactShard(verified(), 3, 5, 3600,
+            { snapshot + 60 }, { allowed }, onProgress = { progress += it }) { mbid ->
+            if (mbid != id(1)) allowed = false
+            observed(rows.single { it.recordingMbid == mbid })
+        }
+        assertEquals(1, progress.size)
+        assertEquals(id(1), progress.single().candidates.single().candidate.recordingMbid)
+        assertEquals(MusicBrainzShardResolutionStatus.NOT_AUTHORIZED, final.status)
+        assertTrue(final.candidates.isEmpty())
+    }
+
     @Test fun strictVoteTiersAndLeadDiversityPreserveSnapshotRanking() = runBlocking {
         val r = resolve { observed(it, if (it.recordingMbid == id(1)) 1 else 99) }
         assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED, r.status)
@@ -47,6 +91,46 @@ class MusicBrainzCompactShardResolutionTest {
         assertEquals(listOf(1,99,99), r.candidates.map { it.currentNetVotes })
         assertEquals(3, r.attemptedLookups)
         assertEquals(r, resolve(candidates=rows.reversed()) { observed(it, if (it.recordingMbid == id(1)) 1 else 99) })
+    }
+
+    @Test fun artistDiversityFloorCanStepDownVoteTiersBeforeRepeatingArtists() = runBlocking {
+        val candidates=listOf(
+            row(10,10,100),row(11,10,100),row(12,10,200),row(13,10,200),
+            row(14,9,300),row(15,9,400),row(16,8,500),row(17,7,600),
+            row(18,6,700),row(19,5,800),row(20,4,100),row(21,3,200),
+        )
+        val result=resolve(candidates,limit=12,budget=12)
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.status)
+        assertEquals(8,result.minimumDistinctArtists)
+        assertEquals(8,result.distinctArtistCount)
+        assertTrue(result.artistDiversityFloorReached)
+        assertEquals(listOf(10,10,9,9,8,7,6,5,10,10,4,3),
+            result.candidates.map { it.candidate.netVotes })
+        assertEquals(listOf(100L,200L,300L,400L,500L,600L,700L,800L,100L,200L,100L,200L),
+            result.candidates.map { it.candidate.orderedArtistMbids.first().leastSignificantBits - Long.MIN_VALUE })
+    }
+
+    @Test fun failedLookupsDoNotCountTowardArtistDiversityFloor() = runBlocking {
+        val candidates=(1L..10L).map { row(it,20-it.toInt(),100+it) }
+        val result=resolve(candidates,limit=8,budget=10) {
+            if (it.recordingMbid==id(1) || it.recordingMbid==id(2))
+                MusicBrainzShardLookup.Unavailable
+            else observed(it)
+        }
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS,result.status)
+        assertEquals(10,result.attemptedLookups)
+        assertEquals(2,result.unavailableLookups)
+        assertEquals(8,result.distinctArtistCount)
+        assertTrue(result.artistDiversityFloorReached)
+    }
+
+    @Test fun unresolvedArtistFloorIsReportedWithoutDiscardingBestEffortResults() = runBlocking {
+        val candidates=listOf(row(1,9,100),row(2,8,100),row(3,7,200),row(4,6,200))
+        val result=resolve(candidates,limit=4,budget=4)
+        assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED,result.status)
+        assertEquals(4,result.minimumDistinctArtists)
+        assertEquals(2,result.distinctArtistCount)
+        assertFalse(result.artistDiversityFloorReached)
     }
 
     @Test fun identityCreditTagAndAudioEvidenceAreHardGates() = runBlocking {
@@ -136,7 +220,7 @@ class MusicBrainzCompactShardResolutionTest {
                 MusicBrainzShardLookup.Unavailable
             } else {
                 now+=10
-                observed(it)
+                MusicBrainzShardLookup.Observed(proof(it).copy(observedAtEpochSeconds=now))
             }
         }
         assertEquals(MusicBrainzShardResolutionStatus.TARGET_REACHED_WITH_GAPS,r.status)
