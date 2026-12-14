@@ -842,6 +842,35 @@ class AppleMusicWebEditorialUiSessionTest {
             candidate,null,emptyList(),listOf(exactAlbum.copy(storefront="us")),emptyList(),emptyList(),
             "ambient techno","br",
         ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,emptyList(),listOf(exactAlbum.copy(artistId="artist-202")),
+            emptyList(),emptyList(),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSearchCandidateHasExactStyleEvidence(
+            candidate,null,listOf(exactSong.copy(artistId="artist-202")),
+            emptyList(),emptyList(),emptyList(),"ambient techno","br",
+        ))
+    }
+
+    @Test fun similarArtistShelfIsOnlyEvidenceWhenTheSameNativeArtistHasTheExactStyleTag() {
+        val identity = AppleMusicWebItem(
+            "201",AppleMusicWebKind.ARTIST,"br","Ambient Artist",
+            genreNames=listOf("Electronic"),
+        )
+        val exactSimilar = identity.copy(genreNames=listOf("Ambient Techno"))
+
+        assertTrue(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar.copy(id="202")),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar.copy(storefront="us")),"ambient techno","br",
+        ))
+        assertFalse(amsArtistSimilarShelfHasExactStyleEvidence(
+            identity,listOf(exactSimilar.copy(genreNames=listOf("Electronic"))),"ambient techno","br",
+        ))
     }
 
     @Test fun exactGenreTracksInsideVerifiedAlbumsCanNominateAdditionalArtists() {
