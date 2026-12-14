@@ -1,0 +1,80 @@
+name: AMS · residual editorial overlap audit
+on:
+  push:
+    branches: [audit/ams-residual-overlap-20261214]
+    paths: ['.github/workflows/ams-residual-overlap.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ams-residual-overlap-20261214
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      AMS_EDITORIAL_AUDIT_LIVE: '1'
+      AMS_EDITORIAL_AUDIT_TAGS: 'drone|ambient techno|opera|uplifting trance|doom metal'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6a7a196c3dcc81f3672153b2d344a63a49635ab1
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Measure exact BR editorial coverage and section overlap
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --no-build-cache -Pbitchord.bundleWear=false :app:testDevDebugUnitTest \
+            --tests '*AmsTrackGenreAndHeroLiveTest.editorialCoverageBatch' \
+            --tests '*AmsTrackGenreAndHeroLiveTest.editorialOverlapAuditUsesDistinctExactRoutesAndStablePairs'
+      - name: Verify and retain aggregate-only observations
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          expected=set(os.environ['AMS_EDITORIAL_AUDIT_TAGS'].split('|'))
+          files=list(Path('app/build/test-results/testDevDebugUnitTest').glob('*AmsTrackGenreAndHeroLiveTest.xml'))
+          assert len(files)==1, 'Missing AMS editorial test report'
+          root=ET.parse(files[0]).getroot()
+          rows={}
+          sections=[]
+          overlaps=[]
+          for node in root.iter('system-out'):
+              for line in (node.text or '').splitlines():
+                  if line.startswith('AMS_EDITORIAL_AUDIT|tag='):
+                      tag=line.split('|tag=',1)[1].split('|',1)[0]
+                      assert tag in expected and tag not in rows
+                      rows[tag]=line
+                  elif line.startswith('AMS_EDITORIAL_SECTION|'):
+                      sections.append(line)
+                  elif line.startswith('AMS_EDITORIAL_OVERLAP|'):
+                      overlaps.append(line)
+          assert rows.keys()==expected, f'missing audit rows: {sorted(expected-rows.keys())}'
+          assert int(root.get('failures',0))==0 and int(root.get('errors',0))==0
+          assert int(root.get('skipped',0))==0 and int(root.get('tests',0))==2
+          Path('ams-residual-overlap.json').write_text(json.dumps({
+              'storefront':'br','snapshot_source':'live_provider_observation',
+              'requested':sorted(expected),'coverage':rows,'sections':sections,'overlaps':overlaps,
+              'section_observations':len(sections),'overlap_pairs':len(overlaps),
+              'raw_ids_retained':False,'artwork_urls_retained':False
+          },ensure_ascii=False,indent=2)+'\\n')
+          for line in rows.values(): print(line)
+          for line in sections: print(line)
+          for line in overlaps: print(line)
+          print('AMS_RESIDUAL_OVERLAP_SUMMARY',json.dumps({
+              'genres':len(rows),'section_observations':len(sections),'overlap_pairs':len(overlaps)
+          },sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ams-residual-overlap-${{ github.sha }}
+          path: ams-residual-overlap.json
+          if-no-files-found: error
+          retention-days: 14
