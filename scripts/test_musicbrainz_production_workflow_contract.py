@@ -56,9 +56,11 @@ class MusicBrainzProductionWorkflowContractTest(unittest.TestCase):
         self.assertIn('if [ -n "${ARIA_MB_PACKED_PROOF:-}" ]; then rm -f "$ARIA_MB_PACKED_PROOF"; fi', self.text)
 
     def test_bootstrap_and_adaptive_exporters_are_separated(self):
-        self.assertIn("BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}", self.text)
         self.assertIn('if [ "$BOOTSTRAP" = true ]; then', self.text)
-        self.assertIn('if [ "$BOOTSTRAP" != true ]; then transport+=(--packed); fi', self.text)
+        publish = self.text.split("- name: Publish verified private draft after complete readback", 1)[1].split(
+            "- name: Verify published generation independently with reader credential", 1)[0]
+        self.assertIn("BOOTSTRAP: ${{ steps.select.outputs.bootstrap }}", publish)
+        self.assertIn('if [ "$BOOTSTRAP" != true ]; then transport+=(--packed); fi', publish)
         self.assertIn("ARIA_MB_BZIP2_DECODER: ${{ steps.select.outputs.bootstrap == 'true' && 'bzip2' || 'lbzip2' }}", self.text)
         self.assertIn('echo "EXPORTER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"', self.text)
 
