@@ -2592,7 +2592,9 @@ private fun AriaApp(
      * isn't a guess — so holding an artist card does nothing, as it did before.
      */
     val amsHoldScope = com.music.aria.ui.screens.AmsShelfHoldScope(
-        selectedTab, activeCanonicalGenre?.tag, appleNativeRouteKey?.takeIf { it.startsWith("apple_music_web:") },
+        selectedTab, activeCanonicalGenre?.tag, appleNativeRouteKey?.takeIf {
+            it.startsWith("apple_music_web:") || it.startsWith("itunes:")
+        },
         chart = amsAlbumChartRoute,
     )
     val onBrowseLongPress: (ShelfItem) -> Unit = { item ->
@@ -8203,8 +8205,13 @@ private fun AriaApp(
                     val scope = target.scope
                     val card = target.card
                     val track = target.track
-                    if (scope != amsHoldScope) false
-                    else if (scope.detail != null) {
+                    if (scope != amsHoldScope || showSettings) false
+                    else if (scope.detail?.startsWith("itunes:") == true) {
+                        val route = scope.detail
+                        pageRouteKey == route && track != null &&
+                            (viewModel.isCurrentItunesAlbumTracks(route, listOf(track)) ||
+                                viewModel.isCurrentItunesArtistTracks(route, listOf(track)))
+                    } else if (scope.detail != null) {
                         val page = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
                             ?.visible()?.takeIf { it.page.browseId == scope.detail }
                         pageRouteKey == scope.detail && page != null &&
