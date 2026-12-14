@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure artist diversity across complete MusicBrainz vote tiers.
+"""Measure artist and official release-group diversity across MusicBrainz vote tiers.
 
 Read-only trusted scratch workspace. No recording or artist identifiers leave
 the aggregate report. This is planning, not authorization to publish shards.
