@@ -38,24 +38,7 @@ internal object A4PrivateFlacTags {
         isCancelled: () -> Boolean = { false },
     ): Prepared? {
         if (!extension.equals("flac", true)) return null
-        val fields = linkedMapOf<String, List<String>>()
-        fun add(key: String, values: List<String>) {
-            val valid = values.filter {
-                it.isNotBlank() && it.length <= 512 && !it.any(Char::isISOControl)
-            }.distinct()
-            if (valid.isNotEmpty()) fields[key] = valid
-        }
-        fun add(key: String, value: String?) = add(key, listOfNotNull(value))
-        add("TITLE", reference.title)
-        add("ARTIST", reference.artist)
-        add("ALBUM", reference.album)
-        add("ALBUMARTIST", reference.albumArtist)
-        add("TRACKNUMBER", reference.track?.takeIf { it > 0 }?.toString())
-        add("DISCNUMBER", reference.disc?.takeIf { it > 0 }?.toString())
-        add("DATE", reference.releaseDate)
-        add("ORIGINALDATE", reference.originalReleaseDate)
-        add("GENRE", reference.genres.take(32))
-        if (!fields.keys.containsAll(listOf("TITLE","ARTIST","ALBUM","ALBUMARTIST"))) return null
+        val fields = canonicalFields(reference) ?: return null
         if (!source.file.isFile || Files.isSymbolicLink(source.file.toPath()) ||
             source.file.length() != source.byteCount ||
             source.byteCount !in A0ObservedTransferLimits.MIN_AUDIO_BYTES..
@@ -140,6 +123,34 @@ internal object A4PrivateFlacTags {
         } finally {
             if (!keep) temporary?.delete()
         }
+    }
+
+    private fun canonicalFields(reference: A4CatalogAcquisitionReference): Map<String,List<String>>? {
+        val fields = linkedMapOf<String, List<String>>()
+        fun add(key: String, values: List<String>) {
+            val valid = values.filter {
+                it.isNotBlank() && it.length <= 512 && !it.any(Char::isISOControl)
+            }.distinct()
+            if (valid.isNotEmpty()) fields[key] = valid
+        }
+        fun add(key: String, value: String?) = add(key, listOfNotNull(value))
+        add("TITLE", reference.title)
+        add("ARTIST", reference.artist)
+        add("ALBUM", reference.album)
+        add("ALBUMARTIST", reference.albumArtist)
+        add("TRACKNUMBER", reference.track?.takeIf { it > 0 }?.toString())
+        add("DISCNUMBER", reference.disc?.takeIf { it > 0 }?.toString())
+        add("DATE", reference.releaseDate)
+        add("ORIGINALDATE", reference.originalReleaseDate)
+        add("GENRE", reference.genres.take(32))
+        return fields.takeIf { it.keys.containsAll(listOf("TITLE","ARTIST","ALBUM","ALBUMARTIST")) }
+    }
+
+    /** Shared bounded Vorbis comment payload, excluding container-specific prefix/framing. */
+    internal fun normalizeCommentBlock(existing: ByteArray, reference: A4CatalogAcquisitionReference): ByteArray? {
+        val fields=canonicalFields(reference) ?:return null
+        if(existing.size>MAX_METADATA)return null
+        return try { comments(existing,fields) } catch(_:Unsupported) { null }
     }
 
     private fun comments(existing: ByteArray?, fields: Map<String,List<String>>): ByteArray {
