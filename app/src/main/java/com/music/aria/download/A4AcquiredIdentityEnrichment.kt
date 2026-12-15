@@ -279,10 +279,7 @@ internal object A4AcquiredIdentityEnrichment {
 
     private suspend fun verifyLocal(context:Context,ledger:A3AcquisitionLedger,
         entry:A3AcquisitionLedger.Entry,local:Snapshot):A4PublishedAudioReceipt? = attempt {
-        A4PublishedAudioReceipt.verify(ledger,entry,indexedUri=local.asset.uri,
-            samePhysicalSource={ original,indexed -> indexed in equivalentUris(context,original) }) {
-            context.contentResolver.openInputStream(Uri.parse(it))
-        }
+        A4AndroidReceiptVerifier.verify(context,ledger,entry,local.asset.uri)
     }
 
     private suspend fun <T> attempt(action:suspend ()->T):T?=try {

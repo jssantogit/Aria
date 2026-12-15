@@ -49,10 +49,7 @@ internal object A4AcquiredCatalogMetadata {
             val uri=song.localUri ?:return@map song
             val (entry,hint)=references[uri]?.distinctBy { it.first.id }?.singleOrNull() ?:return@map song
             val receipt=try {
-                A4PublishedAudioReceipt.verify(ledger,entry,indexedUri=uri,
-                    samePhysicalSource={ original,indexed -> indexed in A4AcquiredAssetUris.equivalent(context,original) }) {
-                    context.contentResolver.openInputStream(Uri.parse(it))
-                }
+                A4AndroidReceiptVerifier.verify(context,ledger,entry,uri)
             }catch(cancelled:CancellationException) { throw cancelled }
             catch(_:Exception) { null } ?:return@map song
             // This also supplies a usable fingerprint for SAF documents

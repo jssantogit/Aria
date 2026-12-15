@@ -512,6 +512,7 @@ internal class CatalogLibraryLocalIdentityRepository(
         recordingId: String,
     ): Boolean {
         val observations = dao.localRecordingIdentityEvidenceForRecording(recordingId)
+            .filterNot { it.kind.startsWith("acquired-bibliography:") }
         if (observations.size >= MAX_EVIDENCE_ROWS) return false
         val localCodes = observations.filter { it.kind == "isrc" }
             .map { it.externalId }.distinct()
