@@ -185,6 +185,28 @@ internal object A0AndroidAutoAcquisitionEngine {
         } else null
         fun canonicalPreflight(entry:SoulseekBatchPlan.Entry):
             A0AutoAcquisitionExecutor.CanonicalPreflight {
+            entry.nativeSlot?.let { native ->
+                if(!entry.canonicalMetadataMatches() || !sourceEvidenceCurrent() || stopped())
+                    return A0AutoAcquisitionExecutor.CanonicalPreflight.STALE_TARGET
+                val claim=try {
+                    runBlocking {
+                        withTimeoutOrNull(5_000L) {
+                            val db=CanonicalCatalogDatabase.get(app)
+                            val dao=db.catalogDao()
+                            val kind="verified-provider:apple_music_web"
+                            val owner=dao.entityIdForExternalIdentity("apple_music_web","recording",native.slot.key)
+                            dao.localRecordingIdentityEvidence(kind,native.slot.key).isNotEmpty() ||
+                                (owner!=null && dao.browseAssetsForRecordingIds(
+                                    listOf("local-mediastore"),listOf(owner)).isNotEmpty())
+                        }
+                    }
+                }catch(_:Exception) { null }
+                return when(claim) {
+                    null -> A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
+                    true -> A0AutoAcquisitionExecutor.CanonicalPreflight.LOCAL_ASSET_CLAIM
+                    false -> A0AutoAcquisitionExecutor.CanonicalPreflight.READY
+                }
+            }
             val prepared=entry.prepared
                 ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED
             val reader=catalogReader
@@ -220,6 +242,16 @@ internal object A0AndroidAutoAcquisitionEngine {
                 A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM ->
                     return gate(EngineGate.LOCAL_ASSET_CLAIM)
                 A0MusicBrainzAcquisitionCatalogReader.Preflight.READY -> Unit
+            }
+        }
+        for(entry in entries.filter { it.nativeSlot!=null }) {
+            when(canonicalPreflight(entry)) {
+                A0AutoAcquisitionExecutor.CanonicalPreflight.READY -> Unit
+                A0AutoAcquisitionExecutor.CanonicalPreflight.LOCAL_ASSET_CLAIM ->
+                    return gate(EngineGate.LOCAL_ASSET_CLAIM)
+                A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE ->
+                    return gate(EngineGate.CANONICAL_LIBRARY_UNAVAILABLE)
+                else -> return gate(EngineGate.CANONICAL_TARGET_STALE)
             }
         }
         if(stopped())return gate(EngineGate.SESSION_STOP)
