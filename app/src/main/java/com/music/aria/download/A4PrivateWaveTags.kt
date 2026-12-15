@@ -118,9 +118,16 @@ internal object A4PrivateWaveTags {
                             "id3 ","ID3 " -> throw Unsupported()
                             "fmt " -> {
                                 if(hasFmt || hasData || n<16 || n>65536)throw Unsupported()
+                                val format=ByteArray(n.toInt()).also(input::readFully)
+                                val encoding=(format[0].toInt() and 255) or
+                                    ((format[1].toInt() and 255) shl 8)
+                                // Only ordinary integer PCM is handled here.
+                                // Extensible/non-PCM formats keep original bytes.
+                                if(encoding!=1)throw Unsupported()
                                 hasFmt=true
                                 output.write(ch)
-                                copy(padded)
+                                output.write(format)
+                                if(n%2!=0L)output.write(input.readUnsignedByte())
                             }
                             "data" -> {
                                 if(hasData || !hasFmt || n==0L)throw Unsupported()
