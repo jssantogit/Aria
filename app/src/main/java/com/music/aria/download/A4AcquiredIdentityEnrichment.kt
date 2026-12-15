@@ -159,7 +159,7 @@ internal object A4AcquiredIdentityEnrichment {
                 .distinctBy { it.asset.id }
             val candidate=candidates.singleOrNull()
             if(candidate==null) { unresolvedReceipts++;continue }
-            var local=candidate
+            var local:Snapshot=candidate
             coverage.indexed(local.asset.id)
             // Even a fully enriched row needs current receipt integrity before
             // it contributes to measured provider coverage. A stale Room
@@ -195,18 +195,25 @@ internal object A4AcquiredIdentityEnrichment {
                     // remain the authority, even when the source is disabled.
                     attempted++
                     val token=initialToken
+                    val inheritedSnapshot=local
                     for(reference in origin) {
                         currentCoroutineContext().ensureActive()
                         val saved=attempt {
-                            repository.persistAcquiredAlias(ledger,token,local.asset.id,local.fingerprint,
-                                local.recording,request.recordingMbid,reference,requestHint=request) { true }
+                            repository.persistAcquiredAlias(ledger,token,inheritedSnapshot.asset.id,inheritedSnapshot.fingerprint,
+                                inheritedSnapshot.recording,request.recordingMbid,reference,requestHint=request) { true }
                         }==true
                         if(saved) {
                             linked++
                             coverage.linked(local.asset.id,reference.providerKey)
                         } else if(reference.providerKey=="musicbrainz")break
                     }
-                    local=snapshot(db,local.asset.uri,true) ?:continue
+                    val refreshed=snapshot(db,inheritedSnapshot.asset.uri,true)
+                    if(refreshed==null || refreshed.asset.id!=inheritedSnapshot.asset.id) {
+                        coverage.invalidate(inheritedSnapshot.asset.id)
+                        unresolvedReceipts++
+                        continue
+                    }
+                    local=refreshed
                     if(local.fingerprint!=initialToken.assetFingerprint) {
                         coverage.invalidate(local.asset.id)
                         continue
