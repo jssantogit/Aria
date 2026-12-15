@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
+import com.music.aria.data.catalog.UnifiedLocalCatalogIndex
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
@@ -51,7 +52,7 @@ internal object A3AndroidAcquisitionLedger {
                 else app.contentResolver.delete(uri,null,null)>0
             }.getOrDefault(false)
         }
-        return coordinator.publish(
+        val published = coordinator.publish(
             jobId,
             publishAlreadyStaged={
                 A2AndroidAudioDestination.publishPrivateReceipt(
@@ -65,6 +66,10 @@ internal object A3AndroidAcquisitionLedger {
             },
             commitGuard=commitGuard,
         )
+        // A3 is already durably AVAILABLE. Index invalidation is advisory and
+        // must never change the publication outcome or permit a second transfer.
+        runCatching { UnifiedLocalCatalogIndex.invalidate() }
+        return published
     }
 
     /** Reset only the in-process cache so instrumentation can simulate a cold start. */

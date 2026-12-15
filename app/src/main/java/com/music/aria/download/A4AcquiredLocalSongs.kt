@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.music.aria.data.model.Song
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +106,10 @@ internal object A4AcquiredLocalSongs {
                             if(cursor.moveToFirst())cursor.getString(0) else null
                         }
                     }.getOrNull()?.takeIf(String::isNotBlank)
+                    // The current canonical tag scanner requires a versioned
+                    // source fingerprint. SAF documents do not necessarily expose
+                    // MediaStore timestamps; only accept real, stable observations.
+                    val before = documentObservation(context,uri)
                     val retriever=MediaMetadataRetriever()
                     try {
                         retriever.setDataSource(context,uri)
@@ -124,6 +129,8 @@ internal object A4AcquiredLocalSongs {
                         val album=retriever.extractMetadata(
                             MediaMetadataRetriever.METADATA_KEY_ALBUM
                         )?.takeIf { it.isNotBlank() && it!="<unknown>" }
+                        val after = documentObservation(context,uri)
+                        val stable = stableAcquiredDocumentObservation(before,after)
                         Song(
                             videoId=uriString,
                             title=title,
@@ -133,7 +140,10 @@ internal object A4AcquiredLocalSongs {
                             durationText="${duration/60000}:${((duration/1000)%60).toString().padStart(2,'0')}",
                             albumName=album,
                             localUri=uriString,
-                            localPath=null
+                            localPath=null,
+                            localDateModifiedSeconds=stable?.modifiedSeconds,
+                            localSizeBytes=stable?.sizeBytes,
+                            localMimeType=mime?.takeIf { it.startsWith("audio/") },
                         )
                     }finally{
                         retriever.release()
@@ -141,4 +151,39 @@ internal object A4AcquiredLocalSongs {
                 }.getOrNull()
             }
         }
+
+    /** Missing/unsupported provider columns are unknown, never fabricated. */
+    private fun documentObservation(context:Context, uri:Uri):AcquiredDocumentObservation? =
+        runCatching {
+            if (!DocumentsContract.isDocumentUri(context,uri)) return@runCatching null
+            context.contentResolver.query(
+                uri,
+                arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED, OpenableColumns.SIZE),
+                null,null,null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val modified = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val size = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (modified<0 || size<0 || cursor.isNull(modified) || cursor.isNull(size))
+                    return@use null
+                acquiredDocumentObservation(cursor.getLong(modified),cursor.getLong(size))
+            }
+        }.getOrNull()
 }
+
+/** Provider-reported facts only; never a cryptographic or musical identity proof. */
+internal data class AcquiredDocumentObservation(
+    val modifiedEpochMs:Long,
+    val sizeBytes:Long,
+) {
+    val modifiedSeconds:Long get() = modifiedEpochMs/1000L
+}
+
+internal fun acquiredDocumentObservation(modifiedEpochMs:Long,sizeBytes:Long):AcquiredDocumentObservation? =
+    if (modifiedEpochMs>=1000L && sizeBytes>0L)
+        AcquiredDocumentObservation(modifiedEpochMs,sizeBytes) else null
+
+internal fun stableAcquiredDocumentObservation(
+    before:AcquiredDocumentObservation?,
+    after:AcquiredDocumentObservation?,
+):AcquiredDocumentObservation? = before?.takeIf { it==after }
