@@ -92,6 +92,41 @@ class A0AppleMusicNativeEditionProofTest {
         return result
     }
 
+    @Test fun nativeIdentityDoesNotRequireMusicBrainzOrBarcode() = runBlocking {
+        val disabledMb=ProviderPolicyGate(policy(identity=false,mbEditorial=false))
+        val complete=lookup() as AppleMusicWebOutcome.Complete
+        val native=checkNotNull(A0AppleMusicSourceEditionProof.open(disabledMb) { true })
+        val withoutBarcode=AppleMusicWebOutcome.Complete(complete.value.copy(
+            identity=complete.value.identity.copy(upc=null)))
+        val edition=checkNotNull(native.project("br","101",withoutBarcode))
+        assertEquals("apple_music_web:br:album:101",edition.key)
+        assertEquals(listOf("apple_music_web:br:song:801","apple_music_web:br:song:802"),
+            edition.slots.map { it.key })
+        assertEquals(listOf(1 to 1,2 to 1),edition.slots.map { it.disc to it.track })
+        assertNull(edition.upc)
+        assertNotNull(native.project("br","101",withoutBarcode))
+        // A native snapshot must never pretend that an MB crosswalk exists.
+        assertNull(A0AppleMusicNativeEditionProof.open(disabledMb,"crosswalk") { true })
+    }
+
+    @Test fun nativeIdentityStillRejectsPartialChangedOrRevokedMembership() = runBlocking {
+        val gate=ProviderPolicyGate(policy(identity=false,mbEditorial=false))
+        val complete=lookup() as AppleMusicWebOutcome.Complete
+        fun fresh()=checkNotNull(A0AppleMusicSourceEditionProof.open(gate) { true })
+        assertNull(fresh().project("br","101",AppleMusicWebOutcome.Complete(
+            complete.value.copy(nativeTrackObservation=null))))
+        val native=fresh()
+        assertNotNull(native.project("br","101",complete))
+        val changed=AppleMusicWebOutcome.Complete(complete.value.copy(tracks=
+            listOf(complete.value.tracks[0],complete.value.tracks[1].copy(durationMillis=135000L))))
+        assertNull(native.project("br","101",changed))
+        assertNull(native.project("br","101",complete))
+        val revoked=fresh()
+        gate.replace(policy(apple=false,identity=false,mbEditorial=false))
+        gate.replace(policy(identity=false,mbEditorial=false))
+        assertNull(revoked.project("br","101",complete))
+    }
+
     @Test fun realNativePaginationProducesScopedAppleMusicProof() = runBlocking {
         val outcome = lookup() as AppleMusicWebOutcome.Complete
         val raw = checkNotNull(outcome.value.nativeTrackObservation)
