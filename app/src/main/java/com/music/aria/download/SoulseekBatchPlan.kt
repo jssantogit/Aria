@@ -90,6 +90,8 @@ internal object SoulseekBatchPlan {
         /** Catalog-only provenance; must not be treated as identity of downloaded bytes. */
         val sourceIdentity: A0ProviderEditionProof.CatalogSlotIdentity? = null,
         val nativeSlot: NativeSlot? = null,
+        /** A fresh direct MB release proof, admitted only with its original route ticket. */
+        val directMusicBrainzSource:Boolean=false,
     ) {
         /** A queue slot and a recording are different identities. Legacy
          * requests retain their original conservative source-ID fence. */
@@ -97,7 +99,9 @@ internal object SoulseekBatchPlan {
             ?.let { "musicbrainz:recording:${it.lowercase(java.util.Locale.ROOT)}" } ?: trackId
 
         fun canonicalMetadataMatches(): Boolean {
-            nativeSlot?.let { return prepared==null && sourceIdentity==null && it.matches(this) }
+            nativeSlot?.let { return !directMusicBrainzSource && prepared==null && sourceIdentity==null && it.matches(this) }
+            if(directMusicBrainzSource && (prepared?.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION ||
+                sourceIdentity!=null || prepared.intent.ids?.releaseMbid==null))return false
             val catalog=prepared ?: return sourceIdentity==null && !requiresCanonicalPreparation(trackId)
             if(sourceIdentity?.matches(catalog)==false)return false
             val intent=catalog.intent
@@ -174,6 +178,7 @@ internal object SoulseekBatchPlan {
                 entries.map { it.nativeSlot?.slot }==first.edition.slots
         }
         if(entries.size<=1)return true
+        if(entries.any { it.directMusicBrainzSource } && entries.any { !it.directMusicBrainzSource })return false
         val prepared=entries.mapNotNull { it.prepared }
         if(prepared.isEmpty())return true
         if(prepared.size!=entries.size || prepared.any {
