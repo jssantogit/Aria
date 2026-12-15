@@ -72,7 +72,8 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             val repo=CatalogLibraryLocalIdentityRepository(db)
             val mb=reference.copy(providerKey="musicbrainz",externalId=mbid)
             // Without the receipt-backed marker the catalog-only owner is not replaced.
-            assertEquals("catalog-owner",repo.trustedRecordingId(mb))
+            assertNull(repo.trustedRecordingId(mb))
+            assertEquals("catalog-owner",repo.trustedRecordingId(mb.copy(isrc=null)))
             assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,"old",local,mbid,mb) { true })
             assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,reference) { true })
             assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,mb) { true })

@@ -202,18 +202,21 @@ internal class A0AndroidAutoAcquisitionPort(
                 if(com.music.aria.download.A4CatalogReceiptCompatibility.conflicts(reference,
                         checkNotNull(ids.recordingMbid),tags,embedded?.recordingMbids.orEmpty()).isNotEmpty())
                     throw IOException("A4 received audio contradicts catalog reference")
-                val classified=kotlinx.coroutines.runBlocking {
-                    com.music.aria.download.A4CatalogAcquisitionReferences.classify(reference,
-                        checkNotNull(ids.releaseGroupMbid))
+                val hint=com.music.aria.download.A4AcquiredRequestHint.from(entry)
+                    ?:throw IOException("A4 catalog request not available")
+                val releaseId=checkNotNull(ids.releaseMbid)
+                val existing=com.music.aria.download.A4CatalogReleaseFolders.existing(app,releaseId)
+                val classified=if(existing!=null) reference else kotlinx.coroutines.runBlocking {
+                    com.music.aria.download.A4CatalogAcquisitionReferences.classify(reference,hint)
                 }
                 if(revoked(isCancelled))throw IOException("A4 publication cancelled")
-                val layout=classified.releaseLayout()
-                val folders=com.music.aria.download.A4CatalogReleaseFolders.assigned(app,
-                    checkNotNull(ids.releaseMbid),layout)
-                if(!com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,classified))
+                val assigned=com.music.aria.download.A4CatalogReleaseFolders.assigned(app,releaseId,classified)
+                val finalReference=assigned.applyTo(classified)
+                if(!com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,finalReference))
                     throw IOException("A4 catalog publication reference not durable")
-                com.music.aria.download.A4CatalogStorageLayout.plan(layout,classified.title,
-                    classified.track,classified.disc,safeName.substringAfterLast('.'),folders)
+                com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
+                    finalReference.title,finalReference.track,finalReference.disc,
+                    safeName.substringAfterLast('.'),assigned.directories)
             }
             destinationAttempted=true
             val published=A3AndroidAcquisitionLedger.publishStaged(
