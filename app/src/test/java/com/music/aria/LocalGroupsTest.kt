@@ -122,7 +122,8 @@ class LocalGroupsTest {
         val old = acquired("old", two, 1, 1).copy(localAcquisitionFingerprint = null)
         val collection = DownloadedCollection(id = "record", title = "Same Title", subtitle = "", thumbnailUrl = null, playlist = false, songs = listOf(a))
         val groups = LocalGroups.albumsOf("local:downloads", listOf(a,b,c,old), listOf(collection))
-        assertEquals(2, groups.count { it.downloadId == null })
+        assertEquals(3, groups.count { it.downloadId == null })
+        assertTrue(groups.any { it.downloadId == null && it.songs.singleOrNull()?.videoId == "old" })
         assertEquals(setOf("a","b"), groups.single { it.songs.size == 2 }.songs.map { it.videoId }.toSet())
         assertEquals(listOf("old"), LocalGroups.songsOf(LocalGroups.albumPageId("local:downloads", "Same Title"),
             listOf(a,b,c,old)).map { it.videoId })
