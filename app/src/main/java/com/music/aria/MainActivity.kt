@@ -5404,11 +5404,11 @@ private fun AriaApp(
                                         sourceCurrent && !showSettings &&
                                         !CastController.state.value.casting && !ListenTogether.state.value.inParty
                                 }
-                                if (reference != null && admitted()) {
+                                if (providerAtTap != null && active != null && reference != null && admitted()) {
                                     val sourceId = com.music.aria.ui.canonicalAppleChartRoute(
-                                        providerAtTap!!, row.country, false,
+                                        providerAtTap, row.country, false,
                                     )
-                                    val sourceLabel = "Top 100 · ${active!!.displayName}"
+                                    val sourceLabel = "Top 100 · ${active.displayName}"
                                     val preview = if (providerAtTap ==
                                         com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB &&
                                         com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
