@@ -35,6 +35,65 @@ class CatalogLibraryPlaybackGateTest {
             "content://local/1", null, null)
 
     @Test
+    fun amsCollectionUsesTenLocalFilesAndFortyExactPreviewsInSourceOrder() = runBlocking {
+        val refs = (1..50).map { ref.copy(externalId = "apple_music_web:br:song:$it") }
+        val previews = refs.map {
+            Song(videoId = it.externalId, title = it.title, artist = it.artist,
+                thumbnailUrl = null, isAudioPreview = true)
+        }
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { if (it.externalId.substringAfterLast(':').toInt() % 5 == 0) it.externalId else null },
+            browseSelected = { ids -> CanonicalBrowseLibrary(ids.flatMap { library(it).tracks }) },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        for (intent in CanonicalCollectionIntent.entries) {
+            val result = requireNotNull(gate.planCollection(refs, intent, false, amsPreviews = previews))
+            assertEquals(10, result.availableCount)
+            assertEquals(40, result.previewCount)
+            assertEquals(0, result.omittedOccurrences)
+            assertEquals(50, result.plan.entryCount)
+            assertEquals((0 until 50).filter { (it + 1) % 5 != 0 }, result.plan.amsPreviewSlots.map { it.index })
+            assertEquals(refs.filterIndexed { index, _ -> (index + 1) % 5 == 0 }.map { it.externalId },
+                result.plan.selections.map { it.catalogRecordingSourceId })
+            assertEquals(true, result.plan.validPreviewSlots())
+        }
+        val selected = requireNotNull(gate.planCollection(refs, CanonicalCollectionIntent.PLAY_NOW,
+            true, selectedIndex = 1, amsPreviews = previews))
+        assertEquals(49, selected.plan.entryCount)
+        assertEquals(refs[1].externalId, selected.plan.amsPreviewSlots.first().song.videoId)
+        assertEquals(0, selected.plan.amsPreviewSlots.first().index)
+        assertEquals(10, selected.availableCount)
+        assertEquals(40, selected.previewCount)
+        val localOnly = requireNotNull(gate.planCollection(refs, CanonicalCollectionIntent.PLAY_NOW, false))
+        assertEquals(10, localOnly.plan.entryCount)
+        assertEquals(40, localOnly.omittedOccurrences)
+    }
+
+    @Test
+    fun amsPreviewOnlyStillRequiresExactTrackAndSelectedOccurrence() = runBlocking {
+        val next = ref.copy(externalId = "apple_music_web:br:song:124")
+        val preview = Song(videoId = next.externalId, title = next.title, artist = next.artist,
+            thumbnailUrl = null, isAudioPreview = true)
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { null },
+            browseSelected = { error("Preview-only playback must not query local assets") },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        assertNull(gate.planCollection(listOf(ref, next), CanonicalCollectionIntent.PLAY_NOW,
+            true, selectedIndex = 0, amsPreviews = listOf(preview)))
+        val result = requireNotNull(gate.planCollection(listOf(ref, next), CanonicalCollectionIntent.PLAY_NOW,
+            true, selectedIndex = 1, amsPreviews = listOf(preview)))
+        assertEquals(0, result.availableCount)
+        assertEquals(1, result.previewCount)
+        assertEquals(1, result.omittedOccurrences)
+        assertEquals(next.externalId, result.plan.amsPreviewSlots.single().song.videoId)
+        assertNull(gate.planCollection(listOf(next), CanonicalCollectionIntent.PLAY_NOW,
+            false, amsPreviews = listOf(preview.copy(title = "Different version"))))
+        assertNull(gate.planCollection(listOf(next.copy(providerKey = "itunes")), CanonicalCollectionIntent.PLAY_NOW,
+            false, amsPreviews = listOf(preview)))
+    }
+
+    @Test
     fun exactProviderAliasWinsAndDoesNotRunTextMatching() = runBlocking {
         val gate = CatalogLibraryPlaybackGate(
             trustedRecordingId = { assertEquals(ref, it); "exact" },
