@@ -2,6 +2,7 @@ package com.music.aria.download
 
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.acquisition.a0.A0ProviderEditionProof
 
 /**
  * One album/EP/single release request becomes an ordered list of separate
@@ -73,6 +74,8 @@ internal object SoulseekBatchPlan {
         val album: String?,
         val durationSeconds: Int?,
         val prepared: A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = null,
+        /** Catalog-only provenance; must not be treated as identity of downloaded bytes. */
+        val sourceIdentity: A0ProviderEditionProof.CatalogSlotIdentity? = null,
     ) {
         /** A queue slot and a recording are different identities. Legacy
          * requests retain their original conservative source-ID fence. */
@@ -80,7 +83,8 @@ internal object SoulseekBatchPlan {
             ?.let { "musicbrainz:recording:${it.lowercase(java.util.Locale.ROOT)}" } ?: trackId
 
         fun canonicalMetadataMatches(): Boolean {
-            val catalog=prepared ?: return !requiresCanonicalPreparation(trackId)
+            val catalog=prepared ?: return sourceIdentity==null && !requiresCanonicalPreparation(trackId)
+            if(sourceIdentity?.matches(catalog)==false)return false
             val intent=catalog.intent
             return intent.origin==A0CanonicalAcquisitionIntent.Origin.CANONICAL_CATALOG &&
                 intent.ids?.recordingMbid!=null && intent.ids.releaseMbid!=null &&

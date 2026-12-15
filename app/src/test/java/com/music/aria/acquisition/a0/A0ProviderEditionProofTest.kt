@@ -80,6 +80,30 @@ class A0ProviderEditionProofTest {
                 val multiClaims=cross.claims.zip(multiSlots).map { (claim,slot) -> claim.copy(sourceKey=slot.key) }
                 assertNotNull(check(s=source.copy(slots=multiSlots),x=cross.copy(claims=multiClaims)))
             }
+            fun prepared(slot:A0ProviderEditionProof.CanonicalSlot,
+                releaseId:String=release,track:Int=slot.track):A0MusicBrainzAcquisitionCatalogReader.PreparedTrack {
+                val intent=A0CanonicalAcquisitionIntent.confirmedCatalog(
+                    "Fixture",A0CanonicalAcquisitionIntent.CanonicalIds(slot.recordingMbid,releaseId,group),
+                    listOf("Artist"),"Album",strictExactRelease=true,expectedDurationSeconds=180)
+                return A0MusicBrainzAcquisitionCatalogReader.PreparedTrack(slot.trackMbid,
+                    "Artist - Fixture",intent,"local-catalog-owner",
+                    mediumNumber=slot.disc,trackNumber=track)
+            }
+            val target=prepared(slots[1])
+            val identity=A0ProviderEditionProof.CatalogSlotIdentity.from(preview,target)!!
+            assertEquals(key.releaseKey,identity.sourceReleaseKey)
+            assertEquals(trackKey(2),identity.sourceSlotKey)
+            assertEquals(slots[1].trackMbid,identity.trackMbid)
+            assertEquals(slots[1].recordingMbid,identity.recordingMbid)
+            assertEquals(if(itunes||apple)trackKey(2) else null,identity.sourceRecordingKey)
+            val queueEntry=com.music.aria.download.SoulseekBatchPlan.fromPrepared(target)!!
+                .copy(sourceIdentity=identity)
+            assertTrue(queueEntry.canonicalMetadataMatches())
+            assertFalse(queueEntry.copy(prepared=prepared(slots[0])).canonicalMetadataMatches())
+            assertFalse(queueEntry.copy(prepared=null).canonicalMetadataMatches())
+            assertNull(A0ProviderEditionProof.CatalogSlotIdentity.from(preview,prepared(slots[1],group)))
+            assertNull(A0ProviderEditionProof.CatalogSlotIdentity.from(preview,prepared(slots[1],track=3)))
+            assertNull(A0ProviderEditionProof.CatalogSlotIdentity.from(preview,prepared(canonical(5))))
             assertFalse(preview.authorizesTransfer)
             assertFalse(preview.authorizesPublication)
             assertNull(check(s=source.copy(complete=false)))

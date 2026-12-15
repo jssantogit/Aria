@@ -22,6 +22,52 @@ internal object A0ProviderEditionProof {
     data class Claim(val sourceKey:String,val slot:CanonicalSlot,val evidence:Evidence)
     data class Crosswalk(val key:Key,val revision:String,val releaseMbid:String,
         val groupMbid:String,val claims:List<Claim>)
+    /**
+     * Source-owned catalog provenance, NOT a statement about received bytes.
+     * In particular a Discogs position is an edition slot, never a global
+     * recording ID. Only a checked complete crosswalk may project a slot.
+     */
+    class CatalogSlotIdentity private constructor(
+        val provider:Provider,val namespace:String,val sourceReleaseKey:String,
+        val sourceSlotKey:String,val recordingMbid:String,val releaseMbid:String,
+        val releaseGroupMbid:String,val trackMbid:String,val disc:Int,val track:Int,
+    ) {
+        val sourceRecordingKey:String? get() = when(provider) {
+            Provider.ITUNES,Provider.APPLE_MUSIC -> sourceSlotKey
+            Provider.DISCOGS -> null
+        }
+
+        fun matches(target:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack):Boolean {
+            val ids=target.intent.ids ?:return false
+            return target.scopeMatchesIntent &&
+                target.scope==A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION &&
+                target.intent.origin==A0CanonicalAcquisitionIntent.Origin.CANONICAL_CATALOG &&
+                ids.recordingMbid==recordingMbid && ids.releaseMbid==releaseMbid &&
+                ids.releaseGroupMbid==releaseGroupMbid && target.trackMbid==trackMbid &&
+                target.mediumNumber==disc && target.trackNumber==track
+        }
+
+        override fun toString()="CatalogSlotIdentity(redacted)"
+
+        companion object {
+            internal fun from(preview:Preview,
+                target:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack):CatalogSlotIdentity? {
+                val slot=preview.canonical.slots.singleOrNull { it.trackMbid==target.trackMbid }
+                    ?:return null
+                val claim=preview.crosswalk.claims.singleOrNull { it.slot==slot }
+                    ?:return null
+                val source=preview.source.slots.singleOrNull { it.key==claim.sourceKey }
+                    ?:return null
+                if(claim.evidence!=Evidence.VERIFIED_EDITION_AND_SLOT ||
+                    source.disc!=slot.disc || source.track!=slot.track)return null
+                val key=preview.source.key
+                return CatalogSlotIdentity(key.provider,key.namespace,key.releaseKey,source.key,
+                    slot.recordingMbid,preview.canonical.releaseMbid,preview.canonical.groupMbid,
+                    slot.trackMbid,slot.disc,slot.track).takeIf { it.matches(target) }
+            }
+        }
+    }
+
     class Preview private constructor(internal val source:Source,internal val canonical:Canonical,
         internal val crosswalk:Crosswalk) {
         val authorizesTransfer:Boolean get()=false

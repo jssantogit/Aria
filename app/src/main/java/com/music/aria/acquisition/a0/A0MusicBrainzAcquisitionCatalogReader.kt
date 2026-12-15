@@ -335,7 +335,18 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
                         !prepared.scopeMatchesIntent
                 } || !com.music.aria.download.SoulseekBatchPlan.scopesMatchBatch(local.entries))
                 return false
-            return action(local.entries)
+            // Keep the fresh source slot's identity in the actual admitted
+            // entry. This is catalog provenance only; later enrichment must
+            // still corroborate the exact durable local file before claiming IDs.
+            val enrichedEntries=local.entries.map { entry ->
+                val target=entry.prepared ?:return false
+                val sourceIdentity=A0ProviderEditionProof.CatalogSlotIdentity.from(fresh,target)
+                    ?:return false
+                entry.copy(sourceIdentity=sourceIdentity).takeIf { it.canonicalMetadataMatches() }
+                    ?:return false
+            }
+            if(!reader.providerObservationCurrent(current))return false
+            return action(enrichedEntries)
         }
 
         internal suspend fun revalidate(reader:A0MusicBrainzAcquisitionCatalogReader,
