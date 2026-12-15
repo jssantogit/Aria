@@ -77,7 +77,7 @@ internal object SoulseekBatchPlan {
         fun query()=SoulseekDownloadRouting.automaticQuery(slot.artist,slot.title,true)
         fun duration()=((slot.durationMs+500L)/1000L).toInt().takeIf { it in 15..7200 }
         fun matches(entry:Entry)=edition.slots.count { it==slot }==1 && slot.albumKey==edition.key &&
-            entry.trackId==slot.key && entry.query==query() && entry.album==edition.title &&
+            entry.trackId==slot.key && entry.query==query() && entry.album==edition.albumTitle &&
             duration()!=null && entry.durationSeconds==duration() && runCatching { target() }.isSuccess
     }
 
@@ -149,7 +149,7 @@ internal object SoulseekBatchPlan {
         quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):List<Entry>? {
         val entries=edition.slots.map { slot ->
             val native=NativeSlot(edition,slot,quality)
-            Entry(slot.key,native.query() ?:return null,edition.title,native.duration() ?:return null,
+            Entry(slot.key,native.query() ?:return null,edition.albumTitle,native.duration() ?:return null,
                 nativeSlot=native).takeIf { it.canonicalMetadataMatches() } ?:return null
         }
         return entries.takeIf { scopesMatchBatch(it) }
