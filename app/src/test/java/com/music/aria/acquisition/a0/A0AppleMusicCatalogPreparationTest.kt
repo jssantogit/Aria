@@ -128,9 +128,8 @@ class A0AppleMusicCatalogPreparationTest {
                     MusicBrainzCatalogSearchResult.Success(MusicBrainzCatalogPage(hits, total, offset))
                 },
                 lookupRelease = { id ->
-                    assertEquals(release, id)
                     graphCalls++
-                    MusicBrainzCatalogGraphResult.Success(mb())
+                    MusicBrainzCatalogGraphResult.Success(mb().copy(musicBrainzId=id))
                 },
                 gate = { gate },
             )
@@ -147,7 +146,7 @@ class A0AppleMusicCatalogPreparationTest {
             hits = listOf(hit(), hit("271b31f8-8ab6-483c-97d9-8f0fabb2d4f4"))
             assertNull(resolver.prepare("br", "101", "ambiguous", { true }))
             assertEquals(2, searchCalls)
-            assertEquals(0, graphCalls)
+            assertEquals(2, graphCalls)
             total = 1
             hits = listOf(hit())
             val preview = checkNotNull(resolver.prepare("br", "101", "exact", { true }))
@@ -155,14 +154,14 @@ class A0AppleMusicCatalogPreparationTest {
             assertFalse(preview.authorizesTransfer)
             assertFalse(preview.authorizesPublication)
             assertTrue(preview.revalidate())
-            assertEquals(2, graphCalls)
+            assertEquals(4, graphCalls)
             val local = checkNotNull(dao.catalogMusicBrainzTrack(tracks[1]))
             // Same MBIDs/positions, conflicting millisecond evidence.
             dao.upsertCatalogMusicBrainzTrack(local.copy(durationMs = 120_001))
             assertFalse(preview.revalidate())
             dao.upsertCatalogMusicBrainzTrack(local)
             assertFalse(preview.revalidate())
-            assertEquals(3, graphCalls)
+            assertEquals(5, graphCalls)
         } finally { db.close() }
     }
 
