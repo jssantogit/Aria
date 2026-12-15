@@ -30,6 +30,55 @@ class A3AcquisitionLedgerTest {
         j.advance(id,A3AcquisitionLedger.Phase.PUBLISHING)
     }
 
+    @Test fun nativeCatalogReceiptSurvivesRestartWithoutMusicBrainzIdentity() {
+        val store=MemoryStore()
+        val journal=A3AcquisitionLedger(store)
+        val target=A3AcquisitionLedger.NativeTarget("apple_music_web:br:album:101",
+            "apple_music_web:br:song:801",1,2)
+        val slot=A3AcquisitionLedger.AutomaticSlot(id1,target.recordingIdentity,
+            "Fixture Artist - Second","Fixture Album",nativeTarget=target)
+        journal.reserveAutomaticBatch(listOf(slot))
+        assertNotNull(journal.get(id1)?.nativeRequestDigest)
+        assertNull(journal.get(id1)?.canonicalRequestDigest)
+        assertFalse(checkNotNull(store.data).contains(target.slotKey))
+        assertNull(journal.publishedNativeRequest(target))
+        listOf(A3AcquisitionLedger.Phase.SEARCHING,A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+            A3AcquisitionLedger.Phase.SELECTED,A3AcquisitionLedger.Phase.TRANSFERRING,
+            A3AcquisitionLedger.Phase.STAGED,A3AcquisitionLedger.Phase.PUBLISHING).forEach {
+            journal.advance(id1,it)
+        }
+        journal.available(id1,"content://media/external/audio/media/52",128,"a".repeat(64))
+        val restarted=A3AcquisitionLedger(store)
+        assertEquals(id1,restarted.publishedNativeRequest(target)?.id)
+        assertNull(restarted.publishedNativeRequest(A3AcquisitionLedger.NativeTarget(
+            target.albumKey,target.slotKey,1,1)))
+        assertNull(restarted.publishedNativeRequest(A3AcquisitionLedger.NativeTarget(
+            "apple_music_web:br:album:102",target.slotKey,1,2)))
+        assertFalse(restarted.matchesPublishedRecording(id1,"11111111-1111-4111-8111-111111111111"))
+        try {
+            restarted.reserveAutomaticBatch(listOf(slot.copy(id=id2)))
+            fail("native identity must retain duplicate fence")
+        } catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+    }
+
+    @Test fun nativeTargetCannotMixStorefrontsOrInventMusicBrainzIdentity() {
+        try {
+            A3AcquisitionLedger.NativeTarget("apple_music_web:br:album:101",
+                "apple_music_web:us:song:801",1,2)
+            fail("mixed storefront")
+        } catch(_:IllegalArgumentException) {}
+        val journal=A3AcquisitionLedger(MemoryStore())
+        val target=A3AcquisitionLedger.NativeTarget("apple_music_web:br:album:101",
+            "apple_music_web:br:song:801",1,2)
+        try {
+            journal.reserveAutomaticBatch(listOf(A3AcquisitionLedger.AutomaticSlot(id1,
+                "11111111-1111-4111-8111-111111111111","Fixture Artist - Second",
+                "Fixture Album",nativeTarget=target)))
+            fail("different recording identity")
+        } catch(_:IllegalArgumentException) {}
+        assertTrue(journal.all().isEmpty())
+    }
+
     @Test fun durableStateSurvivesRecreationAndOnlyCompletePublicationHasUri() {
         val store=MemoryStore()
         val journal=A3AcquisitionLedger(store)
