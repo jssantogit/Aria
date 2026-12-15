@@ -4,6 +4,8 @@ import android.content.Context
 import com.music.aria.BuildConfig
 import com.music.aria.data.model.Song
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.acquisition.a0.A0AcquisitionDiagnostics
+import com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason
 import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
@@ -17,6 +19,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal object SoulseekDownloadAction {
     enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
 
+    private fun start(count:Int=1):Int=A0AcquisitionDiagnostics.newScope().also {
+        A0AcquisitionDiagnostics.emit(it,A0AcquisitionDiagnostics.Phase.ACTION_START,count=count)
+    }
+    private fun refused(scope:Int,reason:AdmissionReason) {
+        A0AcquisitionDiagnostics.emit(scope,A0AcquisitionDiagnostics.Phase.ACTION_REFUSED,reason)
+    }
+    private fun ready(scope:Int) {
+        A0AcquisitionDiagnostics.emit(scope,A0AcquisitionDiagnostics.Phase.ACTION_READY)
+    }
+
     /**
      * Explicit native edition preparation; may import a missing, verified
      * MusicBrainz graph, never media. This is not a menu-render prefetch
@@ -29,20 +41,30 @@ internal object SoulseekDownloadAction {
     ):com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview? =
         withContext(Dispatchers.IO) {
             val app=context.applicationContext
-            if(!userRequested || !A4AcquisitionAvailability.automatic ||
-                !A0AndroidAutoConsent.enabled(app) || !AppSettings.downloadsAllowedNow ||
-                com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
-                return@withContext null
-            val consentTicket=A0AndroidAutoConsent.capture(app) ?: return@withContext null
+            val scope=start()
+            val blocked=when {
+                !userRequested -> AdmissionReason.REQUEST_NOT_EXPLICIT
+                !A4AcquisitionAvailability.automatic -> AdmissionReason.BUILD_UNAVAILABLE
+                !A0AndroidAutoConsent.enabled(app) -> AdmissionReason.CONSENT_REQUIRED
+                !AppSettings.downloadsAllowedNow -> AdmissionReason.NETWORK_RESTRICTED
+                com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null ->
+                    AdmissionReason.INVALID_NATIVE_ROUTE
+                else -> null
+            }
+            if(blocked!=null) { refused(scope,blocked); return@withContext null }
+            val consentTicket=A0AndroidAutoConsent.capture(app) ?: run {
+                refused(scope,AdmissionReason.CONSENT_REQUIRED); return@withContext null
+            }
             try {
                 val gate=com.music.aria.data.providers.ProviderRuntime.gateOrNull()
-                    ?:return@withContext null
+                    ?:run { refused(scope,AdmissionReason.PROVIDER_GATE_MISSING); return@withContext null }
                 val lease=com.music.aria.data.providers.ProviderReadLease.acquire(gate,listOf(
                     com.music.aria.data.providers.ProviderCapability.DOWNLOAD to
                         com.music.aria.data.providers.ProviderKey("soulseek")
-                )) ?:return@withContext null
-                if(!com.music.aria.acquisition.a0.SoulseekActiveSession.bindDownloadPermission(gate))
-                    return@withContext null
+                )) ?:run { refused(scope,AdmissionReason.DOWNLOAD_PERMISSION_REQUIRED); return@withContext null }
+                if(!com.music.aria.acquisition.a0.SoulseekActiveSession.bindDownloadPermission(gate)) {
+                    refused(scope,AdmissionReason.DOWNLOAD_PERMISSION_REQUIRED); return@withContext null
+                }
                 val generation=com.music.aria.acquisition.a0.SoulseekActiveSession.generation()
                 val profile=AppSettings.downloadQualityProfile.value
                 val custom=AppSettings.downloadCustomOptions.value
@@ -67,9 +89,12 @@ internal object SoulseekDownloadAction {
                         expectedDownloadGeneration=generation,
                         expectedConsent=consentTicket,
                     )
-                }
+                }.also { if(it==null)refused(scope,AdmissionReason.NATIVE_PREPARATION_UNAVAILABLE) else ready(scope) }
             }catch(cancelled:CancellationException) { throw cancelled }
-            catch(_:Exception) { null }
+            catch(error:Exception) {
+                A0AcquisitionDiagnostics.emit(scope,A0AcquisitionDiagnostics.Phase.ACTION_REFUSED,
+                    A0AcquisitionDiagnostics.fault(error)); null
+            }
         }
 
     /**
@@ -129,20 +154,34 @@ internal object SoulseekDownloadAction {
         target:A0MusicBrainzAcquisitionCatalogReader.PreparedTrack,
         explicitTrackMbid:String?=null,
     ):Result {
+        val scope=start()
         if(target.scope!=A0MusicBrainzAcquisitionCatalogReader.Scope.RECORDING_IN_RELEASE_CONTEXT ||
-            !target.scopeMatchesIntent)return Result.UNSUPPORTED
-        if(!AppSettings.downloadsAllowedNow)return Result.NETWORK_RESTRICTED
+            !target.scopeMatchesIntent) {
+            refused(scope,AdmissionReason.CATALOG_SCOPE_MISMATCH); return Result.UNSUPPORTED
+        }
+        if(!AppSettings.downloadsAllowedNow) {
+            refused(scope,AdmissionReason.NETWORK_RESTRICTED); return Result.NETWORK_RESTRICTED
+        }
         val mbid=target.intent.ids?.recordingMbid ?:return Result.UNSUPPORTED
         if(explicitTrackMbid!=null && !target.trackMbid.equals(explicitTrackMbid,ignoreCase=true))
             return Result.REFUSED
-        val fresh=prepareCatalogRecording(context,mbid,explicitTrackMbid) ?:return Result.REFUSED
-        if(!target.matchesFresh(fresh))return Result.REFUSED
-        val entry=SoulseekBatchPlan.fromPrepared(fresh) ?:return Result.REFUSED
+        val fresh=prepareCatalogRecording(context,mbid,explicitTrackMbid) ?:run {
+            refused(scope,AdmissionReason.CATALOG_PREPARATION_UNAVAILABLE); return Result.REFUSED
+        }
+        if(!target.matchesFresh(fresh)) {
+            refused(scope,AdmissionReason.CATALOG_SLOT_CHANGED); return Result.REFUSED
+        }
+        val entry=SoulseekBatchPlan.fromPrepared(fresh) ?:run {
+            refused(scope,AdmissionReason.CATALOG_ENTRY_INVALID); return Result.REFUSED
+        }
         // Do not fabricate a source Song or mark the MBID as a verified local asset.
-        return if(Downloads.enqueueSoulseekAuto(context,listOf(entry))) Result.QUEUED else Result.REFUSED
+        return if(Downloads.enqueueSoulseekAuto(context,listOf(entry))) {
+            ready(scope); Result.QUEUED
+        } else { refused(scope,AdmissionReason.QUEUE_REJECTED); Result.REFUSED }
     }
 
     fun submit(context:Context,requested:List<Song>,from:DownloadTarget?,playing:Song?=null):Result {
+        val scope=start(requested.size)
         val pilot = A4AcquisitionAvailability.automatic
         // This synchronous entry has no canonical edition proof. Do not
         // discard a logical Recording/Release context to construct a legacy
@@ -152,7 +191,10 @@ internal object SoulseekDownloadAction {
                 SoulseekBatchPlan.requiresCanonicalPreparation(song.videoId) ||
                     SoulseekBatchPlan.requiresCanonicalPreparation(song.localUri) ||
                     SoulseekBatchPlan.requiresCanonicalPreparation(song.albumId)
-            })return Result.REFUSED
+            }) {
+            refused(scope,AdmissionReason.CANONICAL_PREPARATION_REQUIRED)
+            return Result.REFUSED
+        }
         val validIds = requested.all {
             it.videoId.isNotBlank() && it.videoId.length <= 180 &&
                 !it.videoId.any(Char::isISOControl)
@@ -196,11 +238,17 @@ internal object SoulseekDownloadAction {
             }
         }
         return when {
-            plan == null -> Result.UNSUPPORTED
-            !AppSettings.downloadsAllowedNow -> Result.NETWORK_RESTRICTED
-            !Downloads.enqueueSoulseekAuto(context, plan, requested) ->
-                Result.REFUSED
-            else -> Result.QUEUED
+            plan == null -> {
+                refused(scope,if(pilot)AdmissionReason.INVALID_REQUEST else AdmissionReason.BUILD_UNAVAILABLE)
+                Result.UNSUPPORTED
+            }
+            !AppSettings.downloadsAllowedNow -> {
+                refused(scope,AdmissionReason.NETWORK_RESTRICTED); Result.NETWORK_RESTRICTED
+            }
+            !Downloads.enqueueSoulseekAuto(context, plan, requested) -> {
+                refused(scope,AdmissionReason.QUEUE_REJECTED); Result.REFUSED
+            }
+            else -> { ready(scope); Result.QUEUED }
         }
     }
 }
