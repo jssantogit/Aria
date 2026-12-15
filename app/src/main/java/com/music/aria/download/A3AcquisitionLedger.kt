@@ -65,6 +65,10 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val pendingContentUri:String?=null,
         /** Other provider identities observed for the same uncertain SAF destination. */
         val destinationUriAliases:List<String> = emptyList(),
+        /** Native source provenance, independently of an optional MB crosswalk. */
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+        val nativeRequestDigest:String?=null,
     )
 
     /** Input exists only during explicit admission, never in A3 persistence. */
@@ -75,6 +79,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val album:String?,
         val compatibilityRecordingIds:List<String> = emptyList(),
         val canonicalTarget:CanonicalTarget?=null,
+        val nativeTarget:NativeTarget?=null,
     )
 
     class CanonicalTarget(val recordingMbid:String,val releaseMbid:String,
@@ -83,6 +88,21 @@ internal class A3AcquisitionLedger(private val store:Store) {
             .all { OPAQUE_ID.matches(it.lowercase(Locale.ROOT)) }) }
         val recordingIdentity:String get()="musicbrainz:recording:${recordingMbid.lowercase(Locale.ROOT)}"
         override fun toString()="CanonicalTarget(redacted)"
+    }
+
+    /** Exact native catalog identity, not an inferred MBID or audio proof. */
+    class NativeTarget(
+        val albumKey:String,val slotKey:String,val disc:Int,val track:Int,
+    ) {
+        init {
+            val album=Regex("^apple_music_web:([a-z]{2}):album:([1-9][0-9]{0,11})$")
+                .matchEntire(albumKey)
+            require(album!=null && Regex("^apple_music_web:"+album.groupValues[1]+
+                ":song:[1-9][0-9]{0,11}$").matches(slotKey))
+            require(disc in 1..999 && track in 1..9999)
+        }
+        val recordingIdentity:String get()=slotKey
+        override fun toString()="NativeTarget(redacted)"
     }
 
     /** Safe for UI presentation: never contains the ID, query or peer path. */
@@ -130,6 +150,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 slot.recordingId.length<=180 &&
                 !slot.recordingId.any { it.isISOControl() } &&
                 (slot.canonicalTarget==null || slot.recordingId==slot.canonicalTarget.recordingIdentity) &&
+                (slot.nativeTarget==null || (slot.canonicalTarget==null &&
+                    slot.recordingId==slot.nativeTarget.recordingIdentity)) &&
                 slot.compatibilityRecordingIds.size<=MAX_COMPATIBILITY_IDS &&
                 slot.compatibilityRecordingIds.all { it.isNotBlank() && it.length<=180 &&
                     !it.any(Char::isISOControl) } &&
@@ -149,6 +171,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
                     salt,"release",slot.query,slot.album.orEmpty()),
                 autoBatchId=requests.first().id,
                 canonicalRequestDigest=slot.canonicalTarget?.let { canonicalDigest(salt,it) },
+                nativeRequestDigest=slot.nativeTarget?.let { nativeDigest(salt,it) },
                 autoCompatibilityDigests=slot.compatibilityRecordingIds.map {
                     fingerprint(salt,"recording",it)
                 }.distinct().filterNot { it==fingerprint(salt,"recording",slot.recordingId) },
@@ -291,6 +314,20 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val digest=canonicalDigest(salt,target)
         items.values.singleOrNull { it.phase==Phase.AVAILABLE &&
             it.canonicalRequestDigest==digest &&
+            it.autoRecordingDigest==fingerprint(salt,"recording",target.recordingIdentity) &&
+            it.publishedByteDigest!=null }
+    }
+
+    private fun nativeDigest(salt:String,target:NativeTarget):String =
+        fingerprint(salt,"native-catalog-request-v1",target.albumKey,target.slotKey,
+            target.disc.toString(),target.track.toString())
+
+    /** Retrieve exact native request provenance only after durable publication. */
+    fun publishedNativeRequest(target:NativeTarget):Entry?=synchronized(lock) {
+        val salt=autoSalt ?:return@synchronized null
+        val digest=nativeDigest(salt,target)
+        items.values.singleOrNull { it.phase==Phase.AVAILABLE &&
+            it.nativeRequestDigest==digest &&
             it.autoRecordingDigest==fingerprint(salt,"recording",target.recordingIdentity) &&
             it.publishedByteDigest!=null }
     }
@@ -554,6 +591,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
             (decoded.autoSalt==null && decoded.jobs.any {
                 it.autoRecordingDigest!=null || it.autoReleaseDigest!=null ||
                     it.autoCompatibilityDigests.isNotEmpty() || it.canonicalRequestDigest!=null ||
+                    it.nativeRequestDigest!=null ||
                     it.publishedByteDigest!=null
             }) ||
             decoded.jobs.any { !validId(it.id) ||
@@ -566,6 +604,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
                     !DIGEST.matches(it.autoReleaseDigest)) ||
                 (it.canonicalRequestDigest!=null && (it.autoRecordingDigest==null ||
                     !DIGEST.matches(it.canonicalRequestDigest))) ||
+                (it.nativeRequestDigest!=null && (it.autoRecordingDigest==null ||
+                    it.canonicalRequestDigest!=null || !DIGEST.matches(it.nativeRequestDigest))) ||
                 (it.publishedByteDigest!=null && (it.phase!=Phase.AVAILABLE ||
                     !DIGEST.matches(it.publishedByteDigest))) ||
                 (it.autoCompatibilityDigests.isNotEmpty() && it.autoRecordingDigest==null) ||
