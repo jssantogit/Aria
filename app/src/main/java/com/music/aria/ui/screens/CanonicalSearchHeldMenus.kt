@@ -24,6 +24,14 @@ import com.music.aria.ui.components.SongActionsPresentation
 import dev.chrisbanes.haze.HazeState
 import org.jetbrains.compose.resources.stringResource
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import android.widget.Toast
+import kotlinx.coroutines.launch
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.download.SoulseekDownloadAction
+
 /** Public catalog metadata is not an audio source, regardless of a Room hit. */
 internal fun canonicalSearchHeldQueueAllowed(@Suppress("UNUSED_PARAMETER") row: CanonicalCatalogSearchRow): Boolean =
     false
@@ -79,6 +87,18 @@ internal fun CanonicalSearchHeldMenus(
     }
     val catalogPins by catalogRepository.pins.collectAsStateWithLifecycle()
     val publicPins by publicRepository.pins.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val recordingMbid = catalogRow?.takeIf { it.kind == CanonicalSearchKind.RECORDING }?.musicBrainzId
+    val trackMbid = catalogRow?.takeIf { it.kind == CanonicalSearchKind.RECORDING }?.trackMbid
+    val prepared by produceState<Pair<String?,A0MusicBrainzAcquisitionCatalogReader.PreparedTrack>?>(
+        null, context, recordingMbid, trackMbid,
+    ) {
+        value = null
+        if(recordingMbid!=null) value = SoulseekDownloadAction.prepareCatalogRecording(context, recordingMbid,trackMbid)
+            ?.let { trackMbid to it }
+    }
+    var submitting by remember(recordingMbid,trackMbid) { mutableStateOf(false) }
+
 
     // A metadata row alone grants nothing. On this explicit hold only, probe
     // the same local-only planner used by the eventual revalidated action.
@@ -117,6 +137,11 @@ internal fun CanonicalSearchHeldMenus(
             subtitle = row.subtitle.orEmpty().take(240),
             artworkUrl = trustedCatalogMetadataPinArtwork(row.artworkUri),
         )
+        val downloadTarget=prepared?.takeIf { it.first==row.trackMbid }?.second?.takeIf {
+            row.kind==CanonicalSearchKind.RECORDING &&
+                it.intent.ids?.recordingMbid.equals(row.musicBrainzId,ignoreCase=true) &&
+                (row.trackMbid==null || it.trackMbid.equals(row.trackMbid,ignoreCase=true))
+        }
         fun playbackAction(intent: CanonicalCollectionIntent): (() -> Unit)? {
             val execute = onCatalogTrackPlayback ?: return null
             if (!localPlaybackAvailable || !verified || row.kind != CanonicalSearchKind.RECORDING) return null
@@ -156,7 +181,21 @@ internal fun CanonicalSearchHeldMenus(
             onShare = if (verified) {
                 { onDismissCatalog(); onShareCatalog(row) }
             } else null,
-            // Downloads remain out of scope; playback uses the local planner.
+            onDownloadTrack = if(downloadTarget!=null && !submitting) ({
+                submitting=true
+                scope.launch {
+                    try {
+                        val result=SoulseekDownloadAction.submitCatalogRecording(context,downloadTarget,row.trackMbid)
+                        val message=when(result) {
+                            SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
+                            SoulseekDownloadAction.Result.NETWORK_RESTRICTED -> "Download bloqueado pela opção Somente Wi-Fi."
+                            else -> "Não foi possível iniciar o download."
+                        }
+                        Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+                        if(result==SoulseekDownloadAction.Result.QUEUED)onDismissCatalog()
+                    } finally { submitting=false }
+                }
+            }) else null,
         )
     }
 

@@ -127,6 +127,13 @@ internal data class DiscogsNativeTrack(
     val durationMs: Long? = null,
 )
 
+/** Strict flat raw-track observation for acquisition only. It does not
+ * establish a cross-provider match or a global Discogs recording identity. */
+internal data class DiscogsAcquisitionTrackObservation(
+    val rawRows: Int,
+    val explicitFlatTrackRows: Int,
+)
+
 internal data class DiscogsRecord(
     val link: DiscogsLink,
     val title: String,
@@ -147,6 +154,7 @@ internal data class DiscogsRecord(
     val nativeTracklistIncomplete: Boolean = false,
     /** Exact edition date only; incomplete dates never become January 1. */
     val releasedDate: String? = null,
+    val acquisitionTrackObservation: DiscogsAcquisitionTrackObservation? = null,
 ) {
     val attributionUrl: String get() = link.attributionUrl
     val displayTracks: List<DiscogsNativeTrack> get() =
@@ -299,6 +307,19 @@ internal object DiscogsRecordParser {
                 title = title,
                 nativeTracklist = nativeTracks.tracks,
                 nativeTracklistIncomplete = nativeTracks.incomplete,
+                acquisitionTrackObservation = DiscogsAcquisitionTrackObservation(
+                    rawRows = tracks.size,
+                    explicitFlatTrackRows = tracks.count { row ->
+                        val type = row["type_"] as? JsonPrimitive
+                        val position = row["position"] as? JsonPrimitive
+                        val children = row["sub_tracks"]
+                        type?.isString == true && type.contentOrNull == "track" &&
+                            position?.isString == true &&
+                            Regex("^[1-9][0-9]{0,3}(?:-[1-9][0-9]{0,3})?$")
+                                .matches(position.contentOrNull.orEmpty()) &&
+                            (children == null || (children is JsonArray && children.isEmpty()))
+                    },
+                ),
                 releasedDate = obj.clean("released", 10)?.takeIf { value ->
                     value.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) &&
                         runCatching { java.time.LocalDate.parse(value) }.isSuccess
