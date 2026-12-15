@@ -25,7 +25,7 @@ internal data class A4AcquiredNativeRequestHint(
             A4AcquiredNativeRequestHint? {
             val native=entry.nativeSlot ?:return null
             if(!entry.canonicalMetadataMatches() || reference.title!=native.slot.title ||
-                reference.artist!=native.slot.artist || reference.album!=native.edition.title ||
+                reference.artist!=native.slot.artist || reference.album!=native.edition.albumTitle ||
                 reference.albumArtist!=native.edition.artist ||
                 reference.track!=native.slot.track || reference.disc!=native.slot.disc ||
                 reference.durationMs!=native.slot.durationMs)return null
