@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.music.aria.data.model.Song
+import com.music.aria.data.model.AcquiredCatalogBibliography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -56,11 +57,12 @@ internal object A4AcquiredCatalogMetadata {
             catch(_:Exception) { null } ?:return@map song
             // This also supplies a usable fingerprint for SAF documents
             // without modification timestamps. It is recomputed at scan.
-            project(song,checkNotNull(hint.catalog),receipt.assetFingerprint)
+            project(song,checkNotNull(hint.catalog),receipt.assetFingerprint,hint)
         }
     }
 
-    internal fun project(song:Song,reference:A4CatalogAcquisitionReference,fingerprint:String):Song =
+    internal fun project(song:Song,reference:A4CatalogAcquisitionReference,fingerprint:String,
+        hint:A4AcquiredRequestHint?=null):Song =
         song.copy(
             title=reference.title,
             artist=reference.artist,
@@ -68,5 +70,16 @@ internal object A4AcquiredCatalogMetadata {
             trackNumber=reference.track ?:song.trackNumber,
             thumbnailUrl=reference.artworkUri ?:song.thumbnailUrl,
             localAcquisitionFingerprint=fingerprint,
+            acquiredCatalogBibliography=AcquiredCatalogBibliography(
+                recordingMbid=hint?.recordingMbid,releaseMbid=hint?.releaseMbid,
+                trackMbid=hint?.trackMbid,groupMbid=hint?.groupMbid,
+                albumArtist=reference.albumArtist,discNumber=reference.disc,
+                releaseType=reference.releaseType,releaseDate=reference.releaseDate,
+                originalReleaseDate=reference.originalReleaseDate,genres=reference.genres,
+                trackArtistMbids=reference.trackArtistMbids,albumArtistMbids=reference.albumArtistMbids,
+                trackArtistNames=reference.trackArtistNames,albumArtistNames=reference.albumArtistNames,
+                sourceProvider=hint?.sourceProvider,sourceAlbumId=hint?.sourceReleaseKey,
+                sourceTrackId=hint?.sourceSlotKey,
+            ),
         )
 }

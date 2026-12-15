@@ -98,7 +98,7 @@ internal object A4AcquiredRequestHints {
             val row=ledger.get(id)
             row==null || row.phase in setOf(
                 A3AcquisitionLedger.Phase.CANCELLED,A3AcquisitionLedger.Phase.FAILED,
-                A3AcquisitionLedger.Phase.INTERRUPTED,A3AcquisitionLedger.Phase.RECONCILE)
+                A3AcquisitionLedger.Phase.INTERRUPTED)
         }
         if(obsolete.isNotEmpty()) {
             val edit=store.edit()

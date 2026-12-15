@@ -40,6 +40,11 @@ internal data class A4CatalogAcquisitionReference(
     val genres:List<String> = emptyList(),
     val recordingTitle:String=title,
     val recordingArtist:String=artist,
+    val trackArtistMbids:List<String> = emptyList(),
+    val albumArtistMbids:List<String> = emptyList(),
+    val trackArtistNames:List<String> = emptyList(),
+    val albumArtistNames:List<String> = emptyList(),
+    val originalReleaseDate:String?=null,
 ) {
     fun releaseLayout()=A4CatalogStorageLayout.Release(genre,subgenre,albumArtist,
         releaseType,album,multiDisc)
@@ -71,6 +76,10 @@ internal object A4CatalogAcquisitionReferences {
                 ?:return@withTransaction null
             val groupRow=dao.catalogReleaseGroup(groupId) ?:return@withTransaction null
             val discs=dao.catalogMusicBrainzTracks(row.releaseId).map { it.mediumNumber }.distinct()
+            val recordingCredits=dao.musicBrainzRecordingArtistCredits(row.recordingId)
+                .sortedBy { it.position }
+            val releaseCredits=dao.musicBrainzReleaseArtistCredits(row.releaseId)
+                .sortedBy { it.position }
             A4CatalogAcquisitionReference(
                 row.title,artist,checkNotNull(intent.requestedAlbum),
                 selection.release.artistDisplay?.takeIf(String::isNotBlank)
@@ -78,6 +87,11 @@ internal object A4CatalogAcquisitionReferences {
                 row.durationMs,row.trackNumber,row.mediumNumber,
                 discs.any { it>1 },groupRow.primaryType,selection.release.releaseDate,
                 edition.artworkUri,recordingTitle=base.title,recordingArtist=base.artistDisplay,
+                trackArtistMbids=recordingCredits.map { it.musicBrainzArtistId },
+                albumArtistMbids=releaseCredits.map { it.musicBrainzArtistId },
+                trackArtistNames=recordingCredits.map { it.name },
+                albumArtistNames=releaseCredits.map { it.name },
+                originalReleaseDate=groupRow.firstReleaseDate,
             )
         }
 

@@ -21,6 +21,29 @@ data class ArtistRef(
     val browseId: String? = null,
 )
 
+/** Bibliographic facts inherited from an explicitly acquired catalog slot.
+ * Independent of audio codec/quality and of physical embedded tags.
+ */
+data class AcquiredCatalogBibliography(
+    val recordingMbid:String?=null,
+    val releaseMbid:String?=null,
+    val trackMbid:String?=null,
+    val groupMbid:String?=null,
+    val albumArtist:String?=null,
+    val discNumber:Int?=null,
+    val releaseType:String?=null,
+    val releaseDate:String?=null,
+    val originalReleaseDate:String?=null,
+    val genres:List<String> = emptyList(),
+    val trackArtistMbids:List<String> = emptyList(),
+    val albumArtistMbids:List<String> = emptyList(),
+    val trackArtistNames:List<String> = emptyList(),
+    val albumArtistNames:List<String> = emptyList(),
+    val sourceProvider:String?=null,
+    val sourceAlbumId:String?=null,
+    val sourceTrackId:String?=null,
+)
+
 /** A playable YouTube Music track. */
 data class Song(
     val videoId: String,
@@ -160,6 +183,7 @@ data class Song(
     val catalogRecordingSourceId: String? = null,
     /** Set by the Android acquisition scanner only after exact A3 receipt verification. */
     val localAcquisitionFingerprint: String? = null,
+    val acquiredCatalogBibliography: AcquiredCatalogBibliography? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

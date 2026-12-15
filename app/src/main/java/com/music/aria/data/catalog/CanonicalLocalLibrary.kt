@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import androidx.room.withTransaction
 import com.music.aria.data.LocalMediaRepository
 import com.music.aria.data.model.Song
+import com.music.aria.data.model.AcquiredCatalogBibliography
 import com.music.aria.playback.AmsPreviewRoute
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.diagnostics.DiagnosticCategory
@@ -133,7 +134,14 @@ internal object CanonicalLocalLibrary {
                 dao.deleteReleaseTrackSourcesForRecording(recordingId, LOCAL_TAGS_PROVIDER)
                 dao.deleteLocalOnlyReleaseTracksForRecording(recordingId, LOCAL_TAGS_PROVIDER)
                 candidate.albumTitle?.let { albumTitle ->
-                    val releaseEvidenceKey = localReleaseEvidenceKey(
+                    val bibliography=candidate.acquiredBibliography
+                    // Local projection remains a local release, not an extra
+                    // MusicBrainz edition slot or an overwrite of catalog rows.
+                    // Exact edition keys unite compilation tracks and distinguish
+                    // homonymous or deluxe editions with the same display label.
+                    val releaseEvidenceKey = bibliography?.releaseMbid?.let {
+                        "acquired-edition:$it"
+                    } ?: localReleaseEvidenceKey(
                         albumTitle = albumTitle,
                         artistDisplay = candidate.artistDisplay,
                     )
@@ -147,7 +155,7 @@ internal object CanonicalLocalLibrary {
                         ReleaseEntity(
                             id = releaseId,
                             title = albumTitle,
-                            artistDisplay = candidate.artistDisplay,
+                            artistDisplay = bibliography?.albumArtist ?:candidate.artistDisplay,
                             artworkUri = candidate.artworkUri,
                         ),
                     )
@@ -205,13 +213,25 @@ internal object CanonicalLocalLibrary {
                 }
             }
 
+            val scannedByUri=scannedSongs.filter { it.localAcquisitionFingerprint!=null }
+                .associateBy { it.localUri }
             orderLocalRows(
                 dao.localRows(
                     localProvider = LOCAL_MEDIASTORE_PROVIDER,
                     youtubeProvider = YOUTUBE_PROVIDER,
                     recordingEntityType = RECORDING_ENTITY_TYPE,
                 ),
-            ).map(CanonicalLocalRow::toLegacySong)
+            ).map { row ->
+                val base=row.toLegacySong()
+                val scanned=scannedByUri[row.uri]
+                if(scanned?.acquiredCatalogBibliography!=null)base.copy(
+                    acquiredCatalogBibliography=scanned.acquiredCatalogBibliography,
+                    localAcquisitionFingerprint=scanned.localAcquisitionFingerprint,
+                    localMimeType=scanned.localMimeType,
+                    localSizeBytes=scanned.localSizeBytes,
+                    localBitrateBps=scanned.localBitrateBps,
+                ) else base
+            }
         }
 
     internal fun candidateFromLegacySong(song: Song): LocalMediaCandidate? {
@@ -235,6 +255,8 @@ internal object CanonicalLocalLibrary {
             dateAddedSeconds = song.localDateAddedSeconds,
             dateModifiedSeconds = song.localDateModifiedSeconds,
             trackNumber = song.trackNumber,
+            acquiredBibliography=song.acquiredCatalogBibliography
+                ?.takeIf { song.localAcquisitionFingerprint?.matches(Regex("a4-receipt:[0-9a-f]{64}"))==true },
             genres = normalizedLocalTagList(song.localGenres),
             moods = normalizedLocalTagList(song.localMoods),
             bpms = normalizedLocalBpmList(song.localBpms),
@@ -457,6 +479,7 @@ internal data class LocalMediaCandidate(
     val localGenre: String? = null,
     val localBitrateBps: Long? = null,
     val localMimeType: String? = null,
+    val acquiredBibliography:AcquiredCatalogBibliography?=null,
 )
 
 internal data class MediaStoreSourceLookup(
