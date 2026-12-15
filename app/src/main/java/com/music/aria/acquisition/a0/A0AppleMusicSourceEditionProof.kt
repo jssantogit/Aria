@@ -12,6 +12,8 @@ import com.music.aria.data.providers.ProviderPolicyGate
 import com.music.aria.data.providers.ProviderReadLease
 import kotlinx.coroutines.CancellationException
 import java.util.Collections
+import com.music.aria.download.A4CatalogAcquisitionReference
+import com.music.aria.download.A4CatalogAcquisitionReferences
 
 /**
  * Native AMS identity and exact album membership, independent of any MBID.
@@ -42,7 +44,14 @@ internal class A0AppleMusicSourceEditionProof private constructor(
         val releaseDate:String?,
         val upc:String?,
         val slots:List<Slot>,
+        val genres:List<String> = emptyList(),
+        val releaseType:String?=null,
     ) {
+        fun reference(slot:Slot):A4CatalogAcquisitionReference = A4CatalogAcquisitionReferences.classified(
+            A4CatalogAcquisitionReference(slot.title,slot.artist,title,artist,slot.durationMs,
+                slot.track,slot.disc,slots.any { it.disc>1 },releaseType,releaseDate,null,
+                genres=genres,trackArtistNames=listOf(slot.artist),albumArtistNames=listOf(artist)),
+            genres.map { it to 1 })
         override fun toString()="NativeAppleEdition(redacted)"
     }
 
@@ -87,7 +96,13 @@ internal class A0AppleMusicSourceEditionProof private constructor(
                     Slot(row.scopedId,identity.scopedId,row.title,checkNotNull(row.artistName),
                         checkNotNull(row.discNumber),checkNotNull(row.trackNumber),
                         checkNotNull(row.durationMillis),row.isrc)
-                }))
+                }), Collections.unmodifiableList(identity.genreNames.toList()),
+                when {
+                    identity.title.endsWith(" - EP",true) -> "EP"
+                    identity.title.endsWith(" - Single",true) || identity.isSingle==true -> "Single"
+                    identity.isSingle==false -> "Album"
+                    else -> null
+                })
         }
         if(edition==null || !isCurrent() || retained?.let { it!=edition }==true) {
             revoked=true
@@ -141,7 +156,8 @@ internal class A0AppleMusicSourceEditionProof private constructor(
                 })return null
             fun freeze(item:AppleMusicWebItem)=item.copy(
                 artworkUrl=null,previewUrl=null,editorialTallHeroUrl=null,
-                editorialMotionUrl=null,editorialMotionFallbackUrl=null,genreNames=emptyList())
+                editorialMotionUrl=null,editorialMotionFallbackUrl=null,
+                genreNames=if(requireBarcode)emptyList() else Collections.unmodifiableList(item.genreNames.toList()))
             return album.copy(identity=freeze(identity),
                 tracks=rows.sortedWith(compareBy({it.discNumber},{it.trackNumber})).map(::freeze),
                 artists=emptyList())
