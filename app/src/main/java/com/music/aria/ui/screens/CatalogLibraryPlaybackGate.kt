@@ -3,6 +3,10 @@ package com.music.aria.ui.screens
 import com.music.aria.data.catalog.CanonicalBrowseLibrary
 import com.music.aria.data.catalog.SpotifyCanonicalAssetCandidate
 import com.music.aria.playback.CanonicalCollectionIntent
+import com.music.aria.playback.CanonicalAmsPreviewSlot
+import com.music.aria.playback.CanonicalCollectionSelection
+import com.music.aria.playback.AmsPreviewRoute
+import com.music.aria.data.model.Song
 import com.music.aria.playback.CanonicalCollectionIntentPlan
 import com.music.aria.playback.CanonicalCollectionIntentPlanner
 import com.music.aria.playback.CollectionIntentRejection
@@ -130,8 +134,21 @@ internal class CatalogLibraryPlaybackGate(
         requireFirst: Boolean,
         shuffle: Boolean = false,
         selectedIndex: Int? = if (requireFirst) 0 else null,
+        amsPreviews: List<Song> = emptyList(),
     ): CatalogLibraryCollectionPlan? {
         if (references.isEmpty() || references.size > CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE) return null
+        // Only exact AMS source rows may supply their own preview. Other
+        // providers remain local-only; no cross-catalog or title fallback.
+        val previewsById = amsPreviews.filter {
+            it.isAudioPreview && AmsPreviewRoute.fromScopedId(it.videoId) != null &&
+                it.localUri == null && it.localPath == null && it.title.isNotBlank()
+        }.groupBy { it.videoId }.mapValues { (_, rows) -> rows.distinct().singleOrNull() }
+        fun previewAt(index: Int): Song? = references[index].let { reference ->
+            if (reference.providerKey != "apple_music_web") null
+            else previewsById[reference.externalId]?.takeIf {
+                it.title == reference.title && it.artist == reference.artist
+            }
+        }
         val memo = mutableMapOf<CatalogLibraryTrackReference, String?>()
         val resolved = references.map { reference ->
             if (reference !in memo) {
@@ -139,13 +156,14 @@ internal class CatalogLibraryPlaybackGate(
             }
             memo[reference]
         }
-        if (selectedIndex != null && (selectedIndex !in resolved.indices || resolved[selectedIndex] == null)) {
+        if (selectedIndex != null && (selectedIndex !in resolved.indices ||
+                (resolved[selectedIndex] == null && previewAt(selectedIndex) == null))) {
             traceOutcome("selected_unlinked")
             return null
         }
         val ids = resolved.filterNotNull().distinct()
-        if (ids.isEmpty()) return null
-        val snapshot = browseSelected(ids)
+        if (ids.isEmpty() && references.indices.none { previewAt(it) != null }) return null
+        val snapshot = if (ids.isEmpty()) CanonicalBrowseLibrary.EMPTY else browseSelected(ids)
         val library = CanonicalBrowseLibrary(snapshot.tracks.map { row ->
             row.copy(availableAssets = row.availableAssets.filter {
                 it.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER
@@ -153,9 +171,12 @@ internal class CatalogLibraryPlaybackGate(
         })
         val planned = planner.preview(ids, intent, library, preferSingleLocalCopy = true)
         val selected = planned.selections
-        if (selected.isEmpty()) { traceOutcome("collection_unavailable"); return null }
+        if (selected.isEmpty() && references.indices.none { previewAt(it) != null }) {
+            traceOutcome("collection_unavailable"); return null
+        }
         val selectedById = selected.associateBy { it.recordingId }
-        if (selectedIndex != null && resolved[selectedIndex]?.let { it in selectedById } != true) {
+        if (selectedIndex != null && resolved[selectedIndex]?.let { it in selectedById } != true &&
+            previewAt(selectedIndex) == null) {
             traceOutcome("selected_unavailable")
             return null
         }
@@ -172,6 +193,31 @@ internal class CatalogLibraryPlaybackGate(
         // Only the suffix is inserted after the selected song in the existing queue.
         // The availability count, however, always describes the complete source membership.
         val availableOccurrences = resolved.count { it != null && it in selectedById }
+        val previewOccurrences = references.indices.count {
+            resolved[it]?.let(selectedById::containsKey) != true && previewAt(it) != null
+        }
+        if (previewOccurrences > 0) {
+            val seenLocal = HashSet<String>()
+            val queue = references.indices.drop(selectedIndex ?: 0).mapNotNull { index ->
+                val local = resolved[index]?.let(selectedById::get)
+                if (local != null) {
+                    if (!seenLocal.add(local.recordingId)) null
+                    else MixedOccurrence(local.copy(catalogRecordingSourceId = references[index].sourceRecordingRoute()), null)
+                } else previewAt(index)?.let { MixedOccurrence(null, it) }
+            }.let { if (shuffle && selectedIndex == null) it.shuffled() else it }
+            if (queue.isEmpty()) return null
+            val localSelections = queue.mapNotNull { it.local }
+            val slots = queue.mapIndexedNotNull { index, occurrence ->
+                occurrence.preview?.let { CanonicalAmsPreviewSlot(index, it) }
+            }
+            traceOutcome("collection_mixed_ready")
+            return CatalogLibraryCollectionPlan(
+                plan = planned.copy(selections = localSelections, rejected = emptyList(), amsPreviewSlots = slots),
+                omittedOccurrences = references.size - availableOccurrences - previewOccurrences,
+                availableCount = availableOccurrences,
+                previewCount = previewOccurrences,
+            )
+        }
         val ordered = when {
             selectedIndex != null -> resolved.drop(selectedIndex).filterNotNull().distinct()
                 .mapNotNull(selectedById::get)
@@ -193,6 +239,8 @@ internal class CatalogLibraryPlaybackGate(
             availableCount = availableOccurrences,
         )
     }
+
+    private data class MixedOccurrence(val local: CanonicalCollectionSelection?, val preview: Song?)
 
     private suspend fun resolve(reference: CatalogLibraryTrackReference): String? {
         if (!safePart(reference.providerKey) || !safePart(reference.externalId)) return null
@@ -217,6 +265,7 @@ internal data class CatalogLibraryCollectionPlan(
     val plan: CanonicalCollectionIntentPlan,
     val omittedOccurrences: Int,
     val availableCount: Int = plan.selections.size,
+    val previewCount: Int = 0,
 )
 
 /** A current source-owned collection snapshot; previews are fallback only. */
