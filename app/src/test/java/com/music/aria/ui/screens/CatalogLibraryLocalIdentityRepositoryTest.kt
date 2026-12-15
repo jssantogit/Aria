@@ -155,6 +155,12 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             dao.upsertExternalIdentity(ExternalIdentityEntity("local-tags","release",
                 "acquired-edition:"+hint.releaseMbid,"local-edition"))
             dao.upsertReleaseTrack(com.music.aria.data.catalog.ReleaseTrackEntity("local-edition","acquired",2))
+            dao.upsertCatalogReleaseTrackSource(com.music.aria.data.catalog.CatalogReleaseTrackSourceEntity(
+                "local-edition","acquired","local-tags"))
+            val acquiredProof = dao.acquiredArtistReleaseEvidence(listOf("local-edition")).single()
+            assertEquals("EP",acquiredProof.primaryType)
+            assertEquals("2024",acquiredProof.firstReleaseDate)
+            assertTrue(dao.acquiredArtistReleaseEvidence(listOf("unrelated-edition")).isEmpty())
             assertEquals("2024",dao.recordingReleaseDatesByIds(listOf("acquired")).single().releaseDate)
             assertEquals(1,dao.recordingDiscNumbersByIds(listOf("acquired")).single().discNumber)
             assertEquals("EP",dao.recordingReleaseGroupTypesByIds(listOf("acquired")).single().primaryType)
@@ -179,6 +185,7 @@ class CatalogLibraryLocalIdentityRepositoryTest {
                 localSourceFingerprint="replacement"))
             assertNull(repo.trustedRecordingId(ams))
             assertTrue(dao.acquiredBibliographicEvidence(listOf("acquired")).isEmpty())
+            assertTrue(dao.acquiredArtistReleaseEvidence(listOf("local-edition")).isEmpty())
             assertNull(dao.recordingReleaseDatesByIds(listOf("acquired")).single().releaseDate)
             assertNull(dao.recordingDiscNumbersByIds(listOf("acquired")).single().discNumber)
             assertNull(dao.recordingReleaseGroupTypesByIds(listOf("acquired")).single().primaryType)
