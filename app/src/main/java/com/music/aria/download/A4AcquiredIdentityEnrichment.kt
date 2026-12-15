@@ -157,8 +157,9 @@ internal object A4AcquiredIdentityEnrichment {
             val hasCatalog=catalog!=null
             val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it,hasCatalog) }
                 .distinctBy { it.asset.id }
-            var local=candidates.singleOrNull()
-            if(local==null) { unresolvedReceipts++;continue }
+            val candidate=candidates.singleOrNull()
+            if(candidate==null) { unresolvedReceipts++;continue }
+            var local=candidate
             coverage.indexed(local.asset.id)
             // Even a fully enriched row needs current receipt integrity before
             // it contributes to measured provider coverage. A stale Room
