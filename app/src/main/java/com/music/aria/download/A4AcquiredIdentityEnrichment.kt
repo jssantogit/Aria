@@ -116,8 +116,8 @@ internal object A4AcquiredIdentityEnrichment {
         val required=when(provider) {
             "musicbrainz" -> listOf(mb)
             "apple_music_web" -> listOf(mb,ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB) +
-                if(exactAms) listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB)
-                else emptyList()
+                (if(exactAms) listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB)
+                else emptyList())
             "itunes" -> listOf(mb,
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES)
@@ -193,8 +193,8 @@ internal object A4AcquiredIdentityEnrichment {
                 val exactLease=if(exactAms)lease(provider,true) else null
                 val readLease=exactLease ?:lease(provider) ?:continue
                 val providerMarket=when {
-                    provider=="apple_music_web" && hint?.sourceProvider=="APPLE_MUSIC" -> hint.storefront
-                    provider=="itunes" && hint?.sourceProvider=="ITUNES" -> hint.storefront
+                    provider=="apple_music_web" && hint?.sourceProvider=="APPLE_MUSIC" -> hint?.storefront
+                    provider=="itunes" && hint?.sourceProvider=="ITUNES" -> hint?.storefront
                     else -> null
                 }?.takeIf { Regex("^[a-z]{2}$").matches(it) } ?:market
                 val references=attempt {

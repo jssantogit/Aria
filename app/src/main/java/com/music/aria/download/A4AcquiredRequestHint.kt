@@ -89,12 +89,15 @@ internal object A4AcquiredRequestHints {
         }.getOrNull()
 
     fun prune(context:Context,ledger:A3AcquisitionLedger) {
-        val retained=ledger.all().filter { it.phase !in setOf(
-            A3AcquisitionLedger.Phase.CANCELLED,A3AcquisitionLedger.Phase.FAILED,
-            A3AcquisitionLedger.Phase.INTERRUPTED,A3AcquisitionLedger.Phase.RECONCILE,
-        ) }.map { it.id }.toSet()
         val store=prefs(context)
-        val obsolete=store.all.keys-retained
+        // Read the current ledger row for each stored key. A concurrent
+        // admission after an earlier all() snapshot must not lose its hint.
+        val obsolete=store.all.keys.filter { id ->
+            val row=ledger.get(id)
+            row==null || row.phase in setOf(
+                A3AcquisitionLedger.Phase.CANCELLED,A3AcquisitionLedger.Phase.FAILED,
+                A3AcquisitionLedger.Phase.INTERRUPTED,A3AcquisitionLedger.Phase.RECONCILE)
+        }
         if(obsolete.isNotEmpty()) {
             val edit=store.edit()
             obsolete.forEach { edit.remove(it) }

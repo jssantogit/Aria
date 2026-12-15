@@ -109,13 +109,13 @@ internal class A4AcquiredProviderIdentity(
         val code=anchor.isrc ?:return emptyList()
         val original=hint?.nativeTrackId("APPLE_MUSIC")
         val originalAlbum=hint?.nativeAlbumId("APPLE_MUSIC")
-        if(original!=null && originalAlbum!=null && hint.storefront==storefront && current()) {
+        if(hint!=null && original!=null && originalAlbum!=null && hint.storefront==storefront && current()) {
             val observation=try { ams.songCollections(original,storefront) }
                 catch(cancelled:CancellationException) { throw cancelled }
                 catch(_:Exception) { null }
             val row=observation?.song
             if(!current())return emptyList()
-            if(row!=null && row.scopedId==hint.sourceSlotKey &&
+            if(observation!=null && row!=null && row.scopedId==hint.sourceSlotKey &&
                 originalAlbum in observation.albumIds &&
                 IsrcNormalizer.normalize(row.isrc)==code &&
                 acquiredIdentityMetadataMatches(anchor.recording,row.title,row.artistName,row.durationMillis)) {
@@ -201,7 +201,7 @@ internal class A4AcquiredProviderIdentity(
             if(!acquiredIdentityMetadataMatches(anchor.recording,row.title,row.artistName,row.durationMs))continue
             val reference=CatalogLibraryTrackReference("itunes",row.scopedId,row.title,
                 row.artistName.orEmpty(),row.durationMs,anchor.isrc)
-            if(original==albumId && hint?.sourceSlotKey==reference.externalId &&
+            if(original==albumId && hint!=null && hint.sourceSlotKey==reference.externalId &&
                 proof.canonical.releaseMbid==hint.releaseMbid && current())return listOf(reference)
             val old=found.put(reference.externalId,reference)
             if(old!=null && old!=reference)return emptyList()

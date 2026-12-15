@@ -34,11 +34,11 @@ internal class A4PublishedAudioReceipt private constructor(
             val uri=entry.contentUri ?:return null
             val size=entry.byteCount ?:return null
             val indexed=indexedUri ?:uri
-            if(!indexed.startsWith("content://") || !samePhysicalSource(uri,indexed))return null
             if(entry.phase!=A3AcquisitionLedger.Phase.AVAILABLE ||
                 entry.publishedByteDigest==null || !uri.startsWith("content://") ||
                 size !in 1L..com.music.aria.acquisition.a0.A0ObservedTransferLimits.MAX_AUDIO_BYTES ||
                 ledger.get(entry.id)!=entry)return null
+            if(!indexed.startsWith("content://") || !samePhysicalSource(uri,indexed))return null
             val sha=MessageDigest.getInstance("SHA-256")
             var total=0L
             val input=open(indexed) ?:return null

@@ -9,6 +9,10 @@ on:
       - 'scripts/aria-robolectric-frameworks.py'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/download/**'
+      - 'app/src/main/java/com/music/aria/data/catalog/CanonicalLocalLibrary.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/LocalEmbeddedTagEnricher.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/CatalogLibraryLocalIdentityRepository.kt'
+      - 'app/src/test/java/com/music/aria/ui/screens/CatalogLibraryLocalIdentityRepositoryTest.kt'
       - 'app/src/main/java/com/music/aria/ui/components/BrowseActionsSheet.kt'
       - 'app/src/main/java/com/music/aria/ui/screens/CanonicalCatalogEntityMenu.kt'
       - 'app/src/main/java/com/music/aria/ui/screens/CanonicalCatalogReleaseOverflowMenu.kt'
@@ -97,8 +101,9 @@ jobs:
             --tests 'com.music.aria.acquisition.a0.A0ReleaseCohesionPolicyTest' \
             --tests 'com.music.aria.acquisition.a0.A0CandidateClaimClustersTest' \
             --tests 'com.music.aria.download.A1DownloadDestinationPolicyTest' \
-            --tests 'com.music.aria.download.A4LocalPhysicalIdentityTest' \
-            --tests 'com.music.aria.download.A4AcquiredDocumentObservationTest' \
+            --tests 'com.music.aria.download.A4*Test' \
+            --tests 'com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepositoryTest' \
+            --tests 'com.music.aria.ui.screens.CatalogLibraryPlaybackGateTest' \
             --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' \
             --tests 'com.music.aria.acquisition.a0.A0RequestValidityFenceTest' \
             --tests 'com.music.aria.acquisition.a0.A0PeerFolderContentsWireTest' \

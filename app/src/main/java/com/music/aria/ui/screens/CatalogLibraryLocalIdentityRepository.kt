@@ -68,6 +68,15 @@ internal class CatalogLibraryLocalIdentityRepository(
                 trace("trusted_identity_conflict")
                 return@withTransaction null
             }
+            // Receipt-backed cross-provider aliases depend on the same current
+            // MB anchor, even if this provider has no global canonical owner.
+            // All checks below are Room-only; disabling MB network access does
+            // not invalidate a previously corroborated alias.
+            if(reference.providerKey!="musicbrainz" &&
+                !acquiredAnchorStillCurrent(reference,selected)) {
+                trace("acquired_anchor_conflict")
+                return@withTransaction null
+            }
             if (!metadataAgrees(reference, selected)) {
                 trace("trusted_metadata_conflict")
                 return@withTransaction null
@@ -82,6 +91,26 @@ internal class CatalogLibraryLocalIdentityRepository(
      * bridge that split. Ordinary tags, text matches and existing global
      * aliases alone cannot override a contrary canonical claim.
      */
+    private suspend fun acquiredAnchorStillCurrent(
+        reference:CatalogLibraryTrackReference,recordingId:String,
+    ):Boolean {
+        val markers=dao.localRecordingIdentityEvidence(acquiredKind(reference.providerKey),reference.externalId)
+        if(markers.isEmpty())return true // ordinary pre-existing resolver path
+        if(markers.size>=MAX_EVIDENCE_ROWS ||
+            markers.any { dao.mediaAssetById(it.mediaAssetId)?.recordingId!=recordingId })return false
+        val mbids=mutableSetOf<String>()
+        for(marker in markers) {
+            val ids=dao.localRecordingIdentityEvidenceForAsset(marker.mediaAssetId)
+                .filter { it.kind==acquiredKind("musicbrainz") &&
+                    it.sourceFingerprint==marker.sourceFingerprint }
+                .map { it.externalId }.distinct()
+            val id=ids.singleOrNull()?.takeIf(MBID::matches) ?:return false
+            mbids.add(id)
+        }
+        val mbid=mbids.singleOrNull() ?:return false
+        return trustedRecordingId(CatalogLibraryTrackReference("musicbrainz",mbid))==recordingId
+    }
+
     private suspend fun acquiredAliasBridgesCatalogOwner(
         reference:CatalogLibraryTrackReference, local:String, owner:String,
     ):Boolean {
