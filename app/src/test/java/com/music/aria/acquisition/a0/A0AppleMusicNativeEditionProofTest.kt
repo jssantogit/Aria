@@ -109,6 +109,30 @@ class A0AppleMusicNativeEditionProofTest {
         assertNull(A0AppleMusicNativeEditionProof.open(disabledMb,"crosswalk") { true })
     }
 
+    @Test fun nativeEditionBuildsExactQueueWithoutMbidsOrLegacyHints() = runBlocking {
+        val gate=ProviderPolicyGate(policy(identity=false,mbEditorial=false))
+        val source=checkNotNull(A0AppleMusicSourceEditionProof.open(gate) { true })
+        val edition=checkNotNull(source.project("br","101",lookup()))
+        val quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot()
+        val entries=checkNotNull(com.music.aria.download.SoulseekBatchPlan.fromNativeEdition(edition,quality))
+        val admission=com.music.aria.download.SoulseekAutoQueueAdmission
+        assertEquals("Fixture Album",entries.first().album)
+        assertEquals(2,entries.size)
+        assertTrue(entries.all { it.prepared==null && it.sourceIdentity==null && it.nativeSlot!=null })
+        assertTrue(admission.allows(entries,true,true,true,true))
+        assertTrue(admission.allowsNativeEditionRoute(edition.key,1L,entries))
+        assertFalse(admission.allowsNativeEditionRoute(null,1L,entries))
+        assertFalse(admission.allowsNativeEditionRoute("apple_music_web:br:album:102",1L,entries))
+        assertFalse(admission.allowsNativeEditionRoute(edition.key,1L,entries.reversed()))
+        assertFalse(admission.allowsNativeEditionRoute(edition.key,1L,entries.take(1)))
+        assertFalse(entries.first().copy(query="Different Artist - Different Song").canonicalMetadataMatches())
+        assertFalse(entries.first().copy(nativeSlot=null).canonicalMetadataMatches())
+        val slot=entries.first().toA3AutomaticSlot("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+        assertNull(slot.canonicalTarget)
+        assertEquals(edition.key,slot.nativeTarget?.albumKey)
+        assertEquals(edition.slots.first().key,slot.nativeTarget?.slotKey)
+    }
+
     @Test fun nativeIdentityStillRejectsPartialChangedOrRevokedMembership() = runBlocking {
         val gate=ProviderPolicyGate(policy(identity=false,mbEditorial=false))
         val complete=lookup() as AppleMusicWebOutcome.Complete
