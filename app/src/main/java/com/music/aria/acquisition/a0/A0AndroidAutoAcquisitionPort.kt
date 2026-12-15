@@ -221,6 +221,13 @@ internal class A0AndroidAutoAcquisitionPort(
                         receipt,extension,finalReference) { revoked(isCancelled) }
                     extension.equals("mp3",true) -> com.music.aria.download.A4PrivateMp3Tags.prepare(
                         receipt,extension,finalReference) { revoked(isCancelled) }
+                    extension.equals("ogg",true) || extension.equals("opus",true) ->
+                        com.music.aria.download.A4PrivateOggTags.prepare(
+                            receipt,extension,finalReference) { revoked(isCancelled) }
+                    extension.equals("wav",true) -> com.music.aria.download.A4PrivateWaveTags.prepare(
+                        receipt,extension,finalReference) { revoked(isCancelled) }
+                    // ADTS AAC has no interoperable embedded metadata container
+                    // in this route; keep the received bytes and catalog overlay.
                     else -> null
                 }
                 Log.d("BitChord","a4_physical_tags scope=$diagnosticScope result="+
