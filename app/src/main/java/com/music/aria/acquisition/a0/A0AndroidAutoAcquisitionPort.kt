@@ -215,10 +215,16 @@ internal class A0AndroidAutoAcquisitionPort(
                 val finalReference=assigned.applyTo(classified)
                 if(!com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,finalReference))
                     throw IOException("A4 catalog publication reference not durable")
-                preparedTags=com.music.aria.download.A4PrivateFlacTags.prepare(
-                    receipt,safeName.substringAfterLast('.'),finalReference) { revoked(isCancelled) }
+                val extension=safeName.substringAfterLast('.')
+                preparedTags=when {
+                    extension.equals("flac",true) -> com.music.aria.download.A4PrivateFlacTags.prepare(
+                        receipt,extension,finalReference) { revoked(isCancelled) }
+                    extension.equals("mp3",true) -> com.music.aria.download.A4PrivateMp3Tags.prepare(
+                        receipt,extension,finalReference) { revoked(isCancelled) }
+                    else -> null
+                }
                 Log.d("BitChord","a4_physical_tags scope=$diagnosticScope result="+
-                    (if(preparedTags!=null) "prepared_flac" else "original_bytes"))
+                    (if(preparedTags!=null) "prepared_"+extension.lowercase(java.util.Locale.ROOT) else "original_bytes"))
                 com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
                     finalReference.title,finalReference.track,finalReference.disc,
                     safeName.substringAfterLast('.'),assigned.directories)
