@@ -240,7 +240,7 @@ internal object CanonicalLocalLibrary {
             bpms = normalizedLocalBpmList(song.localBpms),
             composers = normalizedLocalTagList(song.localComposers),
             sourceFingerprint = song.localAcquisitionFingerprint
-                ?.takeIf { Regex("a4-sha256:[0-9a-f]{64}").matches(it) }
+                ?.takeIf { Regex("a4-receipt:[0-9a-f]{64}").matches(it) }
                 ?:song.localDateModifiedSeconds?.takeIf { it > 0L }
                     ?.let { modified -> "v3:$modified:${song.localSizeBytes ?: -1L}" },
             youtubeVideoId = song.videoId.takeIf { id ->

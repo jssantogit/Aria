@@ -12,7 +12,7 @@ class A4AcquiredCatalogMetadataTest {
             localSizeBytes=123456L,localBitrateBps=950000L)
         val catalog=A4CatalogAcquisitionReference("Magnetic","ILLIT","SUPER REAL ME","ILLIT",
             162000,2,1,false,"EP","2024","https://example.com/cover.jpg")
-        val result=A4AcquiredCatalogMetadata.project(local,catalog,"a4-sha256:"+"a".repeat(64))
+        val result=A4AcquiredCatalogMetadata.project(local,catalog,"a4-receipt:"+"a".repeat(64))
         assertEquals("Magnetic",result.title)
         assertEquals("ILLIT",result.artist)
         assertEquals("SUPER REAL ME",result.albumName)

@@ -17,12 +17,13 @@ internal class A4PublishedAudioReceipt private constructor(
     val assetUri:String,
     val byteCount:Long,
     private val digest:String,
+    private val receiptDigest:String,
 ) {
     fun stillMatches(ledger:A3AcquisitionLedger):Boolean =
         ledger.matchesPublishedBytes(jobId,contentUri,byteCount,digest)
 
     /** Asset-scoped source fingerprint; only a newly verified receipt can supply it. */
-    val assetFingerprint:String get()="a4-sha256:$digest"
+    val assetFingerprint:String get()="a4-receipt:$receiptDigest"
 
     override fun toString()="PublishedAudioReceipt(redacted)"
 
@@ -62,7 +63,7 @@ internal class A4PublishedAudioReceipt private constructor(
             if(total!=size)return null
             val digest=sha.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             if(!samePhysicalSource(uri,indexed))return null
-            return A4PublishedAudioReceipt(entry.id,uri,indexed,size,digest)
+            return A4PublishedAudioReceipt(entry.id,uri,indexed,size,digest,checkNotNull(entry.publishedByteDigest))
                 .takeIf { it.stillMatches(ledger) }
         }
     }

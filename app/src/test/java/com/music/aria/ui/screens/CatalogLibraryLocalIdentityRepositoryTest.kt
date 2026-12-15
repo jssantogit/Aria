@@ -72,7 +72,7 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             val repo=CatalogLibraryLocalIdentityRepository(db)
             val mb=reference.copy(providerKey="musicbrainz",externalId=mbid)
             // Without the receipt-backed marker the catalog-only owner is not replaced.
-            assertNull(repo.trustedRecordingId(mb))
+            assertEquals("catalog-owner",repo.trustedRecordingId(mb))
             assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,"old",local,mbid,mb) { true })
             assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,reference) { true })
             assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,mb) { true })
@@ -88,6 +88,72 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             dao.upsertMediaAssetTags(MediaAssetTagsEntity(asset.id,null,null,
                 localSourceFingerprint="changed"))
             assertNull(repo.trustedRecordingId(reference))
+        } finally { db.close() }
+    }
+
+    @Test fun catalogRequestInheritsKnownAliasesWithoutEmbeddedIds() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db,"acquired")
+            val dao=db.catalogDao()
+            val mbid="e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            val local=dao.recordingById("acquired")!!
+            val asset=dao.mediaAssetById("acquired-asset")!!
+            dao.upsertRecording(local.copy(id="catalog-owner"))
+            dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",mbid,"catalog-owner"))
+            val hint=com.music.aria.download.A4AcquiredRequestHint(mbid,
+                "22222222-2222-4222-8222-222222222222",
+                "33333333-3333-4333-8333-333333333333",
+                "44444444-4444-4444-8444-444444444444",true,
+                "APPLE_MUSIC","apple_music_web:br:album:456","apple_music_web:br:song:123","br",
+                com.music.aria.download.A4CatalogAcquisitionReference("Magnetic","ILLIT",
+                    "SUPER REAL ME","ILLIT",160000L,2,1,false,"EP","2024",null))
+            val ledger=com.music.aria.download.A3AcquisitionLedger(object:com.music.aria.download.A3AcquisitionLedger.Store {
+                private var raw:String?=null
+                override fun read()=raw
+                override fun commit(raw:String):Boolean { this.raw=raw;return true }
+            })
+            val id=java.util.UUID.randomUUID().toString()
+            ledger.reserveAutomaticBatch(listOf(com.music.aria.download.A3AcquisitionLedger.AutomaticSlot(
+                id,hint.target().recordingIdentity,"ILLIT - Magnetic","SUPER REAL ME",
+                canonicalTarget=hint.target())))
+            for(phase in listOf(
+                com.music.aria.download.A3AcquisitionLedger.Phase.SEARCHING,
+                com.music.aria.download.A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+                com.music.aria.download.A3AcquisitionLedger.Phase.SELECTED,
+                com.music.aria.download.A3AcquisitionLedger.Phase.TRANSFERRING,
+                com.music.aria.download.A3AcquisitionLedger.Phase.STAGED,
+                com.music.aria.download.A3AcquisitionLedger.Phase.PUBLISHING,
+            ))ledger.advance(id,phase)
+            val bytes=byteArrayOf(1,2,3)
+            val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it.toInt() and 255) }
+            val published=ledger.available(id,asset.uri,bytes.size.toLong(),digest)
+            val receipt=com.music.aria.download.A4PublishedAudioReceipt.verify(ledger,published) {
+                java.io.ByteArrayInputStream(bytes)
+            }!!
+            val fp=receipt.assetFingerprint
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity(asset.id,null,null,
+                localSourceFingerprint=fp,localParsedFingerprint=fp))
+            val repo=CatalogLibraryLocalIdentityRepository(db)
+            val mb=reference.copy(providerKey="musicbrainz",externalId=mbid,isrc=null)
+            val ams=reference.copy(isrc=null)
+            assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,fp,local,mbid,mb) { true })
+            assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,fp,local,mbid,mb,
+                requestHint=hint.copy(trackMbid=hint.groupMbid)) { true })
+            assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,fp,local,mbid,mb,
+                requestHint=hint) { true })
+            assertEquals("acquired",repo.trustedRecordingId(mb))
+            assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,fp,local,mbid,ams,
+                requestHint=hint) { true })
+            assertEquals("acquired",repo.trustedRecordingId(ams))
+            assertTrue(dao.localRecordingIdentityEvidenceForAsset(asset.id).none {
+                it.kind=="musicbrainz-recording" || it.kind=="isrc"
+            })
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity(asset.id,null,null,
+                localSourceFingerprint="replacement"))
+            assertNull(repo.trustedRecordingId(ams))
         } finally { db.close() }
     }
 

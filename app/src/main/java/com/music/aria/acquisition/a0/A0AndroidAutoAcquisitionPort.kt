@@ -183,6 +183,7 @@ internal class A0AndroidAutoAcquisitionPort(
             return A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
         A0AcquisitionDiagnostics.emit(diagnosticScope,
             A0AcquisitionDiagnostics.Phase.A3_PUBLISH)
+        var destinationAttempted=false
         return try {
             requireCanonicalCurrent()
             val storage=sourceEntry?.takeIf { it.prepared!=null }?.let { entry ->
@@ -214,6 +215,7 @@ internal class A0AndroidAutoAcquisitionPort(
                 com.music.aria.download.A4CatalogStorageLayout.plan(layout,classified.title,
                     classified.track,classified.disc,safeName.substringAfterLast('.'),folders)
             }
+            destinationAttempted=true
             val published=A3AndroidAcquisitionLedger.publishStaged(
                 context=app,jobId=jobId,
                 privateFile=receipt.file,safeName=storage?.fileName ?:safeName,
@@ -279,10 +281,17 @@ internal class A0AndroidAutoAcquisitionPort(
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.A3_RESULT,
                 A0AcquisitionDiagnostics.fault(error))
-            // A3 may have made a provider row visible before failure;
-            // without confirmed rollback, never permit silent re-download.
-            job.markUncertain()
-            A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN
+            if(!destinationAttempted) {
+                // A rejected tag or unavailable reference occurred while
+                // still in private staging; no public destination exists.
+                job.markRolledBack()
+                A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
+            } else {
+                // A3 may have made a provider row visible before failure;
+                // without confirmed rollback, never permit silent re-download.
+                job.markUncertain()
+                A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN
+            }
         }
     }
 
