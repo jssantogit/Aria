@@ -77,14 +77,38 @@ internal class A0AppleMusicSourceEditionProof private constructor(
 
     /** Production-owned native read. No MusicBrainz endpoint or lease. */
     suspend fun observe(gateway:AppleMusicWebEditorialGateway,
-        storefront:String,albumId:String):Edition? {
-        if(!isCurrent())return null
-        val result=(gateway.album(albumId,storefront) as? ProviderCallResult.Success)?.value
-            ?:return null
+        storefront:String,albumId:String,diagnosticScope:Int=0):Edition? {
+        val phase=A0AcquisitionDiagnostics.Phase.SOURCE_READ_RESULT
+        fun report(reason:A0AcquisitionDiagnostics.AdmissionReason,count:Int=-1) {
+            A0AcquisitionDiagnostics.emit(diagnosticScope,phase,reason,count=count)
+        }
+        A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SOURCE_READ_START)
+        if(!isCurrent()) {
+            report(A0AcquisitionDiagnostics.AdmissionReason.AUTHORIZATION_REVOKED); return null
+        }
+        val result=try { (gateway.album(albumId,storefront) as? ProviderCallResult.Success)?.value }
+        catch(cancelled:CancellationException) {
+            report(A0AcquisitionDiagnostics.AdmissionReason.PREPARATION_CANCELLED); throw cancelled
+        } catch(error:Exception) {
+            A0AcquisitionDiagnostics.emit(diagnosticScope,phase,A0AcquisitionDiagnostics.fault(error)); null
+        }
+        if(result==null) {
+            report(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_READ_FAILED); return null
+        }
         if(!isCurrent() || result.provider!=BuiltInProviderKeys.APPLE_MUSIC_WEB ||
             result.capability!=ProviderCapability.EDITORIAL_DISCOGRAPHY ||
-            result.storefront!=storefront)return null
-        return project(storefront,albumId,result.outcome)
+            result.storefront!=storefront) {
+            report(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_WRONG_RESPONSE); return null
+        }
+        val raw=(result.outcome as? AppleMusicWebOutcome.Complete)?.value
+        val edition=project(storefront,albumId,result.outcome)
+        if(edition==null) {
+            val observation=raw?.nativeTrackObservation
+            A0AcquisitionDiagnostics.detail(diagnosticScope,phase,
+                stage=A0AcquisitionDiagnostics.AdmissionReason.SOURCE_INCOMPLETE,
+                count=raw?.identity?.trackCount ?: -1,otherCount=observation?.convertedRows ?: -1)
+        } else report(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_READY,edition.slots.size)
+        return edition
     }
 
     @Synchronized
