@@ -312,6 +312,44 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertNull(repo.trustedRecordingId(reference.copy(artist = "", durationMs = 180_000L)))
         } finally { db.close() }
     }
+    @Test fun strongIdsAcceptUnknownLocalDurationButNotKnownContradictions() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording", reference.isrc)
+            val dao = db.catalogDao()
+            dao.upsertRecording(RecordingEntity("recording", "Magnetic", "ILLIT", null))
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertNull(repo.resolveLocalRecordingId(reference.copy(isrc = null)))
+            assertEquals("recording", repo.resolveLocalRecordingId(reference))
+            assertEquals("recording", repo.trustedRecordingId(reference))
+            assertNull(repo.trustedRecordingId(reference.copy(title = "Magnetic (Live)")))
+            dao.upsertRecording(RecordingEntity("recording", "Magnetic", "ILLIT", 180_000L))
+            assertNull(repo.trustedRecordingId(reference))
+        } finally { db.close() }
+    }
+
+    @Test fun embeddedMbidAcceptsUnknownLocalDurationButNotKnownContradictions() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db, "recording")
+            val dao = db.catalogDao()
+            val mbid = "12345678-1234-1234-1234-123456789abc"
+            dao.upsertRecording(RecordingEntity("recording", "Magnetic", "ILLIT", null))
+            dao.insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity("recording-asset", "musicbrainz-recording", mbid, "fp"),
+            ))
+            val ref = reference.copy(providerKey = "musicbrainz", externalId = mbid, isrc = null)
+            val repo = CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("recording", repo.resolveLocalRecordingId(ref))
+            assertEquals("recording", repo.trustedRecordingId(ref))
+            assertNull(repo.trustedRecordingId(ref.copy(artist = "Other")))
+            dao.upsertRecording(RecordingEntity("recording", "Magnetic", "ILLIT", 180_000L))
+            assertNull(repo.trustedRecordingId(ref))
+        } finally { db.close() }
+    }
+
     @Test fun missingAlbumMembershipReportsAnActionableResolutionReason() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()

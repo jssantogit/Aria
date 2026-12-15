@@ -120,6 +120,7 @@ internal class CatalogLibraryLocalIdentityRepository(
                     }
                     val recordingId = uniqueCatalogLocalMetadataRecording(
                         reference, candidates, requireDuration = false,
+                        allowMissingLocalDuration = true,
                     ) ?: run {
                         trace("isrc_metadata_unresolved")
                         return@withTransaction null
@@ -257,6 +258,7 @@ internal class CatalogLibraryLocalIdentityRepository(
         ) { trace("embedded_mbid_evidence_conflict"); return null }
         val recordingId = uniqueCatalogLocalMetadataRecording(
             reference, candidates, requireDuration = false,
+            allowMissingLocalDuration = true,
         ) ?: run { trace("embedded_mbid_metadata_unresolved"); return null }
         if (!localIdentityEvidenceAgrees(reference, recordingId)) {
             trace("embedded_mbid_identity_conflict")
@@ -358,9 +360,9 @@ internal class CatalogLibraryLocalIdentityRepository(
             (reference.artist.isNotBlank() && normalized(recording.artistDisplay) != normalized(reference.artist))
         ) return false
         val expectedDuration = reference.durationMs?.takeIf { it > 0 }
-        return expectedDuration == null || recording.durationMs?.let {
-            it > 0 && abs(it.toDouble() - expectedDuration.toDouble()) <= 2_000
-        } == true
+        val observedDuration = recording.durationMs?.takeIf { it > 0 }
+        return expectedDuration == null || observedDuration == null ||
+            abs(observedDuration.toDouble() - expectedDuration.toDouble()) <= 2_000
     }
 
     private suspend fun sourceIdentityEvidence(
