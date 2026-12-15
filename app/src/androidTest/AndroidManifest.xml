@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <provider
-            android:name="com.music.aria.acquisition.offline.A2FixtureDocumentsProvider"
+            android:name="com.music.aria.acquisition.offline.A2FixtureDocumentsProviderHost"
             android:authorities="com.music.aria.fixture.saf"
             android:exported="true"
             android:grantUriPermissions="true"
@@ -13,7 +13,7 @@
             </intent-filter>
         </provider>
         <provider
-            android:name="com.music.aria.acquisition.offline.A2FixtureControlProvider"
+            android:name="com.music.aria.acquisition.offline.A2FixtureControlProviderHost"
             android:authorities="com.music.aria.fixture.control"
             android:exported="true" />
     </application>
