@@ -219,6 +219,7 @@ internal class A0NativeEditionPreparation(
         expectedDownloadGeneration:Long?=null,
         expectedConsent:A0AndroidAutoConsent.Ticket?=null,
         registerCancellation:(Job)->(()->Unit) = { {} },
+        diagnosticScope:Int=0,
     ):Preview? {
         if(!userRequested)return null
         val target=parse(key) ?:return null
@@ -234,7 +235,7 @@ internal class A0NativeEditionPreparation(
                     return@withCancellation null
                 }
                 Preview(key,result.trackCount,fence::isCurrent,fence::revoke,fence::detachRoute,
-                    registerCancellation,result,commitLease,expectedDownloadGeneration,expectedConsent)
+                    registerCancellation,result,commitLease,expectedDownloadGeneration,expectedConsent,diagnosticScope)
             }
         }catch(cancelled:CancellationException) {
             fence.revoke()
@@ -256,6 +257,7 @@ internal class A0NativeEditionPreparation(
         private val downloadLease:ProviderReadLease?,
         private val expectedDownloadGeneration:Long?,
         internal val expectedConsent:A0AndroidAutoConsent.Ticket?,
+        internal val diagnosticScope:Int=0,
     ) {
         private val lock=Mutex()
         private var revoked=false
@@ -379,7 +381,7 @@ internal class A0NativeEditionPreparation(
         }
 
         fun forReader(reader:A0MusicBrainzAcquisitionCatalogReader,
-            hydrateMissing:A0VerifiedEditionCacheHydrator?=null):A0NativeEditionPreparation =
+            hydrateMissing:A0VerifiedEditionCacheHydrator?=null,diagnosticScope:Int=0):A0NativeEditionPreparation =
             A0NativeEditionPreparation { target,revision,quality,current ->
                 when(target) {
                     is Target.Itunes -> A0ItunesCatalogPreparation(reader,hydrateMissing=hydrateMissing)
@@ -390,7 +392,7 @@ internal class A0NativeEditionPreparation(
                                     preview.submit(lease,expectedGeneration,queueCurrent,queue)
                                 }
                         }
-                    is Target.AppleMusic -> observeNativeApple(target,quality,current)
+                    is Target.AppleMusic -> observeNativeApple(target,quality,current,diagnosticScope)
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
@@ -406,19 +408,32 @@ internal class A0NativeEditionPreparation(
          * enrichment, never a condition of native acquisition admission. */
         private suspend fun observeNativeApple(
             target:Target.AppleMusic,quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
-            current:()->Boolean,
+            current:()->Boolean,diagnosticScope:Int,
         ):Observation? {
-            val gate=com.music.aria.data.providers.ProviderRuntime.gateForCacheReadOrNull() ?:return null
-            val proof=A0AppleMusicSourceEditionProof.open(gate,current) ?:return null
+            fun reject(reason:A0AcquisitionDiagnostics.AdmissionReason):Observation? {
+                A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SOURCE_READ_RESULT,reason)
+                return null
+            }
+            val gate=com.music.aria.data.providers.ProviderRuntime.gateForCacheReadOrNull()
+                ?:return reject(A0AcquisitionDiagnostics.AdmissionReason.PROVIDER_GATE_MISSING)
+            val proof=A0AppleMusicSourceEditionProof.open(gate,current)
+                ?:return reject(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_PROVIDER_DISABLED)
             val catalog=com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebCatalog(
                 com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebPolicyTransport())
             val gateway=com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebEditorialGateway(catalog,gate)
             suspend fun observe()=withCancellation(proof.evidenceLease::cancelJobOnRevoke) {
-                proof.observe(gateway,target.storefront,target.albumId)
+                proof.observe(gateway,target.storefront,target.albumId,diagnosticScope)
             }
             val edition=observe() ?:return null
-            val entries=SoulseekBatchPlan.fromNativeEdition(edition,quality) ?:return null
-            suspend fun refresh()=observe()==edition && proof.isCurrent()
+            val entries=SoulseekBatchPlan.fromNativeEdition(edition,quality)
+                ?:return reject(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_INVALID_SLOT)
+            suspend fun refresh():Boolean {
+                val ok=observe()==edition && proof.isCurrent()
+                A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SOURCE_REFRESH,
+                    if(ok) A0AcquisitionDiagnostics.AdmissionReason.READY else A0AcquisitionDiagnostics.AdmissionReason.SOURCE_CHANGED,
+                    count=entries.size)
+                return ok
+            }
             return Observation(entries.size,refresh=::refresh,evidenceLease=proof.evidenceLease,
                 workerRefresh=::refresh) { lease,generation,queueCurrent,queue ->
                 refresh() && SoulseekActiveSession.commitIfCurrentResult(generation) {
