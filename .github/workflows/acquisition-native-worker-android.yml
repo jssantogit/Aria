@@ -10,6 +10,7 @@ on:
       - 'scripts/generate_acquisition_tag_fixtures.sh'
       - 'app/src/androidTest/java/com/music/aria/acquisition/a0/A0AcquisitionEmulatorSmokeTest.kt'
       - 'app/src/androidTest/java/com/music/aria/acquisition/a0/SoulseekLocalPublicationSmokeTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/a0/A4PhysicalTagCodecSmokeTest.kt'
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A2FixtureDocumentsProvider.kt'
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A2FixtureControlProviderHost.java'
@@ -60,7 +61,7 @@ jobs:
           script: |
             adb shell svc wifi disable
             adb shell svc data disable
-            ./gradlew --no-daemon --build-cache -Pandroid.testInstrumentationRunnerArguments.class=com.music.aria.acquisition.a0.A0AcquisitionEmulatorSmokeTest,com.music.aria.acquisition.a0.SoulseekLocalPublicationSmokeTest,com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest :app:connectedDevDebugAndroidTest
+            ./gradlew --no-daemon --build-cache -Pandroid.testInstrumentationRunnerArguments.class=com.music.aria.acquisition.a0.A0AcquisitionEmulatorSmokeTest,com.music.aria.acquisition.a0.SoulseekLocalPublicationSmokeTest,com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest,com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest :app:connectedDevDebugAndroidTest
       - name: Require every acquisition, publication and worker regression to execute
         run: |
           python3 - <<'PY'
@@ -83,6 +84,8 @@ jobs:
                   "forgedSafGrantIsRejectedAndDefaultDestinationRemainsSelected",
                   "publishedOwnedWavIsReadableOfflineAndCleanlyRemoved",
                   "catalogHierarchyPublishesCanonicalTrackNameAndDiscFolder",
+              },
+              "com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest": {
                   "normalizedRealCodecFixturesRetainExtractedAudioSamples",
               },
               "com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest": {
