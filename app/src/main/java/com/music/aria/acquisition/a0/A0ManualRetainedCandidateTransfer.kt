@@ -152,7 +152,7 @@ internal object A0ManualRetainedCandidateTransfer {
             app,generation,transport,id,reservedAutomatic=true,
             sourceSong=sourceSong,diagnosticScope=traceScope,
             onTechnicalProbeFailure=onProbeFailure,
-            canonicalPreflightCheck={canonicalPreflight()})
+            canonicalPreflightCheck={canonicalPreflight()},sourceEntry=entry)
         var receipt:A0VerifiedByteStager.Receipt?=null
         var result=Status.TRANSFER_FAILED
         var publicationAttempted=false

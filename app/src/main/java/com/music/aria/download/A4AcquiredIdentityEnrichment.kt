@@ -110,12 +110,14 @@ internal object A4AcquiredIdentityEnrichment {
         return result
     }
 
-    private fun lease(provider:String):ProviderReadLease? {
+    private fun lease(provider:String,exactAms:Boolean=false):ProviderReadLease? {
         val gate=ProviderRuntime.gateOrNull()
         val mb=ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ
         val required=when(provider) {
             "musicbrainz" -> listOf(mb)
-            "apple_music_web" -> listOf(mb,ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB)
+            "apple_music_web" -> listOf(mb,ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB) +
+                if(exactAms) listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB)
+                else emptyList()
             "itunes" -> listOf(mb,
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES)
@@ -127,6 +129,7 @@ internal object A4AcquiredIdentityEnrichment {
     private suspend fun process(context:Context,db:CanonicalCatalogDatabase) {
         if(!AppSettings.downloadsAllowedNow)return
         val ledger=A3AndroidAcquisitionLedger.get(context)
+        A4AcquiredRequestHints.prune(context,ledger)
         val prefs=context.getSharedPreferences("aria_acquired_identity_retry_v1",Context.MODE_PRIVATE)
         val adapters=A4AcquiredProviderIdentity()
         val repository=CatalogLibraryLocalIdentityRepository(db)
@@ -179,14 +182,26 @@ internal object A4AcquiredIdentityEnrichment {
                 continue
             }
 
+            val hint=A4AcquiredRequestHints.read(context,ledger,entry)
+                ?.takeIf { it.recordingMbid==anchor.musicBrainzId }
+            val discoveryAnchor=anchor.copy(releaseCandidates=(listOfNotNull(hint?.releaseMbid)+
+                anchor.releaseCandidates).distinct().take(4))
             val observed=mutableListOf<Pair<ProviderReadLease,CatalogLibraryTrackReference>>()
             if("musicbrainz" in eligible) observed.add(mbLease to anchor.reference())
             for(provider in eligible.filter { it!="musicbrainz" }) {
-                val readLease=lease(provider) ?:continue
+                val exactAms=provider=="apple_music_web" && hint?.nativeTrackId("APPLE_MUSIC")!=null
+                val exactLease=if(exactAms)lease(provider,true) else null
+                val readLease=exactLease ?:lease(provider) ?:continue
+                val providerMarket=when {
+                    provider=="apple_music_web" && hint?.sourceProvider=="APPLE_MUSIC" -> hint.storefront
+                    provider=="itunes" && hint?.sourceProvider=="ITUNES" -> hint.storefront
+                    else -> null
+                }?.takeIf { Regex("^[a-z]{2}$").matches(it) } ?:market
                 val references=attempt {
                     when(provider) {
-                        "apple_music_web" -> adapters.appleMusic(anchor,market) { current(readLease) }
-                        "itunes" -> adapters.itunes(anchor,market) { current(readLease) }
+                        "apple_music_web" -> adapters.appleMusic(discoveryAnchor,providerMarket,
+                            hint.takeIf { exactLease!=null }) { current(readLease) }
+                        "itunes" -> adapters.itunes(discoveryAnchor,providerMarket,hint) { current(readLease) }
                         else -> emptyList()
                     }
                 }.orEmpty()

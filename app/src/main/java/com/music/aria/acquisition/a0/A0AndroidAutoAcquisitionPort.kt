@@ -37,6 +37,7 @@ internal class A0AndroidAutoAcquisitionPort(
     private val canonicalPreflightCheck:()->A0AutoAcquisitionExecutor.CanonicalPreflight={
         A0AutoAcquisitionExecutor.CanonicalPreflight.LEGACY_UNVERIFIED
     },
+    private val sourceEntry:com.music.aria.download.SoulseekBatchPlan.Entry?=null,
 ):A0AutoAcquisitionExecutor.Port {
     interface AuthenticatedTransport {
         fun receive(
@@ -184,6 +185,10 @@ internal class A0AndroidAutoAcquisitionPort(
             A0AcquisitionDiagnostics.Phase.A3_PUBLISH)
         return try {
             requireCanonicalCurrent()
+            // Optional discovery hints are not authority and never alter A3's outcome.
+            sourceEntry?.let { entry -> runCatching {
+                com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry)
+            } }
             val published=A3AndroidAcquisitionLedger.publishStaged(
                 context=app,jobId=jobId,
                 privateFile=receipt.file,safeName=safeName,

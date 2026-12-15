@@ -105,8 +105,24 @@ internal class A4AcquiredProviderIdentity(
     }
 
     suspend fun appleMusic(anchor:A4AcquiredRecordingAnchor,storefront:String,
-        current:()->Boolean):List<CatalogLibraryTrackReference> {
+        hint:A4AcquiredRequestHint?=null,current:()->Boolean):List<CatalogLibraryTrackReference> {
         val code=anchor.isrc ?:return emptyList()
+        val original=hint?.nativeTrackId("APPLE_MUSIC")
+        val originalAlbum=hint?.nativeAlbumId("APPLE_MUSIC")
+        if(original!=null && originalAlbum!=null && hint.storefront==storefront && current()) {
+            val observation=try { ams.songCollections(original,storefront) }
+                catch(cancelled:CancellationException) { throw cancelled }
+                catch(_:Exception) { null }
+            val row=observation?.song
+            if(!current())return emptyList()
+            if(row!=null && row.scopedId==hint.sourceSlotKey &&
+                originalAlbum in observation.albumIds &&
+                IsrcNormalizer.normalize(row.isrc)==code &&
+                acquiredIdentityMetadataMatches(anchor.recording,row.title,row.artistName,row.durationMillis)) {
+                return listOf(CatalogLibraryTrackReference("apple_music_web",row.scopedId,row.title,
+                    row.artistName.orEmpty(),row.durationMillis,code))
+            }
+        }
         // Use the existing native search as candidate discovery only. The
         // exact ISRC plus full credit, title and duration are mandatory.
         val query=(anchor.recording.title+" "+anchor.recording.artistDisplay)
@@ -138,10 +154,12 @@ internal class A4AcquiredProviderIdentity(
     }
 
     suspend fun itunes(anchor:A4AcquiredRecordingAnchor,storefront:String,
-        current:()->Boolean):List<CatalogLibraryTrackReference> {
+        hint:A4AcquiredRequestHint?=null,current:()->Boolean):List<CatalogLibraryTrackReference> {
         if(anchor.releaseCandidates.isEmpty())return emptyList()
         val found=linkedMapOf<String,CatalogLibraryTrackReference>()
         val albumIds=linkedSetOf<Long>()
+        val original=hint?.takeIf { it.storefront==storefront }?.nativeAlbumId("ITUNES")?.toLongOrNull()
+        original?.let(albumIds::add)
         for(releaseId in anchor.releaseCandidates) {
             if(!current())return emptyList()
             val detail=(graph.lookupRelease(releaseId) as? MusicBrainzCatalogGraphResult.Success)?.value
@@ -183,6 +201,8 @@ internal class A4AcquiredProviderIdentity(
             if(!acquiredIdentityMetadataMatches(anchor.recording,row.title,row.artistName,row.durationMs))continue
             val reference=CatalogLibraryTrackReference("itunes",row.scopedId,row.title,
                 row.artistName.orEmpty(),row.durationMs,anchor.isrc)
+            if(original==albumId && hint?.sourceSlotKey==reference.externalId &&
+                proof.canonical.releaseMbid==hint.releaseMbid && current())return listOf(reference)
             val old=found.put(reference.externalId,reference)
             if(old!=null && old!=reference)return emptyList()
         }

@@ -300,7 +300,8 @@ internal object A0AndroidAutoAcquisitionEngine {
                                 artist=entry.query.substringBefore(" - ","Artista"),
                                 thumbnailUrl=null,albumName=entry.album,
                             ),
-                        canonicalPreflightCheck={canonicalPreflight(entry)}
+                        canonicalPreflightCheck={canonicalPreflight(entry)},
+                        sourceEntry=entry
                     )
                 }
                 A0AutoDiscoveryCoordinator(discovery,executor).run(
