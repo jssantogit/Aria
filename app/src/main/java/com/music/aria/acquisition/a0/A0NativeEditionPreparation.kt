@@ -390,14 +390,7 @@ internal class A0NativeEditionPreparation(
                                     preview.submit(lease,expectedGeneration,queueCurrent,queue)
                                 }
                         }
-                    is Target.AppleMusic -> A0AppleMusicCatalogPreparation(reader,hydrateMissing=hydrateMissing)
-                        .prepare(target.storefront,target.albumId,revision,current,quality)
-                        ?.let { preview ->
-                            Observation(trackCount=preview.trackCount,refresh=preview::revalidate,
-                                evidenceLease=preview.evidenceLease,workerRefresh=preview::refreshForWorker) { lease,expectedGeneration,queueCurrent,queue ->
-                                    preview.submit(lease,expectedGeneration,queueCurrent,queue)
-                                }
-                        }
+                    is Target.AppleMusic -> observeNativeApple(target,quality,current)
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
@@ -408,6 +401,33 @@ internal class A0NativeEditionPreparation(
                         }
                 }
             }
+
+        /** AMS is authoritative for its own slots. MB crosswalk is optional
+         * enrichment, never a condition of native acquisition admission. */
+        private suspend fun observeNativeApple(
+            target:Target.AppleMusic,quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+            current:()->Boolean,
+        ):Observation? {
+            val gate=com.music.aria.data.providers.ProviderRuntime.gateForCacheReadOrNull() ?:return null
+            val proof=A0AppleMusicSourceEditionProof.open(gate,current) ?:return null
+            val catalog=com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebCatalog(
+                com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebPolicyTransport())
+            val gateway=com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebEditorialGateway(catalog,gate)
+            suspend fun observe()=withCancellation(proof.evidenceLease::cancelJobOnRevoke) {
+                proof.observe(gateway,target.storefront,target.albumId)
+            }
+            val edition=observe() ?:return null
+            val entries=SoulseekBatchPlan.fromNativeEdition(edition,quality) ?:return null
+            suspend fun refresh()=observe()==edition && proof.isCurrent()
+            return Observation(entries.size,refresh=::refresh,evidenceLease=proof.evidenceLease,
+                workerRefresh=::refresh) { lease,generation,queueCurrent,queue ->
+                refresh() && SoulseekActiveSession.commitIfCurrentResult(generation) {
+                    proof.evidenceLease.commitWith(lease) {
+                        proof.isCurrent() && queueCurrent() && queue(entries)
+                    }
+                }
+            }
+        }
 
         private suspend fun <T> withCancellation(register:(Job)->(()->Unit),
             block:suspend ()->T):T = coroutineScope {
