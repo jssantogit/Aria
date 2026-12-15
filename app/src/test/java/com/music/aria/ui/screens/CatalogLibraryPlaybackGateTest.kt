@@ -35,19 +35,6 @@ class CatalogLibraryPlaybackGateTest {
             "content://local/1", null, null)
 
     @Test
-    fun catalogRowIndicatorUsesExactSourceNotLocalAssetOrMatchingTitle() {
-        val localSong = Song(videoId = "local:123", title = "Magnetic", artist = "ILLIT", thumbnailUrl = null)
-        val linked = localSong.copy(catalogRecordingSourceId = ref.externalId)
-        val preview = localSong.copy(videoId = "preview:123", isAudioPreview = true)
-        assertEquals(true, catalogRecordingIsCurrent(linked, ref.externalId))
-        assertEquals(false, catalogRecordingIsCurrent(localSong, ref.externalId))
-        assertEquals(false, catalogRecordingIsCurrent(linked, "itunes:br:track:123"))
-        assertEquals(true, catalogRecordingIsCurrent(preview, ref.externalId, preview))
-        assertEquals(false, catalogRecordingIsCurrent(localSong, ref.externalId, localSong))
-        assertEquals(false, catalogRecordingIsCurrent(null, ref.externalId))
-    }
-
-    @Test
     fun exactProviderAliasWinsAndDoesNotRunTextMatching() = runBlocking {
         val gate = CatalogLibraryPlaybackGate(
             trustedRecordingId = { assertEquals(ref, it); "exact" },

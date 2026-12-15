@@ -23,18 +23,6 @@ internal data class CatalogLibraryTrackReference(
     val trackNumber: Int? = null,
 )
 
-/** Source identity is independent of the playing asset's local MediaStore ID.
- * Never infer a catalog row from a title or from an unrelated provider ID.
- */
-internal fun catalogRecordingIsCurrent(
-    current: com.music.aria.data.model.Song?,
-    sourceRoute: String,
-    preview: com.music.aria.data.model.Song? = null,
-): Boolean =
-    current != null && sourceRoute.isNotBlank() &&
-        (current.catalogRecordingSourceId == sourceRoute ||
-            (current.isAudioPreview && preview != null && current.videoId == preview.videoId))
-
 /**
  * Reuse a bounded local candidate projection. Textual resolution
  * is provisional: it never merges recordings or persists an external alias.

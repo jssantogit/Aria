@@ -1277,8 +1277,9 @@ internal fun DetailScreen(
                             modifier = if (playlist) Modifier.heightIn(min = 68.dp) else Modifier,
                             textGap = if (playlist) 14.dp else PAGE_GUTTER,
                             leading = {
-                                if (playlist) NativeDetailTrackArtwork(showPlayingBars = isPlaying &&
-                                    catalogRecordingIsCurrent(currentSong, track.key, metadataPlayableSongs[originalIndex])) {
+                                if (playlist) NativeDetailTrackArtwork(showPlayingBars=isPlaying &&
+                                    currentSong?.videoId == metadataPlayableSongs[originalIndex]?.videoId &&
+                                    metadataPlayableSongs.containsKey(originalIndex)) {
                                     Box(Modifier.fillMaxSize().clip(publicPlaylistTrackCoverShape())) {
                                         CoverPlaceholder(page.placeholderIcon(), modifier=Modifier.matchParentSize())
                                         AsyncImage(model=track.artworkUri.artworkAt(ROW_ART_PX),

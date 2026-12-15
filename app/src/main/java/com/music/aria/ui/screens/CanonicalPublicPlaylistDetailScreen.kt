@@ -132,8 +132,6 @@ internal fun CanonicalPublicPlaylistDetailScreen(
     sort: PlaylistLibrarySort = PlaylistLibrarySort.DEFAULT,
     onRecordingAction: ((ListenBrainzPublicPlaylistTrack, com.music.aria.playback.CanonicalCollectionIntent) -> Unit)? = null,
     onRecordingRowPlay: ((List<ListenBrainzPublicPlaylistTrack>, Int) -> Unit)? = null,
-    currentSong: com.music.aria.data.model.Song? = null,
-    isPlaying: Boolean = false,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current.applicationContext
@@ -388,8 +386,7 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                         onMore = null,
                         opacity = 1f,
                         leading = {
-                            NativeDetailTrackArtwork(showPlayingBars = isPlaying && playable &&
-                                catalogRecordingIsCurrent(currentSong, "catalog:RECORDING:$recordingId")) {
+                            NativeDetailTrackArtwork(showPlayingBars = false) {
                                 Box(Modifier.fillMaxSize()) {
                                     NativePlaylistMissingArtwork(Modifier.fillMaxSize())
                                     if (!coverUri.isNullOrBlank()) {
