@@ -381,12 +381,7 @@ internal fun CanonicalProviderDetailHost(
             applePage?.page?.browseId == routeKey &&
             ((isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true) ||
                 (!isDiscogs && !isAms && detailAuthorized))) ({ track ->
-            val nativeTrack = NativeMetadataTrack(
-                key = track.key, title = track.title, credit = track.artistName,
-                trackNumber = track.trackNumber, discNumber = null, durationMs = track.durationMs,
-                artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
-                albumTitle = track.albumTitle, hasAudioPreview = track.hasAudioPreview,
-            )
+            val nativeTrack = appleArtistNativeMetadataTrack(track)
             onCatalogLibraryCollection(routeKey, listOf(nativeTrack), 0, false) {
                 if (isAms) {
                     viewModel.appleMusicWebDetailNavigation.openTrackAlbum(nativeTrack) {

@@ -36,6 +36,42 @@ class CatalogLibraryLocalIdentityRepositoryTest {
         ))
     }
 
+    @Test fun savedPlaylistResolvesLargeMembershipAndFreshAliasesInPlaybackOrder() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.catalogDao()
+            val directIds = (0..1200).map { "recording-$it" }
+            directIds.forEach { dao.upsertRecording(RecordingEntity(it, "Title", "Artist", 160_000L)) }
+            val alias = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz", "recording", alias, directIds.last()))
+            val membership = directIds.dropLast(1) + alias
+            val mapped = canonicalSavedPlaylistRecordingIds(dao, membership)
+            assertEquals(membership.size, mapped.size)
+            assertEquals(directIds, resolveSavedPlaylistPlaybackIds(dao, membership))
+            assertEquals(listOf(directIds.last()), resolveSavedPlaylistPlaybackIds(dao,
+                playlistPlaybackSelection(membership, alias, true)!!))
+            assertNull(resolveSavedPlaylistPlaybackIds(dao, listOf("missing")))
+            dao.upsertRecording(RecordingEntity(alias, "Conflicting", "Artist", 160_000L))
+            assertNull(resolveSavedPlaylistPlaybackIds(dao, listOf(alias)))
+        } finally { db.close() }
+    }
+
+    @Test fun appleArtistClickAndHoldProjectionRetainsSourceEvidence() {
+        val track = AppleEditorialTrackSearchRow(
+            key = "itunes:track:123", title = "Track", artistName = "Artist",
+            artworkUri = null, albumBrowseId = null, durationMs = 160_000L,
+            hasAudioPreview = true, recordingIsrc = "USABC2412345",
+            albumTitle = "Album", trackNumber = 7,
+        )
+        val projected = appleArtistNativeMetadataTrack(track)
+        assertEquals(track.key, projected.key)
+        assertEquals(track.albumTitle, projected.albumTitle)
+        assertEquals(track.trackNumber, projected.trackNumber)
+        assertEquals(track.recordingIsrc, projected.recordingIsrc)
+        assertTrue(projected.hasAudioPreview)
+    }
+
     @Test fun strongCodePersistsScopedAliasAndChangedFileRevokesIt() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()

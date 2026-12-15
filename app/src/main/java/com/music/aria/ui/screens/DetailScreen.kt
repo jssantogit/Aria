@@ -300,6 +300,14 @@ private fun String.looksLikeCredit() = CREDIT_SEPARATOR.containsMatchIn(this)
  * must not invent a Song, RecordingId or a MusicBrainz identity to render the
  * very same numbered rows used by the existing complete DetailScreen.
  */
+internal fun appleArtistNativeMetadataTrack(track: AppleEditorialTrackSearchRow): NativeMetadataTrack =
+    NativeMetadataTrack(
+        key = track.key, title = track.title, credit = track.artistName,
+        trackNumber = track.trackNumber, discNumber = null, durationMs = track.durationMs,
+        artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
+        albumTitle = track.albumTitle, hasAudioPreview = track.hasAudioPreview,
+    )
+
 data class NativeMetadataTrack(
     val key: String,
     val title: String,
@@ -1098,11 +1106,7 @@ internal fun DetailScreen(
                         palette = palette,
                         onTrackClick = onAppleArtistTrackPlay,
                         onTrackHold = onMetadataTrackHold?.let { hold -> { track ->
-                            hold(NativeMetadataTrack(
-                                key = track.key, title = track.title, credit = track.artistName,
-                                trackNumber = null, discNumber = null, durationMs = track.durationMs,
-                                artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
-                            ))
+                            hold(appleArtistNativeMetadataTrack(track))
                         } },
                     )
                 }

@@ -23,6 +23,17 @@ class CatalogMetadataRecordingLabelTest {
         assertTrue(V2DisplayRow(id, "Local recording", "Artist").isAvailablePlaylistMember())
     }
 
+    @Test fun savedUnavailableMembershipKeepsLabelUnderOriginalRequestedId() {
+        val other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        val labels = mapOf(id to CatalogMetadataRecordingLabel(id, "Saved title", "Saved artist"),
+            other to CatalogMetadataRecordingLabel(other, "Other title", "Other artist"))
+        val row = savedPlaylistUnavailableRow(id, labels)
+        assertEquals(id, row.id)
+        assertEquals("Saved title", row.title)
+        assertFalse(row.isAvailablePlaylistMember())
+        assertEquals("Gravação indisponível", savedPlaylistUnavailableRow(id, labels - id).title)
+    }
+
     @Test fun fabricatedIdsOrIncorrectLabelKeyCannotImpersonateVerifiedCatalog() {
         assertFalse(validCatalogMetadataRecordingLabel(
             CatalogMetadataRecordingLabel("https://musicbrainz.org/recording/$id", "Song", "Artist")))

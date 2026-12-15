@@ -302,14 +302,20 @@ private suspend fun currentSmartCollectionIds(
         val repo = CanonicalStaticPlaylistRepository(
             SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao(),
         )
-        repo.list().firstOrNull { it.id == source.id }?.recordingIds
+        val saved = repo.list().firstOrNull { it.id == source.id } ?: return null
+        resolveSavedPlaylistPlaybackIds(
+            CanonicalCatalogDatabase.get(context).catalogDao(), saved.recordingIds,
+        )
     }
     is SmartCollectionActionSource.SavedStaticPlaylistFromTrack -> {
         val repo = CanonicalStaticPlaylistRepository(
             SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao(),
         )
         val saved = repo.list().firstOrNull { it.id == source.id } ?: return null
-        playlistPlaybackSelection(saved.recordingIds, source.recordingId, source.includeFollowing)
+        val selected = playlistPlaybackSelection(
+            saved.recordingIds, source.recordingId, source.includeFollowing,
+        ) ?: return null
+        resolveSavedPlaylistPlaybackIds(CanonicalCatalogDatabase.get(context).catalogDao(), selected)
     }
     is SmartCollectionActionSource.SavedV2PlaylistFromTrack -> {
         val repo = SmartPlaylistV2DefinitionRepository(
