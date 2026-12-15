@@ -94,21 +94,8 @@ internal object A4AcquiredIdentityEnrichment {
      * A same-name/size file, a guessed path or an unrelated duplicate cannot
      * substitute for the receipt. The bytes are checked independently later.
      */
-    private fun equivalentUris(context:Context,raw:String):Set<String> {
-        val result=linkedSetOf(raw)
-        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) {
-            runCatching { MediaStore.getMediaUri(context,Uri.parse(raw)) }
-                .getOrNull()?.takeIf { it.authority=="media" }?.toString()?.let(result::add)
-        }
-        for(candidate in result.toList()) {
-            val identity=A4LocalPhysicalIdentity.key(candidate)
-            if(identity.startsWith("media:external:")) {
-                val id=identity.substringAfterLast(':').toLongOrNull() ?:continue
-                if(id>0L)result.add("content://media/external/audio/media/$id")
-            }
-        }
-        return result
-    }
+    private fun equivalentUris(context:Context,raw:String):Set<String> =
+        A4AcquiredAssetUris.equivalent(context,raw)
 
     private fun lease(provider:String,exactAms:Boolean=false):ProviderReadLease? {
         val gate=ProviderRuntime.gateOrNull()

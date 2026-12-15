@@ -25,9 +25,10 @@ internal object A4AcquiredLocalSongs {
     suspend fun append(context:Context,scanned:List<Song>):List<Song> =
         withContext(Dispatchers.IO) {
             val resolver=context.contentResolver
-            val entries=runCatching {
-                A3AndroidAcquisitionLedger.get(context).all()
+            val ledger=runCatching {
+                A3AndroidAcquisitionLedger.get(context)
             }.getOrElse { return@withContext scanned }
+            val entries=ledger.all()
             val already=scanned.mapNotNull { song ->
                 song.localUri ?: song.videoId.takeIf { it.startsWith("content://") }
             }.toSet()
@@ -87,8 +88,7 @@ internal object A4AcquiredLocalSongs {
                     } == true
                 }.getOrDefault(false)
             }
-            if(uris.isEmpty())return@withContext scanned
-            scanned + uris.mapNotNull { uriString ->
+            val combined=scanned + uris.mapNotNull { uriString ->
                 val uri=Uri.parse(uriString)
                 // Treat transcoder/provider failures as transient; never erase
                 // durable A3 AVAILABLE entries because of an unreadable URI.
@@ -150,6 +150,7 @@ internal object A4AcquiredLocalSongs {
                     }
                 }.getOrNull()
             }
+            A4AcquiredCatalogMetadata.apply(context,ledger,combined)
         }
 
     /** Missing/unsupported provider columns are unknown, never fabricated. */

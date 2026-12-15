@@ -239,8 +239,10 @@ internal object CanonicalLocalLibrary {
             moods = normalizedLocalTagList(song.localMoods),
             bpms = normalizedLocalBpmList(song.localBpms),
             composers = normalizedLocalTagList(song.localComposers),
-            sourceFingerprint = song.localDateModifiedSeconds?.takeIf { it > 0L }
-                ?.let { modified -> "v3:$modified:${song.localSizeBytes ?: -1L}" },
+            sourceFingerprint = song.localAcquisitionFingerprint
+                ?.takeIf { Regex("a4-sha256:[0-9a-f]{64}").matches(it) }
+                ?:song.localDateModifiedSeconds?.takeIf { it > 0L }
+                    ?.let { modified -> "v3:$modified:${song.localSizeBytes ?: -1L}" },
             youtubeVideoId = song.videoId.takeIf { id ->
                 id != uri &&
                     !id.startsWith("content://", ignoreCase = true) &&

@@ -158,6 +158,8 @@ data class Song(
     val isAudioPreview: Boolean = false,
     /** Typed catalog recording that initiated playback, independent of the audio asset. */
     val catalogRecordingSourceId: String? = null,
+    /** Set by the Android acquisition scanner only after exact A3 receipt verification. */
+    val localAcquisitionFingerprint: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

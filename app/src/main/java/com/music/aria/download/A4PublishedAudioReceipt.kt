@@ -21,6 +21,9 @@ internal class A4PublishedAudioReceipt private constructor(
     fun stillMatches(ledger:A3AcquisitionLedger):Boolean =
         ledger.matchesPublishedBytes(jobId,contentUri,byteCount,digest)
 
+    /** Asset-scoped source fingerprint; only a newly verified receipt can supply it. */
+    val assetFingerprint:String get()="a4-sha256:$digest"
+
     override fun toString()="PublishedAudioReceipt(redacted)"
 
     companion object {
