@@ -23,6 +23,7 @@ import com.music.aria.BuildConfig
 import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.download.SoulseekDownloadAction
 import com.music.aria.download.Downloads
+import com.music.aria.data.settings.AppSettings
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.launch
 
@@ -231,11 +232,17 @@ internal fun CanonicalCatalogEntityMenuBody(
                     preparingNativeEdition = true
                     scope.launch {
                         try {
-                            val preview = SoulseekDownloadAction.prepareNativeEdition(
-                                context,sourceKey,userRequested=true,
-                            ) { nativeRouteCurrent() }
-                            val result = preview?.let {
-                                SoulseekDownloadAction.submitNativeEdition(context,it,userRequested=true)
+                            val result = if(!AppSettings.downloadsAllowedNow) {
+                                SoulseekDownloadAction.Result.NETWORK_RESTRICTED
+                            } else {
+                                val preview = SoulseekDownloadAction.prepareNativeEdition(
+                                    context,sourceKey,userRequested=true,
+                                ) { nativeRouteCurrent() }
+                                if(preview!=null) {
+                                    SoulseekDownloadAction.submitNativeEdition(context,preview,userRequested=true)
+                                } else if(!AppSettings.downloadsAllowedNow) {
+                                    SoulseekDownloadAction.Result.NETWORK_RESTRICTED
+                                } else SoulseekDownloadAction.Result.REFUSED
                             }
                             val message = when(result) {
                                 SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
