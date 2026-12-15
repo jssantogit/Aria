@@ -1,6 +1,7 @@
 package com.music.aria.download
 
 import android.content.Context
+import com.music.aria.acquisition.a0.A0AcquisitionDiagnostics
 import android.net.Uri
 import androidx.room.withTransaction
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
@@ -155,13 +156,22 @@ internal object A4AcquiredIdentityEnrichment {
             val uri=entry.contentUri ?:continue
             val request=A4AcquiredRequestHints.read(context,ledger,entry)
             val native=A4AcquiredNativeRequestHints.read(context,ledger,entry)
-            if(entry.nativeRequestDigest!=null && native==null) { unresolvedReceipts++;continue }
+            fun receiptStep(reason:A0AcquisitionDiagnostics.AdmissionReason) {
+                A0AcquisitionDiagnostics.receipt(0,entry.id,A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,reason)
+            }
+            if(entry.nativeRequestDigest!=null && native==null) {
+                receiptStep(A0AcquisitionDiagnostics.AdmissionReason.INDEX_HINT_UNAVAILABLE)
+                unresolvedReceipts++;continue
+            }
             val catalog=request?.catalog
             val hasCatalog=catalog!=null || native!=null
             val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it,hasCatalog) }
                 .distinctBy { it.asset.id }
             val candidate=candidates.singleOrNull()
-            if(candidate==null) { unresolvedReceipts++;continue }
+            if(candidate==null) {
+                receiptStep(A0AcquisitionDiagnostics.AdmissionReason.INDEX_SNAPSHOT_UNAVAILABLE)
+                unresolvedReceipts++;continue
+            }
             var local:Snapshot=candidate
             coverage.indexed(local.asset.id)
             // Even a fully enriched row needs current receipt integrity before
@@ -170,9 +180,11 @@ internal object A4AcquiredIdentityEnrichment {
             val initialToken=verifyLocal(context,ledger,entry,local)
             if(initialToken==null || (hasCatalog && initialToken.assetFingerprint!=local.fingerprint)) {
                 unavailableReceipts++
+                receiptStep(A0AcquisitionDiagnostics.AdmissionReason.INDEX_RECEIPT_REJECTED)
                 coverage.invalidate(local.asset.id)
                 continue
             }
+            receiptStep(A0AcquisitionDiagnostics.AdmissionReason.INDEX_RECEIPT_VERIFIED)
             if(native!=null) {
                 // Inherit the actual source slot first, without contacting or
                 // requiring any enrichment provider. Do not route native
@@ -181,6 +193,8 @@ internal object A4AcquiredIdentityEnrichment {
                     repository.persistNativeAcquiredAlias(ledger,initialToken,
                         local.asset.id,local.recording,native)
                 }==true
+                receiptStep(if(inherited) A0AcquisitionDiagnostics.AdmissionReason.NATIVE_ALIAS_SAVED
+                    else A0AcquisitionDiagnostics.AdmissionReason.NATIVE_ALIAS_REJECTED)
                 if(inherited) {
                     linked++
                     coverage.verified(local.asset.id,local.completed+setOf("apple_music_web"))
@@ -221,6 +235,8 @@ internal object A4AcquiredIdentityEnrichment {
                             repository.persistAcquiredAlias(ledger,token,inheritedSnapshot.asset.id,inheritedSnapshot.fingerprint,
                                 inheritedSnapshot.recording,request.recordingMbid,reference,requestHint=request) { true }
                         }==true
+                        receiptStep(if(saved) A0AcquisitionDiagnostics.AdmissionReason.CATALOG_ALIAS_SAVED
+                            else A0AcquisitionDiagnostics.AdmissionReason.CATALOG_ALIAS_REJECTED)
                         if(saved) {
                             linked++
                             coverage.linked(local.asset.id,reference.providerKey)
