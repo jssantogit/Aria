@@ -36,6 +36,61 @@ class CatalogLibraryLocalIdentityRepositoryTest {
         ))
     }
 
+    @Test fun receiptBackedAliasBridgesOnlyMetadataOwnerAndRevokesOnFileChange() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db,"acquired",reference.isrc)
+            val dao=db.catalogDao()
+            val mbid="e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            val local=dao.recordingById("acquired")!!
+            val asset=dao.mediaAssetById("acquired-asset")!!
+            dao.upsertRecording(local.copy(id="catalog-owner"))
+            dao.upsertExternalIdentity(ExternalIdentityEntity("musicbrainz","recording",mbid,"catalog-owner"))
+            val ledger=com.music.aria.download.A3AcquisitionLedger(object:com.music.aria.download.A3AcquisitionLedger.Store {
+                private var raw:String?=null
+                override fun read()=raw
+                override fun commit(raw:String):Boolean { this.raw=raw;return true }
+            })
+            val id=java.util.UUID.randomUUID().toString()
+            ledger.create(id)
+            for(phase in listOf(
+                com.music.aria.download.A3AcquisitionLedger.Phase.SEARCHING,
+                com.music.aria.download.A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+                com.music.aria.download.A3AcquisitionLedger.Phase.SELECTED,
+                com.music.aria.download.A3AcquisitionLedger.Phase.TRANSFERRING,
+                com.music.aria.download.A3AcquisitionLedger.Phase.STAGED,
+                com.music.aria.download.A3AcquisitionLedger.Phase.PUBLISHING,
+            ))ledger.advance(id,phase)
+            val bytes=byteArrayOf(1,2,3)
+            val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it.toInt() and 255) }
+            val published=ledger.available(id,asset.uri,bytes.size.toLong(),digest)
+            val receipt=com.music.aria.download.A4PublishedAudioReceipt.verify(ledger,published) {
+                java.io.ByteArrayInputStream(bytes)
+            }!!
+            val repo=CatalogLibraryLocalIdentityRepository(db)
+            val mb=reference.copy(providerKey="musicbrainz",externalId=mbid)
+            // Without the receipt-backed marker the catalog-only owner is not replaced.
+            assertEquals("catalog-owner",repo.trustedRecordingId(mb))
+            assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,"old",local,mbid,mb) { true })
+            assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,reference) { true })
+            assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,mb) { true })
+            assertEquals("acquired",repo.trustedRecordingId(mb))
+            assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,reference) { true })
+            assertEquals("acquired",repo.trustedRecordingId(reference))
+            assertTrue(!repo.persistAcquiredAlias(ledger,receipt,asset.id,"fp",local,mbid,
+                reference.copy(externalId="apple_music_web:br:song:999")) { false })
+            assertEquals("catalog-owner",dao.entityIdForExternalIdentity("musicbrainz","recording",mbid))
+            dao.upsertMediaAsset(asset.copy(id="owner-asset",recordingId="catalog-owner",sourceKey="owner",
+                uri="content://media/audio/owner"))
+            assertNull(repo.trustedRecordingId(mb))
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity(asset.id,null,null,
+                localSourceFingerprint="changed"))
+            assertNull(repo.trustedRecordingId(reference))
+        } finally { db.close() }
+    }
+
     @Test fun savedPlaylistResolvesLargeMembershipAndFreshAliasesInPlaybackOrder() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()

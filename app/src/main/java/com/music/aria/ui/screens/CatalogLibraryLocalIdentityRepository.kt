@@ -9,6 +9,10 @@ import com.music.aria.data.catalog.LocalRecordingIdentityEvidenceEntity
 import com.music.aria.data.catalog.SpotifyCanonicalAssetCandidate
 import com.music.aria.data.catalog.identity.IsrcNormalizer
 import com.music.aria.playback.RoomCanonicalQueueResolver
+import com.music.aria.download.A3AcquisitionLedger
+import com.music.aria.download.A4PublishedAudioReceipt
+import com.music.aria.data.catalog.RecordingEntity
+import kotlinx.coroutines.CancellationException
 
 /**
  * Resolves durable, typed links without a network request. File observations
@@ -39,7 +43,9 @@ internal class CatalogLibraryLocalIdentityRepository(
                 return@withTransaction null
             }
             val selected = (listOfNotNull(canonical) + verifiedIds).distinct().singleOrNull()
-                ?: return@withTransaction null
+                ?: verifiedIds.singleOrNull()?.takeIf { local ->
+                    canonical != null && acquiredAliasBridgesCatalogOwner(reference,local,canonical)
+                } ?: return@withTransaction null
 
             // Even a canonical provider alias must agree with any exact ID
             // found in the current local files. A collision fails closed.
@@ -69,6 +75,137 @@ internal class CatalogLibraryLocalIdentityRepository(
             trace("trusted_identity_match")
             selected
         }
+
+    /**
+     * A catalog-only Recording and a scanned local Recording need not share
+     * their Room primary key. Only the receipt-backed enrichment path may
+     * bridge that split. Ordinary tags, text matches and existing global
+     * aliases alone cannot override a contrary canonical claim.
+     */
+    private suspend fun acquiredAliasBridgesCatalogOwner(
+        reference:CatalogLibraryTrackReference, local:String, owner:String,
+    ):Boolean {
+        if(local==owner)return true
+        val markers=dao.localRecordingIdentityEvidence(acquiredKind(reference.providerKey),reference.externalId)
+        if(markers.isEmpty() || markers.size>=MAX_EVIDENCE_ROWS ||
+            markers.any { dao.mediaAssetById(it.mediaAssetId)?.recordingId!=local })return false
+        val mbids=dao.externalIdentitiesForEntity("musicbrainz","recording",owner)
+            .map { it.externalId }.distinct()
+        val mbid=mbids.singleOrNull()?.takeIf(MBID::matches) ?:return false
+        if(reference.providerKey=="musicbrainz" && reference.externalId!=mbid)return false
+        val mbMarkers=dao.localRecordingIdentityEvidence(acquiredKind("musicbrainz"),mbid)
+        val verifiedMb=dao.localRecordingIdentityEvidence(verifiedKind("musicbrainz"),mbid)
+        if(mbMarkers.isEmpty() || mbMarkers.size>=MAX_EVIDENCE_ROWS ||
+            verifiedMb.isEmpty() || verifiedMb.size>=MAX_EVIDENCE_ROWS ||
+            (mbMarkers+verifiedMb).any { dao.mediaAssetById(it.mediaAssetId)?.recordingId!=local } ||
+            markers.any { marker -> mbMarkers.none { it.mediaAssetId==marker.mediaAssetId &&
+                it.sourceFingerprint==marker.sourceFingerprint } })return false
+        if(dao.browseAssetsForRecordingIds(listOf(RoomCanonicalQueueResolver.LOCAL_PROVIDER),listOf(owner)).isNotEmpty())
+            return false
+        val canonical=dao.recordingById(owner) ?:return false
+        val recording=dao.recordingById(local) ?:return false
+        return acquiredMetadataAgrees(canonical,recording) &&
+            metadataAgrees(reference,owner)
+    }
+
+    /**
+     * The caller has independently corroborated this provider observation
+     * against the actual received audio's strong tags and current catalog.
+     * The receipt token authenticates bytes, not musical identity. Recheck
+     * exact asset, fingerprint, strong tags and every ownership fence in Room.
+     * Never merge or rewrite catalog Recording/ExternalIdentity rows.
+     */
+    internal suspend fun persistAcquiredAlias(
+        ledger:A3AcquisitionLedger,
+        receipt:A4PublishedAudioReceipt,
+        assetId:String,
+        fingerprint:String,
+        observedRecording:RecordingEntity,
+        anchorMbid:String,
+        reference:CatalogLibraryTrackReference,
+        current:()->Boolean,
+    ):Boolean = try {
+        database.withTransaction {
+            fun requireCurrent() {
+                if(!current() || !receipt.stillMatches(ledger))throw AcquiredAliasRejected()
+            }
+            requireCurrent()
+            val asset=dao.mediaAssetById(assetId) ?:throw AcquiredAliasRejected()
+            val tags=dao.mediaAssetTagsById(assetId) ?:throw AcquiredAliasRejected()
+            val recording=dao.recordingById(asset.recordingId) ?:throw AcquiredAliasRejected()
+            if(asset.provider!=RoomCanonicalQueueResolver.LOCAL_PROVIDER ||
+                asset.uri!=receipt.contentUri || recording!=observedRecording ||
+                fingerprint.isBlank() || tags.localSourceFingerprint!=fingerprint ||
+                tags.localParsedFingerprint!=fingerprint || !MBID.matches(anchorMbid) ||
+                !typedAcquiredReference(reference) ||
+                !acquiredMetadataAgrees(recording,RecordingEntity(recording.id,reference.title,
+                    reference.artist,reference.durationMs)))throw AcquiredAliasRejected()
+
+            val observations=dao.localRecordingIdentityEvidenceForAsset(assetId)
+            val mbids=observations.filter { it.kind=="musicbrainz-recording" }.map { it.externalId }.distinct()
+            val codes=observations.filter { it.kind=="isrc" }.map { it.externalId }.distinct()
+            val code=IsrcNormalizer.normalize(reference.isrc)
+            // Require independent strong file evidence; a request MBID,
+            // downloaded filename or title/artist/duration alone is insufficient.
+            if(mbids.size>1 || codes.size>1 ||
+                (mbids.isNotEmpty() && mbids.single()!=anchorMbid) ||
+                (code!=null && codes.isNotEmpty() && codes.single()!=code) ||
+                (mbids.singleOrNull()!=anchorMbid && (code==null || codes.singleOrNull()!=code)) ||
+                !localIdentityEvidenceAgrees(reference,recording.id))throw AcquiredAliasRejected()
+            if(reference.providerKey=="musicbrainz") {
+                if(reference.externalId!=anchorMbid)throw AcquiredAliasRejected()
+            } else {
+                val mbMarkers=observations.filter { it.kind==acquiredKind("musicbrainz") }
+                if(mbMarkers.map { it.externalId }.distinct()!=listOf(anchorMbid) ||
+                    observations.none { it.kind==verifiedKind("musicbrainz") && it.externalId==anchorMbid })
+                    throw AcquiredAliasRejected()
+            }
+
+            for(kind in listOf(verifiedKind(reference.providerKey),acquiredKind(reference.providerKey))) {
+                if(!observationBelongsOnlyTo(kind,reference.externalId,recording.id))throw AcquiredAliasRejected()
+            }
+            requireCurrent()
+            dao.insertLocalRecordingIdentityEvidence(listOf(
+                LocalRecordingIdentityEvidenceEntity(assetId,verifiedKind(reference.providerKey),
+                    reference.externalId,fingerprint),
+                LocalRecordingIdentityEvidenceEntity(assetId,acquiredKind(reference.providerKey),
+                    reference.externalId,fingerprint),
+            ))
+            // Reuse exactly the same conflict/metadata checks that playback uses.
+            // A failing alias rolls back both rows in the enclosing transaction.
+            if(trustedRecordingId(reference)!=recording.id)throw AcquiredAliasRejected()
+            requireCurrent()
+            true
+        }
+    } catch(cancelled:CancellationException) {
+        throw cancelled
+    } catch(_:AcquiredAliasRejected) {
+        false
+    }
+
+    private class AcquiredAliasRejected:RuntimeException()
+
+    private fun typedAcquiredReference(reference:CatalogLibraryTrackReference):Boolean =
+        when(reference.providerKey) {
+            "musicbrainz" -> MBID.matches(reference.externalId)
+            "apple_music_web" -> com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId)!=null
+            "itunes" -> com.music.aria.ui.AppleCatalogBrowseRoute.parse(reference.externalId)?.kind==
+                com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK
+            else -> false
+        }
+
+    private fun acquiredMetadataAgrees(a:RecordingEntity,b:RecordingEntity):Boolean {
+        fun text(s:String)=Normalizer.normalize(s.trim(),Normalizer.Form.NFKC)
+            .replace(Regex("\\s+")," ").lowercase(Locale.ROOT)
+        val ad=a.durationMs ?:return false
+        val bd=b.durationMs ?:return false
+        return a.title.isNotBlank() && a.artistDisplay.isNotBlank() &&
+            b.title.isNotBlank() && b.artistDisplay.isNotBlank() &&
+            ad>0L && bd>0L && text(a.title)==text(b.title) &&
+            text(a.artistDisplay)==text(b.artistDisplay) && abs(ad.toDouble()-bd.toDouble())<=2000
+    }
+
+    private fun acquiredKind(providerKey:String):String="acquired-verified-provider:$providerKey"
 
     /** Candidate windows only live inside a bounded Room transaction. A
      * second validation pass starts with a fresh cache and fresh evidence. */
