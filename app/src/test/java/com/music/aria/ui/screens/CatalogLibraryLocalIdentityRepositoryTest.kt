@@ -157,6 +157,22 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             dao.upsertReleaseTrack(com.music.aria.data.catalog.ReleaseTrackEntity("local-edition","acquired",2))
             dao.upsertCatalogReleaseTrackSource(com.music.aria.data.catalog.CatalogReleaseTrackSourceEntity(
                 "local-edition","acquired","local-tags"))
+            // A recording may also occur on an online compilation. Local
+            // library and asset-scoped playback must retain the acquired edition.
+            dao.upsertRelease(com.music.aria.data.catalog.ReleaseEntity(
+                "online-compilation","Unrelated compilation","Various Artists",null))
+            dao.upsertReleaseTrack(com.music.aria.data.catalog.ReleaseTrackEntity(
+                "online-compilation","acquired",9))
+            dao.upsertCatalogReleaseTrackSource(com.music.aria.data.catalog.CatalogReleaseTrackSourceEntity(
+                "online-compilation","acquired","musicbrainz"))
+            for (rows in listOf(
+                dao.localRows("local-mediastore","youtube","recording"),
+                dao.localRowsByAssetIds("local-mediastore",listOf(asset.id)),
+            )) {
+                val row = rows.single { it.mediaAssetId == asset.id }
+                assertEquals("SUPER REAL ME",row.albumTitle)
+                assertEquals(2,row.trackNumber)
+            }
             val acquiredProof = dao.acquiredArtistReleaseEvidence(listOf("local-edition")).single()
             assertEquals("EP",acquiredProof.primaryType)
             assertEquals("2024",acquiredProof.firstReleaseDate)
