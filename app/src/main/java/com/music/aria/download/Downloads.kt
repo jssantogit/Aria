@@ -1374,6 +1374,8 @@ object Downloads {
     private suspend fun runSoulseekAuto(
         context:Context,id:String,request:AutoRequest,
     ) {
+        val diagnosticScope=com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.newScope()
+        com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.WORKER_START,count=request.entries.size)
         val job=currentCoroutineContext()[Job]
         var unusedReservationConfirmed=false
         var preReservationRefused=false
@@ -1402,6 +1404,7 @@ object Downloads {
                         throw cancelled
                     }
                     if(!accepted) {
+                        com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.WORKER_REFUSED,native.claimRefusal)
                         Log.i(TAG,"soulseek_auto native_worker_refused reason=" +
                             (native.claimRefusal?.name ?: "UNKNOWN"))
                         native.revoke()
@@ -1438,6 +1441,8 @@ object Downloads {
                         Log.d(TAG,"soulseek_auto slot=$index transferring")
                     },
                     onCandidateDecision={index,decision ->
+                        com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.SLOT_DECISION,
+                            decision.reason,count=decision.eligible,slot=index)
                         Log.d(TAG,"soulseek_auto slot=$index candidate_" +
                             "status=${decision.status} reason=${decision.reason} " +
                             "observed=${decision.examined} eligible=${decision.eligible}" +
@@ -1485,6 +1490,7 @@ object Downloads {
                         }catch(_:Exception) {}
                     },
                     onSlotResolved={index,status ->
+                        com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.SLOT_SETTLED,status,slot=index)
                         Log.d(TAG,"soulseek_auto slot=$index settled=$status")
                         val stage=autoTrackStage(status)
                         updateAutoTrack(id,index,stage)
@@ -1522,6 +1528,7 @@ object Downloads {
                     },
                 )
                 val report=outcome.batch
+                com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.BATCH_RESULT,count=report.published)
                 // Refused or interrupted reports may not emit every callback.
                 report.results.forEachIndexed { index,status ->
                     updateAutoTrack(id,index,autoTrackStage(status))
