@@ -219,7 +219,8 @@ internal class A0AndroidAutoAcquisitionPort(
                 if(revoked(isCancelled))throw IOException("A4 publication cancelled")
                 val conflicts=com.music.aria.download.A4CatalogReceiptCompatibility.conflicts(reference,
                         ids?.recordingMbid,tags,embedded?.recordingMbids.orEmpty(),
-                        expectedIsrc=native?.slot?.isrc,embeddedIsrcs=embedded?.isrcs.orEmpty())
+                        expectedIsrc=native?.slot?.isrc,embeddedIsrcs=embedded?.isrcs.orEmpty(),
+                        exactSourceEdition=native!=null || entry.directMusicBrainzSource)
                 if(conflicts.isNotEmpty()) {
                     conflicts.forEach { conflict ->
                         A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,
