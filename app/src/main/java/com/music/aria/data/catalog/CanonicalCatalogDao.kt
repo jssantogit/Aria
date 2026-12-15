@@ -2807,6 +2807,27 @@ internal interface CanonicalCatalogDao {
             ON recording.id = asset.recordingId
         LEFT JOIN catalog_release_track AS releaseTrack
             ON releaseTrack.recordingId = recording.id
+            AND (
+                NOT EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                )
+                OR EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                        AND owned.releaseId = releaseTrack.releaseId
+                )
+            )
         LEFT JOIN catalog_release AS albumRelease
             ON albumRelease.id = releaseTrack.releaseId
         WHERE asset.provider = :localProvider
@@ -2847,6 +2868,27 @@ internal interface CanonicalCatalogDao {
             ON recording.id = asset.recordingId
         LEFT JOIN catalog_release_track AS releaseTrack
             ON releaseTrack.recordingId = recording.id
+            AND (
+                NOT EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                )
+                OR EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                        AND owned.releaseId = releaseTrack.releaseId
+                )
+            )
         LEFT JOIN catalog_release AS albumRelease
             ON albumRelease.id = releaseTrack.releaseId
         WHERE asset.provider = :localProvider AND asset.id IN (:mediaAssetIds)
