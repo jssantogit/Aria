@@ -456,7 +456,7 @@ internal class A0NativeEditionPreparation(
                     prepared.takeIf { preflight==A0MusicBrainzAcquisitionCatalogReader.Preflight.READY && valid() }
                 }
             val prepared=observe() ?:return null
-            val entries=prepared.map { SoulseekBatchPlan.fromPrepared(it) ?:return null }
+            val entries=prepared.map { SoulseekBatchPlan.fromPrepared(it)?.copy(directMusicBrainzSource=true) ?:return null }
             if(!SoulseekBatchPlan.scopesMatchBatch(entries))return null
             suspend fun refresh():Boolean {
                 val fresh=observe()
