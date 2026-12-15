@@ -337,6 +337,7 @@ internal fun CanonicalRemoteLibraryScreen(
     onOpenSettings: () -> Unit = {},
     onAlbumRatingTargetChanged: (CanonicalLibrarySelection?) -> Unit = {},
     initialPinnedSelection: CanonicalLibraryPin? = null,
+    artistOpenRequestToken: Int = 0,
     initialContext: CanonicalSmartFilterContext = CanonicalSmartFilterContext.SONGS,
     selectedSourceKey: String? = null,
     selectedStarsFilter: Int? = null,
@@ -557,12 +558,14 @@ internal fun CanonicalRemoteLibraryScreen(
             CanonicalSmartFilterContext.SONGS -> false
         }
     }
-    var selectedEntity by remember(providerKey, selectedContext, pinnedDetail?.selection) {
+    // A fresh explicit artist request is an event, not just a repeated pin
+    // value. It must select its target even if the same pin was already active.
+    var selectedEntity by remember(providerKey, selectedContext, pinnedDetail?.selection, artistOpenRequestToken) {
         mutableStateOf(pinnedDetail?.let { CanonicalSelectedEntity(it.selection.entityId, it.title) })
     }
-    var detailQuery by remember(selectedEntity?.id) { mutableStateOf("") }
-    var artistNestedReleaseOpen by remember { mutableStateOf(false) }
-    var artistNestedBackToken by remember { mutableIntStateOf(0) }
+    var detailQuery by remember(selectedEntity?.id, artistOpenRequestToken) { mutableStateOf("") }
+    var artistNestedReleaseOpen by remember(artistOpenRequestToken) { mutableStateOf(false) }
+    var artistNestedBackToken by remember(artistOpenRequestToken) { mutableIntStateOf(0) }
     // Report only a live toolbar-owned menu; held previews never select the toolbar button.
     val toolbarMenuType = libraryMenu?.selection?.type?.takeIf { type ->
         heldLibraryMenuOrigin == null && selectedEntity != null &&
@@ -1290,6 +1293,7 @@ internal fun CanonicalRemoteLibraryScreen(
                     onQueryChange = { detailQuery = it },
                     searching = searchVisible,
                     nestedBackToken = artistNestedBackToken,
+                    artistOpenRequestToken = artistOpenRequestToken,
                     onNestedDetailChanged = { artistNestedReleaseOpen = it },
                     onNestedAlbumRatingTargetChanged = onAlbumRatingTargetChanged,
                     albumSort = albumSort,

@@ -3532,6 +3532,9 @@ private fun AriaApp(
         recentHeldRecording = row.takeIf { recentHeldOrigin != null }
     }
     var unifiedLibrarySearching by remember { mutableStateOf(false) }
+    // An explicit artist destination must reopen the artist root even if the
+    // same artist already owns a nested album in the mounted Library screen.
+    var unifiedLibraryArtistOpenToken by remember { mutableIntStateOf(0) }
     var unifiedLibraryDetailOpen by remember { mutableStateOf(false) }
     var unifiedLibraryNestedAlbumOpen by remember { mutableStateOf(false) }
     var unifiedDetailMenuActiveType by remember {
@@ -3676,6 +3679,9 @@ private fun AriaApp(
         )
         unifiedLibrarySearching = false
         unifiedLibraryBackToken = 0
+        unifiedLibraryArtistOpenToken++
+        unifiedLibraryNestedAlbumOpen = false
+        unifiedAlbumRatingSelection = null
         unifiedLibraryCategory =
             com.music.aria.data.listening.CanonicalSmartFilterContext.ARTISTS
     }
@@ -4605,6 +4611,7 @@ private fun AriaApp(
                             artistMenuToken = unifiedAlbumUi.artistOptionsToken,
                             onAlbumRatingTargetChanged = { unifiedAlbumRatingSelection = it },
                             initialPinnedSelection = pinnedLibraryRequest,
+                            artistOpenRequestToken = unifiedLibraryArtistOpenToken,
                             onSourceKeysChanged = unifiedControls::updateAvailableSources,
                             onOpenCatalogAlbum = { route, albumTitle, albumArtist ->
                                 viewModel.openDetail(
@@ -4633,6 +4640,9 @@ private fun AriaApp(
                                     )
                                 unifiedLibrarySearching = false
                                 unifiedLibraryBackToken = 0
+                                unifiedLibraryArtistOpenToken++
+                                unifiedLibraryNestedAlbumOpen = false
+                                unifiedAlbumRatingSelection = null
                                 unifiedLibraryCategory =
                                     com.music.aria.data.listening.CanonicalSmartFilterContext.ARTISTS
                             },

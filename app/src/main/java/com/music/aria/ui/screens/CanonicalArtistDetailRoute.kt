@@ -71,6 +71,7 @@ internal fun CanonicalArtistDetailRoute(
     selectedItems: List<CanonicalLibrarySelection>,
     onToggleSelection: (CanonicalLibrarySelection) -> Unit,
     onPlayAll: (List<CanonicalBrowseTrack>, Boolean) -> Unit,
+    artistOpenRequestToken: Int = 0,
 ) {
     val context = LocalContext.current.applicationContext
     val pinRepository = remember(context) { CanonicalLibraryPinRepository.get(context) }
@@ -116,6 +117,7 @@ internal fun CanonicalArtistDetailRoute(
         artistId = artistId,
         artistName = artistName,
         nestedBackToken = nestedBackToken,
+        artistOpenRequestToken = artistOpenRequestToken,
         albumMenuToken = albumMenuToken,
         albumPlaylistToken = albumPlaylistToken,
         onNestedDetailChanged = onNestedDetailChanged,
