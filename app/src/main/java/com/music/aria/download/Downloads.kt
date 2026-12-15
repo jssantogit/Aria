@@ -188,6 +188,7 @@ object Downloads {
         val downloadGeneration:Long,
         val consentTicket:A0AndroidAutoConsent.Ticket,
         val nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket?,
+        val diagnosticScope:Int,
     )
     private val autoRequests=LinkedHashMap<String,AutoRequest>()
     private val _nativeQueueActive=MutableStateFlow<Set<String>>(emptySet())
@@ -197,6 +198,7 @@ object Downloads {
     /** Must be called under [lock], alongside the authoritative AutoRequest removal. */
     private fun removeAutoRequest(id:String) {
         val removed=autoRequests.remove(id) ?: return
+        A0AcquisitionDiagnostics.emit(removed.diagnosticScope,A0AcquisitionDiagnostics.Phase.QUEUE_REMOVED)
         // A queued or completed request cannot retain a native source lease.
         removed.nativeEvidence?.revoke()
         val browseId=removed.sourceBrowseId ?: return
@@ -472,8 +474,8 @@ object Downloads {
         expectedDownloadGeneration:Long? = null,
         expectedConsent:A0AndroidAutoConsent.Ticket? = null,
         nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket? = null,
+        diagnosticScope:Int=A0AcquisitionDiagnostics.newScope(),
     ):Boolean {
-        val diagnosticScope=com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.newScope()
         fun reportRefusal(reason:Enum<*>) {
             com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,
                 com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.QUEUE_REFUSED,reason,count=entries.size)
@@ -538,7 +540,7 @@ object Downloads {
             return false
         }
         val id="soulseek-auto:"+UUID.randomUUID().toString()
-        val album=if(captured.size>1 || captured.singleOrNull()?.prepared!=null)
+        val album=if(captured.size>1 || captured.singleOrNull()?.prepared!=null || captured.singleOrNull()?.nativeSlot!=null)
             captured.mapNotNull { it.album }.distinct().singleOrNull() else null
         val firstSong=capturedSongs.firstOrNull()
         val firstQuery=captured.first().query
@@ -588,7 +590,7 @@ object Downloads {
                 _autoReviews.value,captured)
             displacedReviews=change.displaced
             _autoReviews.value=change.current
-            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration,consentTicket,nativeEvidence)
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration,consentTicket,nativeEvidence,diagnosticScope)
             sourceBrowseId?.let { browseId -> _nativeQueueActive.update { it+browseId } }
             _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
                 val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
@@ -1374,7 +1376,7 @@ object Downloads {
     private suspend fun runSoulseekAuto(
         context:Context,id:String,request:AutoRequest,
     ) {
-        val diagnosticScope=com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.newScope()
+        val diagnosticScope=request.diagnosticScope
         com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.WORKER_START,count=request.entries.size)
         val job=currentCoroutineContext()[Job]
         var unusedReservationConfirmed=false
@@ -1420,6 +1422,7 @@ object Downloads {
                         return@withLock
                     }
                 }
+                A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.WORKER_CLAIMED)
                 // Preserve only bounded peer claims eligible for explicit review.
                 // SoulseekAutoReviewPlan retains them in memory for MANUAL_REVIEW slots only.
                 val retainedManualChoices=linkedMapOf<Int,
@@ -1431,18 +1434,24 @@ object Downloads {
                     admittedConsent=request.consentTicket,
                     sourceBrowseId=request.sourceBrowseId,
                     nativeEvidence=request.nativeEvidence,
+                    diagnosticScope=diagnosticScope,
                     sourceSongs=request.sourceSongs,
                     onSlotSearching={index ->
+                        A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_SEARCH,slot=index)
                         updateAutoTrack(id,index,AutoTrackStage.SEARCHING)
                         Log.d(TAG,"soulseek_auto slot=$index searching")
                     },
                     onSlotTransferring={index ->
+                        A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_TRANSFER,slot=index)
                         updateAutoTrack(id,index,AutoTrackStage.DOWNLOADING)
                         Log.d(TAG,"soulseek_auto slot=$index transferring")
                     },
                     onCandidateDecision={index,decision ->
                         com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.SLOT_DECISION,
                             decision.reason,count=decision.eligible,slot=index)
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_DECISION,
+                            stage=decision.status,reason=decision.reason,slot=index,count=decision.examined,
+                            otherCount=decision.eligible)
                         Log.d(TAG,"soulseek_auto slot=$index candidate_" +
                             "status=${decision.status} reason=${decision.reason} " +
                             "observed=${decision.examined} eligible=${decision.eligible}" +
@@ -1463,6 +1472,8 @@ object Downloads {
                             " ${decision.rejectionDetails.summary()}")
                     },
                     onCohesionEvidence={index,evidence ->
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_COHESION,
+                            reason=evidence.reason,slot=index,count=evidence.coverage,otherCount=evidence.runnerUpCoverage)
                         Log.d(TAG,"soulseek_auto_cohesion slot=$index" +
                             " verdict=${evidence.reason.name}" +
                             " covered=${evidence.coverage.coerceIn(0,64)}" +
@@ -1470,6 +1481,9 @@ object Downloads {
                             " cohorts=${evidence.cohorts.coerceIn(0,512)}")
                     },
                     onCacheEvidence={index,evidence ->
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_CACHE,
+                            stage=evidence.action,reason=evidence.decisionReason,slot=index,count=evidence.observed,
+                            otherCount=evidence.samePeerFolderOffers)
                         Log.d(TAG,"soulseek_auto_cache slot=$index" +
                             " action=${evidence.action.name}" +
                             " observed=${evidence.observed.coerceIn(0,512)}" +
@@ -1531,6 +1545,7 @@ object Downloads {
                 com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.BATCH_RESULT,count=report.published)
                 // Refused or interrupted reports may not emit every callback.
                 report.results.forEachIndexed { index,status ->
+                    A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_SETTLED,status,slot=index)
                     updateAutoTrack(id,index,autoTrackStage(status))
                 }
                 // A compact end-of-batch checkpoint remains useful if early
@@ -1588,6 +1603,7 @@ object Downloads {
                 }
             }
         }catch(e:CancellationException) {
+            A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.WORKER_END,A0AcquisitionDiagnostics.Fault.CANCELLED)
             // User cancellation already marks rows CANCELLED. A provider-policy
             // revocation or service stop during the new source checkpoint must
             // not leave the UI stuck at "Verificando edição".
@@ -1605,6 +1621,7 @@ object Downloads {
             fail(id,"Esta faixa ou lançamento já tem uma tentativa registrada. " +
                 "Confira a biblioteca antes de baixar novamente.")
         }catch(error:Exception) {
+            A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.WORKER_END,A0AcquisitionDiagnostics.fault(error))
             Log.d(TAG,"soulseek_auto_summary aborted=" +
                 "${A0AcquisitionDiagnostics.fault(error).name}" +
                 " unused_reservation_released=$unusedReservationConfirmed")
