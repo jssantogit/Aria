@@ -51,6 +51,8 @@ object LocalGroups {
     const val PREFIX = "local:group:"
     private const val ALBUM = "album"
     private const val ARTIST = "artist"
+    private const val EDITION = "edition"
+    private fun editionPageId(folderId: String, mbid: String): String = pageId(EDITION, folderId, mbid)
 
     fun albumPageId(folderId: String, name: String): String = pageId(ALBUM, folderId, name)
 
@@ -67,7 +69,7 @@ object LocalGroups {
     private fun parse(browseId: String?): Parsed? {
         if (browseId == null || !browseId.startsWith(PREFIX)) return null
         val parts = browseId.removePrefix(PREFIX).split(':', limit = 3)
-        if (parts.size != 3 || (parts[0] != ALBUM && parts[0] != ARTIST) || parts[1].isEmpty()) return null
+        if (parts.size != 3 || (parts[0] !in setOf(ALBUM, ARTIST, EDITION)) || parts[1].isEmpty()) return null
         return Parsed(parts[0], "local:" + parts[1], parts[2])
     }
 
@@ -76,15 +78,22 @@ object LocalGroups {
 
     /** What kind of page [browseId] is, or null if it isn't a grouping. */
     fun typeOf(browseId: String): BrowseType? =
-        parse(browseId)?.let { if (it.kind == ALBUM) BrowseType.ALBUM else BrowseType.ARTIST }
+        parse(browseId)?.let { if (it.kind == ARTIST) BrowseType.ARTIST else BrowseType.ALBUM }
 
     fun isArtist(browseId: String?): Boolean = parse(browseId)?.kind == ARTIST
 
     /** The rows of [folderSongs] the grouping [browseId] names, in the order its page lists them. */
     fun songsOf(browseId: String, folderSongs: List<Song>): List<Song> {
         val group = parse(browseId) ?: return emptyList()
-        return if (group.kind == ALBUM) {
-            folderSongs.filter { it.albumName == group.name }.sortedForAlbum()
+        return if (group.kind == EDITION) {
+            folderSongs.filter { it.verifiedLocalEdition() == group.name }.sortedForAlbum()
+        } else if (group.kind == ALBUM) {
+            val named = folderSongs.filter { it.albumName == group.name }
+            val legacy = named.filter { it.verifiedLocalEdition() == null }
+            // Old title-only links must not silently join different editions.
+            if (legacy.isNotEmpty()) legacy.sortedForAlbum()
+            else named.takeIf { it.mapNotNull(Song::verifiedLocalEdition).distinct().size == 1 }
+                .orEmpty().sortedForAlbum()
         } else {
             folderSongs.filter { it.artist == group.name }.sortedByTitle()
         }
@@ -129,18 +138,32 @@ object LocalGroups {
                 downloadId = collection.id,
             )
         }
-        val claimed = asked.mapTo(HashSet()) { it.title.lowercase(Locale.ROOT) }
-        val derived = songs
-            .groupBy { it.albumName }
-            .mapNotNull { (name, group) ->
+        val claimed = asked.filter { it.type == BrowseType.ALBUM }
+            .mapTo(HashSet()) { it.title.lowercase(Locale.ROOT) }
+        val derived = songs.filter { !it.albumName.isNullOrBlank() }
+            .groupBy { it.verifiedLocalEdition()?.let { id -> editionPageId(folderId, id) }
+                ?: albumPageId(folderId, checkNotNull(it.albumName)) }
+            .mapNotNull { (id, group) ->
+                val name = group.first().albumName ?: return@mapNotNull null
+                val edition = group.first().verifiedLocalEdition()
                 // Null is every track that never said what release it was off,
                 // and there is no row to draw for "no album" — those are the
                 // Songs tab's and nothing else's.
-                if (name == null || name.lowercase(Locale.ROOT) in claimed) return@mapNotNull null
+                if (edition == null && name.lowercase(Locale.ROOT) in claimed) return@mapNotNull null
+                // A downloaded collection may hide the derived edition only
+                // when it actually includes every track of that same edition.
+                if (edition != null && asked.any { collection ->
+                    collection.type == BrowseType.ALBUM &&
+                        collection.songs.isNotEmpty() &&
+                        collection.songs.all { it.verifiedLocalEdition() == edition } &&
+                        group.all { track -> collection.songs.any {
+                            (it.localUri ?: it.videoId) == (track.localUri ?: track.videoId)
+                        } }
+                }) return@mapNotNull null
                 LocalGroup(
-                    browseId = albumPageId(folderId, name),
+                    browseId = id,
                     title = name,
-                    subtitle = group.firstOrNull()?.artist.orEmpty(),
+                    subtitle = group.first().verifiedAlbumArtist() ?: group.first().artist,
                     thumbnailUrl = group.firstNotNullOfOrNull { it.thumbnailUrl },
                     type = BrowseType.ALBUM,
                     songs = group.sortedForAlbum(),
@@ -164,26 +187,30 @@ object LocalGroups {
      */
     fun artistReleaseShelves(artistBrowseId: String, songs: List<Song>): List<HomeShelf> {
         val folderId = folderOf(artistBrowseId) ?: return emptyList()
-        val groups = songs.filter { !it.albumName.isNullOrBlank() }
-            .groupBy { it.albumName!!.trim() }
-        fun shelf(title: String, condition: (List<Song>) -> Boolean): HomeShelf? {
-            val items = groups.entries
-                .filter { condition(it.value) }
-                .sortedBy { it.key.lowercase(Locale.ROOT) }
-                .map { (album, tracks) ->
-                    ShelfItem(
-                        title = album,
-                        subtitle = tracks.firstOrNull()?.artist.orEmpty(),
-                        thumbnailUrl = tracks.firstNotNullOfOrNull { it.thumbnailUrl },
-                        videoId = null,
-                        browseId = albumPageId(folderId, album),
-                    )
-                }
+        val groups = albumsOf(folderId, songs, emptyList())
+        fun shelf(title: String, condition: (LocalGroup) -> Boolean): HomeShelf? {
+            val items = groups.filter(condition).map { group ->
+                ShelfItem(
+                    title = group.title,
+                    subtitle = group.subtitle,
+                    thumbnailUrl = group.thumbnailUrl,
+                    videoId = null,
+                    browseId = group.browseId,
+                )
+            }
             return items.takeIf { it.isNotEmpty() }?.let { HomeShelf(title, it) }
         }
+        fun kind(group: LocalGroup): String {
+            val tracks = group.songs
+            if (tracks.none { it.verifiedLocalEdition() != null })
+                return if (tracks.size > 1) "Album" else "Single"
+            return tracks.map { it.acquiredCatalogBibliography?.releaseType }
+                .distinct().singleOrNull() ?: "Unknown"
+        }
         return listOfNotNull(
-            shelf("Álbuns") { it.size > 1 },
-            shelf("Singles e EPs") { it.size == 1 },
+            shelf("Álbuns") { kind(it) == "Album" },
+            shelf("Singles e EPs") { kind(it) in setOf("Single", "EP") },
+            shelf("Lançamentos") { kind(it) !in setOf("Album", "Single", "EP") },
         )
     }
 
@@ -201,6 +228,14 @@ object LocalGroups {
             }
             .sortedBy { it.title.lowercase(Locale.ROOT) }
 }
+
+private val acquiredEditionMbid = Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+private val acquiredReceiptFingerprint = Regex("^a4-receipt:[0-9a-f]{64}$")
+private fun Song.verifiedLocalEdition(): String? = acquiredCatalogBibliography?.releaseMbid
+    ?.takeIf { acquiredEditionMbid.matches(it) &&
+        localAcquisitionFingerprint?.let(acquiredReceiptFingerprint::matches) == true }
+private fun Song.verifiedAlbumArtist(): String? = acquiredCatalogBibliography?.albumArtist
+    ?.takeIf { verifiedLocalEdition() != null && it.isNotBlank() }
 
 /**
  * Whether this track is a hit for a query typed into a page's filter box — or
@@ -236,8 +271,10 @@ private fun List<Song>.sortedByTitle(): List<Song> =
  */
 fun List<Song>.sortedForAlbum(): List<Song> {
     if (none { it.trackNumber != null }) return this
+    val exact = firstOrNull()?.verifiedLocalEdition()?.takeIf { id -> all { it.verifiedLocalEdition() == id } }
     return sortedWith(
-        compareBy<Song> { it.trackNumber ?: Int.MAX_VALUE }
+        compareBy<Song> { if (exact != null) it.acquiredCatalogBibliography?.discNumber?.takeIf { n -> n > 0 } ?: Int.MAX_VALUE else 0 }
+            .thenBy { it.trackNumber ?: Int.MAX_VALUE }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
     )
 }
@@ -249,6 +286,9 @@ fun List<Song>.sortedForAlbum(): List<Song> {
  */
 fun List<Song>.useTrackTags(): Boolean {
     if (isEmpty() || none { it.trackNumber != null }) return false
+    val edition = first().verifiedLocalEdition()
+    if (any { it.verifiedLocalEdition() != null })
+        return edition != null && all { it.verifiedLocalEdition() == edition }
     val album = first().albumName ?: return false
     return all { it.albumName == album }
 }
