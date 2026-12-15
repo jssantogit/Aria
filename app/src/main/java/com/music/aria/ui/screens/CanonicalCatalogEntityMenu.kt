@@ -44,11 +44,12 @@ internal data class CanonicalCatalogEntityMenuSpec(
 )
 
 /** Only exact native album routes can request edition preparation; groups and artists cannot. */
-internal fun canonicalNativeEditionMenuKey(spec:CanonicalCatalogEntityMenuSpec):String? =
-    spec.ratingTarget.entityId.takeIf {
-        spec.ratingTarget.entityType=="ALBUM" &&
-            com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(it)!=null
-    }
+internal fun canonicalNativeEditionMenuKey(spec:CanonicalCatalogEntityMenuSpec):String? {
+    if(spec.ratingTarget.entityType!="ALBUM")return null
+    val id=spec.ratingTarget.entityId
+    val key=if(spec.playlistKind==CanonicalSearchKind.RELEASE) "musicbrainz:release:$id" else id
+    return key.takeIf { com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(it)!=null }
+}
 
 internal fun canonicalCatalogEntityMenuSpec(
     browseId: String?, sourceStoreUrl: String? = null,
