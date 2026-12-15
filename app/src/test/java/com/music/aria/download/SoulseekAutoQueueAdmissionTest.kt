@@ -133,6 +133,14 @@ class SoulseekAutoQueueAdmissionTest {
         assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute("discogs:master:123",0L,
             listOf(exact)))
         assertTrue(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(null,null,listOf(entry())))
+        val mbRoute="musicbrainz:release:22222222-2222-4222-8222-222222222222"
+        val direct=exact.copy(directMusicBrainzSource=true)
+        assertTrue(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(mbRoute,0L,listOf(direct)))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(mbRoute,0L,listOf(exact)))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(null,0L,listOf(direct)))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(route,0L,listOf(direct)))
+        assertFalse(SoulseekAutoQueueAdmission.allowsNativeEditionRoute(
+            "musicbrainz:release:99999999-9999-4999-8999-999999999999",0L,listOf(direct)))
     }
 
     @Test fun malformedIntentMetadataNeverEntersTheServiceQueue() {
