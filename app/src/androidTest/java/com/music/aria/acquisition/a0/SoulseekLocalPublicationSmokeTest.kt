@@ -101,21 +101,21 @@ class SoulseekLocalPublicationSmokeTest {
         assertTrue(events.any { it.metadata["phase"]=="SCOPE_LINK" &&
             it.metadata["scope"]==slot.toString() && it.metadata["parent_scope"]==root.toString() })
         assertTrue(events.any { it.metadata["phase"]=="LIBRARY_STEP" && it.metadata["receipt_ref"]==ref })
+        // Evict the request from the generic recent ring before export.
+        repeat(1050) {
+            diagnostics.event(com.music.aria.diagnostics.DiagnosticCategory.APP,"fixture_non_acquisition_noise")
+        }
         val export=diagnostics.createExport()
         try {
             java.util.zip.ZipFile(export).use { zip ->
-                val entries=zip.entries().asSequence().filter {
-                    !it.isDirectory && it.size in 1L..8_388_608L
-                }.toList()
-                val logs=entries.filter { it.name.contains("recent",true) }
-                assertTrue("Expected exported recent event log",logs.isNotEmpty())
-                val text=logs.joinToString("\n") { zip.getInputStream(it).bufferedReader().use { r -> r.readText() } }
-                assertTrue(text.contains("soulseek_acquisition_v1"))
-                assertTrue(text.contains("SCOPE_LINK"))
-                assertTrue(text.contains("POST_TRANSFER_GATE"))
-                assertTrue(text.contains("INDEX_OVERLAY_APPLIED"))
-                assertTrue(text.contains(ref))
-                assertFalse("Raw job ID must never appear in export",text.contains(job))
+                val entry=checkNotNull(zip.getEntry("acquisition-trace.txt"))
+                val trace=zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                assertTrue(trace.contains("soulseek_acquisition_v1"))
+                assertTrue(trace.contains("SCOPE_LINK"))
+                assertTrue(trace.contains("POST_TRANSFER_GATE"))
+                assertTrue(trace.contains("INDEX_OVERLAY_APPLIED"))
+                assertTrue(trace.contains(ref))
+                assertFalse("Raw job ID must never appear in export",trace.contains(job))
             }
         } finally { export.delete() }
     }
