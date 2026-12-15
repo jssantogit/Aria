@@ -109,7 +109,7 @@ class LocalGroupsTest {
         assertTrue(LocalGroups.songsOf(LocalGroups.albumPageId("local:all", "Same Title"), tracks).isEmpty())
         val shelves = LocalGroups.artistReleaseShelves(LocalGroups.artistPageId("local:all", "Artist"), tracks)
         assertEquals(listOf("Álbuns", "Singles e EPs"), shelves.map { it.title })
-        assertFalse(com.music.aria.data.LocalGroups.songsOf(album.browseId, tracks.drop(2)).isEmpty())
+        assertTrue(LocalGroups.songsOf(album.browseId, tracks.drop(2)).isEmpty())
     }
 
     @Test
@@ -120,7 +120,7 @@ class LocalGroupsTest {
         val b = acquired("b", one, 1, 2)
         val c = acquired("c", two, 1, 1)
         val old = acquired("old", two, 1, 1).copy(localAcquisitionFingerprint = null)
-        val collection = DownloadedCollection("record", "Same Title", "", null, false, listOf(a))
+        val collection = DownloadedCollection(id = "record", title = "Same Title", subtitle = "", thumbnailUrl = null, playlist = false, songs = listOf(a))
         val groups = LocalGroups.albumsOf("local:downloads", listOf(a,b,c,old), listOf(collection))
         assertEquals(2, groups.count { it.downloadId == null })
         assertEquals(setOf("a","b"), groups.single { it.songs.size == 2 }.songs.map { it.videoId }.toSet())
