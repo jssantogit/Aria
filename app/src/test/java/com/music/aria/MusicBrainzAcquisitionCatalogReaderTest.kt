@@ -93,6 +93,9 @@ class MusicBrainzAcquisitionCatalogReaderTest {
         val exact=A0AutoCandidateSelectionPolicy.preview(entry,offers,quality)
         assertEquals(A0AutoCandidateSelectionPolicy.Status.MANUAL_REVIEW,exact.status)
         assertEquals(1,exact.rejectionDetails.album[A0CanonicalAlbumPolicy.Reason.EXACT_RELEASE_NOT_PROVEN])
+        val direct=A0AutoCandidateSelectionPolicy.preview(entry.copy(directMusicBrainzSource=true),offers,quality)
+        assertEquals(A0AutoCandidateSelectionPolicy.Status.PROVISIONAL,direct.status)
+        assertFalse(direct.canTransfer)
         assertEquals(A0AutoCandidateSelectionPolicy.Reason.INVALID_TARGET,
             A0AutoCandidateSelectionPolicy.preview(entry.copy(album="Other"),offers,quality).reason)
         val recordingIntent=A0CanonicalAcquisitionIntent.confirmedCatalog(title="Magnetic",
