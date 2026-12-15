@@ -2,7 +2,6 @@ package com.music.aria.acquisition.a0
 
 import com.music.aria.data.catalog.metadata.MusicBrainzCatalogReleaseDetail
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebAlbum
-import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebOutcome
 import com.music.aria.data.providers.BuiltInProviderKeys
 import com.music.aria.data.providers.ProviderCapability
@@ -57,45 +56,11 @@ internal class A0AppleMusicNativeEditionProof private constructor(
     fun commitWith(downloadLease: ProviderReadLease, action: () -> Boolean): Boolean =
         lease.commitWith(downloadLease, action)
 
-    /** Only raw, terminal, audio-only membership may enter barcode discovery. */
+    /** Crosswalk additionally needs the barcode; native identity does not. */
     internal fun exactAlbum(
-        storefront: String,
-        albumId: String,
-        outcome: AppleMusicWebOutcome<AppleMusicWebAlbum>,
-    ): AppleMusicWebAlbum? {
-        if (!market.matches(storefront) || !nativeId.matches(albumId)) return null
-        val album = (outcome as? AppleMusicWebOutcome.Complete)?.value ?: return null
-        val identity = album.identity
-        val rows = album.tracks.toList()
-        val count = identity.trackCount ?: return null
-        val raw = album.nativeTrackObservation ?: return null
-        if (identity.kind != AppleMusicWebKind.ALBUM || identity.id != albumId ||
-            identity.storefront != storefront || !safeText(identity.title) ||
-            !safeText(identity.artistName) || !barcode.matches(identity.upc.orEmpty()) ||
-            album.possiblyTruncated || count !in 1..64 ||
-            rows.size != count || raw.declaredTracks != count ||
-            raw.rawRows != count || raw.convertedRows != count || !raw.terminal ||
-            rows.map { it.scopedId }.distinct().size != count ||
-            rows.map { it.discNumber to it.trackNumber }.distinct().size != count ||
-            rows.any { row ->
-                row.kind != AppleMusicWebKind.SONG || row.storefront != storefront ||
-                    !nativeId.matches(row.id) || row.albumId?.let { it != albumId } == true ||
-                    !safeText(row.title) || !safeText(row.artistName) ||
-                    (row.discNumber ?: 0) <= 0 || (row.trackNumber ?: 0) <= 0 ||
-                    (row.durationMillis ?: 0L) !in 1L..86_400_000L
-            }
-        ) return null
-        // Only evidence-bearing fields participate in retained equality.
-        fun freeze(item: com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebItem) =
-            item.copy(artworkUrl = null, previewUrl = null, editorialTallHeroUrl = null,
-                editorialMotionUrl = null, editorialMotionFallbackUrl = null,
-                genreNames = emptyList())
-        return album.copy(
-            identity = freeze(identity),
-            tracks = rows.sortedWith(compareBy({ it.discNumber }, { it.trackNumber })).map(::freeze),
-            artists = emptyList(),
-        )
-    }
+        storefront:String,albumId:String,outcome:AppleMusicWebOutcome<AppleMusicWebAlbum>,
+    ):AppleMusicWebAlbum? =
+        A0AppleMusicSourceEditionProof.exactAlbum(storefront,albumId,outcome,requireBarcode=true)
 
     /**
      * Evaluate all completely observed barcode candidates before rejecting.
@@ -226,9 +191,6 @@ internal class A0AppleMusicNativeEditionProof private constructor(
     }
 
     companion object {
-        private val market = Regex("^[a-z]{2}$")
-        private val nativeId = Regex("^[1-9][0-9]{0,11}$")
-        private val barcode = Regex("^[0-9]{8,14}$")
         private val mbid = Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
         private val suffix = Regex("""\s(?:[-–—]\s(?:EP|Single)|\((?:EP|Single)\)|\[(?:EP|Single)\])$""",
             RegexOption.IGNORE_CASE)
