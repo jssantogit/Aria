@@ -130,15 +130,27 @@ internal object A4PrivateMp3Tags {
                     frames.writeTo(output)
                     output.write(audioStart)
                     val buffer=ByteArray(32*1024)
-                    while(true) {
+                    val remaining=source.byteCount-(if(hasTag) 10L+oldSize else 0L)-audioBytes
+                    if(remaining<0)throw Unsupported()
+                    // Preserve the final 128 bytes separately so an existing
+                    // ID3v1 tag cannot contradict the new ID3v2 bibliography.
+                    val tailSize=if(remaining>=128L)128 else 0
+                    var pending=remaining-tailSize
+                    while(pending>0L) {
                         active()
-                        val n=input.read(buffer)
-                        if(n<0)break
-                        if(n==0)continue
+                        val n=minOf(pending,buffer.size.toLong()).toInt()
+                        input.readFully(buffer,0,n)
                         audioBytes+=n
-                        if(audioBytes>source.byteCount) throw IOException("A4 source grew")
+                        pending-=n
                         output.write(buffer,0,n)
                     }
+                    if(tailSize>0) {
+                        active()
+                        val tail=ByteArray(tailSize).also(input::readFully)
+                        audioBytes+=tail.size
+                        output.write(normalizeLegacyTail(tail,reference))
+                    }
+                    if(input.read()!=-1)throw IOException("A4 source grew")
                     output.flush()
                     raw.fd.sync()
                 }
@@ -157,6 +169,28 @@ internal object A4PrivateMp3Tags {
         } finally {
             if(!keep) temp?.delete()
         }
+    }
+
+    /** ID3v1 is limited to Latin-1. Clear a conflicting field if the
+     * canonical value cannot fit; its complete Unicode value remains in ID3v2.
+     * Never add a v1 tag, change a v1.0 comment into v1.1, or invent genre codes.
+     */
+    private fun normalizeLegacyTail(bytes:ByteArray,reference:A4CatalogAcquisitionReference):ByteArray {
+        if(bytes.size!=128 || !bytes.copyOfRange(0,3).contentEquals("TAG".toByteArray()))return bytes
+        val out=bytes.copyOf()
+        fun field(at:Int,size:Int,value:String?) {
+            if(value.isNullOrBlank())return
+            out.fill(0,at,at+size)
+            if(value.length>size || value.any { it.code>255 || it.isISOControl() })return
+            value.toByteArray(Charsets.ISO_8859_1).copyInto(out,at)
+        }
+        field(3,30,reference.title)
+        field(33,30,reference.artist)
+        field(63,30,reference.album)
+        field(93,4,reference.releaseDate?.take(4)?.takeIf { it.matches(Regex("[0-9]{4}")) })
+        if(out[125].toInt()==0 && out[126].toInt()!=0)
+            reference.track?.let { out[126]=if(it in 1..255)it.toByte() else 0 }
+        return out
     }
 
     private fun mpegHeader(bytes:ByteArray):Boolean {
