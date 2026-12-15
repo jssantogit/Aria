@@ -107,7 +107,9 @@ internal object A4AcquiredIdentityEnrichment {
         val required=when(provider) {
             "musicbrainz" -> listOf(mb)
             "apple_music_web" -> listOf(mb,ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB) +
-                (if(exactAms) listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB)
+                (if(exactAms) listOf(
+                    ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+                    ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ)
                 else emptyList())
             "itunes" -> listOf(mb,
                 ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
@@ -226,10 +228,10 @@ internal object A4AcquiredIdentityEnrichment {
             val hint=request?.takeIf { it.recordingMbid==anchor.musicBrainzId }
             val discoveryAnchor=anchor.copy(releaseCandidates=(listOfNotNull(hint?.releaseMbid)+
                 anchor.releaseCandidates).distinct().take(4))
-            val observed=mutableListOf<Pair<ProviderReadLease,CatalogLibraryTrackReference>>()
-            if("musicbrainz" in eligible) observed.add(mbLease to anchor.reference())
+            val observed=mutableListOf<Pair<ProviderReadLease,A4ProviderIdentityObservation>>()
+            if("musicbrainz" in eligible) observed.add(mbLease to A4ProviderIdentityObservation(anchor.reference()))
             for(provider in eligible.filter { it!="musicbrainz" }) {
-                val exactAms=provider=="apple_music_web" && hint?.nativeTrackId("APPLE_MUSIC")!=null
+                val exactAms=provider=="apple_music_web" && discoveryAnchor.releaseCandidates.isNotEmpty()
                 val exactLease=if(exactAms)lease(provider,true) else null
                 val readLease=exactLease ?:lease(provider) ?:continue
                 val providerMarket=when {
@@ -240,13 +242,13 @@ internal object A4AcquiredIdentityEnrichment {
                 val references=attempt {
                     when(provider) {
                         "apple_music_web" -> adapters.appleMusic(discoveryAnchor,providerMarket,
-                            hint.takeIf { exactLease!=null }) { current(readLease) }
+                            hint,allowEdition=exactLease!=null) { current(readLease) }
                         "itunes" -> adapters.itunes(discoveryAnchor,providerMarket,hint) { current(readLease) }
                         else -> emptyList()
                     }
                 }.orEmpty()
                 if(!current(readLease))continue
-                if(references.size!=1 || references.single().providerKey!=provider)failed(provider)
+                if(references.size!=1 || references.single().reference.providerKey!=provider)failed(provider)
                 else observed.add(readLease to references.single())
             }
             if(observed.isEmpty())continue
@@ -255,19 +257,21 @@ internal object A4AcquiredIdentityEnrichment {
             val receipt=verifyLocal(context,ledger,entry,local)
             if(receipt==null) {
                 trace("receipt_unavailable_or_changed")
-                observed.map { it.second.providerKey }.distinct().forEach(::failed)
+                observed.map { it.second.reference.providerKey }.distinct().forEach(::failed)
                 continue
             }
             // If a retry targets another provider, the MB alias must remain
             // current. Re-establish it first when not already trusted.
-            if("musicbrainz" !in local.completed && observed.none { it.second.providerKey=="musicbrainz" })
+            if("musicbrainz" !in local.completed && observed.none { it.second.reference.providerKey=="musicbrainz" })
                 continue
-            for((readLease,reference) in observed) {
+            for((readLease,observation) in observed) {
+                val reference=observation.reference
                 if(!current(readLease))continue
                 val success=attempt {
                     repository.persistAcquiredAlias(ledger,receipt,local.asset.id,local.fingerprint,
                         local.recording,anchor.musicBrainzId,reference,
-                        requestHint=hint?.takeIf { it.catalog!=null }) { current(readLease) }
+                        requestHint=hint?.takeIf { it.catalog!=null },
+                        providerObservation=observation) { current(readLease) }
                 }==true
                 if(success) {
                     linked++

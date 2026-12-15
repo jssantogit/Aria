@@ -1,6 +1,7 @@
 package com.music.aria.download
 
 import com.music.aria.acquisition.a0.A0ItunesNativeEditionProof
+import com.music.aria.acquisition.a0.A0AppleMusicNativeEditionProof
 import com.music.aria.data.catalog.RecordingEntity
 import com.music.aria.data.catalog.identity.IsrcNormalizer
 import com.music.aria.data.catalog.metadata.*
@@ -12,6 +13,15 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
+
+/** Native facts belong to a verified recording observation. Album and UPC
+ * are supplied only when an entire edition crosswalk was proven. */
+internal data class A4ProviderIdentityObservation(
+    val reference:CatalogLibraryTrackReference,
+    val albumId:String?=null,
+    val artistId:String?=null,
+    val upc:String?=null,
+)
 
 /** Discovery observations are independent of A3's request identity and peer filenames. */
 internal data class A4AcquiredRecordingAnchor(
@@ -123,7 +133,11 @@ internal class A4AcquiredProviderIdentity(
     }
 
     suspend fun appleMusic(anchor:A4AcquiredRecordingAnchor,storefront:String,
-        hint:A4AcquiredRequestHint?=null,current:()->Boolean):List<CatalogLibraryTrackReference> {
+        hint:A4AcquiredRequestHint?=null,allowEdition:Boolean=false,current:()->Boolean):List<A4ProviderIdentityObservation> {
+        if(allowEdition) {
+            val exact=appleEdition(anchor,storefront,hint,current)
+            if(exact.isNotEmpty() || !current())return exact
+        }
         val code=anchor.isrc ?:return emptyList()
         val original=hint?.nativeTrackId("APPLE_MUSIC")
         val originalAlbum=hint?.nativeAlbumId("APPLE_MUSIC")
@@ -137,8 +151,11 @@ internal class A4AcquiredProviderIdentity(
                 originalAlbum in observation.albumIds &&
                 IsrcNormalizer.normalize(row.isrc)==code &&
                 acquiredIdentityMetadataMatches(anchor.recording,row.title,row.artistName,row.durationMillis)) {
-                return listOf(CatalogLibraryTrackReference("apple_music_web",row.scopedId,row.title,
-                    row.artistName.orEmpty(),row.durationMillis,code))
+                return listOf(A4ProviderIdentityObservation(CatalogLibraryTrackReference(
+                    "apple_music_web",row.scopedId,row.title,row.artistName.orEmpty(),row.durationMillis,code),
+                    artistId=row.artistId?.takeIf { it.matches(Regex("^[0-9]+$")) }?.let {
+                        "apple_music_web:$storefront:artist:$it"
+                    }))
             }
         }
         // Use the existing native search as candidate discovery only. The
@@ -163,18 +180,74 @@ internal class A4AcquiredProviderIdentity(
                 // A single independently corroborated ID avoids accidental
                 // cross-edition or storefront substitution in this first pass.
                 val song=found.values.singleOrNull() ?:return emptyList()
-                return listOf(CatalogLibraryTrackReference("apple_music_web",song.scopedId,song.title,
-                    song.artistName.orEmpty(),song.durationMillis,code))
+                return listOf(A4ProviderIdentityObservation(CatalogLibraryTrackReference(
+                    "apple_music_web",song.scopedId,song.title,song.artistName.orEmpty(),song.durationMillis,code),
+                    artistId=song.artistId?.takeIf { it.matches(Regex("^[0-9]+$")) }?.let {
+                        "apple_music_web:$storefront:artist:$it"
+                    }))
             }
             cursor=result.nextCursor ?:return emptyList()
         }
         return emptyList()
     }
 
+    /** If ISRC is absent, prove the exact native album and slot instead of
+     * accepting a title-only match. Candidate album IDs are only nominations. */
+    private suspend fun appleEdition(anchor:A4AcquiredRecordingAnchor,storefront:String,
+        hint:A4AcquiredRequestHint?,current:()->Boolean):List<A4ProviderIdentityObservation> {
+        val candidates=linkedSetOf<String>()
+        hint?.takeIf { it.storefront==storefront }?.nativeAlbumId("APPLE_MUSIC")?.let(candidates::add)
+        for(releaseId in anchor.releaseCandidates) {
+            if(!current())return emptyList()
+            val detail=(graph.lookupRelease(releaseId) as? MusicBrainzCatalogGraphResult.Success)?.value
+                ?:continue
+            if(detail.musicBrainzId!=releaseId)continue
+            candidates.addAll(detail.linkedAppleAlbumIds.filter { it>0 }.map(Long::toString))
+            if(candidates.size>4)return emptyList()
+        }
+        if(candidates.isEmpty())return emptyList()
+        val search=MusicBrainzCatalogSearch(mb,ProviderCapability.EDITORIAL_DISCOGRAPHY)
+        val found=linkedMapOf<String,A4ProviderIdentityObservation>()
+        for(albumId in candidates) {
+            if(!current())return emptyList()
+            val session=A0AppleMusicNativeEditionProof.open(ProviderRuntime.gateOrNull(),
+                "acquired-identity-v1",current) ?:return emptyList()
+            val outcome=ams.albumOutcome(albumId,storefront)
+            val album=session.exactAlbum(storefront,albumId,outcome) ?:continue
+            val barcode=album.identity.upc ?:continue
+            val hits=collectCompleteMusicBrainzEditionCandidates(1,{true},{limit,offset ->
+                search.searchReleasesByBarcode(barcode,limit,offset)
+            }) ?:continue
+            val hit=hits.singleOrNull() ?:continue
+            if(hit.musicBrainzId !in anchor.releaseCandidates)continue
+            val detail=(graph.lookupRelease(hit.musicBrainzId) as? MusicBrainzCatalogGraphResult.Success)?.value
+                ?:continue
+            val proof=session.project(storefront,albumId,outcome,listOf(detail),true) ?:continue
+            val slot=proof.crosswalk.claims.singleOrNull {
+                it.slot.recordingMbid==anchor.musicBrainzId &&
+                    it.evidence==com.music.aria.acquisition.a0.A0ProviderEditionProof.Evidence.VERIFIED_EDITION_AND_SLOT
+            } ?:continue
+            val row=album.tracks.singleOrNull { it.scopedId==slot.sourceKey } ?:continue
+            if(!acquiredIdentityMetadataMatches(anchor.recording,row.title,row.artistName,row.durationMillis))continue
+            val code=IsrcNormalizer.normalize(row.isrc)
+            if(code!=null && anchor.isrc!=null && code!=anchor.isrc)continue
+            val observation=A4ProviderIdentityObservation(
+                CatalogLibraryTrackReference("apple_music_web",row.scopedId,row.title,
+                    row.artistName.orEmpty(),row.durationMillis,code ?:anchor.isrc),
+                album.identity.scopedId,row.artistId?.takeIf { it.matches(Regex("^[0-9]+$")) }?.let {
+                    "apple_music_web:$storefront:artist:$it"
+                },barcode)
+            if(!session.isCurrent())return emptyList()
+            val old=found.put(row.scopedId,observation)
+            if(old!=null && old!=observation)return emptyList()
+        }
+        return listOfNotNull(found.values.singleOrNull()).takeIf { current() }.orEmpty()
+    }
+
     suspend fun itunes(anchor:A4AcquiredRecordingAnchor,storefront:String,
-        hint:A4AcquiredRequestHint?=null,current:()->Boolean):List<CatalogLibraryTrackReference> {
+        hint:A4AcquiredRequestHint?=null,current:()->Boolean):List<A4ProviderIdentityObservation> {
         if(anchor.releaseCandidates.isEmpty())return emptyList()
-        val found=linkedMapOf<String,CatalogLibraryTrackReference>()
+        val found=linkedMapOf<String,A4ProviderIdentityObservation>()
         val albumIds=linkedSetOf<Long>()
         val original=hint?.takeIf { it.storefront==storefront }?.nativeAlbumId("ITUNES")?.toLongOrNull()
         original?.let(albumIds::add)
@@ -219,10 +292,14 @@ internal class A4AcquiredProviderIdentity(
             if(!acquiredIdentityMetadataMatches(anchor.recording,row.title,row.artistName,row.durationMs))continue
             val reference=CatalogLibraryTrackReference("itunes",row.scopedId,row.title,
                 row.artistName.orEmpty(),row.durationMs,anchor.isrc)
+            val observation=A4ProviderIdentityObservation(reference,
+                "itunes:$storefront:album:$albumId",
+                row.artistId?.takeIf { it>0 }?.let { "itunes:$storefront:artist:$it" },
+                candidates.verifiedAppleUpc ?:album.upc)
             if(original==albumId && hint!=null && hint.sourceSlotKey==reference.externalId &&
-                proof.canonical.releaseMbid==hint.releaseMbid && current())return listOf(reference)
-            val old=found.put(reference.externalId,reference)
-            if(old!=null && old!=reference)return emptyList()
+                proof.canonical.releaseMbid==hint.releaseMbid && current())return listOf(observation)
+            val old=found.put(reference.externalId,observation)
+            if(old!=null && old!=observation)return emptyList()
         }
         return listOfNotNull(found.values.singleOrNull()).takeIf { current() }.orEmpty()
     }

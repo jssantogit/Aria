@@ -8,6 +8,25 @@ import com.music.aria.data.catalog.LocalRecordingIdentityEvidenceEntity
 internal object A4AcquiredBibliographicEvidence {
     private val mbid=Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     private val date=Regex("^[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?$")
+    fun providerRows(asset:String,fingerprint:String,observation:A4ProviderIdentityObservation):
+        List<LocalRecordingIdentityEvidenceEntity> {
+        val ref=observation.reference
+        val provider=ref.providerKey.takeIf { it in setOf("musicbrainz","apple_music_web","itunes") }
+            ?:return emptyList()
+        val values=linkedSetOf<Pair<String,String>>()
+        fun add(kind:String,value:String?) {
+            if(value!=null && value.length in 1..512 && !value.any(Char::isISOControl))values.add(kind to value)
+        }
+        add("$provider:track",ref.externalId)
+        add("$provider:album",observation.albumId)
+        add("$provider:artist",observation.artistId)
+        add("$provider:upc",observation.upc?.takeIf { it.matches(Regex("^[0-9]{8,14}$")) })
+        add("$provider:isrc",com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(ref.isrc))
+        return values.map { (kind,value) ->
+            LocalRecordingIdentityEvidenceEntity(asset,"acquired-bibliography:$kind",value,fingerprint)
+        }
+    }
+
     fun rows(asset:String,fingerprint:String,hint:A4AcquiredRequestHint):
         List<LocalRecordingIdentityEvidenceEntity> {
         val ref=hint.catalog ?:return emptyList()

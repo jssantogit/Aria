@@ -169,6 +169,7 @@ internal class CatalogLibraryLocalIdentityRepository(
         anchorMbid:String,
         reference:CatalogLibraryTrackReference,
         requestHint:A4AcquiredRequestHint?=null,
+        providerObservation:com.music.aria.download.A4ProviderIdentityObservation?=null,
         current:()->Boolean,
     ):Boolean = try {
         database.withTransaction {
@@ -233,6 +234,11 @@ internal class CatalogLibraryLocalIdentityRepository(
                     "acquired-catalog-request:musicbrainz",anchorMbid,fingerprint))
                 rows.addAll(com.music.aria.download.A4AcquiredBibliographicEvidence.rows(
                     assetId,fingerprint,checkNotNull(requestHint)))
+            }
+            if(providerObservation!=null) {
+                if(providerObservation.reference!=reference)throw AcquiredAliasRejected()
+                rows.addAll(com.music.aria.download.A4AcquiredBibliographicEvidence.providerRows(
+                    assetId,fingerprint,providerObservation))
             }
             dao.insertLocalRecordingIdentityEvidence(rows)
             // Reuse exactly the same conflict/metadata checks that playback uses.
