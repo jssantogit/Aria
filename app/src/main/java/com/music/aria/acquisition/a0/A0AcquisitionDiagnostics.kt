@@ -36,6 +36,11 @@ internal object A0AcquisitionDiagnostics {
         A3_RESULT, A3_CLEANUP, V2_SHADOW,
         ACTION_START, ACTION_REFUSED, ACTION_READY, QUEUE_START, QUEUE_REFUSED, QUEUE_ACCEPTED,
         WORKER_START, WORKER_REFUSED, SLOT_DECISION, SLOT_SETTLED, BATCH_RESULT,
+        SOURCE_READ_START, SOURCE_READ_RESULT, SOURCE_REFRESH, SOURCE_SUBMIT,
+        CATALOG_PREPARE, QUEUE_REMOVED, WORKER_CLAIMED, WORKER_END,
+        RESERVATION_START, RESERVATION_RESULT, SEARCH_RESULT, SLOT_SEARCH, SLOT_TRANSFER,
+        SLOT_COHESION, SLOT_CACHE, EXECUTOR_STAGE, EXECUTOR_OUTCOME,
+        PUBLICATION_STEP, LIBRARY_STEP, SCOPE_LINK,
     }
 
     enum class AdmissionReason {
@@ -48,6 +53,15 @@ internal object A0AcquisitionDiagnostics {
         CONSENT_REVISION_REQUIRED, QUALITY_PROFILE_INVALID, CANONICAL_QUALITY_CHANGED,
         MANUAL_REVIEW_ACTIVE, NATIVE_EDITION_ALREADY_ACTIVE, DUPLICATE_OR_CAPACITY,
         SERVICE_START_REJECTED, NATIVE_SUBMIT_REFUSED, QUEUE_REJECTED,
+        SOURCE_PROVIDER_DISABLED, SOURCE_READ_FAILED, SOURCE_WRONG_RESPONSE,
+        SOURCE_INCOMPLETE, SOURCE_CHANGED, SOURCE_INVALID_SLOT, SOURCE_READY,
+        PREPARATION_TIMEOUT, PREPARATION_CANCELLED, CATALOG_RECORDING_AMBIGUOUS_OR_MISSING,
+        CATALOG_RELEASE_MISSING, CATALOG_PREFLIGHT_FAILED, READY, CANCELLED, FAILED,
+        AUTHORIZATION_REVOKED, TAG_CONFLICT, REFERENCE_UNAVAILABLE, HINT_WRITE_FAILED,
+        FOLDER_ASSIGNED, REFERENCE_READY, TAGS_PREPARED, ORIGINAL_BYTES, DESTINATION_START,
+        DESTINATION_DURABLE, INDEX_REQUESTED, INDEX_FAILED, INDEX_OVERLAY_APPLIED,
+        INDEX_RECEIPT_REJECTED, NATIVE_ALIAS_SAVED, NATIVE_ALIAS_REJECTED,
+        WORKER_FINISHED, DUPLICATE_RESERVATION,
     }
 
     private fun export(phase:Phase,metadata:Map<String,String>) {
@@ -57,6 +71,23 @@ internal object A0AcquisitionDiagnostics {
             Diagnostics.event(DiagnosticCategory.APP,"soulseek_acquisition_v1",
                 metadata=mapOf("phase" to phase.name)+metadata)
         }
+    }
+
+    /** Explicit parent link, independent of thread, timestamp or coroutine scheduling. */
+    fun childScope(parent:Int,slot:Int=-1):Int=newScope().also { child ->
+        if(parent>0) export(Phase.SCOPE_LINK,mapOf(
+            "scope" to child.toString(),"parent_scope" to parent.toString(),
+            "slot" to slot.coerceIn(-1,500).toString()))
+    }
+
+    /** Typed detail fields only; no arbitrary text or peer identifiers. */
+    fun detail(scope:Int,phase:Phase,stage:Enum<*>?=null,reason:Enum<*>?=null,
+        slot:Int=-1,count:Int=-1,otherCount:Int=-1) {
+        if(scope<=0)return
+        export(phase,mapOf("scope" to scope.toString(),"stage" to (stage?.name ?: "NONE"),
+            "reason" to (reason?.name ?: "NONE"),"slot" to slot.coerceIn(-1,500).toString(),
+            "count" to count.coerceIn(-1,100_000).toString(),
+            "other_count" to otherCount.coerceIn(-1,100_000).toString()))
     }
 
     private fun directFault(error:Throwable):Fault=when(error) {
