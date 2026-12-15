@@ -7,6 +7,50 @@ import com.music.aria.data.model.QueueTier
 import org.junit.Test
 
 class PlayerAlbumEvidenceTest {
+    @Test fun localAudioFromCatalogNeverNavigatesToItsLibraryAlbum() = kotlinx.coroutines.runBlocking {
+        val local = track("Bad Idea").copy(localUri = "content://media/external/audio/media/1")
+        val catalog = local.copy(catalogRecordingSourceId = "apple_music_web:br:song:44")
+        val localAlbum = com.music.aria.ui.screens.SourceOwnedAlbumEvidence(
+            "local-release", "Local album", "Artist", "local-mediastore",
+        )
+        val onlineAlbum = CatalogPlayerAlbum("apple_music_web:br:album:55", "Catalog album", "Artist")
+        var libraryReads = 0
+        var catalogReads = 0
+        val resolveLibrary: suspend (Song) -> com.music.aria.ui.screens.SourceOwnedAlbumEvidence? = {
+            libraryReads++; localAlbum
+        }
+        val resolveCatalog: suspend (String, String?) -> CatalogPlayerAlbum? = { route, _ ->
+            catalogReads++
+            assertEquals("apple_music_web:br:song:44", route)
+            onlineAlbum
+        }
+        assertEquals(PlayerAlbumDestination.Catalog(onlineAlbum),
+            resolvePlayerAlbumDestination(catalog, resolveLibrary, resolveCatalog))
+        assertEquals(0, libraryReads)
+        assertEquals(PlayerAlbumDestination.Library(localAlbum),
+            resolvePlayerAlbumDestination(local, resolveLibrary, resolveCatalog))
+        assertEquals(1, catalogReads)
+        assertNull(resolvePlayerAlbumDestination(catalog, resolveLibrary) { _, _ -> null })
+        assertEquals(1, libraryReads)
+        assertNull(resolvePlayerAlbumDestination(local, { null }, resolveCatalog))
+        assertEquals(1, catalogReads)
+    }
+
+    @Test fun amsPreviewAndCatalogProviderOriginsRemainDistinctFromLibrary() {
+        val song = track("Bad Idea")
+        assertEquals(PlayerAlbumOrigin.Library, playerAlbumOrigin(song.copy(
+            albumId = "itunes:br:album:55", playbackSourceId = "catalog:RELEASE:some-id",
+        )))
+        assertEquals(PlayerAlbumOrigin.Catalog("apple_music_web:br:song:44"),
+            playerAlbumOrigin(song.copy(videoId = "apple_music_web:br:song:44", isAudioPreview = true)))
+        assertEquals(PlayerAlbumOrigin.Catalog(null),
+            playerAlbumOrigin(song.copy(isAudioPreview = true)))
+        assertEquals(PlayerAlbumOrigin.Catalog("itunes:br:track:44"),
+            playerAlbumOrigin(song.copy(catalogRecordingSourceId = "itunes:br:track:44")))
+        assertEquals(PlayerAlbumOrigin.Catalog("catalog:RECORDING:mbid"),
+            playerAlbumOrigin(song.copy(catalogRecordingSourceId = "catalog:RECORDING:mbid")))
+    }
+
     @Test fun multipleEditionsOfOneVerifiedReleaseGroupCanOpenTheirAlbum() {
         val links = listOf(
             "recording-a" to "group-1",

@@ -996,6 +996,71 @@ data class MusicBrainzGenreDiscoverySession(
         return resolved.takeIf { lease.isCurrent() }
     }
 
+    /** Album navigation follows the original catalog recording, not its local
+     * playback asset. Never issue a name search or substitute a different provider. */
+    internal suspend fun resolveCatalogPlaybackAlbum(
+        sourceId: String, collectionRoute: String?,
+    ): com.music.aria.ui.components.CatalogPlayerAlbum? {
+        val provider = when {
+            sourceId.startsWith("apple_music_web:") -> BuiltInProviderKeys.APPLE_MUSIC_WEB
+            sourceId.startsWith("itunes:") -> BuiltInProviderKeys.ITUNES
+            sourceId.startsWith("catalog:RECORDING:") -> BuiltInProviderKeys.MUSICBRAINZ
+            else -> return null
+        }
+        val owner = ProviderRuntime.gateOrNull() ?: return null
+        val lease = ProviderReadLease.acquire(owner,
+            listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to provider)) ?: return null
+        val resolved = withTimeoutOrNull(16_000L) {
+            when (provider) {
+                BuiltInProviderKeys.APPLE_MUSIC_WEB -> {
+                    val route = appleMusicWebNativeCatalog.songAlbumRoute(sourceId)
+                        ?: return@withTimeoutOrNull null
+                    com.music.aria.ui.components.CatalogPlayerAlbum(route, "", "")
+                }
+                BuiltInProviderKeys.ITUNES -> {
+                    val route = AppleCatalogBrowseRoute.parse(sourceId)
+                        ?.takeIf { it.kind == ItunesCatalogItemType.TRACK } ?: return@withTimeoutOrNull null
+                    val track = com.music.aria.data.catalog.metadata.ItunesCatalogClient()
+                        .lookupTrackForArtist(route.id, route.storefront) ?: return@withTimeoutOrNull null
+                    val album = track.collectionId?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
+                    com.music.aria.ui.components.CatalogPlayerAlbum(
+                        "itunes:${route.storefront}:album:$album",
+                        track.collectionTitle.orEmpty(), track.artistName.orEmpty(),
+                    )
+                }
+                BuiltInProviderKeys.MUSICBRAINZ -> {
+                    val id = sourceId.removePrefix("catalog:RECORDING:")
+                    if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(id)) return@withTimeoutOrNull null
+                    // Retain an explicit catalog album context only when its
+                    // recording membership is independently verified.
+                    val preferred = collectionRoute?.takeIf {
+                        (it.startsWith("catalog:RELEASE:") || it.startsWith("catalog:RELEASE_GROUP:")) &&
+                            com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it.substringAfterLast(':'))
+                    }
+                    if (preferred != null) {
+                        val snapshot = loadCatalogAlbumPlayback(preferred, "")
+                        if (snapshot?.isCurrent?.invoke() == true &&
+                            snapshot.references.any { it.providerKey == "musicbrainz" && it.externalId == id }) {
+                            return@withTimeoutOrNull com.music.aria.ui.components.CatalogPlayerAlbum(preferred, "", "")
+                        }
+                    }
+                    val row = (artistTopMetadataProvider.lookupOfficialAudioRecording(id)
+                        as? MetadataLookupResult.Success)?.value
+                        ?.takeIf { it.musicBrainzId == id } ?: return@withTimeoutOrNull null
+                    val release = row.officialAudioReleaseMbid?.takeIf {
+                        com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it)
+                    } ?: return@withTimeoutOrNull null
+                    com.music.aria.ui.components.CatalogPlayerAlbum(
+                        "catalog:RELEASE:$release", row.officialAudioReleaseTitle.orEmpty(),
+                        row.artistDisplay.orEmpty(),
+                    )
+                }
+                else -> null
+            }
+        }
+        return resolved.takeIf { lease.isCurrent() && ProviderRuntime.gateOrNull() === owner }
+    }
+
     internal fun openAppleMusicWebDetail(item: ShelfItem): Boolean {
         val chart = amsDailyCharts.tile(item.browseId)
         val opened = if (chart != null) {

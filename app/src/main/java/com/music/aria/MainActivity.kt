@@ -3686,6 +3686,89 @@ private fun AriaApp(
             com.music.aria.data.listening.CanonicalSmartFilterContext.ARTISTS
     }
 
+    // Both player album entry points resolve against queue provenance before
+    // navigating. No local/public fallback may cross that source boundary.
+    var playerAlbumResolving by remember { mutableStateOf(false) }
+    val openPlayerAlbum: (Song, () -> Boolean) -> Unit = albumTap@{ targetSong, isCurrent ->
+        if (playerAlbumResolving || !isCurrent()) return@albumTap
+        playerAlbumResolving = true
+        scope.launch {
+            try {
+                val target = com.music.aria.ui.components.resolvePlayerAlbumDestination(
+                    song = targetSong,
+                    resolveLibrary = { com.music.aria.ui.components.verifiedPlayerSourceOwnedAlbum(context, it) },
+                    resolveCatalog = viewModel::resolveCatalogPlaybackAlbum,
+                )
+                if (!isCurrent()) return@launch
+                when (target) {
+                    is com.music.aria.ui.components.PlayerAlbumDestination.Library -> {
+                        val album = target.album
+                        songActions = null
+                        dismissPlayer()
+                        viewModel.clearDetail()
+                        openedPublicPlaylist = null
+                        showAllLocalRecentAdditions = false
+                        libraryShowAll = null
+                        showReplay = false
+                        settingsSubScreen = null
+                        showSettings = false
+                        selectedTab = TAB_LIBRARY
+                        unifiedControls.sourceKey = album.providerKey
+                        unifiedControls.stars = null
+                        pinnedLibraryRequest = com.music.aria.ui.screens.CanonicalLibraryPin(
+                            com.music.aria.ui.screens.CanonicalLibrarySelection(
+                                com.music.aria.ui.screens.CanonicalLibraryEntityType.ALBUM, album.releaseId,
+                            ), album.title, album.artist,
+                        )
+                        unifiedLibrarySearching = false
+                        unifiedLibraryBackToken = 0
+                        unifiedLibraryNestedAlbumOpen = false
+                        unifiedLibraryCategory =
+                            com.music.aria.data.listening.CanonicalSmartFilterContext.ALBUMS
+                    }
+                    is com.music.aria.ui.components.PlayerAlbumDestination.Catalog -> {
+                        val album = target.album
+                        val title = album.title.ifBlank { context.getString(R.string.album) }
+                        val artist = album.artist.ifBlank { targetSong.artist }
+                        songActions = null
+                        dismissPlayer()
+                        showReplay = false
+                        settingsSubScreen = null
+                        when {
+                            album.route.startsWith("apple_music_web:") -> {
+                                if (viewModel.openAppleMusicWebDetail(ShelfItem(
+                                    title, artist, null, null, album.route,
+                                ))) appleShelfReturnTab = selectedTab
+                                else showQueueNotice("Álbum indisponível neste catálogo")
+                            }
+                            album.route.startsWith("itunes:") -> {
+                                viewModel.setSearchSource(SearchSource.CANONICAL)
+                                viewModel.openAppleEditorialEntry(com.music.aria.ui.screens.AppleEditorialSearchRow(
+                                    browseId = album.route, title = title, artistName = artist,
+                                    artworkUri = null, releaseDate = null,
+                                    kind = com.music.aria.ui.screens.AppleEditorialSearchKind.ALBUM,
+                                ))
+                                appleShelfReturnTab = selectedTab
+                            }
+                            else -> openVerifiedCanonicalPlayerAlbum(
+                                album.route, title, artist, context.getString(R.string.album),
+                            ) { id, name, credit, type ->
+                                viewModel.openDetail(id, name, credit, null, type)
+                            }
+                        }
+                    }
+                    null -> showQueueNotice("Não foi possível identificar o álbum nesta fonte")
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (isCurrent()) showQueueNotice("Não foi possível abrir o álbum desta fonte")
+            } finally {
+                playerAlbumResolving = false
+            }
+        }
+    }
+
     // The player's whole parameter list, kept apart from the sheet that
     // mounts it so the sheet's own setup reads on its own.
     val nowPlaying: @Composable (Song) -> Unit = { song ->
@@ -3882,17 +3965,11 @@ private fun AriaApp(
             // Contextual menus no longer blur the entire Now Playing surface.
             // Only the compact card owns its neutral action material.
             modifier = Modifier,
-            onOpenAlbum = { id ->
-                dismissPlayer()
-                showReplay = false
-                settingsSubScreen = null
-                viewModel.openDetail(
-                    id,
-                    song.albumName ?: song.title,
-                    song.artist,
-                    song.thumbnailUrl,
-                    BrowseType.ALBUM,
-                )
+            onOpenAlbum = {
+                openPlayerAlbum(displayedSong) {
+                    currentPlayerSheetVisible && currentPlayerArtistTapKey ==
+                        (displayedSong.queueEntryId to displayedSong.videoId)
+                }
             },
             // Artist credits are not catalog search terms. The tap uses the
             // same exact source-owned verification as the player ⋮ menu:
@@ -7470,7 +7547,7 @@ private fun AriaApp(
                 val verifiedAlbumRoute by produceState<String?>(
                     initialValue = null, key1 = song,
                 ) {
-                    value = try {
+                    value = if (fromPlayer) null else try {
                         com.music.aria.ui.components.verifiedPlayerAlbumCatalogRoute(context, song)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -7481,7 +7558,7 @@ private fun AriaApp(
                 val sourceOwnedAlbum by produceState<
                     com.music.aria.ui.screens.SourceOwnedAlbumEvidence?
                 >(initialValue = null, key1 = song) {
-                    value = try {
+                    value = if (fromPlayer) null else try {
                         com.music.aria.ui.components.verifiedPlayerSourceOwnedAlbum(context, song)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -7558,6 +7635,14 @@ private fun AriaApp(
                         { openPage(route, song.artist, context.getString(R.string.artist), BrowseType.ARTIST) }
                     },
                     verifiedAlbumTitle = verifiedMenuAlbum,
+                    onOpenPlayerAlbum = if (fromPlayer) ({
+                        openPlayerAlbum(song) {
+                            songActions?.let { live ->
+                                live.queueEntryId == song.queueEntryId && live.videoId == song.videoId &&
+                                    live.catalogRecordingSourceId == song.catalogRecordingSourceId
+                            } == true
+                        }
+                    }) else null,
                     verifiedCanonicalAlbumRoute = verifiedAlbumRoute,
                     onOpenSourceOwnedAlbum = sourceOwnedAlbum?.let { album ->
                         {
