@@ -98,9 +98,10 @@ internal class A0AppleMusicNativeEditionProof private constructor(
     }
 
     /**
-     * Conservative first contract: all barcode search rows have been resolved,
-     * and only one distinct Release graph is present. A competing edition or
-     * a contradictory snapshot is not resolved by preference or popularity.
+     * Evaluate all completely observed barcode candidates before rejecting.
+     * A unique full slot match is sufficient; multiple matching editions
+     * require an unambiguous direct native album URL relation. Incomplete
+     * graphs or competing direct links are not negative evidence.
      */
     @Synchronized
     fun project(
@@ -113,9 +114,21 @@ internal class A0AppleMusicNativeEditionProof private constructor(
         if (!isCurrent()) return null
         val projected = try {
             val album = exactAlbum(storefront, albumId, outcome)
-            val mb = candidates.takeIf { candidateObservationComplete && it.size == 1 }
-                ?.singleOrNull()
-            if (album == null || mb == null) null else match(album, mb)
+            if (album == null || !candidateObservationComplete ||
+                candidates.size !in 1..12 ||
+                candidates.map { it.musicBrainzId }.distinct().size != candidates.size ||
+                candidates.any { !completeCandidate(it,album) }) null
+            else {
+                val matching = candidates.mapNotNull { match(album,it) }
+                val linked = candidates.filter { albumId.toLong() in it.linkedAppleAlbumIds }
+                // A direct link to a graph that fails full slot validation is
+                // conflicting evidence, not permission to use a different one.
+                if(linked.size>1) null
+                else if(linked.size==1) matching.singleOrNull {
+                    it.second.canonical.musicBrainzId==linked.single().musicBrainzId
+                }
+                else matching.singleOrNull()
+            }
         } catch (cancelled: CancellationException) {
             revoked = true
             throw cancelled
@@ -141,6 +154,19 @@ internal class A0AppleMusicNativeEditionProof private constructor(
         }
         return proof
     }
+
+    private fun completeCandidate(graph:MusicBrainzCatalogReleaseDetail,
+        album:AppleMusicWebAlbum):Boolean =
+        canonicalMbid(graph.musicBrainzId)!=null &&
+            canonicalMbid(graph.groupMbid)!=null &&
+            graph.barcode==album.identity.upc &&
+            graph.hasCompleteTracklist && graph.completeness.countsExplicitAndExact &&
+            graph.completeness.offsetsValid && graph.completeness.positionsExplicitUnique &&
+            graph.tracks.isNotEmpty() && graph.tracks.all {
+                canonicalMbid(it.trackMbid)!=null && canonicalMbid(it.recordingMbid)!=null &&
+                    safeText(it.title) && safeText(it.artistDisplay) &&
+                    (it.durationMs ?:0L)>0L
+            }
 
     private fun match(
         album: AppleMusicWebAlbum,
