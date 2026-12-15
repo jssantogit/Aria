@@ -149,6 +149,10 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,fp,local,mbid,ams,
                 requestHint=hint) { true })
             assertEquals("acquired",repo.trustedRecordingId(ams))
+            // Technical acquisition already admitted up to eight seconds;
+            // do not make a second stricter identity gate for the same receipt.
+            assertEquals("acquired",repo.trustedRecordingId(ams.copy(durationMs=166_000L)))
+            assertNull(repo.trustedRecordingId(ams.copy(durationMs=170_000L)))
             assertTrue(dao.localRecordingIdentityEvidenceForAsset(asset.id).none {
                 it.kind=="musicbrainz-recording" || it.kind=="isrc"
             })

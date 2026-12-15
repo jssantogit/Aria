@@ -78,7 +78,8 @@ internal class CatalogLibraryLocalIdentityRepository(
                 trace("acquired_anchor_conflict")
                 return@withTransaction null
             }
-            if (!metadataAgrees(reference, selected)) {
+            val catalogReceipt=hasCatalogReceiptAlias(reference,selected)
+            if (!metadataAgrees(reference, selected,if(catalogReceipt)8_000L else 2_000L)) {
                 trace("trusted_metadata_conflict")
                 return@withTransaction null
             }
@@ -112,6 +113,18 @@ internal class CatalogLibraryLocalIdentityRepository(
         return trustedRecordingId(CatalogLibraryTrackReference("musicbrainz",mbid))==recordingId
     }
 
+    private suspend fun hasCatalogReceiptAlias(reference:CatalogLibraryTrackReference,recordingId:String):Boolean {
+        val markers=dao.localRecordingIdentityEvidence(acquiredKind(reference.providerKey),reference.externalId)
+        if(markers.isEmpty() || markers.size>=MAX_EVIDENCE_ROWS)return false
+        return markers.all { row ->
+            dao.mediaAssetById(row.mediaAssetId)?.recordingId==recordingId &&
+                dao.localRecordingIdentityEvidenceForAsset(row.mediaAssetId).any {
+                    it.kind=="acquired-catalog-request:musicbrainz" &&
+                        it.sourceFingerprint==row.sourceFingerprint
+                }
+        }
+    }
+
     private suspend fun acquiredAliasBridgesCatalogOwner(
         reference:CatalogLibraryTrackReference, local:String, owner:String,
     ):Boolean {
@@ -134,8 +147,10 @@ internal class CatalogLibraryLocalIdentityRepository(
             return false
         val canonical=dao.recordingById(owner) ?:return false
         val recording=dao.recordingById(local) ?:return false
-        return acquiredMetadataAgrees(canonical,recording) &&
-            metadataAgrees(reference,owner)
+        val inherited=hasCatalogReceiptAlias(reference,local)
+        val tolerance=if(inherited)8_000L else 2_000L
+        return acquiredMetadataAgrees(canonical,recording,tolerance) &&
+            metadataAgrees(reference,owner,tolerance)
     }
 
     /**
@@ -168,9 +183,7 @@ internal class CatalogLibraryLocalIdentityRepository(
                 asset.uri!=receipt.assetUri || recording!=observedRecording ||
                 fingerprint.isBlank() || tags.localSourceFingerprint!=fingerprint ||
                 tags.localParsedFingerprint!=fingerprint || !MBID.matches(anchorMbid) ||
-                !typedAcquiredReference(reference) ||
-                !acquiredMetadataAgrees(recording,RecordingEntity(recording.id,reference.title,
-                    reference.artist,reference.durationMs)))throw AcquiredAliasRejected()
+                !typedAcquiredReference(reference))throw AcquiredAliasRejected()
 
             val durableRequest=ledger.get(receipt.jobId)
             val catalog=requestHint?.catalog
@@ -179,6 +192,9 @@ internal class CatalogLibraryLocalIdentityRepository(
                 fingerprint==receipt.assetFingerprint &&
                 catalog.title==recording.title && catalog.artist==recording.artistDisplay
             if(requestHint!=null && !inherited)throw AcquiredAliasRejected()
+            if(!acquiredMetadataAgrees(recording,RecordingEntity(recording.id,reference.title,
+                    reference.artist,reference.durationMs),if(inherited)8_000L else 2_000L))
+                throw AcquiredAliasRejected()
             val observations=dao.localRecordingIdentityEvidenceForAsset(assetId)
             val mbids=observations.filter { it.kind=="musicbrainz-recording" }.map { it.externalId }.distinct()
             val codes=observations.filter { it.kind=="isrc" }.map { it.externalId }.distinct()
@@ -240,7 +256,7 @@ internal class CatalogLibraryLocalIdentityRepository(
             else -> false
         }
 
-    private fun acquiredMetadataAgrees(a:RecordingEntity,b:RecordingEntity):Boolean {
+    private fun acquiredMetadataAgrees(a:RecordingEntity,b:RecordingEntity,toleranceMs:Long=2_000L):Boolean {
         fun text(s:String)=Normalizer.normalize(s.trim(),Normalizer.Form.NFKC)
             .replace(Regex("\\s+")," ").lowercase(Locale.ROOT)
         val ad=a.durationMs ?:return false
@@ -248,7 +264,7 @@ internal class CatalogLibraryLocalIdentityRepository(
         return a.title.isNotBlank() && a.artistDisplay.isNotBlank() &&
             b.title.isNotBlank() && b.artistDisplay.isNotBlank() &&
             ad>0L && bd>0L && text(a.title)==text(b.title) &&
-            text(a.artistDisplay)==text(b.artistDisplay) && abs(ad.toDouble()-bd.toDouble())<=2000
+            text(a.artistDisplay)==text(b.artistDisplay) && abs(ad.toDouble()-bd.toDouble())<=toleranceMs
     }
 
     private fun acquiredKind(providerKey:String):String="acquired-verified-provider:$providerKey"
@@ -555,6 +571,7 @@ internal class CatalogLibraryLocalIdentityRepository(
     private suspend fun metadataAgrees(
         reference: CatalogLibraryTrackReference,
         recordingId: String,
+        toleranceMs:Long=2_000L,
     ): Boolean {
         val hasAnyMetadata = reference.title.isNotBlank() ||
             reference.artist.isNotBlank() || reference.durationMs != null
@@ -571,7 +588,7 @@ internal class CatalogLibraryLocalIdentityRepository(
         val expectedDuration = reference.durationMs?.takeIf { it > 0 }
         val observedDuration = recording.durationMs?.takeIf { it > 0 }
         return expectedDuration == null || observedDuration == null ||
-            abs(observedDuration.toDouble() - expectedDuration.toDouble()) <= 2_000
+            abs(observedDuration.toDouble() - expectedDuration.toDouble()) <= toleranceMs
     }
 
     private suspend fun sourceIdentityEvidence(

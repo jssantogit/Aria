@@ -5,7 +5,7 @@ import org.junit.Test
 
 /** A1 destination contract. No Soulseek transport, user data, or filesystem writes. */
 class A1DownloadDestinationPolicyTest {
-    @Test fun firstUseTargetsSharedMusicFolderAndFlatLayout() {
+    @Test fun firstUseTargetsSharedMusicFolderAndCatalogHierarchy() {
         val resolved = A1DownloadDestinationPolicy.resolve(null)
         assertEquals(
             A1DownloadDestinationPolicy.Resolution.Ready(
@@ -15,9 +15,13 @@ class A1DownloadDestinationPolicyTest {
             ), resolved
         )
         assertEquals(
-            A1DownloadDestinationPolicy.Layout.FLAT,
+            A1DownloadDestinationPolicy.Layout.CATALOG_HIERARCHY,
             A1DownloadDestinationPolicy.layout
         )
+        assertEquals(A1DownloadDestinationPolicy.Layout.FLAT,
+            A1DownloadDestinationPolicy.layoutFor(false))
+        assertEquals(A1DownloadDestinationPolicy.Layout.CATALOG_HIERARCHY,
+            A1DownloadDestinationPolicy.layoutFor(true))
     }
 
     @Test fun chosenDirectoryIsPreservedExactlyWithoutInventingFilesystemPaths() {
