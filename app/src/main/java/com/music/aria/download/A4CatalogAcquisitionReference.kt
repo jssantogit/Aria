@@ -230,7 +230,8 @@ internal object A4CatalogReleaseFolders {
 
     @Synchronized
     fun assigned(context:Context,releaseMbid:String,reference:A4CatalogAcquisitionReference):Assignment {
-        require(Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").matches(releaseMbid))
+        require(Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").matches(releaseMbid) ||
+            Regex("^apple_music_web:[a-z]{2}:album:[1-9][0-9]{0,11}$").matches(releaseMbid))
         val store=prefs(context)
         existing(context,releaseMbid)?.let { old ->
             // Do not scatter a previously filed release after a catalog change.
