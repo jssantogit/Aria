@@ -450,11 +450,12 @@ class A0NativeEditionPreparationTest {
                 waiting.await()
             })
         }
-        val preview=checkNotNull(resolver.prepare("itunes:br:album:123",true,quality,{current}) { job ->
-            registered=job
-            registrations++
-            { releases++; if(registered===job)registered=null }
-        })
+        val preview=checkNotNull(resolver.prepare("itunes:br:album:123",true,quality,{current},
+            registerCancellation = { job ->
+                registered=job
+                registrations++
+                { releases++; if(registered===job)registered=null }
+            }))
         assertEquals(1,releases)
         val refresh=async {
             try { preview.revalidate() }catch(_:CancellationException) { false }
