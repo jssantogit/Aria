@@ -991,7 +991,7 @@ internal interface CanonicalCatalogDao {
                     AND own.provider='local-tags' AND own.entityType='release'
                 JOIN catalog_local_recording_identity_evidence edition
                     ON edition.mediaAssetId=e.mediaAssetId
-                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
                     AND own.externalId='acquired-edition:' || edition.externalId
                     AND edition.sourceFingerprint=e.sourceFingerprint
                 WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
@@ -1127,7 +1127,7 @@ internal interface CanonicalCatalogDao {
                     AND own.provider='local-tags' AND own.entityType='release'
                 JOIN catalog_local_recording_identity_evidence edition
                     ON edition.mediaAssetId=e.mediaAssetId
-                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
                     AND own.externalId='acquired-edition:' || edition.externalId
                     AND edition.sourceFingerprint=e.sourceFingerprint
                 WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
@@ -1155,7 +1155,7 @@ internal interface CanonicalCatalogDao {
                     AND own.provider='local-tags' AND own.entityType='release'
                 JOIN catalog_local_recording_identity_evidence edition
                     ON edition.mediaAssetId=e.mediaAssetId
-                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
                     AND own.externalId='acquired-edition:' || edition.externalId
                     AND edition.sourceFingerprint=e.sourceFingerprint
                 WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
@@ -1237,7 +1237,7 @@ internal interface CanonicalCatalogDao {
                     AND own.provider='local-tags' AND own.entityType='release'
                 JOIN catalog_local_recording_identity_evidence edition
                     ON edition.mediaAssetId=e.mediaAssetId
-                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
                     AND own.externalId='acquired-edition:' || edition.externalId
                     AND edition.sourceFingerprint=e.sourceFingerprint
                 WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
@@ -2483,7 +2483,7 @@ internal interface CanonicalCatalogDao {
             AND e.sourceFingerprint=t.localSourceFingerprint
             AND e.sourceFingerprint=t.localParsedFingerprint
         JOIN catalog_local_recording_identity_evidence edition ON edition.mediaAssetId=a.id
-            AND edition.kind='acquired-bibliography:release-mbid'
+            AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
             AND edition.sourceFingerprint=e.sourceFingerprint
         JOIN catalog_external_identity own ON own.entityId=rt.releaseId
             AND own.provider='local-tags' AND own.entityType='release'
