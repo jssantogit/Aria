@@ -1,0 +1,245 @@
+package com.music.aria.download
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.CanonicalLocalLibrary
+import com.music.aria.data.catalog.MediaAssetEntity
+import com.music.aria.data.catalog.RecordingEntity
+import com.music.aria.data.catalog.identity.IsrcNormalizer
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.settings.AppSettings
+import com.music.aria.diagnostics.DiagnosticCategory
+import com.music.aria.diagnostics.Diagnostics
+import com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository
+import com.music.aria.ui.screens.CatalogLibraryTrackReference
+import java.util.Locale
+import kotlinx.coroutines.*
+
+/** No automatic network discovery for an ordinary pre-existing library row. */
+internal object A4AcquiredIdentityEnrichment {
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    private var active:Job?=null
+    private const val MAX_RECEIPTS_PER_PASS=64
+    private const val PROVIDER_TIMEOUT=45_000L
+    private val providers=listOf("musicbrainz","apple_music_web","itunes")
+
+    @Synchronized
+    fun schedule(context:Context,db:CanonicalCatalogDatabase) {
+        active?.cancel()
+        val app=context.applicationContext
+        active=scope.launch {
+            try {
+                process(app,db)
+            } catch(cancelled:CancellationException) {
+                throw cancelled
+            } catch(_:Exception) {
+                trace("pass_failed")
+            }
+        }
+    }
+
+    private data class Snapshot(
+        val asset:MediaAssetEntity,
+        val recording:RecordingEntity,
+        val fingerprint:String,
+        val embeddedMbid:String?,
+        val isrc:String?,
+        val album:String?,
+        val completed:Set<String>,
+    )
+
+    private suspend fun snapshot(db:CanonicalCatalogDatabase,uri:String):Snapshot?=
+        db.withTransaction {
+            val dao=db.catalogDao()
+            val asset=dao.mediaAsset(CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER,uri)
+                ?:return@withTransaction null
+            if(asset.uri!=uri)return@withTransaction null
+            val tags=dao.mediaAssetTagsById(asset.id) ?:return@withTransaction null
+            val fp=tags.localSourceFingerprint?.takeIf { it.isNotBlank() } ?:return@withTransaction null
+            if(tags.localParsedFingerprint!=fp)return@withTransaction null
+            val recording=dao.recordingById(asset.recordingId) ?:return@withTransaction null
+            val observations=dao.localRecordingIdentityEvidenceForAsset(asset.id)
+            val mbids=observations.filter { it.kind=="musicbrainz-recording" }
+                .map { it.externalId }.distinct()
+            val rawCodes=observations.filter { it.kind=="isrc" }.map { it.externalId }.distinct()
+            val codes=IsrcNormalizer.normalizeDistinct(rawCodes)
+            if(mbids.size>1 || codes.size>1 || rawCodes.size!=codes.size ||
+                (mbids.isEmpty() && codes.isEmpty()))return@withTransaction null
+            val albums=dao.catalogReleaseTracksForRecording(recording.id).mapNotNull { track ->
+                val sources=dao.catalogReleaseTrackSources(track.releaseId,recording.id)
+                if(sources.none { it.provider=="local-tags" })null
+                else dao.releaseById(track.releaseId)?.title?.takeIf(String::isNotBlank)
+            }.distinct()
+            val repo=CatalogLibraryLocalIdentityRepository(db)
+            val done=providers.filter { provider ->
+                val keys=observations.filter { it.kind=="acquired-verified-provider:$provider" }
+                    .map { it.externalId }.distinct()
+                keys.isNotEmpty() && keys.all {
+                    repo.trustedRecordingId(CatalogLibraryTrackReference(provider,it))==recording.id
+                }
+            }.toSet()
+            Snapshot(asset,recording,fp,mbids.singleOrNull(),codes.singleOrNull(),
+                albums.singleOrNull(),done)
+        }
+
+    private fun lease(provider:String):ProviderReadLease? {
+        val gate=ProviderRuntime.gateOrNull()
+        val mb=ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ
+        val required=when(provider) {
+            "musicbrainz" -> listOf(mb)
+            "apple_music_web" -> listOf(mb,ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB)
+            "itunes" -> listOf(mb,
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.MUSICBRAINZ,
+                ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.ITUNES)
+            else -> return null
+        }
+        return ProviderReadLease.acquire(gate,required)
+    }
+
+    private suspend fun process(context:Context,db:CanonicalCatalogDatabase) {
+        if(!AppSettings.downloadsAllowedNow)return
+        val ledger=A3AndroidAcquisitionLedger.get(context)
+        val prefs=context.getSharedPreferences("aria_acquired_identity_retry_v1",Context.MODE_PRIVATE)
+        val adapters=A4AcquiredProviderIdentity()
+        val repository=CatalogLibraryLocalIdentityRepository(db)
+        // Match the established editorial catalog default when locale is absent.
+        val market=Locale.getDefault().country.lowercase(Locale.ROOT)
+            .takeIf { Regex("^[a-z]{2}$").matches(it) } ?: "br"
+        var attempted=0
+        var linked=0
+        for(entry in ledger.all()) {
+            currentCoroutineContext().ensureActive()
+            if(attempted>=MAX_RECEIPTS_PER_PASS || !AppSettings.downloadsAllowedNow)break
+            if(entry.phase!=A3AcquisitionLedger.Phase.AVAILABLE || entry.publishedByteDigest==null)continue
+            val uri=entry.contentUri ?:continue
+            val local=snapshot(db,uri) ?:continue
+            val missing=providers.filter { it !in local.completed }
+            if(missing.isEmpty())continue
+            fun key(provider:String)="${entry.id}:$provider"
+            fun retry(provider:String)=A4IdentityRetry.decode(prefs.getString(key(provider),null),local.fingerprint)
+            fun due(provider:String)=retry(provider).isDue(System.currentTimeMillis())
+            fun failed(provider:String) {
+                val next=retry(provider).afterFailure(System.currentTimeMillis())
+                prefs.edit().putString(key(provider),next.encode()).commit()
+            }
+            fun succeeded(provider:String) { prefs.edit().remove(key(provider)).commit() }
+
+            val eligible=missing.filter { due(it) && lease(it)!=null }
+            if(eligible.isEmpty())continue
+            val mbLease=lease("musicbrainz") ?:continue
+            fun current(readLease:ProviderReadLease):Boolean =
+                AppSettings.downloadsAllowedNow &&
+                    readLease.isCurrentFor(ProviderRuntime.gateOrNull()) &&
+                    mbLease.isCurrentFor(ProviderRuntime.gateOrNull())
+            if(!current(mbLease))continue
+            attempted++
+            val anchor=attempt {
+                adapters.musicBrainz(local.recording,local.embeddedMbid,local.isrc,local.album)
+            }
+            if(anchor==null || !current(mbLease)) {
+                if(current(mbLease))eligible.forEach(::failed)
+                continue
+            }
+            // A native catalog request must not be enriched as another
+            // Recording if the independently read tags contradict the request.
+            if(entry.canonicalRequestDigest!=null &&
+                !ledger.matchesPublishedRecording(entry.id,anchor.musicBrainzId)) {
+                trace("requested_recording_conflict")
+                eligible.forEach(::failed)
+                continue
+            }
+
+            val observed=mutableListOf<Pair<ProviderReadLease,CatalogLibraryTrackReference>>()
+            if("musicbrainz" in eligible) observed.add(mbLease to anchor.reference())
+            for(provider in eligible.filter { it!="musicbrainz" }) {
+                val readLease=lease(provider) ?:continue
+                val references=attempt {
+                    when(provider) {
+                        "apple_music_web" -> adapters.appleMusic(anchor,market) { current(readLease) }
+                        "itunes" -> adapters.itunes(anchor,market) { current(readLease) }
+                        else -> emptyList()
+                    }
+                }.orEmpty()
+                if(!current(readLease))continue
+                if(references.size!=1 || references.single().providerKey!=provider)failed(provider)
+                else observed.add(readLease to references.single())
+            }
+            if(observed.isEmpty())continue
+            // Hash the actual published URI again after remote discovery,
+            // outside Room. No mutation of the audio or its publication state.
+            val receipt=attempt {
+                A4PublishedAudioReceipt.verify(ledger,entry) {
+                    context.contentResolver.openInputStream(Uri.parse(it))
+                }
+            }
+            if(receipt==null) {
+                trace("receipt_unavailable_or_changed")
+                observed.map { it.second.providerKey }.distinct().forEach(::failed)
+                continue
+            }
+            // If a retry targets another provider, the MB alias must remain
+            // current. Re-establish it first when not already trusted.
+            if("musicbrainz" !in local.completed && observed.none { it.second.providerKey=="musicbrainz" })
+                continue
+            for((readLease,reference) in observed) {
+                if(!current(readLease))continue
+                val success=attempt {
+                    repository.persistAcquiredAlias(ledger,receipt,local.asset.id,local.fingerprint,
+                        local.recording,anchor.musicBrainzId,reference) { current(readLease) }
+                }==true
+                if(success) {
+                    linked++
+                    succeeded(reference.providerKey)
+                } else if(current(readLease))failed(reference.providerKey)
+            }
+        }
+        trace("pass_completed",attempted,linked)
+    }
+
+    private suspend fun <T> attempt(action:suspend ()->T):T?=try {
+        withTimeoutOrNull(PROVIDER_TIMEOUT) { action() }
+    } catch(cancelled:CancellationException) {
+        throw cancelled
+    } catch(_:Exception) {
+        null
+    }
+
+    private fun trace(phase:String,attempted:Int=0,linked:Int=0) {
+        runCatching {
+            Diagnostics.event(category=DiagnosticCategory.CATALOG,name="acquired_identity_enrichment_v1",
+                metadata=mapOf("phase" to phase,"attempted" to attempted.toString(),
+                    "linked" to linked.toString()))
+        }
+    }
+}
+
+/** Durable per-receipt/provider backoff; no artist, path, URL or provider ID in this store. */
+internal data class A4IdentityRetry(
+    val fingerprint:String,
+    val failures:Int=0,
+    val nextAttemptMs:Long=0L,
+) {
+    fun isDue(now:Long):Boolean=now>=nextAttemptMs ||
+        nextAttemptMs-now>MAX_DELAY
+    fun afterFailure(now:Long):A4IdentityRetry {
+        val next=(failures+1).coerceAtMost(5)
+        val delay=minOf(MAX_DELAY,600_000L*(1L shl (next-1)))
+        return copy(failures=next,nextAttemptMs=now+delay)
+    }
+    fun encode():String="$fingerprint|$failures|$nextAttemptMs"
+    companion object {
+        private const val MAX_DELAY=9_600_000L
+        fun decode(raw:String?,fingerprint:String):A4IdentityRetry {
+            val parts=raw?.split('|') ?:return A4IdentityRetry(fingerprint)
+            if(parts.size!=3 || parts[0]!=fingerprint)return A4IdentityRetry(fingerprint)
+            val failures=parts[1].toIntOrNull()?.takeIf { it in 0..5 } ?:return A4IdentityRetry(fingerprint)
+            val time=parts[2].toLongOrNull()?.takeIf { it>=0L } ?:return A4IdentityRetry(fingerprint)
+            return A4IdentityRetry(fingerprint,failures,time)
+        }
+    }
+}

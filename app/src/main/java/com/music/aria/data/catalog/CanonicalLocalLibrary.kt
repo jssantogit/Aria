@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import androidx.room.withTransaction
 import com.music.aria.data.LocalMediaRepository
 import com.music.aria.data.model.Song
@@ -469,9 +470,22 @@ internal data class MediaStoreSourceLookup(
  * All playback identities still come from [CanonicalLocalLibrary.sync].
  */
 internal object UnifiedLocalCatalogIndex {
-    private val processIndex = LocalIndexSingleFlight(
-        CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    )
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val processIndex = LocalIndexSingleFlight(scope)
+    private var acquisitionRefresh:kotlinx.coroutines.Job?=null
+
+    /** A short app-owned debounce after a confirmed download; no peer transfer. */
+    @Synchronized
+    fun requestAcquisitionRefresh(context:Context) {
+        val app=context.applicationContext
+        acquisitionRefresh?.cancel()
+        acquisitionRefresh=scope.launch {
+            kotlinx.coroutines.delay(750L)
+            try { ensure(app) }
+            catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(_:Exception) { trace("acquisition_refresh_failed") }
+        }
+    }
 
     private fun trace(
         phase: String,

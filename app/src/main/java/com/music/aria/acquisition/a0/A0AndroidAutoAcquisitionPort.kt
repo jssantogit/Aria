@@ -215,6 +215,7 @@ internal class A0AndroidAutoAcquisitionPort(
                             "A3 published audio, but Downloads index failed")
                     }
             }
+            runCatching { com.music.aria.data.catalog.UnifiedLocalCatalogIndex.requestAcquisitionRefresh(app) }
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.A3_RESULT,
                 A0AutoAcquisitionExecutor.PublishResult.DURABLE)

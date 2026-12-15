@@ -66,6 +66,9 @@ internal object LocalEmbeddedTagEnricher {
                 ),
                 durationNanos = System.nanoTime() - startedAt,
             )
+            // Only A3-owned completed receipts are eligible for network IDs.
+            // The ordinary local tag scan remains local-only.
+            com.music.aria.download.A4AcquiredIdentityEnrichment.schedule(context,db)
         }
     }
 

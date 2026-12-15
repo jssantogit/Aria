@@ -306,6 +306,15 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 entry.publishedByteDigest==fingerprint(salt,"published-bytes",sha256Hex)
         }
 
+    /** Match only the original request's Recording HMAC; never musical proof. */
+    fun matchesPublishedRecording(id:String,recordingMbid:String):Boolean=synchronized(lock) {
+        val salt=autoSalt ?:return@synchronized false
+        val entry=items[id] ?:return@synchronized false
+        entry.phase==Phase.AVAILABLE && entry.canonicalRequestDigest!=null &&
+            OPAQUE_ID.matches(recordingMbid) && entry.autoRecordingDigest==
+            fingerprint(salt,"recording","musicbrainz:recording:$recordingMbid")
+    }
+
     private fun recordingDigests(entry:Entry):List<String> =
         listOfNotNull(entry.autoRecordingDigest)+entry.autoCompatibilityDigests
 
