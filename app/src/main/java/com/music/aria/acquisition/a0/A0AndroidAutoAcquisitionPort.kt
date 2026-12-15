@@ -187,34 +187,40 @@ internal class A0AndroidAutoAcquisitionPort(
         var preparedTags:com.music.aria.download.A4PrivateFlacTags.Prepared?=null
         return try {
             requireCanonicalCurrent()
-            val storage=sourceEntry?.takeIf { it.prepared!=null }?.let { entry ->
-                val db=com.music.aria.data.catalog.CanonicalCatalogDatabase.get(app)
-                val reference=kotlinx.coroutines.runBlocking {
-                    kotlinx.coroutines.withTimeoutOrNull(5_000L) {
-                        com.music.aria.download.A4CatalogAcquisitionReferences.read(db,entry)
-                    }
-                } ?:throw IOException("A4 catalog reference unavailable")
-                val ids=checkNotNull(entry.prepared?.intent?.ids)
+            val storage=sourceEntry?.takeIf { it.prepared!=null || it.nativeSlot!=null }?.let { entry ->
+                val native=entry.nativeSlot
+                val ids=entry.prepared?.intent?.ids
+                val reference=if(native!=null) native.edition.reference(native.slot) else {
+                    val db=com.music.aria.data.catalog.CanonicalCatalogDatabase.get(app)
+                    kotlinx.coroutines.runBlocking {
+                        kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                            com.music.aria.download.A4CatalogAcquisitionReferences.read(db,entry)
+                        }
+                    } ?:throw IOException("A4 catalog reference unavailable")
+                }
                 val tags=A0V2AndroidReceivedTagProbe.read(receipt) { revoked(isCancelled) }
                 val embedded=runCatching {
                     receipt.file.inputStream().use(com.music.aria.data.catalog.LocalEmbeddedTagParser::readStream)
                 }.getOrNull()
                 if(revoked(isCancelled))throw IOException("A4 publication cancelled")
                 if(com.music.aria.download.A4CatalogReceiptCompatibility.conflicts(reference,
-                        checkNotNull(ids.recordingMbid),tags,embedded?.recordingMbids.orEmpty()).isNotEmpty())
+                        ids?.recordingMbid,tags,embedded?.recordingMbids.orEmpty(),
+                        expectedIsrc=native?.slot?.isrc,embeddedIsrcs=embedded?.isrcs.orEmpty()).isNotEmpty())
                     throw IOException("A4 received audio contradicts catalog reference")
-                val hint=com.music.aria.download.A4AcquiredRequestHint.from(entry)
-                    ?:throw IOException("A4 catalog request not available")
-                val releaseId=checkNotNull(ids.releaseMbid)
+                val releaseId=native?.edition?.key ?:checkNotNull(ids?.releaseMbid)
                 val existing=com.music.aria.download.A4CatalogReleaseFolders.existing(app,releaseId)
-                val classified=if(existing!=null) reference else kotlinx.coroutines.runBlocking {
+                val classified=if(existing!=null || native!=null) reference else kotlinx.coroutines.runBlocking {
+                    val hint=com.music.aria.download.A4AcquiredRequestHint.from(entry)
+                        ?:throw IOException("A4 catalog request not available")
                     com.music.aria.download.A4CatalogAcquisitionReferences.classify(reference,hint)
                 }
                 if(revoked(isCancelled))throw IOException("A4 publication cancelled")
                 val assigned=com.music.aria.download.A4CatalogReleaseFolders.assigned(app,releaseId,classified)
                 val finalReference=assigned.applyTo(classified)
-                if(!com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,finalReference))
-                    throw IOException("A4 catalog publication reference not durable")
+                val remembered=if(native!=null)
+                    com.music.aria.download.A4AcquiredNativeRequestHints.remember(app,jobId,entry,finalReference)
+                else com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,finalReference)
+                if(!remembered)throw IOException("A4 catalog publication reference not durable")
                 val extension=safeName.substringAfterLast('.')
                 preparedTags=when {
                     extension.equals("flac",true) -> com.music.aria.download.A4PrivateFlacTags.prepare(
