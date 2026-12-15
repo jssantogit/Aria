@@ -7,6 +7,7 @@ on:
       - '.github/workflows/acquisition-native-worker-android.yml'
       - 'app/build.gradle.kts'
       - 'scripts/aria-robolectric-frameworks.py'
+      - 'scripts/generate_acquisition_tag_fixtures.sh'
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/download/**'
       - 'app/src/main/java/com/music/aria/data/catalog/CanonicalLocalLibrary.kt'
@@ -70,7 +71,15 @@ jobs:
           key: aria-robolectric-frameworks-v1-${{ hashFiles('scripts/aria-robolectric-frameworks.py') }}
       - name: Prepare verified Robolectric frameworks
         run: python3 scripts/aria-robolectric-frameworks.py "$HOME/.cache/aria-robolectric-frameworks"
+      - name: Prepare real-codec fixtures
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          bash scripts/generate_acquisition_tag_fixtures.sh
+          mkdir -p "$RUNNER_TEMP/aria-normalized-codecs"
       - name: Full canonical, native, queue and publication offline regression suite
+        env:
+          ARIA_TAG_FIXTURE_DIR: ${{ github.workspace }}/app/src/androidTest/assets/acquisition-tag-fixtures
+          ARIA_TAG_OUTPUT_DIR: ${{ runner.temp }}/aria-normalized-codecs
         run: |
           set -euo pipefail
           printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
@@ -134,6 +143,15 @@ jobs:
             --tests 'com.music.aria.DiscogsEvidenceContractTest' \
             --tests 'com.music.aria.DiscogsNativeCatalogPresentationTest' \
             --tests 'com.music.aria.DiscogsEvidenceBoundaryTest'
+          for extension in mp3 flac ogg opus wav; do
+            original="$ARIA_TAG_FIXTURE_DIR/tone.$extension"
+            normalized="$ARIA_TAG_OUTPUT_DIR/tone.$extension"
+            test -s "$original" && test -s "$normalized"
+            before=$(ffmpeg -v error -nostdin -i "$original" -map 0:a:0 -c:a pcm_s32le -f hash -hash sha256 -)
+            after=$(ffmpeg -v error -nostdin -i "$normalized" -map 0:a:0 -c:a pcm_s32le -f hash -hash sha256 -)
+            test "$before" = "$after"
+            echo "PCM equality verified: $extension ($after)"
+          done
           bash -n scripts/acquisition_live_selection.sh
           python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*.py'
           ./gradlew --no-daemon :app:assembleDevDebug :app:compileProdReleaseKotlin
