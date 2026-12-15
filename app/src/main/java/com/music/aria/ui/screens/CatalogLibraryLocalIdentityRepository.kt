@@ -134,7 +134,7 @@ internal class CatalogLibraryLocalIdentityRepository(
             val tags=dao.mediaAssetTagsById(assetId) ?:throw AcquiredAliasRejected()
             val recording=dao.recordingById(asset.recordingId) ?:throw AcquiredAliasRejected()
             if(asset.provider!=RoomCanonicalQueueResolver.LOCAL_PROVIDER ||
-                asset.uri!=receipt.contentUri || recording!=observedRecording ||
+                asset.uri!=receipt.assetUri || recording!=observedRecording ||
                 fingerprint.isBlank() || tags.localSourceFingerprint!=fingerprint ||
                 tags.localParsedFingerprint!=fingerprint || !MBID.matches(anchorMbid) ||
                 !typedAcquiredReference(reference) ||

@@ -47,6 +47,27 @@ class A4PublishedAudioReceiptTest {
         })
     }
 
+    @Test fun aMappedIndexedUriStillRequiresTheExactPublishedBytes()=runBlocking {
+        val l=ledger()
+        val e=publish(l)
+        val alias="content://media/external_primary/audio/media/42"
+        assertNull(A4PublishedAudioReceipt.verify(l,e,indexedUri=alias) {
+            fail("Unproven alias must not open a file");null
+        })
+        val token=A4PublishedAudioReceipt.verify(l,e,indexedUri=alias,
+            samePhysicalSource={ a,b -> a==uri && b==alias }) { requested ->
+            assertEquals(alias,requested)
+            ByteArrayInputStream(bytes)
+        }
+        assertEquals(uri,token?.contentUri)
+        assertEquals(alias,token?.assetUri)
+        assertNull(A4PublishedAudioReceipt.verify(l,e,indexedUri=alias,
+            samePhysicalSource={ _,_ -> true }) { ByteArrayInputStream(bytes.copyOf(3)) })
+        var checks=0
+        assertNull(A4PublishedAudioReceipt.verify(l,e,indexedUri=alias,
+            samePhysicalSource={ _,_ -> ++checks==1 }) { ByteArrayInputStream(bytes) })
+    }
+
     @Test fun oldDigestlessOrUncommittedRowsAreNotEnrichmentAuthority()=runBlocking {
         val l=ledger()
         val old=publish(l,null)

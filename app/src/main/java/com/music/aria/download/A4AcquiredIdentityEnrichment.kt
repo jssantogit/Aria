@@ -2,6 +2,8 @@ package com.music.aria.download
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.room.withTransaction
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.CanonicalLocalLibrary
@@ -87,6 +89,27 @@ internal object A4AcquiredIdentityEnrichment {
                 albums.singleOrNull(),done)
         }
 
+    /**
+     * Only exact provider URIs or an Android MediaStore mapping are eligible.
+     * A same-name/size file, a guessed path or an unrelated duplicate cannot
+     * substitute for the receipt. The bytes are checked independently later.
+     */
+    private fun equivalentUris(context:Context,raw:String):Set<String> {
+        val result=linkedSetOf(raw)
+        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) {
+            runCatching { MediaStore.getMediaUri(context,Uri.parse(raw)) }
+                .getOrNull()?.takeIf { it.authority=="media" }?.toString()?.let(result::add)
+        }
+        for(candidate in result.toList()) {
+            val identity=A4LocalPhysicalIdentity.key(candidate)
+            if(identity.startsWith("media:external:")) {
+                val id=identity.substringAfterLast(':').toLongOrNull() ?:continue
+                if(id>0L)result.add("content://media/external/audio/media/$id")
+            }
+        }
+        return result
+    }
+
     private fun lease(provider:String):ProviderReadLease? {
         val gate=ProviderRuntime.gateOrNull()
         val mb=ProviderCapability.IDENTITY to BuiltInProviderKeys.MUSICBRAINZ
@@ -117,7 +140,9 @@ internal object A4AcquiredIdentityEnrichment {
             if(attempted>=MAX_RECEIPTS_PER_PASS || !AppSettings.downloadsAllowedNow)break
             if(entry.phase!=A3AcquisitionLedger.Phase.AVAILABLE || entry.publishedByteDigest==null)continue
             val uri=entry.contentUri ?:continue
-            val local=snapshot(db,uri) ?:continue
+            val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it) }
+                .distinctBy { it.asset.id }
+            val local=candidates.singleOrNull() ?:continue
             val missing=providers.filter { it !in local.completed }
             if(missing.isEmpty())continue
             fun key(provider:String)="${entry.id}:$provider"
@@ -130,7 +155,7 @@ internal object A4AcquiredIdentityEnrichment {
             fun succeeded(provider:String) { prefs.edit().remove(key(provider)).commit() }
 
             val eligible=missing.filter { due(it) && lease(it)!=null }
-            if(eligible.isEmpty())continue
+            if(eligible.isEmpty() || ("musicbrainz" !in local.completed && "musicbrainz" !in eligible))continue
             val mbLease=lease("musicbrainz") ?:continue
             fun current(readLease:ProviderReadLease):Boolean =
                 AppSettings.downloadsAllowedNow &&
@@ -173,7 +198,8 @@ internal object A4AcquiredIdentityEnrichment {
             // Hash the actual published URI again after remote discovery,
             // outside Room. No mutation of the audio or its publication state.
             val receipt=attempt {
-                A4PublishedAudioReceipt.verify(ledger,entry) {
+                A4PublishedAudioReceipt.verify(ledger,entry,indexedUri=local.asset.uri,
+                    samePhysicalSource={ original,indexed -> indexed in equivalentUris(context,original) }) {
                     context.contentResolver.openInputStream(Uri.parse(it))
                 }
             }
