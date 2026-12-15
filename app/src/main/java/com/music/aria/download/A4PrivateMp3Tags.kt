@@ -16,7 +16,7 @@ import java.security.MessageDigest
  * ID3v2.3/2.4 metadata-only derivative. Never changes encoded MPEG frames.
  * Unsupported tag-wide flags/versions, ambiguous layouts and unsupported
  * flags on replaced frames retain the original bytes instead of guessing.
- * Unknown frames (including pictures and verified identity tags) are copied
+ * Unknown frames (including pictures and existing identity tags) are copied
  * byte-for-byte in their original version. No new identity IDs are invented.
  */
 internal object A4PrivateMp3Tags {
@@ -97,11 +97,12 @@ internal object A4PrivateMp3Tags {
                     if(!frameId.matches(id)) throw Unsupported()
                     val size=if(version==4) syncSafe(old,at+4) else uintSize(old,at+4)
                     if(size<=0 || size>old.size-at-10) throw Unsupported()
-                    if(id in replace) {
-                        // A flagged frame may be compressed, encrypted, grouped,
-                        // read-only or have data-length indicators: leave it alone.
-                        if(old[at+8].toInt()!=0 || old[at+9].toInt()!=0) throw Unsupported()
-                    } else {
+                    // Any nonzero status or format flag may require a
+                    // frame to be discarded on tag alteration, or may carry
+                    // encryption, unsynchronisation or a read-only contract.
+                    // Retain the entire original rather than interpreting it.
+                    if(old[at+8].toInt()!=0 || old[at+9].toInt()!=0) throw Unsupported()
+                    if(id !in replace) {
                         // Do not silently preserve alternative legacy date fields
                         // in a v2.4 tag when writing canonical v2.4 date fields.
                         if(version==4 && "TDRC" in fields && id in setOf("TYER","TDAT","TIME","TRDA"))
@@ -181,7 +182,7 @@ internal object A4PrivateMp3Tags {
         return size.toInt()
     }
     private fun encodeSize(size:Int,safe:Boolean):ByteArray =
-        ByteArray(4) { i -> ((size ushr ((3-i)*if(safe) 7 else 8)) and
+        ByteArray(4) { i -> ((size ushr ((3-i)*(if(safe) 7 else 8))) and
             (if(safe) 127 else 255)).toByte() }
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it.toInt() and 255) }
 }
