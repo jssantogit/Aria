@@ -37,6 +37,14 @@ internal data class CanonicalRecentLocalReleaseTitleRow(
     val albumTitle: String,
 )
 
+/** Portable rating backup evidence: an actual local file and its local-tag release. */
+internal data class RatingBackupLocalRow(
+    val recordingId: String,
+    val path: String,
+    val releaseId: String?,
+    val releaseTitle: String?,
+)
+
 internal data class CanonicalRatingAssetRow(
     val recordingId: String,
     val mediaAssetId: String,
@@ -2562,6 +2570,16 @@ internal interface CanonicalCatalogDao {
         youtubeProvider: String,
         recordingEntityType: String,
     ): List<CanonicalLocalRow>
+
+    @Query("""
+        SELECT asset.recordingId, asset.path, album.id AS releaseId, album.title AS releaseTitle
+        FROM catalog_media_asset AS asset
+        LEFT JOIN catalog_release_track_source AS membership
+            ON membership.recordingId = asset.recordingId AND membership.provider = 'local-tags'
+        LEFT JOIN catalog_release AS album ON album.id = membership.releaseId
+        WHERE asset.provider = 'local-mediastore' AND asset.path IS NOT NULL
+    """)
+    suspend fun ratingBackupLocalRows(): List<RatingBackupLocalRow>
 
     /**
      * Same canonical/local projection as localRows, but restrict decoding,

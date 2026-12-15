@@ -173,6 +173,7 @@ import com.music.aria.data.settings.AudioQuality
 import com.music.aria.data.settings.DownloadQuality
 import com.music.aria.data.settings.ThemeMode
 import com.music.aria.data.stats.Backup
+import com.music.aria.data.stats.RatingsBackup
 import com.music.aria.playback.AudioCache
 import com.music.aria.ui.player.fullBleedArtworkAvailable
 import kotlinx.coroutines.launch
@@ -351,6 +352,43 @@ internal fun SettingsScreen(
                     context.getString(R.string.import_failed, it.message ?: context.getString(R.string.unknown_error))
                 },
             )
+        }
+    }
+    var ratingsExportStatus by remember { mutableStateOf<String?>(null) }
+    var ratingsImportStatus by remember { mutableStateOf<String?>(null) }
+    var ratingsBusy by remember { mutableStateOf(false) }
+    val ratingsExportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { target ->
+        if (target == null || ratingsBusy) return@rememberLauncherForActivityResult
+        ratingsBusy = true
+        backupScope.launch {
+            try {
+                ratingsExportStatus = RatingsBackup.exportTo(context, target).fold(
+                    onSuccess = { context.getString(R.string.ratings_export_success, it) },
+                    onFailure = { context.getString(R.string.export_failed, it.message ?: context.getString(R.string.unknown_error)) },
+                )
+            } finally {
+                ratingsBusy = false
+            }
+        }
+    }
+    val ratingsImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { source ->
+        if (source == null || ratingsBusy) return@rememberLauncherForActivityResult
+        ratingsBusy = true
+        backupScope.launch {
+            try {
+                ratingsImportStatus = RatingsBackup.importFrom(context, source).fold(
+                    onSuccess = {
+                        context.getString(R.string.ratings_import_success, it.imported, it.unchanged, it.conflicts, it.unmatched)
+                    },
+                    onFailure = { context.getString(R.string.import_failed, it.message ?: context.getString(R.string.unknown_error)) },
+                )
+            } finally {
+                ratingsBusy = false
+            }
         }
     }
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
@@ -1332,6 +1370,27 @@ internal fun SettingsScreen(
                     title = exportDataTitle,
                     subtitle = exportStatus ?: stringResource(R.string.export_data_subtitle),
                     onClick = { exportPicker.launch(Backup.suggestedName()) },
+                )
+            }
+            val exportRatingsTitle = stringResource(R.string.export_ratings)
+            row(exportRatingsTitle, "backup", "ratings") {
+                SettingsRow(
+                    icon = Icons.Rounded.FileUpload,
+                    title = exportRatingsTitle,
+                    enabled = !ratingsBusy,
+                    subtitle = ratingsExportStatus ?: stringResource(R.string.export_ratings_subtitle),
+                    onClick = { if (!ratingsBusy) ratingsExportPicker.launch(RatingsBackup.suggestedName()) },
+                )
+            }
+            val importRatingsTitle = stringResource(R.string.import_ratings)
+            row(importRatingsTitle, "backup", "ratings", "symfonium") {
+                SettingsRow(
+                    icon = Icons.Rounded.FileDownload,
+                    title = importRatingsTitle,
+                    enabled = !ratingsBusy,
+                    subtitle = if (ratingsBusy) stringResource(R.string.ratings_transfer_busy)
+                    else ratingsImportStatus ?: stringResource(R.string.import_ratings_subtitle),
+                    onClick = { if (!ratingsBusy) ratingsImportPicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 )
             }
             val importDataTitle = stringResource(R.string.import_data)

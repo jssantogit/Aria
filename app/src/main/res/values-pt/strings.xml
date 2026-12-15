@@ -1430,4 +1430,11 @@
     <string name="apple_player_share_song">Compartilhar Música</string>
     <string name="apple_player_share_lyrics">Compartilhar Letra...</string>
     <string name="apple_library_search_in_category">Buscar em %1$s</string>
+    <string name="export_ratings">Exportar avaliações</string>
+    <string name="export_ratings_subtitle">Salvar as avaliações atuais em um backup JSON separado</string>
+    <string name="import_ratings">Importar avaliações</string>
+    <string name="import_ratings_subtitle">Escolha um backup de avaliações do Aria ou user_data.json do Symfonium. Avaliações existentes são preservadas.</string>
+    <string name="ratings_export_success">%1$d avaliações exportadas</string>
+    <string name="ratings_import_success">%1$d importadas · %2$d sem alterações · %3$d conflitos · %4$d sem correspondência. Guarde o arquivo original para tentar novamente após verificar a biblioteca.</string>
+    <string name="ratings_transfer_busy">Transferindo avaliações…</string>
 </resources>

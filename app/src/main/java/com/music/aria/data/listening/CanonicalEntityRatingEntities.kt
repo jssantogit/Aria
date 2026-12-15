@@ -31,6 +31,9 @@ internal interface CanonicalEntityRatingDao {
     @Query("SELECT * FROM canonical_entity_rating")
     fun observeAll(): Flow<List<CanonicalEntityRatingEntity>>
 
+    @Query("SELECT * FROM canonical_entity_rating ORDER BY entityType, entityId")
+    suspend fun allCurrent(): List<CanonicalEntityRatingEntity>
+
     @Query("""
         SELECT * FROM canonical_entity_rating
         WHERE entityType = :entityType AND entityId = :entityId LIMIT 1

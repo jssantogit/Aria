@@ -1,0 +1,132 @@
+package com.music.aria.data.stats
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.listening.CanonicalEntityRatingEntity
+import com.music.aria.data.listening.ListeningEventDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+/** Ratings only: uses the current canonical tables (and the normal recording history). */
+internal object RatingsBackup {
+    private const val MAX_BYTES = 32 * 1024 * 1024
+
+    data class Summary(
+        val imported: Int,
+        val unchanged: Int,
+        val conflicts: Int,
+        val unmatched: Int,
+    )
+
+    fun suggestedName() = "aria-ratings-${LocalDate.now()}.json"
+
+    suspend fun exportTo(context: Context, target: Uri): Result<Int> = withContext(Dispatchers.IO) {
+        attempt {
+            val catalog = CanonicalCatalogDatabase.get(context)
+            val listening = ListeningEventDatabase.get(context)
+            val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
+            val ratings = snapshot(listening, index)
+            val encoded = RatingsBackupFormat.encode(ratings).encodeToByteArray()
+            require(encoded.size <= MAX_BYTES) { "Ratings backup exceeds size limit" }
+            context.contentResolver.openOutputStream(target, "wt")?.use { it.write(encoded) }
+                ?: error("Couldn't open ratings backup for writing")
+            ratings.size
+        }
+    }
+
+    internal suspend fun snapshot(
+        listening: ListeningEventDatabase,
+        index: RatingsBackupFormat.LocalIndex,
+    ): List<PortableRating> = listening.withTransaction {
+        val recordings = listening.recordingRatingDao().ratedRecordings(Int.MAX_VALUE).map {
+            PortableRating("RECORDING", it.ratingValue, it.recordingId,
+                index.pathsFor("RECORDING", it.recordingId), ratedAt = it.ratedAtEpochMs)
+        }
+        val entities = listening.canonicalEntityRatingDao().allCurrent().map {
+            PortableRating(it.entityType, it.ratingValue, it.entityId,
+                index.pathsFor(it.entityType, it.entityId),
+                index.albumTitle(it.entityId), it.ratedAtEpochMs)
+        }
+        recordings + entities
+    }
+
+    suspend fun importFrom(context: Context, source: Uri): Result<Summary> = withContext(Dispatchers.IO) {
+        attempt {
+            val text = context.contentResolver.openInputStream(source)?.use { input ->
+                // Read at most the bound + 1; do not allocate based on a provider's reported size.
+                val buffer = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    require(buffer.size() + n <= MAX_BYTES) { "Ratings backup exceeds size limit" }
+                    buffer.write(chunk, 0, n)
+                }
+                buffer.toByteArray().decodeToString()
+            } ?: error("Couldn't open ratings backup")
+            val parsed = RatingsBackupFormat.decode(text)
+            val catalog = CanonicalCatalogDatabase.get(context)
+            val listening = ListeningEventDatabase.get(context)
+            catalog.withTransaction {
+                val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
+                apply(listening, parsed, index)
+            }
+        }
+    }
+
+    internal suspend fun apply(
+        listening: ListeningEventDatabase,
+        parsed: ParsedRatings,
+        index: RatingsBackupFormat.LocalIndex,
+        now: Long = System.currentTimeMillis(),
+    ): Summary {
+        val resolved = parsed.ratings.mapNotNull { rating ->
+            index.resolve(rating)?.let { it to rating }
+        }
+        val unmatched = parsed.unsupported + parsed.ratings.size - resolved.size
+        var imported = 0
+        var unchanged = 0
+        var conflicts = 0
+        // The whole resolved batch is written atomically. Existing ratings
+        // (including explicitly cleared recordings) always win over an import.
+        listening.withTransaction {
+            val recordings = listening.recordingRatingDao()
+            val entities = listening.canonicalEntityRatingDao()
+            for ((target, entries) in resolved.groupBy({ it.first }, { it.second })) {
+                val values = entries.map { it.value }.distinct()
+                if (values.size != 1) {
+                    conflicts += entries.size
+                    continue
+                }
+                val value = values.single()
+                val at = entries.mapNotNull { it.ratedAt }.minOrNull() ?: now
+                val previous = if (target.type == "RECORDING")
+                    recordings.current(target.id)?.ratingValue
+                else entities.current(target.type, target.id)?.ratingValue
+                if (previous == value) {
+                    unchanged += entries.size
+                } else if (previous != null || (target.type == "RECORDING" && recordings.latestChange(target.id) != null)) {
+                    conflicts += entries.size
+                } else {
+                    if (target.type == "RECORDING") recordings.setRating(target.id, value, at)
+                    else entities.upsert(CanonicalEntityRatingEntity(target.type, target.id, value, at))
+                    imported++
+                    unchanged += entries.size - 1
+                }
+            }
+        }
+        return Summary(imported, unchanged, conflicts, unmatched)
+    }
+
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
