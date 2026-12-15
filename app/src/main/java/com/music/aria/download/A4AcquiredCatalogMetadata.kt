@@ -1,6 +1,7 @@
 package com.music.aria.download
 
 import android.content.Context
+import com.music.aria.acquisition.a0.A0AcquisitionDiagnostics
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -46,7 +47,13 @@ internal object A4AcquiredCatalogMetadata {
             val hint=A4AcquiredRequestHints.read(context,ledger,entry)
             val native=A4AcquiredNativeRequestHints.read(context,ledger,entry)
             if(hint!=null && native!=null)continue
-            val reference=hint?.catalog ?:native?.catalog ?:continue
+            val reference=hint?.catalog ?:native?.catalog
+            if(reference==null) {
+                if(entry.canonicalRequestDigest!=null || entry.nativeRequestDigest!=null)
+                    A0AcquisitionDiagnostics.receipt(0,entry.id,A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+                        A0AcquisitionDiagnostics.AdmissionReason.INDEX_HINT_UNAVAILABLE)
+                continue
+            }
             for(alias in A4AcquiredAssetUris.equivalent(context,uri))
                 references.getOrPut(alias) { mutableListOf() }.add(Bound(entry,reference,hint,native))
         }
@@ -57,9 +64,16 @@ internal object A4AcquiredCatalogMetadata {
             val receipt=try {
                 A4AndroidReceiptVerifier.verify(context,ledger,entry,uri)
             }catch(cancelled:CancellationException) { throw cancelled }
-            catch(_:Exception) { null } ?:return@map song
+            catch(_:Exception) { null }
+            if(receipt==null) {
+                A0AcquisitionDiagnostics.receipt(0,entry.id,A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+                    A0AcquisitionDiagnostics.AdmissionReason.INDEX_RECEIPT_REJECTED)
+                return@map song
+            }
             // This also supplies a usable fingerprint for SAF documents
             // without modification timestamps. It is recomputed at scan.
+            A0AcquisitionDiagnostics.receipt(0,entry.id,A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+                A0AcquisitionDiagnostics.AdmissionReason.INDEX_OVERLAY_APPLIED)
             project(song,reference,receipt.assetFingerprint,hint,native)
         }
     }
