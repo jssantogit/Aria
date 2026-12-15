@@ -82,6 +82,44 @@ class SoulseekLocalPublicationSmokeTest {
         }
     }
 
+    @Test fun acquisitionTraceSurvivesActualDiagnosticZipExport() {
+        val diagnostics=com.music.aria.diagnostics.Diagnostics
+        val tracer=A0AcquisitionDiagnostics
+        val root=tracer.newScope()
+        val slot=tracer.childScope(root,1)
+        val job=java.util.UUID.randomUUID().toString()
+        val ref=checkNotNull(tracer.receiptReference(job))
+        tracer.emit(root,A0AcquisitionDiagnostics.Phase.ACTION_START,count=2)
+        tracer.emit(root,A0AcquisitionDiagnostics.Phase.QUEUE_ACCEPTED,count=2)
+        tracer.receipt(root,job,A0AcquisitionDiagnostics.Phase.RECEIPT_LINK,slot=1)
+        tracer.detail(slot,A0AcquisitionDiagnostics.Phase.EXECUTOR_STAGE,
+            stage=A0AutoAcquisitionExecutor.DiagnosticStage.POST_TRANSFER_GATE,
+            reason=A0AcquisitionDiagnostics.Fault.IO,slot=1)
+        tracer.receipt(0,job,A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+            A0AcquisitionDiagnostics.AdmissionReason.INDEX_OVERLAY_APPLIED)
+        val events=diagnostics.recentEvents().filter { it.name=="soulseek_acquisition_v1" }
+        assertTrue(events.any { it.metadata["phase"]=="SCOPE_LINK" &&
+            it.metadata["scope"]==slot.toString() && it.metadata["parent_scope"]==root.toString() })
+        assertTrue(events.any { it.metadata["phase"]=="LIBRARY_STEP" && it.metadata["receipt_ref"]==ref })
+        val export=diagnostics.createExport()
+        try {
+            java.util.zip.ZipFile(export).use { zip ->
+                val entries=zip.entries().asSequence().filter {
+                    !it.isDirectory && it.size in 1L..8_388_608L
+                }.toList()
+                val logs=entries.filter { it.name.contains("recent",true) }
+                assertTrue("Expected exported recent event log",logs.isNotEmpty())
+                val text=logs.joinToString("\n") { zip.getInputStream(it).bufferedReader().use { r -> r.readText() } }
+                assertTrue(text.contains("soulseek_acquisition_v1"))
+                assertTrue(text.contains("SCOPE_LINK"))
+                assertTrue(text.contains("POST_TRANSFER_GATE"))
+                assertTrue(text.contains("INDEX_OVERLAY_APPLIED"))
+                assertTrue(text.contains(ref))
+                assertFalse("Raw job ID must never appear in export",text.contains(job))
+            }
+        } finally { export.delete() }
+    }
+
     @Test fun catalogHierarchyPublishesCanonicalTrackNameAndDiscFolder() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         assertTrue(A1AndroidDownloadDestination.reset(context))
