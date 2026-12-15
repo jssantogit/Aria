@@ -12,6 +12,7 @@ import com.music.aria.playback.RoomCanonicalQueueResolver
 import com.music.aria.download.A3AcquisitionLedger
 import com.music.aria.download.A4PublishedAudioReceipt
 import com.music.aria.download.A4AcquiredRequestHint
+import com.music.aria.download.A4AcquiredNativeRequestHint
 import com.music.aria.data.catalog.RecordingEntity
 import kotlinx.coroutines.CancellationException
 
@@ -93,11 +94,28 @@ internal class CatalogLibraryLocalIdentityRepository(
      * bridge that split. Ordinary tags, text matches and existing global
      * aliases alone cannot override a contrary canonical claim.
      */
+    private suspend fun nativeReceiptAliasCurrent(reference:CatalogLibraryTrackReference,
+        recordingId:String):Boolean {
+        if(reference.providerKey!="apple_music_web")return false
+        val markers=dao.localRecordingIdentityEvidence("acquired-native-request:apple_music_web",reference.externalId)
+        if(markers.isEmpty() || markers.size>=MAX_EVIDENCE_ROWS)return false
+        val verified=verifiedRows(reference)
+        return markers.all { marker ->
+            marker.sourceFingerprint.startsWith("a4-receipt:") &&
+                dao.mediaAssetById(marker.mediaAssetId)?.recordingId==recordingId &&
+                verified.any { it.mediaAssetId==marker.mediaAssetId &&
+                    it.sourceFingerprint==marker.sourceFingerprint }
+        }
+    }
+
     private suspend fun acquiredAnchorStillCurrent(
         reference:CatalogLibraryTrackReference,recordingId:String,
     ):Boolean {
         val markers=dao.localRecordingIdentityEvidence(acquiredKind(reference.providerKey),reference.externalId)
         if(markers.isEmpty())return true // ordinary pre-existing resolver path
+        if(nativeReceiptAliasCurrent(reference,recordingId))return markers.all {
+            dao.mediaAssetById(it.mediaAssetId)?.recordingId==recordingId
+        }
         if(markers.size>=MAX_EVIDENCE_ROWS ||
             markers.any { dao.mediaAssetById(it.mediaAssetId)?.recordingId!=recordingId })return false
         val mbids=mutableSetOf<String>()
@@ -114,6 +132,7 @@ internal class CatalogLibraryLocalIdentityRepository(
     }
 
     private suspend fun hasCatalogReceiptAlias(reference:CatalogLibraryTrackReference,recordingId:String):Boolean {
+        if(nativeReceiptAliasCurrent(reference,recordingId))return true
         val markers=dao.localRecordingIdentityEvidence(acquiredKind(reference.providerKey),reference.externalId)
         if(markers.isEmpty() || markers.size>=MAX_EVIDENCE_ROWS)return false
         return markers.all { row ->
@@ -129,6 +148,13 @@ internal class CatalogLibraryLocalIdentityRepository(
         reference:CatalogLibraryTrackReference, local:String, owner:String,
     ):Boolean {
         if(local==owner)return true
+        if(nativeReceiptAliasCurrent(reference,local)) {
+            if(dao.browseAssetsForRecordingIds(listOf(RoomCanonicalQueueResolver.LOCAL_PROVIDER),listOf(owner)).isNotEmpty())
+                return false
+            val canonical=dao.recordingById(owner) ?:return false
+            val recording=dao.recordingById(local) ?:return false
+            return acquiredMetadataAgrees(canonical,recording,8_000L) && metadataAgrees(reference,owner,8_000L)
+        }
         val markers=dao.localRecordingIdentityEvidence(acquiredKind(reference.providerKey),reference.externalId)
         if(markers.isEmpty() || markers.size>=MAX_EVIDENCE_ROWS ||
             markers.any { dao.mediaAssetById(it.mediaAssetId)?.recordingId!=local })return false
@@ -252,6 +278,43 @@ internal class CatalogLibraryLocalIdentityRepository(
     } catch(_:AcquiredAliasRejected) {
         false
     }
+
+    /** Native-origin receipt inheritance does not depend on an MB anchor or
+     * on a provider being enabled after the authorized publication. */
+    internal suspend fun persistNativeAcquiredAlias(
+        ledger:A3AcquisitionLedger,receipt:A4PublishedAudioReceipt,
+        assetId:String,observedRecording:RecordingEntity,hint:A4AcquiredNativeRequestHint,
+    ):Boolean = try {
+        database.withTransaction {
+            val row=ledger.get(receipt.jobId) ?:throw AcquiredAliasRejected()
+            val asset=dao.mediaAssetById(assetId) ?:throw AcquiredAliasRejected()
+            val tags=dao.mediaAssetTagsById(assetId) ?:throw AcquiredAliasRejected()
+            val recording=dao.recordingById(asset.recordingId) ?:throw AcquiredAliasRejected()
+            val fp=receipt.assetFingerprint
+            val catalog=hint.catalog
+            val reference=CatalogLibraryTrackReference("apple_music_web",hint.slotKey,
+                catalog.title,catalog.artist,catalog.durationMs,isrc=hint.isrc)
+            if(!hint.matches(ledger,row) || !receipt.stillMatches(ledger) ||
+                asset.provider!=RoomCanonicalQueueResolver.LOCAL_PROVIDER || asset.uri!=receipt.assetUri ||
+                tags.localSourceFingerprint!=fp || tags.localParsedFingerprint!=fp ||
+                recording!=observedRecording || !typedAcquiredReference(reference) ||
+                !acquiredMetadataAgrees(recording,RecordingEntity(recording.id,catalog.title,
+                    catalog.artist,catalog.durationMs),8_000L) ||
+                !localIdentityEvidenceAgrees(reference,recording.id))throw AcquiredAliasRejected()
+            val kinds=listOf(verifiedKind(reference.providerKey),acquiredKind(reference.providerKey),
+                "acquired-native-request:apple_music_web")
+            for(kind in kinds) {
+                if(!observationBelongsOnlyTo(kind,hint.slotKey,recording.id))throw AcquiredAliasRejected()
+            }
+            val rows=kinds.map { LocalRecordingIdentityEvidenceEntity(assetId,it,hint.slotKey,fp) }+
+                com.music.aria.download.A4AcquiredBibliographicEvidence.nativeRows(assetId,fp,hint)
+            dao.insertLocalRecordingIdentityEvidence(rows)
+            if(trustedRecordingId(reference)!=recording.id || !receipt.stillMatches(ledger))
+                throw AcquiredAliasRejected()
+            true
+        }
+    } catch(cancelled:CancellationException) { throw cancelled }
+    catch(_:AcquiredAliasRejected) { false }
 
     private class AcquiredAliasRejected:RuntimeException()
 
