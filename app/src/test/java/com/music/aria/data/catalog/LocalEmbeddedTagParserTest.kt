@@ -12,6 +12,9 @@ class LocalEmbeddedTagParserTest {
         (n ushr 24).toByte(), (n ushr 16).toByte(),
         (n ushr 8).toByte(), n.toByte(),
     )
+    private fun be24(n: Int): ByteArray = byteArrayOf(
+        (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte(),
+    )
     private fun le32(n: Int): ByteArray = byteArrayOf(
         n.toByte(), (n ushr 8).toByte(), (n ushr 16).toByte(),
         (n ushr 24).toByte(),
@@ -26,6 +29,21 @@ class LocalEmbeddedTagParserTest {
         val size = body.size
         return "ID3".toByteArray(Charsets.US_ASCII) +
             byteArrayOf(3, 0, 0, (size ushr 21).toByte(),
+                (size ushr 14 and 127).toByte(), (size ushr 7 and 127).toByte(),
+                (size and 127).toByte()) + body
+    }
+    private fun id3v22TextFrame(name: String, vararg values: String): ByteArray {
+        val body = byteArrayOf(0) + values.joinToString("\u0000").toByteArray(Charsets.ISO_8859_1) +
+            byteArrayOf(0)
+        return name.toByteArray(Charsets.US_ASCII) + be24(body.size) + body
+    }
+    private fun id3v22RawFrame(name: String, body: ByteArray): ByteArray =
+        name.toByteArray(Charsets.US_ASCII) + be24(body.size) + body
+    private fun id3v22(vararg frames: ByteArray): ByteArray {
+        val body = frames.fold(ByteArray(0)) { acc, next -> acc + next }
+        val size = body.size
+        return "ID3".toByteArray(Charsets.US_ASCII) +
+            byteArrayOf(2, 0, 0, (size ushr 21).toByte(),
                 (size ushr 14 and 127).toByte(), (size ushr 7 and 127).toByte(),
                 (size and 127).toByte()) + body
     }
@@ -100,5 +118,33 @@ class LocalEmbeddedTagParserTest {
         assertNull(LocalEmbeddedTagParser.parse(id3(frame("TBPM", "-42"))))
         val truncated = id3(frame("TMOO", "Calm")).dropLast(3).toByteArray()
         assertNull(LocalEmbeddedTagParser.parse(truncated))
+    }
+
+    @Test fun id3v22RecordingIdentifiersAreReadWithoutTreatingReleaseTrackIdsAsRecordings() {
+        val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+        val ufid = "http://musicbrainz.org\u0000$mbid".toByteArray(Charsets.ISO_8859_1)
+        val tags = requireNotNull(LocalEmbeddedTagParser.parse(id3v22(
+            id3v22TextFrame("TRC", "USABC2412345"),
+            id3v22TextFrame("TXX", "MUSICBRAINZ_TRACKID", mbid),
+            id3v22RawFrame("UFI", ufid),
+        )))
+        assertEquals(listOf(mbid), tags.recordingMbids)
+        assertEquals(listOf("USABC2412345"), tags.isrcs)
+    }
+
+    @Test fun recordingIdentifiersAreTypedAndReleaseTrackIdsAreIgnored() {
+        val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+        val tags = requireNotNull(LocalEmbeddedTagParser.parse(flac(
+            "MUSICBRAINZ_TRACKID=$mbid",
+            "MUSICBRAINZ_RELEASETRACKID=550e8400-e29b-41d4-a716-446655440000",
+            "ISRC=US-ABC-24-12345", "ISRC=USABC2412345", "ISRC=invalid",
+        )))
+        assertEquals(listOf(mbid), tags.recordingMbids)
+        assertEquals(listOf("USABC2412345"), tags.isrcs)
+        val payload = "http://musicbrainz.org\u0000$mbid".toByteArray(Charsets.US_ASCII)
+        val ufid = "UFID".toByteArray(Charsets.US_ASCII) + be32(payload.size) + byteArrayOf(0, 0) + payload
+        val id3Tags = requireNotNull(LocalEmbeddedTagParser.parse(id3(ufid, frame("TSRC", "USABC2412345"))))
+        assertEquals(listOf(mbid), id3Tags.recordingMbids)
+        assertEquals(listOf("USABC2412345"), id3Tags.isrcs)
     }
 }

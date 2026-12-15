@@ -60,6 +60,7 @@ import com.music.aria.data.catalog.metadata.ApplePublicSearchPager
 import com.music.aria.data.catalog.metadata.ApplePublicSearchPageLoad
 import com.music.aria.data.catalog.metadata.ApplePublicSearchSnapshot
 import com.music.aria.data.catalog.metadata.ItunesCatalogEntity
+import com.music.aria.data.catalog.metadata.ItunesCatalogItemType
 import com.music.aria.data.catalog.metadata.ItunesPublicSearchSource
 import com.music.aria.data.catalog.metadata.ItunesEditorialCatalog
 import com.music.aria.data.catalog.metadata.MusicBrainzDiscogsAppleTitleHintSource
@@ -884,34 +885,60 @@ data class MusicBrainzGenreDiscoverySession(
             read = appleMusicWebNativeCatalog::sharedDetail)
     }
     /** Read the exact unopened collection without changing navigation.
-     * Only a complete, current listing is admitted to a whole-collection action. */
-    internal suspend fun loadAmsCollectionPreviews(browseId: String): List<Song> {
-        val route = AppleMusicWebNativeRoute.parse(browseId) ?: return emptyList()
+     * Local playback only needs source metadata permission; preview audio
+     * remains separately gated and is never mixed into the local queue. */
+    internal suspend fun loadAmsCollectionPlayback(
+        browseId: String,
+    ): com.music.aria.ui.screens.AmsCatalogCollectionPlayback? {
+        val route = AppleMusicWebNativeRoute.parse(browseId) ?: return null
         if (route.kind !in setOf(
                 com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM,
-                com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST)) return emptyList()
-        val owner = ProviderRuntime.gateOrNull() ?: return emptyList()
+                com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST)) return null
+        val owner = ProviderRuntime.gateOrNull() ?: return null
         val chart = amsDailyCharts.tile(browseId)
-        val lease = ProviderReadLease.acquire(owner,buildList {
-            add(ProviderCapability.AUDIO_PLAYBACK to BuiltInProviderKeys.APPLE_MUSIC_WEB)
+        val lease = ProviderReadLease.acquire(owner, buildList {
             add(ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB)
             if (chart != null) add(ProviderCapability.CHART_MOST_PLAYED to BuiltInProviderKeys.APPLE_MUSIC_WEB)
-        }) ?: return emptyList()
-        val job = currentCoroutineContext()[Job] ?: return emptyList()
+        }) ?: return null
+        fun current() = lease.isCurrent() && ProviderRuntime.gateOrNull() === owner &&
+            (chart == null || amsDailyCharts.tile(browseId) == chart)
+        val job = currentCoroutineContext()[Job] ?: return null
         val unregister = lease.cancelJobOnRevoke(job)
         try {
-            if (!lease.isCurrent() || ProviderRuntime.gateOrNull() !== owner) return emptyList()
+            if (!current()) return null
             val result = if (chart != null) appleMusicWebNativeCatalog.dailyChartSharedDetail(chart)
                 else appleMusicWebNativeCatalog.sharedDetail(browseId)
             currentCoroutineContext().ensureActive()
-            if (!lease.isCurrent() || ProviderRuntime.gateOrNull() !== owner ||
-                (chart != null && amsDailyCharts.tile(browseId) != chart)) return emptyList()
+            if (!current()) return null
             val detail = ((result as? ProviderCallResult.Success)?.value as?
                 com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebOutcome.Complete)?.value
-                ?: return emptyList()
-            if (detail.notice != null) return emptyList()
-            return com.music.aria.ui.screens.amsCollectionPreviewSongs(browseId,detail.page,detail.metadataTracks)
+                ?: return null
+            if (detail.page.browseId != browseId || detail.metadataTracks.isEmpty() ||
+                detail.metadataTracks.size > com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+            ) return null
+            val references = detail.metadataTracks.map { track ->
+                val identity = com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
+                    ?: return null
+                if (identity.storefront != route.storefront) return null
+                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                    "apple_music_web", track.key, track.title, track.credit.orEmpty(),
+                    track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
+                )
+            }
+            val previews = if (com.music.aria.ui.screens.amsPreviewPlaybackAllowed(owner))
+                com.music.aria.ui.screens.amsCollectionPreviewSongs(browseId, detail.page, detail.metadataTracks)
+            else emptyList()
+            return com.music.aria.ui.screens.AmsCatalogCollectionPlayback(
+                references, previews, ::current, detail.sourceDeclaredTrackCount,
+            )
         } finally { unregister() }
+    }
+
+    internal suspend fun loadAmsCollectionPreviews(browseId: String): List<Song> {
+        if (!com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) return emptyList()
+        return loadAmsCollectionPlayback(browseId)?.takeIf { it.isCurrent() &&
+            com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+        }?.previews.orEmpty()
     }
 
     internal suspend fun loadAmsCollectionLabels(browseId: String): List<com.music.aria.ui.screens.CatalogMetadataRecordingLabel>? {
@@ -928,6 +955,110 @@ data class MusicBrainzGenreDiscoverySession(
             ?: return null
         if (detail.page.browseId != browseId) return null
         return com.music.aria.ui.screens.amsCollectionRecordingLabels(browseId,detail.metadataTracks,detail.notice == null)
+    }
+
+    /** Resolve the recording's own artist, never the local asset's artist or a name search. */
+    internal suspend fun resolveCatalogPlaybackArtist(sourceId: String, name: String): String? {
+        if (name.isBlank()) return null
+        val provider = when {
+            sourceId.startsWith("apple_music_web:") -> BuiltInProviderKeys.APPLE_MUSIC_WEB
+            sourceId.startsWith("itunes:") -> BuiltInProviderKeys.ITUNES
+            sourceId.startsWith("catalog:RECORDING:") -> BuiltInProviderKeys.MUSICBRAINZ
+            else -> return null
+        }
+        val lease = ProviderReadLease.acquire(ProviderRuntime.gateOrNull(),
+            listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to provider)) ?: return null
+        val resolved = withTimeoutOrNull(16_000L) {
+            when (provider) {
+                BuiltInProviderKeys.APPLE_MUSIC_WEB -> appleMusicWebNativeCatalog.songArtistRoute(sourceId, name)
+                BuiltInProviderKeys.ITUNES -> {
+                    val route = AppleCatalogBrowseRoute.parse(sourceId)
+                        ?.takeIf { it.kind == ItunesCatalogItemType.TRACK } ?: return@withTimeoutOrNull null
+                    val track = com.music.aria.data.catalog.metadata.ItunesCatalogClient()
+                        .lookupTrackForArtist(route.id, route.storefront) ?: return@withTimeoutOrNull null
+                    val artist = track.artistId?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
+                    if (!track.artistName.orEmpty().trim().equals(name.trim(), ignoreCase = true)) null
+                    else "itunes:${route.storefront}:artist:$artist"
+                }
+                BuiltInProviderKeys.MUSICBRAINZ -> {
+                    val id = sourceId.substringAfterLast(':')
+                    if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(id)) return@withTimeoutOrNull null
+                    val row = (artistTopMetadataProvider.lookupRecording(id) as? MetadataLookupResult.Success)?.value
+                        ?.takeIf { it.musicBrainzId == id } ?: return@withTimeoutOrNull null
+                    row.artistCredits.orEmpty().filter { it.name.trim().equals(name.trim(), ignoreCase = true) }
+                        .map { it.musicBrainzArtistId }.distinct().singleOrNull()
+                        ?.takeIf { com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it) }
+                        ?.let { "catalog:ARTIST:$it" }
+                }
+                else -> null
+            }
+        }
+        return resolved.takeIf { lease.isCurrent() }
+    }
+
+    /** Album navigation follows the original catalog recording, not its local
+     * playback asset. Never issue a name search or substitute a different provider. */
+    internal suspend fun resolveCatalogPlaybackAlbum(
+        sourceId: String, collectionRoute: String?,
+    ): com.music.aria.ui.components.CatalogPlayerAlbum? {
+        val provider = when {
+            sourceId.startsWith("apple_music_web:") -> BuiltInProviderKeys.APPLE_MUSIC_WEB
+            sourceId.startsWith("itunes:") -> BuiltInProviderKeys.ITUNES
+            sourceId.startsWith("catalog:RECORDING:") -> BuiltInProviderKeys.MUSICBRAINZ
+            else -> return null
+        }
+        val owner = ProviderRuntime.gateOrNull() ?: return null
+        val lease = ProviderReadLease.acquire(owner,
+            listOf(ProviderCapability.EDITORIAL_DISCOGRAPHY to provider)) ?: return null
+        val resolved = withTimeoutOrNull(16_000L) {
+            when (provider) {
+                BuiltInProviderKeys.APPLE_MUSIC_WEB -> {
+                    val route = appleMusicWebNativeCatalog.songAlbumRoute(sourceId)
+                        ?: return@withTimeoutOrNull null
+                    com.music.aria.ui.components.CatalogPlayerAlbum(route, "", "")
+                }
+                BuiltInProviderKeys.ITUNES -> {
+                    val route = AppleCatalogBrowseRoute.parse(sourceId)
+                        ?.takeIf { it.kind == ItunesCatalogItemType.TRACK } ?: return@withTimeoutOrNull null
+                    val track = com.music.aria.data.catalog.metadata.ItunesCatalogClient()
+                        .lookupTrackForArtist(route.id, route.storefront) ?: return@withTimeoutOrNull null
+                    val album = track.collectionId?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
+                    com.music.aria.ui.components.CatalogPlayerAlbum(
+                        "itunes:${route.storefront}:album:$album",
+                        track.collectionTitle.orEmpty(), track.artistName.orEmpty(),
+                    )
+                }
+                BuiltInProviderKeys.MUSICBRAINZ -> {
+                    val id = sourceId.removePrefix("catalog:RECORDING:")
+                    if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(id)) return@withTimeoutOrNull null
+                    // Retain an explicit catalog album context only when its
+                    // recording membership is independently verified.
+                    val preferred = collectionRoute?.takeIf {
+                        (it.startsWith("catalog:RELEASE:") || it.startsWith("catalog:RELEASE_GROUP:")) &&
+                            com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it.substringAfterLast(':'))
+                    }
+                    if (preferred != null) {
+                        val snapshot = loadCatalogAlbumPlayback(preferred, "")
+                        if (snapshot?.isCurrent?.invoke() == true &&
+                            snapshot.references.any { it.providerKey == "musicbrainz" && it.externalId == id }) {
+                            return@withTimeoutOrNull com.music.aria.ui.components.CatalogPlayerAlbum(preferred, "", "")
+                        }
+                    }
+                    val row = (artistTopMetadataProvider.lookupOfficialAudioRecording(id)
+                        as? MetadataLookupResult.Success)?.value
+                        ?.takeIf { it.musicBrainzId == id } ?: return@withTimeoutOrNull null
+                    val release = row.officialAudioReleaseMbid?.takeIf {
+                        com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it)
+                    } ?: return@withTimeoutOrNull null
+                    com.music.aria.ui.components.CatalogPlayerAlbum(
+                        "catalog:RELEASE:$release", row.officialAudioReleaseTitle.orEmpty(),
+                        row.artistDisplay.orEmpty(),
+                    )
+                }
+                else -> null
+            }
+        }
+        return resolved.takeIf { lease.isCurrent() && ProviderRuntime.gateOrNull() === owner }
     }
 
     internal fun openAppleMusicWebDetail(item: ShelfItem): Boolean {
@@ -1058,8 +1189,27 @@ data class MusicBrainzGenreDiscoverySession(
         return withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
             val claims = try {
-                CanonicalCatalogDatabase.get(app).catalogDao()
-                    .musicBrainzRecordingLocalAssetClaims(mbids)
+                val database = CanonicalCatalogDatabase.get(app)
+                val dao = database.catalogDao()
+                val identity = com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository(database)
+                val gate = ProviderRuntime.gateOrNull()
+                val ticket = gate?.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.MUSICBRAINZ)
+                // Only existing indexed MBID observations can enter this
+                // path; no title scan or provider request for each search hit.
+                val tagged = mbids.chunked(400).flatMap {
+                    dao.localRecordingIdentityEvidenceIds("musicbrainz-recording", it)
+                }.toSet()
+                if (gate != null && ticket != null) {
+                    for (row in rows.filter { it.kind == CanonicalSearchKind.RECORDING &&
+                        it.musicBrainzId in tagged && it.durationMs?.let { duration -> duration > 0 } == true }) {
+                        if (!gate.accept(ticket)) break
+                        identity.verifyEmbeddedMusicBrainz(
+                            com.music.aria.ui.screens.CatalogLibraryTrackReference("musicbrainz",
+                                row.musicBrainzId, row.title, row.subtitle.orEmpty(), row.durationMs),
+                        )
+                    }
+                }
+                dao.musicBrainzRecordingLocalAssetClaims(mbids)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -1079,7 +1229,8 @@ data class MusicBrainzGenreDiscoverySession(
             }
             rows.map { row ->
                 if (row.kind == CanonicalSearchKind.RECORDING) {
-                    row.copy(hasVerifiedLocalAsset = row.musicBrainzId in local)
+                    row.copy(hasVerifiedLocalAsset = row.musicBrainzId in local,
+                        hasCatalogedAsset = row.hasCatalogedAsset || row.musicBrainzId in local)
                 } else row
             }
         }
@@ -1862,7 +2013,7 @@ data class MusicBrainzGenreDiscoverySession(
                                         CanonicalCatalogSearchRow(
                                             musicBrainzId = track.recordingMbid,
                                             kind = CanonicalSearchKind.RECORDING,
-                                            title = "${track.mediumNumber}.${track.trackNumber}  ${track.title}",
+                                            title = track.title,
                                             subtitle = track.artistDisplay ?: cached.artistDisplay,
                                             hasCatalogedAsset = track.recordingMbid in assets,
                                             fromOfflineCache = true,
@@ -2218,7 +2369,7 @@ data class MusicBrainzGenreDiscoverySession(
                             rows = canonicalReleaseTracksWithArtwork(details.tracks.map { track -> CanonicalCatalogSearchRow(
                                 musicBrainzId = track.recordingMbid,
                                 kind = CanonicalSearchKind.RECORDING,
-                                title = "${track.mediumNumber}.${track.trackNumber}  ${track.title}",
+                                title = track.title,
                                 subtitle = track.artistDisplay ?: details.artistDisplay,
                                 hasCatalogedAsset = track.recordingMbid in cached.second,
                                 fromOfflineCache = true,
@@ -3539,13 +3690,23 @@ data class MusicBrainzGenreDiscoverySession(
             // This exact MBID -> canonical Recording -> MediaAsset association
             // is a presentation hint only. The playback executor still verifies
             // source authorization and streamability before starting playback.
+            val localIdentity = try {
+                com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository(
+                    CanonicalCatalogDatabase.get(getApplication<Application>()),
+                )
+            } catch (_: Exception) { null }
+            // Artist-top playback is a local-library action. Remote-only assets
+            // must not advertise a button that this executor cannot play.
             val playableMbids = try {
                 val ids = ranked.map { it.recordingMbid }.distinct()
                 if (ids.isEmpty()) emptySet<String>()
                 else CanonicalCatalogDatabase.get(getApplication<Application>())
-                    .catalogDao().musicBrainzRecordingMbidsWithAssets(ids).toSet()
+                    .catalogDao().musicBrainzRecordingMbidsWithPersonalAssets(
+                        ids, listOf(com.music.aria.data.catalog.CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER),
+                    ).toSet()
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { emptySet() }
+            val verifiedLocalMbids = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
             val sampled = original.isEmpty() && ranked.isNotEmpty()
             if (success != null && ranked.isEmpty() && accessCurrent() && artistPublicTopEpoch.isCurrent(generation) &&
                 _detailStack.value.lastOrNull()?.browseId
@@ -3567,7 +3728,8 @@ data class MusicBrainzGenreDiscoverySession(
                         ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
                 ) {
                     val rows = canonicalArtistTopPlaybackDecoration(
-                        canonicalVerifiedArtistTopRows(id, ranked, verified), playableMbids,
+                        canonicalVerifiedArtistTopRows(id, ranked, verified),
+                        playableMbids + verifiedLocalMbids.toSet(),
                     )
                     _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
                         artistMbid = id, access = access,
@@ -3610,6 +3772,21 @@ data class MusicBrainzGenreDiscoverySession(
                             )
                         ) false
                         else {
+                            // MusicBrainz independently confirms the recording
+                            // metadata. If the same MBID is embedded in a local
+                            // file, corroborate title/artist/duration and persist
+                            // only an asset-scoped provider alias.
+                            val localRecording = try {
+                                localIdentity?.verifyEmbeddedMusicBrainz(
+                                    com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                        "musicbrainz", mbid, record.title.orEmpty(),
+                                        record.artistDisplay.orEmpty(), record.durationMs,
+                                    ),
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) { null }
+                            if (localRecording != null) verifiedLocalMbids.add(mbid.lowercase(Locale.ROOT))
                             verifiedMutex.withLock {
                                 verified[mbid] = record
                                 publishVerified()
@@ -3675,7 +3852,8 @@ data class MusicBrainzGenreDiscoverySession(
                     ?.equals("catalog:ARTIST:$id", ignoreCase = true) == true
             ) {
                 val rows = canonicalArtistTopPlaybackDecoration(
-                    canonicalVerifiedArtistTopRows(id, ranked, verified), playableMbids,
+                    canonicalVerifiedArtistTopRows(id, ranked, verified),
+                    playableMbids + verifiedLocalMbids.toSet(),
                 )
                 recordCanonicalLoadTiming("artist_top_complete", startedNanos, rows.size)
                 _canonicalArtistPublicTop.value = CanonicalArtistPublicTopState(
@@ -4191,6 +4369,50 @@ data class MusicBrainzGenreDiscoverySession(
         }
     }
 
+    internal fun isPublicPlaylistPlaybackAllowed(): Boolean {
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.PUBLIC_PLAYLISTS, BuiltInProviderKeys.LISTENBRAINZ)
+            ?: return false
+        return gate.accept(ticket)
+    }
+
+    /** Resolve a public playlist only after an explicit long-press menu action.
+     * The snapshot is read-only, bounded, and tied to the current ListenBrainz lease. */
+    internal suspend fun loadPublicPlaylistPlaybackSnapshot(
+        selected: ListenBrainzPublicPlaylist,
+    ): com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot? {
+        if (com.music.aria.data.catalog.metadata.publicPlaylistMbid(selected.browseId) != selected.mbid)
+            return null
+        val owner = ProviderRuntime.gateOrNull() ?: return null
+        val lease = ProviderReadLease.acquire(owner, listOf(
+            ProviderCapability.PUBLIC_PLAYLISTS to BuiltInProviderKeys.LISTENBRAINZ,
+        )) ?: return null
+        fun current() = lease.isCurrent() && ProviderRuntime.gateOrNull() === owner
+        val job = currentCoroutineContext()[Job] ?: return null
+        val unregister = lease.cancelJobOnRevoke(job)
+        try {
+            if (!current()) return null
+            val detail = withContext(Dispatchers.IO) {
+                publicPlaylistClient.detail(selected)
+            } ?: return null
+            val limit = com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+            // Never present a truncated public playlist as a complete collection.
+            if (!current() || detail.playlist.mbid != selected.mbid ||
+                detail.tracks.isEmpty() || detail.sourceTrackCount != detail.tracks.size ||
+                detail.tracks.size > limit
+            ) return null
+            val references = com.music.aria.ui.screens.publicPlaylistPlaybackReferences(detail.tracks)
+            if (!current() || references.none { it.externalId.isNotBlank() }) return null
+            return com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot(references, ::current)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        } finally {
+            unregister()
+        }
+    }
+
     internal fun loadCanonicalPublicPlaylistDetail(selected: ListenBrainzPublicPlaylist) {
         val startedNanos = System.nanoTime()
         val generation = publicPlaylistDetailEpoch.next()
@@ -4199,12 +4421,42 @@ data class MusicBrainzGenreDiscoverySession(
         publicPlaylistDetailJob = viewModelScope.launch(Dispatchers.IO) {
             val details = publicPlaylistClient.detail(selected)
             if (!publicPlaylistDetailEpoch.isCurrent(generation)) return@launch
-            _canonicalPublicPlaylistDetail.value = if (details != null)
-                UiState.Success(details)
-            else UiState.Error("Não foi possível carregar esta playlist pública.")
-            recordCanonicalLoadTiming("playlist_detail_ready", startedNanos,
-                details?.tracks?.size ?: 0)
-            val loaded = details ?: return@launch
+            val loaded = details ?: run {
+                _canonicalPublicPlaylistDetail.value = UiState.Error(
+                    "Não foi possível carregar esta playlist pública.",
+                )
+                recordCanonicalLoadTiming("playlist_detail_ready", startedNanos, 0)
+                return@launch
+            }
+            // A public playlist's exact MBID, title and artist can corroborate
+            // an existing embedded Recording tag. This is local-only: no
+            // MusicBrainz request, title-based alias, or canonical merge.
+            try {
+                val database = CanonicalCatalogDatabase.get(getApplication<Application>())
+                val dao = database.catalogDao()
+                val mbids = loaded.tracks.mapNotNull { it.recordingMbid }.distinct()
+                val tagged = mbids.chunked(400).flatMap {
+                    dao.localRecordingIdentityEvidenceIds("musicbrainz-recording", it)
+                }.toSet()
+                val identity = com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository(database)
+                loaded.tracks.filter { it.recordingMbid?.let(tagged::contains) == true }
+                    .forEach { track ->
+                    val mbid = track.recordingMbid ?: return@forEach
+                    identity.verifyEmbeddedMusicBrainz(
+                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                            "musicbrainz", mbid, track.title, track.artist,
+                        ),
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The public playlist remains readable even if local indexing
+                // is unavailable; it simply won't advertise unverified audio.
+            }
+            if (!publicPlaylistDetailEpoch.isCurrent(generation)) return@launch
+            _canonicalPublicPlaylistDetail.value = UiState.Success(loaded)
+            recordCanonicalLoadTiming("playlist_detail_ready", startedNanos, loaded.tracks.size)
             // Display the JSPF immediately. Covers enrich asynchronously from
             // exact Recording MBIDs, never a title-based search or an audio source.
             // Shared ListenBrainz budget spaces requests without blocking the UI.
@@ -6479,6 +6731,242 @@ data class MusicBrainzGenreDiscoverySession(
         appleTrackSearchJob?.cancel()
         _appleEditorialTracks.value = UiState.Loading
         appleTrackSearchJob = startApplePublicSearch(query, AppleSearchSection.TRACKS)
+    }
+
+    /** Resolve an unopened album only after an explicit collection action.
+     * Use the same preferred-edition policy as the native MusicBrainz page. */
+    internal suspend fun loadCatalogAlbumPlayback(
+        browseId: String,
+        title: String,
+    ): com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot? {
+        val limit = com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+        val owner = ProviderRuntime.gateOrNull() ?: return null
+        val apple = AppleCatalogBrowseRoute.parse(browseId)
+        val group = browseId.startsWith("catalog:RELEASE_GROUP:")
+        val release = browseId.startsWith("catalog:RELEASE:")
+        if (apple?.kind != ItunesCatalogItemType.ALBUM && !group && !release) return null
+        val provider = if (apple != null) BuiltInProviderKeys.ITUNES else BuiltInProviderKeys.MUSICBRAINZ
+        val lease = ProviderReadLease.acquire(owner, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to provider,
+        )) ?: return null
+        fun current() = lease.isCurrent() && ProviderRuntime.gateOrNull() === owner
+        val job = currentCoroutineContext()[Job] ?: return null
+        val unregister = lease.cancelJobOnRevoke(job)
+        try {
+            if (!current()) return null
+            val references = withContext(Dispatchers.IO) {
+                if (apple != null) {
+                    val response = appleEditorialRepository.albumDetail(apple.id, apple.storefront)
+                        as? AppleEditorialLoad.Success ?: return@withContext null
+                    val native = appleNativeAlbumDetail(response, browseId) ?: return@withContext null
+                    val page = com.music.aria.ui.screens.appleAlbumAsSharedDetail(native)
+                        ?: return@withContext null
+                    if (page.page.browseId != browseId || page.metadataTracks.isEmpty() ||
+                        page.metadataTracks.size > limit) return@withContext null
+                    page.metadataTracks.map { track ->
+                        val route = AppleCatalogBrowseRoute.parse(track.key) ?: return@withContext null
+                        if (route.kind != ItunesCatalogItemType.TRACK || route.storefront != apple.storefront)
+                            return@withContext null
+                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                            "itunes", track.key, track.title, track.credit.orEmpty(),
+                            track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
+                        )
+                    }
+                } else {
+                    val mbid = browseId.substringAfterLast(':')
+                    if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(mbid))
+                        return@withContext null
+                    val candidates = if (group) {
+                        val editions = (musicBrainzGraph.browseGroupReleases(mbid, limit = 75)
+                            as? MusicBrainzCatalogGraphResult.Success)?.value?.items ?: return@withContext null
+                        canonicalPreferredEditions(editions, title).take(4).map { it.musicBrainzId }
+                    } else listOf(mbid)
+                    var chosen: MusicBrainzCatalogReleaseDetail? = null
+                    for (id in candidates) {
+                        currentCoroutineContext().ensureActive()
+                        if (!current()) return@withContext null
+                        val detail = (musicBrainzGraph.lookupRelease(id)
+                            as? MusicBrainzCatalogGraphResult.Success)?.value ?: continue
+                        val proof = detail.completeness
+                        if (detail.musicBrainzId != id || (group && detail.groupMbid != mbid) ||
+                            !proof.countsExplicitAndExact || !proof.offsetsValid || !proof.positionsExplicitUnique ||
+                            detail.tracks.isEmpty() || detail.tracks.size > limit) continue
+                        chosen = detail
+                        break
+                    }
+                    val detail = chosen ?: return@withContext null
+                    detail.tracks.map { track ->
+                        if (!com.music.aria.ui.screens.isVerifiedCatalogRecordingId(track.recordingMbid))
+                            return@withContext null
+                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                            "musicbrainz", track.recordingMbid, track.title,
+                            (track.artistDisplay ?: detail.artistDisplay).orEmpty(), track.durationMs,
+                        )
+                    }
+                }
+            } ?: return null
+            if (!current()) return null
+            return com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot(references, ::current)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        } finally { unregister() }
+    }
+
+    /** Snapshot of the exact album/playlist currently admitted by its source.
+     * No network request and no inferred edition or provider ID. */
+    internal fun currentCatalogCollectionReferences(
+        route: String,
+    ): List<com.music.aria.ui.screens.CatalogLibraryTrackReference> {
+        val limit = com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+        if (route.startsWith("apple_music_web:")) {
+            val parsed = AppleMusicWebNativeRoute.parse(route) ?: return emptyList()
+            if (parsed.kind !in setOf(
+                    com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM,
+                    com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.PLAYLIST,
+                )) return emptyList()
+            val entry = appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                ?.takeIf { it.route.browseId == route && it.lease.isCurrent() } ?: return emptyList()
+            val detail = entry.visible() ?: return emptyList()
+            if (detail.page.browseId != route ||
+                detail.metadataTracks.size > limit) return emptyList()
+            return detail.metadataTracks.map { track ->
+                val id = com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
+                    ?: return emptyList()
+                if (id.storefront != parsed.storefront) return emptyList()
+                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                    "apple_music_web", track.key, track.title, track.credit.orEmpty(),
+                    track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
+                )
+            }
+        }
+        if (route.startsWith("itunes:")) {
+            val parsed = AppleCatalogBrowseRoute.parse(route) ?: return emptyList()
+            if (parsed.kind != ItunesCatalogItemType.ALBUM) return emptyList()
+            val source = (_appleEditorialDetail.value as? UiState.Success)?.data ?: return emptyList()
+            val page = com.music.aria.ui.screens.appleAlbumAsSharedDetail(source) ?: return emptyList()
+            val tracks = page.metadataTracks
+            if (tracks.size > limit || !isCurrentItunesAlbumTracks(route, tracks)) return emptyList()
+            return tracks.map { track ->
+                val id = AppleCatalogBrowseRoute.parse(track.key) ?: return emptyList()
+                if (id.kind != ItunesCatalogItemType.TRACK || id.storefront != parsed.storefront)
+                    return emptyList()
+                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                    "itunes", track.key, track.title, track.credit.orEmpty(),
+                    track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
+                )
+            }
+        }
+        if (!route.startsWith("catalog:RELEASE:") && !route.startsWith("catalog:RELEASE_GROUP:"))
+            return emptyList()
+        val parent = canonicalPath.lastOrNull() ?: return emptyList()
+        if (canonicalNativeBrowseId(parent) != route ||
+            _detailStack.value.lastOrNull()?.browseId != route ||
+            !isMusicBrainzEditorialPlaybackReferenceAllowed()) return emptyList()
+        val rows = (_canonicalDetail.value as? UiState.Success)?.data?.rows.orEmpty()
+        if (rows.size > limit || rows.any { it.kind != CanonicalSearchKind.RECORDING ||
+                !com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it.musicBrainzId) })
+            return emptyList()
+        return rows.map { row ->
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", row.musicBrainzId, row.recordingTitle ?: row.title,
+                row.subtitle.orEmpty(), row.durationMs,
+            )
+        }
+    }
+
+    internal fun isMusicBrainzEditorialPlaybackReferenceAllowed(): Boolean =
+        canonicalMusicBrainzDetailLease(ProviderRuntime.gateOrNull())?.isCurrent() == true
+
+    /** Only an admitted, current MusicBrainz search recording can initiate
+     * reactive metadata matching. Artwork refreshes do not change identity. */
+    internal fun currentMusicBrainzSearchRecording(mbid: String): CanonicalCatalogSearchRow? {
+        if (_searchSource.value != SearchSource.CANONICAL ||
+            !_catalogSearchMusicBrainzVisible.value ||
+            catalogMusicBrainzQuery != _query.value.trim() ||
+            !com.music.aria.ui.screens.isVerifiedCatalogRecordingId(mbid)) return null
+        val gate = ProviderRuntime.gateOrNull() ?: return null
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.MUSICBRAINZ)
+            ?: return null
+        val row = (_canonicalResults.value as? UiState.Success)?.data?.filter {
+            it.kind == CanonicalSearchKind.RECORDING && it.musicBrainzId == mbid
+        }?.distinctBy { Triple(it.title, it.subtitle, it.durationMs) }?.singleOrNull()
+        return row?.takeIf { gate.accept(ticket) }
+    }
+
+    internal fun isCurrentMusicBrainzSearchAlbum(row: CanonicalCatalogSearchRow): Boolean {
+        if (row.kind !in setOf(CanonicalSearchKind.RELEASE, CanonicalSearchKind.RELEASE_GROUP) ||
+            _searchSource.value != SearchSource.CANONICAL || !_catalogSearchMusicBrainzVisible.value ||
+            catalogMusicBrainzQuery != _query.value.trim()) return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.MUSICBRAINZ)
+            ?: return false
+        return (_canonicalResults.value as? UiState.Success)?.data?.any {
+            it.musicBrainzId == row.musicBrainzId && it.kind == row.kind && it.title == row.title
+        } == true && gate.accept(ticket)
+    }
+
+    internal fun isCurrentItunesAlbumSearchRow(row: AppleEditorialSearchRow): Boolean {
+        val parsed = AppleCatalogBrowseRoute.parse(row.browseId) ?: return false
+        if (parsed.kind != ItunesCatalogItemType.ALBUM ||
+            _searchSource.value != SearchSource.CANONICAL || appleMusicWebSearchUi.state.value.selected)
+            return false
+        val order = applePublicPagerOrders[AppleSearchSection.ALBUMS] ?: return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.ITUNES) ?: return false
+        return catalogSearchOrderIsCurrent(BuiltInProviderKeys.ITUNES, order, eligibleCatalogSearchProviders()) &&
+            (_appleEditorialResults.value as? UiState.Success)?.data?.contains(row) == true && gate.accept(ticket)
+    }
+
+    /** Revalidate the exact current iTunes search row before a local playback lookup. */
+    internal fun isCurrentItunesTrackSearchRow(track: AppleEditorialTrackSearchRow): Boolean {
+        val route = AppleCatalogBrowseRoute.parse(track.key) ?: return false
+        if (route.kind != com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK ||
+            _searchSource.value != SearchSource.CANONICAL ||
+            appleMusicWebSearchUi.state.value.selected) return false
+        val order = applePublicPagerOrders[AppleSearchSection.TRACKS] ?: return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.CATALOG_SEARCH, BuiltInProviderKeys.ITUNES) ?: return false
+        return catalogSearchOrderIsCurrent(BuiltInProviderKeys.ITUNES, order, eligibleCatalogSearchProviders()) &&
+            (_appleEditorialTracks.value as? UiState.Success)?.data?.contains(track) == true &&
+            gate.accept(ticket)
+    }
+
+    internal fun isCurrentItunesAlbumTracks(
+        route: String, tracks: List<com.music.aria.ui.screens.NativeMetadataTrack>,
+    ): Boolean {
+        if (activeAppleAlbumId != route || _appleAlbumNavigation.value?.browseId != route ||
+            _searchSource.value != SearchSource.CANONICAL) return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES) ?: return false
+        val source = (_appleEditorialDetail.value as? UiState.Success)?.data ?: return false
+        val live = com.music.aria.ui.screens.appleAlbumAsSharedDetail(source) ?: return false
+        return live.page.browseId == route && tracks.isNotEmpty() &&
+            tracks.all { it in live.metadataTracks } && gate.accept(ticket)
+    }
+
+    /** Revalidate exact iTunes artist track rows before local-only resolution. */
+    internal fun isCurrentItunesArtistTracks(
+        route: String, tracks: List<com.music.aria.ui.screens.NativeMetadataTrack>,
+    ): Boolean {
+        val parsed = AppleCatalogBrowseRoute.parse(route) ?: return false
+        if (parsed.kind != ItunesCatalogItemType.ARTIST ||
+            activeAppleArtistId != route || _appleArtistNavigation.value?.browseId != route ||
+            _searchSource.value != SearchSource.CANONICAL
+        ) return false
+        val gate = ProviderRuntime.gateOrNull() ?: return false
+        val ticket = gate.open(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY, BuiltInProviderKeys.ITUNES,
+        ) ?: return false
+        val source = (_appleEditorialArtistDetail.value as? UiState.Success)?.data ?: return false
+        val live = com.music.aria.ui.screens.appleArtistAsSharedDetail(source) ?: return false
+        return live.page.browseId == route && tracks.isNotEmpty() &&
+            tracks.all { native ->
+                live.artistTracks.any { track ->
+                    com.music.aria.ui.screens.appleArtistTrackPlaybackEvidenceMatches(track, native)
+                }
+            } && gate.accept(ticket)
     }
 
     /** A song tap may open its Apple album, never invent a playable Song. */

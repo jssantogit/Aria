@@ -3,6 +3,7 @@ package com.music.aria.ui.screens
 import com.music.aria.data.canvas.VisualArtworkCandidate
 import com.music.aria.data.canvas.VisualArtworkPriority
 import com.music.aria.data.canvas.VisualArtworkPrefetch
+import com.music.aria.data.catalog.CanonicalLocalLibrary
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistTrack
 
 import androidx.activity.compose.BackHandler
@@ -81,6 +82,20 @@ internal fun publicPlaylistLoadedSummary(shown: Int, sourceCount: Int?): String 
     } else verifiedPlaylistMemberCountSummary(safeShown)
 }
 
+/** Preserve source positions and the loaded denominator, even for rows with no verified MBID.
+ * The playback gate rejects the empty external ID without attempting text resolution.
+ */
+internal fun publicPlaylistPlaybackReferences(
+    tracks: List<ListenBrainzPublicPlaylistTrack>,
+): List<CatalogLibraryTrackReference> = tracks.map { track ->
+    CatalogLibraryTrackReference(
+        "musicbrainz",
+        track.recordingMbid?.takeIf(::isVerifiedCatalogRecordingId).orEmpty(),
+        track.title,
+        track.artist,
+    )
+}
+
 /** Warm only the first visible public sleeves and the exact hero.
  * The shared Coil planner enforces the same trusted-URL policy everywhere. */
 internal fun publicPlaylistWarmupCandidates(
@@ -97,8 +112,8 @@ internal fun publicPlaylistWarmupCandidates(
 /**
  * The SAME native playlist detail frame and header used by Library playlists.
  * This public read-only adapter never saves a remote list as a user's playlist.
- * Play is offered only when the exact RecordingId resolves to an available
- * canonical MediaAsset in the unified Library.
+ * Playback resolves the current source reference against the local Library
+ * at click time; a metadata row never grants playback by itself.
  */
 @Composable
 internal fun CanonicalPublicPlaylistDetailScreen(
@@ -108,12 +123,15 @@ internal fun CanonicalPublicPlaylistDetailScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onRetry: () -> Unit,
-    onVerifiedRecordingPlay: (String) -> Unit,
+    onRecordingPlay: (ListenBrainzPublicPlaylistTrack) -> Unit,
+    onCollectionPlay: ((List<ListenBrainzPublicPlaylistTrack>, Boolean) -> Unit)? = null,
     searching: Boolean = false,
     onSearchingChange: (Boolean) -> Unit = {},
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     sort: PlaylistLibrarySort = PlaylistLibrarySort.DEFAULT,
+    onRecordingAction: ((ListenBrainzPublicPlaylistTrack, com.music.aria.playback.CanonicalCollectionIntent) -> Unit)? = null,
+    onRecordingRowPlay: ((List<ListenBrainzPublicPlaylistTrack>, Int) -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current.applicationContext
@@ -179,13 +197,14 @@ internal fun CanonicalPublicPlaylistDetailScreen(
     ) {
         value = if (ids.isEmpty()) emptyList() else try {
             withContext(Dispatchers.IO) {
-                canonicalNormalPlaylistSelectedRows(context, ids)
-                    .filter { it.isAvailablePlaylistMember() }
+                canonicalNormalPlaylistSelectedRows(
+                    context, ids, CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER,
+                ).filter { it.isAvailablePlaylistMember() }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { emptyList() }
     }
-    val availableIds = catalogRows.mapTo(HashSet()) { it.id }
+    val playableReferences = entries.filter { it.recordingMbid?.let(::isVerifiedCatalogRecordingId) == true }
     val palette = rememberArtworkPalette(imageUrl = playlist.artworkUrl)
     var heldMetadataTrack by remember(playlist.mbid) {
         mutableStateOf<Triple<String, String, String>?>(null)
@@ -215,10 +234,13 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                 bottomChromeClearance = maxOf(154.dp, contentPadding.calculateBottomPadding()),
                 plateTint = palette.elevated,
                 onDismiss = dismissHeldMetadata,
-                onPreviewClick = if (heldMetadataTrack?.first?.let { it in availableIds } == true) {
+                onPreviewClick = if (heldMetadataTrack?.first?.let(::isVerifiedCatalogRecordingId) == true) {
                     { chosen ->
                         dismissHeldMetadata()
-                        onVerifiedRecordingPlay(chosen.first)
+                        entries.firstOrNull {
+                            it.recordingMbid == chosen.first && it.title == chosen.second &&
+                                it.artist == chosen.third
+                        }?.let(onRecordingPlay)
                     }
                 } else null,
             ) { (recording, title, artist) ->
@@ -230,6 +252,12 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                     onRate = { editingRecording = it },
                     onAddToPlaylist = { id, label, credit ->
                         addingRecording = Triple(id, label, credit)
+                    },
+                    onPlayback = onRecordingAction?.let { execute ->
+                        entries.firstOrNull { it.recordingMbid == recording &&
+                            it.title == title && it.artist == artist }?.let { track ->
+                            { intent -> execute(track, intent) }
+                        }
                     },
                 )
             }
@@ -260,18 +288,17 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                             )
                         }
                     },
-                    // The same release/playlist action row as Library. Public
-                    // membership has no queue asset as a collection; keep
-                    // playback controls visible but disabled. Pin is local.
+                    // Resolve the currently loaded source membership against
+                    // the local library at click time. No remote audio is queued.
                     actions = {
                         Spacer(Modifier.height(18.dp))
                         NativeReleaseActionRow(
-                            onPlay = {},
-                            onShuffle = {},
+                            onPlay = { onCollectionPlay?.invoke(playableReferences, false) },
+                            onShuffle = { onCollectionPlay?.invoke(playableReferences, true) },
                             isLocal = false,
                             compactForAlbum = true,
-                            canPlay = false,
-                            canShuffle = false,
+                            canPlay = onCollectionPlay != null && playableReferences.isNotEmpty(),
+                            canShuffle = onCollectionPlay != null && playableReferences.isNotEmpty(),
                             reservePinAction = true,
                             pinTargetLabel = "playlist",
                             isPinnedInLibrary = pinned,
@@ -335,13 +362,18 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                     val originalIndex = indexed.index
                     val entry = indexed.value
                     val recordingId = entry.recordingMbid
-                    val playable = recordingId != null && recordingId in availableIds
+                    // A cached presentation hint is not an authorization or
+                    // a prerequisite for reactive matching at tap time.
+                    val playable = recordingId?.let(::isVerifiedCatalogRecordingId) == true
                     val coverUri = entry.artworkUrl
                         ?: catalogRows.firstOrNull { it.id == recordingId }?.localArtworkUri
                     NativeDetailTrackRowLayout(
                         modifier = Modifier.heightIn(min = 68.dp),
                         onClick = if (playable && recordingId != null)
-                            ({ onVerifiedRecordingPlay(recordingId) }) else null,
+                            ({
+                                if (onRecordingRowPlay != null) onRecordingRowPlay(entries, originalIndex)
+                                else onRecordingPlay(entry)
+                            }) else null,
                         onLongPress = if (recordingId?.let(::isVerifiedCatalogRecordingId) == true)
                             ({
                                 LongPressOrigin.consume()?.let { origin ->

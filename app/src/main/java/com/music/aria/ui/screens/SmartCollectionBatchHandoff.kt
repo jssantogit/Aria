@@ -302,14 +302,20 @@ private suspend fun currentSmartCollectionIds(
         val repo = CanonicalStaticPlaylistRepository(
             SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao(),
         )
-        repo.list().firstOrNull { it.id == source.id }?.recordingIds
+        val saved = repo.list().firstOrNull { it.id == source.id } ?: return null
+        resolveSavedPlaylistPlaybackIds(
+            CanonicalCatalogDatabase.get(context).catalogDao(), saved.recordingIds,
+        )
     }
     is SmartCollectionActionSource.SavedStaticPlaylistFromTrack -> {
         val repo = CanonicalStaticPlaylistRepository(
             SmartPlaylistDefinitionDatabase.get(context).staticPlaylistDao(),
         )
         val saved = repo.list().firstOrNull { it.id == source.id } ?: return null
-        playlistPlaybackSelection(saved.recordingIds, source.recordingId, source.includeFollowing)
+        val selected = playlistPlaybackSelection(
+            saved.recordingIds, source.recordingId, source.includeFollowing,
+        ) ?: return null
+        resolveSavedPlaylistPlaybackIds(CanonicalCatalogDatabase.get(context).catalogDao(), selected)
     }
     is SmartCollectionActionSource.SavedV2PlaylistFromTrack -> {
         val repo = SmartPlaylistV2DefinitionRepository(
@@ -714,8 +720,8 @@ internal fun rememberMusicBrainzCatalogAction(
     val gate = remember(context) {
         MusicBrainzCatalogPlaybackGate(
             trustedRecordingId = { mbid ->
-                CanonicalCatalogDatabase.get(context).catalogDao()
-                    .entityIdForExternalIdentity("musicbrainz", "recording", mbid)
+                CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context))
+                    .trustedRecordingId(CatalogLibraryTrackReference("musicbrainz", mbid))
             },
             // Never materialize an unrestricted catalog for one MBID tap.
             browse = { CanonicalBrowseLibrary.EMPTY },
@@ -743,6 +749,166 @@ internal fun rememberMusicBrainzCatalogAction(
                 }
                 if (!submitted || intent != CanonicalCollectionIntent.PLAY_NOW) {
                     Toast.makeText(context, if (submitted) added else failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+}
+
+/** AMS search playback first tries a verified library asset, then retains
+ * the existing preview/album behavior. No provider network calls are made. */
+@Composable
+internal fun rememberCatalogLibraryTrackAction(
+    controller: MediaController?,
+): (CatalogLibraryTrackReference, CanonicalCollectionIntent, () -> Boolean, () -> Unit) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val request = remember { mutableStateOf(0L) }
+    val gate = remember(context) { catalogLibraryPlaybackGate(context) }
+    val failed = stringResource(Res.string.smart_collection_batch_failed)
+    val added = stringResource(Res.string.smart_collection_batch_added)
+    return { reference, intent, isCurrent, onUnavailable ->
+        if (isCurrent()) {
+            val generation = request.value + 1L
+            request.value = generation
+            scope.launch {
+                val plan = try {
+                    withContext(Dispatchers.IO) {
+                        gate.plan(reference, intent)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (request.value != generation || !isCurrent()) return@launch
+                if (plan == null) {
+                    onUnavailable()
+                } else {
+                    val submitted = try {
+                        submitCanonicalBatch(controller, plan)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (request.value == generation && isCurrent() &&
+                        (!submitted || intent != CanonicalCollectionIntent.PLAY_NOW)) {
+                        Toast.makeText(context, if (submitted) added else failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybackGate {
+    val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
+        Diagnostics.event(category = DiagnosticCategory.CATALOG, name = "catalog_library_identity_v1", metadata = mapOf("reason" to reason))
+    }
+    return CatalogLibraryPlaybackGate(
+        trustedRecordingId = identity::trustedRecordingId,
+        provisionalLocalRecordingId = identity::resolveLocalRecordingId,
+        resolveBatch = identity::resolveCollection,
+        browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
+        planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
+        traceOutcome = { reason -> Diagnostics.event(
+            category = DiagnosticCategory.CATALOG,
+            name = "catalog_library_resolution_v1",
+            metadata = mapOf("reason" to reason),
+        ) },
+    )
+}
+
+/** Generic catalog requests are local-only; AMS may explicitly admit typed previews. */
+@Composable
+internal fun rememberCatalogLibraryCollectionAction(
+    controller: MediaController?,
+): (List<CatalogLibraryTrackReference>, Int?, Boolean, () -> Boolean, () -> Unit) -> Unit {
+    val execute = rememberIndexedCatalogLibraryCollectionIntentAction(controller)
+    return { references, selectedIndex, shuffle, isCurrent, onUnavailable ->
+        execute(references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, emptyList(), null, isCurrent, onUnavailable)
+    }
+}
+
+@Composable
+internal fun rememberCatalogLibraryCollectionIntentAction(
+    controller: MediaController?,
+): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Boolean, Boolean, () -> Boolean, () -> Unit) -> Unit {
+    val execute = rememberIndexedCatalogLibraryCollectionIntentAction(controller)
+    return { references, intent, requireFirst, shuffle, isCurrent, onUnavailable ->
+        execute(references, intent, if (requireFirst) 0 else null, shuffle, emptyList(), null, isCurrent, onUnavailable)
+    }
+}
+
+@Composable
+internal fun rememberAmsCatalogLibraryCollectionAction(
+    controller: MediaController?,
+): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Int?, Boolean, List<com.music.aria.data.model.Song>, Int?, () -> Boolean, () -> Unit) -> Unit =
+    rememberIndexedCatalogLibraryCollectionIntentAction(controller)
+
+@Composable
+private fun rememberIndexedCatalogLibraryCollectionIntentAction(
+    controller: MediaController?,
+): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Int?, Boolean, List<com.music.aria.data.model.Song>, Int?, () -> Boolean, () -> Unit) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val gate = remember(context) { catalogLibraryPlaybackGate(context) }
+    val generation = remember { mutableStateOf(0L) }
+    val failed = stringResource(Res.string.smart_collection_batch_failed)
+    return { references, intent, selectedIndex, shuffle, previews, declaredCount, isCurrent, onUnavailable ->
+        if (isCurrent()) {
+            val request = generation.value + 1L
+            generation.value = request
+            scope.launch {
+                val started = android.os.SystemClock.elapsedRealtime()
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        gate.planCollection(
+                            references, intent, selectedIndex != null, shuffle, selectedIndex,
+                            amsPreviews = previews.takeIf {
+                                amsPreviewPlaybackAllowed(com.music.aria.data.providers.ProviderRuntime.gateOrNull())
+                            }.orEmpty(),
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (generation.value != request || !isCurrent()) return@launch
+                Diagnostics.event(
+                    category = DiagnosticCategory.CATALOG,
+                    name = "catalog_library_collection_timing_v1",
+                    metadata = mapOf(
+                        "loaded" to references.size.toString(),
+                        "declared" to (declaredCount?.toString() ?: "unknown"),
+                        "local" to (result?.availableCount ?: 0).toString(),
+                        "preview" to (result?.previewCount ?: 0).toString(),
+                        "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - started).toString(),
+                        "outcome" to if (result == null) "unavailable" else "planned",
+                    ),
+                )
+                if (result == null) {
+                    onUnavailable()
+                } else {
+                    val submitted = try {
+                        submitCanonicalBatch(controller, result.plan)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (generation.value == request && isCurrent()) {
+                        if (!submitted) Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
+                        else if (result.previewCount > 0 || result.omittedOccurrences > 0 ||
+                            (declaredCount != null && declaredCount > references.size)) Toast.makeText(
+                            context, catalogCollectionAvailabilitySummary(
+                                references.size, declaredCount, result.availableCount,
+                                result.previewCount, result.omittedOccurrences,
+                            ), Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
             }
         }

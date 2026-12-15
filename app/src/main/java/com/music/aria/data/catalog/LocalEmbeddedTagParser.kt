@@ -5,6 +5,8 @@ import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
 import java.io.SequenceInputStream
 import java.io.InputStream
+import java.util.Locale
+import com.music.aria.data.catalog.identity.IsrcNormalizer
 
 /**
  * Strict, bounded header parser; never parses audio frames or guesses missing tags.
@@ -17,12 +19,17 @@ internal data class LocalEmbeddedTags(
     val bpms: List<Double>,
     val styles: List<String>,
     val composers: List<String> = emptyList(),
+    /** Untrusted file observations, not canonical external identity claims. */
+    val recordingMbids: List<String> = emptyList(),
+    val isrcs: List<String> = emptyList(),
 )
 
 internal object LocalEmbeddedTagParser {
     const val MAX_HEADER_BYTES = 1_048_576
     private const val MAX_VALUES = 128
     private const val MAX_FIELD_LENGTH = 512
+    private val recordingMbidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+    private val recordingTagKeys = setOf("MUSICBRAINZ_TRACKID", "MUSICBRAINZ TRACK ID", "MUSICBRAINZ_RECORDINGID", "MUSICBRAINZ RECORDING ID")
 
     /**
      * Read ONLY tag headers: 10-byte sniff for unknown formats, one ID3 tag,
@@ -100,9 +107,19 @@ internal object LocalEmbeddedTagParser {
         val styles = linkedSetOf<String>()
         val composers = linkedSetOf<String>()
         val bpms = linkedSetOf<Double>()
+        val recordingMbids = linkedSetOf<String>()
+        val isrcs = linkedSetOf<String>()
 
         fun add(kind: String, raw: String): Boolean {
-            val normalized = kind.uppercase()
+            val normalized = kind.uppercase(Locale.ROOT)
+            if (normalized == "ISRC" || normalized == "TSRC") {
+                IsrcNormalizer.normalize(raw)?.let(isrcs::add)
+                return isrcs.size <= MAX_VALUES
+            }
+            if (normalized in recordingTagKeys) {
+                raw.trim().lowercase(Locale.ROOT).takeIf(recordingMbidPattern::matches)?.let(recordingMbids::add)
+                return recordingMbids.size <= MAX_VALUES
+            }
             // Ignore arbitrary large artwork/custom Vorbis comments instead of
             // failing all trustworthy genre/mood/tempo evidence in the file.
             if (normalized !in setOf("GENRE", "TCON", "MOOD", "TMOO",
@@ -126,10 +143,14 @@ internal object LocalEmbeddedTagParser {
 
         fun result() = LocalEmbeddedTags(
             genres.toList(), moods.toList(), bpms.toList(), styles.toList(), composers.toList(),
+            recordingMbids.toList(), isrcs.toList(),
         )
     }
 
     private fun u(bytes: ByteArray, at: Int) = bytes[at].toInt() and 255
+
+    private fun be24(b: ByteArray, at: Int): Long =
+        (u(b, at).toLong() shl 16) or (u(b, at + 1).toLong() shl 8) or u(b, at + 2).toLong()
 
     private fun be32(b: ByteArray, at: Int): Long =
         (u(b, at).toLong() shl 24) or (u(b, at + 1).toLong() shl 16) or
@@ -143,7 +164,7 @@ internal object LocalEmbeddedTagParser {
 
     private fun parseId3(bytes: ByteArray): LocalEmbeddedTags? {
         val version = u(bytes, 3)
-        if (version !in 3..4 || u(bytes, 4) != 0) return null
+        if (version !in 2..4 || u(bytes, 4) != 0) return null
         val flags = u(bytes, 5)
         // Do not claim a complete scan for unsynchronized, extended, or compressed data.
         if (flags != 0) return null
@@ -151,35 +172,66 @@ internal object LocalEmbeddedTagParser {
         if (declared > MAX_HEADER_BYTES || declared + 10 > bytes.size) return null
         val end = declared.toInt() + 10
         val collector = Collector()
+        val headerSize = if (version == 2) 6 else 10
+        val idSize = if (version == 2) 3 else 4
         var pos = 10
         while (pos < end) {
-            if (end - pos < 10) {
+            if (end - pos < headerSize) {
                 if ((pos until end).all { bytes[it] == 0.toByte() }) break
                 return null
             }
-            if ((0..3).all { bytes[pos + it] == 0.toByte() }) {
+            if ((0 until idSize).all { bytes[pos + it] == 0.toByte() }) {
                 if ((pos until end).any { bytes[it] != 0.toByte() }) return null
                 break
             }
-            val id = String(bytes, pos, 4, Charsets.US_ASCII)
-            if (id.any { !it.isUpperCase() && !it.isDigit() }) return null
-            val len = (if (version == 4) syncSafe(bytes, pos + 4)
-                else be32(bytes, pos + 4)) ?: return null
-            val frameFlags = u(bytes, pos + 8) or u(bytes, pos + 9)
-            if (frameFlags != 0 || len > MAX_HEADER_BYTES ||
-                len > (end - pos - 10)) return null
-            if (id in setOf("TCON", "TMOO", "TBPM", "TCOM", "TXXX")) {
-                val values = readId3Text(bytes, pos + 10, len.toInt()) ?: return null
+            val rawId = String(bytes, pos, idSize, Charsets.US_ASCII)
+            if (rawId.any { !it.isUpperCase() && !it.isDigit() }) return null
+            val id = if (version == 2) when (rawId) {
+                "TCO" -> "TCON"
+                "TCM" -> "TCOM"
+                "TBP" -> "TBPM"
+                "TRC" -> "TSRC"
+                "TXX" -> "TXXX"
+                "UFI" -> "UFID"
+                else -> rawId
+            } else rawId
+            val len = when (version) {
+                2 -> be24(bytes, pos + 3)
+                4 -> syncSafe(bytes, pos + 4)
+                else -> be32(bytes, pos + 4)
+            } ?: return null
+            val frameFlags = if (version == 2) 0 else u(bytes, pos + 8) or u(bytes, pos + 9)
+            val payloadStart = pos + headerSize
+            if (frameFlags != 0 || len > MAX_HEADER_BYTES || len > (end - payloadStart))
+                return null
+            if (id == "UFID") {
+                // Picard's Recording MBID is a MusicBrainz-owned UFID, not
+                // the release-track UUID and never a random UFID owner.
+                val payload = bytes.copyOfRange(payloadStart, payloadStart + len.toInt())
+                val separator = payload.indexOf(0.toByte())
+                if (separator > 0 &&
+                    String(payload, 0, separator, Charsets.ISO_8859_1) == "http://musicbrainz.org" &&
+                    payload.size - separator - 1 == 36
+                ) {
+                    if (!collector.add("MUSICBRAINZ_TRACKID",
+                            String(payload, separator + 1, 36, Charsets.US_ASCII))) return null
+                }
+            }
+            if (id in setOf("TCON", "TMOO", "TBPM", "TCOM", "TSRC", "TXXX")) {
+                val values = readId3Text(bytes, payloadStart, len.toInt()) ?: return null
                 if (id == "TXXX") {
-                    val description = values.firstOrNull()?.trim()?.uppercase()
-                    if (description in setOf("GENRE", "MOOD", "BPM", "STYLE", "COMPOSER")) {
-                        for (value in values.drop(1)) if (!collector.add(description!!, value)) return null
+                    val description = values.firstOrNull()?.trim()?.uppercase(Locale.ROOT)
+                    if (description in setOf("GENRE", "MOOD", "BPM", "STYLE", "COMPOSER", "ISRC") ||
+                        description in recordingTagKeys
+                    ) {
+                        for (value in values.drop(1))
+                            if (!collector.add(description!!, value)) return null
                     }
                 } else {
                     for (value in values) if (!collector.add(id, value)) return null
                 }
             }
-            pos += 10 + len.toInt()
+            pos += headerSize + len.toInt()
         }
         return collector.result()
     }

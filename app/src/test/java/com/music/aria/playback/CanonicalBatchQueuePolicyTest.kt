@@ -116,6 +116,35 @@ class CanonicalBatchQueuePolicyTest {
             (CanonicalBatchQueuePolicy.decide(p, s, s, p.selections)
                 as CanonicalBatchQueueDecision.Reject).reason)
     }
+    @Test fun mixedQueueCountsPreviewSlotsInTierAndLimitPolicy() {
+        val local = plan(CanonicalCollectionIntent.PLAY_NOW, "a").let { p ->
+            p.copy(selections = p.selections.map {
+                it.copy(identity = it.identity.copy(providerKey = RoomCanonicalQueueResolver.LOCAL_PROVIDER))
+            })
+        }
+        val preview = com.music.aria.data.model.Song(
+            videoId = "apple_music_web:br:song:123", title = "Sample", artist = "Artist",
+            thumbnailUrl = null, isAudioPreview = true,
+        )
+        val mixed = local.copy(amsPreviewSlots = listOf(CanonicalAmsPreviewSlot(0, preview)))
+        val state = snapshot(-1)
+        val result = CanonicalBatchQueuePolicy.decide(mixed, state, state, mixed.selections)
+            as CanonicalBatchQueueDecision.Apply
+        assertEquals(listOf(QueueTier.CONTEXT, QueueTier.USER_QUEUE), result.tiers)
+        assertTrue(result.startPlayback)
+        val onlyPreview = mixed.copy(selections = emptyList(), intent = CanonicalCollectionIntent.ADD_NEXT)
+        val append = CanonicalBatchQueuePolicy.decide(onlyPreview, state, state, emptyList())
+            as CanonicalBatchQueueDecision.Apply
+        assertEquals(listOf(QueueTier.USER_QUEUE), append.tiers)
+        assertFalse(append.startPlayback)
+        for (invalid in listOf(
+            mixed.copy(amsPreviewSlots = listOf(CanonicalAmsPreviewSlot(2, preview))),
+            mixed.copy(amsPreviewSlots = listOf(CanonicalAmsPreviewSlot(0, preview.copy(isAudioPreview = false)))),
+            mixed.copy(amsPreviewSlots = listOf(CanonicalAmsPreviewSlot(0, preview), CanonicalAmsPreviewSlot(0, preview))),
+        )) assertTrue(CanonicalBatchQueuePolicy.decide(invalid, state, state, invalid.selections)
+            is CanonicalBatchQueueDecision.Reject)
+    }
+
     @Test fun single500ItemQueueDecisionRemainsPausedAndOrdered() {
         val ids = (1..500).map { "rec-$it" }
         val selection = CanonicalCollectionIntentPlan(

@@ -94,7 +94,9 @@ internal object LocalMp4TagParser {
                 }
                 if (fullBoxText(namespace) != "com.apple.iTunes") return true
                 val key = fullBoxText(named)?.uppercase() ?: return false
-                if (key !in setOf("GENRE", "MOOD", "STYLE", "BPM", "COMPOSER")) return true
+                if (key !in setOf("GENRE", "MOOD", "STYLE", "BPM", "COMPOSER", "ISRC",
+                        "MUSICBRAINZ_TRACKID", "MUSICBRAINZ TRACK ID", "MUSICBRAINZ_RECORDINGID",
+                        "MUSICBRAINZ RECORDING ID")) return true
                 val atom = children.firstOrNull { it.type == "data" } ?: return false
                 val (type, bytes) = dataValue(atom) ?: return false
                 if (type != 1) return false

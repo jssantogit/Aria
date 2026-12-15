@@ -288,5 +288,7 @@ internal fun appleNativeTrackSearchRows(
                 track.storeUrl, ItunesCatalogItemType.TRACK, track.id, track.storefront,
             ),
         ),
+        albumTitle = track.collectionTitle,
+        trackNumber = track.trackNumber,
     )
 }

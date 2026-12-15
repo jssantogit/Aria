@@ -61,7 +61,8 @@ internal fun amsArtistSearchProduct(artist: CatalogSearchItem, item: AppleMusicW
     return CatalogSearchItem(CatalogNativeIdentity(identity.provider,kind,item.id,item.storefront),
         item.title,item.artistName ?: artist.title,artworkUrl=item.artworkUrl,storeUrl=item.storeUrl,
         artistNativeId=identity.nativeId,albumNativeId=item.albumId,releaseDate=item.releaseDate,
-        durationMs=item.durationMillis,hasAudioPreview=kind == CatalogSearchKind.TRACK &&
+        durationMs=item.durationMillis,recordingIsrc=item.isrc.takeIf { kind == CatalogSearchKind.TRACK },
+        hasAudioPreview=kind == CatalogSearchKind.TRACK &&
             appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
 }
 
@@ -180,7 +181,9 @@ internal fun amsStyleSongShelf(songs: List<AppleMusicWebItem>, market: String, e
         ShelfItem(title=item.title,subtitle=item.artistName.orEmpty(),
             thumbnailUrl=rows.firstNotNullOfOrNull { appleMusicWebArtworkUrl(it.artworkUrl) },
             videoId=null,browseId=item.scopedId,appleStoreUrl=url,
-            hasAudioPreview=rows.any { appleMusicWebAudioPreviewUrl(it.previewUrl) != null })
+            hasAudioPreview=rows.any { appleMusicWebAudioPreviewUrl(it.previewUrl) != null },
+            recordingDurationMs=rows.mapNotNull { it.durationMillis }.distinct().singleOrNull(),
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalizeDistinct(rows.map { it.isrc }).singleOrNull())
     }
     val selected = if (exactTag == null) cards.take(24) else
         editorialDiversePrefix(cards,24) { editorialCreditKey(it.subtitle) }
@@ -810,7 +813,9 @@ internal fun projectAppleMusicWebHomeRoom(
             videoId = null, browseId = id,
             appleStoreUrl = appleMusicWebVerifiedStoreUrl(item),
             hasAudioPreview = item.kind == AppleMusicWebKind.SONG &&
-                appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
+                appleMusicWebAudioPreviewUrl(item.previewUrl) != null,
+            recordingDurationMs=item.durationMillis.takeIf { item.kind == AppleMusicWebKind.SONG },
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(item.isrc).takeIf { item.kind == AppleMusicWebKind.SONG })
     }
     val heading = when (shelf) {
         AppleMusicWebHomeShelf.RECENT_RELEASES -> "Lançamentos recentes"
@@ -914,7 +919,9 @@ internal fun projectNativeAmsGenreShelf(
         } else AppleMusicWebNativeRoute.parse(item.scopedId)?.browseId ?: return@mapNotNull null
         ShelfItem(item.title,item.artistName.orEmpty(),appleMusicWebArtworkUrl(item.artworkUrl),null,id,
             appleStoreUrl=appleMusicWebVerifiedStoreUrl(item),
-            hasAudioPreview=kind == AppleMusicWebKind.SONG && appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
+            hasAudioPreview=kind == AppleMusicWebKind.SONG && appleMusicWebAudioPreviewUrl(item.previewUrl) != null,
+            recordingDurationMs=item.durationMillis.takeIf { kind == AppleMusicWebKind.SONG },
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(item.isrc).takeIf { kind == AppleMusicWebKind.SONG })
     }
     val (title, role) = when (kind) {
         AppleMusicWebKind.ALBUM -> "Álbuns" to CatalogShelfRole.GENRE_ALBUMS
@@ -3097,6 +3104,25 @@ internal class AppleMusicWebNativeCatalogSession(
         return com.music.aria.data.catalog.metadata.AmsRecordingIdentityClaim(
             isrc, card.title, card.subtitle, duration,
         )
+    }
+
+    /** Resolve the exact provider recording's credited artist, only on navigation. */
+    suspend fun songArtistRoute(key: String, name: String): String? {
+        val parts = key.split(':')
+        if (parts.size != 4 || parts[0] != "apple_music_web" || parts[2] != "song" ||
+            !parts[1].matches(Regex("[a-z]{2}")) || !parts[3].matches(Regex("[1-9][0-9]{0,11}"))) return null
+        val result = admitted(editorial) { gateway -> gateway.songCollections(parts[3],parts[1]) }
+        val outcome = (result as? ProviderCallResult.Success)?.value?.outcome ?: return null
+        // Artist identity belongs to the song resource itself. A truncated album
+        // relationship must not hide a valid, exact artist credit.
+        val song = when (outcome) {
+            is AppleMusicWebOutcome.Complete -> outcome.value.song
+            is AppleMusicWebOutcome.Partial -> outcome.value.song
+            is AppleMusicWebOutcome.Unavailable -> return null
+        }
+        if (song.scopedId != key || !song.artistName.orEmpty().trim().equals(name.trim(), ignoreCase = true)) return null
+        val artist = song.artistId?.takeIf { it.matches(Regex("[1-9][0-9]{0,11}")) } ?: return null
+        return AppleMusicWebNativeRoute.parse("apple_music_web:${parts[1]}:artist:$artist")?.browseId
     }
 
     /** Do not infer an album from a song title or query parameter. */

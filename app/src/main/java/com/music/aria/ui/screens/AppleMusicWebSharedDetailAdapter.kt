@@ -92,8 +92,10 @@ private fun tracks(
             trackNumber=song.trackNumber?.takeIf { it > 0 },discNumber=song.discNumber?.takeIf { it > 0 },
             durationMs=song.durationMillis?.takeIf { it > 0 },
             artworkUri=song.cover(),releaseCaption=releaseCaption,
+            albumTitle=suppliedTitle ?: compatible?.title,
             sourceStoreUrl=appleMusicWebVerifiedStoreUrl(song),
-            hasAudioPreview=appleMusicWebAudioPreviewUrl(song.previewUrl) != null)
+            hasAudioPreview=appleMusicWebAudioPreviewUrl(song.previewUrl) != null,
+            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(song.isrc))
     }
 
 /** The source's verified fields fill the existing native genre/year caption.
@@ -108,13 +110,17 @@ internal fun amsAlbumMetadata(
         it.isNotBlank() && !it.equals("Music",ignoreCase=true) && !it.equals("Música",ignoreCase=true)
     }
     val declaredCount = album.trackCount?.takeIf { it > 0 }
-    val count = declaredCount ?: tracks.size.takeIf { complete && it > 0 }
+    val count = declaredCount?.takeIf { it >= tracks.size } ?: tracks.size.takeIf { complete && it > 0 }
     val total = if (complete && tracks.isNotEmpty() &&
         (declaredCount == null || declaredCount == tracks.size) &&
         tracks.all { (it.durationMs ?: 0L) > 0L })
         tracks.sumOf { it.durationMs ?: 0L } else null
     val minutes = total?.let { ((it + 30_000L) / 60_000L).coerceAtLeast(1L) }
-    val summary = count?.let {
+    val summary = if (declaredCount != null && declaredCount > tracks.size) {
+        "Mostrando ${tracks.size} de $declaredCount músicas"
+    } else if (!complete && count == null) {
+        "${tracks.size} faixas carregadas"
+    } else count?.let {
         "$it ${if (it == 1) "música" else "músicas"}" +
             (minutes?.let { min -> ", $min ${if (min == 1L) "minuto" else "minutos"}" } ?: "")
     }
@@ -175,6 +181,7 @@ internal fun appleMusicWebAsSharedDetail(
                 page=DetailPage(route.browseId,identity.title,identity.artistName.orEmpty(),
                     identity.cover(1024),UiState.Success(emptyList()),BrowseType.PLAYLIST),
                 metadataTracks=source.value.tracks.flatMap { tracks(listOf(it),market) },
+                sourceDeclaredTrackCount=identity.trackCount?.takeIf { it > 0 },
                 releaseHeroUrl=identity.editorialTallHeroUrl,
                 // Use the existing collection-header motion preference and
                 // renderer; no separate playback session for playlist audio.
@@ -215,7 +222,7 @@ internal fun appleMusicWebAsSharedDetail(
                 "Alguns lançamentos relacionados podem estar incompletos."
                     .takeIf { evidence?.incomplete == true },
             )
-            val metadataTracks = tracks(record.tracks,market)
+            val metadataTracks = tracks(record.tracks,market).map { it.copy(albumTitle = identity.title) }
             val completeTracks = !incomplete && !record.possiblyTruncated &&
                 metadataTracks.size == record.tracks.size
             AppleSharedDetail(
@@ -224,6 +231,7 @@ internal fun appleMusicWebAsSharedDetail(
                     identity.cover(1024),UiState.Success(emptyList()),BrowseType.ALBUM,
                     sections=if (cards.isEmpty()) emptyList() else listOf(HomeShelf("Mais do artista",cards))),
                 metadataTracks=metadataTracks,
+                sourceDeclaredTrackCount=identity.trackCount?.takeIf { it > 0 },
                 sourceAlbumMetadata=amsAlbumMetadata(identity,metadataTracks,completeTracks),
                 releaseHeroUrl=identity.editorialTallHeroUrl,
                 releaseMotion=identity.editorialMotionUrl?.let { url ->

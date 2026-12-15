@@ -21,7 +21,8 @@ class AppleEditorialTrackSearchTest {
     @Test fun searchUsesAppleSongIdsWithoutVideosOrSyntheticPlayback() = runBlocking {
         val source = Source("""{"resultCount":4,"results":[
           {"wrapperType":"track","kind":"song","trackId":201,"trackName":"Magnetic",
-           "artistName":"ILLIT","collectionId":301,"trackTimeMillis":165000},
+           "artistName":"ILLIT","collectionId":301,"collectionName":"Super Real Me",
+           "trackNumber":1,"trackTimeMillis":165000},
           {"wrapperType":"track","kind":"song","trackId":202,"trackName":"Magnetic",
            "artistName":"Another Artist"},
           {"wrapperType":"track","kind":"music-video","trackId":203,"trackName":"Magnetic MV",
@@ -38,6 +39,8 @@ class AppleEditorialTrackSearchTest {
         assertEquals("itunes:br:album:301", rows[0].albumBrowseId)
         assertNull(rows[1].albumBrowseId)
         assertEquals(165000L, rows[0].durationMs)
+        assertEquals("Super Real Me", rows[0].albumTitle)
+        assertEquals(1, rows[0].trackNumber)
         assertEquals("song", source.params["entity"])
         assertTrue(loaded.tracks.all { !it.isPlayable && it.previewUrl == null })
     }

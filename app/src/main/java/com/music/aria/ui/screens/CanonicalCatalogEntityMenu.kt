@@ -8,14 +8,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.model.BrowseType
+import com.music.aria.playback.CanonicalCollectionIntent
 import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.SongActionsPresentation
 
 /**
  * A catalogue artist/release is an identity and metadata, not an audio asset.
- * Its menu uses the SAME native entity action rows as the Library, but no
- * Play/Play next/Queue/Download callbacks are ever constructed here.
+ * The header overflow never receives playback callbacks. A held card may
+ * explicitly supply local-first collection actions through the same body.
  */
 internal data class CanonicalCatalogEntityMenuSpec(
     val browseType: BrowseType,
@@ -106,6 +107,7 @@ internal fun CanonicalCatalogEntityMenuBody(
     onAmsShuffle: (() -> Unit)? = null,
     onAmsPlayNext: (() -> Unit)? = null,
     onAmsAddToQueue: (() -> Unit)? = null,
+    onLocalCollectionAction: ((CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val spec = remember(browseId,sourceStoreUrl) {
         canonicalCatalogEntityMenuSpec(browseId,sourceStoreUrl)
@@ -140,11 +142,20 @@ internal fun CanonicalCatalogEntityMenuBody(
         presentation = presentation,
         onOpen = onOpen?.let { open -> { if (isCurrent()) open() } },
         onOpenLabel = onOpenLabel,
-        // Only AMS collections can receive explicitly admitted sample actions.
-        onPlay = amsCollectionMenuAction(spec,onAmsPlay,isCurrent,onDismiss),
-        onShuffle = amsCollectionMenuAction(spec,onAmsShuffle,isCurrent,onDismiss),
-        onPlayNext = amsCollectionMenuAction(spec,onAmsPlayNext,isCurrent,onDismiss),
-        onAddToQueue = amsCollectionMenuAction(spec,onAmsAddToQueue,isCurrent,onDismiss),
+        // A source-owned collection is metadata; the host may explicitly
+        // resolve it against the local library, never synthesize audio.
+        onPlay = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
+            CanonicalCollectionIntent.PLAY_NOW, false, isCurrent, onDismiss)
+            ?: amsCollectionMenuAction(spec,onAmsPlay,isCurrent,onDismiss),
+        onShuffle = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
+            CanonicalCollectionIntent.PLAY_NOW, true, isCurrent, onDismiss)
+            ?: amsCollectionMenuAction(spec,onAmsShuffle,isCurrent,onDismiss),
+        onPlayNext = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
+            CanonicalCollectionIntent.ADD_NEXT, false, isCurrent, onDismiss)
+            ?: amsCollectionMenuAction(spec,onAmsPlayNext,isCurrent,onDismiss),
+        onAddToQueue = catalogLocalCollectionMenuAction(spec, onLocalCollectionAction,
+            CanonicalCollectionIntent.ADD_TO_QUEUE, false, isCurrent, onDismiss)
+            ?: amsCollectionMenuAction(spec,onAmsAddToQueue,isCurrent,onDismiss),
         onAddToPlaylist = if (onAddAmsCollection != null && spec.ratingTarget.entityId.startsWith("apple_music_web:") &&
             spec.browseType in setOf(BrowseType.ALBUM,BrowseType.PLAYLIST)) {
             { if (isCurrent()) { onDismiss(); onAddAmsCollection() } }
@@ -196,6 +207,20 @@ internal fun CanonicalCatalogEntityMenuBody(
         } },
         viewSourceLabel = spec.sourceLabel,
     )
+}
+
+internal fun catalogLocalCollectionMenuAction(
+    spec: CanonicalCatalogEntityMenuSpec,
+    action: ((CanonicalCollectionIntent, Boolean) -> Unit)?,
+    intent: CanonicalCollectionIntent,
+    shuffle: Boolean,
+    isCurrent: () -> Boolean,
+    dismiss: () -> Unit,
+): (() -> Unit)? {
+    if (action == null || spec.browseType !in setOf(BrowseType.ALBUM, BrowseType.PLAYLIST) ||
+        spec.ratingTarget.entityId.startsWith("discogs:") ||
+        (shuffle && intent != CanonicalCollectionIntent.PLAY_NOW)) return null
+    return { if (isCurrent()) { dismiss(); action(intent, shuffle) } }
 }
 
 internal fun amsCollectionMenuAction(spec: CanonicalCatalogEntityMenuSpec, action: (() -> Unit)?,

@@ -65,6 +65,10 @@ internal data class AppleChartSong(
     val officialUrl: String,
     val nativeBrowseId: String? = null,
     val hasAudioPreview: Boolean = false,
+    val durationMs: Long? = null,
+    val isrc: String? = null,
+    val albumTitle: String? = null,
+    val trackNumber: Int? = null,
 ) {
     val songBrowseId: String get() = nativeBrowseId ?: "itunes:$country:track:$songId"
 }

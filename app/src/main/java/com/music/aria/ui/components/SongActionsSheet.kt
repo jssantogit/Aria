@@ -167,6 +167,8 @@ fun SongActionsSheet(
     verifiedAlbumTitle: String? = null,
     onPinToLibrary: (() -> Unit)? = null,
     onShareLyrics: (() -> Unit)? = null,
+    /** Explicit player origin-aware action; never falls through to row metadata. */
+    onOpenPlayerAlbum: (() -> Unit)? = null,
 ) {
     val menu = presentation == SongActionsPresentation.Menu
     // Read from the thumbnail the row that opened this sheet was already
@@ -275,13 +277,14 @@ fun SongActionsSheet(
             }
             // The Apple queue's six playback actions do not include discovery.
             // A verified release route is still an essential track action.
-            if (onOpenSourceOwnedAlbum != null || song.albumId != null || verifiedCanonicalAlbumRoute != null) {
+            if (onOpenPlayerAlbum != null || onOpenSourceOwnedAlbum != null || song.albumId != null || verifiedCanonicalAlbumRoute != null) {
                 ActionRow(
                     icon = Icons.Rounded.Album,
                     label = stringResource(R.string.open_album),
                     accent = palette.accent,
                     onClick = {
-                        if (onOpenSourceOwnedAlbum != null) onOpenSourceOwnedAlbum()
+                        if (onOpenPlayerAlbum != null) onOpenPlayerAlbum()
+                        else if (onOpenSourceOwnedAlbum != null) onOpenSourceOwnedAlbum()
                         else if (verifiedCanonicalAlbumRoute != null && onOpenCanonicalAlbum != null)
                             onOpenCanonicalAlbum(verifiedCanonicalAlbumRoute)
                         else song.albumId?.let(onOpenAlbum)
@@ -337,6 +340,12 @@ fun SongActionsSheet(
         val verifiedRelease = verifiedCanonicalAlbumRoute
             ?.takeIf { onOpenCanonicalAlbum != null }
         when {
+            onOpenPlayerAlbum != null -> ActionRow(
+                Icons.Rounded.Album,
+                stringResource(R.string.open_album),
+                accent = palette.accent,
+                onClick = onOpenPlayerAlbum,
+            )
             onOpenSourceOwnedAlbum != null -> ActionRow(
                 Icons.Rounded.Album,
                 stringResource(R.string.open_album),

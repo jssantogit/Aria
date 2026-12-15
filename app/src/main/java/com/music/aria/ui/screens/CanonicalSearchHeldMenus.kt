@@ -3,12 +3,17 @@ package com.music.aria.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.model.BrowseType
+import com.music.aria.playback.CanonicalCollectionIntent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.music.aria.sharedui.resources.Res
 import com.music.aria.sharedui.resources.apple_search_view_details
 import com.music.aria.ui.components.BrowseActionsSheet
@@ -60,6 +65,9 @@ internal fun CanonicalSearchHeldMenus(
     onPinPublicPlaylist: (CanonicalPublicPlaylistSearchRow) -> Unit,
     onShareCatalog: (CanonicalCatalogSearchRow) -> Unit,
     onSharePublicPlaylist: (CanonicalPublicPlaylistSearchRow) -> Unit,
+    onCatalogTrackPlayback: ((CanonicalCollectionIntent) -> Unit)? = null,
+    onCatalogAlbumPlayback: ((CanonicalCatalogSearchRow, CanonicalCollectionIntent, Boolean) -> Unit)? = null,
+    onPublicPlaylistPlayback: ((CanonicalPublicPlaylistSearchRow, CanonicalCollectionIntent, Boolean) -> Unit)? = null,
 ) {
     val details = stringResource(Res.string.apple_search_view_details)
     val context = LocalContext.current
@@ -71,6 +79,25 @@ internal fun CanonicalSearchHeldMenus(
     }
     val catalogPins by catalogRepository.pins.collectAsStateWithLifecycle()
     val publicPins by publicRepository.pins.collectAsStateWithLifecycle()
+
+    // A metadata row alone grants nothing. On this explicit hold only, probe
+    // the same local-only planner used by the eventual revalidated action.
+    val localPlaybackAvailable by produceState(false, catalogRow, catalogOrigin, onCatalogTrackPlayback != null) {
+        value = false
+        val row = catalogRow?.takeIf { it.kind == CanonicalSearchKind.RECORDING &&
+            isVerifiedCatalogRecordingId(it.musicBrainzId) } ?: return@produceState
+        if (onCatalogTrackPlayback == null || catalogOrigin == null) return@produceState
+        value = try {
+            withContext(Dispatchers.IO) {
+                catalogLibraryPlaybackGate(context.applicationContext).plan(
+                    CatalogLibraryTrackReference("musicbrainz", row.musicBrainzId,
+                        row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs),
+                    CanonicalCollectionIntent.PLAY_NOW,
+                ) != null
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) { false }
+    }
 
     HeldContextMenu(
         item = catalogRow,
@@ -90,6 +117,17 @@ internal fun CanonicalSearchHeldMenus(
             subtitle = row.subtitle.orEmpty().take(240),
             artworkUrl = trustedCatalogMetadataPinArtwork(row.artworkUri),
         )
+        fun playbackAction(intent: CanonicalCollectionIntent): (() -> Unit)? {
+            val execute = onCatalogTrackPlayback ?: return null
+            if (!localPlaybackAvailable || !verified || row.kind != CanonicalSearchKind.RECORDING) return null
+            return { onDismissCatalog(); execute(intent) }
+        }
+        fun albumAction(intent: CanonicalCollectionIntent, shuffle: Boolean): (() -> Unit)? {
+            val execute = onCatalogAlbumPlayback ?: return null
+            if (!verified || row.kind !in setOf(CanonicalSearchKind.RELEASE, CanonicalSearchKind.RELEASE_GROUP))
+                return null
+            return { onDismissCatalog(); execute(row, intent, shuffle) }
+        }
         BrowseActionsSheet(
             target = BrowseTarget(
                 browseId = route,
@@ -99,6 +137,10 @@ internal fun CanonicalSearchHeldMenus(
                 fromCard = false,
             ),
             presentation = SongActionsPresentation.Menu,
+            onPlay = playbackAction(CanonicalCollectionIntent.PLAY_NOW) ?: albumAction(CanonicalCollectionIntent.PLAY_NOW, false),
+            onShuffle = albumAction(CanonicalCollectionIntent.PLAY_NOW, true),
+            onPlayNext = playbackAction(CanonicalCollectionIntent.ADD_NEXT) ?: albumAction(CanonicalCollectionIntent.ADD_NEXT, false),
+            onAddToQueue = playbackAction(CanonicalCollectionIntent.ADD_TO_QUEUE) ?: albumAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
             onOpenLabel = details,
             onOpen = { onDismissCatalog(); onOpenCatalog(row) },
             onAddToPlaylist = if (verified && canonicalSearchHeldCanAddToPlaylist(row.kind)) {
@@ -114,7 +156,7 @@ internal fun CanonicalSearchHeldMenus(
             onShare = if (verified) {
                 { onDismissCatalog(); onShareCatalog(row) }
             } else null,
-            // No Play/Next/Queue/Download: a MusicBrainz MBID is metadata.
+            // Downloads remain out of scope; playback uses the local planner.
         )
     }
 
@@ -130,6 +172,15 @@ internal fun CanonicalSearchHeldMenus(
     ) { row ->
         val pin = LibraryPlaylistPin("public:${row.mbid}", row.title, row.creator)
         val verified = canonicalPublicPlaylistRatingTarget(row.mbid) != null
+        fun playlistAction(intent: CanonicalCollectionIntent, shuffle: Boolean): (() -> Unit)? {
+            val execute = onPublicPlaylistPlayback ?: return null
+            if (!verified) return null
+            return {
+                // Start the explicit read while the held row is still admitted.
+                execute(row, intent, shuffle)
+                onDismissPublicPlaylist()
+            }
+        }
         BrowseActionsSheet(
             target = BrowseTarget(
                 browseId = "public:${row.mbid}",
@@ -139,6 +190,10 @@ internal fun CanonicalSearchHeldMenus(
                 fromCard = false,
             ),
             presentation = SongActionsPresentation.Menu,
+            onPlay = playlistAction(CanonicalCollectionIntent.PLAY_NOW, false),
+            onShuffle = playlistAction(CanonicalCollectionIntent.PLAY_NOW, true),
+            onPlayNext = playlistAction(CanonicalCollectionIntent.ADD_NEXT, false),
+            onAddToQueue = playlistAction(CanonicalCollectionIntent.ADD_TO_QUEUE, false),
             onOpenLabel = details,
             onOpen = { onDismissPublicPlaylist(); onOpenPublicPlaylist(row) },
             onAddToPlaylist = if (verified) {
@@ -154,7 +209,7 @@ internal fun CanonicalSearchHeldMenus(
             onShare = if (verified) {
                 { onDismissPublicPlaylist(); onSharePublicPlaylist(row) }
             } else null,
-            // Public ListenBrainz playlist metadata cannot be played or downloaded.
+            // Playlist metadata resolves to verified local recordings only.
         )
     }
 }

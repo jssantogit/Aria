@@ -50,6 +50,7 @@ internal suspend fun canonicalPersistedReleaseDetailPage(
             fromOfflineCache = !persisted,
             trackMbid = track.trackMbid,
             durationMs = track.durationMs,
+            recordingTitle = track.title,
         )
     }
     return CanonicalCatalogDetailPage(
@@ -84,6 +85,7 @@ internal fun canonicalVerifiedLiveReleaseDetailPage(
             fromOfflineCache = false,
             trackMbid = track.trackMbid,
             durationMs = track.durationMs,
+            recordingTitle = track.title,
         )
     }
     return CanonicalCatalogDetailPage(

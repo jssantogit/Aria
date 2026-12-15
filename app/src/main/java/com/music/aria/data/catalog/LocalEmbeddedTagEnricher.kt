@@ -160,6 +160,7 @@ internal object LocalEmbeddedTagEnricher {
                 for (result in results) {
                     if (!result.canCommit) continue
                     val row = result.row
+                    val fingerprint = row.sourceFingerprint ?: continue
                     val currentAsset = dao.mediaAssetById(row.mediaAssetId)
                     val current = dao.mediaAssetTagsById(row.mediaAssetId)
                     if (currentAsset?.provider != CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER ||
@@ -185,6 +186,16 @@ internal object LocalEmbeddedTagEnricher {
                             ?: current.composersJson,
                         localParsedFingerprint = row.sourceFingerprint,
                     ))
+                    // Replace evidence atomically with this exact completed scan.
+                    // Unsupported files contribute no positive identity observations.
+                    dao.deleteLocalRecordingIdentityEvidence(row.mediaAssetId)
+                    val evidence = parsed?.let { tags ->
+                        tags.recordingMbids.map { "musicbrainz-recording" to it } +
+                            tags.isrcs.map { "isrc" to it }
+                    }.orEmpty().distinct().map { (kind, externalId) ->
+                        LocalRecordingIdentityEvidenceEntity(row.mediaAssetId, kind, externalId, fingerprint)
+                    }
+                    if (evidence.isNotEmpty()) dao.insertLocalRecordingIdentityEvidence(evidence)
                     updated++
                 }
             }

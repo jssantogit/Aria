@@ -185,6 +185,37 @@ internal suspend fun canonicalNormalPlaylistSearch(
     canonicalNormalRows(dao, recordings, keys)
 }
 
+/** Shared read-only identity mapping for display and playback, in bounded SQLite batches. */
+internal suspend fun canonicalSavedPlaylistRecordingIds(
+    dao: com.music.aria.data.catalog.CanonicalCatalogDao,
+    ids: List<String>,
+): Map<String, String?> {
+    val distinctIds = ids.distinct()
+    val directIds = distinctIds.chunked(400)
+        .flatMap { dao.recordingsByIds(it) }.mapTo(HashSet()) { it.id }
+    val claimsById = distinctIds.chunked(400)
+        .flatMap { dao.musicBrainzRecordingIds(it) }.groupBy { it.musicBrainzId }
+    return distinctIds.associateWith { requested ->
+        val claims = (listOf(requested).takeIf { requested in directIds }.orEmpty() +
+            claimsById[requested].orEmpty().map { it.recordingId }).distinct()
+        claims.singleOrNull()
+    }
+}
+
+/** Select by saved membership first, then resolve for playback; fail closed on ambiguity. */
+internal suspend fun resolveSavedPlaylistPlaybackIds(
+    dao: com.music.aria.data.catalog.CanonicalCatalogDao,
+    selected: List<String>,
+): List<String>? {
+    val resolved = canonicalSavedPlaylistRecordingIds(dao, selected)
+    return selected.map { resolved[it] ?: return null }
+}
+
+internal fun savedPlaylistUnavailableRow(
+    requested: String,
+    labels: Map<String, CatalogMetadataRecordingLabel>,
+): V2DisplayRow = metadataOnlyUnavailablePlaylistRow(requested, labels[requested])
+
 /** A saved playlist keeps unavailable IDs; only known current records get labels. */
 internal suspend fun canonicalNormalPlaylistSelectedRows(
     context: Context,
@@ -195,20 +226,23 @@ internal suspend fun canonicalNormalPlaylistSelectedRows(
     val app = context.applicationContext
     val keys = activeCanonicalPlaylistProviderKeys(app, sourceProviderKey)
     val dao = CanonicalCatalogDatabase.get(app).catalogDao()
-    val distinctIds = ids.distinct()
-    val recordings = distinctIds.chunked(400).flatMap { dao.recordingsByIds(it) }
+    val canonicalIdByRequestedId = canonicalSavedPlaylistRecordingIds(dao, ids)
+    val recordingIds = canonicalIdByRequestedId.values.filterNotNull().distinct()
+    val recordings = recordingIds.chunked(400).flatMap { dao.recordingsByIds(it) }
     // A recording can survive in the canonical DB after its chosen source
     // disappears. Metadata alone must not mark it as playable/available.
-    val available = if (keys.isEmpty()) emptySet() else distinctIds.chunked(400)
+    val available = if (keys.isEmpty()) emptySet() else recordingIds.chunked(400)
         .flatMap { dao.browseAssetsForRecordingIds(keys, it) }
         .mapTo(HashSet()) { it.recordingId }
     val indexed = canonicalNormalRows(dao, recordings, keys).associateBy { it.id }
     val labels = CatalogMetadataRecordingLabelRepository.get(app).labels.value
         .associateBy { it.recordingId }
-    ids.map { id ->
-        // Saved MusicBrainz metadata remains visible without claiming it is playable.
-        val unavailable = metadataOnlyUnavailablePlaylistRow(id, labels[id])
-        if (id in available) indexed[id] ?: unavailable else unavailable
+    ids.map { requested ->
+        val canonicalId = canonicalIdByRequestedId[requested]
+        val unavailable = savedPlaylistUnavailableRow(requested, labels)
+        if (canonicalId != null && canonicalId in available)
+            indexed[canonicalId]?.copy(id = requested) ?: unavailable
+        else unavailable
     }
 }
 

@@ -65,12 +65,15 @@ internal fun rememberCanonicalArtistNestedNavigation(
     onQueryChange: (String) -> Unit,
     onReleaseOptions: (ReleaseEntity) -> Unit,
     onNestedAlbumAddToPlaylist: (ReleaseEntity) -> Unit,
+    artistOpenRequestToken: Int = 0,
 ): CanonicalArtistNestedNavigation {
-    val navigation = remember(canonicalArtistDetailNavigationKey(artistId, artistName)) {
+    // The identity scopes ordinary recompositions; an explicit artist-open
+    // event resets a previously opened album even for that exact same ID.
+    val navigation = remember(canonicalArtistDetailNavigationKey(artistId, artistName), artistOpenRequestToken) {
         CanonicalArtistNestedNavigation(androidx.compose.runtime.mutableStateOf<ReleaseEntity?>(null))
     }
     val selected = navigation.openedRelease
-    androidx.compose.runtime.LaunchedEffect(selected?.id) {
+    androidx.compose.runtime.LaunchedEffect(navigation, selected?.id) {
         onNestedDetailChanged(selected != null)
         if (selected != null) onQueryChange("")
     }

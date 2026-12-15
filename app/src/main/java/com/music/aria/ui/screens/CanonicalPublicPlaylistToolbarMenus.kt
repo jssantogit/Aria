@@ -49,7 +49,7 @@ internal fun CanonicalPublicPlaylistSortMenu(
 /**
  * ListenBrainz public playlists use the same native entity action rows as
  * owned/source-backed playlists. Public MBIDs grant metadata actions and
- * import of verified recording labels, never queue/play capabilities.
+ * import of verified recording labels; playback must resolve local assets.
  */
 @Composable
 internal fun CanonicalPublicPlaylistOverflowMenu(
@@ -146,8 +146,7 @@ internal fun CanonicalPublicPlaylistOverflowMenu(
                     }
                 } else null,
                 viewSourceLabel = "Ver no ListenBrainz",
-                // No onPlay/onShuffle/onPlayNext/onAddToQueue or Download:
-                // ListenBrainz playlist metadata is not an audio provider.
+                // Public playlist metadata is not itself an audio source.
             )
             com.music.aria.FrostedMenuRow(
                 label = "Configurações",

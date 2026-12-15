@@ -63,7 +63,19 @@ internal data class AppleSharedDetail(
     val amsArtistPaging: AmsArtistPaging? = null,
     val releaseHeroUrl: String? = null,
     val releaseMotion: com.music.aria.data.canvas.CanvasArtwork? = null,
+    val sourceDeclaredTrackCount: Int? = null,
 )
+
+/** Revalidate all recording evidence consumed by the local playback resolver. */
+internal fun appleArtistTrackPlaybackEvidenceMatches(
+    source: AppleEditorialTrackSearchRow,
+    native: NativeMetadataTrack,
+): Boolean =
+    source.key == native.key && source.title == native.title &&
+        source.artistName == native.credit && source.durationMs == native.durationMs &&
+        source.recordingIsrc == native.recordingIsrc &&
+        source.albumTitle == native.albumTitle && source.trackNumber == native.trackNumber &&
+        source.hasAudioPreview == native.hasAudioPreview
 
 internal fun appleArtistAsSharedDetail(
     source: AppleEditorialArtistDetailPage,
@@ -201,6 +213,9 @@ internal fun appleAlbumAsSharedDetail(
                 trackNumber = track.trackNumber,
                 discNumber = track.discNumber,
                 durationMs = track.durationMs?.takeIf { it >= 0L },
+                albumTitle = source.album.title,
+                // The public iTunes album track model has no source ISRC.
+                // Preserve absence; local resolution can still use its scoped ID and metadata.
             )
         },
         notice = if (source.partialTracklist || admittedTracks.size != source.tracks.size)

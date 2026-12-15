@@ -75,6 +75,7 @@ internal fun CanonicalProviderDetailHost(
     isPlaying: Boolean = false,
     onPlayMetadataSongs: ((List<Song>, Int) -> Unit)? = null,
     onShuffleMetadataSongs: ((List<Song>) -> Unit)? = null,
+    onCatalogLibraryCollection: ((String, List<NativeMetadataTrack>, Int?, Boolean, () -> Unit) -> Unit)? = null,
     detailMotionVisible: Boolean = true,
 ) {
     val isDiscogs = routeKey.startsWith("discogs:")
@@ -342,13 +343,58 @@ internal fun CanonicalProviderDetailHost(
         onSearchingChange = onSearchingChange,
         metadataTracks = metadata,
         metadataPlayableSongs = previewSongs,
+        onMetadataLibraryPlay = if (onCatalogLibraryCollection != null &&
+            ((isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true) ||
+                (isDiscogs && detailAuthorized && discogsPage?.page?.browseId == routeKey &&
+                    page.type == com.music.aria.data.model.BrowseType.ALBUM) ||
+                (!isDiscogs && !isAms && detailAuthorized && liveApplePage != null &&
+                    page.type == com.music.aria.data.model.BrowseType.ALBUM))) ({ tracks, selectedIndex, shuffle ->
+            onCatalogLibraryCollection(routeKey, tracks, selectedIndex, shuffle) {
+                // The tapped track must not silently become another preview.
+                val selected = selectedIndex?.let(tracks::getOrNull)
+                val samples = amsDetailPreviewSongs(page, tracks)
+                val playableIndices = tracks.indices.filter { it in samples }
+                val ordered = playableIndices.mapNotNull(samples::get)
+                val previewStart = selectedIndex?.let(playableIndices::indexOf) ?: 0
+                if (isAms && appleReadAllowed && amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
+                    ordered.isNotEmpty() && previewStart >= 0) {
+                    if (shuffle) onShuffleMetadataSongs?.invoke(ordered)
+                    else onPlayMetadataSongs?.invoke(ordered, previewStart)
+                } else if (isAms && selectedIndex != null && selected != null &&
+                    (page.type == com.music.aria.data.model.BrowseType.ARTIST ||
+                        page.type == com.music.aria.data.model.BrowseType.PLAYLIST)) {
+                    viewModel.appleMusicWebDetailNavigation.openTrackAlbum(selected) {
+                        android.widget.Toast.makeText(appContext, "Faixa indisponível na biblioteca.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } else android.widget.Toast.makeText(appContext, "Nenhuma faixa disponível na biblioteca.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }) else null,
         sourceAlbumArtistBrowseId = discogsPage?.albumArtistBrowseId
             ?: applePage?.albumArtistBrowseId,
         sourceAlbumArtistDisplayName = discogsPage?.albumArtistDisplayName
             ?: applePage?.albumArtistDisplayName,
         appleArtistTracks = applePage?.artistTracks.orEmpty(),
+        onAppleArtistTrackPlay = if (onCatalogLibraryCollection != null &&
+            page.type == com.music.aria.data.model.BrowseType.ARTIST &&
+            applePage?.page?.browseId == routeKey &&
+            ((isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true) ||
+                (!isDiscogs && !isAms && detailAuthorized))) ({ track ->
+            val nativeTrack = appleArtistNativeMetadataTrack(track)
+            onCatalogLibraryCollection(routeKey, listOf(nativeTrack), 0, false) {
+                if (isAms) {
+                    viewModel.appleMusicWebDetailNavigation.openTrackAlbum(nativeTrack) {
+                        android.widget.Toast.makeText(appContext, "Faixa indisponível na biblioteca.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } else viewModel.openAppleEditorialTrackAlbum(track)
+            }
+        }) else null,
         sourceArtistTracksRanked = applePage?.sourceArtistTracksRanked == true,
-        onMetadataTrackHold = if (isAms) onMetadataTrackHold else null,
+        onMetadataTrackHold = if ((isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true) ||
+            (!isDiscogs && !isAms && detailAuthorized && liveApplePage != null))
+            onMetadataTrackHold else null,
         onMetadataTrackOpenAlbum = if (isAms && appleReadAllowed &&
             (page.type == com.music.aria.data.model.BrowseType.ARTIST ||
                 page.type == com.music.aria.data.model.BrowseType.PLAYLIST)) ({ track ->
@@ -358,6 +404,7 @@ internal fun CanonicalProviderDetailHost(
             }
         }) else null,
         sourceAlbumMetadata = if (isAms) applePage?.sourceAlbumMetadata else null,
+        sourceDeclaredTrackCount = if (isAms) applePage?.sourceDeclaredTrackCount else null,
         verifiedAppleArtistMbid = applePage?.verifiedArtistMbid,
         artistHeroOverride = applePage?.artistHeroUrl,
         sourceArtistStoreUrl = applePage?.sourceStoreUrl.takeIf { isAms },

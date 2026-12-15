@@ -82,6 +82,11 @@ internal data class CanonicalMusicBrainzLocalAssetClaim(
     val provider: String,
 )
 
+internal data class CanonicalMusicBrainzRecordingIdRow(
+    val musicBrainzId: String,
+    val recordingId: String,
+)
+
 internal data class CanonicalRecordingAlbumArtistRow(
     val recordingId: String,
     val releaseId: String,
@@ -269,6 +274,64 @@ internal interface CanonicalCatalogDao {
         """,
     )
     suspend fun pendingLocalEmbeddedTags(providerKey: String): List<CanonicalLocalTagScanRow>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLocalRecordingIdentityEvidence(rows: List<LocalRecordingIdentityEvidenceEntity>)
+
+    @Query("DELETE FROM catalog_local_recording_identity_evidence WHERE mediaAssetId = :assetId")
+    suspend fun deleteLocalRecordingIdentityEvidence(assetId: String)
+
+    /** Exact indexed lookup; only a completed scan of the current local asset is eligible. */
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = :kind AND evidence.externalId = :externalId
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.mediaAssetId
+        LIMIT 50
+    """)
+    suspend fun localRecordingIdentityEvidence(kind: String, externalId: String): List<LocalRecordingIdentityEvidenceEntity>
+
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.mediaAssetId = :assetId
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.kind, evidence.externalId
+    """)
+    suspend fun localRecordingIdentityEvidenceForAsset(assetId: String): List<LocalRecordingIdentityEvidenceEntity>
+
+    /** All current identity observations across every local copy of one Recording. */
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE asset.recordingId = :recordingId
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.mediaAssetId, evidence.kind, evidence.externalId
+    """)
+    suspend fun localRecordingIdentityEvidenceForRecording(
+        recordingId: String,
+    ): List<LocalRecordingIdentityEvidenceEntity>
+
+    @Query("""
+        SELECT DISTINCT evidence.externalId FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = :kind AND evidence.externalId IN (:externalIds)
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+    """)
+    suspend fun localRecordingIdentityEvidenceIds(kind: String, externalIds: List<String>): List<String>
 
     @Query(
         """
@@ -1673,6 +1736,30 @@ internal interface CanonicalCatalogDao {
         query: String, limit: Int, personalProviderKeys: List<String>,
     ): List<com.music.aria.data.catalog.metadata.MusicBrainzRecordingHit>
 
+    /** Resolve exact MusicBrainz Recording IDs to canonical rows. Conflicting
+     * claims from canonical identities and verified local file evidence remain
+     * multiple rows so callers can reject ambiguity instead of choosing one. */
+    @Query("""
+        SELECT identity.externalId AS musicBrainzId, identity.entityId AS recordingId
+        FROM catalog_external_identity identity
+        WHERE identity.provider = 'musicbrainz'
+          AND identity.entityType = 'recording'
+          AND identity.externalId IN (:mbids)
+        UNION
+        SELECT evidence.externalId AS musicBrainzId, asset.recordingId AS recordingId
+        FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = 'verified-provider:musicbrainz'
+          AND evidence.externalId IN (:mbids)
+          AND asset.provider = 'local-mediastore'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+    """)
+    suspend fun musicBrainzRecordingIds(
+        mbids: List<String>,
+    ): List<CanonicalMusicBrainzRecordingIdRow>
+
     /** Catalogued renditions are evidence, not a guarantee of account access. */
     @Query(
         """
@@ -1701,6 +1788,17 @@ internal interface CanonicalCatalogDao {
           AND identity.entityType = 'recording'
           AND identity.externalId IN (:mbids)
           AND asset.provider IN (:personalProviderKeys)
+        UNION
+        SELECT DISTINCT evidence.externalId
+        FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = 'verified-provider:musicbrainz'
+          AND evidence.externalId IN (:mbids)
+          AND asset.provider = 'local-mediastore'
+          AND asset.provider IN (:personalProviderKeys)
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
         """,
     )
     suspend fun musicBrainzRecordingMbidsWithPersonalAssets(
@@ -1725,6 +1823,17 @@ internal interface CanonicalCatalogDao {
           AND identity.externalId IN (:mbids)
           AND asset.provider = 'local-mediastore'
           AND asset.uri LIKE 'content://%'
+        UNION
+        SELECT DISTINCT evidence.externalId AS musicBrainzId, asset.uri AS uri, asset.provider AS provider
+        FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE evidence.kind = 'verified-provider:musicbrainz'
+          AND evidence.externalId IN (:mbids)
+          AND asset.provider = 'local-mediastore'
+          AND asset.uri LIKE 'content://%'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
     """)
     suspend fun musicBrainzRecordingLocalAssetClaims(
         mbids: List<String>,
@@ -1809,6 +1918,58 @@ internal interface CanonicalCatalogDao {
         title: String,
         providerKeys: List<String>,
     ): List<SpotifyCanonicalAssetCandidate>
+
+    /**
+     * Local-only candidate window for reactive catalog matching. SQLite's
+     * lower/trim does not normalize Unicode or internal whitespace, so the
+     * final title and credit checks belong to the Kotlin identity matcher.
+     * A full window is treated as truncated by the caller.
+     */
+    @Query("""
+        SELECT recording.id AS recordingId,
+               asset.id AS mediaAssetId,
+               asset.provider AS providerKey,
+               recording.title AS title,
+               recording.artistDisplay AS artistDisplay,
+               recording.durationMs AS durationMs,
+               asset.uri AS uri,
+               asset.path AS path,
+               asset.artworkUri AS artworkUri
+        FROM catalog_recording recording
+        INNER JOIN catalog_media_asset asset ON asset.recordingId = recording.id
+        WHERE recording.durationMs BETWEEN :minimumDurationMs AND :maximumDurationMs
+          AND asset.provider = 'local-mediastore'
+        ORDER BY recording.id, asset.id
+        LIMIT 500
+    """)
+    suspend fun catalogLibraryDurationCandidates(
+        minimumDurationMs: Long,
+        maximumDurationMs: Long,
+    ): List<SpotifyCanonicalAssetCandidate>
+
+    @Query("""
+        SELECT DISTINCT recording.id AS recordingId,
+               asset.id AS mediaAssetId,
+               asset.provider AS providerKey,
+               recording.title AS title,
+               recording.artistDisplay AS artistDisplay,
+               recording.durationMs AS durationMs,
+               asset.uri AS uri,
+               asset.path AS path,
+               asset.artworkUri AS artworkUri
+        FROM catalog_recording recording
+        INNER JOIN catalog_media_asset asset ON asset.recordingId = recording.id
+        JOIN catalog_release_track_source owned ON owned.recordingId = recording.id
+        JOIN catalog_release_track rt ON rt.recordingId = recording.id AND rt.releaseId = owned.releaseId
+        JOIN catalog_release rel ON rel.id = owned.releaseId
+        WHERE owned.provider = 'local-tags'
+          AND lower(trim(rel.title)) = lower(trim(:albumTitle))
+          AND (:trackNumber IS NULL OR rt.trackNumber IS NULL OR rt.trackNumber = :trackNumber)
+          AND asset.provider = 'local-mediastore'
+        ORDER BY recording.id, asset.id
+        LIMIT 500
+    """)
+    suspend fun catalogLibraryAlbumCandidates(albumTitle: String, trackNumber: Int?): List<SpotifyCanonicalAssetCandidate>
 
     /**
      * Bounded normal-playlist picker. Identity comes from the Recording table,

@@ -54,6 +54,54 @@ class AmsCountryChartIntegrationTest {
         assertNull(amsCountryChartPreview(first.copy(hasAudioPreview=false)))
     }
 
+    @Test fun chartSongPlaybackReferenceKeepsExactProviderScopedIdentity() {
+        val amsRow = AppleChartSong(
+            position = 1, songId = 44, country = "br", title = "Magnetic",
+            artistName = "ILLIT", artworkUrl = null,
+            officialUrl = "https://music.apple.com/br/album/magnetic/1?i=44",
+            nativeBrowseId = "apple_music_web:br:song:44", hasAudioPreview = false,
+        )
+        val amsReference = appleChartCatalogTrackReference(amsRow, ams)!!
+        assertEquals("apple_music_web", amsReference.providerKey)
+        assertEquals(amsRow.songBrowseId, amsReference.externalId)
+
+        val itunesRow = amsRow.copy(nativeBrowseId = null)
+        val itunesReference = appleChartCatalogTrackReference(itunesRow, apple)!!
+        assertEquals("itunes", itunesReference.providerKey)
+        assertEquals("itunes:br:track:44", itunesReference.externalId)
+
+        assertNull(appleChartCatalogTrackReference(amsRow, apple))
+        assertNull(appleChartCatalogTrackReference(itunesRow, ams))
+        assertNull(appleChartCatalogTrackReference(
+            amsRow.copy(nativeBrowseId = "apple_music_web:us:song:44"), ams,
+        ))
+        assertNull(appleChartCatalogTrackReference(
+            itunesRow.copy(nativeBrowseId = "apple_music_web:br:song:44"), apple,
+        ))
+        assertNull(appleChartCatalogTrackReference(itunesRow.copy(country = "zz"), apple))
+    }
+
+    @Test fun chartPlaybackRetainsSourceMetadataForCorroboratedLocalResolution() {
+        val source = song.copy(durationMillis = 180_000L, isrc = "USABC2600001",
+            albumName = "Album", trackNumber = 2)
+        val chart = (projectAmsCountryChart(territory, false, listOf(source), 123L)
+            as AmsCountryChartResult.Songs).chart
+        val row = chart.songs.single()
+        val reference = requireNotNull(appleChartCatalogTrackReference(row, ams))
+        assertEquals(180_000L, reference.durationMs)
+        assertEquals("USABC2600001", reference.isrc)
+        assertEquals("Album", reference.albumTitle)
+        assertEquals(2, reference.trackNumber)
+        val noEvidence = requireNotNull(appleChartCatalogTrackReference(
+            row.copy(nativeBrowseId = null, durationMs = null, isrc = null,
+                albumTitle = null, trackNumber = null), apple,
+        ))
+        assertNull(noEvidence.durationMs)
+        assertNull(noEvidence.isrc)
+        assertNull(noEvidence.albumTitle)
+        assertNull(noEvidence.trackNumber)
+    }
+
     @Test fun albumChartCollectionKeepsRankGapsAndExactCards() {
         val first = song.copy(kind=AppleMusicWebKind.ALBUM,storeUrl="https://music.apple.com/br/album/album/1")
         val invalid = first.copy(id="2",storeUrl="https://music.apple.com/us/album/album/2")

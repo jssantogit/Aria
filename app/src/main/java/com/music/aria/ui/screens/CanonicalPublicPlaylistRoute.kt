@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist
 import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistDetail
+import com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistTrack
 import com.music.aria.data.model.UiState
 
 /**
@@ -25,12 +26,15 @@ internal fun CanonicalPublicPlaylistRoute(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onRetry: (ListenBrainzPublicPlaylist) -> Unit,
-    onVerifiedRecordingPlay: (String) -> Unit,
+    onRecordingPlay: (ListenBrainzPublicPlaylistTrack) -> Unit,
+    onCollectionPlay: ((List<ListenBrainzPublicPlaylistTrack>, Boolean) -> Unit)? = null,
     searching: Boolean = false,
     onSearchingChange: (Boolean) -> Unit = {},
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     sort: PlaylistLibrarySort = PlaylistLibrarySort.DEFAULT,
+    onRecordingAction: ((ListenBrainzPublicPlaylistTrack, com.music.aria.playback.CanonicalCollectionIntent) -> Unit)? = null,
+    onRecordingRowPlay: ((List<ListenBrainzPublicPlaylistTrack>, Int) -> Unit)? = null,
 ) {
     var held by remember(routeKey) { mutableStateOf(selected) }
     if (selected != null && routeKey == "public_playlist:${selected.mbid}") {
@@ -44,7 +48,10 @@ internal fun CanonicalPublicPlaylistRoute(
             contentPadding = contentPadding,
             onBack = onBack,
             onRetry = { onRetry(playlist) },
-            onVerifiedRecordingPlay = onVerifiedRecordingPlay,
+            onRecordingPlay = onRecordingPlay,
+            onCollectionPlay = onCollectionPlay,
+            onRecordingAction = onRecordingAction,
+            onRecordingRowPlay = onRecordingRowPlay,
             searching = searching,
             onSearchingChange = onSearchingChange,
             query = query,

@@ -152,4 +152,32 @@ class LocalEmbeddedTagEnricherTest {
             assertTrue(result.superseded > 0)
         } finally { db.close() }
     }
+
+    @Test fun identityObservationsAreAssetScopedAndDisappearOnFileChange() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.catalogDao()
+            val mbid = "e614e432-ca77-41c1-82c1-4e3a24ebbb0c"
+            dao.upsertRecording(RecordingEntity("r", "Song", "Artist", 200_000L))
+            dao.upsertMediaAsset(MediaAssetEntity("asset", "r", "local-mediastore",
+                "song", "content://media/audio/1", null, null, 10L, null))
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity("asset", null, null,
+                localSourceFingerprint = "v3:10:100"))
+            LocalEmbeddedTagEnricher.processPending(db) {
+                LocalEmbeddedTags(emptyList(), emptyList(), emptyList(), emptyList(),
+                    recordingMbids = listOf(mbid), isrcs = listOf("USABC2412345"))
+            }
+            assertEquals("asset", dao.localRecordingIdentityEvidence("musicbrainz-recording", mbid).single().mediaAssetId)
+            assertEquals(2, dao.localRecordingIdentityEvidenceForAsset("asset").size)
+            assertNull(dao.entityIdForExternalIdentity("musicbrainz", "recording", mbid))
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity("asset", null, null,
+                localSourceFingerprint = "v3:11:100"))
+            assertTrue(dao.localRecordingIdentityEvidence("musicbrainz-recording", mbid).isEmpty())
+            LocalEmbeddedTagEnricher.processPending(db) {
+                LocalEmbeddedTags(emptyList(), emptyList(), emptyList(), emptyList())
+            }
+            assertTrue(dao.localRecordingIdentityEvidenceForAsset("asset").isEmpty())
+        } finally { db.close() }
+    }
 }

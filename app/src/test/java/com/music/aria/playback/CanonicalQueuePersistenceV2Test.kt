@@ -407,4 +407,33 @@ fun `historical schema one snapshot remains readable`() {
         playbackSourceType = source.type,
         playbackSourceId = source.id,
     )
+
+    @Test
+    fun `catalog recording provenance survives canonical queue snapshot restoration`() {
+        val source = QueueSource("Catalog album", PlaybackSourceType.BROWSE, "catalog-album")
+        val route = "apple_music_web:br:song:123"
+        val identity = CanonicalQueueIdentity(
+            "local-recording", "local-asset", RoomCanonicalQueueResolver.LOCAL_PROVIDER,
+        )
+        val localSong = song(
+            id = "content://media/external/audio/media/45",
+            source = source,
+            localUri = "content://media/external/audio/media/45",
+            entryId = "catalog-entry",
+        ).copy(catalogRecordingSourceId = route)
+        val snapshot = state(
+            source = source,
+            contextSongs = listOf(localSong.copy(queueEntryId = null)),
+            entries = listOf(BoundedContextPersistence.Entry(localSong, 0, 0L, identity)),
+            currentIndex = 0,
+            positionMs = 123L,
+            identities = listOf(identity),
+        )
+        val raw = requireNotNull(BoundedContextPersistence.encode(snapshot))
+        val restored = requireNotNull(BoundedContextPersistence.decode(raw))
+        assertTrue(raw.contains(route))
+        assertEquals(route, restored.entries.single().song.catalogRecordingSourceId)
+        assertEquals(route, restored.context.songs.single().catalogRecordingSourceId)
+    }
+
 }

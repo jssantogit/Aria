@@ -185,10 +185,31 @@ class AppleMusicWebSharedDetailAdapterTest {
         assertEquals(listOf(top.scopedId,second.scopedId),page.metadataTracks.map { it.key })
         assertEquals("Album · 2025",page.metadataTracks.first().releaseCaption)
         assertEquals("Other album",page.metadataTracks.last().releaseCaption)
+        assertEquals("Album",page.metadataTracks.first().albumTitle)
+        assertEquals("Other album",page.metadataTracks.last().albumTitle)
         assertNotNull(page.metadataTracks.first().artworkUri)
         val mismatch = record.copy(topSongs=listOf(top.copy(albumName="Different album")))
         assertEquals("Different album",appleMusicWebAsSharedDetail(artist.scopedId,
             AppleMusicWebNativeDetail.Artist(mismatch))!!.metadataTracks.single().releaseCaption)
+    }
+
+    @Test fun artistPlaybackEvidenceRejectsChangedAlbumAndTrackPosition() {
+        val source = com.music.aria.ui.screens.AppleEditorialTrackSearchRow(
+            key = song.scopedId, title = "Song", artistName = "Artist",
+            artworkUri = null, albumBrowseId = album.scopedId, durationMs = 160_000L,
+            albumTitle = "Album", trackNumber = 2,
+        )
+        val native = com.music.aria.ui.screens.NativeMetadataTrack(
+            key = source.key, title = source.title, credit = source.artistName,
+            trackNumber = source.trackNumber, discNumber = null, durationMs = source.durationMs,
+            albumTitle = source.albumTitle,
+        )
+        fun matches(row: com.music.aria.ui.screens.NativeMetadataTrack) =
+            com.music.aria.ui.screens.appleArtistTrackPlaybackEvidenceMatches(source, row)
+        assertTrue(matches(native))
+        assertFalse(matches(native.copy(albumTitle = "Other album")))
+        assertFalse(matches(native.copy(trackNumber = 3)))
+        assertFalse(matches(native.copy(durationMs = 180_000L)))
     }
 
     @Test fun songLinksRequireExactIdentityAndNoUnrelatedParameters() {
@@ -197,6 +218,17 @@ class AppleMusicWebSharedDetailAdapterTest {
             appleMusicWebVerifiedRouteUrl("https://music.apple.com/br/album/name/20?i=30",key))
         assertNull(appleMusicWebVerifiedRouteUrl("https://music.apple.com/br/album/name/20?i=31",key))
         assertNull(appleMusicWebVerifiedRouteUrl("https://music.apple.com/br/album/name/20?i=30&token=x",key))
+    }
+
+    @Test fun declaredAlbumSizeDoesNotMasqueradeAsLoadedMembership() {
+        val declared = album.copy(trackCount = 9)
+        val source = AppleMusicWebNativeDetail.Album(AppleMusicWebAlbum(
+            declared, listOf(song), listOf(artist), true,
+        ))
+        val detail = appleMusicWebAsSharedDetail(declared.scopedId, source)!!
+        assertEquals(9, detail.sourceDeclaredTrackCount)
+        assertEquals(1, detail.metadataTracks.size)
+        assertEquals("Mostrando 1 de 9 músicas", detail.sourceAlbumMetadata?.summary)
     }
 
     @Test fun sourceAlbumCaptionUsesNativeGenreAndYearAndTrackLinksAreExact() {

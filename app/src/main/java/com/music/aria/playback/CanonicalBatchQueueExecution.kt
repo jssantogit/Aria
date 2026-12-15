@@ -44,8 +44,9 @@ internal object CanonicalBatchQueuePolicy {
     ): CanonicalBatchQueueDecision {
         fun reject(reason: CanonicalBatchQueueFailure) = CanonicalBatchQueueDecision.Reject(reason)
         if (plan.rejected.isNotEmpty()) return reject(CanonicalBatchQueueFailure.PARTIAL_SELECTION)
-        if (plan.selections.isEmpty()) return reject(CanonicalBatchQueueFailure.EMPTY_SELECTION)
-        if (plan.selections.size > MAX_BATCH_SIZE) return reject(CanonicalBatchQueueFailure.LIMIT_EXCEEDED)
+        if (plan.entryCount == 0) return reject(CanonicalBatchQueueFailure.EMPTY_SELECTION)
+        if (plan.entryCount > MAX_BATCH_SIZE) return reject(CanonicalBatchQueueFailure.LIMIT_EXCEEDED)
+        if (!plan.validPreviewSlots()) return reject(CanonicalBatchQueueFailure.PARTIAL_SELECTION)
         if (plan.selections.map { it.recordingId }.distinct().size != plan.selections.size) {
             return reject(CanonicalBatchQueueFailure.PARTIAL_SELECTION)
         }
@@ -80,9 +81,9 @@ internal object CanonicalBatchQueuePolicy {
         }
         val tiers = if (startNow) {
             listOf(QueueTier.CONTEXT) +
-                List(plan.selections.size - 1) { QueueTier.USER_QUEUE }
+                List(plan.entryCount - 1) { QueueTier.USER_QUEUE }
         } else {
-            List(plan.selections.size) { QueueTier.USER_QUEUE }
+            List(plan.entryCount) { QueueTier.USER_QUEUE }
         }
         return CanonicalBatchQueueDecision.Apply(insertion, tiers, startNow)
     }

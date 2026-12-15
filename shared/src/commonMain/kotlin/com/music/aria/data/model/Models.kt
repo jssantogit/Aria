@@ -156,6 +156,8 @@ data class Song(
     val localMimeType: String? = null,
     /** Set only by the admitted preview playback route, not by catalog availability. */
     val isAudioPreview: Boolean = false,
+    /** Typed catalog recording that initiated playback, independent of the audio asset. */
+    val catalogRecordingSourceId: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -431,6 +433,9 @@ data class ShelfItem(
     val hasAudioPreview: Boolean = false,
     /** Display-only exact Recording -> Release evidence; not a navigation or playback ID. */
     val recordingArtworkReleaseMbid: String? = null,
+    /** Source-reported recording identity evidence, never preview length. */
+    val recordingDurationMs: Long? = null,
+    val recordingIsrc: String? = null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */

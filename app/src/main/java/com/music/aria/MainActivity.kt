@@ -394,7 +394,6 @@ import com.music.aria.playback.CanonicalCollectionIntent
 import com.music.aria.playback.CanonicalRemotePlaybackRequest
 import com.music.aria.playback.CanonicalRemotePlaybackMetadata
 import com.music.aria.playback.playCanonicalRemote
-import com.music.aria.ui.screens.rememberMusicBrainzCatalogAction
 import com.music.aria.ui.screens.rememberSmartCollectionBatchAction
 import com.music.aria.ui.screens.SmartCollectionActionSource
 import com.music.aria.ui.screens.SmartPlaylistBuilderEntry
@@ -1081,6 +1080,7 @@ private fun AriaApp(
     // Search holds are native metadata rows, not synthetic YouTube browse targets.
     var heldCatalogSearchRow by remember { mutableStateOf<CanonicalCatalogSearchRow?>(null) }
     var heldCatalogSearchOrigin by remember { mutableStateOf<HeldItem?>(null) }
+    var heldCatalogTrackAction by remember { mutableStateOf<((CanonicalCollectionIntent) -> Unit)?>(null) }
     val amsSearchHeld = remember { com.music.aria.ui.screens.AmsSearchHeldState() }
     val amsShelfHeld = remember { com.music.aria.ui.screens.AmsShelfHeldState() }
     var heldPublicPlaylistSearchRow by remember { mutableStateOf<CanonicalPublicPlaylistSearchRow?>(null) }
@@ -1828,7 +1828,21 @@ private fun AriaApp(
     )
     val controller = rememberMediaController()
     val executeSmartCollection = rememberSmartCollectionBatchAction(controller)
-    val executeMusicBrainzCatalog = rememberMusicBrainzCatalogAction(controller)
+    val executeCatalogLibraryTrack = com.music.aria.ui.screens.rememberCatalogLibraryTrackAction(controller)
+    val executeAmsCatalogCollection = com.music.aria.ui.screens.rememberAmsCatalogLibraryCollectionAction(controller)
+    fun executeCatalogLibraryCollection(
+        references: List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,
+        selectedIndex: Int?, shuffle: Boolean, isCurrent: () -> Boolean, onUnavailable: () -> Unit,
+    ) = executeAmsCatalogCollection(
+        references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, emptyList(), null, isCurrent, onUnavailable,
+    )
+    fun executeCatalogLibraryCollectionIntent(
+        references: List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,
+        intent: CanonicalCollectionIntent, requireFirst: Boolean, shuffle: Boolean,
+        isCurrent: () -> Boolean, onUnavailable: () -> Unit,
+    ) = executeAmsCatalogCollection(
+        references, intent, if (requireFirst) 0 else null, shuffle, emptyList(), null, isCurrent, onUnavailable,
+    )
     val player = rememberPlayerState(controller)
     val recoveryNotice by PlaybackRecoveryNotices.notice.collectAsStateWithLifecycle()
     // A resume in a party is performed on the instant the server schedules, not
@@ -2499,32 +2513,95 @@ private fun AriaApp(
 
     fun runAmsCardCollectionAction(id: String, title: String,
         action: com.music.aria.ui.screens.AmsCollectionPlaybackAction, isCurrent: () -> Boolean) {
-        fun permitted() = isCurrent() && !CastController.state.value.casting &&
-            !ListenTogether.state.value.inParty &&
-            com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+        fun permitted() = isCurrent() && !showSettings && !CastController.state.value.casting &&
+            !ListenTogether.state.value.inParty
         if (!permitted()) return
         val request = ++amsCardActionGeneration
-        val playbackGeneration = playRequestGeneration
+        val playbackGeneration = ++playRequestGeneration
         scope.launch {
             if (!permitted()) return@launch
-            val songs = viewModel.loadAmsCollectionPreviews(id)
+            val payload = viewModel.loadAmsCollectionPlayback(id)
+            fun current() = request == amsCardActionGeneration &&
+                playbackGeneration == playRequestGeneration && permitted() &&
+                payload?.isCurrent?.invoke() == true && !refusedByHost()
             if (request != amsCardActionGeneration || playbackGeneration != playRequestGeneration ||
                 !permitted() || refusedByHost()) return@launch
-            if (songs.isEmpty()) {
+            if (payload == null) {
                 Toast.makeText(context,context.getString(R.string.no_tracks_here),Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val source = QueueSource(title,PlaybackSourceType.BROWSE,id)
-            val stamped = songs.map { it.copy(playbackSource=title,playbackSourceType=PlaybackSourceType.BROWSE,playbackSourceId=id) }
-            when (action) {
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.PLAY -> playFrom(stamped,0,source)
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE -> {
-                    QueueShuffle.enableForNextQueue()
-                    playFrom(stamped,stamped.indices.random(),source)
-                }
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.NEXT -> playSongsNext(stamped)
-                com.music.aria.ui.screens.AmsCollectionPlaybackAction.QUEUE -> addSongsToQueue(stamped)
+            val intent = when (action) {
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.PLAY,
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE -> CanonicalCollectionIntent.PLAY_NOW
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.NEXT -> CanonicalCollectionIntent.ADD_NEXT
+                com.music.aria.ui.screens.AmsCollectionPlaybackAction.QUEUE -> CanonicalCollectionIntent.ADD_TO_QUEUE
             }
+            val previews = payload.previews.map {
+                it.copy(playbackSource = title, playbackSourceType = PlaybackSourceType.BROWSE, playbackSourceId = id)
+            }
+            executeAmsCatalogCollection(payload.references, intent, null,
+                action == com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE,
+                previews, payload.sourceDeclaredTrackCount, ::current) {
+                Toast.makeText(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun runCatalogAlbumCardAction(
+        id: String, title: String, intent: CanonicalCollectionIntent, shuffle: Boolean,
+        admitted: () -> Boolean,
+    ) {
+        val tabAtTap = selectedTab
+        val queryAtTap = viewModel.query.value
+        val detailAtTap = viewModel.detailStack.value.lastOrNull()?.browseId
+        val appleAlbumAtTap = viewModel.appleAlbumNavigation.value?.browseId
+        val appleArtistAtTap = viewModel.appleArtistNavigation.value?.browseId
+        fun current() = selectedTab == tabAtTap && viewModel.query.value == queryAtTap &&
+            viewModel.detailStack.value.lastOrNull()?.browseId == detailAtTap &&
+            viewModel.appleAlbumNavigation.value?.browseId == appleAlbumAtTap &&
+            viewModel.appleArtistNavigation.value?.browseId == appleArtistAtTap &&
+            admitted() && !showSettings && !refusedByHost() &&
+            !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        if (!current()) return
+        val generation = ++playRequestGeneration
+        scope.launch {
+            val loaded = viewModel.loadCatalogAlbumPlayback(id, title)
+            if (generation != playRequestGeneration || !current()) return@launch
+            if (loaded == null || loaded.references.isEmpty()) {
+                Toast.makeText(context, "Não foi possível verificar as faixas do álbum.",
+                    Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            executeCatalogLibraryCollectionIntent(loaded.references, intent, false, shuffle,
+                { generation == playRequestGeneration && current() && loaded.isCurrent() }) {
+                Toast.makeText(context, "Nenhuma faixa do álbum disponível na biblioteca.",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun runCurrentCatalogCollectionAction(
+        route: String, title: String, intent: CanonicalCollectionIntent, shuffle: Boolean,
+        admitted: () -> Boolean,
+    ) {
+        val references = viewModel.currentCatalogCollectionReferences(route)
+        val tabAtTap = selectedTab
+        if (references.isEmpty() || !admitted() || showSettings || refusedByHost() ||
+            CastController.state.value.casting || ListenTogether.state.value.inParty) return
+        val generation = ++playRequestGeneration
+        fun current() = generation == playRequestGeneration && selectedTab == tabAtTap &&
+            !showSettings && !refusedByHost() && admitted() &&
+            viewModel.currentCatalogCollectionReferences(route) == references &&
+            !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+            ?.takeIf { it.route.browseId == route && it.lease.isCurrent() }?.visible()
+        val previews = if (route.startsWith("apple_music_web:") && live != null)
+            com.music.aria.ui.screens.amsCollectionPreviewSongs(route, live.page, live.metadataTracks).map {
+                it.copy(playbackSource = title, playbackSourceType = PlaybackSourceType.BROWSE, playbackSourceId = route)
+            } else emptyList()
+        executeAmsCatalogCollection(references, intent, null, shuffle, previews, live?.sourceDeclaredTrackCount, ::current) {
+            Toast.makeText(context, "Nenhuma faixa da coleção disponível para reprodução.",
+                Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2568,7 +2645,9 @@ private fun AriaApp(
      * isn't a guess — so holding an artist card does nothing, as it did before.
      */
     val amsHoldScope = com.music.aria.ui.screens.AmsShelfHoldScope(
-        selectedTab, activeCanonicalGenre?.tag, appleNativeRouteKey?.takeIf { it.startsWith("apple_music_web:") },
+        selectedTab, activeCanonicalGenre?.tag, appleNativeRouteKey?.takeIf {
+            it.startsWith("apple_music_web:") || it.startsWith("itunes:")
+        },
         chart = amsAlbumChartRoute,
     )
     val onBrowseLongPress: (ShelfItem) -> Unit = { item ->
@@ -2793,6 +2872,158 @@ private fun AriaApp(
     // Public recording metadata is a detail-only destination, not a local
     // RecordingId or a synthetic media item. Reuse the native recording shell.
     var communityMetadataRecording by remember { mutableStateOf<CanonicalCatalogSearchRow?>(null) }
+    fun executePublicPlaylistRecording(
+        track: com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistTrack,
+        intent: CanonicalCollectionIntent,
+    ) {
+        val mbid = track.recordingMbid?.takeIf {
+            com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it)
+        } ?: return
+        val tabAtTap = selectedTab
+        val playlistAtTap = openedPublicPlaylist?.mbid ?: return
+        val generation = ++playRequestGeneration
+        executeCatalogLibraryTrack(
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", mbid, track.title, track.artist,
+            ),
+            intent,
+            {
+                generation == playRequestGeneration && !showSettings &&
+                    selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
+                    viewModel.isPublicPlaylistPlaybackAllowed() &&
+                    (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)
+                        ?.data?.tracks?.any {
+                            it.recordingMbid == mbid && it.title == track.title && it.artist == track.artist
+                        } == true &&
+                    !CastController.state.value.casting && !ListenTogether.state.value.inParty
+            },
+            {
+                android.widget.Toast.makeText(
+                    context, "Faixa indisponível na biblioteca.", android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            },
+        )
+    }
+    fun currentPublicPlaylistReferences(): List<com.music.aria.ui.screens.CatalogLibraryTrackReference> {
+        if (openedPublicPlaylist == null || !viewModel.isPublicPlaylistPlaybackAllowed()) return emptyList()
+        return com.music.aria.ui.screens.publicPlaylistPlaybackReferences(
+            (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)?.data?.tracks.orEmpty(),
+        )
+    }
+    fun executePublicPlaylistCollection(intent: CanonicalCollectionIntent, shuffle: Boolean) {
+        val playlistAtTap = openedPublicPlaylist?.mbid ?: return
+        val tabAtTap = selectedTab
+        val references = currentPublicPlaylistReferences()
+        if (references.isEmpty()) return
+        val generation = ++playRequestGeneration
+        val declared = (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)?.data?.sourceTrackCount
+        executeAmsCatalogCollection(references, intent, null, shuffle, emptyList(), declared, {
+            generation == playRequestGeneration && !showSettings &&
+                selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
+                currentPublicPlaylistReferences() == references &&
+                !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        }, {
+            Toast.makeText(context, "Nenhuma faixa da playlist disponível na biblioteca.",
+                Toast.LENGTH_SHORT).show()
+        })
+    }
+    fun executePublicPlaylistRow(
+        entries: List<com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylistTrack>,
+        selectedIndex: Int,
+    ) {
+        val playlistAtTap = openedPublicPlaylist?.mbid ?: return
+        val tabAtTap = selectedTab
+        val references = com.music.aria.ui.screens.publicPlaylistPlaybackReferences(entries)
+        if (references.getOrNull(selectedIndex)?.externalId.isNullOrBlank()) return
+        fun membershipCurrent() =
+            (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)?.data?.tracks == entries &&
+                currentPublicPlaylistReferences() == references
+        if (!membershipCurrent()) return
+        val generation = ++playRequestGeneration
+        val declared = (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)?.data?.sourceTrackCount
+        executeAmsCatalogCollection(references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, false,
+            emptyList(), declared, {
+            generation == playRequestGeneration && !showSettings &&
+                selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
+                membershipCurrent() && !CastController.state.value.casting &&
+                !ListenTogether.state.value.inParty
+        }, {
+            Toast.makeText(context, "Faixa indisponível na biblioteca.", Toast.LENGTH_SHORT).show()
+        })
+    }
+    fun runPublicPlaylistCardAction(
+        row: CanonicalPublicPlaylistSearchRow,
+        intent: CanonicalCollectionIntent,
+        shuffle: Boolean,
+        currentPageRoute: () -> String,
+    ) {
+        val selected = com.music.aria.data.catalog.metadata.ListenBrainzPublicPlaylist(
+            row.mbid, row.title, row.creator, null,
+        )
+        val tabAtTap = selectedTab
+        val routeAtTap = currentPageRoute()
+        val queryAtTap = viewModel.query.value
+        val detailAtTap = viewModel.detailStack.value.lastOrNull()?.browseId
+        if (!viewModel.isPublicPlaylistPlaybackAllowed() || showSettings || refusedByHost() ||
+            CastController.state.value.casting || ListenTogether.state.value.inParty) return
+        val generation = ++playRequestGeneration
+        fun current() = generation == playRequestGeneration && selectedTab == tabAtTap &&
+            currentPageRoute() == routeAtTap && viewModel.query.value == queryAtTap &&
+            viewModel.detailStack.value.lastOrNull()?.browseId == detailAtTap &&
+            !showSettings && !refusedByHost() && viewModel.isPublicPlaylistPlaybackAllowed() &&
+            !CastController.state.value.casting && !ListenTogether.state.value.inParty
+        scope.launch {
+            val snapshot = viewModel.loadPublicPlaylistPlaybackSnapshot(selected)
+            if (!current()) return@launch
+            if (snapshot == null || snapshot.references.isEmpty()) {
+                Toast.makeText(context, "Não foi possível verificar as faixas da playlist.",
+                    Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            executeCatalogLibraryCollectionIntent(
+                snapshot.references, intent, false, shuffle,
+                { current() && snapshot.isCurrent() },
+            ) {
+                Toast.makeText(context, "Nenhuma faixa da playlist disponível na biblioteca.",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun tryCurrentMusicBrainzSearchPlayback(
+        mbid: String,
+        intent: CanonicalCollectionIntent,
+        expected: CanonicalCatalogSearchRow? = null,
+    ): Boolean {
+        val row = viewModel.currentMusicBrainzSearchRecording(mbid) ?: return false
+        fun sameRecording(candidate: CanonicalCatalogSearchRow?) =
+            candidate != null && candidate.musicBrainzId == row.musicBrainzId &&
+                candidate.title == row.title && candidate.subtitle == row.subtitle &&
+                candidate.durationMs == row.durationMs
+        if (expected != null && !sameRecording(expected)) return false
+        if (selectedTab != TAB_SEARCH || showSettings ||
+            CastController.state.value.casting || ListenTogether.state.value.inParty) return false
+        val queryAtTap = viewModel.query.value
+        val generation = ++playRequestGeneration
+        executeCatalogLibraryTrack(
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", mbid, row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs,
+            ),
+            intent,
+            {
+                generation == playRequestGeneration && selectedTab == TAB_SEARCH &&
+                    !showSettings && viewModel.query.value == queryAtTap &&
+                    sameRecording(viewModel.currentMusicBrainzSearchRecording(mbid)) &&
+                    !CastController.state.value.casting && !ListenTogether.state.value.inParty
+            },
+            {
+                if (intent == CanonicalCollectionIntent.PLAY_NOW) communityMetadataRecording = row
+                else android.widget.Toast.makeText(context, "Faixa indisponível na biblioteca.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            },
+        )
+        return true
+    }
     // Home/Explore Apple cards use the existing Search-owned Apple detail.
     // Track the original tab so album back restores its origin, not Search.
     LaunchedEffect(selectedTab) {
@@ -2817,6 +3048,31 @@ private fun AriaApp(
     val backAmsDetail: () -> Unit = {
         viewModel.appleMusicWebDetailNavigation.back()
         if (viewModel.appleMusicWebDetailNavigation.stack.value.isEmpty()) appleShelfReturnTab = null
+    }
+    val latestCatalogHome = androidx.compose.runtime.rememberUpdatedState(canonicalHomeState)
+    val latestCatalogGenre = androidx.compose.runtime.rememberUpdatedState(canonicalGenreState)
+    val latestCatalogGenreTag = androidx.compose.runtime.rememberUpdatedState(activeGenrePagingTag)
+    fun tryMusicBrainzShelfPlayback(
+        row: CanonicalCatalogSearchRow,
+        admitted: () -> Boolean,
+    ): Boolean {
+        if (row.kind != CanonicalSearchKind.RECORDING ||
+            !com.music.aria.ui.screens.isVerifiedCatalogRecordingId(row.musicBrainzId) ||
+            !admitted() || showSettings || CastController.state.value.casting ||
+            ListenTogether.state.value.inParty) return false
+        val generation = ++playRequestGeneration
+        executeCatalogLibraryTrack(
+            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                "musicbrainz", row.musicBrainzId, row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs,
+            ),
+            CanonicalCollectionIntent.PLAY_NOW,
+            {
+                generation == playRequestGeneration && admitted() && !showSettings &&
+                    !CastController.state.value.casting && !ListenTogether.state.value.inParty
+            },
+            { communityMetadataRecording = row },
+        )
+        return true
     }
     val onCanonicalShelfClick: (ShelfItem, String, PlaybackSourceType, com.music.aria.data.model.CatalogShelfRole?) -> Unit =
         click@{ item, shelfTitle, tabOrigin, shelfRole ->
@@ -2872,8 +3128,26 @@ private fun AriaApp(
                 }
                 (genreMbOwnsReleases || genreAmsOwnsReleases && amsSignedIndexSupplement) &&
                     item.browseId?.startsWith("catalog:RECORDING:") == true -> {
-                    viewModel.currentMusicBrainzCommunityActionSelection(tag, item, musicBrainzIndexResolution,
-                        signedOnly = genreAmsOwnsReleases)?.let { communityMetadataRecording = it }
+                    val signedOnly = genreAmsOwnsReleases
+                    val proof = viewModel.currentMusicBrainzCommunityActionSelection(
+                        tag, item, musicBrainzIndexResolution, signedOnly = signedOnly,
+                    )
+                    if (proof != null) {
+                        val admitted = {
+                            selectedTab == TAB_EXPLORE && latestCatalogGenreTag.value == tag &&
+                                (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty()
+                                    .any { item in it.items } &&
+                                viewModel.currentMusicBrainzCommunityActionSelection(
+                                    tag, item, musicBrainzIndexResolution, signedOnly = signedOnly,
+                                )?.let { live ->
+                                    live.musicBrainzId == proof.musicBrainzId &&
+                                        live.title == proof.title && live.subtitle == proof.subtitle &&
+                                        live.durationMs == proof.durationMs
+                                } == true
+                        }
+                        if (!tryMusicBrainzShelfPlayback(proof, admitted))
+                            communityMetadataRecording = proof
+                    }
                     return@click
                 }
                 genreAmsOwnsReleases && label != null &&
@@ -2897,15 +3171,41 @@ private fun AriaApp(
                     (canonicalGenreState as? UiState.Success)?.data.orEmpty().any { item in it.items }
                 if (admittedHome || admittedGenre) {
                     val preview = com.music.aria.ui.screens.amsShelfPreviewSong(item)
-                    if (preview != null &&
-                        com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
-                        !CastController.state.value.casting && !ListenTogether.state.value.inParty) {
-                        playFrom(listOf(preview),0,QueueSource(shelfTitle,tabOrigin))
-                        return@click
+                    val tabAtTap = selectedTab
+                    val tagAtTap = activeGenrePagingTag
+                    val admitted = {
+                        selectedTab == tabAtTap && !CastController.state.value.casting &&
+                            !ListenTogether.state.value.inParty &&
+                            (if (admittedHome) {
+                                viewModel.appleMusicWebEditorialUi.containsCard(null, item)
+                            } else {
+                                tagAtTap != null && activeGenrePagingTag == tagAtTap &&
+                                    viewModel.appleMusicWebEditorialUi.containsCard(tagAtTap, item)
+                            })
                     }
-                    com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,item.browseId)?.let { url ->
-                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))) }
+                    val fallback: () -> Unit = {
+                        if (preview != null && admitted() &&
+                            com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
+                            playFrom(listOf(preview),0,QueueSource(shelfTitle,tabOrigin))
+                        } else {
+                            com.music.aria.ui.screens.appleMusicWebVerifiedRouteUrl(item.appleStoreUrl,item.browseId)?.let { url ->
+                                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))) }
+                            }
+                            Unit
+                        }
                     }
+                    val key = item.browseId
+                    if (key != null && admitted()) {
+                        val generation = ++playRequestGeneration
+                        executeCatalogLibraryTrack(
+                            com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                "apple_music_web", key, item.title, item.subtitle,
+                                item.recordingDurationMs, item.recordingIsrc,
+                            ),
+                            CanonicalCollectionIntent.PLAY_NOW,
+                            { generation == playRequestGeneration && admitted() }, fallback,
+                        )
+                    } else fallback()
                 }
             } else if (viewModel.openAppleMusicWebDetail(item)) appleShelfReturnTab = selectedTab
             return@click
@@ -3015,14 +3315,22 @@ private fun AriaApp(
                     artistDisplay = selectedRemote.artistDisplay,
                 ),
             )
-        } else if (isMetadataOnly && cached?.kind == CanonicalSearchKind.RECORDING) {
-            communityMetadataRecording = cached
-        } else if (cached?.kind == CanonicalSearchKind.RECORDING &&
-            cached.hasCatalogedAsset
-        ) {
-            executeMusicBrainzCatalog(cached.musicBrainzId, CanonicalCollectionIntent.PLAY_NOW)
         } else if (cached?.kind == CanonicalSearchKind.RECORDING) {
-            communityMetadataRecording = cached
+            val tabAtTap = selectedTab
+            val tagAtTap = activeGenrePagingTag
+            val admitted = {
+                selectedTab == tabAtTap &&
+                    viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() &&
+                    (if (tabAtTap == TAB_HOME) {
+                        (latestCatalogHome.value as? UiState.Success)?.data.orEmpty()
+                    } else if (tabAtTap == TAB_EXPLORE && latestCatalogGenreTag.value == tagAtTap) {
+                        (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty()
+                    } else emptyList()).any { shelf ->
+                        shelf.title == shelfTitle && item in shelf.items
+                    }
+            }
+            if (!tryMusicBrainzShelfPlayback(cached, admitted))
+                communityMetadataRecording = cached
         } else if (cached != null) {
             viewModel.openCanonicalNativeDetail(cached)
         } else if (isMetadataOnly) {
@@ -3224,6 +3532,9 @@ private fun AriaApp(
         recentHeldRecording = row.takeIf { recentHeldOrigin != null }
     }
     var unifiedLibrarySearching by remember { mutableStateOf(false) }
+    // An explicit artist destination must reopen the artist root even if the
+    // same artist already owns a nested album in the mounted Library screen.
+    var unifiedLibraryArtistOpenToken by remember { mutableIntStateOf(0) }
     var unifiedLibraryDetailOpen by remember { mutableStateOf(false) }
     var unifiedLibraryNestedAlbumOpen by remember { mutableStateOf(false) }
     var unifiedDetailMenuActiveType by remember {
@@ -3368,8 +3679,94 @@ private fun AriaApp(
         )
         unifiedLibrarySearching = false
         unifiedLibraryBackToken = 0
+        unifiedLibraryArtistOpenToken++
+        unifiedLibraryNestedAlbumOpen = false
+        unifiedAlbumRatingSelection = null
         unifiedLibraryCategory =
             com.music.aria.data.listening.CanonicalSmartFilterContext.ARTISTS
+    }
+
+    // Both player album entry points resolve against queue provenance before
+    // navigating. No local/public fallback may cross that source boundary.
+    var playerAlbumResolving by remember { mutableStateOf(false) }
+    val openPlayerAlbum: (Song, () -> Boolean) -> Unit = albumTap@{ targetSong, isCurrent ->
+        if (playerAlbumResolving || !isCurrent()) return@albumTap
+        playerAlbumResolving = true
+        scope.launch {
+            try {
+                val target = com.music.aria.ui.components.resolvePlayerAlbumDestination(
+                    song = targetSong,
+                    resolveLibrary = { com.music.aria.ui.components.verifiedPlayerSourceOwnedAlbum(context, it) },
+                    resolveCatalog = viewModel::resolveCatalogPlaybackAlbum,
+                )
+                if (!isCurrent()) return@launch
+                when (target) {
+                    is com.music.aria.ui.components.PlayerAlbumDestination.Library -> {
+                        val album = target.album
+                        songActions = null
+                        dismissPlayer()
+                        viewModel.clearDetail()
+                        openedPublicPlaylist = null
+                        showAllLocalRecentAdditions = false
+                        libraryShowAll = null
+                        showReplay = false
+                        settingsSubScreen = null
+                        showSettings = false
+                        selectedTab = TAB_LIBRARY
+                        unifiedControls.sourceKey = album.providerKey
+                        unifiedControls.stars = null
+                        pinnedLibraryRequest = com.music.aria.ui.screens.CanonicalLibraryPin(
+                            com.music.aria.ui.screens.CanonicalLibrarySelection(
+                                com.music.aria.ui.screens.CanonicalLibraryEntityType.ALBUM, album.releaseId,
+                            ), album.title, album.artist,
+                        )
+                        unifiedLibrarySearching = false
+                        unifiedLibraryBackToken = 0
+                        unifiedLibraryNestedAlbumOpen = false
+                        unifiedLibraryCategory =
+                            com.music.aria.data.listening.CanonicalSmartFilterContext.ALBUMS
+                    }
+                    is com.music.aria.ui.components.PlayerAlbumDestination.Catalog -> {
+                        val album = target.album
+                        val title = album.title.ifBlank { context.getString(R.string.album) }
+                        val artist = album.artist.ifBlank { targetSong.artist }
+                        songActions = null
+                        dismissPlayer()
+                        showReplay = false
+                        settingsSubScreen = null
+                        when {
+                            album.route.startsWith("apple_music_web:") -> {
+                                if (viewModel.openAppleMusicWebDetail(ShelfItem(
+                                    title, artist, null, null, album.route,
+                                ))) appleShelfReturnTab = selectedTab
+                                else showQueueNotice("Álbum indisponível neste catálogo")
+                            }
+                            album.route.startsWith("itunes:") -> {
+                                viewModel.setSearchSource(SearchSource.CANONICAL)
+                                viewModel.openAppleEditorialEntry(com.music.aria.ui.screens.AppleEditorialSearchRow(
+                                    browseId = album.route, title = title, artistName = artist,
+                                    artworkUri = null, releaseDate = null,
+                                    kind = com.music.aria.ui.screens.AppleEditorialSearchKind.ALBUM,
+                                ))
+                                appleShelfReturnTab = selectedTab
+                            }
+                            else -> openVerifiedCanonicalPlayerAlbum(
+                                album.route, title, artist, context.getString(R.string.album),
+                            ) { id, name, credit, type ->
+                                viewModel.openDetail(id, name, credit, null, type)
+                            }
+                        }
+                    }
+                    null -> showQueueNotice("Não foi possível identificar o álbum nesta fonte")
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (isCurrent()) showQueueNotice("Não foi possível abrir o álbum desta fonte")
+            } finally {
+                playerAlbumResolving = false
+            }
+        }
     }
 
     // The player's whole parameter list, kept apart from the sheet that
@@ -3568,17 +3965,11 @@ private fun AriaApp(
             // Contextual menus no longer blur the entire Now Playing surface.
             // Only the compact card owns its neutral action material.
             modifier = Modifier,
-            onOpenAlbum = { id ->
-                dismissPlayer()
-                showReplay = false
-                settingsSubScreen = null
-                viewModel.openDetail(
-                    id,
-                    song.albumName ?: song.title,
-                    song.artist,
-                    song.thumbnailUrl,
-                    BrowseType.ALBUM,
-                )
+            onOpenAlbum = {
+                openPlayerAlbum(displayedSong) {
+                    currentPlayerSheetVisible && currentPlayerArtistTapKey ==
+                        (displayedSong.queueEntryId to displayedSong.videoId)
+                }
             },
             // Artist credits are not catalog search terms. The tap uses the
             // same exact source-owned verification as the player ⋮ menu:
@@ -3592,6 +3983,9 @@ private fun AriaApp(
                     try {
                         val evidence = com.music.aria.ui.components
                             .verifiedPlayerSourceOwnedArtist(context, displayedSong)
+                        val catalogArtistRoute = displayedSong.catalogRecordingSourceId?.let {
+                            viewModel.resolveCatalogPlaybackArtist(it, name)
+                        }
                         // A slow provider/Room read must not navigate away from
                         // a different track that played while this tap awaited.
                         if (!currentPlayerSheetVisible ||
@@ -3603,6 +3997,7 @@ private fun AriaApp(
                             clickedId = id,
                             clickedName = name,
                             sourceOwned = evidence,
+                            catalogArtistRoute = catalogArtistRoute,
                         )) {
                             is com.music.aria.ui.components.PlayerArtistTapRoute.SourceOwned -> {
                                 openVerifiedPlayerArtistInLibrary(target.artist)
@@ -3611,13 +4006,26 @@ private fun AriaApp(
                                 dismissPlayer()
                                 showReplay = false
                                 settingsSubScreen = null
-                                viewModel.openDetail(
-                                    target.browseId,
-                                    target.artistName,
-                                    context.getString(R.string.artist),
-                                    null,
-                                    BrowseType.ARTIST,
-                                )
+                                when {
+                                    target.browseId.startsWith("apple_music_web:") -> {
+                                        if (viewModel.openAppleMusicWebDetail(ShelfItem(
+                                            title = target.artistName, subtitle = "", thumbnailUrl = null,
+                                            videoId = null, browseId = target.browseId,
+                                        ))) appleShelfReturnTab = selectedTab
+                                    }
+                                    target.browseId.startsWith("itunes:") -> {
+                                        viewModel.openAppleEditorialEntry(com.music.aria.ui.screens.AppleEditorialSearchRow(
+                                            browseId = target.browseId, title = target.artistName,
+                                            artistName = target.artistName, artworkUri = null, releaseDate = null,
+                                            kind = com.music.aria.ui.screens.AppleEditorialSearchKind.ARTIST,
+                                        ))
+                                        appleShelfReturnTab = selectedTab
+                                    }
+                                    else -> viewModel.openDetail(
+                                        target.browseId, target.artistName, context.getString(R.string.artist),
+                                        null, BrowseType.ARTIST,
+                                    )
+                                }
                             }
                             null -> showQueueNotice("Artista não identificado nesta fonte")
                         }
@@ -3980,6 +4388,7 @@ private fun AriaApp(
                 playlistRoute != null -> playlistRoute
                 else -> "$TAB_KEY$selectedTab"
             }
+        val latestPublicPlaylistPageRoute = androidx.compose.runtime.rememberUpdatedState(pageRouteKey)
         com.music.aria.ui.CatalogPublicationObservation(
             active = pageRouteKey == "$TAB_KEY$TAB_HOME",
             provider = canonicalHomeEditorialSelection.admittedProvider,
@@ -4279,6 +4688,7 @@ private fun AriaApp(
                             artistMenuToken = unifiedAlbumUi.artistOptionsToken,
                             onAlbumRatingTargetChanged = { unifiedAlbumRatingSelection = it },
                             initialPinnedSelection = pinnedLibraryRequest,
+                            artistOpenRequestToken = unifiedLibraryArtistOpenToken,
                             onSourceKeysChanged = unifiedControls::updateAvailableSources,
                             onOpenCatalogAlbum = { route, albumTitle, albumArtist ->
                                 viewModel.openDetail(
@@ -4307,6 +4717,9 @@ private fun AriaApp(
                                     )
                                 unifiedLibrarySearching = false
                                 unifiedLibraryBackToken = 0
+                                unifiedLibraryArtistOpenToken++
+                                unifiedLibraryNestedAlbumOpen = false
+                                unifiedAlbumRatingSelection = null
                                 unifiedLibraryCategory =
                                     com.music.aria.data.listening.CanonicalSmartFilterContext.ARTISTS
                             },
@@ -4357,10 +4770,13 @@ private fun AriaApp(
                             contentPadding = listPadding,
                             onBack = { openedPublicPlaylist = null },
                             onRetry = viewModel::loadCanonicalPublicPlaylistDetail,
-                            onVerifiedRecordingPlay = { recordingId ->
-                                executeMusicBrainzCatalog(
-                                    recordingId, CanonicalCollectionIntent.PLAY_NOW,
-                                )
+                            onRecordingPlay = { track ->
+                                executePublicPlaylistRecording(track, CanonicalCollectionIntent.PLAY_NOW)
+                            },
+                            onRecordingAction = ::executePublicPlaylistRecording,
+                            onRecordingRowPlay = ::executePublicPlaylistRow,
+                            onCollectionPlay = { _, shuffle ->
+                                executePublicPlaylistCollection(CanonicalCollectionIntent.PLAY_NOW, shuffle)
                             },
                             searching = publicPlaylistSearching,
                             onSearchingChange = { publicPlaylistSearching = it },
@@ -4611,6 +5027,99 @@ private fun AriaApp(
                                     playFrom(songs,songs.indices.random(),QueueSource(appleSharedVisual?.page?.title.orEmpty(),PlaybackSourceType.BROWSE,key))
                                 }
                             },
+                            onCatalogLibraryCollection = { route, tracks, selectedIndex, shuffle, fallback ->
+                                val entryAtTap = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                                val tabAtTap = selectedTab
+                                val isDiscogs = route.startsWith("discogs:release:")
+                                val isItunes = route.startsWith("itunes:")
+                                val releaseId = route.removePrefix("discogs:release:")
+                                    .takeIf { isDiscogs && it.matches(Regex("[1-9][0-9]{0,11}")) }
+                                val admitted = {
+                                    val common = selectedTab == tabAtTap && !showSettings &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                    common && when {
+                                        isDiscogs -> {
+                                            val owner = ProviderRuntime.gateOrNull()
+                                            val ticket = owner?.open(
+                                                com.music.aria.data.providers.ProviderCapability.EDITORIAL_DISCOGRAPHY,
+                                                com.music.aria.data.providers.BuiltInProviderKeys.DISCOGS,
+                                            )
+                                            val live = (viewModel.discogsNativeCatalog.detail.value
+                                                as? UiState.Success)?.data
+                                            owner != null && ticket != null && owner.accept(ticket) &&
+                                                viewModel.discogsNativeCatalog.browseId.value == route &&
+                                                live?.page?.browseId == route && live.tracks == tracks
+                                        }
+                                        isItunes -> viewModel.isCurrentItunesAlbumTracks(route, tracks) ||
+                                            viewModel.isCurrentItunesArtistTracks(route, tracks)
+                                        else -> {
+                                            val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                                            live != null && live.route.browseId == route && live.lease.isCurrent() &&
+                                                live.lease === entryAtTap?.lease &&
+                                                live.visible()?.let { page ->
+                                                    tracks.all { native ->
+                                                        page.metadataTracks.any { it == native } ||
+                                                            page.artistTracks.any { source ->
+                                                                com.music.aria.ui.screens.appleArtistTrackPlaybackEvidenceMatches(
+                                                                    source, native,
+                                                                )
+                                                            }
+                                                    }
+                                                } == true
+                                        }
+                                    }
+                                }
+                                if (admitted()) {
+                                    val parent = com.music.aria.ui.AppleMusicWebNativeRoute.parse(route)
+                                    val itunesParent = com.music.aria.ui.AppleCatalogBrowseRoute.parse(route)
+                                    val references = tracks.mapNotNull { track ->
+                                        val valid = when {
+                                            isDiscogs -> releaseId != null &&
+                                                track.key.startsWith("discogs:track:$releaseId:") &&
+                                                track.key.removePrefix("discogs:track:$releaseId:")
+                                                    .matches(Regex("[0-9]{1,3}")) &&
+                                                !track.credit.isNullOrBlank() &&
+                                                track.durationMs?.let { it > 0 } == true
+                                            isItunes -> {
+                                                val native = com.music.aria.ui.AppleCatalogBrowseRoute.parse(track.key)
+                                                native?.kind == com.music.aria.data.catalog.metadata.ItunesCatalogItemType.TRACK &&
+                                                    native.storefront == itunesParent?.storefront
+                                            }
+                                            else -> com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
+                                                ?.let { it.storefront == parent?.storefront } == true
+                                        }
+                                        if (!valid) null else com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            when {
+                                                isDiscogs -> "discogs"
+                                                isItunes -> "itunes"
+                                                else -> "apple_music_web"
+                                            }, track.key, track.title, track.credit.orEmpty(),
+                                            track.durationMs, track.recordingIsrc, track.albumTitle, track.trackNumber,
+                                        )
+                                    }
+                                    if (references.size == tracks.size && references.isNotEmpty()) {
+                                        val generation = ++playRequestGeneration
+                                        if (!isDiscogs && !isItunes && entryAtTap != null) {
+                                            val live = entryAtTap.visible()
+                                            val previews = live?.let { detail ->
+                                                com.music.aria.ui.screens.amsDetailPreviewSongs(detail.page, tracks).values.map {
+                                                    it.copy(playbackSource = detail.page.title,
+                                                        playbackSourceType = PlaybackSourceType.BROWSE, playbackSourceId = route)
+                                                }
+                                            }.orEmpty()
+                                            executeAmsCatalogCollection(references, CanonicalCollectionIntent.PLAY_NOW,
+                                                selectedIndex, shuffle, previews, live?.sourceDeclaredTrackCount,
+                                                { generation == playRequestGeneration && admitted() }) {
+                                                if (previews.isEmpty() || (selectedIndex != null &&
+                                                        previews.none { it.videoId == tracks.getOrNull(selectedIndex)?.key })) fallback()
+                                                else Toast.makeText(context, "Não foi possível preparar a reprodução.",
+                                                    Toast.LENGTH_SHORT).show()
+                                            }
+                                        } else executeCatalogLibraryCollection(references, selectedIndex, shuffle,
+                                            { generation == playRequestGeneration && admitted() }, fallback)
+                                    } else fallback()
+                                }
+                            },
                             onMetadataTrackHold = { track -> amsShelfHeld.holdTrack(track, amsHoldScope) },
                             onSectionItemLongPress = { item ->
                                 val selected = item.browseId
@@ -4751,6 +5260,71 @@ private fun AriaApp(
                         val artistFeaturedRelease = rememberCanonicalPublicArtistFeaturedRelease(
                             viewModel, publicArtistMbid,
                         )
+                        val canonicalDetailState = viewModel.canonicalDetail.collectAsStateWithLifecycle().value
+                        val canonicalTracksForPage = com.music.aria.ui.canonicalNativeDetailTracksForPage(
+                            page.browseId, artistPublicTop, canonicalDetailState,
+                        )
+                        val tabAtCanonicalPlayback = selectedTab
+                        fun canonicalPlaybackIsCurrent(route: String, generation: Int): Boolean =
+                            generation == playRequestGeneration && selectedTab == tabAtCanonicalPlayback &&
+                                viewModel.detailStack.value.lastOrNull()?.browseId == route &&
+                                viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() &&
+                                !showSettings && !CastController.state.value.casting &&
+                                !ListenTogether.state.value.inParty
+                        fun executeCanonicalRecording(row: com.music.aria.ui.screens.CanonicalCatalogSearchRow,
+                            intent: CanonicalCollectionIntent) {
+                            val routeAtTap = page.browseId
+                            if (!row.musicBrainzId.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))) return
+                            val generation = ++playRequestGeneration
+                            executeCatalogLibraryTrack(
+                                com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                    "musicbrainz", row.musicBrainzId, row.recordingTitle ?: row.title,
+                                    row.subtitle.orEmpty(), row.durationMs,
+                                ),
+                                intent,
+                                { canonicalPlaybackIsCurrent(routeAtTap, generation) },
+                                {
+                                    android.widget.Toast.makeText(
+                                        context, "Faixa indisponível na biblioteca.",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
+                        fun playCanonicalRecording(row: com.music.aria.ui.screens.CanonicalCatalogSearchRow) =
+                            executeCanonicalRecording(row, CanonicalCollectionIntent.PLAY_NOW)
+                        fun playCanonicalCollection(
+                            rows: List<com.music.aria.ui.screens.CanonicalCatalogSearchRow>,
+                            selectedIndex: Int?,
+                            shuffle: Boolean,
+                        ) {
+                            val routeAtTap = page.browseId
+                            val references = rows.mapNotNull { row ->
+                                row.musicBrainzId.takeIf {
+                                    it.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+                                }?.let { mbid ->
+                                    com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                        "musicbrainz", mbid, row.recordingTitle ?: row.title, row.subtitle.orEmpty(), row.durationMs,
+                                        albumTitle = page.title.takeIf { page.type == BrowseType.ALBUM },
+                                    )
+                                }
+                            }
+                            if (references.isEmpty() || (selectedIndex != null && references.size != rows.size)) {
+                                android.widget.Toast.makeText(context,
+                                    "Nenhuma faixa identificada para reprodução.", android.widget.Toast.LENGTH_SHORT).show()
+                                return
+                            }
+                            val generation = ++playRequestGeneration
+                            executeCatalogLibraryCollection(
+                                references, selectedIndex, shuffle,
+                                { canonicalPlaybackIsCurrent(routeAtTap, generation) },
+                                {
+                                    android.widget.Toast.makeText(context,
+                                        "Nenhuma faixa do álbum está disponível na biblioteca.",
+                                        android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                        }
                         DetailScreen(
                             page = page,
                             appleGroupCardPromotions =
@@ -4824,37 +5398,22 @@ private fun AriaApp(
                             },
                             songSort = songSort,
                             folder = folder,
-                            canonicalTracks = com.music.aria.ui
-                                .canonicalNativeDetailTracksForPage(
-                                    page.browseId,
-                                    artistPublicTop,
-                                    viewModel.canonicalDetail.collectAsStateWithLifecycle().value,
-                                ),
-                            onCanonicalTrackPlay = { mbid ->
-                                executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.PLAY_NOW)
-                            },
+                            canonicalTracks = canonicalTracksForPage,
+                            onCanonicalTrackPlay = ::playCanonicalRecording,
+                            onCanonicalCollectionPlay = ::playCanonicalCollection,
                             onCanonicalTrackHold = { recording ->
                                 val origin = LongPressOrigin.consume()
                                 if (origin != null) {
                                     heldCatalogSearchOrigin = origin
                                     heldCatalogSearchRow = recording
+                                    heldCatalogTrackAction = { intent -> executeCanonicalRecording(recording, intent) }
                                 }
                             },
                             canonicalPublicTopTracks = if (publicArtistMbid != null &&
                                 artistPublicTop.artistMbid?.equals(publicArtistMbid, ignoreCase = true) == true
                             ) artistPublicTop.rows else emptyList(),
                             canonicalPublicTopSampled = artistPublicTop.sampled,
-                            onCanonicalPublicTopOpen = { recording ->
-                                // A MusicBrainz Recording MBID is metadata, not
-                                // permission to play or open a blank detail.
-                                // The player action rechecks canonical assets.
-                                if (recording.hasCatalogedAsset ||
-                                    recording.hasVerifiedLocalAsset
-                                ) executeMusicBrainzCatalog(
-                                    recording.musicBrainzId,
-                                    CanonicalCollectionIntent.PLAY_NOW,
-                                )
-                            },
+                            onCanonicalPublicTopOpen = ::playCanonicalRecording,
                             canonicalFeaturedRelease = artistFeaturedRelease,
                             onCanonicalFeaturedReleaseOpen = { release ->
                                 viewModel.openCanonicalNativeDetail(release)
@@ -4866,6 +5425,9 @@ private fun AriaApp(
                                     heldPublicPlaylistSearchOrigin = null
                                     heldCatalogSearchOrigin = origin
                                     heldCatalogSearchRow = row
+                                    heldCatalogTrackAction = if (row.kind == CanonicalSearchKind.RECORDING &&
+                                        artistPublicTop.rows.any { it == row })
+                                        ({ intent -> executeCanonicalRecording(row, intent) }) else null
                                 }
                             },
                             onCanonicalArtistPlaylistHold = { mbid, title, creator, _ ->
@@ -4906,17 +5468,59 @@ private fun AriaApp(
                                 viewModel.loadAppleCountryChart(country, force = true,provider=chartProvider)
                             },
                             contentPadding = listPadding,
-                            previewEnabled = chartProvider == com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB &&
-                                com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()),
-                            onSongPreview = { row ->
+                            onSongClick = { row ->
+                                val providerAtTap = chartProvider
                                 val active = chartNavigation.active
-                                if (active?.code == row.country && !chartNavigation.albumActive &&
-                                    viewModel.amsCountryCharts.containsSong(row.country,row) &&
-                                    com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
-                                    !CastController.state.value.casting && !ListenTogether.state.value.inParty) {
-                                    com.music.aria.ui.amsCountryChartPreview(row)?.let { song ->
-                                        playFrom(listOf(song),0,QueueSource("Top 100 · ${active.displayName}",PlaybackSourceType.HOME))
+                                val reference = providerAtTap?.let {
+                                    com.music.aria.ui.appleChartCatalogTrackReference(row, it)
+                                }
+                                fun admitted(): Boolean {
+                                    val sourceCurrent = when (providerAtTap) {
+                                        com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->
+                                            viewModel.amsCountryCharts.containsSong(row.country, row)
+                                        com.music.aria.data.providers.BuiltInProviderKeys.ITUNES ->
+                                            (viewModel.appleCountryCharts.value[row.country] as? UiState.Success)
+                                                ?.data?.let { chart ->
+                                                    chart.territory.code == row.country && row in chart.songs
+                                                } == true
+                                        else -> false
                                     }
+                                    return providerAtTap != null && selectedTab == TAB_HOME &&
+                                        chartNavigation.active?.code == row.country &&
+                                        !chartNavigation.albumActive &&
+                                        com.music.aria.ui.preferredAppleChartProvider(ProviderRuntime.gateOrNull()) == providerAtTap &&
+                                        sourceCurrent && !showSettings &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                }
+                                if (providerAtTap != null && active != null && reference != null && admitted()) {
+                                    val sourceId = com.music.aria.ui.canonicalAppleChartRoute(
+                                        providerAtTap, row.country, false,
+                                    )
+                                    val sourceLabel = "Top 100 · ${active.displayName}"
+                                    val preview = if (providerAtTap ==
+                                        com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+                                        com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+                                    ) com.music.aria.ui.amsCountryChartPreview(row)?.takeIf { it.isAudioPreview }
+                                        ?.copy(playbackSource = sourceLabel, playbackSourceType = PlaybackSourceType.HOME,
+                                            playbackSourceId = sourceId)
+                                    else null
+                                    val generation = ++playRequestGeneration
+                                    val fallback: () -> Unit = {
+                                        if (generation == playRequestGeneration && admitted()) {
+                                            if (preview != null &&
+                                                com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+                                            ) playFrom(listOf(preview), 0,
+                                                QueueSource(sourceLabel, PlaybackSourceType.HOME, sourceId))
+                                            else runCatching {
+                                                context.startActivity(android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(row.officialUrl),
+                                                ))
+                                            }
+                                        }
+                                    }
+                                    executeCatalogLibraryTrack(reference, CanonicalCollectionIntent.PLAY_NOW,
+                                        { generation == playRequestGeneration && admitted() }, fallback)
                                 }
                             },
                         ) { HomeScreen(
@@ -5341,14 +5945,47 @@ private fun AriaApp(
                             onAppleOpen = viewModel::openAppleEditorialEntry,
                             onAppleTrackOpen = { row ->
                                 val search = viewModel.appleMusicWebSearchUi
-                                val live = search.state.value
                                 val sample = com.music.aria.ui.screens.amsSearchPreviewSong(row)
-                                if (sample != null && live.selected && search.current() &&
-                                    search.admittedItems().any { com.music.aria.ui.amsSearchTrack(it) == row } &&
-                                    com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
-                                    !CastController.state.value.casting && !ListenTogether.state.value.inParty) {
-                                    playFrom(listOf(sample),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH))
-                                } else viewModel.openAppleEditorialTrackAlbum(row)
+                                val queryAtTap = search.state.value.query
+                                val admitted = {
+                                    selectedTab == TAB_SEARCH && searchSource == SearchSource.CANONICAL &&
+                                        search.state.value.selected && search.state.value.query == queryAtTap &&
+                                        search.current() &&
+                                        search.admittedItems().any { com.music.aria.ui.amsSearchTrack(it) == row } &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                }
+                                val fallback: () -> Unit = {
+                                    if (sample != null && admitted() &&
+                                        com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
+                                        playFrom(listOf(sample),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH))
+                                    } else viewModel.openAppleEditorialTrackAlbum(row)
+                                }
+                                if (com.music.aria.playback.AmsPreviewRoute.fromScopedId(row.key) != null && admitted()) {
+                                    val generation = ++playRequestGeneration
+                                    executeCatalogLibraryTrack(
+                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            "apple_music_web", row.key, row.title, row.artistName, row.durationMs, row.recordingIsrc,
+                                            albumTitle = row.albumTitle, trackNumber = row.trackNumber,
+                                        ),
+                                        CanonicalCollectionIntent.PLAY_NOW,
+                                        { generation == playRequestGeneration && admitted() },
+                                        fallback,
+                                    )
+                                } else if (row.key.startsWith("itunes:") && viewModel.isCurrentItunesTrackSearchRow(row)) {
+                                    val generation = ++playRequestGeneration
+                                    val query = viewModel.query.value
+                                    executeCatalogLibraryTrack(
+                                        com.music.aria.ui.screens.CatalogLibraryTrackReference(
+                                            "itunes", row.key, row.title, row.artistName, row.durationMs, row.recordingIsrc,
+                                            albumTitle = row.albumTitle, trackNumber = row.trackNumber,
+                                        ),
+                                        CanonicalCollectionIntent.PLAY_NOW,
+                                        { generation == playRequestGeneration && selectedTab == TAB_SEARCH &&
+                                            viewModel.query.value == query && viewModel.isCurrentItunesTrackSearchRow(row) &&
+                                            !CastController.state.value.casting && !ListenTogether.state.value.inParty },
+                                        { viewModel.openAppleEditorialTrackAlbum(row) },
+                                    )
+                                } else fallback()
                             },
                             onAppleHold = amsSearchHeld::hold,
                             onAppleTrackHold = amsSearchHeld::holdTrack,
@@ -5401,8 +6038,16 @@ private fun AriaApp(
                                 heldPublicPlaylistSearchOrigin = null
                                 heldCatalogSearchOrigin = LongPressOrigin.consume()
                                 heldCatalogSearchRow = row
+                                heldCatalogTrackAction = if (row.kind == CanonicalSearchKind.RECORDING &&
+                                    viewModel.currentMusicBrainzSearchRecording(row.musicBrainzId) != null)
+                                    ({ intent -> tryCurrentMusicBrainzSearchPlayback(row.musicBrainzId, intent, row); Unit })
+                                else null
                             },
-                            onCanonicalRecordingInfo = { communityMetadataRecording = it },
+                            onCanonicalRecordingInfo = { row ->
+                                if (!tryCurrentMusicBrainzSearchPlayback(
+                                        row.musicBrainzId, CanonicalCollectionIntent.PLAY_NOW, row,
+                                    )) communityMetadataRecording = row
+                            },
                             onCanonicalBack = viewModel::backCanonicalCatalogEntry,
                             onCanonicalLoadMore = viewModel::loadMoreCanonicalDetail,
                             canonicalLoadingMore = viewModel.canonicalLoadingMore.collectAsStateWithLifecycle().value,
@@ -5410,10 +6055,14 @@ private fun AriaApp(
                             canonicalSearchHasMore = viewModel.canonicalSearchHasMore.collectAsStateWithLifecycle().value,
                             canonicalSearchLoadingMore = viewModel.canonicalSearchLoadingMore.collectAsStateWithLifecycle().value,
                             onCanonicalPlay = { mbid ->
-                                executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.PLAY_NOW)
+                                if (!tryCurrentMusicBrainzSearchPlayback(mbid, CanonicalCollectionIntent.PLAY_NOW))
+                                    Toast.makeText(context, "Faixa indisponível ou resultado desatualizado.",
+                                        Toast.LENGTH_SHORT).show()
                             },
                             onCanonicalAddToQueue = { mbid ->
-                                executeMusicBrainzCatalog(mbid, CanonicalCollectionIntent.ADD_TO_QUEUE)
+                                if (!tryCurrentMusicBrainzSearchPlayback(mbid, CanonicalCollectionIntent.ADD_TO_QUEUE))
+                                    Toast.makeText(context, "Faixa indisponível ou resultado desatualizado.",
+                                        Toast.LENGTH_SHORT).show()
                             },
                             serverResults = viewModel.serverResults.collectAsStateWithLifecycle().value,
                             onServerPlay = { row ->
@@ -6806,6 +7455,10 @@ private fun AriaApp(
                     onDismiss = { catalogAlbumOverflowOpen = false },
                     hazeState = hazeState,
                     anchorBounds = catalogAlbumOverflowAnchor,
+                    isCurrent = {
+                        !showSettings && viewModel.detailStack.value.lastOrNull()?.browseId == catalogDetail.browseId &&
+                            viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed()
+                    },
                     onSettings = {
                         catalogAlbumOverflowOpen = false
                         showSettings = true
@@ -6830,21 +7483,6 @@ private fun AriaApp(
                                 ?: appleAlbumNavigation?.appleStoreUrl
                         else -> null
                     }
-                // Read the exact live navigation entry again at invocation.
-                // Never fetch a different page or replace the active route.
-                fun currentCollectionPreviews(): List<Song> {
-                    if (!ams || pageRouteKey != source.browseId ||
-                        CastController.state.value.casting || ListenTogether.state.value.inParty ||
-                        !com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) return emptyList()
-                    val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
-                        ?.takeIf { it.route.browseId == source.browseId && it.lease.isCurrent() }
-                        ?.visible() ?: return emptyList()
-                    return com.music.aria.ui.screens.amsCollectionPreviewSongs(
-                        source.browseId,live.page,live.metadataTracks)
-                }
-                val collectionPreviewPolicy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
-                val collectionPreviews = collectionPreviewPolicy != null && currentCollectionPreviews().isNotEmpty()
-                val collectionSource = QueueSource(source.title,PlaybackSourceType.BROWSE,source.browseId)
                 val overflowAdmission = com.music.aria.ui.rememberProviderOverflowAdmission(
                     viewModel, source.browseId,
                 )
@@ -6856,15 +7494,6 @@ private fun AriaApp(
                     sourceStoreUrl = sourceUrl,
                     loadAmsLabels = if (ams) ({ viewModel.loadAmsCollectionLabels(source.browseId) }) else null,
                     isCurrent = overflowAdmission,
-                    onAmsPlay = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
-                        if (songs.isNotEmpty()) playFrom(songs,0,collectionSource) }) else null,
-                    onAmsShuffle = if (collectionPreviews) ({ val songs = currentCollectionPreviews()
-                        if (songs.isNotEmpty()) {
-                            QueueShuffle.enableForNextQueue()
-                            playFrom(songs,songs.indices.random(),collectionSource)
-                        } }) else null,
-                    onAmsPlayNext = if (collectionPreviews) ({ playSongsNext(currentCollectionPreviews()) }) else null,
-                    onAmsAddToQueue = if (collectionPreviews) ({ addSongsToQueue(currentCollectionPreviews()) }) else null,
                     expanded = providerDetailOverflowOpen,
                     onDismiss = { providerDetailOverflowOpen = false },
                     hazeState = hazeState,
@@ -6918,7 +7547,7 @@ private fun AriaApp(
                 val verifiedAlbumRoute by produceState<String?>(
                     initialValue = null, key1 = song,
                 ) {
-                    value = try {
+                    value = if (fromPlayer) null else try {
                         com.music.aria.ui.components.verifiedPlayerAlbumCatalogRoute(context, song)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -6929,7 +7558,7 @@ private fun AriaApp(
                 val sourceOwnedAlbum by produceState<
                     com.music.aria.ui.screens.SourceOwnedAlbumEvidence?
                 >(initialValue = null, key1 = song) {
-                    value = try {
+                    value = if (fromPlayer) null else try {
                         com.music.aria.ui.components.verifiedPlayerSourceOwnedAlbum(context, song)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -7006,6 +7635,14 @@ private fun AriaApp(
                         { openPage(route, song.artist, context.getString(R.string.artist), BrowseType.ARTIST) }
                     },
                     verifiedAlbumTitle = verifiedMenuAlbum,
+                    onOpenPlayerAlbum = if (fromPlayer) ({
+                        openPlayerAlbum(song) {
+                            songActions?.let { live ->
+                                live.queueEntryId == song.queueEntryId && live.videoId == song.videoId &&
+                                    live.catalogRecordingSourceId == song.catalogRecordingSourceId
+                            } == true
+                        }
+                    }) else null,
                     verifiedCanonicalAlbumRoute = verifiedAlbumRoute,
                     onOpenSourceOwnedAlbum = sourceOwnedAlbum?.let { album ->
                         {
@@ -7402,15 +8039,35 @@ private fun AriaApp(
                 if (catalogId != null &&
                     com.music.aria.ui.screens.canonicalCatalogEntityMenuSpec(catalogId) != null
                 ) {
-                    // A MusicBrainz Artist/Release is a metadata identity, not
-                    // an authorized MediaAsset. Reuse Library menu geometry,
-                    // but never feed its legacy playback/queue callbacks.
+                    val tabAtMenu = selectedTab
+                    val genreAtMenu = activeGenrePagingTag
+                    val routeAtMenu = viewModel.detailStack.value.lastOrNull()?.browseId
+                    val catalogAlbumAdmitted = {
+                        val shelves = if (routeAtMenu != null) {
+                            viewModel.detailStack.value.lastOrNull()
+                                ?.takeIf { it.browseId == routeAtMenu }?.sections.orEmpty()
+                        } else if (tabAtMenu == TAB_HOME) {
+                            (latestCatalogHome.value as? UiState.Success)?.data.orEmpty()
+                        } else if (tabAtMenu == TAB_EXPLORE && latestCatalogGenreTag.value == genreAtMenu) {
+                            (latestCatalogGenre.value as? UiState.Success)?.data.orEmpty()
+                        } else emptyList()
+                        selectedTab == tabAtMenu && viewModel.isMusicBrainzEditorialPlaybackReferenceAllowed() &&
+                            shelves.any { shelf -> shelf.items.any { it.browseId == catalogId && it.title == target.title } }
+                    }
                     com.music.aria.ui.screens.CanonicalCatalogEntityMenuBody(
                         browseId = catalogId,
                         title = target.title,
                         subtitle = target.subtitle,
                         artworkUrl = target.thumbnailUrl,
                         presentation = presentation,
+                        // Local collection playback is deliberately a long-press action.
+                        // The same menu body also serves the release-page overflow and sheet.
+                        onLocalCollectionAction = if (browseMenuOrigin != null &&
+                            (catalogId.startsWith("catalog:RELEASE:") ||
+                                catalogId.startsWith("catalog:RELEASE_GROUP:")) && catalogAlbumAdmitted())
+                            ({ intent, shuffle ->
+                                runCatalogAlbumCardAction(catalogId, target.title, intent, shuffle, catalogAlbumAdmitted)
+                            }) else null,
                         onDismiss = { browseActions = null },
                         onRate = { spec ->
                             searchMetadataRatingTarget = catalogId to spec.ratingLabel
@@ -7559,9 +8216,23 @@ private fun AriaApp(
                     bottomChromeClearance = heldChromeClearance,
                     hostProvidesBlur = true,
                     plateTint = detail?.let { detailPalette.elevated },
+                    onCatalogTrackPlayback = heldCatalogTrackAction,
+                    onPublicPlaylistPlayback = if (viewModel.isPublicPlaylistPlaybackAllowed())
+                        { row, intent, shuffle ->
+                            runPublicPlaylistCardAction(row, intent, shuffle) {
+                                latestPublicPlaylistPageRoute.value
+                            }
+                        } else null,
+                    onCatalogAlbumPlayback = { row, intent, shuffle ->
+                        val route = "catalog:${row.kind.name}:${row.musicBrainzId}"
+                        runCatalogAlbumCardAction(route, row.title, intent, shuffle) {
+                            selectedTab == TAB_SEARCH && viewModel.isCurrentMusicBrainzSearchAlbum(row)
+                        }
+                    },
                     onDismissCatalog = {
                         heldCatalogSearchRow = null
                         heldCatalogSearchOrigin = null
+                        heldCatalogTrackAction = null
                     },
                     onDismissPublicPlaylist = {
                         heldPublicPlaylistSearchRow = null
@@ -7715,7 +8386,14 @@ private fun AriaApp(
             com.music.aria.ui.screens.AmsSearchHeldMenu(amsSearchHeld, viewModel, hazeState,
                 heldChromeClearance, searchRouteActive = pageRouteKey == "$TAB_KEY$TAB_SEARCH",
                 onCollectionPlayback = ::runAmsCardCollectionAction,
+                onItunesAlbumPlayback = ::runCatalogAlbumCardAction,
                 onPreviewPlay = { song -> playFrom(listOf(song),0,QueueSource(searchLabel,PlaybackSourceType.SEARCH)) },
+                onLibraryTrackAction = { reference, intent, current, fallback ->
+                    val generation = ++playRequestGeneration
+                    executeCatalogLibraryTrack(reference, intent,
+                        { generation == playRequestGeneration && current() &&
+                            !CastController.state.value.casting && !ListenTogether.state.value.inParty }, fallback)
+                },
                 onPreviewNext = playNext, onPreviewQueue = addToQueue)
             val discogsHeldRecordingFor: (ShelfItem) -> com.music.aria.ui.DiscogsGenreRecordingProof? = recording@{ card ->
                 val tag = activeGenrePagingTag ?: return@recording null
@@ -7759,6 +8437,7 @@ private fun AriaApp(
             }
             com.music.aria.ui.screens.ProviderShelfHeldMenu(
                 held = providerShelfHeld,
+                onAlbumPlayback = ::runCatalogAlbumCardAction,
                 communityFor = communityHeldFor,
                 discogsRecordingFor = discogsHeldRecordingFor,
                 allowed = { card ->
@@ -7810,6 +8489,10 @@ private fun AriaApp(
             com.music.aria.ui.screens.AmsShelfHeldMenu(
                 held = amsShelfHeld,
                 loadCollection = viewModel::loadAmsCollectionLabels,
+                onLocalCollectionAction = ::runCurrentCatalogCollectionAction,
+                isLocalCollectionAvailable = { id ->
+                    viewModel.currentCatalogCollectionReferences(id).isNotEmpty()
+                },
                 onCollectionPlayback = ::runAmsCardCollectionAction,
                 onPreviewPlay = { song ->
                     val source = if (amsHoldScope.detail == null)
@@ -7817,13 +8500,24 @@ private fun AriaApp(
                     else QueueSource(appleSharedVisual?.page?.title.orEmpty(),PlaybackSourceType.BROWSE,pageRouteKey)
                     playFrom(listOf(song),0,source)
                 },
+                onLibraryTrackAction = { reference, intent, current, fallback ->
+                    val generation = ++playRequestGeneration
+                    executeCatalogLibraryTrack(reference, intent,
+                        { generation == playRequestGeneration && current() &&
+                            !CastController.state.value.casting && !ListenTogether.state.value.inParty }, fallback)
+                },
                 onPreviewNext = playNext, onPreviewQueue = addToQueue,
                 allowed = { target ->
                     val scope = target.scope
                     val card = target.card
                     val track = target.track
-                    if (scope != amsHoldScope) false
-                    else if (scope.detail != null) {
+                    if (scope != amsHoldScope || showSettings) false
+                    else if (scope.detail?.startsWith("itunes:") == true) {
+                        val route = scope.detail
+                        pageRouteKey == route && track != null &&
+                            (viewModel.isCurrentItunesAlbumTracks(route, listOf(track)) ||
+                                viewModel.isCurrentItunesArtistTracks(route, listOf(track)))
+                    } else if (scope.detail != null) {
                         val page = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
                             ?.visible()?.takeIf { it.page.browseId == scope.detail }
                         pageRouteKey == scope.detail && page != null &&

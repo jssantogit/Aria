@@ -28,9 +28,16 @@ internal data class CanonicalCollectionSelection(
     val identity: CanonicalQueueIdentity,
     val title: String,
     val artistDisplay: String,
+    val catalogRecordingSourceId: String? = null,
 ) {
     val recordingId: String get() = identity.recordingId
 }
+
+/** An AMS sample is a typed queue slot, never a synthetic canonical asset. */
+internal data class CanonicalAmsPreviewSlot(
+    val index: Int,
+    val song: com.music.aria.data.model.Song,
+)
 
 /**
  * Read-only snapshot. B10 MUST revalidate against a fresh Catalog projection,
@@ -42,7 +49,24 @@ internal data class CanonicalCollectionIntentPlan(
     val rejected: List<CanonicalCollectionRejected>,
     /** Ephemeral diagnostics only; never serialized or used as identity. */
     val traceRef: String? = null,
-)
+    val amsPreviewSlots: List<CanonicalAmsPreviewSlot> = emptyList(),
+) {
+    val entryCount: Int get() = selections.size + amsPreviewSlots.size
+
+    fun validPreviewSlots(): Boolean {
+        if (amsPreviewSlots.isEmpty()) return true
+        if (entryCount > CanonicalBatchQueuePolicy.MAX_BATCH_SIZE ||
+            selections.any { it.identity.providerKey != RoomCanonicalQueueResolver.LOCAL_PROVIDER } ||
+            amsPreviewSlots.map { it.index }.distinct().size != amsPreviewSlots.size
+        ) return false
+        return amsPreviewSlots.all { slot ->
+            slot.index in 0 until entryCount && slot.song.isAudioPreview &&
+                AmsPreviewRoute.fromScopedId(slot.song.videoId) != null &&
+                slot.song.title.isNotBlank() && slot.song.localUri == null &&
+                slot.song.localPath == null
+        }
+    }
+}
 
 /**
  * Playback-owned deterministic adapter for Listening L13.

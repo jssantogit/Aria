@@ -11,6 +11,41 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** The audio asset does not determine the destination. The immutable queue
+ * recording origin does, including a typed AMS preview without a local asset. */
+internal sealed interface PlayerAlbumOrigin {
+    data object Library : PlayerAlbumOrigin
+    data class Catalog(val recordingRoute: String?) : PlayerAlbumOrigin
+}
+
+internal fun playerAlbumOrigin(song: Song): PlayerAlbumOrigin = when {
+    song.catalogRecordingSourceId != null -> PlayerAlbumOrigin.Catalog(song.catalogRecordingSourceId)
+    song.isAudioPreview -> PlayerAlbumOrigin.Catalog(
+        com.music.aria.playback.AmsPreviewRoute.fromScopedId(song.videoId)?.scopedId,
+    )
+    else -> PlayerAlbumOrigin.Library
+}
+
+internal data class CatalogPlayerAlbum(val route: String, val title: String, val artist: String)
+
+internal sealed interface PlayerAlbumDestination {
+    data class Library(val album: SourceOwnedAlbumEvidence) : PlayerAlbumDestination
+    data class Catalog(val album: CatalogPlayerAlbum) : PlayerAlbumDestination
+}
+
+/** Never let unavailable catalog metadata fall through to the local asset,
+ * nor let a Library track borrow a public release merely because it has an ID. */
+internal suspend fun resolvePlayerAlbumDestination(
+    song: Song,
+    resolveLibrary: suspend (Song) -> SourceOwnedAlbumEvidence?,
+    resolveCatalog: suspend (String, String?) -> CatalogPlayerAlbum?,
+): PlayerAlbumDestination? = when (val origin = playerAlbumOrigin(song)) {
+    PlayerAlbumOrigin.Library -> resolveLibrary(song)?.let(PlayerAlbumDestination::Library)
+    is PlayerAlbumOrigin.Catalog -> origin.recordingRoute?.takeIf(String::isNotBlank)?.let {
+        resolveCatalog(it, song.playbackSourceId)?.let(PlayerAlbumDestination::Catalog)
+    }
+}
+
 /**
  * The queue receives playable songs without reliable albumName even when the
  * canonical release-track graph already contains the exact Release title.

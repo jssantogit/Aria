@@ -300,6 +300,14 @@ private fun String.looksLikeCredit() = CREDIT_SEPARATOR.containsMatchIn(this)
  * must not invent a Song, RecordingId or a MusicBrainz identity to render the
  * very same numbered rows used by the existing complete DetailScreen.
  */
+internal fun appleArtistNativeMetadataTrack(track: AppleEditorialTrackSearchRow): NativeMetadataTrack =
+    NativeMetadataTrack(
+        key = track.key, title = track.title, credit = track.artistName,
+        trackNumber = track.trackNumber, discNumber = null, durationMs = track.durationMs,
+        artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
+        albumTitle = track.albumTitle, hasAudioPreview = track.hasAudioPreview,
+    )
+
 data class NativeMetadataTrack(
     val key: String,
     val title: String,
@@ -316,6 +324,8 @@ data class NativeMetadataTrack(
     val sourceStoreUrl: String? = null,
     /** Source evidence only; playback still requires current admission and resolution. */
     val hasAudioPreview: Boolean = false,
+    val recordingIsrc: String? = null,
+    val albumTitle: String? = null,
 )
 
 internal data class NativeDetailAttribution(
@@ -398,10 +408,14 @@ internal fun DetailScreen(
     metadataPlayableSongs: Map<Int, Song> = emptyMap(),
     /** Apple artist ID-confirmed recordings, metadata only and never a top chart. */
     appleArtistTracks: List<AppleEditorialTrackSearchRow> = emptyList(),
+    onAppleArtistTrackPlay: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
     sourceArtistTracksRanked: Boolean = false,
     onMetadataTrackHold: ((NativeMetadataTrack) -> Unit)? = null,
     onMetadataTrackOpenAlbum: ((NativeMetadataTrack) -> Unit)? = null,
+    /** Explicit provider-owned track action; the host resolves audio at invocation. */
+    onMetadataLibraryPlay: ((List<NativeMetadataTrack>, Int?, Boolean) -> Unit)? = null,
     sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
+    sourceDeclaredTrackCount: Int? = null,
     /** Explicit Apple Music URL → MusicBrainz artist relation; never inferred. */
     verifiedAppleArtistMbid: String? = null,
     /** Exact artist photo if the source has an independently proven identity. */
@@ -416,7 +430,9 @@ internal fun DetailScreen(
     sourceAlbumArtistDisplayName: String? = null,
     /** Source-specific supplemental content inside this single native list. */
     footerContent: LazyListScope.(ArtworkPalette) -> Unit = {},
-    onCanonicalTrackPlay: ((String) -> Unit)? = null,
+    onCanonicalTrackPlay: ((CanonicalCatalogSearchRow) -> Unit)? = null,
+    /** Local-only play/shuffle for a verified MusicBrainz album tracklist. */
+    onCanonicalCollectionPlay: ((List<CanonicalCatalogSearchRow>, Int?, Boolean) -> Unit)? = null,
     /** Full-screen lifted metadata menu owned by the root, not an M3 dropdown. */
     onCanonicalTrackHold: ((CanonicalCatalogSearchRow) -> Unit)? = null,
     /** Verified ListenBrainz order plus independent MusicBrainz recording credits. */
@@ -704,9 +720,25 @@ internal fun DetailScreen(
     val metadataFilteredQueue = remember(metadataVisibleTrackIndices, metadataPlayableSongs) {
         metadataVisibleTrackIndices.filter { it in metadataPlayableSongs }
     }
+    val canPlaySourceMetadata = metadataHeaderQueue.isNotEmpty() ||
+        (onMetadataLibraryPlay != null && metadataTracks.isNotEmpty())
     fun playMetadataRow(originalIndex: Int) {
+        val action = onMetadataLibraryPlay
+        if (action != null) {
+            // Membership is the complete loaded release, independent of the tapped row or search filter.
+            if (originalIndex in metadataVisibleTrackIndices && originalIndex in metadataTracks.indices)
+                action(metadataTracks, originalIndex, false)
+            return
+        }
         val selected = metadataFilteredQueue.indexOf(originalIndex)
         if (selected >= 0) onSongClick(metadataFilteredQueue.mapNotNull(metadataPlayableSongs::get),selected)
+    }
+    fun playMetadataCollection(shuffle: Boolean) {
+        val action = onMetadataLibraryPlay
+        if (action != null && metadataTracks.isNotEmpty()) action(metadataTracks, null, shuffle)
+        else if (metadataHeaderQueue.isNotEmpty()) {
+            if (shuffle) onShuffle(metadataHeaderQueue) else onSongClick(metadataHeaderQueue,0)
+        }
     }
     // What a tap plays: the filtered set of tracks currently standing in the
     // list. When no filter is active, matches contains the full running order
@@ -887,18 +919,23 @@ internal fun DetailScreen(
                             songs = songs,
                             canonicalTracks = canonicalTracks,
                             metadataTracks = metadataTracks,
-                            canPlayMetadata = metadataHeaderQueue.isNotEmpty(),
+                            canPlayMetadata = canPlaySourceMetadata ||
+                                (canonicalTracks.isNotEmpty() && onCanonicalCollectionPlay != null),
                             sourceAlbumArtistBrowseId = sourceAlbumArtistBrowseId,
                             sourceAlbumArtistDisplayName = sourceAlbumArtistDisplayName,
                             sourceAlbumMetadata = sourceAlbumMetadata,
                             onPlay = {
                                 if (songs.isNotEmpty()) onSongClick(songs, 0)
-                                else if (metadataHeaderQueue.isNotEmpty()) onSongClick(metadataHeaderQueue,0)
+                                else if (canPlaySourceMetadata) playMetadataCollection(false)
+                                else if (canonicalTracks.isNotEmpty() && onCanonicalCollectionPlay != null)
+                                    onCanonicalCollectionPlay(canonicalTracks, null, false)
                                 else canonicalTracks.firstOrNull { it.hasCatalogedAsset }
-                                    ?.musicBrainzId?.let { onCanonicalTrackPlay?.invoke(it) }
+                                    ?.let { onCanonicalTrackPlay?.invoke(it) }
                             },
                             onShuffle = { if (songs.isNotEmpty()) onShuffle(songs)
-                                else if (metadataHeaderQueue.isNotEmpty()) onShuffle(metadataHeaderQueue) },
+                                else if (canPlaySourceMetadata) playMetadataCollection(true)
+                                else if (canonicalTracks.isNotEmpty() && onCanonicalCollectionPlay != null)
+                                    onCanonicalCollectionPlay(canonicalTracks, null, true) },
                             // A folder's credit says where its tracks live, not who made them.
                             onArtistClick = onArtistClick.takeIf { folder == null },
                             onToggleLibrary = onToggleLibrary,
@@ -951,11 +988,11 @@ internal fun DetailScreen(
                     // because MusicBrainz has rankings but no MediaAsset.
                     ActionRow(
                         onPlay = { if (songs.isNotEmpty()) onSongClick(songs, 0)
-                            else if (metadataHeaderQueue.isNotEmpty()) onSongClick(metadataHeaderQueue,0) },
+                            else if (canPlaySourceMetadata) playMetadataCollection(false) },
                         onShuffle = { if (songs.isNotEmpty()) onShuffle(songs)
-                            else if (metadataHeaderQueue.isNotEmpty()) onShuffle(metadataHeaderQueue) },
-                        canPlay = songs.isNotEmpty() || metadataHeaderQueue.isNotEmpty(),
-                        canShuffle = songs.isNotEmpty() || metadataHeaderQueue.isNotEmpty(),
+                            else if (canPlaySourceMetadata) playMetadataCollection(true) },
+                        canPlay = songs.isNotEmpty() || canPlaySourceMetadata,
+                        canShuffle = songs.isNotEmpty() || canPlaySourceMetadata,
                         isSubscribed = if (catalogRatingTarget?.entityType == "ARTIST") null else
                             page.subscription?.takeIf { onToggleSubscription != null }?.subscribed,
                         onToggleSubscription = onToggleSubscription,
@@ -1067,6 +1104,10 @@ internal fun DetailScreen(
                     AppleArtistMetadataTracksSection(
                         tracks = appleArtistTracks,
                         palette = palette,
+                        onTrackClick = onAppleArtistTrackPlay,
+                        onTrackHold = onMetadataTrackHold?.let { hold -> { track ->
+                            hold(appleArtistNativeMetadataTrack(track))
+                        } },
                     )
                 }
             }
@@ -1075,9 +1116,9 @@ internal fun DetailScreen(
                 item(key = "source-artist-tracks") {
                     NativeArtistSourceMetadataTracksSection(metadataTracks, query, palette,
                         ranked = sourceArtistTracksRanked, onTrackHold = onMetadataTrackHold,
-                        onTrackClick = if (metadataPlayableSongs.isEmpty()) onMetadataTrackOpenAlbum else ({ track ->
+                        onTrackClick = if (metadataPlayableSongs.isEmpty() && onMetadataLibraryPlay == null) onMetadataTrackOpenAlbum else ({ track ->
                             val index = metadataTracks.indexOf(track)
-                            if (index in metadataPlayableSongs) playMetadataRow(index)
+                            if (index in metadataPlayableSongs || onMetadataLibraryPlay != null) playMetadataRow(index)
                             else onMetadataTrackOpenAlbum?.invoke(track)
                             Unit
                         }))
@@ -1109,9 +1150,7 @@ internal fun DetailScreen(
                         rows = scopedCanonicalArtistTracks,
                         palette = palette,
                         title = "Faixas",
-                        onRecordingOpen = onCanonicalTrackPlay?.let { play ->
-                            { row: CanonicalCatalogSearchRow -> play(row.musicBrainzId) }
-                        },
+                        onRecordingOpen = onCanonicalTrackPlay,
                         onRecordingHold = onCanonicalTrackHold,
                     )
                 }
@@ -1154,11 +1193,14 @@ internal fun DetailScreen(
                         key = { _, original -> "canonical:track:$original" },
                     ) { index, originalIndex ->
                         val row = canonicalTracks[originalIndex]
-                        val canPlay = row.hasCatalogedAsset && onCanonicalTrackPlay != null
+                        val canPlay = isVerifiedCatalogRecordingId(row.musicBrainzId) &&
+                            onCanonicalTrackPlay != null
                         val hasMetadataActions = isVerifiedCatalogRecordingId(row.musicBrainzId)
                         NativeDetailTrackRowLayout(
                             onClick = if (canPlay) ({
-                                onCanonicalTrackPlay?.invoke(row.musicBrainzId)
+                                if (page.type == BrowseType.ALBUM && onCanonicalCollectionPlay != null)
+                                    onCanonicalCollectionPlay(canonicalTracks, originalIndex, false)
+                                else onCanonicalTrackPlay?.invoke(row)
                             }) else null,
                             onLongPress = if (hasMetadataActions)
                                 onCanonicalTrackHold?.let { hold -> { hold(row) } } else null,
@@ -1230,9 +1272,10 @@ internal fun DetailScreen(
                         val subtitle = if (playlist) track.credit?.takeIf { it.isNotBlank() }
                             else nativeMetadataAlbumTrackSubtitle(track, albumRowCredit.orEmpty())
                         NativeDetailTrackRowLayout(
-                            onClick = if (originalIndex in metadataPlayableSongs) ({ playMetadataRow(originalIndex) })
+                            onClick = if (originalIndex in metadataPlayableSongs || onMetadataLibraryPlay != null) ({ playMetadataRow(originalIndex) })
                                 else if (playlist) onMetadataTrackOpenAlbum?.let { open -> { open(track) } } else null,
                             onLongPress = if (track.sourceStoreUrl != null ||
+                                onMetadataLibraryPlay != null ||
                                 (playlist && onMetadataTrackOpenAlbum != null))
                                 onMetadataTrackHold?.let { hold -> { hold(track) } } else null,
                             onMore = null,
@@ -1401,7 +1444,7 @@ internal fun DetailScreen(
                 metadataTracks.isNotEmpty() && query.isBlank()) {
                 item(key="ams-playlist-member-summary") {
                     NativePlaylistDetailFooter(
-                        "${metadataTracks.size} ${if (metadataTracks.size == 1) "música carregada" else "músicas carregadas"}",
+                        publicPlaylistLoadedSummary(metadataTracks.size, sourceDeclaredTrackCount),
                         palette,
                     )
                 }

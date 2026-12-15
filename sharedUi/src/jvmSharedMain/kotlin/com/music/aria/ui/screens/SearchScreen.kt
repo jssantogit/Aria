@@ -155,6 +155,8 @@ data class CanonicalCatalogSearchRow(
     val appleStoreBadgeUrl: String? = null,
     /** Positive MusicBrainz release-group tags from the current source response only. */
     val editorialGenreTags: List<String> = emptyList(),
+    /** Source recording title without presentation-only track numbering. */
+    val recordingTitle: String? = null,
 )
 
 /**
