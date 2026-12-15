@@ -149,6 +149,25 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,fp,local,mbid,ams,
                 requestHint=hint) { true })
             assertEquals("acquired",repo.trustedRecordingId(ams))
+            // Metadata must be visible via the real local-edition projections,
+            // without writing to the remote canonical release.
+            dao.upsertRelease(com.music.aria.data.catalog.ReleaseEntity("local-edition","SUPER REAL ME","ILLIT",null))
+            dao.upsertExternalIdentity(ExternalIdentityEntity("local-tags","release",
+                "acquired-edition:"+hint.releaseMbid,"local-edition"))
+            dao.upsertReleaseTrack(com.music.aria.data.catalog.ReleaseTrackEntity("local-edition","acquired",2))
+            assertEquals("2024",dao.recordingReleaseDatesByIds(listOf("acquired")).single().releaseDate)
+            assertEquals(1,dao.recordingDiscNumbersByIds(listOf("acquired")).single().discNumber)
+            assertEquals("EP",dao.recordingReleaseGroupTypesByIds(listOf("acquired")).single().primaryType)
+            assertTrue(dao.acquiredBibliographicEvidence(listOf("acquired")).any {
+                it.kind=="acquired-bibliography:track-mbid" && it.externalId==hint.trackMbid
+            })
+            val cross=ams.copy(providerKey="itunes",externalId="itunes:br:track:999")
+            assertTrue(repo.persistAcquiredAlias(ledger,receipt,asset.id,fp,local,mbid,cross,
+                requestHint=hint,providerObservation=com.music.aria.download.A4ProviderIdentityObservation(
+                    cross,"itunes:br:album:888","itunes:br:artist:777","123456789012")) { true })
+            assertTrue(dao.acquiredBibliographicEvidence(listOf("acquired")).any {
+                it.kind=="acquired-bibliography:itunes:album" && it.externalId=="itunes:br:album:888"
+            })
             // Technical acquisition already admitted up to eight seconds;
             // do not make a second stricter identity gate for the same receipt.
             assertEquals("acquired",repo.trustedRecordingId(ams.copy(durationMs=166_000L)))
@@ -159,6 +178,10 @@ class CatalogLibraryLocalIdentityRepositoryTest {
             dao.upsertMediaAssetTags(MediaAssetTagsEntity(asset.id,null,null,
                 localSourceFingerprint="replacement"))
             assertNull(repo.trustedRecordingId(ams))
+            assertTrue(dao.acquiredBibliographicEvidence(listOf("acquired")).isEmpty())
+            assertNull(dao.recordingReleaseDatesByIds(listOf("acquired")).single().releaseDate)
+            assertNull(dao.recordingDiscNumbersByIds(listOf("acquired")).single().discNumber)
+            assertNull(dao.recordingReleaseGroupTypesByIds(listOf("acquired")).single().primaryType)
         } finally { db.close() }
     }
 

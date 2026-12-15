@@ -10,6 +10,8 @@ on:
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/download/**'
       - 'app/src/main/java/com/music/aria/data/catalog/CanonicalLocalLibrary.kt'
+      - 'app/src/main/java/com/music/aria/data/catalog/CanonicalCatalogDao.kt'
+      - 'shared/src/commonMain/kotlin/com/music/aria/data/model/Models.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/LocalEmbeddedTagEnricher.kt'
       - 'app/src/main/java/com/music/aria/ui/screens/CatalogLibraryLocalIdentityRepository.kt'
       - 'app/src/test/java/com/music/aria/ui/screens/CatalogLibraryLocalIdentityRepositoryTest.kt'
@@ -126,7 +128,7 @@ jobs:
             --tests 'com.music.aria.DiscogsEvidenceBoundaryTest'
           bash -n scripts/acquisition_live_selection.sh
           python3 -m unittest discover -s scripts -p 'test_acquisition_v2_*.py'
-          ./gradlew --no-daemon :app:assembleDevDebug
+          ./gradlew --no-daemon :app:assembleDevDebug :app:compileProdReleaseKotlin
       - uses: actions/upload-artifact@v4
         if: always()
         with:
