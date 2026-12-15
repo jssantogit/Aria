@@ -2,6 +2,8 @@ package com.music.aria.acquisition.a0
 
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebAlbum
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebItem
+import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebEditorialGateway
+import com.music.aria.data.providers.ProviderCallResult
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebOutcome
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -58,6 +60,18 @@ internal class A0AppleMusicSourceEditionProof private constructor(
         } catch(_:Exception) { false }
         if(!valid)revoked=true
         return valid
+    }
+
+    /** Production-owned native read. No MusicBrainz endpoint or lease. */
+    suspend fun observe(gateway:AppleMusicWebEditorialGateway,
+        storefront:String,albumId:String):Edition? {
+        if(!isCurrent())return null
+        val result=(gateway.album(albumId,storefront) as? ProviderCallResult.Success)?.value
+            ?:return null
+        if(!isCurrent() || result.provider!=BuiltInProviderKeys.APPLE_MUSIC_WEB ||
+            result.capability!=ProviderCapability.EDITORIAL_DISCOGRAPHY ||
+            result.storefront!=storefront)return null
+        return project(storefront,albumId,result.outcome)
     }
 
     @Synchronized
