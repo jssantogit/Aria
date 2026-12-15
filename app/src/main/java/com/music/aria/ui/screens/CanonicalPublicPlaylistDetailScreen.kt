@@ -82,6 +82,20 @@ internal fun publicPlaylistLoadedSummary(shown: Int, sourceCount: Int?): String 
     } else verifiedPlaylistMemberCountSummary(safeShown)
 }
 
+/** Preserve source positions and the loaded denominator, even for rows with no verified MBID.
+ * The playback gate rejects the empty external ID without attempting text resolution.
+ */
+internal fun publicPlaylistPlaybackReferences(
+    tracks: List<ListenBrainzPublicPlaylistTrack>,
+): List<CatalogLibraryTrackReference> = tracks.map { track ->
+    CatalogLibraryTrackReference(
+        "musicbrainz",
+        track.recordingMbid?.takeIf(::isVerifiedCatalogRecordingId).orEmpty(),
+        track.title,
+        track.artist,
+    )
+}
+
 /** Warm only the first visible public sleeves and the exact hero.
  * The shared Coil planner enforces the same trusted-URL policy everywhere. */
 internal fun publicPlaylistWarmupCandidates(
@@ -117,6 +131,7 @@ internal fun CanonicalPublicPlaylistDetailScreen(
     onQueryChange: (String) -> Unit = {},
     sort: PlaylistLibrarySort = PlaylistLibrarySort.DEFAULT,
     onRecordingAction: ((ListenBrainzPublicPlaylistTrack, com.music.aria.playback.CanonicalCollectionIntent) -> Unit)? = null,
+    onRecordingRowPlay: ((List<ListenBrainzPublicPlaylistTrack>, Int) -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current.applicationContext
@@ -355,7 +370,10 @@ internal fun CanonicalPublicPlaylistDetailScreen(
                     NativeDetailTrackRowLayout(
                         modifier = Modifier.heightIn(min = 68.dp),
                         onClick = if (playable && recordingId != null)
-                            ({ onRecordingPlay(entry) }) else null,
+                            ({
+                                if (onRecordingRowPlay != null) onRecordingRowPlay(entries, originalIndex)
+                                else onRecordingPlay(entry)
+                            }) else null,
                         onLongPress = if (recordingId?.let(::isVerifiedCatalogRecordingId) == true)
                             ({
                                 LongPressOrigin.consume()?.let { origin ->

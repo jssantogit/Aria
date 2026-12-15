@@ -4332,15 +4332,8 @@ data class MusicBrainzGenreDiscoverySession(
                 detail.tracks.isEmpty() || detail.sourceTrackCount != detail.tracks.size ||
                 detail.tracks.size > limit
             ) return null
-            val references = detail.tracks.mapNotNull { track ->
-                val mbid = track.recordingMbid?.takeIf {
-                    com.music.aria.ui.screens.isVerifiedCatalogRecordingId(it)
-                } ?: return@mapNotNull null
-                com.music.aria.ui.screens.CatalogLibraryTrackReference(
-                    "musicbrainz", mbid, track.title, track.artist,
-                )
-            }
-            if (!current() || references.isEmpty()) return null
+            val references = com.music.aria.ui.screens.publicPlaylistPlaybackReferences(detail.tracks)
+            if (!current() || references.none { it.externalId.isNotBlank() }) return null
             return com.music.aria.ui.screens.CatalogCollectionPlaybackSnapshot(references, ::current)
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -127,7 +127,8 @@ class CatalogLibraryPlaybackGateTest {
         val result = gate.planCollection(listOf(ref, missing, second, ref), CanonicalCollectionIntent.PLAY_NOW, true)
         assertEquals(listOf("a", "b"), requested)
         assertEquals(listOf("a", "b"), result?.plan?.selections?.map { it.recordingId })
-        assertEquals(2, result?.omittedOccurrences)
+        assertEquals(3, result?.availableCount)
+        assertEquals(1, result?.omittedOccurrences)
         assertNull(gate.planCollection(listOf(missing, second), CanonicalCollectionIntent.PLAY_NOW, true))
     }
 
@@ -154,6 +155,31 @@ class CatalogLibraryPlaybackGateTest {
         assertEquals(1, later?.omittedOccurrences)
         assertEquals(listOf("b", "c"), later?.plan?.selections?.map { it.recordingId })
         assertNull(gate.planCollection(album, CanonicalCollectionIntent.PLAY_NOW, true, selectedIndex = 1))
+    }
+
+    @Test
+    fun unidentifiedPlaylistRowsCountAsUnavailableWithoutShiftingSelectedIndex() = runBlocking {
+        val unknown = ref.copy(externalId = "")
+        val second = ref.copy(externalId = "second")
+        val third = ref.copy(externalId = "third")
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = {
+                check(it.externalId.isNotBlank())
+                when (it.externalId) {
+                    ref.externalId -> "a"
+                    "second" -> "b"
+                    else -> "c"
+                }
+            },
+            browseSelected = { ids -> CanonicalBrowseLibrary(ids.flatMap { library(it).tracks }) },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+        )
+        val playlist = listOf(ref, unknown, second, third)
+        val result = gate.planCollection(playlist, CanonicalCollectionIntent.PLAY_NOW, true, selectedIndex = 2)
+        assertEquals(3, result?.availableCount)
+        assertEquals(1, result?.omittedOccurrences)
+        assertEquals(listOf("b", "c"), result?.plan?.selections?.map { it.recordingId })
+        assertNull(gate.planCollection(playlist, CanonicalCollectionIntent.PLAY_NOW, true, selectedIndex = 1))
     }
 
     @Test
