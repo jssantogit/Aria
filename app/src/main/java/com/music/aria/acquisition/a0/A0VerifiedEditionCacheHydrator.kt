@@ -66,6 +66,29 @@ internal class A0VerifiedEditionCacheHydrator(
         null
     }
 
+    /** Exact MusicBrainz source, no independent vendor/UPC proof needed.
+     * A complete direct graph may fill an absent cache; never rewrite an
+     * existing contradictory release as a side effect of a download tap. */
+    suspend fun prepareDirectMusicBrainz(
+        graph:MusicBrainzCatalogReleaseDetail,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        current:()->Boolean,
+    ):List<A0MusicBrainzAcquisitionCatalogReader.PreparedTrack>? = try {
+        if(!A0MusicBrainzAcquisitionCatalogReader.directEditionComplete(graph) || !current())null
+        else database.withTransaction {
+            if(!current())throw Abort()
+            if(dao.entityIdForExternalIdentity("musicbrainz","release",graph.musicBrainzId)!=null)
+                return@withTransaction reader.prepareDirectEdition(graph,quality).takeIf { current() }
+            if(graph.tracks.any { dao.catalogMusicBrainzTrack(checkNotNull(it.trackMbid))!=null })
+                throw Abort()
+            index.persistReleaseDetail(graph) ?:throw Abort()
+            val prepared=reader.prepareDirectEdition(graph,quality) ?:throw Abort()
+            if(!current())throw Abort()
+            prepared
+        }
+    } catch(cancelled:CancellationException) { throw cancelled }
+    catch(_:Exception) { null }
+
     private fun matchesGraph(canonical:A0ProviderEditionProof.Canonical,
         graph:MusicBrainzCatalogReleaseDetail):Boolean {
         fun normalized(value:String?)=value?.trim()?.lowercase(Locale.ROOT)
