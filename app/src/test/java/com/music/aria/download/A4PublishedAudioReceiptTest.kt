@@ -22,6 +22,8 @@ class A4PublishedAudioReceiptTest {
         val id=UUID.randomUUID().toString()
         ledger.create(id)
         ledger.advance(id,A3AcquisitionLedger.Phase.SEARCHING)
+        ledger.advance(id,A3AcquisitionLedger.Phase.AWAITING_SELECTION)
+        ledger.advance(id,A3AcquisitionLedger.Phase.SELECTED)
         ledger.advance(id,A3AcquisitionLedger.Phase.TRANSFERRING)
         ledger.advance(id,A3AcquisitionLedger.Phase.STAGED)
         ledger.advance(id,A3AcquisitionLedger.Phase.PUBLISHING)

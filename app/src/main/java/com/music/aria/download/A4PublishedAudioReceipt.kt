@@ -31,7 +31,7 @@ internal class A4PublishedAudioReceipt private constructor(
             val size=entry.byteCount ?:return null
             if(entry.phase!=A3AcquisitionLedger.Phase.AVAILABLE ||
                 entry.publishedByteDigest==null || !uri.startsWith("content://") ||
-                size !in 1L..A3AcquisitionLedger.MAX_BYTES ||
+                size !in 1L..com.music.aria.acquisition.a0.A0ObservedTransferLimits.MAX_AUDIO_BYTES ||
                 ledger.get(entry.id)!=entry)return null
             val sha=MessageDigest.getInstance("SHA-256")
             var total=0L
