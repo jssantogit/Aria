@@ -3,6 +3,9 @@ package com.music.aria.ui.components
 import android.app.Application
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import com.music.aria.ui.screens.rememberCanonicalNativeEditionRouteCurrent
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,7 +14,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.music.aria.R
 import com.music.aria.data.model.BrowseType
+import com.music.aria.download.DownloadState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
@@ -99,6 +105,81 @@ class BrowseActionsSheetOptionalQueueActionsTest {
         compose.onNodeWithText("Editar avaliação").performClick()
         assertEquals(1, playlistTaps)
         assertEquals(1, ratingTaps)
+    }
+
+    @Test fun nativeBatchWaitingIsScopedToTheExactBrowseRouteNotItsSyntheticQueueId() {
+        val route="itunes:br:album:123"
+        val synthetic="soulseek-auto:fixture"
+        assertTrue(browseActionsDownloadWaiting(route,setOf(route),emptyMap(),
+            mapOf(synthetic to DownloadState.Queued)))
+        assertFalse(browseActionsDownloadWaiting("itunes:br:album:456",setOf(route),emptyMap(),
+            mapOf(synthetic to DownloadState.Running(0.5f))))
+        assertFalse(browseActionsDownloadWaiting(route,emptySet(),emptyMap(),
+            mapOf(synthetic to DownloadState.Queued)))
+    }
+
+    @Test fun explicitNativeEditionShowsPreparationStateAndQueuesOnlyOnTap() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        var taps=0
+        compose.setContent {
+            MaterialTheme {
+                BrowseActionsSheet(
+                    target=BrowseTarget(
+                        browseId="itunes:br:album:123",
+                        title="Album",subtitle="Artist",type=BrowseType.ALBUM,
+                    ),
+                    onDownloadAll={taps++},
+                    downloadAllValue="Preparando…",
+                )
+            }
+        }
+        compose.onNodeWithText("Preparando…").assertExists()
+        compose.onNodeWithText(context.getString(R.string.download_all)).assertExists().performClick()
+        assertEquals(1,taps)
+    }
+
+    @Test fun nativeRouteFenceCannotSurviveTargetReplacementOrDisposal() {
+        val route=mutableStateOf("itunes:br:album:123")
+        val shown=mutableStateOf(true)
+        val hostAllowed=mutableStateOf(true)
+        var captured:(()->Boolean)?=null
+        compose.setContent {
+            if(shown.value) {
+                val allowed=hostAllowed.value
+                val guard=rememberCanonicalNativeEditionRouteCurrent(route.value) { allowed }
+                SideEffect { captured=guard }
+            }
+        }
+        lateinit var first:()->Boolean
+        lateinit var second:()->Boolean
+        lateinit var restored:()->Boolean
+        compose.runOnIdle {
+            first=checkNotNull(captured)
+            assertTrue(first())
+            hostAllowed.value=false
+        }
+        compose.runOnIdle {
+            assertFalse(first())
+            hostAllowed.value=true
+        }
+        compose.runOnIdle {
+            assertTrue(first())
+            route.value="itunes:br:album:456"
+        }
+        compose.runOnIdle {
+            second=checkNotNull(captured)
+            assertFalse(first())
+            assertTrue(second())
+            route.value="itunes:br:album:123"
+        }
+        compose.runOnIdle {
+            restored=checkNotNull(captured)
+            assertFalse(first())
+            assertFalse(second())
+            assertTrue(restored())
+            shown.value=false
+        }
+        compose.runOnIdle { assertFalse(restored()) }
     }
 
     @Test fun realQueueCallbacksKeepBothExistingActions() {

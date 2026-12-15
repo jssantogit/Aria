@@ -3,7 +3,10 @@ package com.music.aria.download
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
+import android.provider.DocumentsContract
 import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * A3 store for future Soulseek requests only. SharedPreferences.commit()
@@ -36,20 +39,37 @@ internal object A3AndroidAcquisitionLedger {
             "A3 durable publication must run off the Android main thread"
         }
         val app=context.applicationContext
-        val coordinator=A3AcquisitionPublicationCoordinator(get(app)) { uri ->
+        val journal=get(app)
+        val coordinator=A3AcquisitionPublicationCoordinator(
+            journal,
+            verifyPublished={ published -> verifyPublishedBytes(app,published,isCancelled) },
+        ) { rawUri ->
             runCatching {
-                app.contentResolver.delete(Uri.parse(uri),null,null)>0
+                val uri=Uri.parse(rawUri)
+                if(DocumentsContract.isDocumentUri(app,uri))
+                    DocumentsContract.deleteDocument(app.contentResolver,uri)
+                else app.contentResolver.delete(uri,null,null)>0
             }.getOrDefault(false)
         }
         return coordinator.publish(
             jobId,
             publishAlreadyStaged={
                 A2AndroidAudioDestination.publishPrivateReceipt(
-                    app,privateFile,safeName,byteCount,observedDigest,isCancelled
+                    app,privateFile,safeName,byteCount,observedDigest,isCancelled,
+                    onDestinationReserved={ uri -> journal.reserveDestination(jobId,uri) },
+                    onDestinationIdentityChanged={ before,after ->
+                        journal.recordDestinationUriAlias(jobId,before,after)
+                    },
+                    onDestinationAborted={ uri -> journal.clearDestinationReservation(jobId,uri) },
                 )
             },
             commitGuard=commitGuard,
         )
+    }
+
+    /** Reset only the in-process cache so instrumentation can simulate a cold start. */
+    fun resetForTests() {
+        synchronized(this) { active=null }
     }
 
     fun get(context:Context):A3AcquisitionLedger {
@@ -71,4 +91,48 @@ internal object A3AndroidAcquisitionLedger {
             }
         }
     }
+
+    private fun verifyPublishedBytes(
+        context:Context,
+        published:A2LocalAudioPublisher.Published,
+        isCancelled:()->Boolean,
+    ):Boolean {
+        if(published.byteCount<=0) return false
+        val expectedHex=published.sha256Hex.lowercase(Locale.ROOT)
+        if(expectedHex.length!=64 || expectedHex.any { it !in "0123456789abcdef" }) return false
+        return try {
+            val uri=Uri.parse(published.contentUri)
+            if(uri.scheme!="content") return false
+            val input=context.contentResolver.openInputStream(uri) ?: return false
+            val digest=MessageDigest.getInstance("SHA-256")
+            var total=0L
+            var invalid=false
+            input.use { stream ->
+                val buffer=ByteArray(32*1024)
+                while(!invalid) {
+                    if(isCancelled() || Thread.currentThread().isInterrupted) {
+                        invalid=true
+                        break
+                    }
+                    val count=stream.read(buffer)
+                    if(count<0) break
+                    if(count==0) continue
+                    total+=count.toLong()
+                    if(total>published.byteCount) {
+                        invalid=true
+                        break
+                    }
+                    digest.update(buffer,0,count)
+                }
+            }
+            if(invalid || total!=published.byteCount) return false
+            val expected=ByteArray(32) { index ->
+                expectedHex.substring(index*2,index*2+2).toInt(16).toByte()
+            }
+            MessageDigest.isEqual(expected,digest.digest())
+        }catch(_:Exception) {
+            false
+        }
+    }
+
 }

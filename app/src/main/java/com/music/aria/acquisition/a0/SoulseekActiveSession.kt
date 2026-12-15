@@ -13,10 +13,11 @@ import com.music.aria.data.providers.ProviderRuntime
  * the previous authenticated transport. Never persist sockets or password data.
  */
 internal object SoulseekActiveSession {
-    private var epoch = 0L
+    @Volatile private var epoch = 0L
     private val sockets = mutableSetOf<Socket>()
     private val searchListeners = mutableSetOf<ServerSocket>()
     private val activeTransfers = mutableSetOf<A0ObservedCandidateHandoff>()
+    private val activeAutoTransfers = mutableSetOf<A0ServerAssociatedTransfer>()
 
     private var currentDownloadGate: ProviderPolicyGate? = null
     private var currentDownloadTicket: ProviderRequestTicket? = null
@@ -93,9 +94,47 @@ internal object SoulseekActiveSession {
     @Synchronized fun admitManualSession(gate: ProviderPolicyGate?): Long? =
         if (bindDownloadPermission(gate)) epoch else null
 
+    /** Capture permission at the queue boundary, not at a later worker. */
+    @Synchronized fun admitAutoSession(
+        gate: ProviderPolicyGate?, expectedGeneration: Long? = null,
+    ): Long? {
+        if (expectedGeneration != null && epoch != expectedGeneration) return null
+        if (!bindDownloadPermission(gate)) return null
+        return epoch.takeIf { expectedGeneration == null || it == expectedGeneration }
+    }
+
+    @Synchronized fun isDownloadSessionCurrent(expected: Long): Boolean =
+        epoch == expected && downloadAuthorized()
+
+    /**
+     * Keep the account-generation lock before the provider-gate lock during
+     * one synchronous queue commit. This is the same lock order as credential
+     * revocation (session -> gate), preventing a revoke/submit deadlock.
+     */
+    @Synchronized fun commitIfCurrentResult(expected:Long,action:()->Boolean):Boolean =
+        if(epoch==expected && downloadAuthorized()) action() else false
+
+    @Synchronized fun registerAutoTransfer(
+        transfer: A0ServerAssociatedTransfer, expectedGeneration: Long,
+    ): Boolean {
+        if (!isDownloadSessionCurrent(expectedGeneration)) {
+            transfer.cancel()
+            return false
+        }
+        activeAutoTransfers.add(transfer)
+        return true
+    }
+
+    @Synchronized fun detachAutoTransfer(transfer: A0ServerAssociatedTransfer) {
+        activeAutoTransfers.remove(transfer)
+    }
+
     @Synchronized fun generation(): Long = epoch
 
-    @Synchronized fun isCurrent(expected: Long): Boolean = epoch == expected
+    // Generation-only observation must not acquire the transport monitor.
+    // It is not DOWNLOAD authorization: irreversible operations still use
+    // isDownloadSessionCurrent/commitIfCurrent under the session lock.
+    fun isCurrent(expected: Long): Boolean = epoch == expected
 
     /**
      * Hold the generation gate only around A3's durable AVAILABLE commit.
@@ -158,15 +197,18 @@ internal object SoulseekActiveSession {
         // P/F transport can stay alive after the authenticated server socket
         // is no longer in use. Its own cancel closes both peer channels.
         val transfers = activeTransfers.toList()
+        val automatic = activeAutoTransfers.toList()
         val listeners = searchListeners.toList()
         val connections = sockets.toList()
         activeTransfers.clear()
+        activeAutoTransfers.clear()
         searchListeners.clear()
         sockets.clear()
         // Cancel outside the mutable-set iteration: closing a transfer may
         // synchronously detach itself from the active session. Close search
         // listeners too, so a pending accept cannot outlive the opt-out.
         transfers.forEach { runCatching { it.cancel() } }
+        automatic.forEach { runCatching { it.cancel() } }
         listeners.forEach { runCatching { it.close() } }
         connections.forEach { runCatching { it.close() } }
     }

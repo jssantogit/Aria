@@ -8,6 +8,16 @@ import android.net.Uri
 import com.music.aria.data.DebugLog as Log
 import androidx.core.content.ContextCompat
 import com.music.aria.data.model.Song
+import com.music.aria.BuildConfig
+import com.music.aria.acquisition.a0.A0AcquisitionDiagnostics
+import com.music.aria.acquisition.a0.A0AutoBatchExecutor
+import com.music.aria.acquisition.a0.A0AndroidAutoAcquisitionEngine
+import com.music.aria.acquisition.a0.A0AndroidAutoConsent
+import com.music.aria.acquisition.a0.SoulseekActiveSession
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
+import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.settings.DownloadQuality
 import com.music.aria.data.sources.SourceResolver
@@ -18,6 +28,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +46,7 @@ import kotlinx.serialization.json.Json
 import java.io.OutputStream
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 
 /** Where a track is between "not on this device" and "on it". */
 sealed interface DownloadState {
@@ -68,6 +82,28 @@ sealed interface DownloadState {
 object Downloads {
 
     private const val TAG = "BitChord"
+    internal const val SOULSEEK_MANUAL_REVIEW_ACTIVITY_CLASS =
+        "com.music.aria.acquisition.a0.A0RetainedCandidateReviewActivity"
+    internal const val EXTRA_MANUAL_REVIEW_SESSION =
+        "bitchord.soulseek.manual.review_session"
+    internal const val EXTRA_MANUAL_REVIEW_TOKEN =
+        "bitchord.soulseek.manual.review_token"
+    internal const val EXTRA_MANUAL_REVIEW_INDICES =
+        "bitchord.soulseek.manual.review_indices"
+    internal const val EXTRA_MANUAL_QUERY = "bitchord.soulseek.manual.query"
+    internal const val EXTRA_MANUAL_ALBUM = "bitchord.soulseek.manual.album"
+    internal const val EXTRA_MANUAL_DURATION_SECONDS =
+        "bitchord.soulseek.manual.duration_seconds"
+    internal const val EXTRA_BATCH_QUERIES = "bitchord.soulseek.batch.queries"
+    internal const val EXTRA_BATCH_ALBUMS = "bitchord.soulseek.batch.albums"
+    internal const val EXTRA_BATCH_DURATIONS = "bitchord.soulseek.batch.durations"
+
+    internal data class SoulseekManualReviewLaunch(
+        val sessionId:String,
+        val token:String,
+        val originalIndices:List<Int>,
+        val entries:List<SoulseekBatchPlan.Entry>,
+    )
     private const val KEY_SAVED_METADATA = "downloaded_tracks_metadata"
     private const val KEY_SAVED_COLLECTIONS = "downloaded_collections"
 
@@ -141,6 +177,213 @@ object Downloads {
      */
     private val running = LinkedHashMap<String, Job?>()
 
+    /** Transient request metadata shares the normal download queue, but NEVER
+     * treats its synthetic UI identifier as canonical recording identity.
+     * A3 owns the durable publication of physical local audio. */
+    private data class AutoRequest(
+        val entries:List<SoulseekBatchPlan.Entry>,
+        val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        val sourceSongs:List<Song>,
+        val sourceBrowseId:String?,
+        val downloadGeneration:Long,
+        val consentTicket:A0AndroidAutoConsent.Ticket,
+        val nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket?,
+    )
+    private val autoRequests=LinkedHashMap<String,AutoRequest>()
+    private val _nativeQueueActive=MutableStateFlow<Set<String>>(emptySet())
+    /** Native browse routes whose synthetic batch request is queued or running. */
+    internal val nativeQueueActive:StateFlow<Set<String>> = _nativeQueueActive.asStateFlow()
+
+    /** Must be called under [lock], alongside the authoritative AutoRequest removal. */
+    private fun removeAutoRequest(id:String) {
+        val removed=autoRequests.remove(id) ?: return
+        // A queued or completed request cannot retain a native source lease.
+        removed.nativeEvidence?.revoke()
+        val browseId=removed.sourceBrowseId ?: return
+        if(autoRequests.values.none { it.sourceBrowseId==browseId })
+            _nativeQueueActive.update { it-browseId }
+    }
+
+    /** Visible individual tracks, not the synthetic service-worker album ID. */
+    internal enum class AutoTrackStage {
+        WAITING, VERIFYING_SOURCE, SEARCHING, DOWNLOADING, SAVED, MANUAL_REVIEW,
+        CANCELLED, INTERRUPTED, ATTEMPT_FAILED, VERIFY_STORAGE,
+    }
+    internal data class AutoTrackRow(
+        val song:Song,
+        val stage:AutoTrackStage=AutoTrackStage.WAITING,
+    )
+    private val _autoTrackRows=
+        MutableStateFlow<Map<String,List<AutoTrackRow>>>(emptyMap())
+    internal val soulseekAutoTrackRows:StateFlow<Map<String,List<AutoTrackRow>>> =
+        _autoTrackRows.asStateFlow()
+
+    private fun autoTrackStage(status:A0AutoBatchExecutor.TrackStatus):AutoTrackStage=when(status) {
+        A0AutoBatchExecutor.TrackStatus.PUBLISHED ->
+            AutoTrackStage.SAVED
+        A0AutoBatchExecutor.TrackStatus.MANUAL_REVIEW ->
+            AutoTrackStage.MANUAL_REVIEW
+        A0AutoBatchExecutor.TrackStatus.ATTEMPT_FAILED ->
+            AutoTrackStage.ATTEMPT_FAILED
+        A0AutoBatchExecutor.TrackStatus.CANCELLED ->
+            AutoTrackStage.CANCELLED
+        A0AutoBatchExecutor.TrackStatus.RECONCILE ->
+            AutoTrackStage.VERIFY_STORAGE
+        A0AutoBatchExecutor.TrackStatus.NOT_STARTED ->
+            AutoTrackStage.INTERRUPTED
+    }
+
+    private fun updateAutoTrack(
+        sessionId:String,index:Int,stage:AutoTrackStage,
+    ) {
+        _autoTrackRows.update { current ->
+            val rows=current[sessionId] ?: return@update current
+            if(index !in rows.indices)return@update current
+            current+(sessionId to rows.mapIndexed { i,row ->
+                if(i!=index || row.stage==AutoTrackStage.SAVED)row
+                else if(row.stage==AutoTrackStage.VERIFY_STORAGE &&
+                    stage==AutoTrackStage.WAITING)row
+                else row.copy(stage=stage)
+            })
+        }
+    }
+
+    /** Cancellation of a claimed batch is NOT proof of physical rollback. */
+    private fun settleAutoTrackRows(sessionId:String,claimed:Boolean) {
+        _autoTrackRows.update { current ->
+            val rows=current[sessionId] ?: return@update current
+            current+(sessionId to rows.map { row ->
+                if(row.stage==AutoTrackStage.SAVED ||
+                    row.stage==AutoTrackStage.MANUAL_REVIEW)row
+                else row.copy(stage=if(claimed)
+                    AutoTrackStage.VERIFY_STORAGE else AutoTrackStage.CANCELLED)
+            })
+        }
+    }
+    /** Never couple duplicate physical P/F admission to a dismissible UI row. */
+    private val autoAttemptGuard=SoulseekAutoAttemptGuard()
+    /** One automatic release in flight even when four service workers run. */
+    private val autoMutex=Mutex()
+    /** Bounded results only in RAM, not a second download or peer-history store. */
+    private val _autoReviews=MutableStateFlow<Map<String,SoulseekAutoReviewPlan>>(emptyMap())
+    /** At most one manual recovery picker per session. Protected by lock. */
+    private val openManualReviews=SoulseekManualReviewLeaseGate()
+    private val _manualReviewBusy=MutableStateFlow(false)
+    internal val soulseekManualReviewBusy:StateFlow<Boolean> =
+        _manualReviewBusy.asStateFlow()
+    internal val soulseekAutoReviews:StateFlow<Map<String,SoulseekAutoReviewPlan>> =
+        _autoReviews.asStateFlow()
+
+    /** Reserve a one-use, process-local review lease for the exact remaining
+     * MANUAL_REVIEW slots. The Intent receives only their bounded display data.
+     */
+    internal fun reserveSoulseekManualReview(
+        sessionId:String,
+    ):SoulseekManualReviewLaunch? = synchronized(lock) {
+        if(sessionId.isBlank() || openManualReviews.hasOpen ||
+            autoRequests.isNotEmpty() || sessionId in running || sessionId in pending)
+            return@synchronized null
+        val plan=_autoReviews.value[sessionId] ?:return@synchronized null
+        if(!plan.manualAllowed || !plan.hasRetainedCandidates ||
+            plan.qualityProfile==null)return@synchronized null
+        val token=openManualReviews.reserve(sessionId) ?:return@synchronized null
+        _manualReviewBusy.value=true
+        SoulseekManualReviewLaunch(sessionId,token,
+            plan.manualIndices.toList(),plan.manualEntries.toList())
+    }
+
+    /** Release a reservation only if no Activity has consumed its token. */
+    internal fun cancelSoulseekManualReviewReservation(sessionId:String,token:String) {
+        synchronized(lock) {
+            if(openManualReviews.cancelUnclaimed(sessionId,token))
+                _manualReviewBusy.value=openManualReviews.hasOpen
+        }
+    }
+
+    /**
+     * Clear only the visual record, never the physical attempt fence.
+     * Do not erase a recovery report during its own A3 publication.
+     */
+    internal fun clearSoulseekAutoReviews():Boolean = synchronized(lock) {
+        if(openManualReviews.hasOpen)return@synchronized false
+        _autoReviews.value=emptyMap()
+        _autoTrackRows.value=emptyMap()
+        true
+    }
+
+    /** Verify the exactly pending slots before a new Activity may own the
+     * in-process recovery lease. A recreated/stale Intent has no authority.
+     */
+    internal fun validSoulseekManualReview(
+        sessionId:String,
+        token:String,
+        originalIndices:List<Int>,
+        entries:List<SoulseekBatchPlan.Entry>,
+    ):Boolean = synchronized(lock) {
+        if(_autoReviews.value[sessionId]?.matchesManualPayload(
+                originalIndices,entries)!=true)return@synchronized false
+        // A valid payload is necessary but never sufficient: consume exactly
+        // one use of the lease before the Activity can start a worker.
+        openManualReviews.claim(sessionId,token)
+    }
+
+    /**
+     * The Activity receives only a session/token in its Intent. Peer handles
+     * stay in RAM and are readable exclusively while that token is claimed.
+     * Never store them in savedInstanceState, diagnostics, or a second cache.
+     */
+    internal fun claimedSoulseekReviewPlan(
+        sessionId:String,token:String,
+    ):SoulseekAutoReviewPlan? = synchronized(lock) {
+        if(!openManualReviews.ownsClaimed(sessionId,token) ||
+            autoRequests.isNotEmpty() || sessionId in running ||
+            sessionId in pending)return@synchronized null
+        _autoReviews.value[sessionId]?.takeIf { it.manualAllowed }
+    }
+
+    internal fun claimedSoulseekReviewSong(
+        sessionId:String,token:String,originalIndex:Int,
+    ):Song? = synchronized(lock) {
+        if(!openManualReviews.ownsClaimed(sessionId,token))return@synchronized null
+        _autoTrackRows.value[sessionId]?.getOrNull(originalIndex)?.song
+    }
+
+    /** Only the originating Activity may release its lease after A3 exits. */
+    internal fun closeSoulseekManualReview(sessionId:String,token:String) {
+        synchronized(lock) {
+            if(openManualReviews.close(sessionId,token)) {
+                _manualReviewBusy.value=openManualReviews.hasOpen
+            }
+        }
+    }
+
+    /**
+     * A3 durable manual SAVE acknowledgement. No result may be created by a
+     * network claim or by simply pressing a button in the candidate picker.
+     */
+    internal fun confirmSoulseekManualPublication(
+        sessionId:String, originalIndex:Int, originalQuery:String,
+    ):Boolean {
+        while(true) {
+            val old=_autoReviews.value
+            val previous=old[sessionId] ?: return false
+            val next=previous.withManualPublication(
+                originalIndex,originalQuery) ?: return false
+            if(_autoReviews.compareAndSet(old,old + (sessionId to next))) {
+                updateAutoTrack(sessionId,originalIndex,AutoTrackStage.SAVED)
+                if(next.published==next.rows.size) {
+                    DownloadSession.done(sessionId)
+                    clear(sessionId)
+                }else {
+                    fail(sessionId,
+                        "${next.published} de ${next.rows.size} faixas salvas. " +
+                            "As demais faixas não foram salvas.")
+                }
+                return true
+            }
+        }
+    }
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         _saved.value = runCatching {
@@ -181,7 +424,7 @@ object Downloads {
         // A closed legacy route is safer than a cosmetic UI change: stale actions,
         // notification intents and permission callbacks may still call enqueue.
         DownloadSession.queued(song, from)
-        fail(song.videoId, "YouTube Music acquisition disabled; use manual Soulseek")
+        fail(song.videoId, "Download indisponível por esta rota. Use Soulseek.")
         return
         val id = song.videoId
         if (!AppSettings.downloadsAllowedNow) {
@@ -217,6 +460,166 @@ object Downloads {
     }
 
     /**
+     * Dedicated opt-in devDebug entrypoint: no search or transfer occurs here.
+     * Duplicate requests already queued for the same release are coalesced.
+     * An interrupted request is NEVER replayed after process restart.
+     */
+    internal fun enqueueSoulseekAuto(
+        context:Context,
+        entries:List<SoulseekBatchPlan.Entry>,
+        sourceSongs:List<Song> = emptyList(),
+        sourceBrowseId:String? = null,
+        expectedDownloadGeneration:Long? = null,
+        expectedConsent:A0AndroidAutoConsent.Ticket? = null,
+        nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket? = null,
+    ):Boolean {
+        val app=context.applicationContext
+        val captured=entries.map { it.copy() }
+        val capturedSongs=sourceSongs.toList()
+        if(!SoulseekAutoQueueAdmission.allowsSourceSongs(captured,capturedSongs)) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=SOURCE_IDENTITY_MISMATCH")
+            return false
+        }
+        if(!SoulseekAutoQueueAdmission.allowsNativeEditionRoute(
+                sourceBrowseId,expectedDownloadGeneration,captured)) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ROUTE_MISMATCH")
+            return false
+        }
+        if(sourceBrowseId==null && nativeEvidence!=null ||
+            sourceBrowseId!=null && nativeEvidence?.isCurrentFor(
+                sourceBrowseId,ProviderRuntime.gateOrNull(),captured,expectedDownloadGeneration,expectedConsent)!=true) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EVIDENCE_REQUIRED")
+            return false
+        }
+        val consentTicket=expectedConsent ?:if(sourceBrowseId==null)
+            A0AndroidAutoConsent.capture(app) else null
+        if(consentTicket==null || !A0AndroidAutoConsent.isCurrent(app,consentTicket)) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=CONSENT_REVISION_REQUIRED")
+            return false
+        }
+        val pilot=BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev"
+        val refusal=SoulseekAutoQueueAdmission.refusal(
+            captured,userRequested=true,optedIn=true,
+            devPilot=pilot,downloadsAllowed=AppSettings.downloadsAllowedNow)
+        if(refusal!=null) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=${refusal.name}")
+            return false
+        }
+        val quality=runCatching {
+            A0SoulseekQualityProfiles.snapshot(
+                AppSettings.downloadQualityProfile.value,
+                AppSettings.downloadCustomOptions.value)
+        }.getOrNull() ?: run {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=QUALITY_PROFILE_INVALID")
+            return false
+        }
+        if(captured.any { !it.matchesQuality(quality) }) {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=CANONICAL_QUALITY_CHANGED")
+            return false
+        }
+        val downloadGeneration=SoulseekActiveSession.admitAutoSession(
+            ProviderRuntime.gateOrNull(),expectedDownloadGeneration) ?: run {
+            Log.i(TAG,"soulseek_auto enqueue_refused reason=DOWNLOAD_PERMISSION_REQUIRED")
+            return false
+        }
+        val id="soulseek-auto:"+UUID.randomUUID().toString()
+        val album=if(captured.size>1 || captured.singleOrNull()?.prepared!=null)
+            captured.mapNotNull { it.album }.distinct().singleOrNull() else null
+        val firstSong=capturedSongs.firstOrNull()
+        val firstQuery=captured.first().query
+        val fallbackArtist=firstQuery.substringBefore(" - ", "").ifBlank { "Artista" }
+        val song=Song(
+            videoId=id,
+            title=if(captured.size==1)
+                firstSong?.title ?: firstQuery.substringAfter(" - ",firstQuery)
+                else album ?: firstSong?.albumName ?: "Álbum (${captured.size} faixas)",
+            artist=firstSong?.artist?.takeIf { it.isNotBlank() } ?: fallbackArtist,
+            thumbnailUrl=firstSong?.thumbnailUrl,
+            albumName=album ?: firstSong?.albumName,
+        )
+        var displacedReviews=emptyMap<String,SoulseekAutoReviewPlan>()
+        synchronized(lock) {
+            if(!A0AndroidAutoConsent.isCurrent(app,consentTicket))return false
+            // Do not overlap a manual recovery P/F with a new automatic batch.
+            if(openManualReviews.hasOpen) {
+                Log.i(TAG,"soulseek_auto enqueue_refused reason=MANUAL_REVIEW_ACTIVE")
+                return false
+            }
+            // The route itself can be remapped to disjoint canonical slots by
+            // a later observation. Never admit two concurrent jobs for one
+            // native route, even if the recording-level fences do not overlap.
+            if(sourceBrowseId!=null && autoRequests.values.any { it.sourceBrowseId==sourceBrowseId }) {
+                Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ALREADY_ACTIVE")
+                return false
+            }
+            // Even after the result is cleared, evicted or cancelled, do not
+            // automatically repeat the same canonical audio in this process.
+            if(!autoAttemptGuard.reserve(captured)) {
+                val why=autoAttemptGuard.refusal(captured)
+                Log.i(TAG,"soulseek_auto enqueue_refused reason=" +
+                    "${why?.name ?: "DUPLICATE_OR_CAPACITY"}" +
+                    " retained_reservations=${autoAttemptGuard.slotCount}")
+                return false
+            }
+            // Hide stale recovery pickers immediately. If Android refuses to
+            // start the service, restore these exact reports atomically.
+            val change=SoulseekAutoReviewSupersession.suppress(
+                _autoReviews.value,captured)
+            displacedReviews=change.displaced
+            _autoReviews.value=change.current
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration,consentTicket,nativeEvidence)
+            sourceBrowseId?.let { browseId -> _nativeQueueActive.update { it+browseId } }
+            _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
+                val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
+                    ?: Song(
+                        videoId=entry.trackId,
+                        title=entry.query.substringAfter(" - ",entry.query),
+                        artist=entry.query.substringBefore(" - ","Artista"),
+                        thumbnailUrl=firstSong?.thumbnailUrl,
+                        albumName=entry.album,
+                    )
+                AutoTrackRow(origin)
+            })
+            // Publish the queued state before a worker can claim the request.
+            _active.update { it + (id to DownloadState.Queued) }
+            sourceBrowseId?.let { markRequested(it,captured.map { entry -> entry.trackId }) }
+            DownloadSession.queued(song,album)
+            pending[id]=song
+        }
+        return runCatching {
+            ContextCompat.startForegroundService(
+                app,Intent(app,DownloadService::class.java))
+            true
+        }.getOrElse {
+            val (rolledBack,alreadyRunning)=synchronized(lock) {
+                val claimed=id in running
+                val stillPending=id in pending
+                if(SoulseekAutoCancellationPolicy.canRollbackRejectedServiceStart(
+                        stillPending=stillPending,alreadyClaimed=claimed)) {
+                    pending.remove(id)
+                    removeAutoRequest(id)
+                    autoAttemptGuard.rollback(captured)
+                    _autoReviews.value=SoulseekAutoReviewSupersession.restore(
+                        _autoReviews.value,displacedReviews)
+                    true to false
+                }else {
+                    // A service may already have dequeued this job even when
+                    // a second startForegroundService call was rejected.
+                    // Never clear its A3 fence or overwrite its live UI.
+                    false to claimed
+                }
+            }
+            if(rolledBack) {
+                Log.i(TAG,"soulseek_auto enqueue_refused reason=SERVICE_START_REJECTED")
+                fail(id,"Não foi possível iniciar o serviço de downloads.")
+            }
+            // If another Service claimed the job, the download was accepted.
+            // If it already settled, do not overwrite its authoritative row.
+            alreadyRunning
+        }
+    }
+
+    /**
      * Drop [videoId] from the queue, or stop it if it is one of the ones
      * running.
      *
@@ -226,17 +629,42 @@ object Downloads {
      * told to run is no longer wanted, and stops it on arrival.
      */
     fun cancel(videoId: String) {
-        val job = synchronized(lock) {
+        val (job,wasClaimed)=synchronized(lock) {
+            val claimed=videoId in running
+            val queued=videoId in pending
+            val auto=autoRequests[videoId]
+            if(auto!=null)settleAutoTrackRows(videoId,claimed)
+            // takeNext() and cancellation both hold this same lock. A request
+            // still pending cannot have created an A3 automatic reservation.
+            // Release only that process-local admission to permit another
+            // explicit tap; never release a claimed job or any durable A3 row.
+            if(auto!=null && SoulseekAutoCancellationPolicy.canReleaseQueuedIdentity(
+                    isAutomatic=videoId.startsWith("soulseek-auto:"),
+                    wasQueued=queued,wasClaimedByWorker=claimed)) {
+                autoAttemptGuard.rollback(auto.entries)
+            }
             pending.remove(videoId)
-            if (videoId !in running) return@synchronized null
-            running.remove(videoId)
+            removeAutoRequest(videoId)
+            if(!claimed)_autoReviews.update { it - videoId }
+            running.remove(videoId) to claimed
         }
         job?.cancel()
-        clear(videoId)
-        // A download the user called off is not something they need reminding to
-        // check on, so it leaves the manager rather than sitting in it as a
-        // permanent "cancelled" row.
-        DownloadSession.forget(videoId)
+        if(SoulseekAutoCancellationPolicy.retainWarning(
+                isAutomatic=videoId.startsWith("soulseek-auto:"),
+                wasClaimedByWorker=wasClaimed)) {
+            // Some siblings may already be A3 AVAILABLE. Cancelling is not
+            // permission to erase evidence of an incomplete album.
+            val reason="Automação cancelada: algumas faixas podem ter sido " +
+                "salvas. Confira a biblioteca antes de iniciar outro lote."
+            if(DownloadSession.interruptIfUnsettled(videoId,reason))
+                _active.update { it + (videoId to DownloadState.Failed(reason)) }
+            else clear(videoId)
+        }else {
+            clear(videoId)
+            // A queued-only or legacy cancellation has no partial A3 batch
+            // to reconcile in this UI and retains the old dismiss behavior.
+            DownloadSession.forget(videoId)
+        }
     }
 
     // ---- The record ---------------------------------------------------------
@@ -539,6 +967,17 @@ object Downloads {
      * still know it is already on the device. A stale id costs nothing: the
      * verification in [savedUri] prunes whichever one stops resolving.
      */
+    internal fun rememberSoulseekPublished(
+        song: Song,
+        published: A2LocalAudioPublisher.Published,
+    ) {
+        // Only called after the A3 durable publication succeeds.
+        require(published.contentUri.startsWith("content://") &&
+            published.byteCount > 0L) { "Expected confirmed A3 local publication" }
+        remember(song, song, Uri.parse(published.contentUri),
+            downloadFormat = published.mimeType)
+    }
+
     private fun remember(
         asked: Song,
         fetched: Song,
@@ -786,7 +1225,10 @@ object Downloads {
 
     /** [videoId] is finished, one way or another, and no longer holds a worker. */
     internal fun onIdle(videoId: String) {
-        synchronized(lock) { running.remove(videoId) }
+        synchronized(lock) {
+            running.remove(videoId)
+            removeAutoRequest(videoId)
+        }
     }
 
     /** Whether anything is still queued or in flight — see [DownloadService]'s workers. */
@@ -801,7 +1243,45 @@ object Downloads {
      * forever as already in flight.
      */
     internal fun onStopped() {
-        synchronized(lock) { running.clear() }
+        // onIdle may have drained autoRequests after cancelling its Job but
+        // before Service.onDestroy calls us. DownloadSession is the source
+        // of truth for any unfinished automatic report the user can still see.
+        val openAutoReports=DownloadSession.state.value.items
+            .filter { it.videoId.startsWith("soulseek-auto:") &&
+                !it.progress.settled }
+            .map { it.videoId }
+        val abandoned=synchronized(lock) {
+            // IMPORTANT: inspect running BEFORE clearing it. A work item
+            // still in pending cannot have reserved an A3 job; do not poison
+            // its in-memory identity fence when this Service disappears.
+            // Claimed/idle items may have started P/F or published content.
+            val unclaimed=SoulseekAutoCancellationPolicy.unclaimedOnServiceStop(
+                autoRequestIds=autoRequests.keys.toSet(),
+                pendingIds=pending.keys.toSet(),
+                runningIds=running.keys.toSet(),
+            )
+            unclaimed.forEach { id ->
+                autoRequests[id]?.let { autoAttemptGuard.rollback(it.entries) }
+            }
+            autoRequests.keys.forEach { id ->
+                settleAutoTrackRows(id,claimed=id !in unclaimed)
+            }
+            running.clear()
+            val ids=autoRequests.keys.toList()
+            ids.forEach { pending.remove(it) }
+            ids.forEach(::removeAutoRequest)
+            _nativeQueueActive.value=emptySet()
+            ids
+        }
+        (abandoned+openAutoReports).distinct().forEach { id ->
+            // runSoulseekAuto's cancellation handler may already have removed
+            // Downloads.active. The UI's unsettled session row, not active,
+            // is the authoritative indicator of unfinished work.
+            val reason="Interrompido: verifique a biblioteca antes de tentar novamente."
+            if(DownloadSession.interruptIfUnsettled(id,reason)) {
+                _active.update { it + (id to DownloadState.Failed(reason)) }
+            }
+        }
     }
 
     /**
@@ -830,6 +1310,14 @@ object Downloads {
      */
     internal suspend fun run(context: Context, song: Song) = withContext(Dispatchers.IO) {
         val id = song.videoId
+        val auto=synchronized(lock) { autoRequests[id] }
+        if(id.startsWith("soulseek-auto:")) {
+            // A cancel can remove the request between takeNext and run().
+            // Never fall through into the disabled conventional downloader.
+            if(auto!=null)runSoulseekAuto(context,id,auto)
+            else clear(id)
+            return@withContext
+        }
         // Set before the lookup, not after it. Resolving where a lossless track
         // comes from is the long part of a download, and leaving the row on
         // "Queued" for all of it reads as a queue that has stopped rather than
@@ -851,6 +1339,249 @@ object Downloads {
         } catch (e: Exception) {
             Log.w(TAG, "download failed for $id: ${e.message}", e)
             fail(id, e.friendly())
+        }
+    }
+
+    /**
+     * A service worker owns the whole serial auto batch (1..64 tracks).
+     * The same foreground notification and cancel path track this session.
+     * Any uncertain A3 commit requires manual reconciliation, never retry.
+     */
+    private suspend fun runSoulseekAuto(
+        context:Context,id:String,request:AutoRequest,
+    ) {
+        val job=currentCoroutineContext()[Job]
+        var unusedReservationConfirmed=false
+        var preReservationRefused=false
+        _active.update { it + (id to DownloadState.Running(0f)) }
+        DownloadSession.running(id,0f)
+        try {
+            autoMutex.withLock {
+                if(job?.isActive!=true)throw CancellationException()
+                val native=request.nativeEvidence
+                if(native!=null) {
+                    request.entries.indices.forEach { index ->
+                        updateAutoTrack(id,index,AutoTrackStage.VERIFYING_SOURCE)
+                    }
+                    val accepted=try {
+                        native.claim(
+                            request.sourceBrowseId,ProviderRuntime.gateOrNull(),
+                            request.entries,request.downloadGeneration,request.consentTicket,
+                        ) {
+                            job?.isActive==true &&
+                                A0AndroidAutoConsent.isCurrent(context.applicationContext,request.consentTicket) &&
+                                AppSettings.downloadsAllowedNow &&
+                                SoulseekActiveSession.isDownloadSessionCurrent(request.downloadGeneration)
+                        }
+                    }catch(cancelled:CancellationException) {
+                        synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
+                        throw cancelled
+                    }
+                    if(!accepted) {
+                        Log.i(TAG,"soulseek_auto native_worker_refused reason=" +
+                            (native.claimRefusal?.name ?: "UNKNOWN"))
+                        native.revoke()
+                        synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
+                        _autoTrackRows.update { current ->
+                            val rows=current[id] ?: return@update current
+                            current+(id to rows.map { row ->
+                                if(row.stage==AutoTrackStage.SAVED)row
+                                else row.copy(stage=AutoTrackStage.INTERRUPTED)
+                            })
+                        }
+                        fail(id,"Download não iniciado: a edição ou a autorização mudou.")
+                        return@withLock
+                    }
+                }
+                // Preserve only bounded peer claims eligible for explicit review.
+                // SoulseekAutoReviewPlan retains them in memory for MANUAL_REVIEW slots only.
+                val retainedManualChoices=linkedMapOf<Int,
+                    List<com.music.aria.acquisition.a0.A0ObservedCandidateHandoff.Choice>>()
+                val outcome=A0AndroidAutoAcquisitionEngine.run(
+                    context,request.entries,request.quality,
+                    userRequested=true,isCancelled={job?.isActive!=true},
+                    admittedGeneration=request.downloadGeneration,
+                    admittedConsent=request.consentTicket,
+                    sourceBrowseId=request.sourceBrowseId,
+                    nativeEvidence=request.nativeEvidence,
+                    sourceSongs=request.sourceSongs,
+                    onSlotSearching={index ->
+                        updateAutoTrack(id,index,AutoTrackStage.SEARCHING)
+                        Log.d(TAG,"soulseek_auto slot=$index searching")
+                    },
+                    onSlotTransferring={index ->
+                        updateAutoTrack(id,index,AutoTrackStage.DOWNLOADING)
+                        Log.d(TAG,"soulseek_auto slot=$index transferring")
+                    },
+                    onCandidateDecision={index,decision ->
+                        Log.d(TAG,"soulseek_auto slot=$index candidate_" +
+                            "status=${decision.status} reason=${decision.reason} " +
+                            "observed=${decision.examined} eligible=${decision.eligible}" +
+                            " rank_rejected=${decision.funnel.rankRejected}" +
+                            " preflight_rejected=${decision.funnel.preflightRejected}" +
+                            " album_rejected=${decision.funnel.albumRejected}" +
+                            " quality_rejected=${decision.funnel.qualityRejected}" +
+                            " tie_break=${decision.tieResolution.name}" +
+                            " tie_groups=${decision.tieGroups.coerceIn(0,512)}" +
+                            " ambiguity_clusters=${decision.ambiguity?.clusterCount ?: 0}" +
+                            " leading_sources=${decision.ambiguity?.leadingSources ?: 0}" +
+                            " competing_sources=${decision.ambiguity?.competingSources ?: 0}" +
+                            " rank_gap=${decision.ambiguity?.scoreGap ?: -1}" +
+                            " distinct_sizes=${decision.ambiguity?.distinctByteSizes ?: 0}" +
+                            " claim_dimensions=${decision.ambiguity?.leadingClaimDifferences
+                                ?.sortedBy { it.name }?.joinToString(",") { it.name }
+                                ?: "NONE"}" +
+                            " ${decision.rejectionDetails.summary()}")
+                    },
+                    onCohesionEvidence={index,evidence ->
+                        Log.d(TAG,"soulseek_auto_cohesion slot=$index" +
+                            " verdict=${evidence.reason.name}" +
+                            " covered=${evidence.coverage.coerceIn(0,64)}" +
+                            " runner_up=${evidence.runnerUpCoverage.coerceIn(0,64)}" +
+                            " cohorts=${evidence.cohorts.coerceIn(0,512)}")
+                    },
+                    onCacheEvidence={index,evidence ->
+                        Log.d(TAG,"soulseek_auto_cache slot=$index" +
+                            " action=${evidence.action.name}" +
+                            " observed=${evidence.observed.coerceIn(0,512)}" +
+                            " truncated=${evidence.truncated}" +
+                            " reason=${evidence.decisionReason?.name ?: "NONE"}" +
+                            " published_folders=${evidence.publishedFolderCount.coerceIn(0,64)}" +
+                            " same_peer_offers=${evidence.samePeerOffers.coerceIn(0,512)}" +
+                            " same_peer_folder_offers=${evidence.samePeerFolderOffers.coerceIn(0,512)}")
+                    },
+                    onSlotEvidence={index,choices ->
+                        try {
+                            val entry=request.entries.getOrNull(index)
+                            if(entry!=null) {
+                                val retained=com.music.aria.acquisition.a0.A0ManualReviewCandidatePolicy
+                                    .retain(entry,choices,request.quality)
+                                if(retained.isNotEmpty())retainedManualChoices[index]=retained
+                            }
+                        }catch(_:Exception) {}
+                    },
+                    onSlotResolved={index,status ->
+                        Log.d(TAG,"soulseek_auto slot=$index settled=$status")
+                        val stage=autoTrackStage(status)
+                        updateAutoTrack(id,index,stage)
+                        if(job?.isActive==true) {
+                            // Fraction means resolved album slots, NOT byte
+                            // progress: discovery may still be searching.
+                            val fraction=(index+1).toFloat()/request.entries.size
+                            _active.update {
+                                it + (id to DownloadState.Running(fraction))
+                            }
+                            DownloadSession.running(id,fraction)
+                        }
+                    },
+                    onPreReservationRefused={
+                        synchronized(lock) { autoAttemptGuard.rollback(request.entries) }
+                        preReservationRefused=true
+                    },
+                    onUnusedSlotsReleased={trackIds ->
+                        // The engine reports only A3-committed removals.
+                        // Preserve every other in-memory duplicate fence.
+                        synchronized(lock) {
+                            autoAttemptGuard.rollback(request.entries.filter {
+                                it.trackId in trackIds
+                            })
+                        }
+                    },
+                    onUnusedReservationReleased={
+                        // Called after A3's all-REQUESTED durable commit, even
+                        // if discovery was interrupted by an exception. The
+                        // current process may accept another explicit tap.
+                        synchronized(lock) {
+                            autoAttemptGuard.rollback(request.entries)
+                        }
+                        unusedReservationConfirmed=true
+                    },
+                )
+                val report=outcome.batch
+                // Refused or interrupted reports may not emit every callback.
+                report.results.forEachIndexed { index,status ->
+                    updateAutoTrack(id,index,autoTrackStage(status))
+                }
+                // A compact end-of-batch checkpoint remains useful if early
+                // phase events were evicted from the in-memory debug ring.
+                Log.d(TAG,"soulseek_auto_summary diagnostic_schema=2" +
+                    " requested=${request.entries.size}" +
+                    " searches=${outcome.searches}" +
+                    " folder_queries=${outcome.folderQueries}" +
+                    " empty_searches=${outcome.noReplySearches}" +
+                    " max_empty_streak=${outcome.longestNoReplyStreak}" +
+                    " screened_searches=${outcome.screenedOutSearches}" +
+                    " rejected_queries=${outcome.rejectedQueries}" +
+                    " suppressed_offers=${outcome.suppressedOffers}" +
+                    " attempts=${report.attempts}" +
+                    " published=${report.published}" +
+                    " review=${report.results.count {
+                        it==A0AutoBatchExecutor.TrackStatus.MANUAL_REVIEW }}" +
+                    " reconcile=${report.needsReconciliation}" +
+                    " attempt_failed=${report.attemptFailures}" +
+                    " cancelled=${report.cancelled}" +
+                    " unused_reservation_released=${outcome.unusedReservationReleased}")
+                if(job?.isActive!=true)throw CancellationException()
+                val review=SoulseekAutoReviewPlan.from(
+                    request.entries,report.results,retainedManualChoices.toMap(),
+                    qualityProfile=request.quality)
+                if(review==null) {
+                    fail(id,"Resultado incompleto: confira a biblioteca antes de tentar novamente.")
+                    return@withLock
+                }
+                _autoReviews.update { prior ->
+                    (prior + (id to review)).entries.toList().takeLast(24)
+                        .associate { it.key to it.value }
+                }
+                when {
+                    preReservationRefused ->
+                        fail(id,"Download não iniciado. Confira a conta, a rede e o destino dos downloads.")
+                    outcome.unusedReservationReleased ->
+                        fail(id,"Nenhuma transferência foi iniciada. " +
+                            "Toque em Baixar novamente para repetir a busca.")
+                    report.published==request.entries.size -> {
+                        DownloadSession.done(id)
+                        clear(id)
+                    }
+                    report.needsReconciliation>0 ->
+                        fail(id,"Publicação incerta: verifique a biblioteca antes de tentar novamente.")
+                    report.cancelled>0 ->
+                        fail(id,"Automação interrompida; confira as faixas restantes.")
+                    report.attemptFailures>0 ->
+                        fail(id,"${report.published} de ${request.entries.size} faixas salvas. " +
+                            "Uma tentativa falhou e permanece protegida no A3. " +
+                            "Confira a biblioteca antes de repetir.")
+                    else -> fail(id,
+                        "${report.published} de ${request.entries.size} faixas salvas. " +
+                            "Não foi encontrada uma correspondência segura para as demais.")
+                }
+            }
+        }catch(e:CancellationException) {
+            // User cancellation already marks rows CANCELLED. A provider-policy
+            // revocation or service stop during the new source checkpoint must
+            // not leave the UI stuck at "Verificando edição".
+            _autoTrackRows.update { current ->
+                val rows=current[id] ?: return@update current
+                current+(id to rows.map { row ->
+                    if(row.stage==AutoTrackStage.VERIFYING_SOURCE)
+                        row.copy(stage=AutoTrackStage.INTERRUPTED) else row
+                })
+            }
+            clear(id)
+            throw e
+        }catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {
+            Log.d(TAG,"soulseek_auto_summary aborted=A3_IDENTITY_RESERVED")
+            fail(id,"Esta faixa ou lançamento já tem uma tentativa registrada. " +
+                "Confira a biblioteca antes de baixar novamente.")
+        }catch(error:Exception) {
+            Log.d(TAG,"soulseek_auto_summary aborted=" +
+                "${A0AcquisitionDiagnostics.fault(error).name}" +
+                " unused_reservation_released=$unusedReservationConfirmed")
+            fail(id,if(unusedReservationConfirmed)
+                "Busca interrompida antes de iniciar a transferência. " +
+                    "Você pode tocar em Baixar novamente para pesquisar."
+            else
+                "Download interrompido; confira a biblioteca antes de tentar novamente.")
         }
     }
 
@@ -1104,7 +1835,7 @@ object Downloads {
         @Suppress("UNUSED_PARAMETER") track: Song,
         @Suppress("UNUSED_PARAMETER") quality: DownloadQuality,
     ): Route = throw UnsupportedOperationException(
-        "Legacy HTTP and YouTube download routes are retired; Soulseek uses the candidate picker",
+        "Legacy HTTP and YouTube download routes are retired; Soulseek uses the automatic queue",
     )
 
     /**

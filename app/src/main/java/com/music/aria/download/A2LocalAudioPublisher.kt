@@ -15,7 +15,7 @@ import java.security.MessageDigest
  * NOT proof that Android can decode the complete content.
  */
 internal object A2LocalAudioPublisher {
-    private const val MAX_BYTES=64L*1024L*1024L
+    private const val MAX_BYTES=com.music.aria.acquisition.a0.A0ObservedTransferLimits.MAX_AUDIO_BYTES
     private val DIGEST=Regex("[0-9a-fA-F]{64}")
     private val BAD_NAME=Regex("""[\\/:*?"<>|\u0000-\u001f\u007f]""")
 
@@ -32,11 +32,15 @@ internal object A2LocalAudioPublisher {
         fun createPending(name:String,mime:String):PendingDestination
     }
     interface PendingDestination {
+        /** Initial provider URI for this pending item, available before visibility. */
+        fun recoveryUri():String
+        /** Best-known identity after a provider operation, even if it throws. */
+        fun currentUri():String=recoveryUri()
         fun openStream():OutputStream
         /** Make file visible only when the copy has been checked and closed. */
         fun publish():String
-        /** Idempotent best-effort removal, even after a failed publish. */
-        fun abort()
+        /** True only when the exact pending item was positively removed. */
+        fun abort():Boolean
     }
 
     /** Deliberate flat layout; any hierarchical path is rejected before writing. */
@@ -46,7 +50,12 @@ internal object A2LocalAudioPublisher {
         expectedBytes:Long,
         observedSha256Hex:String,
         destination:DestinationFactory,
-        isCancelled:()->Boolean={false}
+        onDestinationReserved:(String)->Unit={},
+        onDestinationIdentityChanged:(String,String)->Unit={_,_->
+            throw IOException("A2 changed provider identity requires durable reconciliation")
+        },
+        onDestinationAborted:(String)->Unit={},
+        isCancelled:()->Boolean={false},
     ):Published {
         require(fileName.length in 1..180 && fileName.trim()==fileName &&
             fileName !in setOf(".","..") && !BAD_NAME.containsMatchIn(fileName) &&
@@ -59,16 +68,34 @@ internal object A2LocalAudioPublisher {
             throw IOException("A2 private receipt byte count is not valid")
         }
         if(isCancelled())throw IOException("A2 publication cancelled")
-        val header=ByteArray(16)
-        source.inputStream().use { input ->
-            if(input.read(header)!=header.size)
-                throw IOException("A2 incomplete audio header")
+        val header=ByteArray(128)
+        val count=source.inputStream().use { input ->
+            var read=0
+            while(read<header.size) {
+                val n=input.read(header,read,header.size-read)
+                if(n<0)break
+                if(n==0)continue
+                read+=n
+            }
+            read
         }
-        val mime=classify(header,fileName)
+        if(count<16)throw IOException("A2 incomplete audio header")
+        val mime=classify(header.copyOf(count),fileName)
             ?: throw IOException("A2 unsupported audio signature or extension")
         val pending=destination.createPending(fileName,mime)
         var published=false
+        var reservedUri:String?=null
         try {
+            val recoveryUri=pending.recoveryUri()
+            if(!recoveryUri.startsWith("content://"))
+                throw IOException("A2 pending destination did not expose a recoverable content URI")
+            // This durable callback must finish BEFORE any provider-visible
+            // publication. MediaStore retains this identity. SAF providers may
+            // replace the document ID on rename; if that new URI is observed it
+            // is persisted as an alias. A crash before alias persistence remains
+            // uncertain and is fenced from retry, never treated as absent.
+            onDestinationReserved(recoveryUri)
+            reservedUri=recoveryUri
             val digest=MessageDigest.getInstance("SHA-256")
             var total=0L
             source.inputStream().buffered().use { input ->
@@ -96,13 +123,32 @@ internal object A2LocalAudioPublisher {
             }
             if(!observedDigest.equals(observedSha256Hex,ignoreCase=true))
                 throw IOException("A2 private receipt SHA-256 mismatch")
-            val uri=pending.publish()
+            val uri=try {
+                pending.publish()
+            }catch(error:Exception) {
+                val observed=runCatching { pending.currentUri() }.getOrNull()
+                if(observed!=null && observed!=recoveryUri && observed.startsWith("content://"))
+                    onDestinationIdentityChanged(recoveryUri,observed)
+                throw error
+            }
             if(!uri.startsWith("content://"))
                 throw IOException("A2 published destination did not return a content URI")
+            if(uri!=recoveryUri) {
+                // SAF providers may replace the document ID on rename. Record
+                // the returned identity before refusing AVAILABLE; if this
+                // write fails, the original reservation still fences retries.
+                onDestinationIdentityChanged(recoveryUri,uri)
+                throw IOException("A2 provider changed the reserved destination identity during publication")
+            }
             published=true
             return Published(uri,total,observedDigest,mime)
         }finally{
-            if(!published)runCatching { pending.abort() }
+            if(!published) {
+                val removed=runCatching { pending.abort() }.getOrDefault(false)
+                if(removed)reservedUri?.let { uri ->
+                    runCatching { onDestinationAborted(uri) }
+                }
+            }
         }
     }
 
@@ -111,9 +157,26 @@ internal object A2LocalAudioPublisher {
         val marker={at:Int,text:String->
             header.copyOfRange(at,at+text.length).contentEquals(text.toByteArray(Charsets.US_ASCII))
         }
+        val oggCodec=if(extension in setOf("opus","ogg"))
+            com.music.aria.acquisition.a0.A0LocalAudioHeaderEvidence
+                .inspect(header)?.codec else null
         return when {
+            extension=="opus" &&
+                oggCodec==com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent.Codec.OPUS ->
+                    "audio/opus"
+            extension=="ogg" &&
+                oggCodec==com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent.Codec.VORBIS ->
+                    "audio/ogg"
             extension=="wav" && marker(0,"RIFF") && marker(8,"WAVE")->"audio/x-wav"
             extension=="flac" && marker(0,"fLaC")->"audio/flac"
+            // ADTS AAC only; this does NOT grant ISO-BMFF .m4a/ALAC support.
+            // Validate sync, layer, sample-rate index and 13-bit frame size.
+            extension=="aac" && (header[0].toInt() and 255)==0xff &&
+                (header[1].toInt() and 0xf6)==0xf0 &&
+                (header[2].toInt() and 0x3c)!=0x3c &&
+                (((header[3].toInt() and 3) shl 11) or
+                    ((header[4].toInt() and 255) shl 3) or
+                    ((header[5].toInt() and 0xe0) ushr 5))>=7 -> "audio/aac"
             extension=="mp3" && marker(0,"ID3")->"audio/mpeg"
             // MPEG frame sync: 11 set bits, valid version, layer, bitrate and rate.
             extension=="mp3" && (header[0].toInt() and 255)==0xff &&
