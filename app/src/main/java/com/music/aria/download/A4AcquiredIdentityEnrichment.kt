@@ -134,12 +134,9 @@ internal object A4AcquiredIdentityEnrichment {
         var attempted=0
         var linked=0
         var visited=0
-        val inspectedAssets=mutableSetOf<String>()
-        val trustedAssets=providers.associateWith { mutableSetOf<String>() }
-        fun countTrusted(local:Snapshot) {
-            inspectedAssets.add(local.asset.id)
-            local.completed.forEach { trustedAssets[it]?.add(local.asset.id) }
-        }
+        val coverage=A4AcquiredCoverageWindow(providers)
+        var unresolvedReceipts=0
+        var unavailableReceipts=0
         val deadline=android.os.SystemClock.elapsedRealtime()+7*60_000L
         // Rotate the bounded work window across process restarts. Otherwise
         // permanently unavailable early rows can starve later downloads.
@@ -160,12 +157,24 @@ internal object A4AcquiredIdentityEnrichment {
             val hasCatalog=catalog!=null
             val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it,hasCatalog) }
                 .distinctBy { it.asset.id }
-            var local=candidates.singleOrNull() ?:continue
-            countTrusted(local)
+            var local=candidates.singleOrNull()
+            if(local==null) { unresolvedReceipts++;continue }
+            coverage.indexed(local.asset.id)
+            // Even a fully enriched row needs current receipt integrity before
+            // it contributes to measured provider coverage. A stale Room
+            // snapshot alone cannot count a deleted or externally edited file.
+            val initialToken=verifyLocal(context,ledger,entry,local)
+            if(initialToken==null || (hasCatalog && initialToken.assetFingerprint!=local.fingerprint)) {
+                unavailableReceipts++
+                coverage.invalidate(local.asset.id)
+                continue
+            }
             if(hasCatalog && request!=null && catalog!=null) {
                 if(local.embeddedMbid?.let { it!=request.recordingMbid }==true) {
+                    coverage.invalidate(local.asset.id)
                     trace("requested_recording_conflict");continue
                 }
+                coverage.verified(local.asset.id,local.completed)
                 val origin=buildList {
                     add(CatalogLibraryTrackReference("musicbrainz",request.recordingMbid,
                         catalog.title,catalog.artist,catalog.durationMs))
@@ -184,7 +193,7 @@ internal object A4AcquiredIdentityEnrichment {
                     // The actual receipt and immutable admitted source slot
                     // remain the authority, even when the source is disabled.
                     attempted++
-                    val token=verifyLocal(context,ledger,entry,local) ?:continue
+                    val token=initialToken
                     for(reference in origin) {
                         currentCoroutineContext().ensureActive()
                         val saved=attempt {
@@ -193,13 +202,17 @@ internal object A4AcquiredIdentityEnrichment {
                         }==true
                         if(saved) {
                             linked++
-                            trustedAssets[reference.providerKey]?.add(local.asset.id)
+                            coverage.linked(local.asset.id,reference.providerKey)
                         } else if(reference.providerKey=="musicbrainz")break
                     }
                     local=snapshot(db,local.asset.uri,true) ?:continue
-                    countTrusted(local)
+                    if(local.fingerprint!=initialToken.assetFingerprint) {
+                        coverage.invalidate(local.asset.id)
+                        continue
+                    }
+                    coverage.verified(local.asset.id,local.completed)
                 }
-            }
+            } else coverage.verified(local.asset.id,local.completed)
             if(!AppSettings.downloadsAllowedNow)continue
             val missing=providers.filter { it !in local.completed }
             if(missing.isEmpty())continue
@@ -233,6 +246,7 @@ internal object A4AcquiredIdentityEnrichment {
             // Recording if the independently read tags contradict the request.
             if(entry.canonicalRequestDigest!=null &&
                 !ledger.matchesPublishedRecording(entry.id,anchor.musicBrainzId)) {
+                coverage.invalidate(local.asset.id)
                 trace("requested_recording_conflict")
                 eligible.forEach(::failed)
                 continue
@@ -268,7 +282,9 @@ internal object A4AcquiredIdentityEnrichment {
             // Hash the actual published URI again after remote discovery,
             // outside Room. No mutation of the audio or its publication state.
             val receipt=verifyLocal(context,ledger,entry,local)
-            if(receipt==null) {
+            if(receipt==null || (hasCatalog && receipt.assetFingerprint!=local.fingerprint)) {
+                unavailableReceipts++
+                coverage.invalidate(local.asset.id)
                 trace("receipt_unavailable_or_changed")
                 observed.map { it.second.reference.providerKey }.distinct().forEach(::failed)
                 continue
@@ -288,22 +304,19 @@ internal object A4AcquiredIdentityEnrichment {
                 }==true
                 if(success) {
                     linked++
-                    trustedAssets[reference.providerKey]?.add(local.asset.id)
+                    coverage.linked(local.asset.id,reference.providerKey)
                     succeeded(reference.providerKey)
                 } else if(current(readLease))failed(reference.providerKey)
             }
         }
-        // The denominator is the distinct, currently indexed assets inspected
-        // in this bounded window, not the entire local library or ledger.
-        // Unresolved receipts are visible separately; do not claim global coverage.
+        // Coverage uses only distinct receipt-verified assets in this window.
+        // Report indexed and unresolved receipts separately; never imply global coverage.
         trace("pass_completed",attempted,linked,mapOf(
             "available_receipts" to entries.size.toString(),
             "visited_receipts" to visited.toString(),
-            "inspected_assets" to inspectedAssets.size.toString(),
-            "trusted_musicbrainz" to trustedAssets.getValue("musicbrainz").size.toString(),
-            "trusted_apple_music_web" to trustedAssets.getValue("apple_music_web").size.toString(),
-            "trusted_itunes" to trustedAssets.getValue("itunes").size.toString(),
-        ))
+            "unresolved_receipts" to unresolvedReceipts.toString(),
+            "unavailable_receipts" to unavailableReceipts.toString(),
+        )+coverage.metrics())
     }
 
     private suspend fun verifyLocal(context:Context,ledger:A3AcquisitionLedger,
@@ -354,4 +367,32 @@ internal data class A4IdentityRetry(
             return A4IdentityRetry(fingerprint,failures,time)
         }
     }
+}
+
+/** Per-pass measurements; a cached alias cannot count without a current
+ * verified receipt. Invalidating an asset removes it from every numerator.
+ */
+internal class A4AcquiredCoverageWindow(private val providers:List<String>) {
+    private val indexed=mutableSetOf<String>()
+    private val verified=mutableSetOf<String>()
+    private val trusted=providers.associateWith { mutableSetOf<String>() }
+    fun indexed(asset:String) { indexed.add(asset) }
+    fun verified(asset:String,completed:Set<String>) {
+        indexed.add(asset)
+        verified.add(asset)
+        trusted.forEach { (provider,assets) ->
+            if(provider in completed)assets.add(asset) else assets.remove(asset)
+        }
+    }
+    fun linked(asset:String,provider:String) {
+        if(asset in verified)trusted[provider]?.add(asset)
+    }
+    fun invalidate(asset:String) {
+        verified.remove(asset)
+        trusted.values.forEach { it.remove(asset) }
+    }
+    fun metrics():Map<String,String> = mapOf(
+        "inspected_assets" to indexed.size.toString(),
+        "verified_assets" to verified.size.toString(),
+    )+trusted.map { (provider,assets) -> "trusted_"+provider to assets.size.toString() }
 }
