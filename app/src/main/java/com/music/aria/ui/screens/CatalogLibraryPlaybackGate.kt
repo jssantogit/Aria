@@ -76,6 +76,7 @@ internal class CatalogLibraryPlaybackGate(
     private val planner: CanonicalCollectionIntentPlanner,
     private val provisionalLocalRecordingId: suspend (CatalogLibraryTrackReference) -> String? = { null },
     private val traceOutcome: (String) -> Unit = {},
+    private val resolveBatch: (suspend (List<CatalogLibraryTrackReference>) -> List<String?>)? = null,
 ) {
     suspend fun plan(
         reference: CatalogLibraryTrackReference,
@@ -149,13 +150,8 @@ internal class CatalogLibraryPlaybackGate(
                 it.title == reference.title && it.artist == reference.artist
             }
         }
-        val memo = mutableMapOf<CatalogLibraryTrackReference, String?>()
-        val resolved = references.map { reference ->
-            if (reference !in memo) {
-                memo[reference] = resolve(reference)
-            }
-            memo[reference]
-        }
+        val memo = resolveDistinct(references)
+        val resolved = references.map { memo[it] }
         if (selectedIndex != null && (selectedIndex !in resolved.indices ||
                 (resolved[selectedIndex] == null && previewAt(selectedIndex) == null))) {
             traceOutcome("selected_unlinked")
@@ -184,11 +180,11 @@ internal class CatalogLibraryPlaybackGate(
         // an earlier identity while we were planning the queue. Never submit
         // a stale selection, even if its audio asset still exists.
         val selectedIds = selected.mapTo(HashSet()) { it.recordingId }
-        for ((reference, id) in memo) {
-            if (id != null && id in selectedIds && resolve(reference) != id) {
-                traceOutcome("identity_changed")
-                return null
-            }
+        val recheck = memo.filterValues { it != null && it in selectedIds }
+        val verified = resolveDistinct(recheck.keys.toList())
+        if (recheck.any { (reference, id) -> verified[reference] != id }) {
+            traceOutcome("identity_changed")
+            return null
         }
         // Only the suffix is inserted after the selected song in the existing queue.
         // The availability count, however, always describes the complete source membership.
@@ -241,6 +237,16 @@ internal class CatalogLibraryPlaybackGate(
     }
 
     private data class MixedOccurrence(val local: CanonicalCollectionSelection?, val preview: Song?)
+
+    private suspend fun resolveDistinct(references: List<CatalogLibraryTrackReference>): Map<CatalogLibraryTrackReference, String?> {
+        val distinct = references.distinct()
+        val valid = distinct.filter { safePart(it.providerKey) && safePart(it.externalId) }
+        val batch = resolveBatch
+        val resolved = if (batch != null && valid.isNotEmpty()) batch(valid) else valid.map { resolve(it) }
+        // A malformed batch cannot grant playback to another reference.
+        if (resolved.size != valid.size) return emptyMap()
+        return valid.zip(resolved.map { it?.takeIf(::safePart) }).toMap()
+    }
 
     private suspend fun resolve(reference: CatalogLibraryTrackReference): String? {
         if (!safePart(reference.providerKey) || !safePart(reference.externalId)) return null

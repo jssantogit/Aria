@@ -803,6 +803,7 @@ internal fun catalogLibraryPlaybackGate(context: Context): CatalogLibraryPlaybac
     return CatalogLibraryPlaybackGate(
         trustedRecordingId = identity::trustedRecordingId,
         provisionalLocalRecordingId = identity::resolveLocalRecordingId,
+        resolveBatch = identity::resolveCollection,
         browseSelected = { ids -> currentCanonicalBrowse(context, ids) },
         planner = CanonicalCollectionIntentPlanner(androidCanonicalQueueResolver(context)),
         traceOutcome = { reason -> Diagnostics.event(
@@ -854,6 +855,7 @@ private fun rememberIndexedCatalogLibraryCollectionIntentAction(
             val request = generation.value + 1L
             generation.value = request
             scope.launch {
+                val started = android.os.SystemClock.elapsedRealtime()
                 val result = try {
                     withContext(Dispatchers.IO) {
                         gate.planCollection(
@@ -869,6 +871,17 @@ private fun rememberIndexedCatalogLibraryCollectionIntentAction(
                     null
                 }
                 if (generation.value != request || !isCurrent()) return@launch
+                Diagnostics.event(
+                    category = DiagnosticCategory.CATALOG,
+                    name = "catalog_library_collection_timing_v1",
+                    metadata = mapOf(
+                        "loaded" to references.size.toString(),
+                        "local" to (result?.availableCount ?: 0).toString(),
+                        "preview" to (result?.previewCount ?: 0).toString(),
+                        "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - started).toString(),
+                        "outcome" to if (result == null) "unavailable" else "planned",
+                    ),
+                )
                 if (result == null) {
                     onUnavailable()
                 } else {

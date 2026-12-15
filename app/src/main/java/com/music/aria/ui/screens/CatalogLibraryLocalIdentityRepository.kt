@@ -70,8 +70,30 @@ internal class CatalogLibraryLocalIdentityRepository(
             selected
         }
 
+    /** Candidate windows only live inside a bounded Room transaction. A
+     * second validation pass starts with a fresh cache and fresh evidence. */
+    private class CandidateWindows {
+        val durations = mutableMapOf<Long, List<SpotifyCanonicalAssetCandidate>>()
+        val albums = mutableMapOf<Pair<String, Int?>, List<SpotifyCanonicalAssetCandidate>>()
+    }
+
+    suspend fun resolveCollection(references: List<CatalogLibraryTrackReference>): List<String?> =
+        references.chunked(16).flatMap { chunk ->
+            database.withTransaction {
+                val windows = CandidateWindows()
+                chunk.map { reference ->
+                    trustedRecordingId(reference) ?: resolveLocalRecordingId(reference, windows)
+                }
+            }
+        }
+
     suspend fun resolveLocalRecordingId(reference: CatalogLibraryTrackReference): String? =
-        database.withTransaction {
+        resolveLocalRecordingId(reference, null)
+
+    private suspend fun resolveLocalRecordingId(
+        reference: CatalogLibraryTrackReference,
+        windows: CandidateWindows?,
+    ): String? = database.withTransaction {
             // A canonical claim is handled by trustedRecordingId. A persisted
             // source alias that failed trust is a conflict, not permission to
             // select another title-matching recording.
@@ -185,16 +207,20 @@ internal class CatalogLibraryLocalIdentityRepository(
             }
             val duration = reference.durationMs?.takeIf { it > 0 }
             val album = reference.albumTitle?.trim()?.takeIf { it.isNotEmpty() }
-            val candidates = if (duration != null) dao.catalogLibraryDurationCandidates(
-                (duration - 2_000L).coerceAtLeast(1L),
-                duration.coerceAtMost(Long.MAX_VALUE - 2_000L) + 2_000L,
-            ) else emptyList()
+            val candidates = if (duration != null) {
+                windows?.durations?.get(duration) ?: dao.catalogLibraryDurationCandidates(
+                    (duration - 2_000L).coerceAtLeast(1L),
+                    duration.coerceAtMost(Long.MAX_VALUE - 2_000L) + 2_000L,
+                ).also { windows?.durations?.put(duration, it) }
+            } else emptyList()
             val durationMatch = if (duration != null) uniqueCatalogLocalMetadataRecording(
                 reference, candidates, candidateLimit = MAX_METADATA_CANDIDATES,
             ) else null
-            val albumCandidates = if (durationMatch == null && album != null)
-                dao.catalogLibraryAlbumCandidates(album, reference.trackNumber)
-            else emptyList()
+            val albumCandidates = if (durationMatch == null && album != null) {
+                val key = album to reference.trackNumber
+                windows?.albums?.get(key) ?: dao.catalogLibraryAlbumCandidates(album, reference.trackNumber)
+                    .also { windows?.albums?.put(key, it) }
+            } else emptyList()
             if (albumCandidates.size >= MAX_METADATA_CANDIDATES) {
                 trace("album_candidate_limit")
                 return@withTransaction null
