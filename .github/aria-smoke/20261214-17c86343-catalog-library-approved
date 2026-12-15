@@ -1,0 +1,4 @@
+Candidate: 17c86343bbdeaabcde960b6f13797ad6766ba544
+Consolidated Android CI: 49436760111 (attempt 2, success)
+Scope: second private signed smoke APK, existing authenticated Aria-Index only; no publication or merge.
+Continuation: maintainer confirmed Green and previously authorized continuing the smoke workflow.
