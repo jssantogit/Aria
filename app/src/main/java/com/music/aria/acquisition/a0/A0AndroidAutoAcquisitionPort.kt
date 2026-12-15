@@ -184,6 +184,7 @@ internal class A0AndroidAutoAcquisitionPort(
         A0AcquisitionDiagnostics.emit(diagnosticScope,
             A0AcquisitionDiagnostics.Phase.A3_PUBLISH)
         var destinationAttempted=false
+        var preparedTags:com.music.aria.download.A4PrivateFlacTags.Prepared?=null
         return try {
             requireCanonicalCurrent()
             val storage=sourceEntry?.takeIf { it.prepared!=null }?.let { entry ->
@@ -214,6 +215,10 @@ internal class A0AndroidAutoAcquisitionPort(
                 val finalReference=assigned.applyTo(classified)
                 if(!com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,finalReference))
                     throw IOException("A4 catalog publication reference not durable")
+                preparedTags=com.music.aria.download.A4PrivateFlacTags.prepare(
+                    receipt,safeName.substringAfterLast('.'),finalReference) { revoked(isCancelled) }
+                Log.d("BitChord","a4_physical_tags scope=$diagnosticScope result="+
+                    (if(preparedTags!=null) "prepared_flac" else "original_bytes"))
                 com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
                     finalReference.title,finalReference.track,finalReference.disc,
                     safeName.substringAfterLast('.'),assigned.directories)
@@ -224,12 +229,16 @@ internal class A0AndroidAutoAcquisitionPort(
                 com.music.aria.download.A4UnresolvedStoragePlan.from(entry,sourceSong,
                     safeName.substringAfterLast('.'))
             } ?:throw IOException("A4 missing explicit storage context")
+            if(revoked(isCancelled))throw IOException("A4 publication cancelled")
+            requireCanonicalCurrent()
+            val derived=preparedTags
             destinationAttempted=true
             val published=A3AndroidAcquisitionLedger.publishStaged(
                 context=app,jobId=jobId,
-                privateFile=receipt.file,safeName=finalStorage.fileName,
+                privateFile=derived?.file ?:receipt.file,safeName=finalStorage.fileName,
                 directories=finalStorage.directories,
-                byteCount=receipt.byteCount,observedDigest=receipt.sha256Hex,
+                byteCount=derived?.byteCount ?:receipt.byteCount,
+                observedDigest=derived?.sha256Hex ?:receipt.sha256Hex,
                 isCancelled={revoked(isCancelled)},
                 commitGuard={ commit ->
                     // A2 may take time copying into MediaStore. Re-read the
@@ -300,6 +309,12 @@ internal class A0AndroidAutoAcquisitionPort(
                 // without confirmed rollback, never permit silent re-download.
                 job.markUncertain()
                 A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN
+            }
+        }finally {
+            // A3 owns only the published URI. The derivative never survives
+            // a normal return; cold-start scratch recovery covers process death.
+            preparedTags?.file?.let { file ->
+                if(!file.delete()) Log.d("BitChord","a4_private_tag_cleanup_pending")
             }
         }
     }
