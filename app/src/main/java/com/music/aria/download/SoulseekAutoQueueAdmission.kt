@@ -29,7 +29,7 @@ internal object SoulseekAutoQueueAdmission {
         sourceSongs:List<com.music.aria.data.model.Song>,
     ):Boolean {
         if(sourceSongs.isEmpty())return true
-        if(entries.any { it.prepared!=null } ||
+        if(entries.any { it.prepared!=null || it.nativeSlot!=null } ||
             sourceSongs.size>entries.size ||
             sourceSongs.map { it.videoId }.distinct().size!=sourceSongs.size)return false
         val ids=entries.mapTo(HashSet()) { it.trackId }
@@ -52,10 +52,13 @@ internal object SoulseekAutoQueueAdmission {
         expectedDownloadGeneration:Long?,
         entries:List<SoulseekBatchPlan.Entry>,
     ):Boolean {
-        if(sourceBrowseId==null)return true
+        if(sourceBrowseId==null)return entries.none { it.nativeSlot!=null }
         if(expectedDownloadGeneration==null ||
             A0NativeEditionPreparation.parse(sourceBrowseId)==null ||
             entries.isEmpty())return false
+        if(entries.any { it.nativeSlot!=null })return entries.all {
+            it.nativeSlot?.edition?.key==sourceBrowseId && it.canonicalMetadataMatches()
+        } && SoulseekBatchPlan.scopesMatchBatch(entries)
         return entries.all { entry ->
             val prepared=entry.prepared
             prepared!=null &&
