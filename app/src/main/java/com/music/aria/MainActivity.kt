@@ -4967,11 +4967,9 @@ private fun AriaApp(
                                                     tracks.all { native ->
                                                         page.metadataTracks.any { it == native } ||
                                                             page.artistTracks.any { source ->
-                                                                source.key == native.key &&
-                                                                    source.title == native.title &&
-                                                                    source.artistName == native.credit &&
-                                                                    source.durationMs == native.durationMs &&
-                                                                    source.recordingIsrc == native.recordingIsrc
+                                                                com.music.aria.ui.screens.appleArtistTrackPlaybackEvidenceMatches(
+                                                                    source, native,
+                                                                )
                                                             }
                                                     }
                                                 } == true

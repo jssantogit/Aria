@@ -65,6 +65,16 @@ internal data class AppleSharedDetail(
     val releaseMotion: com.music.aria.data.canvas.CanvasArtwork? = null,
 )
 
+/** Revalidate all recording evidence consumed by the local playback resolver. */
+internal fun appleArtistTrackPlaybackEvidenceMatches(
+    source: AppleEditorialTrackSearchRow,
+    native: NativeMetadataTrack,
+): Boolean =
+    source.key == native.key && source.title == native.title &&
+        source.artistName == native.credit && source.durationMs == native.durationMs &&
+        source.recordingIsrc == native.recordingIsrc &&
+        source.albumTitle == native.albumTitle && source.trackNumber == native.trackNumber
+
 internal fun appleArtistAsSharedDetail(
     source: AppleEditorialArtistDetailPage,
 ): AppleSharedDetail? {

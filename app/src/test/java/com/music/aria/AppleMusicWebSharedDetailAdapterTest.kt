@@ -193,6 +193,25 @@ class AppleMusicWebSharedDetailAdapterTest {
             AppleMusicWebNativeDetail.Artist(mismatch))!!.metadataTracks.single().releaseCaption)
     }
 
+    @Test fun artistPlaybackEvidenceRejectsChangedAlbumAndTrackPosition() {
+        val source = com.music.aria.ui.screens.AppleEditorialTrackSearchRow(
+            key = song.scopedId, title = "Song", artistName = "Artist",
+            artworkUri = null, albumBrowseId = album.scopedId, durationMs = 160_000L,
+            albumTitle = "Album", trackNumber = 2,
+        )
+        val native = com.music.aria.ui.screens.NativeMetadataTrack(
+            key = source.key, title = source.title, credit = source.artistName,
+            trackNumber = source.trackNumber, discNumber = null, durationMs = source.durationMs,
+            albumTitle = source.albumTitle,
+        )
+        fun matches(row: com.music.aria.ui.screens.NativeMetadataTrack) =
+            com.music.aria.ui.screens.appleArtistTrackPlaybackEvidenceMatches(source, row)
+        assertTrue(matches(native))
+        assertFalse(matches(native.copy(albumTitle = "Other album")))
+        assertFalse(matches(native.copy(trackNumber = 3)))
+        assertFalse(matches(native.copy(durationMs = 180_000L)))
+    }
+
     @Test fun songLinksRequireExactIdentityAndNoUnrelatedParameters() {
         val key = "apple_music_web:br:song:30"
         assertEquals("https://music.apple.com/br/album/name/20?i=30",

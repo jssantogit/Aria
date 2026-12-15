@@ -6902,9 +6902,7 @@ data class MusicBrainzGenreDiscoverySession(
         return live.page.browseId == route && tracks.isNotEmpty() &&
             tracks.all { native ->
                 live.artistTracks.any { track ->
-                    track.key == native.key && track.title == native.title &&
-                        track.artistName == native.credit && track.durationMs == native.durationMs &&
-                        track.recordingIsrc == native.recordingIsrc
+                    com.music.aria.ui.screens.appleArtistTrackPlaybackEvidenceMatches(track, native)
                 }
             } && gate.accept(ticket)
     }
