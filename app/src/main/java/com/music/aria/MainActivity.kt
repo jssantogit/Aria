@@ -4702,6 +4702,8 @@ private fun AriaApp(
                             },
                             onRecordingAction = ::executePublicPlaylistRecording,
                             onRecordingRowPlay = ::executePublicPlaylistRow,
+                            currentSong = player.song,
+                            isPlaying = player.isPlaying,
                             onCollectionPlay = { _, shuffle ->
                                 executePublicPlaylistCollection(CanonicalCollectionIntent.PLAY_NOW, shuffle)
                             },

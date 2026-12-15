@@ -35,6 +35,8 @@ internal fun CanonicalPublicPlaylistRoute(
     sort: PlaylistLibrarySort = PlaylistLibrarySort.DEFAULT,
     onRecordingAction: ((ListenBrainzPublicPlaylistTrack, com.music.aria.playback.CanonicalCollectionIntent) -> Unit)? = null,
     onRecordingRowPlay: ((List<ListenBrainzPublicPlaylistTrack>, Int) -> Unit)? = null,
+    currentSong: com.music.aria.data.model.Song? = null,
+    isPlaying: Boolean = false,
 ) {
     var held by remember(routeKey) { mutableStateOf(selected) }
     if (selected != null && routeKey == "public_playlist:${selected.mbid}") {
@@ -52,6 +54,8 @@ internal fun CanonicalPublicPlaylistRoute(
             onCollectionPlay = onCollectionPlay,
             onRecordingAction = onRecordingAction,
             onRecordingRowPlay = onRecordingRowPlay,
+            currentSong = currentSong,
+            isPlaying = isPlaying,
             searching = searching,
             onSearchingChange = onSearchingChange,
             query = query,
