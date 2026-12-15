@@ -24,13 +24,20 @@ internal object A4CatalogReceiptCompatibility {
         listOfNotNull(value,alias).map(::tokens).filter { it.isNotEmpty() }.distinct()
 
     fun conflicts(
-        reference:A4CatalogAcquisitionReference,recordingMbid:String,
+        reference:A4CatalogAcquisitionReference,recordingMbid:String?,
         tags:A0V2ReceivedIdentityGate.Tags?,
         embeddedMbids:List<String> = emptyList(),
         durationMs:Long?=null,
+        expectedIsrc:String?=null,
+        embeddedIsrcs:List<String> = emptyList(),
     ):Set<Conflict> {
         val result=linkedSetOf<Conflict>()
-        if(embeddedMbids.any { !it.equals(recordingMbid,true) })
+        val normalizer=com.music.aria.data.catalog.identity.IsrcNormalizer
+        val isrc=normalizer.normalize(expectedIsrc)
+        val observed=normalizer.normalizeDistinct(embeddedIsrcs)
+        if((recordingMbid!=null && embeddedMbids.any { !it.equals(recordingMbid,true) }) ||
+            embeddedMbids.map { it.lowercase(Locale.ROOT) }.distinct().size>1 ||
+            observed.size>1 || (isrc!=null && observed.any { it!=isrc }))
             result.add(Conflict.RECORDING_ID)
         val expected=reference.durationMs
         // This supplements, not replaces, the existing transfer technical gate.
