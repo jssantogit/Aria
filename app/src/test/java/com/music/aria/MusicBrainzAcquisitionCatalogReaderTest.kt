@@ -374,6 +374,21 @@ class MusicBrainzAcquisitionCatalogReaderTest {
                     A0MusicBrainzAcquisitionCatalogReader.ReconciledProvider.ITUNES,
                     "source-album",release,group,s)
             val reader=A0MusicBrainzAcquisitionCatalogReader(dao)
+            val graph=com.music.aria.data.catalog.metadata.MusicBrainzCatalogReleaseDetail(
+                musicBrainzId=release,groupMbid=group,title="Album",artistDisplay="Artist",
+                country=null,releaseDate=null,tracks=(1..4).map { n ->
+                    com.music.aria.data.catalog.metadata.MusicBrainzCatalogTrack(
+                        track(n),rec(n),titles[n-1],1,n,180_000,artistDisplay="Artist")
+                },hasCompleteTracklist=true,status="Official",artistCreditNames=listOf("Artist"),
+                completeness=com.music.aria.data.catalog.metadata.MusicBrainzReleaseJsonCompleteness(true,true,true))
+            val quality=A0CanonicalAcquisitionIntent.QualityProfileSnapshot()
+            val direct=checkNotNull(reader.prepareDirectEdition(graph,quality))
+            assertEquals((1..4).map { track(it) },direct.map { it.trackMbid })
+            assertNull(reader.prepareDirectEdition(graph.copy(hasCompleteTracklist=false),quality))
+            assertNull(reader.prepareDirectEdition(graph.copy(tracks=graph.tracks.dropLast(1)),quality))
+            assertNull(reader.prepareDirectEdition(graph.copy(tracks=graph.tracks.map {
+                if(it.trackNumber==1)it.copy(title="Different") else it
+            }),quality))
             val keys=slots.map { it.sourceTrackKey }
             val preparedBatch=reader.prepareReconciledEditionBatch(edition(slots),"source-album",keys)!!
             assertFalse(preparedBatch.authorizesTransfer)
