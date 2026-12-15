@@ -7,6 +7,7 @@ on:
       - '.github/workflows/acquisition-native-worker-android.yml'
       - '.github/workflows/acquisition-native-integration.yml'
       - 'app/build.gradle.kts'
+      - 'scripts/generate_acquisition_tag_fixtures.sh'
       - 'app/src/androidTest/java/com/music/aria/acquisition/a0/A0AcquisitionEmulatorSmokeTest.kt'
       - 'app/src/androidTest/java/com/music/aria/acquisition/a0/SoulseekLocalPublicationSmokeTest.kt'
       - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
@@ -42,6 +43,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Generate owned real-codec audio fixtures
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          bash scripts/generate_acquisition_tag_fixtures.sh
       - name: Run acquisition, local publication and worker authorization suites offline
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -78,6 +83,7 @@ jobs:
                   "forgedSafGrantIsRejectedAndDefaultDestinationRemainsSelected",
                   "publishedOwnedWavIsReadableOfflineAndCleanlyRemoved",
                   "catalogHierarchyPublishesCanonicalTrackNameAndDiscFolder",
+                  "normalizedRealCodecFixturesRetainExtractedAudioSamples",
               },
               "com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest": {
                   "workerCannotUseAnAbsentConsentTicketEvenWhenEnabled",
