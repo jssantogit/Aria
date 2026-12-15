@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 /** Explicit Apple Music native read + existing MusicBrainz barcode pager + Room.
  * No iTunes request, inferred barcode or queue authority. Default read-only;
  * explicit preparation may import a missing, independently verified graph.
- * Initial conservative policy accepts exactly one fully enumerated MB Release.
+ * Bounded complete barcode discovery followed by exact edition/slot proof.
  */
 internal class A0AppleMusicCatalogPreparation(
     private val reader: A0MusicBrainzAcquisitionCatalogReader,
@@ -105,7 +105,7 @@ internal class A0AppleMusicCatalogPreparation(
         val album = session.exactAlbum(storefront, albumId, result.outcome) ?: return null
         val barcode = album.identity.upc ?: return null
         val hits = collectCompleteMusicBrainzEditionCandidates(
-            maxRelevant = 1,
+            maxRelevant = 12,
             isRelevant = { true },
             searchPage = { limit, offset ->
                 if (!session.isCurrent()) {
@@ -114,15 +114,20 @@ internal class A0AppleMusicCatalogPreparation(
                 } else searchPage(barcode, limit, offset)
             },
         ) ?: return null
-        val hit = hits.singleOrNull() ?: return null
-        if (!session.isCurrent()) return null
-        val detail = (lookupRelease(hit.musicBrainzId) as? MusicBrainzCatalogGraphResult.Success)
-            ?.value ?: return null
-        if (!session.isCurrent() || detail.musicBrainzId != hit.musicBrainzId ||
-            hit.releaseGroupMbid?.let { it != detail.groupMbid } == true
-        ) return null
-        return session.project(storefront, albumId, AppleMusicWebOutcome.Complete(album),
-            listOf(detail), candidateObservationComplete = true)?.let { Observation(it,detail) }
+        if(hits.isEmpty())return null
+        val details=mutableListOf<MusicBrainzCatalogReleaseDetail>()
+        for(hit in hits) {
+            if(!session.isCurrent())return null
+            val detail=(lookupRelease(hit.musicBrainzId) as? MusicBrainzCatalogGraphResult.Success)
+                ?.value ?:return null
+            if(!session.isCurrent() || detail.musicBrainzId!=hit.musicBrainzId ||
+                hit.releaseGroupMbid?.let { it!=detail.groupMbid }==true)return null
+            details.add(detail)
+        }
+        val proof=session.project(storefront,albumId,AppleMusicWebOutcome.Complete(album),
+            details,candidateObservationComplete=true) ?:return null
+        val selected=details.singleOrNull { it.musicBrainzId==proof.canonical.releaseMbid } ?:return null
+        return Observation(proof,selected)
     }
 
     class Preview internal constructor(
