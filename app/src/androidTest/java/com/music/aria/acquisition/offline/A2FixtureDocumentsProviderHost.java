@@ -33,10 +33,10 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
     private static int renames;
 
     private static final class Doc {
-        final String id, name, mime;
+        final String id, parent, name, mime;
         final File file;
-        Doc(String id, String name, String mime, File file) {
-            this.id = id; this.name = name; this.mime = mime; this.file = file;
+        Doc(String id, String parent, String name, String mime, File file) {
+            this.id = id; this.parent = parent; this.name = name; this.mime = mime; this.file = file;
         }
     }
 
@@ -103,7 +103,8 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
         values.put(DocumentsContract.Document.COLUMN_FLAGS,
             DocumentsContract.Document.FLAG_SUPPORTS_WRITE |
             DocumentsContract.Document.FLAG_SUPPORTS_DELETE |
-            DocumentsContract.Document.FLAG_SUPPORTS_RENAME);
+            DocumentsContract.Document.FLAG_SUPPORTS_RENAME |
+            (DocumentsContract.Document.MIME_TYPE_DIR.equals(doc.mime) ? DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE : 0));
         values.put(DocumentsContract.Document.COLUMN_SIZE, doc.file.length());
         return values;
     }
@@ -147,10 +148,10 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
     @Override public Cursor queryChildDocuments(String parent, String[] projection, String sortOrder)
             throws FileNotFoundException {
         synchronized (LOCK) {
-            if (!ROOT.equals(parent)) throw new FileNotFoundException(parent);
+            requireDirectory(parent);
             String[] columns = documentColumns(projection);
             MatrixCursor cursor = new MatrixCursor(columns);
-            for (Doc doc : DOCS.values()) row(cursor, columns, docValues(doc));
+            for (Doc doc : DOCS.values()) if (parent.equals(doc.parent)) row(cursor, columns, docValues(doc));
             return cursor;
         }
     }
@@ -158,7 +159,7 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
     @Override public String createDocument(String parent, String mime, String name)
             throws FileNotFoundException {
         synchronized (LOCK) {
-            if (!ROOT.equals(parent)) throw new FileNotFoundException(parent);
+            requireDirectory(parent);
             String id = "temp-" + (creates + 1);
             File dir = directory(getContext());
             if (!dir.isDirectory() && !dir.mkdirs()) throw new FileNotFoundException("fixture directory unavailable");
@@ -169,7 +170,7 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
                 throw fileError(e);
             }
             creates++;
-            DOCS.put(id, new Doc(id, name, mime, file));
+            DOCS.put(id, new Doc(id, parent, name, mime, file));
             return id;
         }
     }
@@ -177,6 +178,7 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
     @Override public String renameDocument(String id, String name) throws FileNotFoundException {
         synchronized (LOCK) {
             Doc old = requireDoc(id);
+            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(old.mime)) throw new FileNotFoundException("fixture directory rename unsupported");
             String replacement = renameChangesId ? "renamed-" + (renames + 1) : id;
             if (corruptOnRename) {
                 try (FileOutputStream out = new FileOutputStream(old.file, true)) {
@@ -185,7 +187,7 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
             }
             renames++;
             DOCS.remove(id);
-            DOCS.put(replacement, new Doc(replacement, name, old.mime, old.file));
+            DOCS.put(replacement, new Doc(replacement, old.parent, name, old.mime, old.file));
             return replacement;
         }
     }
@@ -194,13 +196,23 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
         synchronized (LOCK) {
             if (rejectDeletes) throw new FileNotFoundException("fixture deliberately refuses delete");
             Doc doc = requireDoc(id);
+            for (Doc child : DOCS.values()) if (id.equals(child.parent)) throw new FileNotFoundException("nonempty directory");
             if (!doc.file.delete()) throw new FileNotFoundException("fixture file removal failed");
             DOCS.remove(id);
         }
     }
 
     @Override public boolean isChildDocument(String parent, String id) {
-        synchronized (LOCK) { return ROOT.equals(parent) && DOCS.containsKey(id); }
+        synchronized (LOCK) {
+            String current = id;
+            for (int i = 0; i < 32; i++) {
+                Doc doc = DOCS.get(current);
+                if (doc == null) return false;
+                if (parent.equals(doc.parent)) return true;
+                current = doc.parent;
+            }
+            return false;
+        }
     }
 
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal)
@@ -208,11 +220,17 @@ public final class A2FixtureDocumentsProviderHost extends DocumentsProvider {
         synchronized (LOCK) {
             if (signal != null) signal.throwIfCanceled();
             Doc doc = requireDoc(id);
+            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(doc.mime)) throw new FileNotFoundException("directory");
             int flags = mode.contains("w")
                 ? ParcelFileDescriptor.MODE_WRITE_ONLY | ParcelFileDescriptor.MODE_TRUNCATE
                 : ParcelFileDescriptor.MODE_READ_ONLY;
             return ParcelFileDescriptor.open(doc.file, flags);
         }
+    }
+
+    private static void requireDirectory(String id) throws FileNotFoundException {
+        if (!ROOT.equals(id) && !DocumentsContract.Document.MIME_TYPE_DIR.equals(requireDoc(id).mime))
+            throw new FileNotFoundException("not a directory");
     }
 
     private static Doc requireDoc(String id) throws FileNotFoundException {

@@ -136,7 +136,6 @@ internal object A4AcquiredLocalSongs {
                             title=title,
                             artist=artist,
                             thumbnailUrl=null,
-                            fromAutoplay=false,
                             durationText="${duration/60000}:${((duration/1000)%60).toString().padStart(2,'0')}",
                             albumName=album,
                             localUri=uriString,

@@ -33,6 +33,7 @@ internal class A4AcquiredEnrichmentWorker(
         private const val NAME="aria-acquisition-metadata-retry-v1"
         fun ensureScheduled(context:Context) {
             val request=PeriodicWorkRequestBuilder<A4AcquiredEnrichmentWorker>(30,TimeUnit.MINUTES)
+                .setInitialDelay(15,TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
             WorkManager.getInstance(context.applicationContext)

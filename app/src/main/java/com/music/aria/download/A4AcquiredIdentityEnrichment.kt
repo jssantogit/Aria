@@ -39,7 +39,7 @@ internal object A4AcquiredIdentityEnrichment {
             try {
                 if(A3AndroidAcquisitionLedger.get(app).all().any {
                     it.phase==A3AcquisitionLedger.Phase.AVAILABLE && it.publishedByteDigest!=null
-                })A4AcquiredEnrichmentWorker.ensureScheduled(app)
+                })runCatching { A4AcquiredEnrichmentWorker.ensureScheduled(app) }
                 runPass(app,db)
             } catch(cancelled:CancellationException) {
                 throw cancelled
@@ -131,6 +131,7 @@ internal object A4AcquiredIdentityEnrichment {
             .takeIf { Regex("^[a-z]{2}$").matches(it) } ?: "br"
         var attempted=0
         var linked=0
+        val deadline=android.os.SystemClock.elapsedRealtime()+7*60_000L
         // Rotate the bounded work window across process restarts. Otherwise
         // permanently unavailable early rows can starve later downloads.
         val entries=ledger.all().filter {
@@ -141,7 +142,7 @@ internal object A4AcquiredIdentityEnrichment {
         val ordered=entries.drop(start)+entries.take(start)
         for(entry in ordered) {
             currentCoroutineContext().ensureActive()
-            if(attempted>=MAX_RECEIPTS_PER_PASS)break
+            if(attempted>=MAX_RECEIPTS_PER_PASS || android.os.SystemClock.elapsedRealtime()>=deadline)break
             prefs.edit().putString("cursor",entry.id).apply()
             val uri=entry.contentUri ?:continue
             val request=A4AcquiredRequestHints.read(context,ledger,entry)

@@ -484,6 +484,38 @@ class A0NativeWorkerAuthorizationInstrumentedTest {
         }
 
 
+    @Test fun nestedSafPublicationReusesEditionFoldersAndRejectsDuplicate() {
+        val fixture=safFixture(rejectDeletes=false,renameChangesId=false)
+        val source=File(fixture.cacheDir,"aria-hierarchy-"+UUID.randomUUID()+".wav")
+        val bytes=fixtureWav()
+        val folders=listOf("Pop","K-Pop","ILLIT","EPs","SUPER REAL ME")
+        source.writeBytes(bytes)
+        fun publish(name:String)=A2LocalAudioPublisher.publish(
+            source,name,bytes.size.toLong(),fixtureSha(bytes),
+            object:A2LocalAudioPublisher.DestinationFactory {
+                override fun createPending(name:String,mime:String):A2LocalAudioPublisher.PendingDestination =
+                    A2SafDocumentDestination.createPending(fixture.resolver,fixture.tree,name,mime,folders)
+            })
+        try {
+            val one=publish("02 - Magnetic.wav")
+            val two=publish("01 - My World.wav")
+            assertEquals(7,A2FixtureDocumentsProvider.creates())
+            assertEquals(2,A2FixtureDocumentsProvider.renames())
+            assertEquals((folders+listOf("02 - Magnetic.wav","01 - My World.wav")).toSet(),
+                A2FixtureDocumentsProvider.visibleNames().toSet())
+            assertArrayEquals(bytes,fixture.resolver.openInputStream(Uri.parse(one.contentUri))!!.use { it.readBytes() })
+            assertArrayEquals(bytes,fixture.resolver.openInputStream(Uri.parse(two.contentUri))!!.use { it.readBytes() })
+            try {
+                publish("02 - Magnetic.wav")
+                fail("Existing track must not be overwritten")
+            }catch(_:java.io.IOException){}
+            assertEquals(7,A2FixtureDocumentsProvider.creates())
+        } finally {
+            source.delete()
+            A2FixtureDocumentsProvider.reset(false)
+        }
+    }
+
     @Test fun stableSafRollbackUsesDocumentsContractDeleteAfterRevocation() {
             val app=InstrumentationRegistry.getInstrumentation().targetContext
             val fixture=safFixture(rejectDeletes=false,renameChangesId=false)
