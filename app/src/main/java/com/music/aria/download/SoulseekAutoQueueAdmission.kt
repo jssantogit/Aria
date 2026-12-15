@@ -53,9 +53,14 @@ internal object SoulseekAutoQueueAdmission {
         entries:List<SoulseekBatchPlan.Entry>,
     ):Boolean {
         if(sourceBrowseId==null)return entries.none { it.nativeSlot!=null }
-        if(expectedDownloadGeneration==null ||
-            A0NativeEditionPreparation.parse(sourceBrowseId)==null ||
-            entries.isEmpty())return false
+        val route=A0NativeEditionPreparation.parse(sourceBrowseId) ?:return false
+        if(expectedDownloadGeneration==null || entries.isEmpty())return false
+        if(route is A0NativeEditionPreparation.Target.MusicBrainz) return entries.all { entry ->
+            val prepared=entry.prepared
+            prepared!=null && entry.nativeSlot==null && entry.sourceIdentity==null &&
+                prepared.scope==A0MusicBrainzAcquisitionCatalogReader.Scope.EXACT_EDITION &&
+                prepared.intent.ids?.releaseMbid==route.releaseMbid && entry.canonicalMetadataMatches()
+        } && SoulseekBatchPlan.scopesMatchBatch(entries)
         if(entries.any { it.nativeSlot!=null })return entries.all {
             it.nativeSlot?.edition?.key==sourceBrowseId && it.canonicalMetadataMatches()
         } && SoulseekBatchPlan.scopesMatchBatch(entries)
