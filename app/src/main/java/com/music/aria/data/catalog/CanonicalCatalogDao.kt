@@ -442,6 +442,21 @@ internal interface CanonicalCatalogDao {
     """)
     suspend fun localRecordingIdentityEvidenceForAsset(assetId: String): List<LocalRecordingIdentityEvidenceEntity>
 
+    /** The request-derived bibliography is separate from embedded tags.
+     * Only the current completed fingerprint can supply inherited fields. */
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE asset.recordingId IN (:recordingIds)
+          AND asset.provider = 'local-mediastore'
+          AND evidence.kind LIKE 'acquired-bibliography:%'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.mediaAssetId, evidence.kind, evidence.externalId
+    """)
+    suspend fun acquiredBibliographicEvidence(recordingIds:List<String>):List<LocalRecordingIdentityEvidenceEntity>
+
     /** All current identity observations across every local copy of one Recording. */
     @Query("""
         SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
@@ -967,7 +982,24 @@ internal interface CanonicalCatalogDao {
         """
         SELECT rt.recordingId AS recordingId,
                rt.releaseId AS releaseId,
-               enrichment.releaseDate AS releaseDate
+               COALESCE(enrichment.releaseDate,(
+                SELECT MIN(e.externalId)
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:release-date'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+                HAVING COUNT(DISTINCT e.externalId)=1
+            )) AS releaseDate
         FROM catalog_release_track AS rt
         LEFT JOIN musicbrainz_release_enrichment AS enrichment
             ON enrichment.releaseId = rt.releaseId
@@ -1087,7 +1119,24 @@ internal interface CanonicalCatalogDao {
 
     /** Missing edition-specific MusicBrainz tracks remain unknown, not disc 1. */
     @Query("""
-        SELECT rt.recordingId AS recordingId, track.mediumNumber AS discNumber
+        SELECT rt.recordingId AS recordingId, COALESCE(track.mediumNumber,(
+                SELECT CAST(MIN(e.externalId) AS INTEGER)
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:disc'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+                HAVING COUNT(DISTINCT e.externalId)=1
+            )) AS discNumber
         FROM catalog_release_track AS rt
         LEFT JOIN catalog_musicbrainz_track AS track
           ON track.recordingId = rt.recordingId AND track.releaseId = rt.releaseId
@@ -1099,7 +1148,24 @@ internal interface CanonicalCatalogDao {
 
     /** Never infer official release types from titles. */
     @Query("""
-        SELECT rt.recordingId AS recordingId, grp.primaryType AS primaryType
+        SELECT rt.recordingId AS recordingId, COALESCE(grp.primaryType,(
+                SELECT MIN(e.externalId)
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:release-type'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+                HAVING COUNT(DISTINCT e.externalId)=1
+            )) AS primaryType
         FROM catalog_release_track AS rt
         LEFT JOIN catalog_release_group_edition AS edition
           ON edition.releaseId = rt.releaseId
@@ -1165,7 +1231,24 @@ internal interface CanonicalCatalogDao {
     /** Only linked canonical releases and their actual ReleaseGroups may contribute. */
     @Query(
         """
-        SELECT rt.recordingId AS recordingId, grp.firstReleaseDate AS firstReleaseDate
+        SELECT rt.recordingId AS recordingId, COALESCE(grp.firstReleaseDate,(
+                SELECT MIN(e.externalId)
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind='acquired-bibliography:release-mbid'
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:original-release-date'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+                HAVING COUNT(DISTINCT e.externalId)=1
+            )) AS firstReleaseDate
         FROM catalog_release_track AS rt
         LEFT JOIN catalog_release_group_edition AS edition
           ON edition.releaseId = rt.releaseId

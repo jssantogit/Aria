@@ -105,6 +105,18 @@ internal object CanonicalLocalLibrary {
                 // A changed file immediately invalidates old positive tags.
                 val previousTags = dao.mediaAssetTagsById(mediaAssetId)
                 val fingerprint = candidate.sourceFingerprint
+                val acquired=candidate.acquiredBibliography
+                // Credits assigned by this scan belong only to a local
+                // recording. Retire them when the receipt no longer applies.
+                if(acquired!=null || previousTags?.localSourceFingerprint?.startsWith("a4-receipt:")==true) {
+                    val credits=acquired?.trackArtistMbids.orEmpty().mapIndexedNotNull { position,mbid ->
+                        dao.entityIdForExternalIdentity("musicbrainz","artist",mbid)?.let {
+                            RecordingArtistCreditEntity(recordingId,position,it)
+                        }
+                    }
+                    if(acquired==null || credits.size==acquired.trackArtistMbids.size)
+                        dao.replaceRecordingArtistCredits(recordingId,credits)
+                }
                 val reuse = fingerprint != null &&
                     previousTags?.localParsedFingerprint == fingerprint
                 if (!reuse) dao.deleteLocalRecordingIdentityEvidence(mediaAssetId)
@@ -177,6 +189,15 @@ internal object CanonicalLocalLibrary {
                     dao.upsertCatalogReleaseTrackSource(
                         CatalogReleaseTrackSourceEntity(releaseId, recordingId, LOCAL_TAGS_PROVIDER),
                     )
+                    if(bibliography!=null) {
+                        val credits=bibliography.albumArtistMbids.mapIndexedNotNull { position,mbid ->
+                            dao.entityIdForExternalIdentity("musicbrainz","artist",mbid)?.let {
+                                ReleaseArtistCreditEntity(releaseId,position,it)
+                            }
+                        }
+                        if(credits.size==bibliography.albumArtistMbids.size)
+                            dao.replaceReleaseArtistCredits(releaseId,credits)
+                    }
                 }
 
                 candidate.youtubeVideoId?.let { youtubeVideoId ->

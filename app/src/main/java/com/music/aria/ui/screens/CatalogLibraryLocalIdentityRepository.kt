@@ -231,6 +231,8 @@ internal class CatalogLibraryLocalIdentityRepository(
             if(inherited && reference.providerKey=="musicbrainz") {
                 rows.add(LocalRecordingIdentityEvidenceEntity(assetId,
                     "acquired-catalog-request:musicbrainz",anchorMbid,fingerprint))
+                rows.addAll(com.music.aria.download.A4AcquiredBibliographicEvidence.rows(
+                    assetId,fingerprint,checkNotNull(requestHint)))
             }
             dao.insertLocalRecordingIdentityEvidence(rows)
             // Reuse exactly the same conflict/metadata checks that playback uses.
