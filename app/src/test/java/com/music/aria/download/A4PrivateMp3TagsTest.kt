@@ -91,6 +91,32 @@ class A4PrivateMp3TagsTest {
         assertNull(A4PrivateMp3Tags.prepare(source,"mp3",reference))
         assertEquals(listOf(source.file),directory.root.listFiles()!!.toList())
     }
+    @Test fun existingLegacyTagNoLongerContradictsId3v2() {
+        val tail=ByteArray(128)
+        "TAG".toByteArray().copyInto(tail)
+        "Peer title".toByteArray().copyInto(tail,3)
+        "Old artist".toByteArray().copyInto(tail,33)
+        "Old album".toByteArray().copyInto(tail,63)
+        "1999".toByteArray().copyInto(tail,93)
+        "Keep comment".toByteArray().copyInto(tail,97)
+        tail[126]=9
+        tail[127]=17
+        val raw=audio+tail
+        val result=A4PrivateMp3Tags.prepare(receipt(raw),"mp3",reference)!!
+        val (frames,payload)=parsed(result.file.readBytes())
+        assertEquals("Magnetic",value(frames.getValue("TIT2")))
+        assertArrayEquals(audio,payload.copyOfRange(0,audio.size))
+        val legacy=payload.copyOfRange(audio.size,payload.size)
+        fun field(at:Int,n:Int)=legacy.copyOfRange(at,at+n).toString(Charsets.ISO_8859_1).trimEnd(0.toChar())
+        assertEquals("Magnetic",field(3,30))
+        assertEquals("ILLIT",field(33,30))
+        assertEquals("SUPER REAL ME",field(63,30))
+        assertEquals("2024",field(93,4))
+        assertEquals("Keep comment",field(97,28))
+        assertEquals(2,legacy[126].toInt())
+        assertEquals(17,legacy[127].toInt())
+    }
+
     @Test fun mutatedSourceDoesNotProducePublicationReceipt() {
         val source=receipt(audio)
         val changed=audio.copyOf()
