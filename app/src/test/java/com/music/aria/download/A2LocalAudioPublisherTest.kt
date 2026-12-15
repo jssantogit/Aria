@@ -57,6 +57,32 @@ class A2LocalAudioPublisherTest {
         }
     }
 
+    @Test fun taggedPrivateDerivativeUsesItsOwnHashAtPublicationBoundary() {
+        val raw=byteArrayOf(0xff.toByte(),0xfb.toByte(),0x90.toByte(),0x64)+ByteArray(300)
+        val source=file(raw)
+        val original=com.music.aria.acquisition.a0.A0VerifiedByteStager.Receipt(
+            source,raw.size.toLong(),sha(raw),"MPEG")
+        val reference=A4CatalogAcquisitionReference("Title","Artist","Album","Artist",
+            160000L,1,1,false,"Album","2024",null)
+        val derivative=A4PrivateMp3Tags.prepare(original,"mp3",reference)!!
+        val factory=RecordingFactory()
+        val published=A2LocalAudioPublisher.publish(derivative.file,"01 - Title.mp3",
+            derivative.byteCount,derivative.sha256Hex,factory)
+        assertEquals(derivative.sha256Hex,published.sha256Hex)
+        assertEquals(derivative.byteCount,published.byteCount)
+        assertArrayEquals(derivative.file.readBytes(),factory.sink.bytes.toByteArray())
+        assertArrayEquals(raw,source.readBytes())
+        assertNotEquals(original.sha256Hex,published.sha256Hex)
+        val wrong=RecordingFactory()
+        try {
+            A2LocalAudioPublisher.publish(derivative.file,"01 - Title.mp3",
+                derivative.byteCount,original.sha256Hex,wrong)
+            fail("transport hash must not authorize different publication bytes")
+        } catch(_:IOException) {}
+        assertTrue(wrong.sink.aborted)
+        assertFalse(wrong.sink.published)
+    }
+
     @Test fun verifiedWavPublishesOnlyAfterBytesAndDigestMatch() {
         val bytes=wav()
         val factory=RecordingFactory()
