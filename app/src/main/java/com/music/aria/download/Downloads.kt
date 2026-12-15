@@ -473,27 +473,38 @@ object Downloads {
         expectedConsent:A0AndroidAutoConsent.Ticket? = null,
         nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket? = null,
     ):Boolean {
+        val diagnosticScope=com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.newScope()
+        fun reportRefusal(reason:Enum<*>) {
+            com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,
+                com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.QUEUE_REFUSED,reason,count=entries.size)
+        }
+        com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,
+            com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.QUEUE_START,count=entries.size)
         val app=context.applicationContext
         val captured=entries.map { it.copy() }
         val capturedSongs=sourceSongs.toList()
         if(!SoulseekAutoQueueAdmission.allowsSourceSongs(captured,capturedSongs)) {
+            reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.SOURCE_IDENTITY_MISMATCH)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=SOURCE_IDENTITY_MISMATCH")
             return false
         }
         if(!SoulseekAutoQueueAdmission.allowsNativeEditionRoute(
                 sourceBrowseId,expectedDownloadGeneration,captured)) {
+            reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.NATIVE_EDITION_ROUTE_MISMATCH)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ROUTE_MISMATCH")
             return false
         }
         if(sourceBrowseId==null && nativeEvidence!=null ||
             sourceBrowseId!=null && nativeEvidence?.isCurrentFor(
                 sourceBrowseId,ProviderRuntime.gateOrNull(),captured,expectedDownloadGeneration,expectedConsent)!=true) {
+            reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.NATIVE_EVIDENCE_REQUIRED)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EVIDENCE_REQUIRED")
             return false
         }
         val consentTicket=expectedConsent ?:if(sourceBrowseId==null)
             A0AndroidAutoConsent.capture(app) else null
         if(consentTicket==null || !A0AndroidAutoConsent.isCurrent(app,consentTicket)) {
+            reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.CONSENT_REVISION_REQUIRED)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=CONSENT_REVISION_REQUIRED")
             return false
         }
@@ -502,6 +513,7 @@ object Downloads {
             captured,userRequested=true,optedIn=true,
             devPilot=pilot,downloadsAllowed=AppSettings.downloadsAllowedNow)
         if(refusal!=null) {
+            reportRefusal(refusal)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=${refusal.name}")
             return false
         }
@@ -510,15 +522,18 @@ object Downloads {
                 AppSettings.downloadQualityProfile.value,
                 AppSettings.downloadCustomOptions.value)
         }.getOrNull() ?: run {
+            reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.QUALITY_PROFILE_INVALID)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=QUALITY_PROFILE_INVALID")
             return false
         }
         if(captured.any { !it.matchesQuality(quality) }) {
+            reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.CANONICAL_QUALITY_CHANGED)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=CANONICAL_QUALITY_CHANGED")
             return false
         }
         val downloadGeneration=SoulseekActiveSession.admitAutoSession(
             ProviderRuntime.gateOrNull(),expectedDownloadGeneration) ?: run {
+            reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.DOWNLOAD_PERMISSION_REQUIRED)
             Log.i(TAG,"soulseek_auto enqueue_refused reason=DOWNLOAD_PERMISSION_REQUIRED")
             return false
         }
@@ -539,9 +554,13 @@ object Downloads {
         )
         var displacedReviews=emptyMap<String,SoulseekAutoReviewPlan>()
         synchronized(lock) {
-            if(!A0AndroidAutoConsent.isCurrent(app,consentTicket))return false
+            if(!A0AndroidAutoConsent.isCurrent(app,consentTicket)) {
+                reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.CONSENT_REVISION_REQUIRED)
+                return false
+            }
             // Do not overlap a manual recovery P/F with a new automatic batch.
             if(openManualReviews.hasOpen) {
+                reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.MANUAL_REVIEW_ACTIVE)
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=MANUAL_REVIEW_ACTIVE")
                 return false
             }
@@ -549,6 +568,7 @@ object Downloads {
             // a later observation. Never admit two concurrent jobs for one
             // native route, even if the recording-level fences do not overlap.
             if(sourceBrowseId!=null && autoRequests.values.any { it.sourceBrowseId==sourceBrowseId }) {
+                reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.NATIVE_EDITION_ALREADY_ACTIVE)
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=NATIVE_EDITION_ALREADY_ACTIVE")
                 return false
             }
@@ -556,6 +576,7 @@ object Downloads {
             // automatically repeat the same canonical audio in this process.
             if(!autoAttemptGuard.reserve(captured)) {
                 val why=autoAttemptGuard.refusal(captured)
+                reportRefusal(why ?: com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.DUPLICATE_OR_CAPACITY)
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=" +
                     "${why?.name ?: "DUPLICATE_OR_CAPACITY"}" +
                     " retained_reservations=${autoAttemptGuard.slotCount}")
@@ -589,6 +610,8 @@ object Downloads {
         return runCatching {
             ContextCompat.startForegroundService(
                 app,Intent(app,DownloadService::class.java))
+            com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,
+                com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.QUEUE_ACCEPTED,count=captured.size)
             true
         }.getOrElse {
             val (rolledBack,alreadyRunning)=synchronized(lock) {
@@ -610,6 +633,7 @@ object Downloads {
                 }
             }
             if(rolledBack) {
+                reportRefusal(com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.SERVICE_START_REJECTED)
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=SERVICE_START_REJECTED")
                 fail(id,"Não foi possível iniciar o serviço de downloads.")
             }
