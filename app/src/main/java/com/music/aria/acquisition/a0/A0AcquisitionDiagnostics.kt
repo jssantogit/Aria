@@ -1,6 +1,8 @@
 package com.music.aria.acquisition.a0
 
 import com.music.aria.data.DebugLog as Log
+import com.music.aria.diagnostics.DiagnosticCategory
+import com.music.aria.diagnostics.Diagnostics
 import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -32,6 +34,29 @@ internal object A0AcquisitionDiagnostics {
         PROBE_START, PROBE_REJECT, PROBE_ACCEPT,
         A3_FETCH, A3_STAGED, A3_INSPECT, A3_PUBLISH,
         A3_RESULT, A3_CLEANUP, V2_SHADOW,
+        ACTION_START, ACTION_REFUSED, ACTION_READY, QUEUE_START, QUEUE_REFUSED, QUEUE_ACCEPTED,
+        WORKER_START, WORKER_REFUSED, SLOT_DECISION, SLOT_SETTLED, BATCH_RESULT,
+    }
+
+    enum class AdmissionReason {
+        BUILD_UNAVAILABLE, REQUEST_NOT_EXPLICIT, CONSENT_REQUIRED, NETWORK_RESTRICTED,
+        INVALID_NATIVE_ROUTE, PROVIDER_GATE_MISSING, DOWNLOAD_PERMISSION_REQUIRED,
+        NATIVE_PREPARATION_UNAVAILABLE, CATALOG_PREPARATION_UNAVAILABLE,
+        CATALOG_SCOPE_MISMATCH, CATALOG_SLOT_CHANGED, CATALOG_ENTRY_INVALID,
+        CANONICAL_PREPARATION_REQUIRED, INVALID_REQUEST,
+        SOURCE_IDENTITY_MISMATCH, NATIVE_EDITION_ROUTE_MISMATCH, NATIVE_EVIDENCE_REQUIRED,
+        CONSENT_REVISION_REQUIRED, QUALITY_PROFILE_INVALID, CANONICAL_QUALITY_CHANGED,
+        MANUAL_REVIEW_ACTIVE, NATIVE_EDITION_ALREADY_ACTIVE, DUPLICATE_OR_CAPACITY,
+        SERVICE_START_REJECTED, NATIVE_SUBMIT_REFUSED, QUEUE_REJECTED,
+    }
+
+    private fun export(phase:Phase,metadata:Map<String,String>) {
+        // The exported ZIP is a separate sink from Android logcat. Keep the
+        // same anonymous typed fields, never pass an exception or raw text.
+        runCatching {
+            Diagnostics.event(DiagnosticCategory.APP,"soulseek_acquisition_v1",
+                metadata=mapOf("phase" to phase.name)+metadata)
+        }
     }
 
     private fun directFault(error:Throwable):Fault=when(error) {
@@ -70,6 +95,15 @@ internal object A0AcquisitionDiagnostics {
     /** Aggregate-only live comparison. Never logs peer, path, filename or claims. */
     fun emitV2Shadow(scope:Int,slot:Int,report:A0V2ShadowComparison.Report) {
         if(scope<=0)return
+        export(Phase.V2_SHADOW,mapOf(
+            "scope" to scope.toString(),
+            "slot" to slot.coerceIn(0,500).toString(),
+            "status" to report.status.name,
+            "reason" to (report.reason?.name ?: "NONE"),
+            "offers" to report.offerCount.coerceIn(0,512).toString(),
+            "eligible" to report.eligibleCount.coerceIn(0,512).toString(),
+            "agreement" to report.agreement.name,
+        ))
         runCatching {
             Log.d("BitChord",
                 "soulseek_trace scope=$scope phase=V2_SHADOW" +
@@ -103,6 +137,13 @@ internal object A0AcquisitionDiagnostics {
         slot:Int=-1,
     ) {
         if(scope<=0)return
+        export(phase,mapOf(
+            "scope" to scope.toString(),
+            "reason" to (reason?.name ?: "NONE"),
+            "elapsed_ms" to elapsedMillis.coerceIn(-1L,600_000L).toString(),
+            "count" to count.coerceIn(-1,100_000).toString(),
+            "slot" to slot.coerceIn(-1,500).toString(),
+        ))
         runCatching {
             Log.d("BitChord",
                 "soulseek_trace scope=$scope phase=${phase.name}" +
