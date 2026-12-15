@@ -132,6 +132,8 @@ internal fun rememberCanonicalArtistReleases(
             "catalog_release", "catalog_release_track", "catalog_media_asset",
             "catalog_release_group", "catalog_release_group_edition",
             "musicbrainz_release_enrichment", "catalog_external_identity",
+            "catalog_release_track_source", "catalog_media_asset_tags",
+            "catalog_local_recording_identity_evidence",
         ).collectLatest {
             value = try {
                 withContext(Dispatchers.IO) {
@@ -157,9 +159,18 @@ internal fun rememberCanonicalArtistReleases(
                 val editionDates = releaseKeys.chunked(300).flatMap {
                     dao.trustedReleaseDatesByIds(it)
                 }.associate { it.releaseId to it.releaseDate }
+                val acquiredProofs = if ("local-mediastore" in keys) {
+                    releaseKeys.chunked(300).flatMap { dao.acquiredArtistReleaseEvidence(it) }
+                        .associateBy { it.releaseId }
+                } else emptyMap()
                 val proofs = releaseKeys.associateWith { key ->
-                    canonicalArtistReleaseEvidenceWithTrustedDate(
+                    val native = canonicalArtistReleaseEvidenceWithTrustedDate(
                         key, groupProofs[key], editionDates[key],
+                    )
+                    val acquired = acquiredProofs[key]
+                    native.copy(
+                        primaryType = native.primaryType ?: acquired?.primaryType,
+                        firstReleaseDate = native.firstReleaseDate ?: acquired?.firstReleaseDate,
                     )
                 }
                 val coverLinks = releases.map { it.id }.chunked(300).flatMap { ids ->
