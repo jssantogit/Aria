@@ -73,7 +73,8 @@ internal fun appleArtistTrackPlaybackEvidenceMatches(
     source.key == native.key && source.title == native.title &&
         source.artistName == native.credit && source.durationMs == native.durationMs &&
         source.recordingIsrc == native.recordingIsrc &&
-        source.albumTitle == native.albumTitle && source.trackNumber == native.trackNumber
+        source.albumTitle == native.albumTitle && source.trackNumber == native.trackNumber &&
+        source.hasAudioPreview == native.hasAudioPreview
 
 internal fun appleArtistAsSharedDetail(
     source: AppleEditorialArtistDetailPage,

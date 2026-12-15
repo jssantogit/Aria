@@ -385,7 +385,7 @@ internal fun CanonicalProviderDetailHost(
                 key = track.key, title = track.title, credit = track.artistName,
                 trackNumber = track.trackNumber, discNumber = null, durationMs = track.durationMs,
                 artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
-                albumTitle = track.albumTitle,
+                albumTitle = track.albumTitle, hasAudioPreview = track.hasAudioPreview,
             )
             onCatalogLibraryCollection(routeKey, listOf(nativeTrack), 0, false) {
                 if (isAms) {

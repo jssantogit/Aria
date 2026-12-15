@@ -1829,8 +1829,20 @@ private fun AriaApp(
     val controller = rememberMediaController()
     val executeSmartCollection = rememberSmartCollectionBatchAction(controller)
     val executeCatalogLibraryTrack = com.music.aria.ui.screens.rememberCatalogLibraryTrackAction(controller)
-    val executeCatalogLibraryCollection = com.music.aria.ui.screens.rememberCatalogLibraryCollectionAction(controller)
-    val executeCatalogLibraryCollectionIntent = com.music.aria.ui.screens.rememberCatalogLibraryCollectionIntentAction(controller)
+    val executeAmsCatalogCollection = com.music.aria.ui.screens.rememberAmsCatalogLibraryCollectionAction(controller)
+    fun executeCatalogLibraryCollection(
+        references: List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,
+        selectedIndex: Int?, shuffle: Boolean, isCurrent: () -> Boolean, onUnavailable: () -> Unit,
+    ) = executeAmsCatalogCollection(
+        references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, emptyList(), isCurrent, onUnavailable,
+    )
+    fun executeCatalogLibraryCollectionIntent(
+        references: List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,
+        intent: CanonicalCollectionIntent, requireFirst: Boolean, shuffle: Boolean,
+        isCurrent: () -> Boolean, onUnavailable: () -> Unit,
+    ) = executeAmsCatalogCollection(
+        references, intent, if (requireFirst) 0 else null, shuffle, emptyList(), isCurrent, onUnavailable,
+    )
     val player = rememberPlayerState(controller)
     val recoveryNotice by PlaybackRecoveryNotices.notice.collectAsStateWithLifecycle()
     // A resume in a party is performed on the instant the server schedules, not
@@ -2518,35 +2530,20 @@ private fun AriaApp(
                 Toast.makeText(context,context.getString(R.string.no_tracks_here),Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val fallback: () -> Unit = fallback@{
-                if (!current()) return@fallback
-                val songs = payload.previews
-                if (songs.isEmpty() ||
-                    !com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
-                    Toast.makeText(context,context.getString(R.string.no_tracks_here),Toast.LENGTH_SHORT).show()
-                    return@fallback
-                }
-                val source = QueueSource(title,PlaybackSourceType.BROWSE,id)
-                val stamped = songs.map { it.copy(playbackSource=title,playbackSourceType=PlaybackSourceType.BROWSE,playbackSourceId=id) }
-                when (action) {
-                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.PLAY -> playFrom(stamped,0,source)
-                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE -> {
-                        QueueShuffle.enableForNextQueue()
-                        playFrom(stamped,stamped.indices.random(),source)
-                    }
-                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.NEXT -> playSongsNext(stamped)
-                    com.music.aria.ui.screens.AmsCollectionPlaybackAction.QUEUE -> addSongsToQueue(stamped)
-                }
-            }
             val intent = when (action) {
                 com.music.aria.ui.screens.AmsCollectionPlaybackAction.PLAY,
                 com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE -> CanonicalCollectionIntent.PLAY_NOW
                 com.music.aria.ui.screens.AmsCollectionPlaybackAction.NEXT -> CanonicalCollectionIntent.ADD_NEXT
                 com.music.aria.ui.screens.AmsCollectionPlaybackAction.QUEUE -> CanonicalCollectionIntent.ADD_TO_QUEUE
             }
-            executeCatalogLibraryCollectionIntent(payload.references, intent, false,
+            val previews = payload.previews.map {
+                it.copy(playbackSource = title, playbackSourceType = PlaybackSourceType.BROWSE, playbackSourceId = id)
+            }
+            executeAmsCatalogCollection(payload.references, intent, null,
                 action == com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE,
-                ::current, fallback)
+                previews, ::current) {
+                Toast.makeText(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -2596,28 +2593,14 @@ private fun AriaApp(
             !showSettings && !refusedByHost() && admitted() &&
             viewModel.currentCatalogCollectionReferences(route) == references &&
             !CastController.state.value.casting && !ListenTogether.state.value.inParty
-        executeCatalogLibraryCollectionIntent(references, intent, false, shuffle, ::current) {
-            if (current() && route.startsWith("apple_music_web:") &&
-                com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())) {
-                val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
-                    ?.takeIf { it.route.browseId == route && it.lease.isCurrent() }?.visible()
-                val songs = live?.let {
-                    com.music.aria.ui.screens.amsCollectionPreviewSongs(route, it.page, it.metadataTracks)
-                }.orEmpty()
-                if (songs.isNotEmpty()) {
-                    when (intent) {
-                        CanonicalCollectionIntent.PLAY_NOW -> {
-                            if (shuffle) QueueShuffle.enableForNextQueue()
-                            playFrom(songs, if (shuffle) songs.indices.random() else 0,
-                                QueueSource(title, PlaybackSourceType.BROWSE, route))
-                        }
-                        CanonicalCollectionIntent.ADD_NEXT -> playSongsNext(songs)
-                        CanonicalCollectionIntent.ADD_TO_QUEUE -> addSongsToQueue(songs)
-                    }
-                    return@executeCatalogLibraryCollectionIntent
-                }
-            }
-            Toast.makeText(context, "Nenhuma faixa da coleção disponível na biblioteca.",
+        val live = viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+            ?.takeIf { it.route.browseId == route && it.lease.isCurrent() }?.visible()
+        val previews = if (route.startsWith("apple_music_web:") && live != null)
+            com.music.aria.ui.screens.amsCollectionPreviewSongs(route, live.page, live.metadataTracks).map {
+                it.copy(playbackSource = title, playbackSourceType = PlaybackSourceType.BROWSE, playbackSourceId = route)
+            } else emptyList()
+        executeAmsCatalogCollection(references, intent, null, shuffle, previews, ::current) {
+            Toast.makeText(context, "Nenhuma faixa da coleção disponível para reprodução.",
                 Toast.LENGTH_SHORT).show()
         }
     }
@@ -5026,7 +5009,23 @@ private fun AriaApp(
                                     }
                                     if (references.size == tracks.size && references.isNotEmpty()) {
                                         val generation = ++playRequestGeneration
-                                        executeCatalogLibraryCollection(references, selectedIndex, shuffle,
+                                        if (!isDiscogs && !isItunes && entryAtTap != null) {
+                                            val live = entryAtTap.visible()
+                                            val previews = live?.let { detail ->
+                                                com.music.aria.ui.screens.amsDetailPreviewSongs(detail.page, tracks).values.map {
+                                                    it.copy(playbackSource = detail.page.title,
+                                                        playbackSourceType = PlaybackSourceType.BROWSE, playbackSourceId = route)
+                                                }
+                                            }.orEmpty()
+                                            executeAmsCatalogCollection(references, CanonicalCollectionIntent.PLAY_NOW,
+                                                selectedIndex, shuffle, previews,
+                                                { generation == playRequestGeneration && admitted() }) {
+                                                if (previews.isEmpty() || (selectedIndex != null &&
+                                                        previews.none { it.videoId == tracks.getOrNull(selectedIndex)?.key })) fallback()
+                                                else Toast.makeText(context, "Não foi possível preparar a reprodução.",
+                                                    Toast.LENGTH_SHORT).show()
+                                            }
+                                        } else executeCatalogLibraryCollection(references, selectedIndex, shuffle,
                                             { generation == playRequestGeneration && admitted() }, fallback)
                                     } else fallback()
                                 }
