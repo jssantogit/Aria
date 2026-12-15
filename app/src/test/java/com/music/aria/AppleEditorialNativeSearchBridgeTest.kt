@@ -117,7 +117,7 @@ class AppleEditorialNativeSearchBridgeTest {
     }
 
     @Test fun officialAppleTrackSearchRetainsExactArtistIdForGeneralRelevance() {
-        val official = track(44, 101, 1, "Magnetic", "br")
+        val official = track(44, 101, 2, "Magnetic", "br")
         val converted = com.music.aria.ui.appleNativeTrackSearchRows(
             com.music.aria.data.catalog.metadata.AppleEditorialTrackLoad.Success(
                 listOf(official), false,
