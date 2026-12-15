@@ -2,8 +2,6 @@ package com.music.aria.download
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import androidx.room.withTransaction
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.CanonicalLocalLibrary
@@ -55,7 +53,7 @@ internal object A4AcquiredIdentityEnrichment {
         val completed:Set<String>,
     )
 
-    private suspend fun snapshot(db:CanonicalCatalogDatabase,uri:String):Snapshot?=
+    private suspend fun snapshot(db:CanonicalCatalogDatabase,uri:String,hasCatalog:Boolean=false):Snapshot?=
         db.withTransaction {
             val dao=db.catalogDao()
             val asset=dao.mediaAsset(CanonicalLocalLibrary.LOCAL_MEDIASTORE_PROVIDER,uri)
@@ -71,7 +69,7 @@ internal object A4AcquiredIdentityEnrichment {
             val rawCodes=observations.filter { it.kind=="isrc" }.map { it.externalId }.distinct()
             val codes=IsrcNormalizer.normalizeDistinct(rawCodes)
             if(mbids.size>1 || codes.size>1 || rawCodes.size!=codes.size ||
-                (mbids.isEmpty() && codes.isEmpty()))return@withTransaction null
+                (!hasCatalog && mbids.isEmpty() && codes.isEmpty()))return@withTransaction null
             val albums=dao.catalogReleaseTracksForRecording(recording.id).mapNotNull { track ->
                 val sources=dao.catalogReleaseTrackSources(track.releaseId,recording.id)
                 if(sources.none { it.provider=="local-tags" })null
@@ -114,7 +112,6 @@ internal object A4AcquiredIdentityEnrichment {
     }
 
     private suspend fun process(context:Context,db:CanonicalCatalogDatabase) {
-        if(!AppSettings.downloadsAllowedNow)return
         val ledger=A3AndroidAcquisitionLedger.get(context)
         A4AcquiredRequestHints.prune(context,ledger)
         val prefs=context.getSharedPreferences("aria_acquired_identity_retry_v1",Context.MODE_PRIVATE)
@@ -127,12 +124,50 @@ internal object A4AcquiredIdentityEnrichment {
         var linked=0
         for(entry in ledger.all()) {
             currentCoroutineContext().ensureActive()
-            if(attempted>=MAX_RECEIPTS_PER_PASS || !AppSettings.downloadsAllowedNow)break
+            if(attempted>=MAX_RECEIPTS_PER_PASS)break
             if(entry.phase!=A3AcquisitionLedger.Phase.AVAILABLE || entry.publishedByteDigest==null)continue
             val uri=entry.contentUri ?:continue
-            val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it) }
+            val request=A4AcquiredRequestHints.read(context,ledger,entry)
+            val catalog=request?.catalog
+            val hasCatalog=catalog!=null
+            val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it,hasCatalog) }
                 .distinctBy { it.asset.id }
-            val local=candidates.singleOrNull() ?:continue
+            var local=candidates.singleOrNull() ?:continue
+            if(hasCatalog && request!=null && catalog!=null) {
+                if(local.embeddedMbid?.let { it!=request.recordingMbid }==true) {
+                    trace("requested_recording_conflict");continue
+                }
+                val origin=buildList {
+                    add(CatalogLibraryTrackReference("musicbrainz",request.recordingMbid,
+                        catalog.title,catalog.artist,catalog.durationMs))
+                    val source=when(request.sourceProvider) {
+                        "APPLE_MUSIC" -> "apple_music_web"
+                        "ITUNES" -> "itunes"
+                        else -> null
+                    }
+                    if(source!=null && request.nativeTrackId(checkNotNull(request.sourceProvider))!=null)
+                        request.sourceSlotKey?.let {
+                            add(CatalogLibraryTrackReference(source,it,catalog.title,catalog.artist,catalog.durationMs))
+                        }
+                }.filter { it.providerKey !in local.completed }
+                if(origin.isNotEmpty()) {
+                    // Inheritance needs no network or current provider lease.
+                    // The actual receipt and immutable admitted source slot
+                    // remain the authority, even when the source is disabled.
+                    attempted++
+                    val token=verifyLocal(context,ledger,entry,local) ?:continue
+                    for(reference in origin) {
+                        currentCoroutineContext().ensureActive()
+                        val saved=attempt {
+                            repository.persistAcquiredAlias(ledger,token,local.asset.id,local.fingerprint,
+                                local.recording,request.recordingMbid,reference,requestHint=request) { true }
+                        }==true
+                        if(saved)linked++ else if(reference.providerKey=="musicbrainz")break
+                    }
+                    local=snapshot(db,local.asset.uri,true) ?:continue
+                }
+            }
+            if(!AppSettings.downloadsAllowedNow)continue
             val missing=providers.filter { it !in local.completed }
             if(missing.isEmpty())continue
             fun key(provider:String)="${entry.id}:$provider"
@@ -154,7 +189,8 @@ internal object A4AcquiredIdentityEnrichment {
             if(!current(mbLease))continue
             attempted++
             val anchor=attempt {
-                adapters.musicBrainz(local.recording,local.embeddedMbid,local.isrc,local.album)
+                if(request?.catalog!=null)adapters.catalogMusicBrainz(request,local.recording,local.isrc)
+                else adapters.musicBrainz(local.recording,local.embeddedMbid,local.isrc,local.album)
             }
             if(anchor==null || !current(mbLease)) {
                 if(current(mbLease))eligible.forEach(::failed)
@@ -169,8 +205,7 @@ internal object A4AcquiredIdentityEnrichment {
                 continue
             }
 
-            val hint=A4AcquiredRequestHints.read(context,ledger,entry)
-                ?.takeIf { it.recordingMbid==anchor.musicBrainzId }
+            val hint=request?.takeIf { it.recordingMbid==anchor.musicBrainzId }
             val discoveryAnchor=anchor.copy(releaseCandidates=(listOfNotNull(hint?.releaseMbid)+
                 anchor.releaseCandidates).distinct().take(4))
             val observed=mutableListOf<Pair<ProviderReadLease,CatalogLibraryTrackReference>>()
@@ -199,12 +234,7 @@ internal object A4AcquiredIdentityEnrichment {
             if(observed.isEmpty())continue
             // Hash the actual published URI again after remote discovery,
             // outside Room. No mutation of the audio or its publication state.
-            val receipt=attempt {
-                A4PublishedAudioReceipt.verify(ledger,entry,indexedUri=local.asset.uri,
-                    samePhysicalSource={ original,indexed -> indexed in equivalentUris(context,original) }) {
-                    context.contentResolver.openInputStream(Uri.parse(it))
-                }
-            }
+            val receipt=verifyLocal(context,ledger,entry,local)
             if(receipt==null) {
                 trace("receipt_unavailable_or_changed")
                 observed.map { it.second.providerKey }.distinct().forEach(::failed)
@@ -218,7 +248,8 @@ internal object A4AcquiredIdentityEnrichment {
                 if(!current(readLease))continue
                 val success=attempt {
                     repository.persistAcquiredAlias(ledger,receipt,local.asset.id,local.fingerprint,
-                        local.recording,anchor.musicBrainzId,reference) { current(readLease) }
+                        local.recording,anchor.musicBrainzId,reference,
+                        requestHint=hint?.takeIf { it.catalog!=null }) { current(readLease) }
                 }==true
                 if(success) {
                     linked++
@@ -227,6 +258,14 @@ internal object A4AcquiredIdentityEnrichment {
             }
         }
         trace("pass_completed",attempted,linked)
+    }
+
+    private suspend fun verifyLocal(context:Context,ledger:A3AcquisitionLedger,
+        entry:A3AcquisitionLedger.Entry,local:Snapshot):A4PublishedAudioReceipt? = attempt {
+        A4PublishedAudioReceipt.verify(ledger,entry,indexedUri=local.asset.uri,
+            samePhysicalSource={ original,indexed -> indexed in equivalentUris(context,original) }) {
+            context.contentResolver.openInputStream(Uri.parse(it))
+        }
     }
 
     private suspend fun <T> attempt(action:suspend ()->T):T?=try {

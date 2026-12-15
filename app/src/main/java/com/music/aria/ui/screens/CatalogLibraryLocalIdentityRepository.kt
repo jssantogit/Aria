@@ -11,6 +11,7 @@ import com.music.aria.data.catalog.identity.IsrcNormalizer
 import com.music.aria.playback.RoomCanonicalQueueResolver
 import com.music.aria.download.A3AcquisitionLedger
 import com.music.aria.download.A4PublishedAudioReceipt
+import com.music.aria.download.A4AcquiredRequestHint
 import com.music.aria.data.catalog.RecordingEntity
 import kotlinx.coroutines.CancellationException
 
@@ -138,10 +139,10 @@ internal class CatalogLibraryLocalIdentityRepository(
     }
 
     /**
-     * The caller has independently corroborated this provider observation
-     * against the actual received audio's strong tags and current catalog.
-     * The receipt token authenticates bytes, not musical identity. Recheck
-     * exact asset, fingerprint, strong tags and every ownership fence in Room.
+     * Catalog downloads use their admitted, durable request as primary
+     * identity; legacy requests still require independent strong file tags.
+     * Cross-provider aliases must originate in a verified catalog observation.
+     * Recheck receipt, asset, fingerprint, contradictions and owner fences.
      * Never merge or rewrite catalog Recording/ExternalIdentity rows.
      */
     internal suspend fun persistAcquiredAlias(
@@ -152,6 +153,7 @@ internal class CatalogLibraryLocalIdentityRepository(
         observedRecording:RecordingEntity,
         anchorMbid:String,
         reference:CatalogLibraryTrackReference,
+        requestHint:A4AcquiredRequestHint?=null,
         current:()->Boolean,
     ):Boolean = try {
         database.withTransaction {
@@ -170,16 +172,26 @@ internal class CatalogLibraryLocalIdentityRepository(
                 !acquiredMetadataAgrees(recording,RecordingEntity(recording.id,reference.title,
                     reference.artist,reference.durationMs)))throw AcquiredAliasRejected()
 
+            val durableRequest=ledger.get(receipt.jobId)
+            val catalog=requestHint?.catalog
+            val inherited=requestHint!=null && catalog!=null && durableRequest!=null &&
+                requestHint.recordingMbid==anchorMbid && requestHint.matches(ledger,durableRequest) &&
+                fingerprint==receipt.assetFingerprint &&
+                catalog.title==recording.title && catalog.artist==recording.artistDisplay
+            if(requestHint!=null && !inherited)throw AcquiredAliasRejected()
             val observations=dao.localRecordingIdentityEvidenceForAsset(assetId)
             val mbids=observations.filter { it.kind=="musicbrainz-recording" }.map { it.externalId }.distinct()
             val codes=observations.filter { it.kind=="isrc" }.map { it.externalId }.distinct()
             val code=IsrcNormalizer.normalize(reference.isrc)
-            // Require independent strong file evidence; a request MBID,
-            // downloaded filename or title/artist/duration alone is insufficient.
+            // Catalog downloads inherit the admitted reference after byte
+            // publication. Missing strong tags do not block that inheritance.
+            // An explicit contradiction still vetoes it. Legacy/manual
+            // requests retain the independently corroborated tag requirement.
             if(mbids.size>1 || codes.size>1 ||
                 (mbids.isNotEmpty() && mbids.single()!=anchorMbid) ||
                 (code!=null && codes.isNotEmpty() && codes.single()!=code) ||
-                (mbids.singleOrNull()!=anchorMbid && (code==null || codes.singleOrNull()!=code)) ||
+                (!inherited && mbids.singleOrNull()!=anchorMbid &&
+                    (code==null || codes.singleOrNull()!=code)) ||
                 !localIdentityEvidenceAgrees(reference,recording.id))throw AcquiredAliasRejected()
             if(reference.providerKey=="musicbrainz") {
                 if(reference.externalId!=anchorMbid)throw AcquiredAliasRejected()
@@ -194,12 +206,17 @@ internal class CatalogLibraryLocalIdentityRepository(
                 if(!observationBelongsOnlyTo(kind,reference.externalId,recording.id))throw AcquiredAliasRejected()
             }
             requireCurrent()
-            dao.insertLocalRecordingIdentityEvidence(listOf(
+            val rows=mutableListOf(
                 LocalRecordingIdentityEvidenceEntity(assetId,verifiedKind(reference.providerKey),
                     reference.externalId,fingerprint),
                 LocalRecordingIdentityEvidenceEntity(assetId,acquiredKind(reference.providerKey),
                     reference.externalId,fingerprint),
-            ))
+            )
+            if(inherited && reference.providerKey=="musicbrainz") {
+                rows.add(LocalRecordingIdentityEvidenceEntity(assetId,
+                    "acquired-catalog-request:musicbrainz",anchorMbid,fingerprint))
+            }
+            dao.insertLocalRecordingIdentityEvidence(rows)
             // Reuse exactly the same conflict/metadata checks that playback uses.
             // A failing alias rolls back both rows in the enclosing transaction.
             if(trustedRecordingId(reference)!=recording.id)throw AcquiredAliasRejected()

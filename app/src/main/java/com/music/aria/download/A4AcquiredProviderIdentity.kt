@@ -88,6 +88,24 @@ internal class A4AcquiredProviderIdentity(
     private val graph:MusicBrainzCatalogGraph=MusicBrainzCatalogGraph(),
     private val editionEvidence:AppleAlbumEditionEvidenceSource=MusicBrainzBarcodeEditionEvidenceSource(),
 ) {
+    /** Resolve additional catalog facts from the known requested identity,
+     * not a new recording search based on the peer file. */
+    suspend fun catalogMusicBrainz(hint:A4AcquiredRequestHint,local:RecordingEntity,
+        observedIsrc:String?):A4AcquiredRecordingAnchor? {
+        val reference=hint.catalog ?:return null
+        val expected=RecordingEntity(local.id,reference.recordingTitle,reference.recordingArtist,
+            reference.durationMs ?:local.durationMs)
+        val raw=mb.getLimited("recording/${hint.recordingMbid}",mapOf("fmt" to "json",
+            "inc" to "artist-credits+isrcs+releases"),MUSICBRAINZ_BOUNDED_RESPONSE_MAX_BYTES,
+            ProviderCapability.IDENTITY)
+        val anchor=acquiredRecordingAnchor(raw,hint.recordingMbid,expected,observedIsrc,reference.album)
+            ?:return null
+        // The original edition is already verified independently of these
+        // discovery candidates. Keep it first for cross-provider mapping.
+        return anchor.copy(releaseCandidates=(listOf(hint.releaseMbid)+anchor.releaseCandidates)
+            .distinct().take(4))
+    }
+
     suspend fun musicBrainz(local:RecordingEntity,embeddedMbid:String?,embeddedIsrc:String?,
         album:String?):A4AcquiredRecordingAnchor? {
         val direct=embeddedMbid.mbid()
