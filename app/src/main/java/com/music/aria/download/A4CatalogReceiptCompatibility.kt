@@ -11,7 +11,7 @@ import kotlin.math.abs
  * candidate already selected and technically validated for a catalog request.
  */
 internal object A4CatalogReceiptCompatibility {
-    enum class Conflict { RECORDING_ID, TITLE, ARTIST, VERSION, DURATION }
+    enum class Conflict { RECORDING_ID, TITLE, ARTIST, VERSION, DURATION, ALBUM, TRACK_POSITION, DISC_POSITION }
 
     private val versionMarkers=setOf("live","remix","acoustic","instrumental","karaoke",
         "demo","remaster","cover")
@@ -30,6 +30,7 @@ internal object A4CatalogReceiptCompatibility {
         durationMs:Long?=null,
         expectedIsrc:String?=null,
         embeddedIsrcs:List<String> = emptyList(),
+        exactSourceEdition:Boolean=false,
     ):Set<Conflict> {
         val result=linkedSetOf<Conflict>()
         val normalizer=com.music.aria.data.catalog.identity.IsrcNormalizer
@@ -70,6 +71,28 @@ internal object A4CatalogReceiptCompatibility {
             artistExpected.none { it.any(actualArtist::contains) } &&
             sameScript(artist.orEmpty(),reference.artist))
             result.add(Conflict.ARTIST)
+        if(exactSourceEdition) {
+            // The catalog is the requested edition; a peer file may have
+            // missing or noisy tags. Only a positive incompatible album or
+            // explicit numeric position vetoes the selected candidate.
+            val suffix=Regex("(?i)\\s+[-–—]\\s+(?:Single|EP)$")
+            val expectedAlbum=reference.album.replace(suffix,"")
+            val observedAlbum=useful(tags?.album)?.replace(suffix,"")
+            if(observedAlbum!=null && sameScript(observedAlbum,expectedAlbum)) {
+                val assessed=com.music.aria.acquisition.a0.A0CanonicalAlbumPolicy.assess(
+                    com.music.aria.acquisition.a0.A0CanonicalAlbumPolicy.Target(expectedAlbum),
+                    com.music.aria.acquisition.a0.A0CanonicalAlbumPolicy.Claim(observedAlbum))
+                if(assessed.status==com.music.aria.acquisition.a0.A0CanonicalAlbumPolicy.Status.CONFLICTING_CLAIM)
+                    result.add(Conflict.ALBUM)
+            }
+            fun position(raw:String?):Int?=raw?.trim()?.takeIf {
+                it.matches(Regex("[0-9]{1,4}(?:/[0-9]{1,4})?"))
+            }?.substringBefore('/')?.toIntOrNull()?.takeIf { it>0 }
+            val track=position(tags?.trackPosition)
+            val disc=position(tags?.discPosition)
+            if(reference.track!=null && track!=null && track!=reference.track)result.add(Conflict.TRACK_POSITION)
+            if(reference.disc!=null && disc!=null && disc!=reference.disc)result.add(Conflict.DISC_POSITION)
+        }
         return result
     }
 
