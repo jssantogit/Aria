@@ -2,12 +2,14 @@ package com.music.aria.acquisition.offline
 
 import android.content.Context
 import android.os.Bundle
+import androidx.test.platform.app.InstrumentationRegistry
 
 /** Instrumentation-side facade. The separate test APK provider process uses Java only. */
 object A2FixtureDocumentsProvider {
     const val AUTHORITY = "com.music.aria.fixture.saf"
     const val CONTROL_AUTHORITY = "com.music.aria.fixture.control"
-    @Volatile private var clientContext:Context?=null
+    // The instrumentation package may have no Application instance in the target process.
+    private fun fixtureContext(): Context = InstrumentationRegistry.getInstrumentation().context
 
     private fun controlCall(context:Context,method:String,extras:Bundle?=null):Bundle? =
         context.contentResolver.call(CONTROL_AUTHORITY,method,null,extras)
@@ -18,7 +20,6 @@ object A2FixtureDocumentsProvider {
         renameChangesId:Boolean=true,
         corruptOnRename:Boolean=false,
     ) {
-        clientContext=context.applicationContext
         val result=controlCall(context,"reset",Bundle().apply {
             putBoolean("rejectDeletes",rejectDeletes)
             putBoolean("renameChangesId",renameChangesId)
@@ -28,11 +29,10 @@ object A2FixtureDocumentsProvider {
     }
 
     fun reset(rejectDeletes:Boolean,renameChangesId:Boolean=true,corruptOnRename:Boolean=false) {
-        reset(requireNotNull(clientContext),rejectDeletes,renameChangesId,corruptOnRename)
+        reset(fixtureContext(),rejectDeletes,renameChangesId,corruptOnRename)
     }
 
     fun grantTreeTo(context:Context,targetPackage:String) {
-        clientContext=context.applicationContext
         val result=controlCall(context,"grantTree",Bundle().apply {
             putString("targetPackage",targetPackage)
         })
@@ -42,7 +42,7 @@ object A2FixtureDocumentsProvider {
     }
 
     private fun stats():Bundle = requireNotNull(controlCall(
-        requireNotNull(clientContext),"stats")) { "SAF fixture stats unavailable" }
+        fixtureContext(),"stats")) { "SAF fixture stats unavailable" }
 
     fun creates():Int=stats().getInt("creates")
     fun renames():Int=stats().getInt("renames")
