@@ -59,7 +59,7 @@ internal suspend fun mostRecentVerifiedLocalArtistAlbum(
         .groupBy { it.title.trim().lowercase(Locale.ROOT) }
         .mapNotNull { (title, matches) -> matches.singleOrNull()?.let { title to it } }.toMap()
     val legacySongs = songs.filter { song ->
-        val title = song.albumName?.trim()?.lowercase(Locale.ROOT)
+        val title = song.albumName?.trim()?.lowercase(Locale.ROOT) ?: return@filter false
         val card = legacyCards[title] ?: return@filter false
         val folder = LocalGroups.folderOf(card.browseId) ?: return@filter false
         LocalGroups.albumPageId(folder, song) == card.browseId
