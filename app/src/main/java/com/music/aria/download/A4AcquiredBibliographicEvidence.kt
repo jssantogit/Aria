@@ -27,6 +27,29 @@ internal object A4AcquiredBibliographicEvidence {
         }
     }
 
+    fun nativeRows(asset:String,fingerprint:String,hint:A4AcquiredNativeRequestHint):
+        List<LocalRecordingIdentityEvidenceEntity> {
+        val ref=hint.catalog
+        val values=linkedSetOf<Pair<String,String>>()
+        fun add(kind:String,value:String?) {
+            if(value!=null && value.length in 1..512 && !value.any(Char::isISOControl))
+                values.add(kind to value)
+        }
+        add("release-native",hint.albumKey)
+        add("apple_music_web:album",hint.albumKey)
+        add("apple_music_web:track",hint.slotKey)
+        add("apple_music_web:isrc",com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(hint.isrc))
+        add("release-type",ref.releaseType?.takeIf { it in setOf("Album","EP","Single") })
+        add("release-date",ref.releaseDate?.takeIf(date::matches))
+        add("disc",hint.disc.toString())
+        add("track",hint.track.toString())
+        add("album-artist",ref.albumArtist)
+        ref.genres.take(32).forEach { add("genre",it) }
+        return values.map { (kind,value) ->
+            LocalRecordingIdentityEvidenceEntity(asset,"acquired-bibliography:$kind",value,fingerprint)
+        }
+    }
+
     fun rows(asset:String,fingerprint:String,hint:A4AcquiredRequestHint):
         List<LocalRecordingIdentityEvidenceEntity> {
         val ref=hint.catalog ?:return emptyList()
