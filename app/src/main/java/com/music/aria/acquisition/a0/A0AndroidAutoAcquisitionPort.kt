@@ -95,6 +95,8 @@ internal class A0AndroidAutoAcquisitionPort(
         stage:A0AutoAcquisitionExecutor.DiagnosticStage,
         reason:Enum<*>?,
     ) {
+        A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.EXECUTOR_STAGE,
+            stage=stage,reason=reason)
         runCatching {
             Log.d("BitChord","soulseek_auto_gate stage=${stage.name}" +
                 " reason=${reason?.name ?: "NONE"} scope=$diagnosticScope")
@@ -106,6 +108,8 @@ internal class A0AndroidAutoAcquisitionPort(
         reason:A0AutoAcquisitionExecutor.Reason?,
         attempts:Int,
     ) {
+        A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.EXECUTOR_OUTCOME,
+            stage=status,reason=reason,count=attempts)
         runCatching {
             Log.d("BitChord","soulseek_auto_outcome scope=$diagnosticScope" +
                 " status=${status.name}" +
@@ -179,10 +183,16 @@ internal class A0AndroidAutoAcquisitionPort(
         isCancelled:()->Boolean,
     ):A0AutoAcquisitionExecutor.PublishResult {
         requireWorker()
-        if(revoked(isCancelled) || !privateReceipt(receipt))
+        if(revoked(isCancelled) || !privateReceipt(receipt)) {
+            A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.A3_RESULT,
+                A0AcquisitionDiagnostics.AdmissionReason.AUTHORIZATION_REVOKED)
             return A0AutoAcquisitionExecutor.PublishResult.ROLLED_BACK
+        }
         A0AcquisitionDiagnostics.emit(diagnosticScope,
             A0AcquisitionDiagnostics.Phase.A3_PUBLISH)
+        fun step(reason:A0AcquisitionDiagnostics.AdmissionReason) {
+            A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,reason)
+        }
         var destinationAttempted=false
         var preparedTags:com.music.aria.download.A4PrivateFlacTags.Prepared?=null
         return try {
@@ -196,17 +206,27 @@ internal class A0AndroidAutoAcquisitionPort(
                         kotlinx.coroutines.withTimeoutOrNull(5_000L) {
                             com.music.aria.download.A4CatalogAcquisitionReferences.read(db,entry)
                         }
-                    } ?:throw IOException("A4 catalog reference unavailable")
+                    } ?:run {
+                        step(A0AcquisitionDiagnostics.AdmissionReason.REFERENCE_UNAVAILABLE)
+                        throw IOException("A4 catalog reference unavailable")
+                    }
                 }
+                step(A0AcquisitionDiagnostics.AdmissionReason.REFERENCE_READY)
                 val tags=A0V2AndroidReceivedTagProbe.read(receipt) { revoked(isCancelled) }
                 val embedded=runCatching {
                     receipt.file.inputStream().use(com.music.aria.data.catalog.LocalEmbeddedTagParser::readStream)
                 }.getOrNull()
                 if(revoked(isCancelled))throw IOException("A4 publication cancelled")
-                if(com.music.aria.download.A4CatalogReceiptCompatibility.conflicts(reference,
+                val conflicts=com.music.aria.download.A4CatalogReceiptCompatibility.conflicts(reference,
                         ids?.recordingMbid,tags,embedded?.recordingMbids.orEmpty(),
-                        expectedIsrc=native?.slot?.isrc,embeddedIsrcs=embedded?.isrcs.orEmpty()).isNotEmpty())
+                        expectedIsrc=native?.slot?.isrc,embeddedIsrcs=embedded?.isrcs.orEmpty())
+                if(conflicts.isNotEmpty()) {
+                    conflicts.forEach { conflict ->
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,
+                            stage=A0AcquisitionDiagnostics.AdmissionReason.TAG_CONFLICT,reason=conflict)
+                    }
                     throw IOException("A4 received audio contradicts catalog reference")
+                }
                 val releaseId=native?.edition?.key ?:checkNotNull(ids?.releaseMbid)
                 val existing=com.music.aria.download.A4CatalogReleaseFolders.existing(app,releaseId)
                 val classified=if(existing!=null || native!=null) reference else kotlinx.coroutines.runBlocking {
@@ -216,11 +236,15 @@ internal class A0AndroidAutoAcquisitionPort(
                 }
                 if(revoked(isCancelled))throw IOException("A4 publication cancelled")
                 val assigned=com.music.aria.download.A4CatalogReleaseFolders.assigned(app,releaseId,classified)
+                step(A0AcquisitionDiagnostics.AdmissionReason.FOLDER_ASSIGNED)
                 val finalReference=assigned.applyTo(classified)
                 val remembered=if(native!=null)
                     com.music.aria.download.A4AcquiredNativeRequestHints.remember(app,jobId,entry,finalReference)
                 else com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,finalReference)
-                if(!remembered)throw IOException("A4 catalog publication reference not durable")
+                if(!remembered) {
+                    step(A0AcquisitionDiagnostics.AdmissionReason.HINT_WRITE_FAILED)
+                    throw IOException("A4 catalog publication reference not durable")
+                }
                 val extension=safeName.substringAfterLast('.')
                 preparedTags=when {
                     extension.equals("flac",true) -> com.music.aria.download.A4PrivateFlacTags.prepare(
@@ -236,6 +260,8 @@ internal class A0AndroidAutoAcquisitionPort(
                     // in this route; keep the received bytes and catalog overlay.
                     else -> null
                 }
+                step(if(preparedTags!=null) A0AcquisitionDiagnostics.AdmissionReason.TAGS_PREPARED
+                    else A0AcquisitionDiagnostics.AdmissionReason.ORIGINAL_BYTES)
                 Log.d("BitChord","a4_physical_tags scope=$diagnosticScope result="+
                     (if(preparedTags!=null) "prepared_"+extension.lowercase(java.util.Locale.ROOT) else "original_bytes"))
                 com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
@@ -251,6 +277,7 @@ internal class A0AndroidAutoAcquisitionPort(
             if(revoked(isCancelled))throw IOException("A4 publication cancelled")
             requireCanonicalCurrent()
             val derived=preparedTags
+            step(A0AcquisitionDiagnostics.AdmissionReason.DESTINATION_START)
             destinationAttempted=true
             val published=A3AndroidAcquisitionLedger.publishStaged(
                 context=app,jobId=jobId,
@@ -274,6 +301,7 @@ internal class A0AndroidAutoAcquisitionPort(
                     }
                 }
             )
+            step(A0AcquisitionDiagnostics.AdmissionReason.DESTINATION_DURABLE)
             // Index the already-committed A3 MediaStore URI in the same
             // library used by ordinary downloads. A failed UI-index update
             // cannot roll back a successful publication or authorize
@@ -281,11 +309,14 @@ internal class A0AndroidAutoAcquisitionPort(
             sourceSong?.let { song ->
                 runCatching { Downloads.rememberSoulseekPublished(song,published) }
                     .onFailure {
+                        step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_FAILED)
                         android.util.Log.e("BitChord",
                             "A3 published audio, but Downloads index failed")
                     }
             }
             runCatching { com.music.aria.data.catalog.UnifiedLocalCatalogIndex.requestAcquisitionRefresh(app) }
+                .onSuccess { step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_REQUESTED) }
+                .onFailure { step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_FAILED) }
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.A3_RESULT,
                 A0AutoAcquisitionExecutor.PublishResult.DURABLE)
