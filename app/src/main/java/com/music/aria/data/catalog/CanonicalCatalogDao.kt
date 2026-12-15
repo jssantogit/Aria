@@ -2455,6 +2455,48 @@ internal interface CanonicalCatalogDao {
         releaseIds: List<String>,
     ): List<CanonicalArtistReleaseEvidenceRow>
 
+    /** Only the current receipt-bound facts of this exact local edition.
+     * A homonymous release, retired membership or replaced file cannot
+     * contribute. Disagreement remains unknown rather than selecting a row. */
+    @Query("""
+        SELECT rt.releaseId AS releaseId,
+            CASE WHEN COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:release-type'
+                THEN e.externalId ELSE NULL END)=1
+                THEN MIN(CASE WHEN e.kind='acquired-bibliography:release-type'
+                    THEN e.externalId ELSE NULL END) ELSE NULL END AS primaryType,
+            CASE WHEN COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:original-release-date'
+                THEN e.externalId ELSE NULL END)=1
+                THEN MIN(CASE WHEN e.kind='acquired-bibliography:original-release-date'
+                    THEN e.externalId ELSE NULL END)
+                WHEN COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:original-release-date'
+                    THEN e.externalId ELSE NULL END)=0
+                    AND COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:release-date'
+                        THEN e.externalId ELSE NULL END)=1
+                THEN MIN(CASE WHEN e.kind='acquired-bibliography:release-date'
+                    THEN e.externalId ELSE NULL END) ELSE NULL END AS firstReleaseDate
+        FROM catalog_release_track rt
+        JOIN catalog_release_track_source owner ON owner.releaseId=rt.releaseId
+            AND owner.recordingId=rt.recordingId AND owner.provider='local-tags'
+        JOIN catalog_media_asset a ON a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+        JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+        JOIN catalog_local_recording_identity_evidence e ON e.mediaAssetId=a.id
+            AND e.sourceFingerprint=t.localSourceFingerprint
+            AND e.sourceFingerprint=t.localParsedFingerprint
+        JOIN catalog_local_recording_identity_evidence edition ON edition.mediaAssetId=a.id
+            AND edition.kind='acquired-bibliography:release-mbid'
+            AND edition.sourceFingerprint=e.sourceFingerprint
+        JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+            AND own.provider='local-tags' AND own.entityType='release'
+            AND own.externalId='acquired-edition:' || edition.externalId
+        WHERE rt.releaseId IN (:releaseIds)
+            AND e.kind IN ('acquired-bibliography:release-type','acquired-bibliography:release-date',
+                'acquired-bibliography:original-release-date')
+        GROUP BY rt.releaseId
+    """)
+    suspend fun acquiredArtistReleaseEvidence(
+        releaseIds: List<String>,
+    ): List<CanonicalArtistReleaseEvidenceRow>
+
     /**
      * One grouped read for provisional artist-page shelves when a release has
      * no verified ReleaseGroup type. Source-scoped; never infer completeness
