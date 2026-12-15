@@ -84,6 +84,7 @@ jobs:
                   "forgedSafGrantIsRejectedAndDefaultDestinationRemainsSelected",
                   "publishedOwnedWavIsReadableOfflineAndCleanlyRemoved",
                   "catalogHierarchyPublishesCanonicalTrackNameAndDiscFolder",
+                  "acquisitionTraceSurvivesActualDiagnosticZipExport",
               },
               "com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest": {
                   "normalizedRealCodecFixturesRetainExtractedAudioSamples",
