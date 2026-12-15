@@ -153,7 +153,10 @@ internal object CanonicalLocalLibrary {
                     // homonymous or deluxe editions with the same display label.
                     val releaseEvidenceKey = bibliography?.releaseMbid?.let {
                         "acquired-edition:$it"
-                    } ?: localReleaseEvidenceKey(
+                    } ?: bibliography?.sourceAlbumId?.takeIf {
+                        bibliography.sourceProvider=="APPLE_MUSIC" &&
+                            Regex("^apple_music_web:[a-z]{2}:album:[1-9][0-9]{0,11}$").matches(it)
+                    }?.let { "acquired-edition:$it" } ?: localReleaseEvidenceKey(
                         albumTitle = albumTitle,
                         artistDisplay = candidate.artistDisplay,
                     )
