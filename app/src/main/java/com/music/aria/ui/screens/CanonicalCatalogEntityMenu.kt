@@ -232,18 +232,15 @@ internal fun CanonicalCatalogEntityMenuBody(
                     preparingNativeEdition = true
                     scope.launch {
                         try {
-                            val result = if(!AppSettings.downloadsAllowedNow) {
+                            val networkInitiallyRestricted = !AppSettings.downloadsAllowedNow
+                            val preview = SoulseekDownloadAction.prepareNativeEdition(
+                                context,sourceKey,userRequested=true,
+                            ) { nativeRouteCurrent() }
+                            val result = if(preview!=null) {
+                                SoulseekDownloadAction.submitNativeEdition(context,preview,userRequested=true)
+                            } else if(networkInitiallyRestricted || !AppSettings.downloadsAllowedNow) {
                                 SoulseekDownloadAction.Result.NETWORK_RESTRICTED
-                            } else {
-                                val preview = SoulseekDownloadAction.prepareNativeEdition(
-                                    context,sourceKey,userRequested=true,
-                                ) { nativeRouteCurrent() }
-                                if(preview!=null) {
-                                    SoulseekDownloadAction.submitNativeEdition(context,preview,userRequested=true)
-                                } else if(!AppSettings.downloadsAllowedNow) {
-                                    SoulseekDownloadAction.Result.NETWORK_RESTRICTED
-                                } else SoulseekDownloadAction.Result.REFUSED
-                            }
+                            } else SoulseekDownloadAction.Result.REFUSED
                             val message = when(result) {
                                 SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
                                 SoulseekDownloadAction.Result.NETWORK_RESTRICTED ->
