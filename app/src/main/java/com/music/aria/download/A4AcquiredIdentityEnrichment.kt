@@ -125,6 +125,7 @@ internal object A4AcquiredIdentityEnrichment {
     private suspend fun process(context:Context,db:CanonicalCatalogDatabase) {
         val ledger=A3AndroidAcquisitionLedger.get(context)
         A4AcquiredRequestHints.prune(context,ledger)
+        A4AcquiredNativeRequestHints.prune(context,ledger)
         val prefs=context.getSharedPreferences("aria_acquired_identity_retry_v1",Context.MODE_PRIVATE)
         val adapters=A4AcquiredProviderIdentity()
         val repository=CatalogLibraryLocalIdentityRepository(db)
@@ -153,8 +154,10 @@ internal object A4AcquiredIdentityEnrichment {
             prefs.edit().putString("cursor",entry.id).apply()
             val uri=entry.contentUri ?:continue
             val request=A4AcquiredRequestHints.read(context,ledger,entry)
+            val native=A4AcquiredNativeRequestHints.read(context,ledger,entry)
+            if(entry.nativeRequestDigest!=null && native==null) { unresolvedReceipts++;continue }
             val catalog=request?.catalog
-            val hasCatalog=catalog!=null
+            val hasCatalog=catalog!=null || native!=null
             val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it,hasCatalog) }
                 .distinctBy { it.asset.id }
             val candidate=candidates.singleOrNull()
@@ -168,6 +171,22 @@ internal object A4AcquiredIdentityEnrichment {
             if(initialToken==null || (hasCatalog && initialToken.assetFingerprint!=local.fingerprint)) {
                 unavailableReceipts++
                 coverage.invalidate(local.asset.id)
+                continue
+            }
+            if(native!=null) {
+                // Inherit the actual source slot first, without contacting or
+                // requiring any enrichment provider. Do not route native
+                // receipts through a mandatory MB anchor.
+                val inherited=attempt {
+                    repository.persistNativeAcquiredAlias(ledger,initialToken,
+                        local.asset.id,local.recording,native)
+                }==true
+                if(inherited) {
+                    linked++
+                    coverage.verified(local.asset.id,local.completed+setOf("apple_music_web"))
+                } else coverage.invalidate(local.asset.id)
+                // Optional cross-provider discovery for native-origin
+                // receipts needs its own explicit corroboration contract.
                 continue
             }
             if(hasCatalog && request!=null && catalog!=null) {
