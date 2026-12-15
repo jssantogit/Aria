@@ -11,6 +11,7 @@ import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
 import com.music.aria.ui.screens.appleMusicWebVerifiedStoreUrl
+import com.music.aria.ui.screens.CatalogLibraryTrackReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -281,6 +282,31 @@ internal fun rememberCanonicalAppleChartRuntime(viewModel: MainViewModel): Canon
         key.country to state
     }.toMap()
     return CanonicalAppleChartRuntime(provider,shelf,songs,albums)
+}
+
+/** Exact chart product identity for the local-first resolver; never infer an alias from title. */
+internal fun appleChartCatalogTrackReference(
+    row: AppleChartSong,
+    provider: ProviderKey,
+): CatalogLibraryTrackReference? {
+    if (knownAppleChartTerritory(row.country) == null || row.songId <= 0L ||
+        row.title.isBlank() || row.artistName.isBlank()
+    ) return null
+    val providerKey: String
+    val expectedId: String
+    when (provider) {
+        BuiltInProviderKeys.APPLE_MUSIC_WEB -> {
+            providerKey = "apple_music_web"
+            expectedId = "apple_music_web:${row.country}:song:${row.songId}"
+        }
+        BuiltInProviderKeys.ITUNES -> {
+            providerKey = "itunes"
+            expectedId = "itunes:${row.country}:track:${row.songId}"
+        }
+        else -> return null
+    }
+    if (row.songBrowseId != expectedId) return null
+    return CatalogLibraryTrackReference(providerKey, expectedId, row.title, row.artistName)
 }
 
 /** A ranking row carries source evidence, not a full media asset. */

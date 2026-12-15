@@ -29,8 +29,8 @@ import com.music.aria.data.model.UiState
 import com.music.aria.ui.components.ArtworkPageBackButton
 
 /**
- * Provider-owned, ranked Apple storefront page. A tap opens the source's exact
- * song URL; no Apple chart entry becomes a playable BitChord MediaAsset.
+ * Provider-owned, ranked Apple storefront page. A tap delegates to the host's
+ * local-first resolver; only its explicit fallback opens the source URL.
  * The "consulted" date isn't called an official publication period.
  */
 @Composable
@@ -40,8 +40,7 @@ internal fun AppleCountryChartScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     contentPadding: PaddingValues,
-    previewEnabled: Boolean = false,
-    onPreview: ((com.music.aria.data.catalog.metadata.AppleChartSong) -> Unit)? = null,
+    onSongClick: ((com.music.aria.data.catalog.metadata.AppleChartSong) -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
     val uriHandler = LocalUriHandler.current
@@ -82,8 +81,6 @@ internal fun AppleCountryChartScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 items(state.data.songs, key = { "chart:${it.country}:${it.songId}" }) { song ->
-                    val playable = previewEnabled && onPreview != null &&
-                        com.music.aria.ui.amsCountryChartPreview(song) != null
                     NativeSearchResultRow(
                         row = NativeSearchRowUi(
                             title = "${song.position}. ${song.title}",
@@ -91,7 +88,7 @@ internal fun AppleCountryChartScreen(
                             artworkUri = song.artworkUrl,
                             artistPortrait = false,
                         ),
-                        onClick = { if (playable) onPreview?.invoke(song)
+                        onClick = { if (onSongClick != null) onSongClick.invoke(song)
                             else uriHandler.openUri(song.officialUrl) },
                     )
                 }
@@ -177,8 +174,7 @@ internal fun AppleCountryHomeRoute(
     onAlbumRetry: (String) -> Unit,
     onRetry: (String) -> Unit,
     contentPadding: PaddingValues,
-    previewEnabled: Boolean = false,
-    onSongPreview: ((com.music.aria.data.catalog.metadata.AppleChartSong) -> Unit)? = null,
+    onSongClick: ((com.music.aria.data.catalog.metadata.AppleChartSong) -> Unit)? = null,
     home: @Composable () -> Unit,
 ) {
     val active = navigation.active.takeIf { chartAuthorized }
@@ -197,8 +193,7 @@ internal fun AppleCountryHomeRoute(
             onBack = navigation::close,
             onRetry = { onRetry(active.code) },
             contentPadding = contentPadding,
-            previewEnabled = previewEnabled,
-            onPreview = onSongPreview,
+            onSongClick = onSongClick,
         )
     }
 }

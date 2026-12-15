@@ -5381,17 +5381,58 @@ private fun AriaApp(
                                 viewModel.loadAppleCountryChart(country, force = true,provider=chartProvider)
                             },
                             contentPadding = listPadding,
-                            previewEnabled = chartProvider == com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB &&
-                                com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()),
-                            onSongPreview = { row ->
+                            onSongClick = { row ->
+                                val providerAtTap = chartProvider
                                 val active = chartNavigation.active
-                                if (active?.code == row.country && !chartNavigation.albumActive &&
-                                    viewModel.amsCountryCharts.containsSong(row.country,row) &&
-                                    com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull()) &&
-                                    !CastController.state.value.casting && !ListenTogether.state.value.inParty) {
-                                    com.music.aria.ui.amsCountryChartPreview(row)?.let { song ->
-                                        playFrom(listOf(song),0,QueueSource("Top 100 · ${active.displayName}",PlaybackSourceType.HOME))
+                                val reference = providerAtTap?.let {
+                                    com.music.aria.ui.appleChartCatalogTrackReference(row, it)
+                                }
+                                fun admitted(): Boolean {
+                                    val sourceCurrent = when (providerAtTap) {
+                                        com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB ->
+                                            viewModel.amsCountryCharts.containsSong(row.country, row)
+                                        com.music.aria.data.providers.BuiltInProviderKeys.ITUNES ->
+                                            (viewModel.appleCountryCharts.value[row.country] as? UiState.Success)
+                                                ?.data?.let { chart ->
+                                                    chart.territory.code == row.country && row in chart.songs
+                                                } == true
+                                        else -> false
                                     }
+                                    return providerAtTap != null && active?.code == row.country &&
+                                        !chartNavigation.albumActive &&
+                                        com.music.aria.ui.preferredAppleChartProvider(ProviderRuntime.gateOrNull()) == providerAtTap &&
+                                        sourceCurrent && !showSettings &&
+                                        !CastController.state.value.casting && !ListenTogether.state.value.inParty
+                                }
+                                if (reference != null && admitted()) {
+                                    val sourceId = com.music.aria.ui.canonicalAppleChartRoute(
+                                        providerAtTap!!, row.country, false,
+                                    )
+                                    val sourceLabel = "Top 100 · ${active!!.displayName}"
+                                    val preview = if (providerAtTap ==
+                                        com.music.aria.data.providers.BuiltInProviderKeys.APPLE_MUSIC_WEB &&
+                                        com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+                                    ) com.music.aria.ui.amsCountryChartPreview(row)?.takeIf { it.isAudioPreview }
+                                        ?.copy(playbackSource = sourceLabel, playbackSourceType = PlaybackSourceType.HOME,
+                                            playbackSourceId = sourceId)
+                                    else null
+                                    val generation = ++playRequestGeneration
+                                    val fallback: () -> Unit = {
+                                        if (generation == playRequestGeneration && admitted()) {
+                                            if (preview != null &&
+                                                com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+                                            ) playFrom(listOf(preview), 0,
+                                                QueueSource(sourceLabel, PlaybackSourceType.HOME, sourceId))
+                                            else runCatching {
+                                                context.startActivity(android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(row.officialUrl),
+                                                ))
+                                            }
+                                        }
+                                    }
+                                    executeCatalogLibraryTrack(reference, CanonicalCollectionIntent.PLAY_NOW,
+                                        { generation == playRequestGeneration && admitted() }, fallback)
                                 }
                             },
                         ) { HomeScreen(
