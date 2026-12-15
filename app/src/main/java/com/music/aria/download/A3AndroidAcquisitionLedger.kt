@@ -34,7 +34,8 @@ internal object A3AndroidAcquisitionLedger {
         byteCount:Long,
         observedDigest:String,
         commitGuard:((()->Unit)->Unit)={ action -> action() },
-        isCancelled:()->Boolean={false}
+        isCancelled:()->Boolean={false},
+        directories:List<String> = emptyList(),
     ):A2LocalAudioPublisher.Published {
         check(Looper.myLooper()!=Looper.getMainLooper()) {
             "A3 durable publication must run off the Android main thread"
@@ -62,6 +63,7 @@ internal object A3AndroidAcquisitionLedger {
                         journal.recordDestinationUriAlias(jobId,before,after)
                     },
                     onDestinationAborted={ uri -> journal.clearDestinationReservation(jobId,uri) },
+                    directories=directories,
                 )
             },
             commitGuard=commitGuard,
