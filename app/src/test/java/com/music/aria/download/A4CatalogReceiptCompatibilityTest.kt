@@ -15,6 +15,19 @@ class A4CatalogReceiptCompatibilityTest {
         assertTrue(A4CatalogReceiptCompatibility.conflicts(ref,id,
             Tags("Magnetic","illit","Different compilation",null,null)).isEmpty())
     }
+    @Test fun directNativeEditionRejectsOnlyExplicitContraryAlbumAndPositions() {
+        val policy=A4CatalogReceiptCompatibility
+        assertTrue(policy.conflicts(ref,null,null,exactSourceEdition=true).isEmpty())
+        assertTrue(policy.conflicts(ref,null,Tags("Magnetic","ILLIT","SUPER REAL ME - EP","2/4","1/1"),
+            exactSourceEdition=true).isEmpty())
+        val conflicts=policy.conflicts(ref,null,Tags("Magnetic","ILLIT","Other album","3","2"),
+            exactSourceEdition=true)
+        assertTrue(A4CatalogReceiptCompatibility.Conflict.ALBUM in conflicts)
+        assertTrue(A4CatalogReceiptCompatibility.Conflict.TRACK_POSITION in conflicts)
+        assertTrue(A4CatalogReceiptCompatibility.Conflict.DISC_POSITION in conflicts)
+        assertTrue(policy.conflicts(ref,null,null,expectedIsrc="USABC2412345",
+            embeddedIsrcs=listOf("USABC2412346")).contains(A4CatalogReceiptCompatibility.Conflict.RECORDING_ID))
+    }
     @Test fun explicitMaterialContradictionsAreRejected() {
         assertTrue(A4CatalogReceiptCompatibility.Conflict.RECORDING_ID in
             A4CatalogReceiptCompatibility.conflicts(ref,id,null,listOf("22222222-2222-4222-8222-222222222222")))
