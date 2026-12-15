@@ -47,8 +47,12 @@ internal class A0AppleMusicSourceEditionProof private constructor(
         val genres:List<String> = emptyList(),
         val releaseType:String?=null,
     ) {
+        // Apple's terminal type annotation is display decoration, not an
+        // alternate album title or version. Keep the original in the proof.
+        val albumTitle:String get()=title.replace(Regex("(?i)\\s+[-–—]\\s+(?:Single|EP)$"),"")
+            .trim().ifBlank { title }
         fun reference(slot:Slot):A4CatalogAcquisitionReference = A4CatalogAcquisitionReferences.classified(
-            A4CatalogAcquisitionReference(slot.title,slot.artist,title,artist,slot.durationMs,
+            A4CatalogAcquisitionReference(slot.title,slot.artist,albumTitle,artist,slot.durationMs,
                 slot.track,slot.disc,slots.any { it.disc>1 },releaseType,releaseDate,null,
                 genres=genres,trackArtistNames=listOf(slot.artist),albumArtistNames=listOf(artist)),
             genres.map { it to 1 })
