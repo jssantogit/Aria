@@ -39,4 +39,17 @@ class A4CatalogStorageLayoutTest {
             A4CatalogStorageLayout.plan(ep,"Magnetic",2,1,"exe")
         }
     }
+
+    @Test fun differentCatalogEditionsWithTheSameDisplayPathReceiveDistinctFolders() {
+        val firstId = "11111111-1111-4111-8111-111111111111"
+        val secondId = "22222222-2222-4222-8222-222222222222"
+        val base = ep.directories()
+        val first = A4CatalogReleaseFolders.uniqueEditionDirectories(base, firstId, emptyList())
+        val second = A4CatalogReleaseFolders.uniqueEditionDirectories(base, secondId, listOf(first))
+        assertEquals(base, first)
+        assertNotEquals(first, second)
+        assertEquals(first.dropLast(1), second.dropLast(1))
+        assertTrue(second.last().contains(secondId))
+        assertTrue(second.all(A4CatalogStorageLayout::validSegment))
+    }
 }
