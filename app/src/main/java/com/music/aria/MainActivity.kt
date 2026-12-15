@@ -5398,7 +5398,7 @@ private fun AriaApp(
                                                 } == true
                                         else -> false
                                     }
-                                    return providerAtTap != null && active?.code == row.country &&
+                                    return providerAtTap != null && chartNavigation.active?.code == row.country &&
                                         !chartNavigation.albumActive &&
                                         com.music.aria.ui.preferredAppleChartProvider(ProviderRuntime.gateOrNull()) == providerAtTap &&
                                         sourceCurrent && !showSettings &&
