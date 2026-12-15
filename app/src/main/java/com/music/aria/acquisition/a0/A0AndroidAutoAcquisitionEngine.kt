@@ -134,7 +134,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         }
         // Zero socket, vault and journal calls until the user opts in AND
         // this specific request was initiated with a download tap.
-        val pilot=BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev"
+        val pilot=com.music.aria.download.A4AcquisitionAvailability.automatic
         val optedIn=A0AndroidAutoConsent.isCurrent(app,admittedConsent)
         if(!userRequested)return gate(EngineGate.REQUEST_NOT_EXPLICIT)
         if(!optedIn)return gate(EngineGate.OPT_IN_OFF)

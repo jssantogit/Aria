@@ -36,7 +36,7 @@ internal class A0FreshAuthenticatedAutoTransport(
         val start=android.os.SystemClock.elapsedRealtime()
         A0AcquisitionDiagnostics.emit(diagnosticScope,
             A0AcquisitionDiagnostics.Phase.TRANSPORT_START)
-        if(com.music.aria.BuildConfig.FLAVOR!="dev" || !com.music.aria.BuildConfig.DEBUG) {
+        if(!com.music.aria.download.A4AcquisitionAvailability.automatic) {
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.TRANSPORT_FAILURE,
                 A0AcquisitionDiagnostics.Fault.STATE)

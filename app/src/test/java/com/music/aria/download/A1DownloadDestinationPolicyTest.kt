@@ -18,7 +18,7 @@ class A1DownloadDestinationPolicyTest {
             A1DownloadDestinationPolicy.Layout.CATALOG_HIERARCHY,
             A1DownloadDestinationPolicy.layout
         )
-        assertEquals(A1DownloadDestinationPolicy.Layout.FLAT,
+        assertEquals(A1DownloadDestinationPolicy.Layout.UNCLASSIFIED_HIERARCHY,
             A1DownloadDestinationPolicy.layoutFor(false))
         assertEquals(A1DownloadDestinationPolicy.Layout.CATALOG_HIERARCHY,
             A1DownloadDestinationPolicy.layoutFor(true))

@@ -71,7 +71,7 @@ internal fun SoulseekAccountSettingsScreen(
             else "Nenhuma conta Soulseek configurada."
         )
     }
-    val pilot = BuildConfig.FLAVOR == "dev" && BuildConfig.DEBUG
+    val pilot = com.music.aria.download.A4AcquisitionAvailability.automatic
 
     // Screenshots are permitted in provider forms. The native password field
     // still uses PasswordVisualTransformation and never prints the secret.
@@ -79,7 +79,7 @@ internal fun SoulseekAccountSettingsScreen(
     fun connectAndSave() {
         if (busy) return
         if (!pilot) {
-            status = "Autenticação disponível somente na variante devDebug."
+            status = "Autenticação indisponível nesta variante."
             return
         }
         // The primary action can be pressed after filling the account;
@@ -157,7 +157,7 @@ internal fun SoulseekAccountSettingsScreen(
             }
             if (!pilot) {
                 Text(
-                    "A autenticação experimental está disponível somente em devDebug.",
+                    "A autenticação está indisponível nesta variante.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
@@ -175,7 +175,7 @@ internal fun SoulseekAccountSettingsScreen(
                     secret = true,
                 )
                 Text(
-                    "O Soulseek envia credenciais por TCP sem TLS. Use uma conta exclusiva de testes.",
+                    "O Soulseek envia credenciais por TCP sem TLS. Use uma conta dedicada e uma senha exclusiva.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -193,7 +193,7 @@ internal fun SoulseekAccountSettingsScreen(
                         ),
                     )
                     Text(
-                        "Autorizo testar autenticação sem TLS",
+                        "Autorizo a autenticação sem TLS",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

@@ -12,12 +12,12 @@ internal object A1DownloadDestinationPolicy {
     /** Same canonical folder already used by DownloadStore and local scanning. */
     const val DEFAULT_RELATIVE_PATH = DownloadStore.PUBLIC_RELATIVE_PATH
 
-    /** Explicit catalog requests use the verified hierarchical release plan.
-     * Legacy requests without catalog context retain the flat compatibility path. */
-    enum class Layout { CATALOG_HIERARCHY, FLAT }
+    /** All new acquisitions use hierarchical filing; unclassified explicit
+     * requests use neutral labels rather than invented catalog identities. */
+    enum class Layout { CATALOG_HIERARCHY, UNCLASSIFIED_HIERARCHY }
     val layout: Layout = Layout.CATALOG_HIERARCHY
     fun layoutFor(hasCatalogReference:Boolean):Layout =
-        if(hasCatalogReference)layout else Layout.FLAT
+        if(hasCatalogReference)layout else Layout.UNCLASSIFIED_HIERARCHY
 
     sealed interface Target {
         data class SharedMusic(val relativePath: String) : Target

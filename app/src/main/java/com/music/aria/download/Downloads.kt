@@ -497,7 +497,7 @@ object Downloads {
             Log.i(TAG,"soulseek_auto enqueue_refused reason=CONSENT_REVISION_REQUIRED")
             return false
         }
-        val pilot=BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev"
+        val pilot=A4AcquisitionAvailability.automatic
         val refusal=SoulseekAutoQueueAdmission.refusal(
             captured,userRequested=true,optedIn=true,
             devPilot=pilot,downloadsAllowed=AppSettings.downloadsAllowedNow)
@@ -1453,7 +1453,7 @@ object Downloads {
                     onSlotEvidence={index,choices ->
                         try {
                             val entry=request.entries.getOrNull(index)
-                            if(entry!=null) {
+                            if(A4AcquisitionAvailability.diagnosticManualReview && entry!=null) {
                                 val retained=com.music.aria.acquisition.a0.A0ManualReviewCandidatePolicy
                                     .retain(entry,choices,request.quality)
                                 if(retained.isNotEmpty())retainedManualChoices[index]=retained

@@ -337,7 +337,7 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                 }
 
                 val review=autoReviews[item.videoId]
-                if(BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" &&
+                if(com.music.aria.download.A4AcquisitionAvailability.diagnosticManualReview &&
                     item.progress.settled && !manualReviewBusy &&
                     review?.manualAllowed==true && review.hasRetainedCandidates) {
                     Row(

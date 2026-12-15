@@ -41,7 +41,7 @@ internal object A0AutoAuthenticatedServer {
         onStage:(Stage)->Unit={},
     ):Session {
         fun stage(value:Stage) { runCatching {onStage(value)} }
-        if(BuildConfig.FLAVOR!="dev" || !BuildConfig.DEBUG) {
+        if(!com.music.aria.download.A4AcquisitionAvailability.automatic) {
             stage(Stage.NOT_ENABLED)
             throw IOException("Soulseek autonomous login not enabled")
         }

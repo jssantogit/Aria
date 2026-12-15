@@ -218,11 +218,17 @@ internal class A0AndroidAutoAcquisitionPort(
                     finalReference.title,finalReference.track,finalReference.disc,
                     safeName.substringAfterLast('.'),assigned.directories)
             }
+            // Explicit non-catalog requests still receive a structured
+            // destination. Their own display context is not a provider ID.
+            val finalStorage=storage ?:sourceEntry?.let { entry ->
+                com.music.aria.download.A4UnresolvedStoragePlan.from(entry,sourceSong,
+                    safeName.substringAfterLast('.'))
+            } ?:throw IOException("A4 missing explicit storage context")
             destinationAttempted=true
             val published=A3AndroidAcquisitionLedger.publishStaged(
                 context=app,jobId=jobId,
-                privateFile=receipt.file,safeName=storage?.fileName ?:safeName,
-                directories=storage?.directories.orEmpty(),
+                privateFile=receipt.file,safeName=finalStorage.fileName,
+                directories=finalStorage.directories,
                 byteCount=receipt.byteCount,observedDigest=receipt.sha256Hex,
                 isCancelled={revoked(isCancelled)},
                 commitGuard={ commit ->

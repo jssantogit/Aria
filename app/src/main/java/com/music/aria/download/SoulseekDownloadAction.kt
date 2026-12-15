@@ -29,7 +29,7 @@ internal object SoulseekDownloadAction {
     ):com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview? =
         withContext(Dispatchers.IO) {
             val app=context.applicationContext
-            if(!userRequested || !BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" ||
+            if(!userRequested || !A4AcquisitionAvailability.automatic ||
                 !A0AndroidAutoConsent.enabled(app) || !AppSettings.downloadsAllowedNow ||
                 com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(sourceReleaseKey)==null)
                 return@withContext null
@@ -85,7 +85,7 @@ internal object SoulseekDownloadAction {
         userRequested:Boolean,
     ):Result = withContext(Dispatchers.IO) {
         val app=context.applicationContext
-        if(!userRequested || !BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev")
+        if(!userRequested || !A4AcquisitionAvailability.automatic)
             return@withContext Result.UNSUPPORTED
         if(!AppSettings.downloadsAllowedNow)return@withContext Result.NETWORK_RESTRICTED
         try {
@@ -106,7 +106,7 @@ internal object SoulseekDownloadAction {
     suspend fun prepareCatalogRecording(context:Context,recordingMbid:String,trackMbid:String?=null):
         A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = withContext(Dispatchers.IO) {
         val app=context.applicationContext
-        if(!BuildConfig.DEBUG || BuildConfig.FLAVOR!="dev" || !A0AndroidAutoConsent.enabled(app))
+        if(!A4AcquisitionAvailability.automatic || !A0AndroidAutoConsent.enabled(app))
             return@withContext null
         try {
             withTimeoutOrNull(5_000L) {
@@ -143,7 +143,7 @@ internal object SoulseekDownloadAction {
     }
 
     fun submit(context:Context,requested:List<Song>,from:DownloadTarget?,playing:Song?=null):Result {
-        val pilot = BuildConfig.FLAVOR == "dev" && BuildConfig.DEBUG
+        val pilot = A4AcquisitionAvailability.automatic
         // This synchronous entry has no canonical edition proof. Do not
         // discard a logical Recording/Release context to construct a legacy
         // artist/title request; the explicit catalog action must prepare it.

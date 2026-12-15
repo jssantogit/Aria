@@ -163,7 +163,7 @@ internal fun CanonicalCatalogEntityMenuBody(
     val nativeRouteCurrent = rememberCanonicalNativeEditionRouteCurrent(browseId, isCurrent)
     var preparingNativeEdition by remember(browseId) { mutableStateOf(false) }
     val nativeEditionKey = remember(spec) { canonicalNativeEditionMenuKey(spec) }
-        .takeIf { BuildConfig.DEBUG && BuildConfig.FLAVOR=="dev" && A0AndroidAutoConsent.enabled(context) }
+        .takeIf { com.music.aria.download.A4AcquisitionAvailability.automatic && A0AndroidAutoConsent.enabled(context) }
     val repository = remember(context) {
         CatalogMetadataPinRepository.get(context.applicationContext)
     }
