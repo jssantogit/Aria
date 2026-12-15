@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.room.Room
 import com.music.aria.data.catalog.RatingBackupLocalRow
 import com.music.aria.data.listening.ListeningEventDatabase
+import com.music.aria.data.listening.RoomRecordingRatingStore
+import com.music.aria.ui.screens.MY_RATINGS_VISIBLE_LIMIT
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -40,6 +43,22 @@ class RatingsBackupRoomTest {
             db.recordingRatingDao().clearRating("r", 300L)
             assertEquals(RatingsBackup.Summary(0, 1, 1, 1), RatingsBackup.apply(db, data, index, 400L))
             assertNull(db.recordingRatingDao().current("r"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun importedLibraryLargerThanLegacyVisibleLimitIsNotTruncated() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), ListeningEventDatabase::class.java).build()
+        try {
+            val rows = (1..556).map { RatingBackupLocalRow("recording-$it", "Music/song-$it.mp3", null, null) }
+            val index = RatingsBackupFormat.LocalIndex(rows)
+            val ratings = rows.map { PortableRating("RECORDING", 4.5, paths = listOf(it.path)) }
+            assertEquals(556, RatingsBackup.apply(db, ParsedRatings(ratings), index).imported)
+            val visible = RoomRecordingRatingStore(db.recordingRatingDao())
+                .observeRatedRecordings(MY_RATINGS_VISIBLE_LIMIT).first()
+            assertEquals(556, visible.items.size)
+            assertEquals(false, visible.hasMore)
         } finally {
             db.close()
         }
