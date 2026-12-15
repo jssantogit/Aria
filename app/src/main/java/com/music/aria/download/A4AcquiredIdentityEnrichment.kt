@@ -133,6 +133,13 @@ internal object A4AcquiredIdentityEnrichment {
             .takeIf { Regex("^[a-z]{2}$").matches(it) } ?: "br"
         var attempted=0
         var linked=0
+        var visited=0
+        val inspectedAssets=mutableSetOf<String>()
+        val trustedAssets=providers.associateWith { mutableSetOf<String>() }
+        fun countTrusted(local:Snapshot) {
+            inspectedAssets.add(local.asset.id)
+            local.completed.forEach { trustedAssets[it]?.add(local.asset.id) }
+        }
         val deadline=android.os.SystemClock.elapsedRealtime()+7*60_000L
         // Rotate the bounded work window across process restarts. Otherwise
         // permanently unavailable early rows can starve later downloads.
@@ -144,7 +151,8 @@ internal object A4AcquiredIdentityEnrichment {
         val ordered=entries.drop(start)+entries.take(start)
         for(entry in ordered) {
             currentCoroutineContext().ensureActive()
-            if(attempted>=MAX_RECEIPTS_PER_PASS || android.os.SystemClock.elapsedRealtime()>=deadline)break
+            if(visited>=MAX_RECEIPTS_PER_PASS || android.os.SystemClock.elapsedRealtime()>=deadline)break
+            visited++
             prefs.edit().putString("cursor",entry.id).apply()
             val uri=entry.contentUri ?:continue
             val request=A4AcquiredRequestHints.read(context,ledger,entry)
@@ -153,6 +161,7 @@ internal object A4AcquiredIdentityEnrichment {
             val candidates=equivalentUris(context,uri).mapNotNull { snapshot(db,it,hasCatalog) }
                 .distinctBy { it.asset.id }
             var local=candidates.singleOrNull() ?:continue
+            countTrusted(local)
             if(hasCatalog && request!=null && catalog!=null) {
                 if(local.embeddedMbid?.let { it!=request.recordingMbid }==true) {
                     trace("requested_recording_conflict");continue
@@ -182,9 +191,13 @@ internal object A4AcquiredIdentityEnrichment {
                             repository.persistAcquiredAlias(ledger,token,local.asset.id,local.fingerprint,
                                 local.recording,request.recordingMbid,reference,requestHint=request) { true }
                         }==true
-                        if(saved)linked++ else if(reference.providerKey=="musicbrainz")break
+                        if(saved) {
+                            linked++
+                            trustedAssets[reference.providerKey]?.add(local.asset.id)
+                        } else if(reference.providerKey=="musicbrainz")break
                     }
                     local=snapshot(db,local.asset.uri,true) ?:continue
+                    countTrusted(local)
                 }
             }
             if(!AppSettings.downloadsAllowedNow)continue
@@ -275,11 +288,22 @@ internal object A4AcquiredIdentityEnrichment {
                 }==true
                 if(success) {
                     linked++
+                    trustedAssets[reference.providerKey]?.add(local.asset.id)
                     succeeded(reference.providerKey)
                 } else if(current(readLease))failed(reference.providerKey)
             }
         }
-        trace("pass_completed",attempted,linked)
+        // The denominator is the distinct, currently indexed assets inspected
+        // in this bounded window, not the entire local library or ledger.
+        // Unresolved receipts are visible separately; do not claim global coverage.
+        trace("pass_completed",attempted,linked,mapOf(
+            "available_receipts" to entries.size.toString(),
+            "visited_receipts" to visited.toString(),
+            "inspected_assets" to inspectedAssets.size.toString(),
+            "trusted_musicbrainz" to trustedAssets.getValue("musicbrainz").size.toString(),
+            "trusted_apple_music_web" to trustedAssets.getValue("apple_music_web").size.toString(),
+            "trusted_itunes" to trustedAssets.getValue("itunes").size.toString(),
+        ))
     }
 
     private suspend fun verifyLocal(context:Context,ledger:A3AcquisitionLedger,
@@ -295,11 +319,13 @@ internal object A4AcquiredIdentityEnrichment {
         null
     }
 
-    private fun trace(phase:String,attempted:Int=0,linked:Int=0) {
+    private fun trace(phase:String,attempted:Int=0,linked:Int=0,
+        coverage:Map<String,String> = emptyMap(),
+    ) {
         runCatching {
             Diagnostics.event(category=DiagnosticCategory.CATALOG,name="acquired_identity_enrichment_v1",
                 metadata=mapOf("phase" to phase,"attempted" to attempted.toString(),
-                    "linked" to linked.toString()))
+                    "linked" to linked.toString())+coverage)
         }
     }
 }
