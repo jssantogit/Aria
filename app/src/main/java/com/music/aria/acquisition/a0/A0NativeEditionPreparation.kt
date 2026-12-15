@@ -39,6 +39,9 @@ internal class A0NativeEditionPreparation(
         data class AppleMusic(val storefront:String,val albumId:String):Target {
             override fun toString()="AppleMusicEdition(redacted)"
         }
+        data class MusicBrainz(val releaseMbid:String):Target {
+            override fun toString()="MusicBrainzEdition(redacted)"
+        }
         data class Discogs(val releaseId:Long):Target {
             override fun toString()="DiscogsEdition(redacted)"
         }
@@ -365,6 +368,7 @@ internal class A0NativeEditionPreparation(
     companion object {
         private val itunes=Regex("^itunes:([a-z]{2}):album:([1-9][0-9]{0,18})$")
         private val apple=Regex("^apple_music_web:([a-z]{2}):album:([1-9][0-9]{0,11})$")
+        private val musicBrainz=Regex("^musicbrainz:release:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$")
         private val discogs=Regex("^discogs:release:([1-9][0-9]{0,11})$")
 
         fun parse(key:String):Target? {
@@ -374,6 +378,7 @@ internal class A0NativeEditionPreparation(
                 return Target.Itunes(it.groupValues[1],id)
             }
             apple.matchEntire(key)?.let { return Target.AppleMusic(it.groupValues[1],it.groupValues[2]) }
+            musicBrainz.matchEntire(key)?.let { return Target.MusicBrainz(it.groupValues[1]) }
             discogs.matchEntire(key)?.let {
                 return Target.Discogs(it.groupValues[1].toLong())
             }
@@ -393,6 +398,7 @@ internal class A0NativeEditionPreparation(
                                 }
                         }
                     is Target.AppleMusic -> observeNativeApple(target,quality,current,diagnosticScope)
+                    is Target.MusicBrainz -> observeDirectMusicBrainz(target,reader,hydrateMissing,quality,current,diagnosticScope)
                     is Target.Discogs -> A0DiscogsCatalogPreparation(reader,hydrateMissing=hydrateMissing)
                         .prepare(target.releaseId,revision,current,quality)
                         ?.let { preview ->
@@ -403,6 +409,69 @@ internal class A0NativeEditionPreparation(
                         }
                 }
             }
+
+        private suspend fun observeDirectMusicBrainz(
+            target:Target.MusicBrainz,reader:A0MusicBrainzAcquisitionCatalogReader,
+            hydrator:A0VerifiedEditionCacheHydrator?,
+            quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+            current:()->Boolean,diagnosticScope:Int,
+        ):Observation? {
+            fun report(reason:Enum<*>,count:Int=-1) {
+                A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SOURCE_READ_RESULT,
+                    reason,count=count)
+            }
+            val gate=com.music.aria.data.providers.ProviderRuntime.gateOrNull()
+            val lease=ProviderReadLease.acquire(gate,listOf(
+                com.music.aria.data.providers.ProviderCapability.EDITORIAL_DISCOGRAPHY to
+                    com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+                com.music.aria.data.providers.ProviderCapability.IDENTITY to
+                    com.music.aria.data.providers.BuiltInProviderKeys.MUSICBRAINZ,
+            )) ?:run { report(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_PROVIDER_DISABLED); return null }
+            fun valid()=current() && lease.isCurrent()
+            suspend fun observe():List<A0MusicBrainzAcquisitionCatalogReader.PreparedTrack>? =
+                withCancellation(lease::cancelJobOnRevoke) {
+                    if(!valid()) {
+                        report(A0AcquisitionDiagnostics.AdmissionReason.AUTHORIZATION_REVOKED)
+                        return@withCancellation null
+                    }
+                    A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SOURCE_READ_START)
+                    val result=com.music.aria.data.catalog.metadata.MusicBrainzCatalogGraph().lookupRelease(target.releaseMbid)
+                    val graph=(result as? com.music.aria.data.catalog.metadata.MusicBrainzCatalogGraphResult.Success)?.value
+                    if(graph==null || graph.musicBrainzId!=target.releaseMbid) {
+                        report(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_READ_FAILED)
+                        return@withCancellation null
+                    }
+                    if(!A0MusicBrainzAcquisitionCatalogReader.directEditionComplete(graph)) {
+                        report(A0AcquisitionDiagnostics.AdmissionReason.SOURCE_INCOMPLETE,graph.tracks.size)
+                        return@withCancellation null
+                    }
+                    val prepared=if(hydrator!=null)hydrator.prepareDirectMusicBrainz(graph,quality,::valid)
+                        else reader.prepareDirectEdition(graph,quality)
+                    if(prepared==null || !valid()) {
+                        report(A0AcquisitionDiagnostics.AdmissionReason.CATALOG_PREPARATION_UNAVAILABLE)
+                        return@withCancellation null
+                    }
+                    val preflight=reader.preflight(prepared)
+                    report(preflight,prepared.size)
+                    prepared.takeIf { preflight==A0MusicBrainzAcquisitionCatalogReader.Preflight.READY && valid() }
+                }
+            val prepared=observe() ?:return null
+            val entries=prepared.map { SoulseekBatchPlan.fromPrepared(it) ?:return null }
+            if(!SoulseekBatchPlan.scopesMatchBatch(entries))return null
+            suspend fun refresh():Boolean {
+                val fresh=observe()
+                val ok=fresh!=null && fresh.size==prepared.size && prepared.zip(fresh).all { (a,b) -> a.matchesFresh(b) }
+                A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SOURCE_REFRESH,
+                    if(ok)A0AcquisitionDiagnostics.AdmissionReason.READY else A0AcquisitionDiagnostics.AdmissionReason.SOURCE_CHANGED)
+                return ok
+            }
+            return Observation(entries.size,refresh=::refresh,evidenceLease=lease,workerRefresh=::refresh) {
+                    downloadLease,generation,queueCurrent,queue ->
+                refresh() && SoulseekActiveSession.commitIfCurrentResult(generation) {
+                    lease.commitWith(downloadLease) { valid() && queueCurrent() && queue(entries) }
+                }
+            }
+        }
 
         /** AMS is authoritative for its own slots. MB crosswalk is optional
          * enrichment, never a condition of native acquisition admission. */
