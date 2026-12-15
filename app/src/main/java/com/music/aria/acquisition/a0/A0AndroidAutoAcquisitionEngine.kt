@@ -122,9 +122,10 @@ internal object A0AndroidAutoAcquisitionEngine {
         admittedConsent:A0AndroidAutoConsent.Ticket? = null,
         sourceBrowseId:String? = null,
         nativeEvidence:A0NativeEditionPreparation.EvidenceTicket? = null,
+        diagnosticScope:Int=A0AcquisitionDiagnostics.newScope(),
     ):A0AutoDiscoveryCoordinator.Report {
         val app=context.applicationContext
-        val traceScope=A0AcquisitionDiagnostics.newScope()
+        val traceScope=diagnosticScope
         fun gate(reason:EngineGate):A0AutoDiscoveryCoordinator.Report {
             A0AcquisitionDiagnostics.emit(traceScope,
                 A0AcquisitionDiagnostics.Phase.ENGINE_REFUSAL,
@@ -282,7 +283,8 @@ internal object A0AndroidAutoAcquisitionEngine {
         // Reboot does not erase this reservation: a duplicate recording ID
         // or same artist/title+release fingerprint fails closed.
         val jobs=entries.associate { it.trackId to UUID.randomUUID().toString() }
-        A3AndroidAcquisitionLedger.get(app).reserveAutomaticBatch(
+        A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_START,count=entries.size)
+        try { A3AndroidAcquisitionLedger.get(app).reserveAutomaticBatch(
             entries.map { entry ->
                 entry.toA3AutomaticSlot(checkNotNull(jobs[entry.trackId]))
             },
@@ -296,6 +298,14 @@ internal object A0AndroidAutoAcquisitionEngine {
                 }
             },
         )
+        } catch(error:Exception) {
+            A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
+                if(error is com.music.aria.download.A3AcquisitionLedger.AutomaticIdentityAlreadyReserved)
+                    A0AcquisitionDiagnostics.AdmissionReason.DUPLICATE_RESERVATION else A0AcquisitionDiagnostics.fault(error))
+            throw error
+        }
+        A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
+            A0AcquisitionDiagnostics.AdmissionReason.READY,count=entries.size)
         // Cover cancellation exactly after reservation as well as failure
         // constructing/closing discovery. A3 only releases if all slots are
         // still REQUESTED; no transfer, media URI or receipt can be erased.
@@ -307,10 +317,10 @@ internal object A0AndroidAutoAcquisitionEngine {
         ) {
             if(stopped())refused(entries.size)
             else {
-                val discovery=A0FreshAutoSearchTransport(app,generation,quality)
+                val discovery=A0FreshAutoSearchTransport(app,generation,quality,parentScope=traceScope)
                 val executor=A0AutoBatchExecutor { entry ->
-                    val transferScope=A0AcquisitionDiagnostics.newScope()
                     val slotIndex=entries.indexOf(entry)
+                    val transferScope=A0AcquisitionDiagnostics.childScope(traceScope,slotIndex)
                     A0AcquisitionDiagnostics.emit(transferScope,
                         A0AcquisitionDiagnostics.Phase.TRANSPORT_START,
                         slot=slotIndex)
