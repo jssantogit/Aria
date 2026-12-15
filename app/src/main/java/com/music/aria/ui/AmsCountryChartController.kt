@@ -51,7 +51,9 @@ internal fun projectAmsCountryChart(territory: AppleChartTerritory, albums: Bool
         val credit = item.artistName?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
         if (item.title.isBlank()) return@mapIndexedNotNull null
         AppleChartSong(index+1,id,territory.code,item.title,credit,art(item),url,item.scopedId,
-            hasAudioPreview=appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
+            hasAudioPreview=appleMusicWebAudioPreviewUrl(item.previewUrl) != null,
+            durationMs=item.durationMillis, isrc=item.isrc, albumTitle=item.albumName,
+            trackNumber=item.trackNumber)
     }
     return projected.takeIf { it.isNotEmpty() }?.let {
         AmsCountryChartResult.Songs(AppleCountryChart(territory,it,fetchedAt,rows.size))
@@ -306,7 +308,10 @@ internal fun appleChartCatalogTrackReference(
         else -> return null
     }
     if (row.songBrowseId != expectedId) return null
-    return CatalogLibraryTrackReference(providerKey, expectedId, row.title, row.artistName)
+    return CatalogLibraryTrackReference(
+        providerKey, expectedId, row.title, row.artistName,
+        row.durationMs, row.isrc, row.albumTitle, row.trackNumber,
+    )
 }
 
 /** A ranking row carries source evidence, not a full media asset. */
