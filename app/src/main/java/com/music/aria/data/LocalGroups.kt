@@ -56,6 +56,15 @@ object LocalGroups {
 
     fun albumPageId(folderId: String, name: String): String = pageId(ALBUM, folderId, name)
 
+    /** Route for an actual local track; never infer an edition from title. */
+    internal fun albumPageId(folderId: String, song: Song): String? =
+        song.verifiedLocalEdition()?.let { editionPageId(folderId, it) }
+            ?: song.albumName?.takeIf(String::isNotBlank)?.let { albumPageId(folderId, it) }
+
+    internal fun editionIdOf(browseId: String?): String? =
+        parse(browseId)?.takeIf { it.kind == EDITION }?.name
+            ?.takeIf(acquiredEditionMbid::matches)
+
     fun artistPageId(folderId: String, name: String): String = pageId(ARTIST, folderId, name)
 
     // `local:group:album:downloads:Some: Name` — the folder id is always
@@ -138,24 +147,21 @@ object LocalGroups {
                 downloadId = collection.id,
             )
         }
-        val claimed = asked.filter { it.type == BrowseType.ALBUM }
-            .mapTo(HashSet()) { it.title.lowercase(Locale.ROOT) }
+        val claimedAlbums = asked.filter { it.type == BrowseType.ALBUM }
         val derived = songs.filter { !it.albumName.isNullOrBlank() }
-            .groupBy { it.verifiedLocalEdition()?.let { id -> editionPageId(folderId, id) }
-                ?: albumPageId(folderId, checkNotNull(it.albumName)) }
+            .groupBy { checkNotNull(albumPageId(folderId, it)) }
             .mapNotNull { (id, group) ->
                 val name = group.first().albumName ?: return@mapNotNull null
                 val edition = group.first().verifiedLocalEdition()
                 // Null is every track that never said what release it was off,
                 // and there is no row to draw for "no album" — those are the
                 // Songs tab's and nothing else's.
-                if (edition == null && name.lowercase(Locale.ROOT) in claimed) return@mapNotNull null
-                // A downloaded collection may hide the derived edition only
-                // when it actually includes every track of that same edition.
-                if (edition != null && asked.any { collection ->
-                    collection.type == BrowseType.ALBUM &&
-                        collection.songs.isNotEmpty() &&
+                // A downloaded collection may hide a derived album only if
+                // it covers its actual local membership, never by title alone.
+                if (claimedAlbums.any { collection ->
+                    collection.songs.isNotEmpty() &&
                         collection.songs.all { it.verifiedLocalEdition() == edition } &&
+                        (edition != null || collection.title.equals(name, ignoreCase = true)) &&
                         group.all { track -> collection.songs.any {
                             (it.localUri ?: it.videoId) == (track.localUri ?: track.videoId)
                         } }
