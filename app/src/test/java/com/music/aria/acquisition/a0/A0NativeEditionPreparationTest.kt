@@ -25,6 +25,10 @@ class A0NativeEditionPreparationTest {
             A0NativeEditionPreparation.parse("itunes:br:album:123"))
         assertEquals(A0NativeEditionPreparation.Target.AppleMusic("jp","123"),
             A0NativeEditionPreparation.parse("apple_music_web:jp:album:123"))
+        val mbid="541adf5a-48d4-4f7b-a7bb-afd3cea5af27"
+        assertEquals(A0NativeEditionPreparation.Target.MusicBrainz(mbid),
+            A0NativeEditionPreparation.parse("musicbrainz:release:$mbid"))
+        assertNull(A0NativeEditionPreparation.parse("musicbrainz:release-group:$mbid"))
         assertEquals(A0NativeEditionPreparation.Target.Discogs(123),
             A0NativeEditionPreparation.parse("discogs:release:123"))
         for(key in listOf("123","Fixture Album","itunes:br:track:123",
