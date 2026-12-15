@@ -36,6 +36,62 @@ class CatalogLibraryLocalIdentityRepositoryTest {
         ))
     }
 
+    @Test fun nativeReceiptResolvesAmsWithoutAnyMusicBrainzIdentity() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            seed(db,"native")
+            val dao=db.catalogDao()
+            val local=checkNotNull(dao.recordingById("native"))
+            val asset=checkNotNull(dao.mediaAssetById("native-asset"))
+            dao.upsertRecording(local.copy(id="ams-owner"))
+            dao.upsertExternalIdentity(ExternalIdentityEntity("apple_music_web","recording",
+                reference.externalId,"ams-owner"))
+            val ledger=com.music.aria.download.A3AcquisitionLedger(object:com.music.aria.download.A3AcquisitionLedger.Store {
+                private var raw:String?=null
+                override fun read()=raw
+                override fun commit(raw:String):Boolean { this.raw=raw;return true }
+            })
+            val id=java.util.UUID.randomUUID().toString()
+            val target=com.music.aria.download.A3AcquisitionLedger.NativeTarget(
+                "apple_music_web:br:album:456",reference.externalId,1,2)
+            ledger.reserveAutomaticBatch(listOf(com.music.aria.download.A3AcquisitionLedger.AutomaticSlot(
+                id,target.recordingIdentity,"ILLIT - Magnetic","SUPER REAL ME",nativeTarget=target)))
+            for(phase in listOf(
+                com.music.aria.download.A3AcquisitionLedger.Phase.SEARCHING,
+                com.music.aria.download.A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+                com.music.aria.download.A3AcquisitionLedger.Phase.SELECTED,
+                com.music.aria.download.A3AcquisitionLedger.Phase.TRANSFERRING,
+                com.music.aria.download.A3AcquisitionLedger.Phase.STAGED,
+                com.music.aria.download.A3AcquisitionLedger.Phase.PUBLISHING,
+            ))ledger.advance(id,phase)
+            val bytes=byteArrayOf(1,2,3)
+            val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it.toInt() and 255) }
+            val row=ledger.available(id,asset.uri,bytes.size.toLong(),digest)
+            val receipt=checkNotNull(com.music.aria.download.A4PublishedAudioReceipt.verify(ledger,row) {
+                java.io.ByteArrayInputStream(bytes)
+            })
+            val fp=receipt.assetFingerprint
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity(asset.id,null,null,
+                localSourceFingerprint=fp,localParsedFingerprint=fp))
+            val hint=com.music.aria.download.A4AcquiredNativeRequestHint(target.albumKey,target.slotKey,
+                "br",1,2,reference.isrc,com.music.aria.download.A4CatalogAcquisitionReference(
+                    "Magnetic","ILLIT","SUPER REAL ME","ILLIT",160_000L,2,1,false,"EP","2024",null))
+            val repo=CatalogLibraryLocalIdentityRepository(db)
+            assertEquals("ams-owner",repo.trustedRecordingId(reference))
+            assertTrue(!repo.persistNativeAcquiredAlias(ledger,receipt,asset.id,local,
+                hint.copy(albumKey="apple_music_web:br:album:999")))
+            assertTrue(repo.persistNativeAcquiredAlias(ledger,receipt,asset.id,local,hint))
+            assertEquals("native",repo.trustedRecordingId(reference))
+            assertTrue(dao.externalIdentitiesForEntity("musicbrainz","recording",local.id).isEmpty())
+            assertEquals("ams-owner",dao.entityIdForExternalIdentity("apple_music_web","recording",reference.externalId))
+            dao.upsertMediaAssetTags(MediaAssetTagsEntity(asset.id,null,null,
+                localSourceFingerprint="changed"))
+            assertEquals("ams-owner",repo.trustedRecordingId(reference))
+        } finally { db.close() }
+    }
+
     @Test fun receiptBackedAliasBridgesOnlyMetadataOwnerAndRevokesOnFileChange() = runBlocking {
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
             CanonicalCatalogDatabase::class.java).allowMainThreadQueries().build()
