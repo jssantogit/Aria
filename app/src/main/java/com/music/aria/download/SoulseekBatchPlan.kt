@@ -3,6 +3,7 @@ package com.music.aria.download
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
 import com.music.aria.acquisition.a0.A0ProviderEditionProof
+import com.music.aria.acquisition.a0.A0AppleMusicSourceEditionProof
 
 /**
  * One album/EP/single release request becomes an ordered list of separate
@@ -68,6 +69,18 @@ internal object SoulseekBatchPlan {
         val durationSeconds: Int?,
     )
 
+    /** Source-scoped exact edition, with no implied MusicBrainz crosswalk. */
+    data class NativeSlot(val edition:A0AppleMusicSourceEditionProof.Edition,
+        val slot:A0AppleMusicSourceEditionProof.Slot,
+        val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot) {
+        fun target()=A3AcquisitionLedger.NativeTarget(edition.key,slot.key,slot.disc,slot.track)
+        fun query()=SoulseekDownloadRouting.automaticQuery(slot.artist,slot.title,true)
+        fun duration()=((slot.durationMs+500L)/1000L).toInt().takeIf { it in 15..7200 }
+        fun matches(entry:Entry)=edition.slots.count { it==slot }==1 && slot.albumKey==edition.key &&
+            entry.trackId==slot.key && entry.query==query() && entry.album==edition.title &&
+            duration()!=null && entry.durationSeconds==duration() && runCatching { target() }.isSuccess
+    }
+
     data class Entry(
         val trackId: String,
         val query: String,
@@ -76,6 +89,7 @@ internal object SoulseekBatchPlan {
         val prepared: A0MusicBrainzAcquisitionCatalogReader.PreparedTrack? = null,
         /** Catalog-only provenance; must not be treated as identity of downloaded bytes. */
         val sourceIdentity: A0ProviderEditionProof.CatalogSlotIdentity? = null,
+        val nativeSlot: NativeSlot? = null,
     ) {
         /** A queue slot and a recording are different identities. Legacy
          * requests retain their original conservative source-ID fence. */
@@ -83,6 +97,7 @@ internal object SoulseekBatchPlan {
             ?.let { "musicbrainz:recording:${it.lowercase(java.util.Locale.ROOT)}" } ?: trackId
 
         fun canonicalMetadataMatches(): Boolean {
+            nativeSlot?.let { return prepared==null && sourceIdentity==null && it.matches(this) }
             val catalog=prepared ?: return sourceIdentity==null && !requiresCanonicalPreparation(trackId)
             if(sourceIdentity?.matches(catalog)==false)return false
             val intent=catalog.intent
@@ -116,17 +131,28 @@ internal object SoulseekBatchPlan {
                 album=album,
                 compatibilityRecordingIds=catalog?.compatibilityRecordingIds.orEmpty(),
                 canonicalTarget=canonicalTarget,
+                nativeTarget=nativeSlot?.also { require(canonicalMetadataMatches()) }?.target(),
             )
         }
 
         fun matchesQuality(profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):Boolean {
-            val requested=prepared?.intent?.quality ?: return true
+            val requested=nativeSlot?.quality ?: prepared?.intent?.quality ?: return true
             return requested.preset==profile.preset && requested.strict==profile.strict &&
                 requested.allowedCodecs==profile.allowedCodecs &&
                 requested.minBitrateKbps==profile.minBitrateKbps &&
                 requested.minSampleRateHz==profile.minSampleRateHz &&
                 requested.minBitDepth==profile.minBitDepth
         }
+    }
+
+    fun fromNativeEdition(edition:A0AppleMusicSourceEditionProof.Edition,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):List<Entry>? {
+        val entries=edition.slots.map { slot ->
+            val native=NativeSlot(edition,slot,quality)
+            Entry(slot.key,native.query() ?:return null,edition.title,native.duration() ?:return null,
+                nativeSlot=native).takeIf { it.canonicalMetadataMatches() } ?:return null
+        }
+        return entries.takeIf { scopesMatchBatch(it) }
     }
 
     /** Preparation is not a download authorization; the caller must still
@@ -141,6 +167,12 @@ internal object SoulseekBatchPlan {
      * This verifies the shape of a batch, NOT completeness of the edition.
      */
     fun scopesMatchBatch(entries:List<Entry>):Boolean {
+        if(entries.any { it.nativeSlot!=null }) {
+            val first=entries.firstOrNull()?.nativeSlot ?:return false
+            return entries.size in 1..MAX_TRACKS && entries.all { it.canonicalMetadataMatches() &&
+                it.nativeSlot?.edition==first.edition } &&
+                entries.map { it.nativeSlot?.slot }==first.edition.slots
+        }
         if(entries.size<=1)return true
         val prepared=entries.mapNotNull { it.prepared }
         if(prepared.isEmpty())return true
