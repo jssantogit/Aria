@@ -276,7 +276,12 @@ internal object A0AutoCandidateSelectionPolicy {
             val folder=directory.substringAfterLast('/',"")
             val albumTarget=A0CanonicalAlbumPolicy.Target(
                 target.album,
-                exactReleaseMbid=target.prepared?.intent?.takeIf { it.strictExactRelease }?.ids?.releaseMbid,
+                // A directly observed native catalog edition supplies the requested
+                // identity; the peer's album folder remains a provisional claim.
+                // Never require the peer to authenticate an MBID it cannot supply.
+                exactReleaseMbid=target.prepared?.intent?.takeIf {
+                    it.strictExactRelease && !target.directMusicBrainzSource
+                }?.ids?.releaseMbid,
                 expectedArtist=artist)
             fun assessFolder(name:String)=A0CanonicalAlbumPolicy.assess(
                 albumTarget,A0CanonicalAlbumPolicy.Claim(name,
