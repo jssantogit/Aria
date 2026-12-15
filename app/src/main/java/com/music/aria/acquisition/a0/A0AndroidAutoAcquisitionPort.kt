@@ -185,13 +185,31 @@ internal class A0AndroidAutoAcquisitionPort(
             A0AcquisitionDiagnostics.Phase.A3_PUBLISH)
         return try {
             requireCanonicalCurrent()
-            // Optional discovery hints are not authority and never alter A3's outcome.
-            sourceEntry?.let { entry -> runCatching {
-                com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry)
-            } }
+            val storage=sourceEntry?.takeIf { it.prepared!=null }?.let { entry ->
+                val db=com.music.aria.data.catalog.CanonicalCatalogDatabase.get(app)
+                val reference=kotlinx.coroutines.runBlocking {
+                    kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                        com.music.aria.download.A4CatalogAcquisitionReferences.read(db,entry)
+                    }
+                } ?:throw IOException("A4 catalog reference unavailable")
+                val ids=checkNotNull(entry.prepared?.intent?.ids)
+                val classified=kotlinx.coroutines.runBlocking {
+                    com.music.aria.download.A4CatalogAcquisitionReferences.classify(reference,
+                        checkNotNull(ids.releaseGroupMbid))
+                }
+                if(revoked(isCancelled))throw IOException("A4 publication cancelled")
+                val layout=classified.releaseLayout()
+                val folders=com.music.aria.download.A4CatalogReleaseFolders.assigned(app,
+                    checkNotNull(ids.releaseMbid),layout)
+                if(!com.music.aria.download.A4AcquiredRequestHints.remember(app,jobId,entry,classified))
+                    throw IOException("A4 catalog publication reference not durable")
+                com.music.aria.download.A4CatalogStorageLayout.plan(layout,classified.title,
+                    classified.track,classified.disc,safeName.substringAfterLast('.'),folders)
+            }
             val published=A3AndroidAcquisitionLedger.publishStaged(
                 context=app,jobId=jobId,
-                privateFile=receipt.file,safeName=safeName,
+                privateFile=receipt.file,safeName=storage?.fileName ?:safeName,
+                directories=storage?.directories.orEmpty(),
                 byteCount=receipt.byteCount,observedDigest=receipt.sha256Hex,
                 isCancelled={revoked(isCancelled)},
                 commitGuard={ commit ->

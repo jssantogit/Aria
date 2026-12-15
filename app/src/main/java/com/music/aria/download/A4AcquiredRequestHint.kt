@@ -21,6 +21,7 @@ internal data class A4AcquiredRequestHint(
     val sourceReleaseKey:String?=null,
     val sourceSlotKey:String?=null,
     val storefront:String?=null,
+    val catalog:A4CatalogAcquisitionReference?=null,
 ) {
     fun target()=A3AcquisitionLedger.CanonicalTarget(recordingMbid,releaseMbid,
         trackMbid,groupMbid,strictExactRelease)
@@ -75,9 +76,10 @@ internal object A4AcquiredRequestHints {
         "aria_acquired_request_hints_v1",Context.MODE_PRIVATE)
 
     /** Persist before A3 AVAILABLE, but never read as valid until A3 commits. */
-    fun remember(context:Context,jobId:String,entry:SoulseekBatchPlan.Entry) {
-        val hint=A4AcquiredRequestHint.from(entry) ?:return
-        prefs(context).edit().putString(jobId,json.encodeToString(A4AcquiredRequestHint.serializer(),hint)).commit()
+    fun remember(context:Context,jobId:String,entry:SoulseekBatchPlan.Entry,
+        reference:A4CatalogAcquisitionReference?=null):Boolean {
+        val hint=A4AcquiredRequestHint.from(entry)?.copy(catalog=reference) ?:return false
+        return prefs(context).edit().putString(jobId,json.encodeToString(A4AcquiredRequestHint.serializer(),hint)).commit()
     }
 
     fun read(context:Context,ledger:A3AcquisitionLedger,
