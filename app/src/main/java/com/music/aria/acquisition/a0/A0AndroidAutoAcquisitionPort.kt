@@ -193,6 +193,14 @@ internal class A0AndroidAutoAcquisitionPort(
                     }
                 } ?:throw IOException("A4 catalog reference unavailable")
                 val ids=checkNotNull(entry.prepared?.intent?.ids)
+                val tags=A0V2AndroidReceivedTagProbe.read(receipt) { revoked(isCancelled) }
+                val embedded=runCatching {
+                    receipt.file.inputStream().use(com.music.aria.data.catalog.LocalEmbeddedTagParser::readStream)
+                }.getOrNull()
+                if(revoked(isCancelled))throw IOException("A4 publication cancelled")
+                if(com.music.aria.download.A4CatalogReceiptCompatibility.conflicts(reference,
+                        checkNotNull(ids.recordingMbid),tags,embedded?.recordingMbids.orEmpty()).isNotEmpty())
+                    throw IOException("A4 received audio contradicts catalog reference")
                 val classified=kotlinx.coroutines.runBlocking {
                     com.music.aria.download.A4CatalogAcquisitionReferences.classify(reference,
                         checkNotNull(ids.releaseGroupMbid))
