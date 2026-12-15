@@ -20,6 +20,17 @@ class A0AcquisitionDiagnosticsTest {
         assertEquals(A0AcquisitionDiagnostics.Fault.CONNECT,d.fault(IOException(
             "wrapped",IOException("layer 2",ConnectException("ip")))))
     }
+    @Test fun receiptCorrelationNeverUsesProviderIdsOrRawJobId() {
+        val d=A0AcquisitionDiagnostics
+        val job="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val ref=checkNotNull(d.receiptReference(job))
+        assertEquals(ref,d.receiptReference(job))
+        assertNotEquals(job,ref)
+        assertTrue(ref.matches(Regex("[0-9a-f]{16}")))
+        assertNotEquals(ref,d.receiptReference("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"))
+        assertNull(d.receiptReference("apple_music_web:br:song:123"))
+        assertNull(d.receiptReference("content://media/external/audio/media/52"))
+    }
     @Test fun scopesArePositiveAndDistinctForSuccessiveAttempts() {
         val a=A0AcquisitionDiagnostics.newScope()
         val b=A0AcquisitionDiagnostics.newScope()
