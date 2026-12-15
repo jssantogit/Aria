@@ -37,7 +37,9 @@ internal class A0FreshAutoSearchTransport(
     private val generation:Long,
     private val quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
     private val onSearchAudit:((SearchAudit)->Unit)?=null,
+    private val parentScope:Int=0,
 ):A0AutoDiscoveryCoordinator.SearchPort {
+    private enum class DiscoveryOutcome { FOUND, NO_REPLY, SCREENED_OUT, TRUNCATED, CANCELLED, QUERY_REJECTED }
     /** Enum/count evidence only. Optional observer for the live harness. */
     data class SearchAudit(
         val initialKind:String,val fallbackOne:String,val fallbackTwo:String,
@@ -76,9 +78,9 @@ internal class A0FreshAutoSearchTransport(
         fun stopped()=closed.get() || isCancelled() ||
             !SoulseekActiveSession.isDownloadSessionCurrent(generation) ||
             Thread.currentThread().isInterrupted
-        val traceScope=A0AcquisitionDiagnostics.newScope()
-        val traceStart=android.os.SystemClock.elapsedRealtime()
         val slotIndex=releaseSlots.indexOf(entry)
+        val traceScope=A0AcquisitionDiagnostics.childScope(parentScope,slotIndex)
+        val traceStart=android.os.SystemClock.elapsedRealtime()
         A0AcquisitionDiagnostics.emit(traceScope,
             A0AcquisitionDiagnostics.Phase.SEARCH_START,
             count=releaseSlots.size,
@@ -151,7 +153,11 @@ internal class A0FreshAutoSearchTransport(
                     searchThrottleWaitMs+=delay
                 }
             }
-            if(stopped())return A0AutoDiscoveryCoordinator.SearchResult.Stop
+            if(stopped()) {
+                A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.SEARCH_STOP,
+                    DiscoveryOutcome.CANCELLED,slot=slotIndex)
+                return A0AutoDiscoveryCoordinator.SearchResult.Stop
+            }
             session=A0AutoAuthenticatedServer.open(
                 app,generation,::stopped,onSocketReady={activeServer=it},
                 onStage={stage ->
@@ -231,7 +237,11 @@ internal class A0FreshAutoSearchTransport(
             A0RecentSearchTickets.shared.record(token)
             if(initialQuery.kind==A0ReleaseInitialQueryPolicy.Kind.ALBUM_WIDE)
                 releaseWideSent.add(initialQuery.query)
-            if(stopped())return A0AutoDiscoveryCoordinator.SearchResult.Stop
+            if(stopped()) {
+                A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.SEARCH_STOP,
+                    DiscoveryOutcome.CANCELLED,slot=slotIndex)
+                return A0AutoDiscoveryCoordinator.SearchResult.Stop
+            }
             val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(18)
             val gate=A0PeerOfferGate(160)
             workers=A0PeerSearchWorkers(queueCapacity=128,parallelism=12)
@@ -629,6 +639,14 @@ internal class A0FreshAutoSearchTransport(
                 " shadow_peer_dropped=${snapshot.shadowDroppedAtPeerLimit}" +
                 " max_publish_ms=${maxPublishMillis.get().coerceIn(0,60000)}" +
                 " slow_publish_replies=${slowPublishCount.get().coerceIn(0,160)}")
+            val resultReason=when {
+                snapshot.truncatedSlots.isNotEmpty() -> DiscoveryOutcome.TRUNCATED
+                snapshot.choices.isNotEmpty() -> DiscoveryOutcome.FOUND
+                counts.responses>0 -> DiscoveryOutcome.SCREENED_OUT
+                else -> DiscoveryOutcome.NO_REPLY
+            }
+            A0AcquisitionDiagnostics.detail(traceScope,A0AcquisitionDiagnostics.Phase.SEARCH_RESULT,
+                reason=resultReason,slot=slotIndex,count=counts.responses,otherCount=counts.validBeforeLimit)
             return if(snapshot.choices.isEmpty() && snapshot.truncatedSlots.isEmpty()) {
                 if(counts.responses>0)
                     A0AutoDiscoveryCoordinator.SearchResult.ScreenedOut
