@@ -11,6 +11,11 @@ on:
       - 'app/src/main/java/com/music/aria/download/**'
       - 'app/src/main/java/com/music/aria/data/catalog/CanonicalLocalLibrary.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/CanonicalCatalogDao.kt'
+      - 'app/src/main/java/com/music/aria/data/LocalGroups.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/CanonicalArtistDetailState.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/CanonicalRemoteLibraryScreen.kt'
+      - 'app/src/main/java/com/music/aria/ui/screens/LocalArtistReleaseEvidence.kt'
+      - 'app/src/test/java/com/music/aria/LocalGroupsTest.kt'
       - 'shared/src/commonMain/kotlin/com/music/aria/data/model/Models.kt'
       - 'app/src/main/java/com/music/aria/data/catalog/LocalEmbeddedTagEnricher.kt'
       - 'app/src/main/java/com/music/aria/ui/screens/CatalogLibraryLocalIdentityRepository.kt'
@@ -105,6 +110,9 @@ jobs:
             --tests 'com.music.aria.download.A1DownloadDestinationPolicyTest' \
             --tests 'com.music.aria.download.A4*Test' \
             --tests 'com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepositoryTest' \
+            --tests 'com.music.aria.LocalGroupsTest' \
+            --tests 'com.music.aria.ui.screens.CanonicalArtistReleaseSectionsTest' \
+            --tests 'com.music.aria.ui.screens.CanonicalArtistDetailStateTest' \
             --tests 'com.music.aria.ui.screens.CatalogLibraryPlaybackGateTest' \
             --tests 'com.music.aria.acquisition.a0.A0AutoPostTransferTechnicalGateTest' \
             --tests 'com.music.aria.acquisition.a0.A0RequestValidityFenceTest' \
