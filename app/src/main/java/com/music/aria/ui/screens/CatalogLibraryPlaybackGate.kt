@@ -274,12 +274,30 @@ internal data class CatalogLibraryCollectionPlan(
     val previewCount: Int = 0,
 )
 
-/** A current source-owned collection snapshot; previews are fallback only. */
+/** A current source-owned collection snapshot; previews fill unresolved occurrences. */
 internal data class AmsCatalogCollectionPlayback(
     val references: List<CatalogLibraryTrackReference>,
     val previews: List<com.music.aria.data.model.Song>,
     val isCurrent: () -> Boolean,
+    val sourceDeclaredTrackCount: Int? = null,
 )
+
+/** Report evaluated membership, never count unexamined rows as unavailable. */
+internal fun catalogCollectionAvailabilitySummary(
+    loaded: Int,
+    declared: Int?,
+    local: Int,
+    previews: Int,
+    unavailable: Int,
+): String = buildString {
+    append("$local locais")
+    if (previews > 0) append(" + $previews prévias")
+    append(" / $loaded faixas carregadas")
+    if (declared != null && declared > loaded)
+        append(" de $declared informadas pelo catálogo")
+    if (unavailable > 0) append(" ($unavailable indisponíveis entre as carregadas)")
+    append(".")
+}
 
 /** Explicitly acquired catalog collection, bound to its source read lease. */
 internal data class CatalogCollectionPlaybackSnapshot(

@@ -1834,14 +1834,14 @@ private fun AriaApp(
         references: List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,
         selectedIndex: Int?, shuffle: Boolean, isCurrent: () -> Boolean, onUnavailable: () -> Unit,
     ) = executeAmsCatalogCollection(
-        references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, emptyList(), isCurrent, onUnavailable,
+        references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, emptyList(), null, isCurrent, onUnavailable,
     )
     fun executeCatalogLibraryCollectionIntent(
         references: List<com.music.aria.ui.screens.CatalogLibraryTrackReference>,
         intent: CanonicalCollectionIntent, requireFirst: Boolean, shuffle: Boolean,
         isCurrent: () -> Boolean, onUnavailable: () -> Unit,
     ) = executeAmsCatalogCollection(
-        references, intent, if (requireFirst) 0 else null, shuffle, emptyList(), isCurrent, onUnavailable,
+        references, intent, if (requireFirst) 0 else null, shuffle, emptyList(), null, isCurrent, onUnavailable,
     )
     val player = rememberPlayerState(controller)
     val recoveryNotice by PlaybackRecoveryNotices.notice.collectAsStateWithLifecycle()
@@ -2541,7 +2541,7 @@ private fun AriaApp(
             }
             executeAmsCatalogCollection(payload.references, intent, null,
                 action == com.music.aria.ui.screens.AmsCollectionPlaybackAction.SHUFFLE,
-                previews, ::current) {
+                previews, payload.sourceDeclaredTrackCount, ::current) {
                 Toast.makeText(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT).show()
             }
         }
@@ -2599,7 +2599,7 @@ private fun AriaApp(
             com.music.aria.ui.screens.amsCollectionPreviewSongs(route, live.page, live.metadataTracks).map {
                 it.copy(playbackSource = title, playbackSourceType = PlaybackSourceType.BROWSE, playbackSourceId = route)
             } else emptyList()
-        executeAmsCatalogCollection(references, intent, null, shuffle, previews, ::current) {
+        executeAmsCatalogCollection(references, intent, null, shuffle, previews, live?.sourceDeclaredTrackCount, ::current) {
             Toast.makeText(context, "Nenhuma faixa da coleção disponível para reprodução.",
                 Toast.LENGTH_SHORT).show()
         }
@@ -5018,7 +5018,7 @@ private fun AriaApp(
                                                 }
                                             }.orEmpty()
                                             executeAmsCatalogCollection(references, CanonicalCollectionIntent.PLAY_NOW,
-                                                selectedIndex, shuffle, previews,
+                                                selectedIndex, shuffle, previews, live?.sourceDeclaredTrackCount,
                                                 { generation == playRequestGeneration && admitted() }) {
                                                 if (previews.isEmpty() || (selectedIndex != null &&
                                                         previews.none { it.videoId == tracks.getOrNull(selectedIndex)?.key })) fallback()

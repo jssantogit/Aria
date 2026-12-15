@@ -913,7 +913,9 @@ data class MusicBrainzGenreDiscoverySession(
             val detail = ((result as? ProviderCallResult.Success)?.value as?
                 com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebOutcome.Complete)?.value
                 ?: return null
-            if (detail.notice != null || detail.page.browseId != browseId) return null
+            if (detail.page.browseId != browseId || detail.metadataTracks.isEmpty() ||
+                detail.metadataTracks.size > com.music.aria.playback.CanonicalCollectionIntentPlanner.MAX_INPUT_SIZE
+            ) return null
             val references = detail.metadataTracks.map { track ->
                 val identity = com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)
                     ?: return null
@@ -926,7 +928,9 @@ data class MusicBrainzGenreDiscoverySession(
             val previews = if (com.music.aria.ui.screens.amsPreviewPlaybackAllowed(owner))
                 com.music.aria.ui.screens.amsCollectionPreviewSongs(browseId, detail.page, detail.metadataTracks)
             else emptyList()
-            return com.music.aria.ui.screens.AmsCatalogCollectionPlayback(references, previews, ::current)
+            return com.music.aria.ui.screens.AmsCatalogCollectionPlayback(
+                references, previews, ::current, detail.sourceDeclaredTrackCount,
+            )
         } finally { unregister() }
     }
 
@@ -6760,7 +6764,7 @@ data class MusicBrainzGenreDiscoverySession(
             val entry = appleMusicWebDetailNavigation.stack.value.lastOrNull()
                 ?.takeIf { it.route.browseId == route && it.lease.isCurrent() } ?: return emptyList()
             val detail = entry.visible() ?: return emptyList()
-            if (detail.notice != null || detail.page.browseId != route ||
+            if (detail.page.browseId != route ||
                 detail.metadataTracks.size > limit) return emptyList()
             return detail.metadataTracks.map { track ->
                 val id = com.music.aria.playback.AmsPreviewRoute.fromScopedId(track.key)

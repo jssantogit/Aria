@@ -821,7 +821,7 @@ internal fun rememberCatalogLibraryCollectionAction(
 ): (List<CatalogLibraryTrackReference>, Int?, Boolean, () -> Boolean, () -> Unit) -> Unit {
     val execute = rememberIndexedCatalogLibraryCollectionIntentAction(controller)
     return { references, selectedIndex, shuffle, isCurrent, onUnavailable ->
-        execute(references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, emptyList(), isCurrent, onUnavailable)
+        execute(references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, shuffle, emptyList(), null, isCurrent, onUnavailable)
     }
 }
 
@@ -831,26 +831,26 @@ internal fun rememberCatalogLibraryCollectionIntentAction(
 ): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Boolean, Boolean, () -> Boolean, () -> Unit) -> Unit {
     val execute = rememberIndexedCatalogLibraryCollectionIntentAction(controller)
     return { references, intent, requireFirst, shuffle, isCurrent, onUnavailable ->
-        execute(references, intent, if (requireFirst) 0 else null, shuffle, emptyList(), isCurrent, onUnavailable)
+        execute(references, intent, if (requireFirst) 0 else null, shuffle, emptyList(), null, isCurrent, onUnavailable)
     }
 }
 
 @Composable
 internal fun rememberAmsCatalogLibraryCollectionAction(
     controller: MediaController?,
-): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Int?, Boolean, List<com.music.aria.data.model.Song>, () -> Boolean, () -> Unit) -> Unit =
+): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Int?, Boolean, List<com.music.aria.data.model.Song>, Int?, () -> Boolean, () -> Unit) -> Unit =
     rememberIndexedCatalogLibraryCollectionIntentAction(controller)
 
 @Composable
 private fun rememberIndexedCatalogLibraryCollectionIntentAction(
     controller: MediaController?,
-): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Int?, Boolean, List<com.music.aria.data.model.Song>, () -> Boolean, () -> Unit) -> Unit {
+): (List<CatalogLibraryTrackReference>, CanonicalCollectionIntent, Int?, Boolean, List<com.music.aria.data.model.Song>, Int?, () -> Boolean, () -> Unit) -> Unit {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val gate = remember(context) { catalogLibraryPlaybackGate(context) }
     val generation = remember { mutableStateOf(0L) }
     val failed = stringResource(Res.string.smart_collection_batch_failed)
-    return { references, intent, selectedIndex, shuffle, previews, isCurrent, onUnavailable ->
+    return { references, intent, selectedIndex, shuffle, previews, declaredCount, isCurrent, onUnavailable ->
         if (isCurrent()) {
             val request = generation.value + 1L
             generation.value = request
@@ -876,6 +876,7 @@ private fun rememberIndexedCatalogLibraryCollectionIntentAction(
                     name = "catalog_library_collection_timing_v1",
                     metadata = mapOf(
                         "loaded" to references.size.toString(),
+                        "declared" to (declaredCount?.toString() ?: "unknown"),
                         "local" to (result?.availableCount ?: 0).toString(),
                         "preview" to (result?.previewCount ?: 0).toString(),
                         "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - started).toString(),
@@ -894,17 +895,12 @@ private fun rememberIndexedCatalogLibraryCollectionIntentAction(
                     }
                     if (generation.value == request && isCurrent()) {
                         if (!submitted) Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
-                        else if (result.previewCount > 0) Toast.makeText(
-                            context, "${result.availableCount} locais + ${result.previewCount} prévias / " +
-                                "${references.size} faixas carregadas" +
-                                if (result.omittedOccurrences > 0) " (${result.omittedOccurrences} indisponíveis)." else ".",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        else if (result.omittedOccurrences > 0) Toast.makeText(
-                            context, (if (intent == CanonicalCollectionIntent.PLAY_NOW)
-                                "Reproduzindo" else "Adicionando à fila") + " as faixas disponíveis na biblioteca (" +
-                                result.availableCount + "/" + references.size + " faixas carregadas).",
-                            Toast.LENGTH_SHORT,
+                        else if (result.previewCount > 0 || result.omittedOccurrences > 0 ||
+                            (declaredCount != null && declaredCount > references.size)) Toast.makeText(
+                            context, catalogCollectionAvailabilitySummary(
+                                references.size, declaredCount, result.availableCount,
+                                result.previewCount, result.omittedOccurrences,
+                            ), Toast.LENGTH_SHORT,
                         ).show()
                     }
                 }

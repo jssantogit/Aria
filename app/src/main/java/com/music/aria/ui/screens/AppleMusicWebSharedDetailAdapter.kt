@@ -116,7 +116,11 @@ internal fun amsAlbumMetadata(
         tracks.all { (it.durationMs ?: 0L) > 0L })
         tracks.sumOf { it.durationMs ?: 0L } else null
     val minutes = total?.let { ((it + 30_000L) / 60_000L).coerceAtLeast(1L) }
-    val summary = count?.let {
+    val summary = if (declaredCount != null && declaredCount > tracks.size) {
+        "Mostrando ${tracks.size} de $declaredCount músicas"
+    } else if (!complete && count == null) {
+        "${tracks.size} faixas carregadas"
+    } else count?.let {
         "$it ${if (it == 1) "música" else "músicas"}" +
             (minutes?.let { min -> ", $min ${if (min == 1L) "minuto" else "minutos"}" } ?: "")
     }
@@ -177,6 +181,7 @@ internal fun appleMusicWebAsSharedDetail(
                 page=DetailPage(route.browseId,identity.title,identity.artistName.orEmpty(),
                     identity.cover(1024),UiState.Success(emptyList()),BrowseType.PLAYLIST),
                 metadataTracks=source.value.tracks.flatMap { tracks(listOf(it),market) },
+                sourceDeclaredTrackCount=identity.trackCount?.takeIf { it > 0 },
                 releaseHeroUrl=identity.editorialTallHeroUrl,
                 // Use the existing collection-header motion preference and
                 // renderer; no separate playback session for playlist audio.
@@ -226,6 +231,7 @@ internal fun appleMusicWebAsSharedDetail(
                     identity.cover(1024),UiState.Success(emptyList()),BrowseType.ALBUM,
                     sections=if (cards.isEmpty()) emptyList() else listOf(HomeShelf("Mais do artista",cards))),
                 metadataTracks=metadataTracks,
+                sourceDeclaredTrackCount=identity.trackCount?.takeIf { it > 0 },
                 sourceAlbumMetadata=amsAlbumMetadata(identity,metadataTracks,completeTracks),
                 releaseHeroUrl=identity.editorialTallHeroUrl,
                 releaseMotion=identity.editorialMotionUrl?.let { url ->

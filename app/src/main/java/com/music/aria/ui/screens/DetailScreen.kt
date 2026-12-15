@@ -407,6 +407,7 @@ internal fun DetailScreen(
     /** Explicit provider-owned track action; the host resolves audio at invocation. */
     onMetadataLibraryPlay: ((List<NativeMetadataTrack>, Int?, Boolean) -> Unit)? = null,
     sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
+    sourceDeclaredTrackCount: Int? = null,
     /** Explicit Apple Music URL → MusicBrainz artist relation; never inferred. */
     verifiedAppleArtistMbid: String? = null,
     /** Exact artist photo if the source has an independently proven identity. */
@@ -1439,7 +1440,7 @@ internal fun DetailScreen(
                 metadataTracks.isNotEmpty() && query.isBlank()) {
                 item(key="ams-playlist-member-summary") {
                     NativePlaylistDetailFooter(
-                        "${metadataTracks.size} ${if (metadataTracks.size == 1) "música carregada" else "músicas carregadas"}",
+                        publicPlaylistLoadedSummary(metadataTracks.size, sourceDeclaredTrackCount),
                         palette,
                     )
                 }

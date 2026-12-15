@@ -63,6 +63,7 @@ internal data class AppleSharedDetail(
     val amsArtistPaging: AmsArtistPaging? = null,
     val releaseHeroUrl: String? = null,
     val releaseMotion: com.music.aria.data.canvas.CanvasArtwork? = null,
+    val sourceDeclaredTrackCount: Int? = null,
 )
 
 /** Revalidate all recording evidence consumed by the local playback resolver. */
