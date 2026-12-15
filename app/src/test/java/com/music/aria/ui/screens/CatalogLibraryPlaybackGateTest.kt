@@ -94,6 +94,31 @@ class CatalogLibraryPlaybackGateTest {
     }
 
     @Test
+    fun partialMembershipSummaryNeverTreatsUnloadedRowsAsUnavailable() {
+        assertEquals("3 locais + 2 prévias / 6 faixas carregadas de 9 informadas pelo catálogo (1 indisponíveis entre as carregadas).",
+            catalogCollectionAvailabilitySummary(6, 9, 3, 2, 1))
+        assertEquals("6 locais / 6 faixas carregadas.",
+            catalogCollectionAvailabilitySummary(6, null, 6, 0, 0))
+    }
+
+    @Test
+    fun batchedResolutionDeduplicatesRequestsAndRevalidatesSelectedReferences() = runBlocking {
+        val next = ref.copy(externalId = "apple_music_web:br:song:124")
+        val calls = mutableListOf<List<CatalogLibraryTrackReference>>()
+        val gate = CatalogLibraryPlaybackGate(
+            trustedRecordingId = { error("Expected batch path") },
+            browseSelected = { ids -> CanonicalBrowseLibrary(ids.flatMap { library(it).tracks }) },
+            planner = CanonicalCollectionIntentPlanner(resolver),
+            resolveBatch = { refs -> calls += refs; refs.map { if (it == ref) "a" else "b" } },
+        )
+        val result = requireNotNull(gate.planCollection(listOf(ref, next, ref),
+            CanonicalCollectionIntent.PLAY_NOW, false))
+        assertEquals(listOf(listOf(ref, next), listOf(ref, next)), calls)
+        assertEquals(3, result.availableCount)
+        assertEquals(2, result.plan.entryCount)
+    }
+
+    @Test
     fun exactProviderAliasWinsAndDoesNotRunTextMatching() = runBlocking {
         val gate = CatalogLibraryPlaybackGate(
             trustedRecordingId = { assertEquals(ref, it); "exact" },

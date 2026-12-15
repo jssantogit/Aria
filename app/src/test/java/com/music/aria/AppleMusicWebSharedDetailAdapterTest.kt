@@ -220,6 +220,17 @@ class AppleMusicWebSharedDetailAdapterTest {
         assertNull(appleMusicWebVerifiedRouteUrl("https://music.apple.com/br/album/name/20?i=30&token=x",key))
     }
 
+    @Test fun declaredAlbumSizeDoesNotMasqueradeAsLoadedMembership() {
+        val declared = album.copy(trackCount = 9)
+        val source = AppleMusicWebNativeDetail.Album(AppleMusicWebAlbum(
+            declared, listOf(song), listOf(artist), true,
+        ))
+        val detail = appleMusicWebAsSharedDetail(declared.scopedId, source)!!
+        assertEquals(9, detail.sourceDeclaredTrackCount)
+        assertEquals(1, detail.metadataTracks.size)
+        assertEquals("Mostrando 1 de 9 músicas", detail.sourceAlbumMetadata?.summary)
+    }
+
     @Test fun sourceAlbumCaptionUsesNativeGenreAndYearAndTrackLinksAreExact() {
         val exact = album.copy(genreNames=listOf("Music","Metal"),trackCount=1)
         val link = "https://music.apple.com/br/album/album/20?i=30"

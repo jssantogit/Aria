@@ -110,7 +110,7 @@ internal fun amsAlbumMetadata(
         it.isNotBlank() && !it.equals("Music",ignoreCase=true) && !it.equals("Música",ignoreCase=true)
     }
     val declaredCount = album.trackCount?.takeIf { it > 0 }
-    val count = declaredCount ?: tracks.size.takeIf { complete && it > 0 }
+    val count = declaredCount?.takeIf { it >= tracks.size } ?: tracks.size.takeIf { complete && it > 0 }
     val total = if (complete && tracks.isNotEmpty() &&
         (declaredCount == null || declaredCount == tracks.size) &&
         tracks.all { (it.durationMs ?: 0L) > 0L })

@@ -2916,7 +2916,8 @@ private fun AriaApp(
         val references = currentPublicPlaylistReferences()
         if (references.isEmpty()) return
         val generation = ++playRequestGeneration
-        executeCatalogLibraryCollectionIntent(references, intent, false, shuffle, {
+        val declared = (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)?.data?.sourceTrackCount
+        executeAmsCatalogCollection(references, intent, null, shuffle, emptyList(), declared, {
             generation == playRequestGeneration && !showSettings &&
                 selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
                 currentPublicPlaylistReferences() == references &&
@@ -2939,7 +2940,9 @@ private fun AriaApp(
                 currentPublicPlaylistReferences() == references
         if (!membershipCurrent()) return
         val generation = ++playRequestGeneration
-        executeCatalogLibraryCollection(references, selectedIndex, false, {
+        val declared = (viewModel.canonicalPublicPlaylistDetail.value as? UiState.Success)?.data?.sourceTrackCount
+        executeAmsCatalogCollection(references, CanonicalCollectionIntent.PLAY_NOW, selectedIndex, false,
+            emptyList(), declared, {
             generation == playRequestGeneration && !showSettings &&
                 selectedTab == tabAtTap && openedPublicPlaylist?.mbid == playlistAtTap &&
                 membershipCurrent() && !CastController.state.value.casting &&
