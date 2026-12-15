@@ -580,6 +580,51 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             mediumNumber=selection.track.mediumNumber,trackNumber=selection.track.trackNumber)
     }
 
+    /** Native MusicBrainz album acquisition: a complete fresh Release graph,
+     * not a vendor crosswalk or a cached partial list. */
+    suspend fun prepareDirectEdition(
+        graph:com.music.aria.data.catalog.metadata.MusicBrainzCatalogReleaseDetail,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+    ):List<PreparedTrack>? {
+        val release=graph.musicBrainzId
+        val group=graph.groupMbid ?:return null
+        if(!directEditionComplete(graph))return null
+        val tracks=graph.tracks.sortedWith(compareBy({it.mediumNumber},{it.trackNumber}))
+        val local=dao.acquisitionEditionSlots(release,group) ?:return null
+        if(local.size!=tracks.size || local.zip(tracks).any { (a,b) ->
+                a.trackMbid!=b.trackMbid || a.recordingMbid!=b.recordingMbid ||
+                    a.mediumNumber!=b.mediumNumber || a.trackNumber!=b.trackNumber
+            })return null
+        return tracks.map { row ->
+            val prepared=prepareTrack(release,row.recordingMbid,row.trackMbid ?:return null,group,quality)
+                ?:return null
+            val intent=prepared.intent
+            if(intent.title!=row.title || intent.artistCredits!=listOf(row.artistDisplay) ||
+                intent.requestedAlbum!=graph.title || prepared.mediumNumber!=row.mediumNumber ||
+                prepared.trackNumber!=row.trackNumber ||
+                intent.expectedDurationSeconds!=row.durationMs?.let { ((it+500L)/1000L).toInt() })
+                return null
+            prepared
+        }
+    }
+
+    companion object {
+        internal fun directEditionComplete(graph:com.music.aria.data.catalog.metadata.MusicBrainzCatalogReleaseDetail):Boolean {
+            val mbid=Regex("^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+            val tracks=graph.tracks
+            return mbid.matches(graph.musicBrainzId) && graph.groupMbid?.let(mbid::matches)==true &&
+                graph.isVideoOnlyContent!=true && graph.hasCompleteTracklist &&
+                graph.completeness.countsExplicitAndExact && graph.completeness.offsetsValid &&
+                graph.completeness.positionsExplicitUnique && tracks.size in 1..64 &&
+                tracks.map { it.trackMbid }.distinct().size==tracks.size &&
+                tracks.map { it.recordingMbid }.distinct().size==tracks.size &&
+                tracks.map { it.mediumNumber to it.trackNumber }.distinct().size==tracks.size &&
+                tracks.all { it.trackMbid?.let(mbid::matches)==true && mbid.matches(it.recordingMbid) &&
+                    it.mediumNumber>0 && it.trackNumber>0 && !it.artistDisplay.isNullOrBlank() &&
+                    it.title.isNotBlank() && (it.durationMs ?:0L) in 15_000L..7_200_000L }
+        }
+    }
+
     enum class Preflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM }
 
     /** Re-read exact edition slots after the queue wait, before any reservation
