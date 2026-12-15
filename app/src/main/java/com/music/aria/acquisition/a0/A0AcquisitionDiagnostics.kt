@@ -40,7 +40,7 @@ internal object A0AcquisitionDiagnostics {
         CATALOG_PREPARE, QUEUE_REMOVED, WORKER_CLAIMED, WORKER_END,
         RESERVATION_START, RESERVATION_RESULT, SEARCH_RESULT, SLOT_SEARCH, SLOT_TRANSFER,
         SLOT_COHESION, SLOT_CACHE, EXECUTOR_STAGE, EXECUTOR_OUTCOME,
-        PUBLICATION_STEP, LIBRARY_STEP, SCOPE_LINK,
+        PUBLICATION_STEP, LIBRARY_STEP, SCOPE_LINK, RECEIPT_LINK,
     }
 
     enum class AdmissionReason {
@@ -61,7 +61,8 @@ internal object A0AcquisitionDiagnostics {
         FOLDER_ASSIGNED, REFERENCE_READY, TAGS_PREPARED, ORIGINAL_BYTES, DESTINATION_START,
         DESTINATION_DURABLE, INDEX_REQUESTED, INDEX_FAILED, INDEX_OVERLAY_APPLIED,
         INDEX_RECEIPT_REJECTED, NATIVE_ALIAS_SAVED, NATIVE_ALIAS_REJECTED,
-        WORKER_FINISHED, DUPLICATE_RESERVATION,
+        WORKER_FINISHED, DUPLICATE_RESERVATION, INDEX_SNAPSHOT_UNAVAILABLE,
+        INDEX_HINT_UNAVAILABLE, INDEX_RECEIPT_VERIFIED, CATALOG_ALIAS_SAVED, CATALOG_ALIAS_REJECTED,
     }
 
     private fun export(phase:Phase,metadata:Map<String,String>) {
@@ -88,6 +89,27 @@ internal object A0AcquisitionDiagnostics {
             "reason" to (reason?.name ?: "NONE"),"slot" to slot.coerceIn(-1,500).toString(),
             "count" to count.coerceIn(-1,100_000).toString(),
             "other_count" to otherCount.coerceIn(-1,100_000).toString()))
+    }
+
+    /** Only random A3 job UUIDs are eligible; never hash a catalog ID, path or peer.
+     * The anonymous receipt key survives process restart and joins the actual
+     * library ingestion event with the transfer that produced it.
+     */
+    internal fun receiptReference(jobId:String):String? {
+        if(!Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$").matches(jobId))
+            return null
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("aria-acquisition-diagnostic-v1:"+jobId).toByteArray(Charsets.UTF_8))
+            .take(8).joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    fun receipt(scope:Int,jobId:String,phase:Phase,reason:Enum<*>?=null,slot:Int=-1) {
+        runCatching {
+            val ref=receiptReference(jobId) ?:return
+            export(phase,mapOf("scope" to scope.coerceAtLeast(0).toString(),
+                "receipt_ref" to ref,"reason" to (reason?.name ?: "NONE"),
+                "slot" to slot.coerceIn(-1,500).toString()))
+        }
     }
 
     private fun directFault(error:Throwable):Fault=when(error) {
