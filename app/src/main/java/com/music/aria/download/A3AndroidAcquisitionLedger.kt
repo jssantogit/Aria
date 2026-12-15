@@ -71,6 +71,7 @@ internal object A3AndroidAcquisitionLedger {
         // A3 is already durably AVAILABLE. Index invalidation is advisory and
         // must never change the publication outcome or permit a second transfer.
         runCatching { UnifiedLocalCatalogIndex.invalidate() }
+        runCatching { A4AcquiredEnrichmentWorker.ensureScheduled(app) }
         return published
     }
 

@@ -19,22 +19,28 @@ import com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository
 import com.music.aria.ui.screens.CatalogLibraryTrackReference
 import java.util.Locale
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** No automatic network discovery for an ordinary pre-existing library row. */
 internal object A4AcquiredIdentityEnrichment {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var active:Job?=null
+    private val passMutex=Mutex()
     private const val MAX_RECEIPTS_PER_PASS=64
     private const val PROVIDER_TIMEOUT=45_000L
     private val providers=listOf("musicbrainz","apple_music_web","itunes")
 
     @Synchronized
     fun schedule(context:Context,db:CanonicalCatalogDatabase) {
-        active?.cancel()
         val app=context.applicationContext
+        if(active?.isActive==true)return
         active=scope.launch {
             try {
-                process(app,db)
+                if(A3AndroidAcquisitionLedger.get(app).all().any {
+                    it.phase==A3AcquisitionLedger.Phase.AVAILABLE && it.publishedByteDigest!=null
+                })A4AcquiredEnrichmentWorker.ensureScheduled(app)
+                runPass(app,db)
             } catch(cancelled:CancellationException) {
                 throw cancelled
             } catch(_:Exception) {
@@ -111,6 +117,9 @@ internal object A4AcquiredIdentityEnrichment {
         return ProviderReadLease.acquire(gate,required)
     }
 
+    internal suspend fun runPass(context:Context,db:CanonicalCatalogDatabase) =
+        passMutex.withLock { process(context,db) }
+
     private suspend fun process(context:Context,db:CanonicalCatalogDatabase) {
         val ledger=A3AndroidAcquisitionLedger.get(context)
         A4AcquiredRequestHints.prune(context,ledger)
@@ -122,10 +131,18 @@ internal object A4AcquiredIdentityEnrichment {
             .takeIf { Regex("^[a-z]{2}$").matches(it) } ?: "br"
         var attempted=0
         var linked=0
-        for(entry in ledger.all()) {
+        // Rotate the bounded work window across process restarts. Otherwise
+        // permanently unavailable early rows can starve later downloads.
+        val entries=ledger.all().filter {
+            it.phase==A3AcquisitionLedger.Phase.AVAILABLE && it.publishedByteDigest!=null
+        }.sortedBy { it.id }
+        val cursor=prefs.getString("cursor",null)
+        val start=cursor?.let { key -> entries.indexOfFirst { it.id>key }.takeIf { it>=0 } } ?:0
+        val ordered=entries.drop(start)+entries.take(start)
+        for(entry in ordered) {
             currentCoroutineContext().ensureActive()
             if(attempted>=MAX_RECEIPTS_PER_PASS)break
-            if(entry.phase!=A3AcquisitionLedger.Phase.AVAILABLE || entry.publishedByteDigest==null)continue
+            prefs.edit().putString("cursor",entry.id).apply()
             val uri=entry.contentUri ?:continue
             val request=A4AcquiredRequestHints.read(context,ledger,entry)
             val catalog=request?.catalog
