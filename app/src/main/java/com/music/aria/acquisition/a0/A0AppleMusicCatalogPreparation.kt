@@ -63,7 +63,11 @@ internal class A0AppleMusicCatalogPreparation(
                 val batch = if (hydrateMissing == null) {
                     reader.prepareProviderEditionBatch(observed.proof, quality, session::isCurrent)
                 } else hydrateMissing.prepare(observed.proof, observed.graph, quality, session::isCurrent)
-                val ready = batch ?: return@withLease null
+                val ready = batch ?: run {
+                    A0AcquisitionDiagnostics.emit(A0AcquisitionDiagnostics.newScope(),
+                        A0AcquisitionDiagnostics.Phase.ACTION_REFUSED,ObservationRefusal.CANONICAL_CACHE_NOT_READY)
+                    return@withLease null
+                }
                 if (!session.isCurrent()) return@withLease null
                 Preview(
                     session, ready,
@@ -90,20 +94,34 @@ internal class A0AppleMusicCatalogPreparation(
         null
     }
 
+    private enum class ObservationRefusal {
+        AUTHORIZATION_CHANGED, NATIVE_ALBUM_READ_FAILED, NATIVE_RESPONSE_MISMATCH,
+        NATIVE_ALBUM_EVIDENCE_INCOMPLETE, BARCODE_ENUMERATION_INCOMPLETE,
+        BARCODE_NOT_FOUND, CANONICAL_RELEASE_READ_FAILED, CANONICAL_RELEASE_MISMATCH,
+        EDITION_PROOF_UNRESOLVED, CANONICAL_CACHE_NOT_READY,
+    }
+
     private suspend fun observe(
         session: A0AppleMusicNativeEditionProof,
         gateway: AppleMusicWebEditorialGateway,
         storefront: String,
         albumId: String,
     ): Observation? {
-        if (!session.isCurrent()) return null
+        val scope=A0AcquisitionDiagnostics.newScope()
+        fun reject(reason:ObservationRefusal):Observation? {
+            A0AcquisitionDiagnostics.emit(scope,A0AcquisitionDiagnostics.Phase.ACTION_REFUSED,reason)
+            return null
+        }
+        if (!session.isCurrent()) return reject(ObservationRefusal.AUTHORIZATION_CHANGED)
         val result: AppleMusicWebEditorialResult<AppleMusicWebAlbum> =
-            (gateway.album(albumId, storefront) as? ProviderCallResult.Success)?.value ?: return null
+            (gateway.album(albumId, storefront) as? ProviderCallResult.Success)?.value
+                ?: return reject(ObservationRefusal.NATIVE_ALBUM_READ_FAILED)
         if (!session.isCurrent() || result.provider != BuiltInProviderKeys.APPLE_MUSIC_WEB ||
             result.capability != ProviderCapability.EDITORIAL_DISCOGRAPHY || result.storefront != storefront
-        ) return null
-        val album = session.exactAlbum(storefront, albumId, result.outcome) ?: return null
-        val barcode = album.identity.upc ?: return null
+        ) return reject(ObservationRefusal.NATIVE_RESPONSE_MISMATCH)
+        val album = session.exactAlbum(storefront, albumId, result.outcome)
+            ?: return reject(ObservationRefusal.NATIVE_ALBUM_EVIDENCE_INCOMPLETE)
+        val barcode = album.identity.upc ?: return reject(ObservationRefusal.NATIVE_ALBUM_EVIDENCE_INCOMPLETE)
         val hits = collectCompleteMusicBrainzEditionCandidates(
             maxRelevant = 12,
             isRelevant = { true },
@@ -113,20 +131,23 @@ internal class A0AppleMusicCatalogPreparation(
                         com.music.aria.data.catalog.metadata.MusicBrainzCatalogSearchFailure.UNAVAILABLE)
                 } else searchPage(barcode, limit, offset)
             },
-        ) ?: return null
-        if(hits.isEmpty())return null
+        ) ?: return reject(ObservationRefusal.BARCODE_ENUMERATION_INCOMPLETE)
+        if(hits.isEmpty())return reject(ObservationRefusal.BARCODE_NOT_FOUND)
         val details=mutableListOf<MusicBrainzCatalogReleaseDetail>()
         for(hit in hits) {
-            if(!session.isCurrent())return null
+            if(!session.isCurrent())return reject(ObservationRefusal.AUTHORIZATION_CHANGED)
             val detail=(lookupRelease(hit.musicBrainzId) as? MusicBrainzCatalogGraphResult.Success)
-                ?.value ?:return null
+                ?.value ?:return reject(ObservationRefusal.CANONICAL_RELEASE_READ_FAILED)
             if(!session.isCurrent() || detail.musicBrainzId!=hit.musicBrainzId ||
-                hit.releaseGroupMbid?.let { it!=detail.groupMbid }==true)return null
+                hit.releaseGroupMbid?.let { it!=detail.groupMbid }==true)
+                return reject(ObservationRefusal.CANONICAL_RELEASE_MISMATCH)
             details.add(detail)
         }
         val proof=session.project(storefront,albumId,AppleMusicWebOutcome.Complete(album),
-            details,candidateObservationComplete=true) ?:return null
-        val selected=details.singleOrNull { it.musicBrainzId==proof.canonical.releaseMbid } ?:return null
+            details,candidateObservationComplete=true) ?:return reject(ObservationRefusal.EDITION_PROOF_UNRESOLVED)
+        val selected=details.singleOrNull { it.musicBrainzId==proof.canonical.releaseMbid }
+            ?:return reject(ObservationRefusal.EDITION_PROOF_UNRESOLVED)
+        A0AcquisitionDiagnostics.emit(scope,A0AcquisitionDiagnostics.Phase.ACTION_READY,count=details.size)
         return Observation(proof,selected)
     }
 
