@@ -283,6 +283,10 @@ internal object A0AndroidAutoAcquisitionEngine {
         // Reboot does not erase this reservation: a duplicate recording ID
         // or same artist/title+release fingerprint fails closed.
         val jobs=entries.associate { it.trackId to UUID.randomUUID().toString() }
+        entries.forEachIndexed { index,entry ->
+            A0AcquisitionDiagnostics.receipt(traceScope,checkNotNull(jobs[entry.trackId]),
+                A0AcquisitionDiagnostics.Phase.RECEIPT_LINK,slot=index)
+        }
         A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_START,count=entries.size)
         try { A3AndroidAcquisitionLedger.get(app).reserveAutomaticBatch(
             entries.map { entry ->
