@@ -151,6 +151,27 @@ class A0AppleMusicNativeEditionProofTest {
         assertNull(session().project("us", "101", complete, listOf(mb), true))
     }
 
+    @Test fun completeBarcodeCandidatesResolveOnlyUniqueFullTracklistOrDirectAlbumLink() = runBlocking {
+        val outcome=lookup()
+        val correct=mb()
+        val competing=correct.copy(musicBrainzId="271b31f8-8ab6-483c-97d9-8f0fabb2d4f4")
+        val different=competing.copy(tracks=listOf(
+            competing.tracks[0].copy(title="Different song"),competing.tracks[1]))
+        val unique=checkNotNull(session().project("br","101",outcome,listOf(different,correct),true))
+        assertEquals(release,unique.canonical.releaseMbid)
+        assertNull(session().project("br","101",outcome,listOf(competing,correct),true))
+        val direct=correct.copy(linkedAppleAlbumIds=listOf(101L))
+        val linked=checkNotNull(session().project("br","101",outcome,listOf(competing,direct),true))
+        assertEquals(release,linked.canonical.releaseMbid)
+        assertNull(session().project("br","101",outcome,
+            listOf(competing.copy(linkedAppleAlbumIds=listOf(101L)),direct),true))
+        assertNull(session().project("br","101",outcome,
+            listOf(different.copy(linkedAppleAlbumIds=listOf(101L)),correct),true))
+        assertNull(session().project("br","101",outcome,
+            listOf(competing.copy(hasCompleteTracklist=false),direct),true))
+        assertNull(session().project("br","101",outcome,listOf(different,correct),false))
+    }
+
     @Test fun retainedProofRejectsChangedTrackAndRevokedIndependentGrant() = runBlocking {
         val outcome = lookup()
         val mb = mb()
