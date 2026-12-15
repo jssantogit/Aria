@@ -4356,7 +4356,10 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun prepareCanonicalBatch(
         plan: CanonicalCollectionIntentPlan,
     ): PreparedCanonicalBatch? = withContext(Dispatchers.IO) {
-        if (plan.selections.isEmpty()) return@withContext null
+        if (!plan.validPreviewSlots() || plan.entryCount == 0 ||
+            plan.entryCount > CanonicalBatchQueuePolicy.MAX_BATCH_SIZE
+        ) return@withContext null
+        if (plan.selections.isEmpty()) return@withContext PreparedCanonicalBatch(emptyList(), emptyList())
         val dao = CanonicalCatalogDatabase.get(applicationContext).catalogDao()
         // B10 revalidates the current account/provider as well as the exact
         // asset. A Navidrome account switch must revoke every old submission.
@@ -4433,8 +4436,8 @@ class PlaybackService : MediaLibraryService() {
             SmartCollectionPlaybackTrace.stage(plan, "session_received")
             // Prevent oversized/untrusted commands from even triggering a
             // database scan; the policy will also enforce the same cap.
-            if (plan.selections.size > CanonicalBatchQueuePolicy.MAX_BATCH_SIZE) {
-                SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "limit_exceeded")
+            if (plan.entryCount > CanonicalBatchQueuePolicy.MAX_BATCH_SIZE || !plan.validPreviewSlots()) {
+                SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "invalid_batch_shape")
                 return@withLock false
             }
             val exo = player ?: run {
@@ -4446,6 +4449,9 @@ class PlaybackService : MediaLibraryService() {
                 SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "external_session")
                 return@withLock false
             }
+            fun previewsAllowed() = plan.amsPreviewSlots.isEmpty() ||
+                com.music.aria.ui.screens.amsPreviewPlaybackAllowed(ProviderRuntime.gateOrNull())
+            if (!previewsAllowed()) return@withLock false
             val prior = captureCanonicalBatchSnapshot(exo)
             val prepared = try {
                 prepareCanonicalBatch(plan)
@@ -4473,9 +4479,20 @@ class PlaybackService : MediaLibraryService() {
             }
 
             // No credential-bearing requests or URLs cross MediaSession.
-            val entries = prepared.playable.mapIndexed { ordinal, resolved ->
-                val selected = prepared.freshSelections[ordinal]
+            val previewsByIndex = plan.amsPreviewSlots.associateBy { it.index }
+            var localOrdinal = 0
+            val entries = (0 until plan.entryCount).map { ordinal ->
                 val tier = edit.tiers[ordinal]
+                val preview = previewsByIndex[ordinal]
+                if (preview != null) {
+                    return@map QueueShuffle.withQueueMetadata(
+                        preview.song.copy(queueTier = tier).toMediaItem(),
+                        newEntryId = UUID.randomUUID().toString(),
+                        newTier = tier,
+                    )
+                }
+                val resolved = prepared.playable[localOrdinal]
+                val selected = prepared.freshSelections[localOrdinal++]
                 val identity = selected.identity
                 val mediaItem = if (identity.providerKey == RoomCanonicalQueueResolver.LOCAL_PROVIDER) {
                     Song(
@@ -4506,8 +4523,8 @@ class PlaybackService : MediaLibraryService() {
             }
             // One owner-thread Media3 insertion, with no setMediaItems that
             // could erase played history, active context or pending tiers.
-            if (captureCanonicalBatchSnapshot(exo) != live) {
-                SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "timeline_changed")
+            if (!previewsAllowed() || captureCanonicalBatchSnapshot(exo) != live) {
+                SmartCollectionPlaybackTrace.stage(plan, "session_rejected", "timeline_or_preview_permission_changed")
                 return@withLock false
             }
             if (entries.isEmpty()) {
