@@ -92,6 +92,11 @@ internal object A0AutoCandidateSelectionPolicy {
         val preByteFallbacks:List<A0ObservedCandidateHandoff.Choice> = emptyList(),
     ) {
         val canTransfer:Boolean get()=false
+        /** At least one offer passed identity, album and preflight, but none
+         * satisfied the selected quality. This never relaxes the quality gate. */
+        val blockedByRequestedQuality:Boolean get() =
+            reason == Reason.NO_STRONG_CANDIDATE && eligible == 0 &&
+                funnel.qualityRejected > 0
         override fun toString()="AutoCandidateDecision(status=$status, reason=$reason)"
     }
     private fun review(

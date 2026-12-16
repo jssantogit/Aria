@@ -278,4 +278,25 @@ class A0CanonicalAlbumPolicyTest {
                 A0CanonicalAlbumPolicy.ClaimSource.DIRECTORY_HINT)).status)
     }
 
+    @Test fun quotedEpDisplayTitleAllowsOnlyExactUnverifiedFolderHint() {
+        val target = A0CanonicalAlbumPolicy.Target("Mira 2nd EP 'Blue Sky'", expectedArtist = "Mira")
+        fun folder(name: String, requested: A0CanonicalAlbumPolicy.Target = target) =
+            policy.assess(requested, A0CanonicalAlbumPolicy.Claim(name,
+                A0CanonicalAlbumPolicy.ClaimSource.DIRECTORY_HINT))
+        for (name in listOf("Blue Sky", "Mira - Blue Sky")) {
+            val result = folder(name)
+            assertEquals(name, A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED, result.status)
+            assertFalse(result.authorizesTransfer)
+        }
+        for (name in listOf("Blue Sky Deluxe", "Blue Sky Live", "Other Artist - Blue Sky", "Sky"))
+            assertNotEquals(name, A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED, folder(name).status)
+        assertNotEquals(A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED,
+            folder("Blue Sky", target.copy(expectedArtist = "Other Artist")).status)
+        assertNotEquals(A0CanonicalAlbumPolicy.Status.MATCHING_CLAIM_UNVERIFIED,
+            folder("Blue Sky", target.copy(requestedAlbum = "Mira 2nd EP 'Blue Sky' Deluxe")).status)
+        assertEquals(A0CanonicalAlbumPolicy.Reason.EXACT_RELEASE_NOT_PROVEN,
+            folder("Blue Sky", target.copy(exactReleaseMbid = "11111111-1111-4111-8111-111111111111")).reason)
+        assertEquals(A0CanonicalAlbumPolicy.Status.CONFLICTING_CLAIM,
+            policy.assess(target, A0CanonicalAlbumPolicy.Claim("Blue Sky")).status)
+    }
 }

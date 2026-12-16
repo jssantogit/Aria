@@ -72,4 +72,37 @@ class A0UnifiedDownloadQualityTest {
             result.status)
     }
 
+    @Test fun customPickerUsesOnlySupportedFormatsAndResetsIncompatibleConstraints() {
+        for (format in DownloadCustomOptions.supportedFormats) {
+            val options = DownloadCustomOptions.forFormat(format)
+            assertTrue(options.isCurrentlySupportedForSoulseek)
+            val profile = A0SoulseekQualityProfiles.snapshot(DownloadQualityProfile.CUSTOM, options)
+            assertEquals(1, profile.allowedCodecs.size)
+            assertEquals(A0CanonicalAcquisitionIntent.QualityPreset.CUSTOM, profile.preset)
+            if (format in setOf("flac", "wav")) {
+                assertNull(options.bitrateKbps)
+                assertTrue(DownloadCustomOptions.bitratesFor(format).isEmpty())
+            } else {
+                assertTrue(options.bitrateKbps?.let { it in DownloadCustomOptions.bitratesFor(format) } == true)
+                assertNull(options.sampleRateHz)
+                assertNull(options.bitDepth)
+            }
+        }
+        assertFalse("m4a" in DownloadCustomOptions.supportedFormats)
+    }
+
+    @Test fun qualityRejectionIsDistinctFromNoIdentityOrAnAmbiguousEdition() {
+        fun decision(reason: A0AutoCandidateSelectionPolicy.Reason, eligible: Int, qualityRejected: Int) =
+            A0AutoCandidateSelectionPolicy.Decision(
+                A0AutoCandidateSelectionPolicy.Status.MANUAL_REVIEW, reason,
+                emptyList(), 10, eligible,
+                A0AutoCandidateSelectionPolicy.Funnel(qualityRejected = qualityRejected),
+            )
+        assertTrue(decision(A0AutoCandidateSelectionPolicy.Reason.NO_STRONG_CANDIDATE, 0, 3)
+            .blockedByRequestedQuality)
+        assertFalse(decision(A0AutoCandidateSelectionPolicy.Reason.NO_STRONG_CANDIDATE, 0, 0)
+            .blockedByRequestedQuality)
+        assertFalse(decision(A0AutoCandidateSelectionPolicy.Reason.AMBIGUOUS_EDITION, 2, 3)
+            .blockedByRequestedQuality)
+    }
 }

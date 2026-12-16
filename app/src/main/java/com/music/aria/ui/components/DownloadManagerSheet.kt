@@ -88,13 +88,26 @@ import com.music.aria.ui.haptics.rememberHaptics
 @Composable
 fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val session by DownloadSession.state.collectAsStateWithLifecycle()
+    val autoRows by Downloads.soulseekAutoTrackRows.collectAsStateWithLifecycle()
+    val automaticRunning = session.items.any { !it.progress.settled && it.videoId in autoRows }
 
+    val displayedFraction = if (session.items.isEmpty()) 0f else
+        session.items.map { item ->
+            val tracks = autoRows[item.videoId].orEmpty()
+            if (tracks.isNotEmpty()) tracks.count { it.stage == Downloads.AutoTrackStage.SAVED }
+                .toFloat() / tracks.size
+            else when (val state = item.progress) {
+                DownloadProgress.Done -> 1f
+                is DownloadProgress.Running -> state.fraction
+                else -> 0f
+            }
+        }.average().toFloat().coerceIn(0f, 1f)
     val haptics = rememberHaptics()
     // Animated, because the fraction lands in steps — one track at a time, plus
     // whatever the running one reports — and a ring that jumps in twenty-fifths
     // reads as a stutter rather than as progress.
     val progress by animateFloatAsState(
-        targetValue = session.fraction,
+        targetValue = displayedFraction,
         animationSpec = tween(300),
         label = "downloadRingProgress",
     )
@@ -157,9 +170,10 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                         else -> Icons.Rounded.DownloadDone
                     },
                     contentDescription = when {
+                        session.busy && automaticRunning -> stringResource(R.string.aria_download_processing)
                         session.busy -> stringResource(
                             R.string.downloads_progress,
-                            (session.fraction * 100).toInt(),
+                            (displayedFraction * 100).toInt(),
                         )
                         failed -> pluralStringResource(
                             R.plurals.downloads_failed_count,
@@ -251,7 +265,7 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                     },
                 )
             }
-            if (session.busy) {
+            if (session.busy && items.count { !it.progress.settled } > 1) {
                 NativeInlineTextAction(
                     label = stringResource(R.string.cancel_all),
                     destructive = true,
@@ -263,7 +277,7 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                             .forEach { Downloads.cancel(it.videoId) }
                     },
                 )
-            } else {
+            } else if (!session.busy) {
                 NativeInlineTextAction(
                     label = stringResource(R.string.clear),
                     subdued = true,
@@ -280,7 +294,7 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
         // The batch's own bar, under the heading it belongs to. The per-row bars
         // below are about one track each; this is the one that answers "how much
         // longer", which is what someone opening this sheet mid-album wants.
-        if (session.busy) {
+        if (session.busy && items.size > 1 && autoTracks.isEmpty()) {
             LinearProgressIndicator(
                 progress = { session.fraction },
                 modifier = Modifier
@@ -303,12 +317,13 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
         // back up before anything else can be reached.
         LazyColumn(Modifier.heightIn(max = LIST_MAX_HEIGHT)) {
             items(items, key = { it.videoId }) { item ->
+                val tracks = autoTracks[item.videoId].orEmpty()
                 DownloadManagerRow(
                     item = item,
+                    tracks = tracks,
                     onCancel = { Downloads.cancel(item.videoId) },
                     onRetry = { Downloads.enqueue(context, item.song, item.from) },
                 )
-                val tracks = autoTracks[item.videoId].orEmpty()
                 if (tracks.size > 1) {
                     Column(Modifier.fillMaxWidth().padding(start = 82.dp, end = 20.dp, bottom = 8.dp)) {
                         tracks.forEach { track ->
@@ -321,11 +336,14 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                             )
                             RowStatus(when (track.stage) {
                                 Downloads.AutoTrackStage.WAITING -> "Na fila"
-                                Downloads.AutoTrackStage.VERIFYING_SOURCE -> "Verificando edição"
-                                Downloads.AutoTrackStage.SEARCHING -> "Buscando"
+                                Downloads.AutoTrackStage.VERIFYING_SOURCE -> stringResource(R.string.aria_download_track_verify)
+                                Downloads.AutoTrackStage.SEARCHING -> stringResource(R.string.aria_download_track_search)
                                 Downloads.AutoTrackStage.DOWNLOADING -> "Baixando"
                                 Downloads.AutoTrackStage.SAVED -> "Salva"
-                                Downloads.AutoTrackStage.MANUAL_REVIEW -> "Correspondência segura não encontrada"
+                                Downloads.AutoTrackStage.MANUAL_REVIEW ->
+                                    stringResource(if (track.qualityBlocked)
+                                        R.string.aria_download_track_quality_missing
+                                    else R.string.aria_download_track_match_missing)
                                 Downloads.AutoTrackStage.CANCELLED -> "Cancelada"
                                 Downloads.AutoTrackStage.INTERRUPTED -> "Interrompida"
                                 Downloads.AutoTrackStage.ATTEMPT_FAILED -> "Falha no download"
@@ -406,6 +424,7 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun DownloadManagerRow(
     item: DownloadSession.Item,
+    tracks: List<Downloads.AutoTrackRow>,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -469,7 +488,8 @@ private fun DownloadManagerRow(
                 // which batch a row belongs to.
                 text = listOfNotNull(
                     item.song.artist.takeIf { it.isNotBlank() },
-                    item.from?.takeIf { it.isNotBlank() && it != item.song.artist },
+                    item.from?.takeIf { it.isNotBlank() && it != item.song.artist &&
+                        !it.equals(item.song.title, ignoreCase = true) },
                 ).joinToString(" · ").ifBlank { stringResource(R.string.unknown_artist) },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -477,7 +497,38 @@ private fun DownloadManagerRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
-            when (progress) {
+            if (tracks.size > 1) {
+                val savedCount = tracks.count { it.stage == Downloads.AutoTrackStage.SAVED }
+                RowStatus(
+                    stringResource(R.string.aria_download_slots_saved, savedCount, tracks.size),
+                    if (failed != null) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!progress.settled) {
+                    LinearProgressIndicator(
+                        progress = { savedCount.toFloat() / tracks.size },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp),
+                        color = appleMusicKeyColor(),
+                        trackColor = appleMusicKeyColor().copy(alpha = 0.18f),
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                }
+                // The track rows explain individual outcomes; retain exceptional
+                // batch-wide errors when no slot reached a definitive outcome.
+                if (failed != null && tracks.all { it.stage in setOf(
+                        Downloads.AutoTrackStage.WAITING, Downloads.AutoTrackStage.INTERRUPTED,
+                        Downloads.AutoTrackStage.VERIFY_STORAGE, Downloads.AutoTrackStage.VERIFYING_SOURCE) })
+                    RowStatus(failed.reason, MaterialTheme.colorScheme.error)
+            } else if (tracks.size == 1 && !progress.settled) {
+                RowStatus(when (tracks.single().stage) {
+                    Downloads.AutoTrackStage.VERIFYING_SOURCE -> stringResource(R.string.aria_download_track_verify)
+                    Downloads.AutoTrackStage.SEARCHING -> stringResource(R.string.aria_download_track_search)
+                    Downloads.AutoTrackStage.DOWNLOADING -> stringResource(R.string.downloading)
+                    else -> stringResource(R.string.queued)
+                })
+            } else when (progress) {
                 is DownloadProgress.Queued -> RowStatus(stringResource(R.string.queued))
                 is DownloadProgress.Running -> {
                     LinearProgressIndicator(
@@ -504,7 +555,13 @@ private fun DownloadManagerRow(
                 }
                 is DownloadProgress.Done -> RowStatus(stringResource(R.string.saved_to_bitchord_folder))
                 is DownloadProgress.Failed ->
-                    RowStatus(progress.reason, MaterialTheme.colorScheme.error)
+                    RowStatus(
+                        if (tracks.singleOrNull()?.let {
+                                it.stage == Downloads.AutoTrackStage.MANUAL_REVIEW && it.qualityBlocked
+                            } == true) stringResource(R.string.aria_download_track_quality_missing)
+                        else progress.reason,
+                        MaterialTheme.colorScheme.error,
+                    )
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -563,16 +620,20 @@ private fun RowAction(
  */
 @Composable
 private fun DownloadSession.State.summary(): String {
-    val waitingText = if (waiting > 0) {
-        pluralStringResource(R.plurals.download_waiting_count, waiting, waiting)
+    val queuedCount = items.count { it.progress is DownloadProgress.Queued }
+    val runningCount = items.count { it.progress is DownloadProgress.Running }
+    val waitingText = if (queuedCount > 0) {
+        pluralStringResource(R.plurals.download_waiting_count, queuedCount, queuedCount)
     } else null
+    val runningText = if (runningCount > 0)
+        stringResource(R.string.aria_download_active_count, runningCount) else null
     val finishedText = if (finished > 0) {
         pluralStringResource(R.plurals.download_done_count, finished, finished)
     } else null
     val failedText = if (failed > 0) {
         pluralStringResource(R.plurals.download_failed_count, failed, failed)
     } else null
-    val parts = listOfNotNull(waitingText, finishedText, failedText)
+    val parts = listOfNotNull(runningText, waitingText, finishedText, failedText)
     return when {
         parts.isEmpty() -> stringResource(R.string.nothing_downloading)
         busy -> parts.joinToString(" · ")

@@ -104,6 +104,15 @@ internal object A0CanonicalAlbumPolicy {
         }?.joinToString("")?.takeIf { it.length>=6 }
         val exactCompactArtistAlbum=claim.source==ClaimSource.DIRECTORY_HINT &&
             compactArtist!=null && observed=="$compactArtist $expected"
+        // Catalog display titles sometimes include a marketing prefix:
+        // Artist 2nd EP 'Album'. Derive a short *folder hint* only from a
+        // fully quoted title and the SAME complete artist credit. Do not
+        // rewrite the requested edition, accept arbitrary substrings, or
+        // reinterpret an explicit peer album tag.
+        val shortTitle = if (claim.source == ClaimSource.DIRECTORY_HINT)
+            quotedReleaseDisplayTitle(target) else null
+        val exactQuotedTitleFolder = shortTitle != null &&
+            (observed == shortTitle || observed == "$artist $shortTitle")
         // Directory decorations such as "(2026)" and "[EP]" describe a
         // calendar year/release type, not a new title or alternate master.
         // Accept only the exact requested album (optionally exact artist)
@@ -125,7 +134,7 @@ internal object A0CanonicalAlbumPolicy {
             }
         if (observed != expected && !singleDescriptor &&
             !exactArtistAlbum && !exactBilingualAliasArtistAlbum &&
-            !exactCompactArtistAlbum &&
+            !exactCompactArtistAlbum && !exactQuotedTitleFolder &&
             !neutralYearEpFolder) {
             // A peer's folder often combines artist, release, year and codec,
             // e.g. "ILLIT - BREAK EVEN [FLAC]". Exact album matching must
@@ -161,6 +170,22 @@ internal object A0CanonicalAlbumPolicy {
         }
         return Assessment(Status.MATCHING_CLAIM_UNVERIFIED,
             Reason.MATCHING_NAME_IS_UNVERIFIED)
+    }
+
+    private fun quotedReleaseDisplayTitle(target: Target): String? {
+        val raw = target.requestedAlbum?.trim() ?: return null
+        if (raw.any(::hasDisplayControl)) return null
+        val artist = normalize(target.expectedArtist)
+        if (artist.isBlank()) return null
+        // Match a complete title, not a substring or arbitrary unquoted suffix.
+        val pattern = Regex("""^(.+?)\s+[0-9]{1,2}(?:st|nd|rd|th)\s+EP\s+(['‘"])(.+)(['’"])$""",
+            RegexOption.IGNORE_CASE)
+        val match = pattern.matchEntire(raw) ?: return null
+        if (normalize(match.groupValues[1]) != artist) return null
+        val opener = match.groupValues[2]
+        val closer = match.groupValues[4]
+        if (closer != when (opener) { "‘" -> "’"; else -> opener }) return null
+        return normalize(match.groupValues[3]).takeIf { it.isNotBlank() && it != artist }
     }
 
     /** Privacy-safe structural audit: no peer-supplied words or path text. */

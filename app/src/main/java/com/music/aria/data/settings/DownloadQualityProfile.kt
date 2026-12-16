@@ -7,8 +7,8 @@ package com.music.aria.data.settings
  * perform an implicit conversion or claim that a lossy M4A is ALAC.
  */
 enum class DownloadQualityProfile(val label:String,val explanation:String) {
-    HI_RES("Hi-Res", "Sem perdas: FLAC/ALAC, preferencialmente 24-bit/96–192 kHz; apenas quando disponível"),
-    LOSSLESS("Sem perdas", "FLAC/ALAC, até 24-bit/48 kHz no alvo; sem conversão de arquivo lossy"),
+    HI_RES("Hi-Res", "Sem perdas: FLAC/WAV, pelo menos 24 bits e acima de 48 kHz"),
+    LOSSLESS("Sem perdas", "FLAC/WAV sem perdas, sem resolução mínima"),
     HIGH_QUALITY("Alta qualidade", "MP3 320, AAC 256, Opus ≥160 ou Ogg Vorbis ≥192 kbps, conforme suporte real da fonte"),
     CUSTOM("Personalizado", "Escolher formato, bitrate, frequência em kHz e profundidade em bits"),
     ;
@@ -42,7 +42,27 @@ data class DownloadCustomOptions(
         require(sampleRateHz==null || sampleRateHz in 8000..384000)
         require(bitDepth==null || bitDepth in 8..32)
     }
-    val isCurrentlySupportedForSoulseek:Boolean get() = format in setOf("mp3","flac","wav","aac","opus","ogg")
+    companion object {
+        val supportedFormats = listOf("mp3", "aac", "opus", "ogg", "flac", "wav")
+        fun bitratesFor(format: String): List<Int> = when (format) {
+            "mp3" -> listOf(128, 160, 192, 224, 256, 320)
+            "aac" -> listOf(128, 160, 192, 256, 320)
+            "opus" -> listOf(96, 128, 160, 192, 256, 320)
+            "ogg" -> listOf(128, 160, 192, 256, 320)
+            else -> emptyList()
+        }
+        fun forFormat(format: String): DownloadCustomOptions {
+            require(format in supportedFormats)
+            return DownloadCustomOptions(format = format, bitrateKbps = when (format) {
+                "mp3" -> 320
+                "aac" -> 256
+                "opus" -> 160
+                "ogg" -> 192
+                else -> null
+            })
+        }
+    }
+    val isCurrentlySupportedForSoulseek:Boolean get() = format in supportedFormats
     val description:String get() = buildString {
         append(format.uppercase())
         if(format in setOf("mp3","aac","opus","ogg","m4a"))

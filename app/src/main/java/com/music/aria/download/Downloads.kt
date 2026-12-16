@@ -17,6 +17,7 @@ import com.music.aria.acquisition.a0.SoulseekActiveSession
 import com.music.aria.data.providers.ProviderRuntime
 import com.music.aria.acquisition.a0.A0CanonicalAcquisitionIntent
 import com.music.aria.acquisition.a0.A0MusicBrainzAcquisitionCatalogReader
+import com.music.aria.acquisition.a0.A0AutoCandidateSelectionPolicy
 import com.music.aria.acquisition.a0.A0SoulseekQualityProfiles
 import com.music.aria.data.settings.AppSettings
 import com.music.aria.data.settings.DownloadQuality
@@ -214,6 +215,7 @@ object Downloads {
     internal data class AutoTrackRow(
         val song:Song,
         val stage:AutoTrackStage=AutoTrackStage.WAITING,
+        val qualityBlocked:Boolean=false,
     )
     private val _autoTrackRows=
         MutableStateFlow<Map<String,List<AutoTrackRow>>>(emptyMap())
@@ -246,6 +248,19 @@ object Downloads {
                 else if(row.stage==AutoTrackStage.VERIFY_STORAGE &&
                     stage==AutoTrackStage.WAITING)row
                 else row.copy(stage=stage)
+            })
+        }
+    }
+
+    private fun noteAutoTrackDecision(
+        sessionId: String, index: Int, decision: A0AutoCandidateSelectionPolicy.Decision,
+    ) {
+        _autoTrackRows.update { current ->
+            val rows = current[sessionId] ?: return@update current
+            if (index !in rows.indices) return@update current
+            current + (sessionId to rows.mapIndexed { i, row ->
+                if (i != index || row.stage == AutoTrackStage.SAVED) row
+                else row.copy(qualityBlocked = decision.blockedByRequestedQuality)
             })
         }
     }
@@ -1447,6 +1462,7 @@ object Downloads {
                         Log.d(TAG,"soulseek_auto slot=$index transferring")
                     },
                     onCandidateDecision={index,decision ->
+                        noteAutoTrackDecision(id,index,decision)
                         com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.SLOT_DECISION,
                             decision.reason,count=decision.eligible,slot=index)
                         A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_DECISION,

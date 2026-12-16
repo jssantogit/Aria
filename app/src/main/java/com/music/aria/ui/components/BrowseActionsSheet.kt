@@ -322,12 +322,13 @@ fun BrowseActionsSheet(
                         downloaded -> AriaIcons.Check
                         else -> AriaIcons.Download
                     },
-                    label = stringResource(R.string.download_all),
-                    value = when {
+                    label = when {
                         waiting -> stringResource(R.string.downloading)
                         downloaded -> stringResource(R.string.downloaded)
-                        else -> downloadAllValue
+                        else -> stringResource(R.string.download_all)
                     },
+                    value = if (waiting || downloaded) null else downloadAllValue,
+                    enabled = !waiting,
                     onClick = download,
                 )
             }

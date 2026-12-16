@@ -170,7 +170,8 @@ import com.music.aria.data.settings.AutomixPerformanceMode
 import com.music.aria.R
 import com.music.aria.data.sources.DeviceCodecs
 import com.music.aria.data.settings.AudioQuality
-import com.music.aria.data.settings.DownloadQuality
+import com.music.aria.data.settings.DownloadQualityProfile
+import com.music.aria.data.settings.DownloadCustomOptions
 import com.music.aria.data.settings.ThemeMode
 import com.music.aria.data.stats.Backup
 import com.music.aria.playback.AudioCache
@@ -246,7 +247,8 @@ internal fun SettingsScreen(
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     val cacheLimitBytes by AppSettings.audioCacheLimitBytes.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
-    val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
+    val downloadQuality by AppSettings.downloadQualityProfile.collectAsStateWithLifecycle()
+    val downloadCustomOptions by AppSettings.downloadCustomOptions.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     // Used by the download Wi-Fi-only "Bloqueando" status. Retiring the
     // Audio Quality settings section must not remove this live network state.
@@ -511,9 +513,8 @@ internal fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Rounded.Download,
                     title = downloadQualityTitle,
-                    // The selected value already states the quality; only
-                    // the approximate file size adds useful context here.
-                    subtitle = stringResource(R.string.download_quality_subtitle, downloadQuality.perTrack),
+                    subtitle = if (downloadQuality == DownloadQualityProfile.CUSTOM)
+                        downloadCustomOptions.description else null,
                     value = downloadQuality.localizedLabel(),
                     onClick = { pickingDownloadQuality = true },
                 )
@@ -1504,8 +1505,11 @@ internal fun SettingsScreen(
         ) {
             DownloadQualitySheet(
                 selected = downloadQuality,
-                onSelect = { quality ->
-                    AppSettings.setDownloadQuality(quality)
+                custom = downloadCustomOptions,
+                onSelect = { quality, options ->
+                    if (quality == DownloadQualityProfile.CUSTOM && options != null)
+                        AppSettings.setDownloadCustomOptions(options)
+                    AppSettings.setDownloadQualityProfile(quality)
                     pickingDownloadQuality = false
                 },
             )
@@ -1731,11 +1735,12 @@ private fun AudioQuality.localizedLabel(): String = stringResource(
 )
 
 @Composable
-private fun DownloadQuality.localizedLabel(): String = stringResource(
+private fun DownloadQualityProfile.localizedLabel(): String = stringResource(
     when (this) {
-        DownloadQuality.STANDARD -> R.string.standard
-        DownloadQuality.HIGH -> R.string.high
-        DownloadQuality.LOSSLESS -> R.string.lossless
+        DownloadQualityProfile.HI_RES -> R.string.aria_download_hires
+        DownloadQualityProfile.LOSSLESS -> R.string.lossless
+        DownloadQualityProfile.HIGH_QUALITY -> R.string.aria_download_high_quality
+        DownloadQualityProfile.CUSTOM -> R.string.aria_download_custom
     },
 )
 
@@ -1950,87 +1955,132 @@ private fun AutomixPerformanceSheet(
     }
 }
 
-/**
- * What to keep when a track is saved, with what each rung costs on disk.
- *
- * Priced per track rather than per hour, the way [QualitySheet] is. That sheet
- * is answering "what will listening cost me this hour", because a stream is
- * spent again on every replay; this one is answering "what will keeping this
- * cost me", and the answer is charged once. Same widget, different question, so
- * the numbers beside the options are in different units on purpose.
- */
+/** The canonical preference, including a draft custom format that is saved only on confirmation. */
 @Composable
 private fun DownloadQualitySheet(
-    selected: DownloadQuality,
-    onSelect: (DownloadQuality) -> Unit,
+    selected: DownloadQualityProfile,
+    custom: DownloadCustomOptions,
+    onSelect: (DownloadQualityProfile, DownloadCustomOptions?) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        Row(
-            modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Download,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(
-                    text = stringResource(R.string.download_quality),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = stringResource(R.string.download_quality_dialog_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+    var editingCustom by remember { mutableStateOf(selected == DownloadQualityProfile.CUSTOM) }
+    var draft by remember { mutableStateOf(custom.takeIf { it.isCurrentlySupportedForSoulseek }
+        ?: DownloadCustomOptions()) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Text(
+            text = stringResource(R.string.download_quality),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+        )
+        Text(
+            text = stringResource(R.string.aria_download_quality_explanation),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 12.dp),
+        )
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-
-        // Best first, matching [QualitySheet] — and here the best rung is also
-        // the default, so the checkmark starts where the eye does.
-        DownloadQuality.entries.reversed().forEach { quality ->
-            val chosen = quality == selected
+        DownloadQualityProfile.entries.forEach { quality ->
+            val chosen = if (editingCustom) quality == DownloadQualityProfile.CUSTOM
+                else quality == selected
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
+                modifier = Modifier.fillMaxWidth()
                     .clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect(quality)
+                        if (quality == DownloadQualityProfile.CUSTOM) editingCustom = true
+                        else onSelect(quality, null)
                     }
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                    .semantics { this.selected = chosen }
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
+                    Text(quality.localizedLabel(), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        text = quality.localizedLabel(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = stringResource(R.string.quality_per_track, quality.detail, quality.perTrack),
+                        stringResource(when (quality) {
+                            DownloadQualityProfile.HI_RES -> R.string.aria_download_hires_detail
+                            DownloadQualityProfile.LOSSLESS -> R.string.aria_download_lossless_detail
+                            DownloadQualityProfile.HIGH_QUALITY -> R.string.aria_download_high_detail
+                            DownloadQualityProfile.CUSTOM -> R.string.aria_download_custom_detail
+                        }),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (chosen) {
                     Spacer(Modifier.width(12.dp))
-                    Icon(
-                        Icons.Rounded.Check,
-                        contentDescription = stringResource(R.string.selected),
-                        tint = appleSelectionAccentColor(
-                            selected = true,
-                            neutral = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        modifier = Modifier.size(22.dp),
-                    )
+                    Icon(Icons.Rounded.Check, stringResource(R.string.selected),
+                        tint = appleSelectionAccentColor(selected = true, neutral = MaterialTheme.colorScheme.onSurfaceVariant),
+                        modifier = Modifier.size(22.dp))
                 }
             }
+        }
+        if (editingCustom) {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+            Column(Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DownloadQualityChoices(
+                    label = stringResource(R.string.aria_download_format),
+                    values = DownloadCustomOptions.supportedFormats,
+                    current = draft.format,
+                    display = { it.uppercase() },
+                    onSelect = { draft = DownloadCustomOptions.forFormat(it) },
+                )
+                if (draft.format in setOf("flac", "wav")) {
+                    DownloadQualityChoices(
+                        label = stringResource(R.string.aria_download_sample_rate),
+                        values = listOf(null, 44100, 48000, 88200, 96000, 176400, 192000),
+                        current = draft.sampleRateHz,
+                        display = { it?.let { hz -> if (hz % 1000 == 0) "${hz / 1000} kHz" else "${hz / 1000.0} kHz" }
+                            ?: stringResource(R.string.aria_download_any) },
+                        onSelect = { draft = draft.copy(sampleRateHz = it) },
+                    )
+                    DownloadQualityChoices(
+                        label = stringResource(R.string.aria_download_bit_depth),
+                        values = listOf(null, 16, 24, 32),
+                        current = draft.bitDepth,
+                        display = { it?.let { bits -> "$bits bit" } ?: stringResource(R.string.aria_download_any) },
+                        onSelect = { draft = draft.copy(bitDepth = it) },
+                    )
+                } else {
+                    DownloadQualityChoices(
+                        label = stringResource(R.string.aria_download_bitrate),
+                        values = DownloadCustomOptions.bitratesFor(draft.format),
+                        current = draft.bitrateKbps,
+                        display = { "$it kbps" },
+                        onSelect = { draft = draft.copy(bitrateKbps = it) },
+                    )
+                }
+                Text(draft.description, style = MaterialTheme.typography.bodyMedium)
+                TextButton(
+                    onClick = { onSelect(DownloadQualityProfile.CUSTOM, draft) },
+                    modifier = Modifier.align(Alignment.End),
+                ) { Text(stringResource(R.string.aria_download_apply)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> DownloadQualityChoices(
+    label: String,
+    values: List<T>,
+    current: T,
+    display: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        values.forEach { value ->
+            Text(
+                text = display(value),
+                color = if (value == current) appleMusicKeyColor() else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { onSelect(value) }
+                    .semantics { selected = value == current }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
         }
     }
 }
