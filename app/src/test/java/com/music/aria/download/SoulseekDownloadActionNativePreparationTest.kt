@@ -22,6 +22,29 @@ class SoulseekDownloadActionNativePreparationTest {
         assertEquals("content://covers/example", rows.first().thumbnailUrl)
     }
 
+    @Test fun nativeEditionLibraryEntryShowsOnlyPublishedSlotsFromTheRequestedOrder() {
+        val target = DownloadTarget(id = "itunes:album:partial-test", title = "Partial EP")
+        val requested = SoulseekDownloadAction.nativeCollectionSongs(
+            target,
+            listOf(
+                SoulseekBatchPlan.Entry("slot-1", "Artist - First", "Partial EP", 180),
+                SoulseekBatchPlan.Entry("slot-2", "Artist - Second", "Partial EP", 190),
+                SoulseekBatchPlan.Entry("slot-3", "Artist - Third", "Partial EP", 200),
+            ),
+            "content://covers/partial",
+        )
+
+        Downloads.rememberSoulseekCollection(target, requested)
+        try {
+            val onlyPublished = requested[1].copy(localUri = "content://media/audio/slot-2")
+            val card = Downloads.collectionsAmong(listOf(onlyPublished)).single()
+            assertEquals("Partial EP", card.title)
+            assertEquals(listOf("slot-2"), card.songs.map { it.videoId })
+        } finally {
+            Downloads.forgetCollection(target.id)
+        }
+    }
+
     @Test fun missingProviderAuthorizationExplainsWhereToOptIn() {
         assertEquals(
             "Permita downloads do Soulseek em Configurações > Provedores > Downloads.",
