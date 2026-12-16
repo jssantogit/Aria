@@ -28,9 +28,9 @@ internal object A4PrivateMp3Tags {
         source: A0VerifiedByteStager.Receipt,
         extension: String,
         reference: A4CatalogAcquisitionReference,
-        isCancelled: () -> Boolean = { false },
         artwork: ByteArray? = null,
         artworkMime: String? = null,
+        isCancelled: () -> Boolean = { false },
     ): A4PrivateFlacTags.Prepared? {
         if (!extension.equals("mp3",true)) return null
         if (!source.file.isFile || Files.isSymbolicLink(source.file.toPath()) ||

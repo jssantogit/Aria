@@ -36,9 +36,9 @@ internal object A4PrivateFlacTags {
         source: A0VerifiedByteStager.Receipt,
         extension: String,
         reference: A4CatalogAcquisitionReference,
-        isCancelled: () -> Boolean = { false },
         artwork: ByteArray? = null,
         artworkMime: String? = null,
+        isCancelled: () -> Boolean = { false },
     ): Prepared? {
         if (!extension.equals("flac", true)) return null
         val fields = canonicalFields(reference) ?: return null

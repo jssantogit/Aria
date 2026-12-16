@@ -269,15 +269,15 @@ internal class A0AndroidAutoAcquisitionPort(
                 )?.let { track -> runCatching { MediaTagger.artworkFor(app,track) }.getOrNull() }
                 preparedTags=when {
                     extension.equals("flac",true) -> com.music.aria.download.A4PrivateFlacTags.prepare(
-                        receipt,extension,finalReference,{ revoked(isCancelled) },
-                        conversionArtwork?.bytes,conversionArtwork?.mime)
+                        receipt,extension,finalReference,conversionArtwork?.bytes,
+                        conversionArtwork?.mime) { revoked(isCancelled) }
                     extension.equals("mp3",true) -> com.music.aria.download.A4PrivateMp3Tags.prepare(
-                        receipt,extension,finalReference,{ revoked(isCancelled) },
-                        conversionArtwork?.bytes,conversionArtwork?.mime)
+                        receipt,extension,finalReference,conversionArtwork?.bytes,
+                        conversionArtwork?.mime) { revoked(isCancelled) }
                     extension.equals("ogg",true) || extension.equals("opus",true) ->
                         com.music.aria.download.A4PrivateOggTags.prepare(
-                            receipt,extension,finalReference,{ revoked(isCancelled) },
-                            conversionArtwork?.bytes,conversionArtwork?.mime)
+                            receipt,extension,finalReference,conversionArtwork?.bytes,
+                            conversionArtwork?.mime) { revoked(isCancelled) }
                     extension.equals("wav",true) -> com.music.aria.download.A4PrivateWaveTags.prepare(
                         receipt,extension,finalReference) { revoked(isCancelled) }
                     // ADTS AAC has no interoperable embedded metadata container

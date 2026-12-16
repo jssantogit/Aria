@@ -132,10 +132,10 @@ internal object A5PlatformAudioConversion {
             output.file,output.bytes,output.sha256,output.extension)
         val prepared=when(format) {
             DownloadConversionFormat.MP3 -> A4PrivateMp3Tags.prepare(
-                receipt,output.extension,reference,isCancelled,artwork?.bytes,artwork?.mime)
+                receipt,output.extension,reference,artwork?.bytes,artwork?.mime,isCancelled)
             DownloadConversionFormat.VORBIS_OGG,DownloadConversionFormat.OPUS ->
-                A4PrivateOggTags.prepare(receipt,output.extension,reference,isCancelled,
-                    artwork?.bytes,artwork?.mime)
+                A4PrivateOggTags.prepare(receipt,output.extension,reference,
+                    artwork?.bytes,artwork?.mime,isCancelled)
             DownloadConversionFormat.AAC_M4A -> tagM4a(output,reference,artwork,isCancelled)
         } ?: throw IOException("Canonical metadata could not be written to converted audio")
         return Output(prepared.file,prepared.byteCount,prepared.sha256Hex,output.extension)

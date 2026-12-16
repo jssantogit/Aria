@@ -91,8 +91,8 @@ internal object A4PrivateOggTags {
     }
 
     fun prepare(source:A0VerifiedByteStager.Receipt,extension:String,
-        reference:A4CatalogAcquisitionReference,isCancelled:()->Boolean={false},
-        artwork:ByteArray?=null,artworkMime:String?=null):A4PrivateFlacTags.Prepared? {
+        reference:A4CatalogAcquisitionReference,artwork:ByteArray?=null,
+        artworkMime:String?=null,isCancelled:()->Boolean={false}):A4PrivateFlacTags.Prepared? {
         val opus=extension.equals("opus",true)
         if(!opus && !extension.equals("ogg",true))return null
         if(!source.file.isFile || Files.isSymbolicLink(source.file.toPath()) ||
