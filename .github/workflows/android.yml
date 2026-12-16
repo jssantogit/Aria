@@ -2,6 +2,14 @@ name: Android Release APK
 
 on:
   workflow_dispatch:
+  # One-shot smoke trigger for the authorized PR #248 ProdRelease build.
+  # Keep this pinned to the orchestration commit so later branch pushes do not
+  # produce additional signed release artifacts.
+  push:
+    branches:
+      - integration/acquisition-main-20261215
+    paths:
+      - .github/workflows/android.yml
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -12,6 +20,7 @@ permissions:
 
 jobs:
   build-prod-release:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == 'integration/acquisition-main-20261215' && github.event.head_commit.message == 'Smoke ProdRelease for PR 248')
     name: Android · signed prod release
     runs-on: ubuntu-latest
     timeout-minutes: 45
