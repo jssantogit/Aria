@@ -303,7 +303,12 @@ internal fun BackupSettingsContent(section: SettingsSection, navigate: (Settings
                         scope.launch {
                             try {
                                 val result = BackupCenter.restore(context, file, selected)
-                                val message = context.getString(R.string.backup_restore_result, result.restored.size, result.failures.size)
+                                val noRatingsMatched = result.ratingSummary?.let {
+                                    it.imported == 0 && it.unchanged == 0 && it.conflicts == 0 && it.unmatched > 0
+                                } == true
+                                val message = if (noRatingsMatched)
+                                    context.getString(R.string.backup_restore_no_ratings_matched)
+                                else context.getString(R.string.backup_restore_result, result.restored.size, result.failures.size)
                                 val ratings = result.ratingSummary?.let {
                                     context.getString(R.string.ratings_import_success, it.imported, it.unchanged, it.conflicts, it.unmatched)
                                 }

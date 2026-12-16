@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.UUID
+import com.music.aria.diagnostics.Diagnostics
+import com.music.aria.diagnostics.DiagnosticCategory
 
 /** Ratings only: uses the current canonical tables (and the normal recording history). */
 internal object RatingsBackup {
@@ -47,7 +49,14 @@ internal object RatingsBackup {
     internal suspend fun restore(context: Context, parsed: ParsedRatings, operationId: String = "internal"): Summary {
         val catalog = CanonicalCatalogDatabase.get(context)
         val listening = ListeningEventDatabase.get(context)
-        val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
+        val rows = catalog.catalogDao().ratingBackupLocalRows()
+        diagnostic(operationId, "local_index", mapOf(
+            "localRows" to rows.size.toString(),
+            "rowsWithPath" to rows.count { it.path.isNotBlank() }.toString(),
+            "rowsWithRelease" to rows.count { it.releaseId != null }.toString(),
+            "indexState" to if (rows.isEmpty()) "empty" else "available",
+        ))
+        val index = RatingsBackupFormat.LocalIndex(rows)
         return apply(listening, parsed, index, operationId = operationId)
     }
 
@@ -100,10 +109,21 @@ internal object RatingsBackup {
         now: Long = System.currentTimeMillis(),
         operationId: String = "internal",
     ): Summary {
+        val reasons = mutableMapOf<String, Int>()
         val resolved = parsed.ratings.mapNotNull { rating ->
-            index.resolve(rating)?.let { it to rating }
+            val (target, reason) = index.resolveWithReason(rating)
+            reasons[reason] = (reasons[reason] ?: 0) + 1
+            target?.let { it to rating }
         }
         val unmatched = parsed.unsupported + parsed.ratings.size - resolved.size
+        diagnostic(operationId, "resolution", mapOf(
+            "inputRatings" to parsed.ratings.size.toString(),
+            "resolvedRatings" to resolved.size.toString(),
+            "unmatchedRatings" to unmatched.toString(),
+            "unsupportedRatings" to parsed.unsupported.toString(),
+            "resolutionReasons" to reasons.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" },
+            "parseReasons" to parsed.unsupportedReasons.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" },
+        ))
         if (operationId != "internal") Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported} reasons=${parsed.unsupportedReasons}")
         var imported = 0
         var unchanged = 0
@@ -137,8 +157,18 @@ internal object RatingsBackup {
             }
         }
         val summary = Summary(imported, unchanged, conflicts, unmatched)
+        diagnostic(operationId, "persistence", mapOf(
+            "imported" to summary.imported.toString(), "unchanged" to summary.unchanged.toString(),
+            "conflicts" to summary.conflicts.toString(), "unmatched" to summary.unmatched.toString(),
+        ))
         if (operationId != "internal") Log.i(TAG, "op=$operationId phase=persistence imported=${summary.imported} unchanged=${summary.unchanged} conflicts=${summary.conflicts} unmatched=${summary.unmatched}")
         return summary
+    }
+
+    private fun diagnostic(operationId: String, stage: String, values: Map<String, String>) {
+        if (operationId == "internal") return
+        Diagnostics.event(category = DiagnosticCategory.DATABASE, name = "ratings_backup_v1",
+            metadata = mapOf("operationId" to operationId, "stage" to stage) + values)
     }
 
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {

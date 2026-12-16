@@ -173,12 +173,15 @@ internal object RatingsBackupFormat {
         fun albumTitle(id: String): String? =
             byRelease[id].orEmpty().mapNotNull { it.releaseTitle }.distinct().singleOrNull()
 
-        fun resolve(rating: PortableRating): RatingTarget? {
-            // Native nonlocal rating keys are exact typed identities, not titles.
+        fun resolve(rating: PortableRating): RatingTarget? = resolveWithReason(rating).first
+
+        fun resolveWithReason(rating: PortableRating): Pair<RatingTarget?, String> {
             if (rating.paths.isEmpty()) return rating.id?.let { RatingTarget(rating.type, it) }
-            val candidates = rating.paths.mapNotNull(::normalizePath).distinct()
-                .mapNotNull { byPath[it] }
-            if (candidates.isEmpty()) return null
+                ?.let { it to "native_identity" } ?: (null to "missing_native_identity")
+            val normalized = rating.paths.mapNotNull(::normalizePath).distinct()
+            if (normalized.isEmpty()) return null to "path_unverifiable"
+            val candidates = normalized.mapNotNull { byPath[it] }
+            if (candidates.isEmpty()) return null to "no_local_path_match"
             val ids = candidates.map { rows ->
                 when (rating.type) {
                     "RECORDING" -> rows.map { it.recordingId }.toSet()
@@ -189,10 +192,10 @@ internal object RatingsBackupFormat {
                     else -> emptySet()
                 }
             }
-            // A conflicting path, or a path tied to a different release, is not
-            // discounted simply because another witness matched.
-            if (ids.any { it.size != 1 }) return null
-            return ids.flatten().distinct().singleOrNull()?.let { RatingTarget(rating.type, it) }
+            if (ids.any { it.size != 1 }) return null to if (rating.type == "ALBUM")
+                "release_membership_mismatch_or_ambiguous" else "recording_identity_ambiguous"
+            val target = ids.flatten().distinct().singleOrNull()?.let { RatingTarget(rating.type, it) }
+            return target?.let { it to "resolved" } ?: (null to "identity_unresolved")
         }
     }
 }

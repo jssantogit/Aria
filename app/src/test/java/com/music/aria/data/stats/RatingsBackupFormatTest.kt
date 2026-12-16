@@ -35,7 +35,10 @@ class RatingsBackupFormatTest {
         val sameName = RatingBackupLocalRow("other", "/storage/emulated/0/Music/Other/01 Song.mp3", null, null)
         assertNull(RatingsBackupFormat.LocalIndex(listOf(sameName)).resolve(rating))
         val row = RatingBackupLocalRow("one", renamedStoragePath, null, null)
-        assertNull(RatingsBackupFormat.LocalIndex(listOf(row, row.copy(recordingId = "two"))).resolve(rating))
+        val ambiguous = RatingsBackupFormat.LocalIndex(listOf(row, row.copy(recordingId = "two")))
+        assertNull(ambiguous.resolve(rating))
+        assertEquals("recording_identity_ambiguous", ambiguous.resolveWithReason(rating).second)
+        assertEquals("no_local_path_match", RatingsBackupFormat.LocalIndex(listOf(sameName)).resolveWithReason(rating).second)
     }
 
     @Test fun mismatchedSafIdentityDoesNotBindAndZeroDoesNotClear() {

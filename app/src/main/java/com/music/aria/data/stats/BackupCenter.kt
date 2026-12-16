@@ -20,6 +20,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import com.music.aria.diagnostics.Diagnostics
+import com.music.aria.diagnostics.DiagnosticCategory
 
 /** Components are explicit: absent is never interpreted as an empty restore. */
 internal enum class BackupComponent(val bit: Int) {
@@ -215,6 +217,14 @@ internal object BackupCenter {
             require(selected.isNotEmpty() && prepared.available.containsAll(selected))
             val operationId = UUID.randomUUID().toString()
             android.util.Log.i("RatingsBackup", "op=$operationId phase=restore_start components=${selected.size} ratings=${prepared.ratings?.ratings?.size ?: 0} unsupported=${prepared.ratings?.unsupported ?: 0}")
+            Diagnostics.event(category = DiagnosticCategory.DATABASE, name = "ratings_backup_v1", metadata = mapOf(
+                "operationId" to operationId, "stage" to "restore_start",
+                "selectedComponents" to selected.size.toString(),
+                "ratingInputs" to (prepared.ratings?.ratings?.size ?: 0).toString(),
+                "ratingUnsupported" to (prepared.ratings?.unsupported ?: 0).toString(),
+                "parseReasons" to prepared.ratings?.unsupportedReasons.orEmpty().toSortedMap()
+                    .entries.joinToString(",") { "${it.key}:${it.value}" },
+            ))
             operations.withLock {
                 // A confirmed restore should not stop halfway because the page closes.
                 withContext(NonCancellable) {
@@ -240,6 +250,12 @@ internal object BackupCenter {
                         }
                     }
                     android.util.Log.i("RatingsBackup", "op=$operationId phase=restore_complete ratingsImported=${ratingSummary?.imported ?: 0} ratingsUnmatched=${ratingSummary?.unmatched ?: 0} ratingsConflicts=${ratingSummary?.conflicts ?: 0}")
+                    Diagnostics.event(category = DiagnosticCategory.DATABASE, name = "ratings_backup_v1", metadata = mapOf(
+                        "operationId" to operationId, "stage" to "restore_complete",
+                        "restoredComponents" to restored.size.toString(), "failedComponents" to failed.size.toString(),
+                        "ratingsImported" to (ratingSummary?.imported ?: 0).toString(),
+                        "ratingsUnmatched" to (ratingSummary?.unmatched ?: 0).toString(),
+                    ))
                     RestoreSummary(restored, failed, ratingSummary)
                 }
             }
