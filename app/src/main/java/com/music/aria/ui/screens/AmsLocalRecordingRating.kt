@@ -1,6 +1,7 @@
 package com.music.aria.ui.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
@@ -9,6 +10,8 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import com.music.aria.diagnostics.Diagnostics
 import com.music.aria.diagnostics.DiagnosticCategory
+import com.music.aria.ui.components.RatingDisplay
+import com.music.aria.ui.components.visibleStarValues
 
 private fun amsRatingDiagnostic(operationId: String, stage: String, reason: String, values: Map<String, String> = emptyMap()) {
     Diagnostics.event(
@@ -23,7 +26,7 @@ private fun amsRatingDiagnostic(operationId: String, stage: String, reason: Stri
 @Composable
 internal fun rememberAmsLocalRecordingIds(tracks: List<NativeMetadataTrack>): Map<String, String> {
     val context = LocalContext.current.applicationContext
-    val operationId = UUID.randomUUID().toString()
+    val operationId = remember(tracks) { UUID.randomUUID().toString() }
     val state = produceState<Map<String, String>>(emptyMap(), context, tracks) {
         try {
             val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
@@ -50,6 +53,7 @@ internal fun rememberAmsLocalRecordingIds(tracks: List<NativeMetadataTrack>): Ma
 @Composable
 internal fun rememberAmsSearchLocalRecordingIds(tracks: List<AppleEditorialTrackSearchRow>): Map<String, String> {
     val context = LocalContext.current.applicationContext
+    val operationId = remember(tracks) { UUID.randomUUID().toString() }
     val state = produceState<Map<String, String>>(emptyMap(), context, tracks) {
         try {
             val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
@@ -71,4 +75,45 @@ internal fun rememberAmsSearchLocalRecordingIds(tracks: List<AppleEditorialTrack
         }
     }
     return state.value
+}
+
+/** Counts aggregate evidence without retaining or logging catalog identifiers. */
+internal data class AmsRatingPresentationCounts(
+    val references: Int,
+    val localResolved: Int,
+    val ratingsFound: Int,
+    val ratedRows: Int,
+    val unratedLocalResolved: Int,
+    val unmatched: Int,
+)
+
+internal fun amsRatingPresentationCounts(
+    references: Int,
+    recordingIds: Map<String, String>,
+    byRecordingId: Map<String, RatingDisplay>,
+): AmsRatingPresentationCounts {
+    val resolvedIds = recordingIds.values
+    val found = resolvedIds.count { byRecordingId[it] != null }
+    val visible = resolvedIds.count { byRecordingId[it]?.visibleStarValues()?.isNotEmpty() == true }
+    return AmsRatingPresentationCounts(
+        references.coerceAtLeast(0), recordingIds.size, found, visible,
+        recordingIds.size - found, (references - recordingIds.size).coerceAtLeast(0),
+    )
+}
+
+internal fun reportAmsRatingPresentation(
+    operationId: String,
+    references: Int,
+    recordingIds: Map<String, String>,
+    byRecordingId: Map<String, RatingDisplay>,
+) {
+    val counts = amsRatingPresentationCounts(references, recordingIds, byRecordingId)
+    amsRatingDiagnostic(operationId, "rating_presentation", "complete", mapOf(
+        "references" to counts.references.toString(),
+        "localResolved" to counts.localResolved.toString(),
+        "ratingsFound" to counts.ratingsFound.toString(),
+        "ratedRows" to counts.ratedRows.toString(),
+        "unratedLocalResolved" to counts.unratedLocalResolved.toString(),
+        "unmatched" to counts.unmatched.toString(),
+    ))
 }

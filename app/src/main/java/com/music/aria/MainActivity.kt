@@ -1160,6 +1160,14 @@ private fun AriaApp(
     val nativeAppleSearch = com.music.aria.ui.collectNativeAppleSearchPresentation(viewModel,filter)
     val appleTrackRowsForRatings = (nativeAppleSearch.tracks as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
     val appleTrackLocalRatingIds = com.music.aria.ui.screens.rememberAmsSearchLocalRecordingIds(appleTrackRowsForRatings)
+    val appleTrackRatingPresentationOperationId = remember(appleTrackRowsForRatings) { java.util.UUID.randomUUID().toString() }
+    val appleRatingsSnapshot = LocalCanonicalRatingDisplay.current
+    androidx.compose.runtime.LaunchedEffect(appleTrackRatingPresentationOperationId, appleTrackRowsForRatings, appleTrackLocalRatingIds, appleRatingsSnapshot) {
+        com.music.aria.ui.screens.reportAmsRatingPresentation(
+            appleTrackRatingPresentationOperationId, appleTrackRowsForRatings.size,
+            appleTrackLocalRatingIds, appleRatingsSnapshot.byRecordingId,
+        )
+    }
     val canonicalDiscoveryCatalog = catalogRuntime.discovery
     val canonicalHomeLocalPicks = catalogRuntime.localPicks
     val canonicalHomeRemotePicks = catalogRuntime.remotePicks

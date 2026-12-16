@@ -719,6 +719,14 @@ internal fun DetailScreen(
             .filter { com.music.aria.playback.AmsPreviewRoute.fromScopedId(it.key) != null }
     }
     val amsLocalRecordingIds = rememberAmsLocalRecordingIds(amsRatingTracks)
+    val amsRatingPresentationOperationId = remember(amsRatingTracks) { java.util.UUID.randomUUID().toString() }
+    val amsRatingsSnapshot = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+    LaunchedEffect(amsRatingPresentationOperationId, amsRatingTracks, amsLocalRecordingIds, amsRatingsSnapshot) {
+        reportAmsRatingPresentation(
+            amsRatingPresentationOperationId, amsRatingTracks.size,
+            amsLocalRecordingIds, amsRatingsSnapshot.byRecordingId,
+        )
+    }
     val metadataHeaderQueue = remember(metadataTracks, metadataPlayableSongs) {
         metadataTracks.indices.mapNotNull(metadataPlayableSongs::get)
     }
