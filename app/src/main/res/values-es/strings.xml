@@ -1401,4 +1401,6 @@
     <string name="download_conversion_unavailable">No hay ningún codificador compatible disponible en este dispositivo.</string>
     <string name="download_conversion_format">Formato de salida</string>
     <string name="download_conversion_keep_original">Conservar el original junto al archivo convertido</string>
+    <string name="downloads_expand_tracks">Expandir canciones</string>
+    <string name="downloads_collapse_tracks">Contraer canciones</string>
 </resources>

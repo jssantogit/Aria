@@ -1469,4 +1469,6 @@
     <string name="download_conversion_unavailable">Na tym urządzeniu nie ma zgodnego enkodera.</string>
     <string name="download_conversion_format">Format wyjściowy</string>
     <string name="download_conversion_keep_original">Zachowaj oryginał obok przekonwertowanego pliku</string>
+    <string name="downloads_expand_tracks">Rozwiń utwory</string>
+    <string name="downloads_collapse_tracks">Zwiń utwory</string>
 </resources>

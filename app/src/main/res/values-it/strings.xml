@@ -1368,4 +1368,6 @@
     <string name="download_conversion_unavailable">Su questo dispositivo non è disponibile un codificatore compatibile.</string>
     <string name="download_conversion_format">Formato di uscita</string>
     <string name="download_conversion_keep_original">Mantieni l’originale accanto al file convertito</string>
+    <string name="downloads_expand_tracks">Espandi brani</string>
+    <string name="downloads_collapse_tracks">Comprimi brani</string>
 </resources>

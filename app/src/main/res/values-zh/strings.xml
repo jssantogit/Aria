@@ -1399,4 +1399,6 @@
     <string name="download_conversion_unavailable">此设备没有可用的兼容编码器。</string>
     <string name="download_conversion_format">输出格式</string>
     <string name="download_conversion_keep_original">将原文件与转换后的文件一同保留</string>
+    <string name="downloads_expand_tracks">展开曲目</string>
+    <string name="downloads_collapse_tracks">收起曲目</string>
 </resources>

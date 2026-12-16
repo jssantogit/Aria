@@ -19,6 +19,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal object SoulseekDownloadAction {
     enum class Result { UNSUPPORTED, NETWORK_RESTRICTED, REFUSED, QUEUED }
 
+    /** Preserve the A0 slot IDs and order for the Library's partial album card. */
+    internal fun nativeCollectionSongs(
+        target: DownloadTarget,
+        entries: List<SoulseekBatchPlan.Entry>,
+        artworkUrl: String?,
+    ): List<Song> = entries.map { entry ->
+        val parts = entry.query.split(" - ", limit = 2)
+        Song(
+            videoId = entry.trackId,
+            title = parts.getOrElse(1) { entry.query },
+            artist = parts.firstOrNull().orEmpty(),
+            thumbnailUrl = artworkUrl,
+            albumName = target.title,
+        )
+    }
+
     sealed interface NativeEditionPreparation {
         data class Ready(val preview:com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview):NativeEditionPreparation
         data class Refused(val reason:AdmissionReason):NativeEditionPreparation
@@ -140,6 +156,7 @@ internal object SoulseekDownloadAction {
         preview:com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview,
         userRequested:Boolean,
         sourceArtworkUrl:String? = null,
+        collectionTarget:DownloadTarget? = null,
         onAdmissionRefused:((Enum<*>)->Unit)?=null,
     ):Result = withContext(Dispatchers.IO) {
         val app=context.applicationContext
@@ -157,13 +174,20 @@ internal object SoulseekDownloadAction {
                 refused(scope,AdmissionReason.CONSENT_REVISION_REQUIRED); return@withContext Result.REFUSED
             }
             val accepted=preview.submitBound { entries,generation,sourceKey,evidenceTicket ->
-                evidenceTicket!=null && Downloads.enqueueSoulseekAuto(app,entries,
+                val queued=evidenceTicket!=null && Downloads.enqueueSoulseekAuto(app,entries,
                     sourceArtworkUrl=sourceArtworkUrl,
                     sourceBrowseId=sourceKey,
                     expectedDownloadGeneration=generation,
                     expectedConsent=consentTicket,
                     nativeEvidence=evidenceTicket,diagnosticScope=scope,
                     onAdmissionRefused=onAdmissionRefused)
+                if (queued && collectionTarget != null) {
+                    val requestedSongs=nativeCollectionSongs(
+                        collectionTarget, entries, sourceArtworkUrl,
+                    )
+                    Downloads.rememberSoulseekCollection(collectionTarget,requestedSongs)
+                }
+                queued
             }
             if(accepted) { ready(scope); Result.QUEUED }
             else { refused(scope,AdmissionReason.NATIVE_SUBMIT_REFUSED); Result.REFUSED }
@@ -312,7 +336,14 @@ internal object SoulseekDownloadAction {
                 sourceArtworkUrl=from?.thumbnailUrl,diagnosticScope=scope) -> {
                 refused(scope,AdmissionReason.QUEUE_REJECTED); Result.REFUSED
             }
-            else -> { ready(scope); Result.QUEUED }
+            else -> {
+                // The device shelf groups a release by the user's original ask.
+                // Persist it at admission so partial A3 receipts are still
+                // discoverable; savedReleases filters out slots without files.
+                from?.let { Downloads.rememberSoulseekCollection(it, requested) }
+                ready(scope)
+                Result.QUEUED
+            }
         }
     }
 }

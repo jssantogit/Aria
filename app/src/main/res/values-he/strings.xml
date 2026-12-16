@@ -1434,4 +1434,6 @@
     <string name="download_conversion_unavailable">אין במכשיר הזה מקודד תואם.</string>
     <string name="download_conversion_format">פורמט פלט</string>
     <string name="download_conversion_keep_original">שמירת המקור לצד הקובץ שהומר</string>
+    <string name="downloads_expand_tracks">הרחבת רצועות</string>
+    <string name="downloads_collapse_tracks">צמצום רצועות</string>
 </resources>

@@ -1346,4 +1346,6 @@
     <string name="download_conversion_unavailable">Thiết bị này không có bộ mã hóa tương thích.</string>
     <string name="download_conversion_format">Định dạng đầu ra</string>
     <string name="download_conversion_keep_original">Giữ bản gốc bên cạnh tệp đã chuyển đổi</string>
+    <string name="downloads_expand_tracks">Mở rộng danh sách bài hát</string>
+    <string name="downloads_collapse_tracks">Thu gọn danh sách bài hát</string>
 </resources>

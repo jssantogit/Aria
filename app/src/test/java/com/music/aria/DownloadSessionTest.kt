@@ -346,6 +346,20 @@ class DownloadSessionTest {
         assertEquals(1, Downloads.savedReleases(onDiskMap("b")).size)
     }
 
+    @Test
+    fun `an admitted Soulseek album appears with only the A3 slots that reached disk`() {
+        val requested = listOf(onDisk("recording-1"), onDisk("recording-2"), onDisk("recording-3"))
+        Downloads.rememberSoulseekCollection(
+            DownloadTarget(id = "musicbrainz:release:release-1", title = "Example EP"),
+            requested,
+        )
+
+        val shelf = Downloads.savedReleases(onDiskMap("recording-2"))
+        assertEquals(1, shelf.size)
+        assertEquals("Example EP", shelf.single().title)
+        assertEquals(listOf("recording-2"), shelf.single().songs.map { it.videoId })
+    }
+
     /**
      * Deleting a playlist's tracks one by one has to eventually take the card
      * with them. Nothing calls [Downloads.forgetCollection] in the app, so the

@@ -1429,4 +1429,6 @@
     <string name="download_conversion_unavailable">Kein kompatibler Encoder ist auf diesem Gerät verfügbar.</string>
     <string name="download_conversion_format">Ausgabeformat</string>
     <string name="download_conversion_keep_original">Original neben der konvertierten Datei behalten</string>
+    <string name="downloads_expand_tracks">Titel aufklappen</string>
+    <string name="downloads_collapse_tracks">Titel einklappen</string>
 </resources>

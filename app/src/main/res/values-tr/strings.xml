@@ -1386,4 +1386,6 @@
     <string name="download_conversion_unavailable">Bu cihazda uyumlu bir kodlayıcı yok.</string>
     <string name="download_conversion_format">Çıktı biçimi</string>
     <string name="download_conversion_keep_original">Orijinali dönüştürülen dosyanın yanında tut</string>
+    <string name="downloads_expand_tracks">Parçaları genişlet</string>
+    <string name="downloads_collapse_tracks">Parçaları daralt</string>
 </resources>

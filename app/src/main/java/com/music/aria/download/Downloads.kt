@@ -912,6 +912,14 @@ object Downloads {
         }
     }
 
+    /** Record an admitted Soulseek batch with the release and slot order the
+     * user actually requested. Each A3 receipt is indexed separately after
+     * durable publication; this collection record lets the Library show the
+     * album/playlist as soon as at least one of those files exists. */
+    internal fun rememberSoulseekCollection(target: DownloadTarget, songs: List<Song>) {
+        rememberCollection(target, songs)
+    }
+
     /** Replace a collection's remote artwork URL with its durable local copy. */
     fun rememberCollectionArtwork(id: String, thumbnailUrl: String) {
         recordCollections { current ->

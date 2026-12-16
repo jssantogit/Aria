@@ -240,6 +240,8 @@
     <string name="top_albums">Top albums</string>
     <string name="top_genres">Top genres</string>
     <string name="cancel_all">Cancel all</string>
+    <string name="downloads_expand_tracks">Expand tracks</string>
+    <string name="downloads_collapse_tracks">Collapse tracks</string>
     <string name="language">Language</string>
     <string name="app_language">App language</string>
     <string name="app_language_description">Choose the language used by Aria.</string>

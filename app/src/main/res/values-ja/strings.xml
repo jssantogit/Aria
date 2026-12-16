@@ -1407,4 +1407,6 @@
     <string name="download_conversion_unavailable">このデバイスでは対応するエンコーダーを利用できません。</string>
     <string name="download_conversion_format">出力形式</string>
     <string name="download_conversion_keep_original">変換後のファイルと一緒に元のファイルを保存</string>
+    <string name="downloads_expand_tracks">トラックを展開</string>
+    <string name="downloads_collapse_tracks">トラックを折りたたむ</string>
 </resources>

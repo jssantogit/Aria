@@ -31,11 +31,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +60,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -247,92 +254,91 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val manualReviewBusy by Downloads.soulseekManualReviewBusy.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.width(34.dp).height(4.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+                .padding(start = 24.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.downloads),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = session.summary(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (session.failed > 0 && !session.busy) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            if (session.busy && items.count { !it.progress.settled } > 1) {
-                NativeInlineTextAction(
-                    label = stringResource(R.string.cancel_all),
-                    destructive = true,
+            Text(
+                text = stringResource(R.string.downloads),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            if (session.busy && items.any { !it.progress.settled }) {
+                IconButton(
                     onClick = {
-                        // Only what is still going. Cancelling a finished row
-                        // would drop it from the list, which is the one thing
-                        // this sheet exists to still be showing.
                         items.filterNot { it.progress.settled }
                             .forEach { Downloads.cancel(it.videoId) }
                     },
-                )
+                    modifier = Modifier.semantics {
+                        contentDescription = context.getString(R.string.cancel_all)
+                    },
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error)
+                }
             } else if (!session.busy) {
-                NativeInlineTextAction(
-                    label = stringResource(R.string.clear),
-                    subdued = true,
+                IconButton(
                     onClick = {
                         if (Downloads.clearSoulseekAutoReviews()) {
                             DownloadSession.clear()
                             onDismiss()
                         }
                     },
-                )
+                    modifier = Modifier.semantics {
+                        contentDescription = context.getString(R.string.clear)
+                    },
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
 
-        // The batch's own bar, under the heading it belongs to. The per-row bars
-        // below are about one track each; this is the one that answers "how much
-        // longer", which is what someone opening this sheet mid-album wants.
-        if (session.busy && items.size > 1 && autoTracks.isEmpty()) {
-            LinearProgressIndicator(
-                progress = { session.fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .height(3.dp),
-                color = appleMusicKeyColor(),
-                trackColor = appleMusicKeyColor().copy(alpha = 0.18f),
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
         // Capped rather than left to grow: a hundred-track playlist would
         // otherwise be a sheet that covers the screen and has to be scrolled
         // back up before anything else can be reached.
-        LazyColumn(Modifier.heightIn(max = LIST_MAX_HEIGHT)) {
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = LIST_MAX_HEIGHT)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             items(items, key = { it.videoId }) { item ->
                 val tracks = autoTracks[item.videoId].orEmpty()
                 var expanded by remember(item.videoId) { mutableStateOf(false) }
-                DownloadManagerRow(
-                    item = item,
-                    tracks = tracks,
-                    expanded = expanded,
-                    onExpand = { expanded = !expanded },
-                    onCancel = { Downloads.cancel(item.videoId) },
-                    onRetry = { Downloads.enqueue(context, item.song, item.from) },
-                )
-                if (tracks.size > 1 && expanded) {
-                    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)),
+                ) {
+                    DownloadManagerRow(
+                        item = item,
+                        tracks = tracks,
+                        expanded = expanded,
+                        onExpand = { expanded = !expanded },
+                        onCancel = { Downloads.cancel(item.videoId) },
+                        onRetry = { Downloads.enqueue(context, item.song, item.from) },
+                    )
+                    if (tracks.size > 1 && expanded) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
                         tracks.forEachIndexed { index, track ->
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -345,21 +351,10 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                                     color = MaterialTheme.colorScheme.onBackground,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f))
-                                RowStatus(when (track.stage) {
-                                    Downloads.AutoTrackStage.WAITING -> "Na fila"
-                                    Downloads.AutoTrackStage.VERIFYING_SOURCE -> stringResource(R.string.aria_download_track_verify)
-                                    Downloads.AutoTrackStage.SEARCHING -> stringResource(R.string.aria_download_track_search)
-                                    Downloads.AutoTrackStage.DOWNLOADING -> "Baixando"
-                                    Downloads.AutoTrackStage.SAVED -> "Salva"
-                                    Downloads.AutoTrackStage.MANUAL_REVIEW -> stringResource(if (track.qualityBlocked)
-                                        R.string.aria_download_track_quality_missing else R.string.aria_download_track_match_missing)
-                                    Downloads.AutoTrackStage.CANCELLED -> "Cancelada"
-                                    Downloads.AutoTrackStage.INTERRUPTED -> "Interrompida"
-                                    Downloads.AutoTrackStage.ATTEMPT_FAILED -> "Falha"
-                                    Downloads.AutoTrackStage.VERIFY_STORAGE -> "Verifique"
-                                })
+                                AutoTrackStatus(track)
                             }
                         }
+                    }
                     }
                 }
 
@@ -441,14 +436,17 @@ private fun DownloadManagerRow(
 ) {
     val progress = item.progress
     val failed = progress as? DownloadProgress.Failed
+    val expandLabel = stringResource(
+        if (expanded) R.string.downloads_collapse_tracks else R.string.downloads_expand_tracks,
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-            .then(if (tracks.size > 1) Modifier.clickable(role = Role.Button, onClick = onExpand) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .then(if (tracks.size > 1) Modifier
+                .clickable(role = Role.Button, onClick = onExpand)
+                .semantics { contentDescription = expandLabel } else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {
@@ -582,19 +580,16 @@ private fun DownloadManagerRow(
         }
         if (tracks.size > 1) {
             Icon(imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "Recolher faixas" else "Expandir faixas",
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
         }
         // One control, and which one it is follows the row's state: a running
         // track can be stopped, a failed one can be asked for again, and a
         // finished one needs nothing at all.
         when {
-            failed != null && item.videoId.startsWith("soulseek-auto:") ->
-                Spacer(Modifier.width(36.dp))
+            failed != null && item.videoId.startsWith("soulseek-auto:") -> Unit
             failed != null -> RowAction(Icons.Rounded.Refresh, stringResource(R.string.retry), onRetry)
             !progress.settled -> RowAction(Icons.Rounded.Close, stringResource(R.string.cancel), onCancel)
-            else -> Spacer(Modifier.width(36.dp))
         }
     }
 }
@@ -611,6 +606,34 @@ private fun RowStatus(text: String, color: Color = MaterialTheme.colorScheme.onS
 }
 
 @Composable
+private fun AutoTrackStatus(track: Downloads.AutoTrackRow) {
+    val (text, icon, color) = when (track.stage) {
+        Downloads.AutoTrackStage.WAITING -> Triple("Na fila", Icons.Rounded.HourglassTop, MaterialTheme.colorScheme.onSurfaceVariant)
+        Downloads.AutoTrackStage.VERIFYING_SOURCE -> Triple(stringResource(R.string.aria_download_track_verify), Icons.Rounded.Search, MaterialTheme.colorScheme.onSurfaceVariant)
+        Downloads.AutoTrackStage.SEARCHING -> Triple(stringResource(R.string.aria_download_track_search), Icons.Rounded.Search, MaterialTheme.colorScheme.onSurfaceVariant)
+        Downloads.AutoTrackStage.DOWNLOADING -> Triple("Baixando", Icons.Rounded.ArrowDownward, appleMusicKeyColor())
+        Downloads.AutoTrackStage.SAVED -> Triple("Salva", Icons.Rounded.DownloadDone, MaterialTheme.colorScheme.primary)
+        Downloads.AutoTrackStage.MANUAL_REVIEW -> Triple(
+            stringResource(if (track.qualityBlocked) R.string.aria_download_track_quality_missing else R.string.aria_download_track_match_missing),
+            Icons.Rounded.ErrorOutline, MaterialTheme.colorScheme.error,
+        )
+        Downloads.AutoTrackStage.CANCELLED -> Triple("Cancelada", Icons.Rounded.Close, MaterialTheme.colorScheme.onSurfaceVariant)
+        Downloads.AutoTrackStage.INTERRUPTED -> Triple("Interrompida", Icons.Rounded.ErrorOutline, MaterialTheme.colorScheme.error)
+        Downloads.AutoTrackStage.ATTEMPT_FAILED -> Triple("Falha", Icons.Rounded.ErrorOutline, MaterialTheme.colorScheme.error)
+        Downloads.AutoTrackStage.VERIFY_STORAGE -> Triple("Verifique", Icons.Rounded.Search, MaterialTheme.colorScheme.error)
+    }
+    Row(
+        modifier = Modifier.clearAndSetSemantics { contentDescription = text },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        Text(text, style = MaterialTheme.typography.labelSmall, color = color,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 private fun RowAction(
     icon: ImageVector,
     label: String,
@@ -620,7 +643,7 @@ private fun RowAction(
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -629,37 +652,6 @@ private fun RowAction(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
-    }
-}
-
-/**
- * The one line under the heading — what state the batch as a whole is in.
- *
- * Counts rather than a percentage: the sheet already draws the percentage as a
- * bar, and what a percentage cannot say is that thirty-nine of forty arrived and
- * one did not, which is the only outcome anybody needs to act on.
- */
-@Composable
-private fun DownloadSession.State.summary(): String {
-    val queuedCount = items.count { it.progress is DownloadProgress.Queued }
-    val runningCount = items.count { it.progress is DownloadProgress.Running }
-    val waitingText = if (queuedCount > 0) {
-        pluralStringResource(R.plurals.download_waiting_count, queuedCount, queuedCount)
-    } else null
-    val runningText = if (runningCount > 0)
-        stringResource(R.string.aria_download_active_count, runningCount) else null
-    val finishedText = if (finished > 0) {
-        pluralStringResource(R.plurals.download_done_count, finished, finished)
-    } else null
-    val failedText = if (failed > 0) {
-        pluralStringResource(R.plurals.download_failed_count, failed, failed)
-    } else null
-    val parts = listOfNotNull(runningText, waitingText, finishedText, failedText)
-    return when {
-        parts.isEmpty() -> stringResource(R.string.nothing_downloading)
-        busy -> parts.joinToString(" · ")
-        failed > 0 -> parts.joinToString(" · ")
-        else -> pluralStringResource(R.plurals.all_songs_downloaded, finished, finished)
     }
 }
 

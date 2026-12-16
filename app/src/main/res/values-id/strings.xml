@@ -1406,4 +1406,6 @@
     <string name="download_conversion_unavailable">Tidak ada encoder yang kompatibel di perangkat ini.</string>
     <string name="download_conversion_format">Format keluaran</string>
     <string name="download_conversion_keep_original">Simpan berkas asli di samping hasil konversi</string>
+    <string name="downloads_expand_tracks">Tampilkan trek</string>
+    <string name="downloads_collapse_tracks">Ciutkan trek</string>
 </resources>

@@ -1429,4 +1429,6 @@
     <string name="download_conversion_unavailable">इस डिवाइस पर कोई संगत एन्कोडर उपलब्ध नहीं है।</string>
     <string name="download_conversion_format">आउटपुट फ़ॉर्मैट</string>
     <string name="download_conversion_keep_original">मूल फ़ाइल को बदली गई फ़ाइल के साथ रखें</string>
+    <string name="downloads_expand_tracks">ट्रैक फैलाएँ</string>
+    <string name="downloads_collapse_tracks">ट्रैक समेटें</string>
 </resources>

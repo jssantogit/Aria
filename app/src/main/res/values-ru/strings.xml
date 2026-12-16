@@ -1461,4 +1461,6 @@
     <string name="download_conversion_unavailable">На этом устройстве нет совместимого кодировщика.</string>
     <string name="download_conversion_format">Формат вывода</string>
     <string name="download_conversion_keep_original">Сохранять оригинал рядом с преобразованным файлом</string>
+    <string name="downloads_expand_tracks">Развернуть треки</string>
+    <string name="downloads_collapse_tracks">Свернуть треки</string>
 </resources>

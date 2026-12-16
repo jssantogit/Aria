@@ -1412,4 +1412,6 @@
     <string name="download_conversion_unavailable">อุปกรณ์นี้ไม่มีตัวเข้ารหัสที่รองรับ</string>
     <string name="download_conversion_format">รูปแบบไฟล์เอาต์พุต</string>
     <string name="download_conversion_keep_original">เก็บไฟล์ต้นฉบับไว้ข้างไฟล์ที่แปลงแล้ว</string>
+    <string name="downloads_expand_tracks">ขยายรายชื่อเพลง</string>
+    <string name="downloads_collapse_tracks">ย่อรายชื่อเพลง</string>
 </resources>

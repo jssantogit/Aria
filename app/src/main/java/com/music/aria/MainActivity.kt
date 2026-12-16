@@ -37,6 +37,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,6 +132,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -239,6 +241,7 @@ import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.DownloadManagerSheet
+import com.music.aria.ui.components.NeutralOverlayDialog
 import com.music.aria.ui.components.PlaylistPickerSheet
 import com.music.aria.ui.components.ReorderPlaylistSheet
 import com.music.aria.ui.components.LongPressOrigin
@@ -8871,11 +8874,44 @@ private fun DownloadManagerOverlay(
 ) {
     if (show) {
         BackHandler(onBack = onClose)
-        ModalBottomSheet(
+        val reduceBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        val neutral = com.music.aria.ui.components.nativeContextPlateColor(
+            dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+        )
+        NeutralOverlayDialog(
             onDismissRequest = onClose,
-            containerColor = MaterialTheme.colorScheme.background,
+            hazeState = com.music.aria.ui.components.LocalNeutralOverlayHazeState.current,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
         ) {
-            DownloadManagerSheet(onDismiss = onClose)
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.34f))
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                DownloadManagerSheet(
+                    onDismiss = onClose,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 720.dp)
+                        .navigationBarsPadding()
+                        .neutralFrostedMaterial(
+                            shape = shape,
+                            neutralColor = neutral,
+                            hazeState = com.music.aria.ui.components.LocalNeutralOverlayHazeState.current,
+                            reduceBlur = reduceBlur,
+                        )
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = {},
+                        ),
+                )
+            }
         }
     }
 }

@@ -23,6 +23,7 @@ import com.music.aria.BuildConfig
 import com.music.aria.acquisition.a0.A0AndroidAutoConsent
 import com.music.aria.download.SoulseekDownloadAction
 import com.music.aria.download.Downloads
+import com.music.aria.download.DownloadTarget
 import com.music.aria.data.settings.AppSettings
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.launch
@@ -243,6 +244,12 @@ internal fun CanonicalCatalogEntityMenuBody(
                                 is SoulseekDownloadAction.NativeEditionPreparation.Ready ->
                                     SoulseekDownloadAction.submitNativeEdition(
                                         context,preparation.preview,userRequested=true,sourceArtworkUrl=artworkUrl,
+                                        collectionTarget=DownloadTarget(
+                                            id=browseId,
+                                            title=title,
+                                            subtitle=subtitle,
+                                            thumbnailUrl=artworkUrl,
+                                        ),
                                         onAdmissionRefused={ queueRefusal=it },
                                     )
                                 is SoulseekDownloadAction.NativeEditionPreparation.Refused ->

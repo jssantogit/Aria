@@ -5,6 +5,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SoulseekDownloadActionNativePreparationTest {
+    @Test fun nativeEditionCollectionKeepsA0SlotIdsAndRunningOrder() {
+        val target = DownloadTarget(id = "itunes:album:42", title = "Example EP")
+        val rows = SoulseekDownloadAction.nativeCollectionSongs(
+            target,
+            listOf(
+                SoulseekBatchPlan.Entry("recording-b", "Artist B - Song B", "Example EP", 180),
+                SoulseekBatchPlan.Entry("recording-a", "Artist A - Song A", "Example EP", 190),
+            ),
+            "content://covers/example",
+        )
+
+        assertEquals(listOf("recording-b", "recording-a"), rows.map { it.videoId })
+        assertEquals(listOf("Song B", "Song A"), rows.map { it.title })
+        assertEquals(listOf("Example EP", "Example EP"), rows.map { it.albumName })
+        assertEquals("content://covers/example", rows.first().thumbnailUrl)
+    }
+
     @Test fun missingProviderAuthorizationExplainsWhereToOptIn() {
         assertEquals(
             "Permita downloads do Soulseek em Configurações > Provedores > Downloads.",
