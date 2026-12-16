@@ -34,7 +34,7 @@ internal object A5PlatformAudioConversion {
         val ranges=infos.filter { info -> info.isEncoder && info.supportedTypes.any {
             it.equals(target.encoderMime,true)
         } }.mapNotNull { info -> runCatching {
-            info.getCapabilitiesForType(target.encoderMime).encoderCapabilities.bitrateRange
+            info.getCapabilitiesForType(target.encoderMime).audioCapabilities.bitrateRange
         }.getOrNull() }
         return target.bitrateChoices.filter { bitrate -> ranges.any { it.contains(bitrate*1000) } }
     }

@@ -8,9 +8,9 @@ import com.music.aria.download.Downloads
 import com.music.aria.data.DebugLog as Log
 import com.music.aria.data.model.Song
 import com.music.aria.data.settings.AppSettings
+import com.music.aria.data.settings.DownloadConversionFormat
+import com.music.aria.data.settings.DownloadConversionOptions
 import com.music.aria.download.A5PlatformAudioConversion
-import com.music.aria.download.DownloadConversionFormat
-import com.music.aria.download.DownloadConversionOptions
 import com.music.aria.download.MediaTagger
 import java.io.File
 import java.io.IOException
