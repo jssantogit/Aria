@@ -104,7 +104,7 @@ internal object RatingsBackup {
             index.resolve(rating)?.let { it to rating }
         }
         val unmatched = parsed.unsupported + parsed.ratings.size - resolved.size
-        Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported}")
+        if (operationId != "internal") Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported}")
         var imported = 0
         var unchanged = 0
         var conflicts = 0
@@ -137,7 +137,7 @@ internal object RatingsBackup {
             }
         }
         val summary = Summary(imported, unchanged, conflicts, unmatched)
-        Log.i(TAG, "op=$operationId phase=persistence imported=${summary.imported} unchanged=${summary.unchanged} conflicts=${summary.conflicts} unmatched=${summary.unmatched}")
+        if (operationId != "internal") Log.i(TAG, "op=$operationId phase=persistence imported=${summary.imported} unchanged=${summary.unchanged} conflicts=${summary.conflicts} unmatched=${summary.unmatched}")
         return summary
     }
 
