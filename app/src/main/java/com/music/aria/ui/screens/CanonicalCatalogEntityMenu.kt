@@ -238,7 +238,9 @@ internal fun CanonicalCatalogEntityMenuBody(
                                 context,sourceKey,userRequested=true,
                             ) { nativeRouteCurrent() }
                             val result = if(preview!=null) {
-                                SoulseekDownloadAction.submitNativeEdition(context,preview,userRequested=true)
+                                SoulseekDownloadAction.submitNativeEdition(
+                                    context,preview,userRequested=true,sourceArtworkUrl=artworkUrl,
+                                )
                             } else if(networkInitiallyRestricted || !AppSettings.downloadsAllowedNow) {
                                 SoulseekDownloadAction.Result.NETWORK_RESTRICTED
                             } else SoulseekDownloadAction.Result.REFUSED

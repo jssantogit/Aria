@@ -485,6 +485,7 @@ object Downloads {
         context:Context,
         entries:List<SoulseekBatchPlan.Entry>,
         sourceSongs:List<Song> = emptyList(),
+        sourceArtworkUrl:String? = null,
         sourceBrowseId:String? = null,
         expectedDownloadGeneration:Long? = null,
         expectedConsent:A0AndroidAutoConsent.Ticket? = null,
@@ -566,7 +567,7 @@ object Downloads {
                 firstSong?.title ?: firstQuery.substringAfter(" - ",firstQuery)
                 else album ?: firstSong?.albumName ?: "Álbum (${captured.size} faixas)",
             artist=firstSong?.artist?.takeIf { it.isNotBlank() } ?: fallbackArtist,
-            thumbnailUrl=firstSong?.thumbnailUrl,
+            thumbnailUrl=sourceArtworkUrl ?: firstSong?.thumbnailUrl,
             albumName=album ?: firstSong?.albumName,
         )
         var displacedReviews=emptyMap<String,SoulseekAutoReviewPlan>()
@@ -613,7 +614,7 @@ object Downloads {
                         videoId=entry.trackId,
                         title=entry.query.substringAfter(" - ",entry.query),
                         artist=entry.query.substringBefore(" - ","Artista"),
-                        thumbnailUrl=firstSong?.thumbnailUrl,
+                        thumbnailUrl=sourceArtworkUrl ?: firstSong?.thumbnailUrl,
                         albumName=entry.album,
                     )
                 AutoTrackRow(origin)

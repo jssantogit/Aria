@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -318,38 +322,43 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
         LazyColumn(Modifier.heightIn(max = LIST_MAX_HEIGHT)) {
             items(items, key = { it.videoId }) { item ->
                 val tracks = autoTracks[item.videoId].orEmpty()
+                var expanded by remember(item.videoId) { mutableStateOf(false) }
                 DownloadManagerRow(
                     item = item,
                     tracks = tracks,
+                    expanded = expanded,
+                    onExpand = { expanded = !expanded },
                     onCancel = { Downloads.cancel(item.videoId) },
                     onRetry = { Downloads.enqueue(context, item.song, item.from) },
                 )
-                if (tracks.size > 1) {
-                    Column(Modifier.fillMaxWidth().padding(start = 82.dp, end = 20.dp, bottom = 8.dp)) {
-                        tracks.forEach { track ->
-                            Text(
-                                text = track.song.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            RowStatus(when (track.stage) {
-                                Downloads.AutoTrackStage.WAITING -> "Na fila"
-                                Downloads.AutoTrackStage.VERIFYING_SOURCE -> stringResource(R.string.aria_download_track_verify)
-                                Downloads.AutoTrackStage.SEARCHING -> stringResource(R.string.aria_download_track_search)
-                                Downloads.AutoTrackStage.DOWNLOADING -> "Baixando"
-                                Downloads.AutoTrackStage.SAVED -> "Salva"
-                                Downloads.AutoTrackStage.MANUAL_REVIEW ->
-                                    stringResource(if (track.qualityBlocked)
-                                        R.string.aria_download_track_quality_missing
-                                    else R.string.aria_download_track_match_missing)
-                                Downloads.AutoTrackStage.CANCELLED -> "Cancelada"
-                                Downloads.AutoTrackStage.INTERRUPTED -> "Interrompida"
-                                Downloads.AutoTrackStage.ATTEMPT_FAILED -> "Falha no download"
-                                Downloads.AutoTrackStage.VERIFY_STORAGE -> "Verifique a biblioteca"
-                            })
-                            Spacer(Modifier.height(6.dp))
+                if (tracks.size > 1 && expanded) {
+                    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+                        tracks.forEachIndexed { index, track ->
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                Text(text = (index + 1).toString().padStart(2, '0'),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(32.dp))
+                                Text(text = track.song.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f))
+                                RowStatus(when (track.stage) {
+                                    Downloads.AutoTrackStage.WAITING -> "Na fila"
+                                    Downloads.AutoTrackStage.VERIFYING_SOURCE -> stringResource(R.string.aria_download_track_verify)
+                                    Downloads.AutoTrackStage.SEARCHING -> stringResource(R.string.aria_download_track_search)
+                                    Downloads.AutoTrackStage.DOWNLOADING -> "Baixando"
+                                    Downloads.AutoTrackStage.SAVED -> "Salva"
+                                    Downloads.AutoTrackStage.MANUAL_REVIEW -> stringResource(if (track.qualityBlocked)
+                                        R.string.aria_download_track_quality_missing else R.string.aria_download_track_match_missing)
+                                    Downloads.AutoTrackStage.CANCELLED -> "Cancelada"
+                                    Downloads.AutoTrackStage.INTERRUPTED -> "Interrompida"
+                                    Downloads.AutoTrackStage.ATTEMPT_FAILED -> "Falha"
+                                    Downloads.AutoTrackStage.VERIFY_STORAGE -> "Verifique"
+                                })
+                            }
                         }
                     }
                 }
@@ -425,6 +434,8 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
 private fun DownloadManagerRow(
     item: DownloadSession.Item,
     tracks: List<Downloads.AutoTrackRow>,
+    expanded: Boolean,
+    onExpand: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -434,12 +445,17 @@ private fun DownloadManagerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .then(if (tracks.size > 1) Modifier.clickable(role = Role.Button, onClick = onExpand) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = rememberPlaybackArtworkImageModel(item.song, ROW_ART_PX),
+                model = rememberPlaybackArtworkImageModel(
+                    item.song.copy(thumbnailUrl = item.song.thumbnailUrl
+                        ?: tracks.firstNotNullOfOrNull { it.song.thumbnailUrl }), ROW_ART_PX),
                 contentDescription = null,
                 modifier = Modifier
                     .size(ART_SIZE)
@@ -564,7 +580,12 @@ private fun DownloadManagerRow(
                     )
             }
         }
-        Spacer(Modifier.width(8.dp))
+        if (tracks.size > 1) {
+            Icon(imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Recolher faixas" else "Expandir faixas",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
         // One control, and which one it is follows the row's state: a running
         // track can be stopped, a failed one can be asked for again, and a
         // finished one needs nothing at all.

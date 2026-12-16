@@ -111,6 +111,7 @@ internal object SoulseekDownloadAction {
         context:Context,
         preview:com.music.aria.acquisition.a0.A0NativeEditionPreparation.Preview,
         userRequested:Boolean,
+        sourceArtworkUrl:String? = null,
     ):Result = withContext(Dispatchers.IO) {
         val app=context.applicationContext
         val scope=preview.diagnosticScope.takeIf { it>0 } ?:start(preview.trackCount)
@@ -128,6 +129,7 @@ internal object SoulseekDownloadAction {
             }
             val accepted=preview.submitBound { entries,generation,sourceKey,evidenceTicket ->
                 evidenceTicket!=null && Downloads.enqueueSoulseekAuto(app,entries,
+                    sourceArtworkUrl=sourceArtworkUrl,
                     sourceBrowseId=sourceKey,
                     expectedDownloadGeneration=generation,
                     expectedConsent=consentTicket,
@@ -276,7 +278,8 @@ internal object SoulseekDownloadAction {
             !AppSettings.downloadsAllowedNow -> {
                 refused(scope,AdmissionReason.NETWORK_RESTRICTED); Result.NETWORK_RESTRICTED
             }
-            !Downloads.enqueueSoulseekAuto(context, plan, requested,diagnosticScope=scope) -> {
+            !Downloads.enqueueSoulseekAuto(context, plan, requested,
+                sourceArtworkUrl=from?.thumbnailUrl,diagnosticScope=scope) -> {
                 refused(scope,AdmissionReason.QUEUE_REJECTED); Result.REFUSED
             }
             else -> { ready(scope); Result.QUEUED }
