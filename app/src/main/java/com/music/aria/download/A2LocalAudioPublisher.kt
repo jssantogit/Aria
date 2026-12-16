@@ -169,6 +169,9 @@ internal object A2LocalAudioPublisher {
                     "audio/ogg"
             extension=="wav" && marker(0,"RIFF") && marker(8,"WAVE")->"audio/x-wav"
             extension=="flac" && marker(0,"fLaC")->"audio/flac"
+            // ISO-BMFF audio container. A0's MediaCodec transcode path has
+            // already verified the AAC track before this private receipt enters A2.
+            extension=="m4a" && marker(4,"ftyp")->"audio/mp4"
             // ADTS AAC only; this does NOT grant ISO-BMFF .m4a/ALAC support.
             // Validate sync, layer, sample-rate index and 13-bit frame size.
             extension=="aac" && (header[0].toInt() and 255)==0xff &&

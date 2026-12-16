@@ -7,6 +7,11 @@ import com.music.aria.download.A3PublicationCommitFailure
 import com.music.aria.download.Downloads
 import com.music.aria.data.DebugLog as Log
 import com.music.aria.data.model.Song
+import com.music.aria.data.settings.AppSettings
+import com.music.aria.download.A5PlatformAudioConversion
+import com.music.aria.download.DownloadConversionFormat
+import com.music.aria.download.DownloadConversionOptions
+import com.music.aria.download.MediaTagger
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -49,6 +54,8 @@ internal class A0AndroidAutoAcquisitionPort(
     }
 
     private val app=context.applicationContext
+    /** Frozen with the acquisition worker so a mid-download settings edit cannot change its output. */
+    private val conversionOptionsSnapshot=AppSettings.downloadConversionOptions.value
     private val job by lazy {
         A0AutoJobJournal(A3AndroidAcquisitionLedger.get(app),jobId,
             reservedAutomatic=reservedAutomatic)
@@ -195,6 +202,13 @@ internal class A0AndroidAutoAcquisitionPort(
         }
         var destinationAttempted=false
         var preparedTags:com.music.aria.download.A4PrivateFlacTags.Prepared?=null
+        var sourcePreparedTags:com.music.aria.download.A4PrivateFlacTags.Prepared?=null
+        var convertedOutput:A5PlatformAudioConversion.Output?=null
+        var rawConvertedFile:File?=null
+        var conversionOptions:DownloadConversionOptions?=null
+        var sourceStoragePlan:com.music.aria.download.A4CatalogStorageLayout.Plan?=null
+        var originalCompanionPlan:com.music.aria.download.A4CatalogStorageLayout.Plan?=null
+        var conversionArtwork:MediaTagger.Artwork?=null
         return try {
             requireCanonicalCurrent()
             val storage=sourceEntry?.takeIf { it.prepared!=null || it.nativeSlot!=null }?.let { entry ->
@@ -247,14 +261,23 @@ internal class A0AndroidAutoAcquisitionPort(
                     throw IOException("A4 catalog publication reference not durable")
                 }
                 val extension=safeName.substringAfterLast('.')
+                conversionArtwork=sourceSong?.copy(
+                    title=finalReference.title,
+                    artist=finalReference.artist,
+                    albumName=finalReference.album,
+                    thumbnailUrl=finalReference.artworkUri,
+                )?.let { track -> runCatching { MediaTagger.artworkFor(app,track) }.getOrNull() }
                 preparedTags=when {
                     extension.equals("flac",true) -> com.music.aria.download.A4PrivateFlacTags.prepare(
-                        receipt,extension,finalReference) { revoked(isCancelled) }
+                        receipt,extension,finalReference,{ revoked(isCancelled) },
+                        conversionArtwork?.bytes,conversionArtwork?.mime)
                     extension.equals("mp3",true) -> com.music.aria.download.A4PrivateMp3Tags.prepare(
-                        receipt,extension,finalReference) { revoked(isCancelled) }
+                        receipt,extension,finalReference,{ revoked(isCancelled) },
+                        conversionArtwork?.bytes,conversionArtwork?.mime)
                     extension.equals("ogg",true) || extension.equals("opus",true) ->
                         com.music.aria.download.A4PrivateOggTags.prepare(
-                            receipt,extension,finalReference) { revoked(isCancelled) }
+                            receipt,extension,finalReference,{ revoked(isCancelled) },
+                            conversionArtwork?.bytes,conversionArtwork?.mime)
                     extension.equals("wav",true) -> com.music.aria.download.A4PrivateWaveTags.prepare(
                         receipt,extension,finalReference) { revoked(isCancelled) }
                     // ADTS AAC has no interoperable embedded metadata container
@@ -265,16 +288,107 @@ internal class A0AndroidAutoAcquisitionPort(
                     else A0AcquisitionDiagnostics.AdmissionReason.ORIGINAL_BYTES)
                 Log.d("BitChord","a4_physical_tags scope=$diagnosticScope result="+
                     (if(preparedTags!=null) "prepared_"+extension.lowercase(java.util.Locale.ROOT) else "original_bytes"))
-                com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
+                sourcePreparedTags=preparedTags
+                sourceStoragePlan=com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
                     finalReference.title,finalReference.track,finalReference.disc,
-                    safeName.substringAfterLast('.'),assigned.directories)
+                    extension,assigned.directories)
+                originalCompanionPlan=com.music.aria.download.A4CatalogStorageLayout.plan(
+                    finalReference.releaseLayout(),"${finalReference.title} (Original)",
+                    finalReference.track,finalReference.disc,extension,assigned.directories)
+                val options=conversionOptionsSnapshot
+                conversionOptions=options
+                val sourceIsLossless=extension.equals("flac",true) || extension.equals("wav",true)
+                if(options.enabled && sourceIsLossless) {
+                    if(options.format !in A5PlatformAudioConversion.availableFormats()) {
+                        step(A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK)
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,
+                            A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,
+                            stage=A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK,
+                            reason=A0AcquisitionDiagnostics.ConversionFallbackReason.ENCODER_UNAVAILABLE)
+                        return@let sourceStoragePlan
+                    }
+                    try {
+                        if(finalReference.artworkUri!=null && conversionArtwork==null)
+                            throw IOException("Canonical cover artwork unavailable for conversion")
+                        val raw=A5PlatformAudioConversion.convert(
+                            sourcePreparedTags?.file ?: receipt.file,receipt.file.parentFile,
+                            options.format,options.bitrateKbps) { revoked(isCancelled) }
+                        rawConvertedFile=raw.file
+                        val tagged=A5PlatformAudioConversion.tag(
+                            raw,options.format,finalReference,conversionArtwork) { revoked(isCancelled) }
+                        if(tagged.file!=raw.file)raw.file.delete()
+                        rawConvertedFile=null
+                        convertedOutput=tagged
+                        preparedTags=com.music.aria.download.A4PrivateFlacTags.Prepared(
+                            tagged.file,tagged.bytes,tagged.sha256)
+                        step(A0AcquisitionDiagnostics.AdmissionReason.TAGS_PREPARED)
+                        com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
+                            finalReference.title,finalReference.track,finalReference.disc,
+                            tagged.extension,assigned.directories)
+                    } catch(error:Exception) {
+                        if(error is InterruptedException)throw error
+                        convertedOutput?.file?.delete()
+                        convertedOutput=null
+                        rawConvertedFile?.delete()
+                        rawConvertedFile=null
+                        preparedTags=sourcePreparedTags
+                        step(A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK)
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,
+                            A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,
+                            stage=A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK,
+                            reason=A0AcquisitionDiagnostics.ConversionFallbackReason.TRANSCODE_OR_TAGGING_FAILED)
+                        Log.w("BitChord","A5 conversion failed; lossless source retained")
+                        sourceStoragePlan
+                    }
+                } else {
+                    com.music.aria.download.A4CatalogStorageLayout.plan(finalReference.releaseLayout(),
+                        finalReference.title,finalReference.track,finalReference.disc,
+                        extension,assigned.directories)
+                }
             }
             // Explicit non-catalog requests still receive a structured
             // destination. Their own display context is not a provider ID.
-            val finalStorage=storage ?:sourceEntry?.let { entry ->
+            var finalStorage=storage ?:sourceEntry?.let { entry ->
                 com.music.aria.download.A4UnresolvedStoragePlan.from(entry,sourceSong,
                     safeName.substringAfterLast('.'))
             } ?:throw IOException("A4 missing explicit storage context")
+            if(convertedOutput!=null && conversionOptions?.keepOriginal==true) {
+                val originalPlan=originalCompanionPlan
+                    ?:throw IOException("A5 source destination plan unavailable")
+                val originalFile=sourcePreparedTags?.file ?:receipt.file
+                val originalBytes=sourcePreparedTags?.byteCount ?:receipt.byteCount
+                val originalDigest=sourcePreparedTags?.sha256Hex ?:receipt.sha256Hex
+                try {
+                    A3AndroidAcquisitionLedger.publishOriginalCompanion(
+                        context=app,parentJobId=jobId,privateFile=originalFile,
+                        safeName=originalPlan.fileName,byteCount=originalBytes,
+                        observedDigest=originalDigest,
+                        commitGuard={ commit ->
+                            requireCanonicalCurrent()
+                            if(revoked(isCancelled))throw IOException("Soulseek auto publication revoked")
+                            SoulseekActiveSession.commitIfCurrent(expectedGeneration) {
+                                if(revoked(isCancelled))throw IOException("Soulseek auto publication revoked")
+                                commit()
+                            }
+                        },
+                        isCancelled={revoked(isCancelled)},
+                        directories=originalPlan.directories,
+                    )
+                    step(A0AcquisitionDiagnostics.AdmissionReason.ORIGINAL_PRESERVED)
+                } catch(_:A3PublicationCommitFailure.RolledBack) {
+                    // The auxiliary copy was positively removed. Keep the
+                    // original as the primary publication if it cannot be kept separately.
+                    convertedOutput?.file?.delete()
+                    convertedOutput=null
+                    preparedTags=sourcePreparedTags
+                    finalStorage=originalPlan
+                    step(A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK)
+                    A0AcquisitionDiagnostics.detail(diagnosticScope,
+                        A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,
+                        stage=A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK,
+                        reason=A0AcquisitionDiagnostics.ConversionFallbackReason.ORIGINAL_PRESERVATION_FAILED)
+                }
+            }
             if(revoked(isCancelled))throw IOException("A4 publication cancelled")
             requireCanonicalCurrent()
             val derived=preparedTags
@@ -362,6 +476,10 @@ internal class A0AndroidAutoAcquisitionPort(
                 A0AutoAcquisitionExecutor.PublishResult.UNCERTAIN
             }
         }finally {
+            rawConvertedFile?.let { if(!it.delete()) Log.d("BitChord","a5_private_raw_cleanup_pending") }
+            sourcePreparedTags?.file?.takeIf { it!=receipt.file }?.let {
+                if(!it.delete()) Log.d("BitChord","a4_private_source_cleanup_pending")
+            }
             // A3 owns only the published URI. The derivative never survives
             // a normal return; cold-start scratch recovery covers process death.
             preparedTags?.file?.let { file ->

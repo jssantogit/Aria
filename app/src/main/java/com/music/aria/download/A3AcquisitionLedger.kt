@@ -67,6 +67,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val pendingContentUri:String?=null,
         /** Other provider identities observed for the same uncertain SAF destination. */
         val destinationUriAliases:List<String> = emptyList(),
+        /** Original source copy kept outside the playable catalogue as a recoverable companion. */
+        val auxiliaryOnly:Boolean = false,
+        val parentJobId:String? = null,
         /** Native source provenance, independently of an optional MB crosswalk. */
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
@@ -202,7 +205,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
             while(iterator.hasNext() && retained.size+rows.size>MAX_JOBS) {
                 val row=iterator.next().value
                 if(row.autoRecordingDigest==null &&
-                    row.phase in setOf(Phase.FAILED,Phase.CANCELLED))
+                    row.phase in setOf(Phase.FAILED,Phase.CANCELLED) &&
+                    retained.values.none { it.parentJobId==row.id })
                     iterator.remove()
             }
         }
@@ -424,7 +428,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
             while(iterator.hasNext() && retained.size>=MAX_JOBS) {
                 val row=iterator.next().value
                 if(row.autoRecordingDigest==null &&
-                    row.phase in setOf(Phase.FAILED,Phase.CANCELLED))
+                    row.phase in setOf(Phase.FAILED,Phase.CANCELLED) &&
+                    retained.values.none { it.parentJobId==row.id })
                     iterator.remove()
             }
         }
@@ -432,6 +437,19 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val record=Entry(id,Phase.REQUESTED)
         commit(retained + (id to record))
         record
+    }
+
+    /** Reserve a separately verified original-file receipt without a catalog identity claim. */
+    fun createAuxiliaryStaged(id:String,parentJobId:String):Entry=synchronized(lock) {
+        require(validId(id) && validId(parentJobId) && id!=parentJobId)
+        check(items[parentJobId]?.phase==Phase.STAGED) {
+            "A3 original companion requires a staged parent acquisition"
+        }
+        check(id !in items)
+        check(items.size<MAX_JOBS) { "A3 journal capacity exhausted" }
+        val entry=Entry(id=id,phase=Phase.STAGED,auxiliaryOnly=true,parentJobId=parentJobId)
+        commit(items + (id to entry))
+        entry
     }
 
     fun advance(id:String,target:Phase):Entry = synchronized(lock) {
@@ -664,8 +682,15 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 it.destinationUriAliases.any { uri -> !validUri(uri) ||
                     uri==it.contentUri || uri==it.pendingContentUri } ||
                 (it.destinationUriAliases.isNotEmpty() &&
-                    it.phase !in setOf(Phase.PUBLISHING,Phase.RECONCILE))
+                    it.phase !in setOf(Phase.PUBLISHING,Phase.RECONCILE)) ||
+                (it.auxiliaryOnly != (it.parentJobId!=null)) ||
+                (it.parentJobId!=null && (!validId(it.parentJobId) ||
+                    it.autoRecordingDigest!=null || it.canonicalRequestDigest!=null ||
+                    it.nativeRequestDigest!=null || it.autoQualityDigest!=null))
             } || decoded.jobs.map{it.id}.toSet().size!=decoded.jobs.size ||
+            decoded.jobs.any { row -> row.parentJobId?.let { parent ->
+                decoded.jobs.none { it.id==parent && !it.auxiliaryOnly }
+            }==true } ||
             decoded.jobs.flatMap(::recordingDigests).let { it.distinct().size!=it.size } ||
             decoded.jobs.mapNotNull{it.autoReleaseDigest}.distinct().size !=
                 decoded.jobs.count { it.autoReleaseDigest!=null } ||

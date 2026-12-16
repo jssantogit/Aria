@@ -199,6 +199,9 @@ object AppSettings {
     val downloadQualityProfile = MutableStateFlow(DownloadQualityProfile.LOSSLESS)
     val downloadCustomOptions = MutableStateFlow(DownloadCustomOptions())
 
+    /** Optional lossless-source conversion; never changes source-quality admission. */
+    val downloadConversionOptions = MutableStateFlow(DownloadConversionOptions())
+
     /**
      * Refuse to start a download while the connection charges for data.
      *
@@ -841,6 +844,16 @@ object AppSettings {
                 bitDepth=prefs.getInt(KEY_CUSTOM_DOWNLOAD_BIT_DEPTH,0).takeIf { it>0 },
             )
         }.getOrDefault(DownloadCustomOptions())
+        downloadConversionOptions.value=runCatching {
+            val format=DownloadConversionFormat.parse(
+                prefs.getString(KEY_DOWNLOAD_CONVERSION_FORMAT,null))
+            DownloadConversionOptions(
+                enabled=prefs.getBoolean(KEY_DOWNLOAD_CONVERSION_ENABLED,false),
+                format=format,
+                bitrateKbps=prefs.getInt(KEY_DOWNLOAD_CONVERSION_BITRATE,format.defaultBitrateKbps),
+                keepOriginal=prefs.getBoolean(KEY_DOWNLOAD_CONVERSION_KEEP_ORIGINAL,true),
+            )
+        }.getOrDefault(DownloadConversionOptions())
         // A legacy app may have written separate source settings. Collapse
         // them exactly once to the visible canonical choice, without erasing
         // unrelated Wi-Fi or storage preferences.
@@ -1182,6 +1195,16 @@ object AppSettings {
             .apply()
         if(downloadQualityProfile.value==DownloadQualityProfile.CUSTOM)
             setDownloadQualityProfile(DownloadQualityProfile.CUSTOM)
+    }
+
+    fun setDownloadConversionOptions(value:DownloadConversionOptions) {
+        downloadConversionOptions.value=value
+        prefs.edit()
+            .putBoolean(KEY_DOWNLOAD_CONVERSION_ENABLED,value.enabled)
+            .putString(KEY_DOWNLOAD_CONVERSION_FORMAT,value.format.id)
+            .putInt(KEY_DOWNLOAD_CONVERSION_BITRATE,value.bitrateKbps)
+            .putBoolean(KEY_DOWNLOAD_CONVERSION_KEEP_ORIGINAL,value.keepOriginal)
+            .apply()
     }
 
     fun setSoulseekQualityPreset(value: SoulseekQualityPreset) {
@@ -2223,6 +2246,10 @@ object AppSettings {
     private const val KEY_CUSTOM_DOWNLOAD_BITRATE = "download_custom_bitrate_v2"
     private const val KEY_CUSTOM_DOWNLOAD_SAMPLE_RATE = "download_custom_sample_rate_v2"
     private const val KEY_CUSTOM_DOWNLOAD_BIT_DEPTH = "download_custom_bit_depth_v2"
+    private const val KEY_DOWNLOAD_CONVERSION_ENABLED = "download_conversion_enabled_v1"
+    private const val KEY_DOWNLOAD_CONVERSION_FORMAT = "download_conversion_format_v1"
+    private const val KEY_DOWNLOAD_CONVERSION_BITRATE = "download_conversion_bitrate_v1"
+    private const val KEY_DOWNLOAD_CONVERSION_KEEP_ORIGINAL = "download_conversion_keep_original_v1"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
     private const val KEY_LOSSLESS = "lossless_audio"

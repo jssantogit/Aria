@@ -14,6 +14,7 @@ import java.security.DigestInputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.Base64
 
 /**
  * Optional lossless bibliographic normalization in private staging.
@@ -36,6 +37,8 @@ internal object A4PrivateFlacTags {
         extension: String,
         reference: A4CatalogAcquisitionReference,
         isCancelled: () -> Boolean = { false },
+        artwork: ByteArray? = null,
+        artworkMime: String? = null,
     ): Prepared? {
         if (!extension.equals("flac", true)) return null
         val fields = canonicalFields(reference) ?: return null
@@ -76,6 +79,10 @@ internal object A4PrivateFlacTags {
                 val index = blocks.indexOfFirst { it.type == 4 }
                 val normalized = Block(4, comments(blocks.getOrNull(index)?.data,fields))
                 if (index >= 0) blocks[index] = normalized else blocks.add(normalized)
+                if (artwork != null && artwork.isNotEmpty() && artwork.size <= 2 * 1024 * 1024) {
+                    blocks.removeAll { it.type == 6 }
+                    blocks.add(Block(6, pictureBlock(artwork, artworkMime)))
+                }
                 if (blocks.sumOf { it.data.size + 4 } > MAX_METADATA) throw Unsupported()
                 val outputFile = File.createTempFile("a0-", ".partial",source.file.parentFile)
                 temporary = outputFile
@@ -147,10 +154,30 @@ internal object A4PrivateFlacTags {
     }
 
     /** Shared bounded Vorbis comment payload, excluding container-specific prefix/framing. */
-    internal fun normalizeCommentBlock(existing: ByteArray, reference: A4CatalogAcquisitionReference): ByteArray? {
-        val fields=canonicalFields(reference) ?:return null
+    internal fun normalizeCommentBlock(
+        existing: ByteArray,
+        reference: A4CatalogAcquisitionReference,
+        artwork: ByteArray? = null,
+        artworkMime: String? = null,
+    ): ByteArray? {
+        val fields=canonicalFields(reference)?.toMutableMap() ?:return null
+        if (artwork != null && artwork.isNotEmpty() && artwork.size <= 2 * 1024 * 1024) {
+            fields["METADATA_BLOCK_PICTURE"] = listOf(
+                Base64.getEncoder().encodeToString(pictureBlock(artwork, artworkMime)))
+        }
         if(existing.size>MAX_METADATA)return null
         return try { comments(existing,fields) } catch(_:Unsupported) { null }
+    }
+
+    private fun pictureBlock(image:ByteArray,mime:String?):ByteArray {
+        val type=(mime?.takeIf { it in setOf("image/jpeg","image/png") } ?: "image/jpeg")
+            .toByteArray(Charsets.US_ASCII)
+        val out=ByteArrayOutputStream(image.size+type.size+32)
+        fun le(value:Int) { repeat(4) { out.write(value ushr (it*8)) } }
+        le(3);le(type.size);out.write(type);le(0)
+        le(0);le(0);le(0);le(0)
+        le(image.size);out.write(image)
+        return out.toByteArray()
     }
 
     private fun comments(existing: ByteArray?, fields: Map<String,List<String>>): ByteArray {

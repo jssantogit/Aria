@@ -9,7 +9,7 @@ import java.util.Locale
  * Each directory is a separately validated segment, not a relative path.
  */
 internal object A4CatalogStorageLayout {
-    private val extensions=setOf("mp3","flac","wav","aac","opus","ogg")
+    private val extensions=setOf("mp3","flac","wav","aac","m4a","opus","ogg")
     private val reserved=Regex("(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\..*)?$")
     private val unsafe=Regex("""[\\/:*?"<>|\p{Cc}\p{Cf}]""")
     private fun digest(value:String)=MessageDigest.getInstance("SHA-256")

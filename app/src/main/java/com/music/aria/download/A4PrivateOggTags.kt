@@ -64,14 +64,16 @@ internal object A4PrivateOggTags {
         }
         throw Unsupported()
     }
-    private fun rewrite(page:Page,opus:Boolean,reference:A4CatalogAcquisitionReference):ByteArray {
+    private fun rewrite(page:Page,opus:Boolean,reference:A4CatalogAcquisitionReference,
+        artwork:ByteArray?,artworkMime:String?):ByteArray {
         val (length,segments)=packetLength(page)
         val old=page.body.copyOfRange(0,length)
         val signature=if(opus) "OpusTags".toByteArray() else byteArrayOf(3)+"vorbis".toByteArray()
         if(!prefix(old,signature))throw Unsupported()
         val end=if(opus) old.size else old.size-1
         if(end<signature.size || (!opus && old.last().toInt()!=1))throw Unsupported()
-        val comments=A4PrivateFlacTags.normalizeCommentBlock(old.copyOfRange(signature.size,end),reference)
+        val comments=A4PrivateFlacTags.normalizeCommentBlock(old.copyOfRange(signature.size,end),reference,
+            artwork,artworkMime)
             ?:throw Unsupported()
         val packet=signature+comments+(if(opus) byteArrayOf() else byteArrayOf(1))
         val newLaceCount=packet.size/255+1
@@ -89,7 +91,8 @@ internal object A4PrivateOggTags {
     }
 
     fun prepare(source:A0VerifiedByteStager.Receipt,extension:String,
-        reference:A4CatalogAcquisitionReference,isCancelled:()->Boolean={false}):A4PrivateFlacTags.Prepared? {
+        reference:A4CatalogAcquisitionReference,isCancelled:()->Boolean={false},
+        artwork:ByteArray?=null,artworkMime:String?=null):A4PrivateFlacTags.Prepared? {
         val opus=extension.equals("opus",true)
         if(!opus && !extension.equals("ogg",true))return null
         if(!source.file.isFile || Files.isSymbolicLink(source.file.toPath()) ||
@@ -115,7 +118,7 @@ internal object A4PrivateOggTags {
                 val second=readPage(input) ?:throw Unsupported()
                 if(second.flags!=0 || second.serial!=first.serial || second.sequence!=1)throw Unsupported()
                 if(opus && packetLength(second).second!=second.laces.size)throw Unsupported()
-                val rewritten=rewrite(second,opus,reference)
+                val rewritten=rewrite(second,opus,reference,artwork,artworkMime)
                 val file=File.createTempFile("a0-",".partial",source.file.parentFile)
                 temp=file
                 var consumed=first.bytes.size.toLong()+second.bytes.size

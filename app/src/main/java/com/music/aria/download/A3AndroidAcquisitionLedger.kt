@@ -8,6 +8,7 @@ import com.music.aria.data.catalog.UnifiedLocalCatalogIndex
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.UUID
 
 /**
  * A3 store for future Soulseek requests only. SharedPreferences.commit()
@@ -73,6 +74,24 @@ internal object A3AndroidAcquisitionLedger {
         runCatching { UnifiedLocalCatalogIndex.invalidate() }
         runCatching { A4AcquiredEnrichmentWorker.ensureScheduled(app) }
         return published
+    }
+
+    /** Publish a recoverable source copy without adding a second playable track to the library. */
+    fun publishOriginalCompanion(
+        context:Context,
+        parentJobId:String,
+        privateFile:File,
+        safeName:String,
+        byteCount:Long,
+        observedDigest:String,
+        commitGuard:((()->Unit)->Unit)={ action -> action() },
+        isCancelled:()->Boolean={false},
+        directories:List<String>,
+    ):A2LocalAudioPublisher.Published {
+        val id=UUID.randomUUID().toString()
+        get(context.applicationContext).createAuxiliaryStaged(id,parentJobId)
+        return publishStaged(context,id,privateFile,safeName,byteCount,observedDigest,
+            commitGuard=commitGuard,isCancelled=isCancelled,directories=directories)
     }
 
     /** Reset only the in-process cache so instrumentation can simulate a cold start. */

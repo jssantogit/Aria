@@ -29,6 +29,8 @@ internal object A4PrivateMp3Tags {
         extension: String,
         reference: A4CatalogAcquisitionReference,
         isCancelled: () -> Boolean = { false },
+        artwork: ByteArray? = null,
+        artworkMime: String? = null,
     ): A4PrivateFlacTags.Prepared? {
         if (!extension.equals("mp3",true)) return null
         if (!source.file.isFile || Files.isSymbolicLink(source.file.toPath()) ||
@@ -82,6 +84,8 @@ internal object A4PrivateMp3Tags {
                 }
                 if(!fields.keys.containsAll(listOf("TIT2","TPE1","TALB","TPE2"))) throw Unsupported()
                 val replace=fields.keys.toMutableSet()
+                if (artwork != null && artwork.isNotEmpty() && artwork.size <= 2 * 1024 * 1024)
+                    replace.add("APIC")
                 if(version==3 && "TYER" in fields) replace.addAll(listOf("TDAT","TIME","TRDA"))
                 val frames=ByteArrayOutputStream()
                 var at=0
@@ -118,6 +122,17 @@ internal object A4PrivateMp3Tags {
                     frames.write(encodeSize(bytes.size,version==4))
                     frames.write(byteArrayOf(0,0))
                     frames.write(bytes)
+                }
+                if (artwork != null && artwork.isNotEmpty() && artwork.size <= 2 * 1024 * 1024) {
+                    val mime=artworkMime?.takeIf { it in setOf("image/jpeg","image/png") }
+                        ?: "image/jpeg"
+                    val description=byteArrayOf(0)
+                    val picture=byteArrayOf(0)+mime.toByteArray(Charsets.US_ASCII)+
+                        byteArrayOf(0,3)+description+artwork
+                    frames.write("APIC".toByteArray(Charsets.US_ASCII))
+                    frames.write(encodeSize(picture.size,version==4))
+                    frames.write(byteArrayOf(0,0))
+                    frames.write(picture)
                 }
                 if(frames.size()>MAX_TAG) throw Unsupported()
                 val file=File.createTempFile("a0-",".partial",source.file.parentFile)

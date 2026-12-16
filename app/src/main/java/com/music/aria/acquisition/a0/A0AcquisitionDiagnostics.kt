@@ -63,6 +63,12 @@ internal object A0AcquisitionDiagnostics {
         INDEX_RECEIPT_REJECTED, NATIVE_ALIAS_SAVED, NATIVE_ALIAS_REJECTED,
         WORKER_FINISHED, DUPLICATE_RESERVATION, INDEX_SNAPSHOT_UNAVAILABLE,
         INDEX_HINT_UNAVAILABLE, INDEX_RECEIPT_VERIFIED, CATALOG_ALIAS_SAVED, CATALOG_ALIAS_REJECTED,
+        CONVERSION_FALLBACK, ORIGINAL_PRESERVED,
+    }
+
+    /** Bounded reason codes for conversion fallback; never export exception text. */
+    enum class ConversionFallbackReason {
+        ENCODER_UNAVAILABLE, TRANSCODE_OR_TAGGING_FAILED, ORIGINAL_PRESERVATION_FAILED,
     }
 
     private fun export(phase:Phase,metadata:Map<String,String>) {
