@@ -123,6 +123,7 @@ internal object A0AndroidAutoAcquisitionEngine {
         sourceBrowseId:String? = null,
         nativeEvidence:A0NativeEditionPreparation.EvidenceTicket? = null,
         diagnosticScope:Int=A0AcquisitionDiagnostics.newScope(),
+        preResolvedTrackStatuses:Map<String,A0AutoBatchExecutor.TrackStatus> = emptyMap(),
     ):A0AutoDiscoveryCoordinator.Report {
         val app=context.applicationContext
         val traceScope=diagnosticScope
@@ -155,6 +156,11 @@ internal object A0AndroidAutoAcquisitionEngine {
             else nativeEvidence?.isClaimedFor(
                 sourceBrowseId,ProviderRuntime.gateOrNull(),entries,generation,admittedConsent)==true
         if(!sourceEvidenceCurrent())return gate(EngineGate.NATIVE_EVIDENCE_REVOKED)
+        if(preResolvedTrackStatuses.keys.any { id -> entries.none { it.trackId==id } } ||
+            preResolvedTrackStatuses.values.any { it !in setOf(
+                A0AutoBatchExecutor.TrackStatus.PUBLISHED,
+                A0AutoBatchExecutor.TrackStatus.RECONCILE) })
+            return gate(EngineGate.INVALID_CANONICAL_TARGET)
         if(!AppSettings.downloadsAllowedNow)
             return gate(EngineGate.NETWORK_RESTRICTED)
         check(Looper.myLooper()!=Looper.getMainLooper()) {
@@ -279,18 +285,31 @@ internal object A0AndroidAutoAcquisitionEngine {
             A0AcquisitionDiagnostics.Phase.ENGINE_STAGE,
             reason=EngineGate.READY_TO_RESERVE,count=entries.size)
 
+        val originalIndexByTrackId=entries.mapIndexed { index,entry -> entry.trackId to index }.toMap()
+        preResolvedTrackStatuses.forEach { (trackId,status) ->
+            val index=checkNotNull(originalIndexByTrackId[trackId])
+            try { onSlotResolved(index,status) } catch(_:Exception) {}
+        }
+        val workEntries=entries.filterNot { it.trackId in preResolvedTrackStatuses }
+        if(workEntries.isEmpty()) {
+            return A0AutoDiscoveryCoordinator.Report(0,A0AutoBatchExecutor.Report(
+                entries.map { preResolvedTrackStatuses[it.trackId]
+                    ?: A0AutoBatchExecutor.TrackStatus.PUBLISHED },0))
+        }
+
         // Atomic on the A3 journal BEFORE search, login or peer discovery.
         // Reboot does not erase this reservation: a duplicate recording ID
         // or same artist/title+release fingerprint fails closed.
-        val jobs=entries.associate { it.trackId to UUID.randomUUID().toString() }
-        entries.forEachIndexed { index,entry ->
+        val jobs=workEntries.associate { it.trackId to UUID.randomUUID().toString() }
+        workEntries.forEach { entry ->
+            val index=checkNotNull(originalIndexByTrackId[entry.trackId])
             A0AcquisitionDiagnostics.receipt(traceScope,checkNotNull(jobs[entry.trackId]),
                 A0AcquisitionDiagnostics.Phase.RECEIPT_LINK,slot=index)
         }
-        A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_START,count=entries.size)
+        A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_START,count=workEntries.size)
         try { A3AndroidAcquisitionLedger.get(app).reserveAutomaticBatch(
-            entries.map { entry ->
-                entry.toA3AutomaticSlot(checkNotNull(jobs[entry.trackId]))
+                workEntries.map { entry ->
+                entry.toA3AutomaticSlot(checkNotNull(jobs[entry.trackId]),quality)
             },
             commitGuard={ commit ->
                 // Atomic with Soulseek account generation revocation:
@@ -309,7 +328,7 @@ internal object A0AndroidAutoAcquisitionEngine {
             throw error
         }
         A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
-            A0AcquisitionDiagnostics.AdmissionReason.READY,count=entries.size)
+            A0AcquisitionDiagnostics.AdmissionReason.READY,count=workEntries.size)
         // Cover cancellation exactly after reservation as well as failure
         // constructing/closing discovery. A3 only releases if all slots are
         // still REQUESTED; no transfer, media URI or receipt can be erased.
@@ -319,11 +338,11 @@ internal object A0AndroidAutoAcquisitionEngine {
             jobs.values.toList(),
             onDurablyReleased=onUnusedReservationReleased,
         ) {
-            if(stopped())refused(entries.size)
+            if(stopped())refused(workEntries.size)
             else {
                 val discovery=A0FreshAutoSearchTransport(app,generation,quality,parentScope=traceScope)
                 val executor=A0AutoBatchExecutor { entry ->
-                    val slotIndex=entries.indexOf(entry)
+                    val slotIndex=checkNotNull(originalIndexByTrackId[entry.trackId])
                     val transferScope=A0AcquisitionDiagnostics.childScope(traceScope,slotIndex)
                     A0AcquisitionDiagnostics.emit(transferScope,
                         A0AcquisitionDiagnostics.Phase.TRANSPORT_START,
@@ -336,7 +355,7 @@ internal object A0AndroidAutoAcquisitionEngine {
                         reservedAutomatic=true,
                         diagnosticScope=transferScope,
                         onTransferStarting={
-                            try {onSlotTransferring(entries.indexOf(entry))}
+                            try {onSlotTransferring(slotIndex)}
                             catch(_:Exception){}
                         },
                         sourceSong=sourceSongs.firstOrNull { it.videoId==entry.trackId }
@@ -364,20 +383,27 @@ internal object A0AndroidAutoAcquisitionEngine {
                     onCohesionEvidence=onCohesionEvidence,
                     onCacheEvidence=onCacheEvidence,
                     onSlotEvidence=onSlotEvidence,
-                    onV2Shadow={ index,report ->
-                        A0AcquisitionDiagnostics.emitV2Shadow(traceScope,index,report)
-                    })
+                    onV2Shadow={ index,report -> A0AcquisitionDiagnostics.emitV2Shadow(
+                        traceScope,index,report) },
+                    preResolvedTrackStatuses=preResolvedTrackStatuses,
+                )
             }
         }
         // Normal completion only: do not infer rollback from a UI status.
         // A3 independently verifies REQUESTED after the discovery/transfer
         // scope returns; an exceptional exit retains all partial reservations.
         if(!outcome.unusedReservationReleased && outcome.value.batch.results.size==entries.size) {
+            val workTrackIds=workEntries.mapTo(HashSet()) { it.trackId }
             val eligible=entries.zip(outcome.value.batch.results)
                 .filter { (_,status) ->
                     status==A0AutoBatchExecutor.TrackStatus.MANUAL_REVIEW ||
                         status==A0AutoBatchExecutor.TrackStatus.NOT_STARTED
-                }.map { (entry,_) -> checkNotNull(jobs[entry.trackId]) }.toSet()
+                }.mapNotNull { (entry,status) ->
+                    if(entry.trackId in workTrackIds && status in setOf(
+                            A0AutoBatchExecutor.TrackStatus.MANUAL_REVIEW,
+                            A0AutoBatchExecutor.TrackStatus.NOT_STARTED))
+                        jobs[entry.trackId] else null
+                }.toSet()
             val released=A3AndroidAcquisitionLedger.get(app)
                 .releaseUntransferredAutomaticSlots(jobs.values.toList(),eligible)
             if(released.isNotEmpty()) {

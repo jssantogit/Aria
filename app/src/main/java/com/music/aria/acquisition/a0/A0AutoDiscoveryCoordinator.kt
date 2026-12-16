@@ -122,12 +122,18 @@ internal class A0AutoDiscoveryCoordinator(
         onCandidateAudit:((Int,A0ObservedCandidateHandoff.Choice,A0AutoCandidateSelectionPolicy.CandidateAudit)->Unit)?=null,
         /** V2 is observed over the same retained offers; it never changes V1 selection. */
         onV2Shadow:((Int,A0V2ShadowComparison.Report)->Unit)?=null,
+        /** Slots already represented by a verified local receipt or held for reconciliation. */
+        preResolvedTrackStatuses:Map<String,A0AutoBatchExecutor.TrackStatus> = emptyMap(),
     ):Report {
         val count=entries.size
         val valid=count in 1..SoulseekBatchPlan.MAX_TRACKS &&
             entries.map {it.trackId}.distinct().size==count &&
             entries.all {it.trackId.isNotBlank() && it.trackId.length<=180 &&
-                it.query.isNotBlank()}
+                it.query.isNotBlank()} &&
+            preResolvedTrackStatuses.keys.all { id -> entries.any { it.trackId==id } } &&
+            preResolvedTrackStatuses.values.all { it in setOf(
+                A0AutoBatchExecutor.TrackStatus.PUBLISHED,
+                A0AutoBatchExecutor.TrackStatus.RECONCILE) }
         if(!valid || !userRequested || !optedIn)return refused(count)
         fun shouldStop()=isCancelled() || !stillAuthorized() ||
             Thread.currentThread().isInterrupted
@@ -226,6 +232,11 @@ internal class A0AutoDiscoveryCoordinator(
                     for(next in index+1 until count)
                         append(next,A0AutoBatchExecutor.TrackStatus.NOT_STARTED)
                     break
+                }
+                val preResolved=preResolvedTrackStatuses[entries[index].trackId]
+                if(preResolved!=null) {
+                    append(index,preResolved)
+                    continue
                 }
                 // Observable per-track state, never network authority.
                 try {onSlotSearching(index)}catch(_:Exception){}

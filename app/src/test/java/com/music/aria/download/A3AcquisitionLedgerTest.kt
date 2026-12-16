@@ -389,4 +389,50 @@ class A3AcquisitionLedgerTest {
         }catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
     }
 
+    @Test fun availableAutomaticEntriesAreCandidatesOnlyAfterDurablePublication() {
+        val store=MemoryStore()
+        val ledger=A3AcquisitionLedger(store)
+        val identity="musicbrainz:recording:11111111-1111-4111-8111-111111111111"
+        val compatibility="musicbrainz:recording:22222222-2222-4222-8222-222222222222"
+        val target=A3AcquisitionLedger.CanonicalTarget(
+            "11111111-1111-4111-8111-111111111111",
+            "33333333-3333-4333-8333-333333333333",
+            "44444444-4444-4444-8444-444444444444",
+            "55555555-5555-4555-8555-555555555555",
+        )
+        val otherRelease=A3AcquisitionLedger.CanonicalTarget(
+            "11111111-1111-4111-8111-111111111111",
+            "66666666-6666-4666-8666-666666666666",
+            "77777777-7777-4777-8777-777777777777",
+            "55555555-5555-4555-8555-555555555555",
+        )
+        val qualityKey="LOSSLESS|true|FLAC||44,100|16"
+        val targetSlot=A3AcquisitionLedger.AutomaticSlot(
+            "overlap-candidate",identity,"Artist - Title","Album",
+            canonicalTarget=target,qualityProfileKey=qualityKey,
+        )
+        ledger.reserveAutomaticBatch(listOf(A3AcquisitionLedger.AutomaticSlot(
+            id1,identity,"Artist - Title","Album",
+            compatibilityRecordingIds=listOf(compatibility),canonicalTarget=target,
+            qualityProfileKey=qualityKey)))
+        assertTrue(ledger.availableAutomaticEntries(identity,targetSlot).isEmpty())
+        assertTrue(ledger.availableAutomaticEntries(compatibility,targetSlot).isEmpty())
+        listOf(A3AcquisitionLedger.Phase.SEARCHING,A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+            A3AcquisitionLedger.Phase.SELECTED,A3AcquisitionLedger.Phase.TRANSFERRING,
+            A3AcquisitionLedger.Phase.STAGED,A3AcquisitionLedger.Phase.PUBLISHING).forEach {
+            ledger.advance(id1,it)
+        }
+        ledger.available(id1,"content://media/external/audio/media/99",128,"b".repeat(64))
+        assertEquals(listOf(id1),ledger.availableAutomaticEntries(identity,targetSlot).map { it.id })
+        assertEquals(listOf(id1),ledger.availableAutomaticEntries(compatibility,targetSlot).map { it.id })
+        val reloaded=A3AcquisitionLedger(store)
+        assertEquals(listOf(id1),reloaded.availableAutomaticEntries(identity,targetSlot).map { it.id })
+        assertTrue(reloaded.availableAutomaticEntries(identity,targetSlot.copy(
+            canonicalTarget=otherRelease,
+        )).isEmpty())
+        assertTrue(reloaded.availableAutomaticEntries(identity,targetSlot.copy(
+            qualityProfileKey="HIGH_QUALITY|true|MP3||320|16",
+        )).isEmpty())
+    }
+
 }

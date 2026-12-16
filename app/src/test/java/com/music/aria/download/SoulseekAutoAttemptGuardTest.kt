@@ -49,6 +49,48 @@ class SoulseekAutoAttemptGuardTest {
         assertEquals(3,gate.slotCount)
     }
 
+    @Test fun overlappingSlotCanBeCoalescedOnlyAfterPublishedCallback() {
+        val gate=SoulseekAutoAttemptGuard()
+        val first=listOf(entry("a","Artist - A"),entry("b","Artist - B"))
+        assertTrue(gate.reserve(first))
+
+        val overlap=listOf(entry("c","Other - C"),entry("b","Other - B"))
+        assertEquals(SoulseekAutoAttemptGuard.Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED,
+            gate.refusal(overlap))
+        gate.markPublished(listOf(first[1]))
+        val published=gate.publishedRecordingIds(overlap)
+        assertEquals(setOf("b"),gate.coalescibleTrackIds(overlap,published))
+        assertTrue(gate.reserve(overlap,published))
+
+        // The shared slot remains protected, and the new slot is reserved.
+        assertFalse(gate.reserve(listOf(entry("b","Fresh - B"))))
+        assertFalse(gate.reserve(listOf(entry("c","Fresh - C"))))
+    }
+
+    @Test fun failedOverlappingSlotIsNeverCoalesced() {
+        val gate=SoulseekAutoAttemptGuard()
+        val first=entry("b","Artist - B")
+        assertTrue(gate.reserve(listOf(first)))
+        val overlap=entry("b","Other - B")
+        assertEquals(SoulseekAutoAttemptGuard.Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED,
+            gate.refusal(listOf(overlap),gate.publishedRecordingIds(listOf(overlap))))
+    }
+
+    @Test fun overlapWithAnEarlierQueuedBatchCanBeAdmittedForReceiptCheck() {
+        val gate=SoulseekAutoAttemptGuard()
+        val earlier=listOf(entry("a","Artist - A"),entry("b","Artist - B"))
+        assertTrue(gate.reserve(earlier))
+
+        val next=listOf(entry("c","Other - C"),entry("b","Other - B"))
+        val earlierBatchIdentities=gate.recordingIds(earlier)
+        assertTrue(gate.reserve(next,earlierBatchIdentities))
+        assertEquals(setOf("b"),gate.coalescibleTrackIds(next,earlierBatchIdentities))
+
+        // The overlap is only a candidate. If it was not published, the worker
+        // resolves it as RECONCILE instead of repeating peer discovery.
+        assertFalse(gate.reserve(listOf(entry("b","Fresh - B"))))
+    }
+
     @Test fun serviceStartFailureCanReleaseOnlyTheReservationItCreated() {
         val gate=SoulseekAutoAttemptGuard()
         val a=listOf(entry("a","Artist - A"))

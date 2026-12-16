@@ -23,11 +23,14 @@ internal class SoulseekAutoAttemptGuard(
     private data class Fingerprint(val query:String,val album:String?)
     private val slots=LinkedHashSet<String>()
     private val hints=LinkedHashSet<Fingerprint>()
+    private val publishedSlots=LinkedHashSet<String>()
     private data class Reservation(val hint:Fingerprint,val keys:Set<String>)
-    private val reservations=LinkedHashMap<String,Reservation>()
+    private val reservations=LinkedHashMap<Fingerprint,Reservation>()
+    private fun normalize(id:String)=id.trim().lowercase(Locale.ROOT)
+        .replace(Regex("\\s+")," ")
     private fun keys(e:SoulseekBatchPlan.Entry):Set<String> =
         (listOf(e.recordingIdentity)+e.prepared?.compatibilityRecordingIds.orEmpty())
-            .map { it.trim().lowercase(Locale.ROOT).replace(Regex("\\s+")," ") }.toSet()
+            .map(::normalize).toSet()
     val slotCount:Int get()=reservations.size
 
     private fun fingerprint(e:SoulseekBatchPlan.Entry)=Fingerprint(
@@ -41,7 +44,11 @@ internal class SoulseekAutoAttemptGuard(
     }
     /** Read-only classification, called under Downloads.lock. No identifiers
      * are persisted or logged; returning null does not reserve anything. */
-    fun refusal(entries:List<SoulseekBatchPlan.Entry>):Refusal? {
+    fun refusal(
+        entries:List<SoulseekBatchPlan.Entry>,
+        coalescibleRecordingIds:Set<String> = emptySet(),
+    ):Refusal? {
+        val coalescible=coalescibleRecordingIds.mapTo(HashSet(),::normalize)
         if(entries.size !in 1..SoulseekBatchPlan.MAX_TRACKS ||
             entries.any { it.trackId.isBlank() || it.query.isBlank() })
             return Refusal.INVALID_BATCH
@@ -52,7 +59,7 @@ internal class SoulseekAutoAttemptGuard(
         val newHints=entries.map(::fingerprint)
         if(newHints.distinct().size!=newHints.size)
             return Refusal.DUPLICATE_IN_REQUEST
-        if(requested.any { it in slots })
+        if(requested.any { it in slots && it !in coalescible })
             return Refusal.SOURCE_ID_PREVIOUSLY_ATTEMPTED
         if(newHints.any { it in hints })
             return Refusal.RELEASE_HINT_PREVIOUSLY_ATTEMPTED
@@ -60,17 +67,43 @@ internal class SoulseekAutoAttemptGuard(
     }
 
     /** Caller must hold Downloads.lock; false never modifies the fence. */
-    fun reserve(entries:List<SoulseekBatchPlan.Entry>):Boolean {
-        if(refusal(entries)!=null)return false
+    fun reserve(
+        entries:List<SoulseekBatchPlan.Entry>,
+        coalescibleRecordingIds:Set<String> = emptySet(),
+    ):Boolean {
+        val coalescible=coalescibleRecordingIds.mapTo(HashSet(),::normalize)
+        if(refusal(entries,coalescible)!=null)return false
         val newHints=entries.map(::fingerprint)
         entries.zip(newHints).forEach { (entry,hint) ->
-            val identities=keys(entry)
+            val identities=keys(entry).filterNot { it in coalescible }.toSet()
             slots.addAll(identities)
             hints.add(hint)
-            reservations[entry.recordingIdentity]=Reservation(hint,identities)
+            reservations[hint]=Reservation(hint,identities)
         }
         return true
     }
+
+    fun coalescibleTrackIds(
+        entries:List<SoulseekBatchPlan.Entry>,
+        coalescibleRecordingIds:Set<String>,
+    ):Set<String> {
+        val coalescible=coalescibleRecordingIds.mapTo(HashSet(),::normalize)
+        return entries.filter { entry -> keys(entry).any { it in coalescible } }
+            .mapTo(LinkedHashSet()) { it.trackId }
+    }
+
+    /** Mark only slots whose worker callback follows a durable A3 publication. */
+    fun markPublished(entries:List<SoulseekBatchPlan.Entry>) {
+        entries.forEach { publishedSlots.addAll(keys(it)) }
+    }
+
+    /** IDs in this process backed by a completed PUBLISHED callback. */
+    fun publishedRecordingIds(entries:List<SoulseekBatchPlan.Entry>):Set<String> =
+        entries.flatMap(::keys).filterTo(LinkedHashSet()) { it in publishedSlots }
+
+    /** Stable identities already present in an earlier queued or active batch. */
+    fun recordingIds(entries:List<SoulseekBatchPlan.Entry>):Set<String> =
+        entries.flatMapTo(LinkedHashSet(),::keys)
 
     /** Roll back only when starting the foreground service was refused, before
      * any worker had the chance to accept the request. Never rollback after
@@ -80,9 +113,11 @@ internal class SoulseekAutoAttemptGuard(
         entries.forEach { entry ->
             val hint=fingerprint(entry)
             val reservation=Reservation(hint,keys(entry))
-            if(reservations[entry.recordingIdentity]==reservation) {
-                reservations.remove(entry.recordingIdentity)
-                slots.removeAll(reservation.keys)
+            val stored=reservations[hint]
+            if(stored!=null && stored.hint==hint &&
+                stored.keys.all { it in reservation.keys }) {
+                reservations.remove(hint)
+                slots.removeAll(stored.keys)
                 hints.remove(hint)
             }
         }

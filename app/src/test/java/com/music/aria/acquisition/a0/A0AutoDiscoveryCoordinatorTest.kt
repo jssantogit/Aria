@@ -1132,4 +1132,23 @@ class A0AutoDiscoveryCoordinatorTest {
         assertEquals(3,result.batch.notStarted)
         assertTrue(done.isEmpty())
     }
+
+    @Test fun coalescedPublishedSlotKeepsReleaseEvidenceButNeverRunsTransferAgain() {
+        val search=FakeSearch(sources={ A0AutoDiscoveryCoordinator.SearchResult.Found(
+            claims(entries)) })
+        val done=mutableListOf<String>()
+        val resolved=mutableListOf<Pair<Int,A0AutoBatchExecutor.TrackStatus>>()
+        val result=A0AutoDiscoveryCoordinator(search,batch(done)).run(
+            entries,quality,userRequested=true,optedIn=true,
+            isCancelled={false},stillAuthorized={true},
+            onSlotResolved={ index,status -> resolved.add(index to status) },
+            preResolvedTrackStatuses=mapOf("one" to A0AutoBatchExecutor.TrackStatus.PUBLISHED),
+        )
+        assertEquals(listOf("two","three","four"),search.requests)
+        assertFalse(done.contains("one"))
+        assertEquals(listOf("two","three","four"),done)
+        assertEquals(4,result.batch.results.size)
+        assertEquals(A0AutoBatchExecutor.TrackStatus.PUBLISHED,result.batch.results.first())
+        assertEquals((0..3).toList(),resolved.map { it.first })
+    }
 }

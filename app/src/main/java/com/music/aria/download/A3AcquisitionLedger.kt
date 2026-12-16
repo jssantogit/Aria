@@ -59,6 +59,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val autoCompatibilityDigests:List<String> = emptyList(),
         /** Provenance of the requested catalog slot, not authentication of the audio. */
         val canonicalRequestDigest:String?=null,
+        /** Quality policy used for this acquisition, keyed and never stored in cleartext. */
+        val autoQualityDigest:String?=null,
         /** HMAC of the A2 observed byte digest; only on AVAILABLE. */
         val publishedByteDigest:String?=null,
         /** Exact provider identity durably reserved before A2 makes the destination visible. */
@@ -80,6 +82,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
         val compatibilityRecordingIds:List<String> = emptyList(),
         val canonicalTarget:CanonicalTarget?=null,
         val nativeTarget:NativeTarget?=null,
+        /** Canonical serialization of the requested quality profile; only its HMAC is persisted. */
+        val qualityProfileKey:String?=null,
     )
 
     class CanonicalTarget(val recordingMbid:String,val releaseMbid:String,
@@ -158,7 +162,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 slot.query.isNotBlank() && slot.query.length<=120 &&
                 !slot.query.any { it.isISOControl() } &&
                 (slot.album==null || (slot.album.length<=120 &&
-                    !slot.album.any { it.isISOControl() }))
+                    !slot.album.any { it.isISOControl() })) &&
+                (slot.qualityProfileKey==null || (slot.qualityProfileKey.length in 1..256 &&
+                    !slot.qualityProfileKey.any { it.isISOControl() }))
         }) { "A3 auto slot metadata invalid" }
         val salt=autoSalt ?: ByteArray(32).also(SecureRandom()::nextBytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -171,6 +177,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
                     salt,"release",slot.query,slot.album.orEmpty()),
                 autoBatchId=requests.first().id,
                 canonicalRequestDigest=slot.canonicalTarget?.let { canonicalDigest(salt,it) },
+                autoQualityDigest=slot.qualityProfileKey?.let {
+                    fingerprint(salt,"quality",it)
+                },
                 nativeRequestDigest=slot.nativeTarget?.let { nativeDigest(salt,it) },
                 autoCompatibilityDigests=slot.compatibilityRecordingIds.map {
                     fingerprint(salt,"recording",it)
@@ -350,6 +359,31 @@ internal class A3AcquisitionLedger(private val store:Store) {
         entry.phase==Phase.AVAILABLE && entry.canonicalRequestDigest!=null &&
             OPAQUE_ID.matches(recordingMbid) && entry.autoRecordingDigest==
             fingerprint(salt,"recording","musicbrainz:recording:$recordingMbid")
+    }
+
+    /** Local candidate receipts for an identity; bytes still require A4 verification. */
+    fun availableAutomaticEntries(
+        recordingId:String,
+        target:AutomaticSlot,
+    ):List<Entry> = synchronized(lock) {
+        val salt=autoSalt ?:return@synchronized emptyList()
+        if(recordingId.isBlank() || recordingId.length>180 || recordingId.any(Char::isISOControl))
+            return@synchronized emptyList()
+        val qualityProfileKey=target.qualityProfileKey ?: return@synchronized emptyList()
+        if(qualityProfileKey.isBlank() || qualityProfileKey.length>256 ||
+            qualityProfileKey.any(Char::isISOControl))return@synchronized emptyList()
+        val targetDigest=when {
+            target.canonicalTarget!=null && target.nativeTarget==null ->
+                canonicalDigest(salt,target.canonicalTarget)
+            target.nativeTarget!=null && target.canonicalTarget==null ->
+                nativeDigest(salt,target.nativeTarget)
+            else -> return@synchronized emptyList()
+        }
+        val digest=fingerprint(salt,"recording",recordingId)
+        val qualityDigest=fingerprint(salt,"quality",qualityProfileKey)
+        items.values.filter { it.phase==Phase.AVAILABLE && digest in recordingDigests(it) &&
+            it.autoQualityDigest==qualityDigest &&
+            (it.canonicalRequestDigest==targetDigest || it.nativeRequestDigest==targetDigest) }
     }
 
     private fun recordingDigests(entry:Entry):List<String> =
@@ -591,7 +625,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
             (decoded.autoSalt==null && decoded.jobs.any {
                 it.autoRecordingDigest!=null || it.autoReleaseDigest!=null ||
                     it.autoCompatibilityDigests.isNotEmpty() || it.canonicalRequestDigest!=null ||
-                    it.nativeRequestDigest!=null ||
+                    it.nativeRequestDigest!=null || it.autoQualityDigest!=null ||
                     it.publishedByteDigest!=null
             }) ||
             decoded.jobs.any { !validId(it.id) ||
@@ -606,6 +640,8 @@ internal class A3AcquisitionLedger(private val store:Store) {
                     !DIGEST.matches(it.canonicalRequestDigest))) ||
                 (it.nativeRequestDigest!=null && (it.autoRecordingDigest==null ||
                     it.canonicalRequestDigest!=null || !DIGEST.matches(it.nativeRequestDigest))) ||
+                (it.autoQualityDigest!=null && (it.autoRecordingDigest==null ||
+                    !DIGEST.matches(it.autoQualityDigest))) ||
                 (it.publishedByteDigest!=null && (it.phase!=Phase.AVAILABLE ||
                     !DIGEST.matches(it.publishedByteDigest))) ||
                 (it.autoCompatibilityDigests.isNotEmpty() && it.autoRecordingDigest==null) ||

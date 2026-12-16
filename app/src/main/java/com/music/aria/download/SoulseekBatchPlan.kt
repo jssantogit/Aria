@@ -113,7 +113,10 @@ internal object SoulseekBatchPlan {
         }
 
         /** Build the exact A3 identity record shared by automatic and manual paths. */
-        fun toA3AutomaticSlot(id:String):A3AcquisitionLedger.AutomaticSlot {
+        fun toA3AutomaticSlot(
+            id:String,
+            quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot?=null,
+        ):A3AcquisitionLedger.AutomaticSlot {
             val catalog=prepared
             val canonicalTarget=catalog?.let { track ->
                 require(canonicalMetadataMatches()) {
@@ -136,8 +139,20 @@ internal object SoulseekBatchPlan {
                 compatibilityRecordingIds=catalog?.compatibilityRecordingIds.orEmpty(),
                 canonicalTarget=canonicalTarget,
                 nativeTarget=nativeSlot?.also { require(canonicalMetadataMatches()) }?.target(),
+                qualityProfileKey=quality?.let(::qualityProfileKey),
             )
         }
+
+        private fun qualityProfileKey(
+            profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+        ):String = listOf(
+            profile.preset.name,
+            profile.strict.toString(),
+            profile.allowedCodecs.map { it.name }.sorted().joinToString(","),
+            profile.minBitrateKbps?.toString().orEmpty(),
+            profile.minSampleRateHz?.toString().orEmpty(),
+            profile.minBitDepth?.toString().orEmpty(),
+        ).joinToString("|")
 
         fun matchesQuality(profile:A0CanonicalAcquisitionIntent.QualityProfileSnapshot):Boolean {
             val requested=nativeSlot?.quality ?: prepared?.intent?.quality ?: return true

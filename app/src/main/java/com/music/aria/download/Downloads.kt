@@ -190,6 +190,7 @@ object Downloads {
         val consentTicket:A0AndroidAutoConsent.Ticket,
         val nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket?,
         val diagnosticScope:Int,
+        val overlapCandidateTrackIds:Set<String> = emptySet(),
     )
     private val autoRequests=LinkedHashMap<String,AutoRequest>()
     private val _nativeQueueActive=MutableStateFlow<Set<String>>(emptySet())
@@ -277,6 +278,50 @@ object Downloads {
             })
         }
     }
+    /**
+     * A prior active or published slot only makes an overlap a candidate.
+     * Confirm the durable A3 receipt and reread/hash its current bytes before
+     * treating that slot as already present. An unavailable or changed file
+     * is left for storage reconciliation; it never starts a second transfer.
+     */
+    private suspend fun resolveOverlappingSlots(
+        context:Context,
+        entries:List<SoulseekBatchPlan.Entry>,
+        candidates:Set<String>,
+        quality:A0CanonicalAcquisitionIntent.QualityProfileSnapshot,
+    ):Map<String,A0AutoBatchExecutor.TrackStatus> {
+        if(candidates.isEmpty())return emptyMap()
+        val app=context.applicationContext
+        val ledger=A3AndroidAcquisitionLedger.get(app)
+        return entries.filter { it.trackId in candidates }.associate { entry ->
+            val expectedSlot=try { entry.toA3AutomaticSlot("overlap-candidate",quality) }
+                catch(_:Exception) { null }
+            val identities=(listOf(entry.recordingIdentity)+
+                entry.prepared?.compatibilityRecordingIds.orEmpty()).distinct()
+            var verified=false
+            candidateLoop@ for(identity in identities) {
+                for(receiptEntry in expectedSlot?.let {
+                    ledger.availableAutomaticEntries(identity,it)
+                }.orEmpty().take(4)) {
+                    val token=try {
+                        A4PublishedAudioReceipt.verify(ledger,receiptEntry) { rawUri ->
+                            runCatching { app.contentResolver.openInputStream(Uri.parse(rawUri)) }
+                                .getOrNull()
+                        }
+                    } catch(cancelled:CancellationException) {
+                        throw cancelled
+                    } catch(_:Exception) { null }
+                    if(token!=null) {
+                        verified=true
+                        break@candidateLoop
+                    }
+                }
+            }
+            entry.trackId to if(verified) A0AutoBatchExecutor.TrackStatus.PUBLISHED
+                else A0AutoBatchExecutor.TrackStatus.RECONCILE
+        }
+    }
+
     /** Never couple duplicate physical P/F admission to a dismissible UI row. */
     private val autoAttemptGuard=SoulseekAutoAttemptGuard()
     /** One automatic release in flight even when four service workers run. */
@@ -594,8 +639,12 @@ object Downloads {
             }
             // Even after the result is cleared, evicted or cancelled, do not
             // automatically repeat the same canonical audio in this process.
-            if(!autoAttemptGuard.reserve(captured)) {
-                val why=autoAttemptGuard.refusal(captured)
+            val coalescibleRecordingIds=autoAttemptGuard.publishedRecordingIds(captured).toMutableSet()
+            autoRequests.values.forEach { prior ->
+                coalescibleRecordingIds += autoAttemptGuard.recordingIds(prior.entries)
+            }
+            if(!autoAttemptGuard.reserve(captured,coalescibleRecordingIds)) {
+                val why=autoAttemptGuard.refusal(captured,coalescibleRecordingIds)
                 reportRefusal(why ?: com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.AdmissionReason.DUPLICATE_OR_CAPACITY)
                 Log.i(TAG,"soulseek_auto enqueue_refused reason=" +
                     "${why?.name ?: "DUPLICATE_OR_CAPACITY"}" +
@@ -608,7 +657,11 @@ object Downloads {
                 _autoReviews.value,captured)
             displacedReviews=change.displaced
             _autoReviews.value=change.current
-            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,downloadGeneration,consentTicket,nativeEvidence,diagnosticScope)
+            val overlapCandidateTrackIds=autoAttemptGuard.coalescibleTrackIds(
+                captured,coalescibleRecordingIds)
+            autoRequests[id]=AutoRequest(captured,quality,capturedSongs,sourceBrowseId,
+                downloadGeneration,consentTicket,nativeEvidence,diagnosticScope,
+                overlapCandidateTrackIds)
             sourceBrowseId?.let { browseId -> _nativeQueueActive.update { it+browseId } }
             _autoTrackRows.value=_autoTrackRows.value+(id to captured.map { entry ->
                 val origin=capturedSongs.firstOrNull { it.videoId==entry.trackId }
@@ -1441,6 +1494,13 @@ object Downloads {
                     }
                 }
                 A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.WORKER_CLAIMED)
+                val preResolvedTrackStatuses=resolveOverlappingSlots(
+                    context,request.entries,request.overlapCandidateTrackIds,request.quality)
+                if(preResolvedTrackStatuses.isNotEmpty()) {
+                    Log.d(TAG,"soulseek_auto overlap_check=" +
+                        "verified:${preResolvedTrackStatuses.values.count { it==A0AutoBatchExecutor.TrackStatus.PUBLISHED }} " +
+                        "unavailable:${preResolvedTrackStatuses.values.count { it==A0AutoBatchExecutor.TrackStatus.RECONCILE }}")
+                }
                 // Preserve only bounded peer claims eligible for explicit review.
                 // SoulseekAutoReviewPlan retains them in memory for MANUAL_REVIEW slots only.
                 val retainedManualChoices=linkedMapOf<Int,
@@ -1454,6 +1514,7 @@ object Downloads {
                     nativeEvidence=request.nativeEvidence,
                     diagnosticScope=diagnosticScope,
                     sourceSongs=request.sourceSongs,
+                    preResolvedTrackStatuses=preResolvedTrackStatuses,
                     onSlotSearching={index ->
                         A0AcquisitionDiagnostics.emit(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_SEARCH,slot=index)
                         updateAutoTrack(id,index,AutoTrackStage.SEARCHING)
@@ -1527,6 +1588,11 @@ object Downloads {
                         Log.d(TAG,"soulseek_auto slot=$index settled=$status")
                         val stage=autoTrackStage(status)
                         updateAutoTrack(id,index,stage)
+                        if(status==A0AutoBatchExecutor.TrackStatus.PUBLISHED) {
+                            request.entries.getOrNull(index)?.let { entry ->
+                                synchronized(lock) { autoAttemptGuard.markPublished(listOf(entry)) }
+                            }
+                        }
                         if(job?.isActive==true) {
                             // Fraction means resolved album slots, NOT byte
                             // progress: discovery may still be searching.
