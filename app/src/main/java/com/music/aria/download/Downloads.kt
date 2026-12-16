@@ -491,10 +491,12 @@ object Downloads {
         expectedConsent:A0AndroidAutoConsent.Ticket? = null,
         nativeEvidence:com.music.aria.acquisition.a0.A0NativeEditionPreparation.EvidenceTicket? = null,
         diagnosticScope:Int=A0AcquisitionDiagnostics.newScope(),
+        onAdmissionRefused:((Enum<*>)->Unit)?=null,
     ):Boolean {
         fun reportRefusal(reason:Enum<*>) {
             com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,
                 com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.QUEUE_REFUSED,reason,count=entries.size)
+            onAdmissionRefused?.invoke(reason)
         }
         com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,
             com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.QUEUE_START,count=entries.size)

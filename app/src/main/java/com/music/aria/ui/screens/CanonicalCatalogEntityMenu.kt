@@ -234,17 +234,27 @@ internal fun CanonicalCatalogEntityMenuBody(
                     scope.launch {
                         try {
                             val networkInitiallyRestricted = !AppSettings.downloadsAllowedNow
-                            val preview = SoulseekDownloadAction.prepareNativeEdition(
+                            val preparation = SoulseekDownloadAction.prepareNativeEdition(
                                 context,sourceKey,userRequested=true,
                             ) { nativeRouteCurrent() }
-                            val result = if(preview!=null) {
-                                SoulseekDownloadAction.submitNativeEdition(
-                                    context,preview,userRequested=true,sourceArtworkUrl=artworkUrl,
-                                )
-                            } else if(networkInitiallyRestricted || !AppSettings.downloadsAllowedNow) {
-                                SoulseekDownloadAction.Result.NETWORK_RESTRICTED
-                            } else SoulseekDownloadAction.Result.REFUSED
-                            val message = when(result) {
+                            val preparationFailure = (preparation as? SoulseekDownloadAction.NativeEditionPreparation.Refused)?.reason
+                            var queueRefusal:Enum<*>?=null
+                            val result = when(preparation) {
+                                is SoulseekDownloadAction.NativeEditionPreparation.Ready ->
+                                    SoulseekDownloadAction.submitNativeEdition(
+                                        context,preparation.preview,userRequested=true,sourceArtworkUrl=artworkUrl,
+                                        onAdmissionRefused={ queueRefusal=it },
+                                    )
+                                is SoulseekDownloadAction.NativeEditionPreparation.Refused ->
+                                    if(networkInitiallyRestricted || !AppSettings.downloadsAllowedNow)
+                                        SoulseekDownloadAction.Result.NETWORK_RESTRICTED
+                                    else SoulseekDownloadAction.Result.REFUSED
+                            }
+                            val message = preparationFailure?.let { reason ->
+                                SoulseekDownloadAction.nativePreparationRefusalMessage(reason)
+                            }
+                                ?: queueRefusal?.let(SoulseekDownloadAction::queueRefusalMessage)
+                                ?: when(result) {
                                 SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
                                 SoulseekDownloadAction.Result.NETWORK_RESTRICTED ->
                                     "Download bloqueado pela opção Somente Wi-Fi."
