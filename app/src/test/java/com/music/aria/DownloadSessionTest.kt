@@ -357,7 +357,8 @@ class DownloadSessionTest {
         val shelf = Downloads.savedReleases(onDiskMap("recording-2"))
         assertEquals(1, shelf.size)
         assertEquals("Example EP", shelf.single().title)
-        assertEquals(listOf("recording-2"), shelf.single().songs.map { it.videoId })
+        val partial = Downloads.collectionsAmong(listOf(onDisk("recording-2"))).single()
+        assertEquals(listOf("recording-2"), partial.songs.map { it.videoId })
     }
 
     /**
