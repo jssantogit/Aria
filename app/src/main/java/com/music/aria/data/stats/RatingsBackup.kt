@@ -26,16 +26,26 @@ internal object RatingsBackup {
 
     suspend fun exportTo(context: Context, target: Uri): Result<Int> = withContext(Dispatchers.IO) {
         attempt {
-            val catalog = CanonicalCatalogDatabase.get(context)
-            val listening = ListeningEventDatabase.get(context)
-            val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
-            val ratings = snapshot(listening, index)
+            val ratings = snapshot(context)
             val encoded = RatingsBackupFormat.encode(ratings).encodeToByteArray()
             require(encoded.size <= MAX_BYTES) { "Ratings backup exceeds size limit" }
             context.contentResolver.openOutputStream(target, "wt")?.use { it.write(encoded) }
                 ?: error("Couldn't open ratings backup for writing")
             ratings.size
         }
+    }
+
+    internal suspend fun snapshot(context: Context): List<PortableRating> {
+        val catalog = CanonicalCatalogDatabase.get(context)
+        val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
+        return snapshot(ListeningEventDatabase.get(context), index)
+    }
+
+    internal suspend fun restore(context: Context, parsed: ParsedRatings): Summary {
+        val catalog = CanonicalCatalogDatabase.get(context)
+        val listening = ListeningEventDatabase.get(context)
+        val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
+        return apply(listening, parsed, index)
     }
 
     internal suspend fun snapshot(
@@ -69,12 +79,7 @@ internal object RatingsBackup {
                 buffer.toByteArray().decodeToString()
             } ?: error("Couldn't open ratings backup")
             val parsed = RatingsBackupFormat.decode(text)
-            val catalog = CanonicalCatalogDatabase.get(context)
-            val listening = ListeningEventDatabase.get(context)
-            catalog.withTransaction {
-                val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
-                apply(listening, parsed, index)
-            }
+            restore(context, parsed)
         }
     }
 

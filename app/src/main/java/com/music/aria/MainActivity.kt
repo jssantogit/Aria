@@ -195,6 +195,7 @@ import com.music.aria.ui.screens.PartyServerEditor
 import com.music.aria.ui.screens.SignatureApiEditor
 import com.music.aria.ui.screens.SettingsScreen
 import com.music.aria.ui.screens.SettingsSection
+import com.music.aria.ui.screens.SettingsNavigation
 import com.music.aria.ui.screens.SourceEditorAlert
 import com.music.aria.ui.screens.ProvidersScreen
 import com.music.aria.data.sources.TrackMatcher
@@ -4224,7 +4225,7 @@ private fun AriaApp(
             // which is what actually closes/minimizes the app.
             BackHandler(enabled = showSettings && settingsSubScreen == null && !showSpotify && !showAccountScrobbling && !showSources && !showListenTogether && !showEqualizer && !showReplay) {
                 if (settingsSection != null) {
-                    settingsSection = null
+                    settingsSection = SettingsNavigation.parent(settingsSection)
                 } else {
                     showSettings = false
                     // Closing the root settings page, not a nested category.
@@ -6718,7 +6719,7 @@ private fun AriaApp(
                         })
                         settingsSubScreen != null -> ({ settingsSubScreen = null })
                         showSettings -> ({
-                            if (settingsSection != null) settingsSection = null
+                            if (settingsSection != null) settingsSection = SettingsNavigation.parent(settingsSection)
                             else showSettings = false
                         })
                         showReplay -> ({ showReplay = false })

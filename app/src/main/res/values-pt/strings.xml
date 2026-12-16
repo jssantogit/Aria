@@ -1437,4 +1437,105 @@
     <string name="ratings_export_success">%1$d avaliações exportadas</string>
     <string name="ratings_import_success">%1$d importadas · %2$d sem alterações · %3$d conflitos · %4$d sem correspondência. Guarde o arquivo original para tentar novamente após verificar a biblioteca.</string>
     <string name="ratings_transfer_busy">Transferindo avaliações…</string>
+    <string name="backup_center_title">Backup e restauração</string>
+    <string name="backup_center_subtitle">Criar, restaurar e agendar backups</string>
+    <string name="backup_create_title">Criar backup</string>
+    <string name="backup_create_subtitle">Escolha os componentes antes de salvar</string>
+    <string name="backup_restore_title">Restaurar backup</string>
+    <string name="backup_restore_subtitle">Valide um backup do Aria ou user_data.json do Symfonium antes de escolher o que restaurar</string>
+    <string name="backup_automatic">Backup automático</string>
+    <string name="backup_auto_folder">Pasta do backup automático</string>
+    <string name="backup_auto_no_folder">Pasta não definida</string>
+    <string name="backup_auto_folder_revoked">Acesso à pasta revogado. Selecione novamente.</string>
+    <string name="backup_auto_folder_selected">Pasta selecionada</string>
+    <string name="backup_auto_frequency">Frequência de backup automático</string>
+    <string name="backup_auto_last_success">Último backup automático concluído</string>
+    <string name="backup_auto_failed">A última tentativa automática falhou</string>
+    <string name="backup_auto_failed_subtitle">Verifique o destino e o espaço disponível.</string>
+    <string name="backup_auto_explanation">O backup automático inclui todos os componentes disponíveis. O Android pode adiar o horário da execução. Cada cópia é salva em um arquivo separado.</string>
+    <string name="backup_privacy_note">Mantenha cópias em outros locais. Os backups contêm dados pessoais de escuta, mas não arquivos de áudio, downloads nem credenciais dos serviços.</string>
+    <string name="backup_created">Backup salvo · %1$d componentes</string>
+    <string name="backup_auto_config_error">Não foi possível configurar o backup automático.</string>
+    <string name="backup_validated_source">Backup validado · %1$s</string>
+    <string name="backup_processing">Processando backup…</string>
+    <string name="backup_auto_choose_folder_first">Selecione uma pasta antes de ativar o backup automático.</string>
+    <string name="backup_restore_replace_warning">As configurações e estatísticas do Replay selecionadas substituirão as atuais. Avaliações existentes serão preservadas. Crie um backup antes se quiser manter os dados anteriores.</string>
+    <string name="backup_restore_ratings_warning">Importar avaliações do arquivo validado? Avaliações existentes serão preservadas e correspondências ambíguas serão ignoradas.</string>
+    <string name="backup_restore_result">%1$d componentes restaurados · %2$d com falha</string>
+    <string name="backup_every_12_hours">A cada 12 horas</string>
+    <string name="backup_every_day">Diariamente</string>
+    <string name="backup_every_week">Semanalmente</string>
+    <string name="backup_auto_off">Desativado</string>
+    <string name="backup_never">Nunca</string>
+    <string name="backup_component_library">Dados de escuta</string>
+    <string name="backup_component_settings_group">Configurações</string>
+    <string name="backup_component_ratings">Avaliações</string>
+    <string name="backup_component_ratings_desc">Avaliações próprias de músicas, álbuns e outras entidades</string>
+    <string name="backup_component_replay">Estatísticas do Replay</string>
+    <string name="backup_component_replay_desc">Resumos mensais de escuta</string>
+    <string name="backup_component_settings">Configurações do aplicativo</string>
+    <string name="backup_component_settings_desc">Preferências portáveis, sem credenciais ou dados específicos do dispositivo</string>
+    <string name="backup_component_count">%1$d registros no backup</string>
+
+    <!-- English fallback for untranslated resources -->
+    <string name="settings_nav_group_account">ACCOUNT</string>
+
+    <string name="settings_nav_group_music">MUSIC</string>
+
+    <string name="settings_nav_group_experience">EXPERIENCE</string>
+
+    <string name="settings_nav_group_data">DATA &amp; DOWNLOADS</string>
+
+    <string name="settings_nav_group_system">SYSTEM</string>
+
+    <string name="settings_nav_group_about">ABOUT</string>
+
+    <string name="settings_nav_lyrics">Lyrics</string>
+
+    <string name="settings_nav_about">About</string>
+
+    <string name="settings_nav_filtered">Results for: %1$s</string>
+
+    <string name="settings_nav_show_all">Show all</string>
+
+    <string name="settings_nav_controls">Controls and behavior</string>
+
+    <string name="settings_nav_advanced">Advanced</string>
+
+    <string name="settings_nav_desc_account">Accounts and listening integrations</string>
+
+    <string name="settings_nav_desc_audio">Sources, Wi-Fi and mobile data</string>
+
+    <string name="settings_nav_desc_playback">Output, transitions and queue</string>
+
+    <string name="settings_nav_desc_local">Folders and local audio filters</string>
+
+    <string name="settings_nav_desc_appearance">Theme, covers and visual effects</string>
+
+    <string name="settings_nav_desc_lyrics">Sync, providers and translation</string>
+
+    <string name="settings_nav_desc_downloads">Soulseek, quality and destination</string>
+
+    <string name="settings_nav_desc_storage">Audio cache and storage space</string>
+
+    <string name="settings_nav_desc_data">Replay, backups and imports</string>
+
+    <string name="settings_nav_desc_performance">Refresh rate and battery use</string>
+
+    <string name="settings_nav_desc_misc">Gestures and playback behavior</string>
+
+    <string name="settings_nav_desc_language">Interface language</string>
+
+    <string name="settings_nav_desc_advanced">Diagnostics and technical controls</string>
+
+    <string name="settings_nav_desc_wear">Watch integration</string>
+
+    <string name="settings_nav_desc_about">Version and project information</string>
+
+    <string name="settings_nav_desc_sources">Music source providers and extensions</string>
+
+    <string name="settings_nav_diagnostics_title">Diagnostics</string>
+
+    <string name="settings_nav_diagnostics_subtitle">Capture, inspect, and share diagnostic reports</string>
+
 </resources>

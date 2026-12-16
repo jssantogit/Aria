@@ -1394,4 +1394,175 @@
     <string name="apple_library_search_in_category">在%1$s中搜尋</string>
     <string name="providers_settings">供應商</string>
     <string name="providers_settings_subtitle">管理音樂目錄、封面、歌詞、統計、音訊與下載供應商</string>
+
+    <!-- Backup center -->
+    <string name="backup_center_title">Backup and restore</string>
+
+    <string name="backup_center_subtitle">Create, restore and schedule backups</string>
+
+    <string name="backup_create_title">Create backup</string>
+
+    <string name="backup_create_subtitle">Choose what to include before saving</string>
+
+    <string name="backup_restore_title">Restore backup</string>
+
+    <string name="backup_restore_subtitle">Validate an Aria backup or Symfonium user_data.json before choosing what to restore</string>
+
+    <string name="backup_automatic">Automatic backup</string>
+
+    <string name="backup_auto_folder">Automatic backup folder</string>
+
+    <string name="backup_auto_no_folder">No folder selected</string>
+
+    <string name="backup_auto_folder_revoked">Folder access expired. Select it again.</string>
+
+    <string name="backup_auto_folder_selected">Folder selected</string>
+
+    <string name="backup_auto_frequency">Automatic backup frequency</string>
+
+    <string name="backup_auto_last_success">Last successful automatic backup</string>
+
+    <string name="backup_auto_failed">Last automatic attempt failed</string>
+
+    <string name="backup_auto_failed_subtitle">Check the destination and available storage.</string>
+
+    <string name="backup_auto_explanation">Automatic backups include all available components. Android may delay the scheduled time. Each copy is kept as a separate file.</string>
+
+    <string name="backup_privacy_note">Keep copies in another location. Backups contain personal listening data, but not audio files, downloads or saved service credentials.</string>
+
+    <string name="backup_created">Backup saved · %1$d components</string>
+
+    <string name="backup_auto_config_error">Could not configure automatic backup.</string>
+
+    <string name="backup_validated_source">Validated backup · %1$s</string>
+
+    <string name="backup_processing">Processing backup…</string>
+
+    <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
+
+    <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
+
+    <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
+
+    <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
+
+    <string name="backup_every_12_hours">Every 12 hours</string>
+
+    <string name="backup_every_day">Every day</string>
+
+    <string name="backup_every_week">Every week</string>
+
+    <string name="backup_auto_off">Disabled</string>
+
+    <string name="backup_never">Never</string>
+
+    <string name="backup_component_library">Listening data</string>
+
+    <string name="backup_component_settings_group">Configuration</string>
+
+    <string name="backup_component_ratings">Ratings</string>
+
+    <string name="backup_component_ratings_desc">Your track, album and other first-party ratings</string>
+
+    <string name="backup_component_replay">Replay statistics</string>
+
+    <string name="backup_component_replay_desc">Monthly listening summaries</string>
+
+    <string name="backup_component_settings">Application settings</string>
+
+    <string name="backup_component_settings_desc">Portable preferences, excluding credentials and device-local data</string>
+
+    <string name="backup_component_count">%1$d entries in the backup</string>
+
+
+    <!-- English fallback for untranslated resources -->
+    <string name="artist_signatures">Artist signatures</string>
+
+    <string name="artist_signatures_subtitle">Shows a handwritten signature when Apple Music has no title logo</string>
+
+    <string name="artist_signatures_url">Signature API URL</string>
+
+    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
+
+    <string name="artist_signatures_unconfigured">Not configured — tap to set the API URL</string>
+
+    <string name="artist_signatures_test_failed">Could not reach the API at that URL</string>
+
+    <string name="signed_by">Signed by %1$s</string>
+
+
+    <string name="settings_nav_group_account">ACCOUNT</string>
+
+    <string name="settings_nav_group_music">MUSIC</string>
+
+    <string name="settings_nav_group_experience">EXPERIENCE</string>
+
+    <string name="settings_nav_group_data">DATA &amp; DOWNLOADS</string>
+
+    <string name="settings_nav_group_system">SYSTEM</string>
+
+    <string name="settings_nav_group_about">ABOUT</string>
+
+    <string name="settings_nav_lyrics">Lyrics</string>
+
+    <string name="settings_nav_about">About</string>
+
+    <string name="settings_nav_filtered">Results for: %1$s</string>
+
+    <string name="settings_nav_show_all">Show all</string>
+
+    <string name="settings_nav_controls">Controls and behavior</string>
+
+    <string name="settings_nav_advanced">Advanced</string>
+
+    <string name="settings_nav_desc_account">Accounts and listening integrations</string>
+
+    <string name="settings_nav_desc_audio">Sources, Wi-Fi and mobile data</string>
+
+    <string name="settings_nav_desc_playback">Output, transitions and queue</string>
+
+    <string name="settings_nav_desc_local">Folders and local audio filters</string>
+
+    <string name="settings_nav_desc_appearance">Theme, covers and visual effects</string>
+
+    <string name="settings_nav_desc_lyrics">Sync, providers and translation</string>
+
+    <string name="settings_nav_desc_downloads">Soulseek, quality and destination</string>
+
+    <string name="settings_nav_desc_storage">Audio cache and storage space</string>
+
+    <string name="settings_nav_desc_data">Replay, backups and imports</string>
+
+    <string name="settings_nav_desc_performance">Refresh rate and battery use</string>
+
+    <string name="settings_nav_desc_misc">Gestures and playback behavior</string>
+
+    <string name="settings_nav_desc_language">Interface language</string>
+
+    <string name="settings_nav_desc_advanced">Diagnostics and technical controls</string>
+
+    <string name="settings_nav_desc_wear">Watch integration</string>
+
+    <string name="settings_nav_desc_about">Version and project information</string>
+
+    <string name="settings_nav_desc_sources">Music source providers and extensions</string>
+
+    <string name="settings_nav_diagnostics_title">Diagnostics</string>
+
+    <string name="settings_nav_diagnostics_subtitle">Capture, inspect, and share diagnostic reports</string>
+
+    <string name="export_ratings">Export ratings</string>
+
+    <string name="export_ratings_subtitle">Save your current ratings as a separate JSON backup</string>
+
+    <string name="import_ratings">Import ratings</string>
+
+    <string name="import_ratings_subtitle">Choose an Aria ratings backup or Symfonium user_data.json. Existing ratings are kept.</string>
+
+    <string name="ratings_export_success">Exported %1$d ratings</string>
+
+    <string name="ratings_import_success">%1$d imported · %2$d unchanged · %3$d conflicts · %4$d unmatched. Keep the original file to retry unmatched items after scanning.</string>
+
+    <string name="ratings_transfer_busy">Transferring ratings…</string>
+
 </resources>
