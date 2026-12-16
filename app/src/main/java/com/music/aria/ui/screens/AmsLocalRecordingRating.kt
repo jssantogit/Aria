@@ -6,12 +6,16 @@ import androidx.compose.ui.platform.LocalContext
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.UUID
+import com.music.aria.diagnostics.Diagnostics
+import com.music.aria.diagnostics.DiagnosticCategory
 
-private val amsRatingLogBudget = AtomicInteger(0)
-private fun amsRatingLog(message: String, warning: Boolean = false) {
-    if (amsRatingLogBudget.getAndIncrement() >= 100) return
-    if (warning) android.util.Log.w("AmsRating", message) else android.util.Log.i("AmsRating", message)
+private fun amsRatingDiagnostic(operationId: String, stage: String, reason: String, values: Map<String, String> = emptyMap()) {
+    Diagnostics.event(
+        category = DiagnosticCategory.CATALOG,
+        name = "ams_local_rating_v1",
+        metadata = mapOf("operationId" to operationId, "stage" to stage, "reason" to reason) + values,
+    )
 }
 
 /** Displays a local rating on an AMS track only when the existing local-first
@@ -19,10 +23,11 @@ private fun amsRatingLog(message: String, warning: Boolean = false) {
 @Composable
 internal fun rememberAmsLocalRecordingIds(tracks: List<NativeMetadataTrack>): Map<String, String> {
     val context = LocalContext.current.applicationContext
+    val operationId = UUID.randomUUID().toString()
     val state = produceState<Map<String, String>>(emptyMap(), context, tracks) {
         try {
             val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
-                amsRatingLog("phase=identity reason=$reason")
+                amsRatingDiagnostic(operationId, "identity", reason)
             }
             val refs = tracks.map { track -> CatalogLibraryTrackReference(
                 providerKey = "apple_music_web", externalId = track.key,
@@ -31,11 +36,11 @@ internal fun rememberAmsLocalRecordingIds(tracks: List<NativeMetadataTrack>): Ma
             ) }
             val resolved = withContext(Dispatchers.IO) { identity.resolveCollection(refs) }
             value = resolved.mapIndexedNotNull { index, id -> id?.let { refs[index].externalId to it } }.toMap()
-            amsRatingLog("phase=lookup references=${refs.size} localResolved=${value.size} unmatched=${refs.size - value.size}")
+            amsRatingDiagnostic(operationId, "presentation", "resolved", mapOf("references" to refs.size.toString(), "localResolved" to value.size.toString(), "unmatched" to (refs.size - value.size).toString()))
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            amsRatingLog("phase=lookup reason=failed error=${failure.javaClass.simpleName}", warning = true)
+            amsRatingDiagnostic(operationId, "presentation", "failed", mapOf("error" to failure.javaClass.simpleName))
             value = emptyMap()
         }
     }
@@ -48,7 +53,7 @@ internal fun rememberAmsSearchLocalRecordingIds(tracks: List<AppleEditorialTrack
     val state = produceState<Map<String, String>>(emptyMap(), context, tracks) {
         try {
             val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
-                amsRatingLog("phase=search_identity reason=$reason")
+                amsRatingDiagnostic(operationId, "search_identity", reason)
             }
             val refs = tracks.map { track -> CatalogLibraryTrackReference(
                 providerKey = "apple_music_web", externalId = track.key,
@@ -57,11 +62,11 @@ internal fun rememberAmsSearchLocalRecordingIds(tracks: List<AppleEditorialTrack
             ) }
             val resolved = withContext(Dispatchers.IO) { identity.resolveCollection(refs) }
             value = resolved.mapIndexedNotNull { index, id -> id?.let { refs[index].externalId to it } }.toMap()
-            amsRatingLog("phase=search_lookup references=${refs.size} localResolved=${value.size} unmatched=${refs.size - value.size}")
+            amsRatingDiagnostic(operationId, "search_presentation", "resolved", mapOf("references" to refs.size.toString(), "localResolved" to value.size.toString(), "unmatched" to (refs.size - value.size).toString()))
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            amsRatingLog("phase=search_lookup reason=failed error=${failure.javaClass.simpleName}", warning = true)
+            amsRatingDiagnostic(operationId, "search_presentation", "failed", mapOf("error" to failure.javaClass.simpleName))
             value = emptyMap()
         }
     }
