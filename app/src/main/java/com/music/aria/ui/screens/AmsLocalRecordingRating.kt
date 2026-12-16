@@ -41,3 +41,29 @@ internal fun rememberAmsLocalRecordingIds(tracks: List<NativeMetadataTrack>): Ma
     }
     return state.value
 }
+
+@Composable
+internal fun rememberAmsSearchLocalRecordingIds(tracks: List<AppleEditorialTrackSearchRow>): Map<String, String> {
+    val context = LocalContext.current.applicationContext
+    val state = produceState<Map<String, String>>(emptyMap(), context, tracks) {
+        try {
+            val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context)) { reason ->
+                amsRatingLog("phase=search_identity reason=$reason")
+            }
+            val refs = tracks.map { track -> CatalogLibraryTrackReference(
+                providerKey = "apple_music_web", externalId = track.key,
+                title = track.title, artist = track.artistName, durationMs = track.durationMs,
+                isrc = track.recordingIsrc, albumTitle = track.albumTitle,
+            ) }
+            val resolved = withContext(Dispatchers.IO) { identity.resolveCollection(refs) }
+            value = resolved.mapIndexedNotNull { index, id -> id?.let { refs[index].externalId to it } }.toMap()
+            amsRatingLog("phase=search_lookup references=${refs.size} localResolved=${value.size} unmatched=${refs.size - value.size}")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            amsRatingLog("phase=search_lookup reason=failed error=${failure.javaClass.simpleName}", warning = true)
+            value = emptyMap()
+        }
+    }
+    return state.value
+}

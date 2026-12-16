@@ -1158,6 +1158,8 @@ private fun AriaApp(
     val catalogRuntime = collectCanonicalCatalogRuntime(viewModel)
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val nativeAppleSearch = com.music.aria.ui.collectNativeAppleSearchPresentation(viewModel,filter)
+    val appleTrackRowsForRatings = (nativeAppleSearch.tracks as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
+    val appleTrackLocalRatingIds = com.music.aria.ui.screens.rememberAmsSearchLocalRecordingIds(appleTrackRowsForRatings)
     val canonicalDiscoveryCatalog = catalogRuntime.discovery
     val canonicalHomeLocalPicks = catalogRuntime.localPicks
     val canonicalHomeRemotePicks = catalogRuntime.remotePicks
@@ -5943,6 +5945,7 @@ private fun AriaApp(
                             appleResults = nativeAppleSearch.albums,
                             appleArtistResults = nativeAppleSearch.artists,
                             appleTrackResults = nativeAppleSearch.tracks,
+                            appleTrackLocalRatingIds = appleTrackLocalRatingIds,
                             onAppleOpen = viewModel::openAppleEditorialEntry,
                             onAppleTrackOpen = { row ->
                                 val search = viewModel.appleMusicWebSearchUi

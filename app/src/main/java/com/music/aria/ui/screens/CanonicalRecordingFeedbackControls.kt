@@ -169,7 +169,13 @@ internal fun CanonicalSongRatingDialog(
         }
         val resolvedId = try {
             withContext(Dispatchers.IO) {
-                CanonicalSongFeedbackTarget(androidCanonicalQueueResolver(context)).recordingId(song)
+                val amsRoute = if (song.isAudioPreview) com.music.aria.playback.AmsPreviewRoute.fromScopedId(song.videoId) else null
+                if (amsRoute != null) {
+                    val reference = CatalogLibraryTrackReference(providerKey = "apple_music_web", externalId = amsRoute.scopedId, title = song.title, artist = song.artist, isrc = song.isrc, albumTitle = song.albumName)
+                    CatalogLibraryLocalIdentityRepository(com.music.aria.data.catalog.CanonicalCatalogDatabase.get(context)) { reason ->
+                        android.util.Log.i("AmsRating", "phase=player_identity reason=$reason")
+                    }.resolveCollection(listOf(reference)).singleOrNull()
+                } else CanonicalSongFeedbackTarget(androidCanonicalQueueResolver(context)).recordingId(song)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

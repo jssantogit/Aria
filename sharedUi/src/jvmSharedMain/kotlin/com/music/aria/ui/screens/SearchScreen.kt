@@ -302,6 +302,7 @@ fun SearchScreen(
     appleResults: UiState<List<AppleEditorialSearchRow>>? = null,
     appleArtistResults: UiState<List<AppleEditorialSearchRow>>? = null,
     appleTrackResults: UiState<List<AppleEditorialTrackSearchRow>>? = null,
+    appleTrackLocalRatingIds: Map<String, String> = emptyMap(),
     onAppleOpen: (AppleEditorialSearchRow) -> Unit = {},
     onAppleTrackOpen: (AppleEditorialTrackSearchRow) -> Unit = {},
     onAppleHold: ((AppleEditorialSearchRow) -> Unit)? = null,
@@ -647,6 +648,7 @@ fun SearchScreen(
                     } else if (filter == SearchFilter.SONGS && canonicalDetail == null) {
                         appleEditorialTrackRows(
                             appleTrackResults, onAppleTrackOpen,
+                            localRatingIds = appleTrackLocalRatingIds,
                             onHold = onAppleTrackHold,
                             paging = applePaging[AppleSearchSection.TRACKS],
                             onLoadMore = { onAppleLoadMore(AppleSearchSection.TRACKS) },
@@ -661,6 +663,7 @@ fun SearchScreen(
                             query = query,
                             artists = appleArtistResults,
                             tracks = appleTrackResults,
+                            localRatingIds = appleTrackLocalRatingIds,
                             albums = appleResults,
                             onOpen = onAppleOpen,
                             onTrackOpen = onAppleTrackOpen,
@@ -1043,6 +1046,7 @@ private fun LazyListScope.appleUnifiedSearchRows(
     query: String,
     artists: UiState<List<AppleEditorialSearchRow>>?,
     tracks: UiState<List<AppleEditorialTrackSearchRow>>?,
+    localRatingIds: Map<String, String>,
     albums: UiState<List<AppleEditorialSearchRow>>?,
     onOpen: (AppleEditorialSearchRow) -> Unit,
     onTrackOpen: (AppleEditorialTrackSearchRow) -> Unit,
@@ -1105,7 +1109,7 @@ private fun LazyListScope.appleUnifiedSearchRows(
                         artworkUri = result.row.artworkUri,
                         artistPortrait = false,
                     ),
-                    recordingRatingId = result.row.key.takeIf { it.startsWith("apple_music_web:") },
+                    recordingRatingId = localRatingIds[result.row.key] ?: result.row.key.takeIf { it.startsWith("apple_music_web:") },
                     onClick = if (result.row.albumBrowseId != null ||
                         result.row.key.startsWith("apple_music_web:"))
                         ({ onTrackOpen(result.row) }) else null,
@@ -1197,6 +1201,7 @@ private fun LazyListScope.appleSearchPagingFooter(
 private fun LazyListScope.appleEditorialTrackRows(
     results: UiState<List<AppleEditorialTrackSearchRow>>?,
     onAlbumOpen: (AppleEditorialTrackSearchRow) -> Unit,
+    localRatingIds: Map<String, String> = emptyMap(),
     showHeading: Boolean = false,
     onHold: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
     paging: AppleSearchPageStatus? = null,
@@ -1238,7 +1243,7 @@ private fun LazyListScope.appleEditorialTrackRows(
                     artworkUri = track.artworkUri,
                     artistPortrait = false,
                 ),
-                recordingRatingId = track.key.takeIf { it.startsWith("apple_music_web:") },
+                recordingRatingId = localRatingIds[track.key] ?: track.key.takeIf { it.startsWith("apple_music_web:") },
                 onClick = if (track.albumBrowseId != null ||
                     track.key.startsWith("apple_music_web:")) {
                     { onAlbumOpen(track) }
