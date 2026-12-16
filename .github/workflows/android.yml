@@ -3,6 +3,8 @@ name: Android Release APK
 on:
   workflow_dispatch:
   # One-shot smoke trigger for the authorized PR #248 ProdRelease build.
+  # Its application source is the validated PR head b4591d4063f3e00088576cc34f2f82e71e135b41;
+  # this trigger commit changes only this workflow file.
   # Keep this pinned to the orchestration commit so later branch pushes do not
   # produce additional signed release artifacts.
   push:
