@@ -1478,65 +1478,6 @@
 
 
     <!-- English fallback for untranslated resources -->
-    <string name="settings_nav_group_account">ACCOUNT</string>
-
-    <string name="settings_nav_group_music">MUSIC</string>
-
-    <string name="settings_nav_group_experience">EXPERIENCE</string>
-
-    <string name="settings_nav_group_data">DATA &amp; DOWNLOADS</string>
-
-    <string name="settings_nav_group_system">SYSTEM</string>
-
-    <string name="settings_nav_group_about">ABOUT</string>
-
-    <string name="settings_nav_lyrics">Lyrics</string>
-
-    <string name="settings_nav_about">About</string>
-
-    <string name="settings_nav_filtered">Results for: %1$s</string>
-
-    <string name="settings_nav_show_all">Show all</string>
-
-    <string name="settings_nav_controls">Controls and behavior</string>
-
-    <string name="settings_nav_advanced">Advanced</string>
-
-    <string name="settings_nav_desc_account">Accounts and listening integrations</string>
-
-    <string name="settings_nav_desc_audio">Sources, Wi-Fi and mobile data</string>
-
-    <string name="settings_nav_desc_playback">Output, transitions and queue</string>
-
-    <string name="settings_nav_desc_local">Folders and local audio filters</string>
-
-    <string name="settings_nav_desc_appearance">Theme, covers and visual effects</string>
-
-    <string name="settings_nav_desc_lyrics">Sync, providers and translation</string>
-
-    <string name="settings_nav_desc_downloads">Soulseek, quality and destination</string>
-
-    <string name="settings_nav_desc_storage">Audio cache and storage space</string>
-
-    <string name="settings_nav_desc_data">Replay, backups and imports</string>
-
-    <string name="settings_nav_desc_performance">Refresh rate and battery use</string>
-
-    <string name="settings_nav_desc_misc">Gestures and playback behavior</string>
-
-    <string name="settings_nav_desc_language">Interface language</string>
-
-    <string name="settings_nav_desc_advanced">Diagnostics and technical controls</string>
-
-    <string name="settings_nav_desc_wear">Watch integration</string>
-
-    <string name="settings_nav_desc_about">Version and project information</string>
-
-    <string name="settings_nav_desc_sources">Music source providers and extensions</string>
-
-    <string name="settings_nav_diagnostics_title">Diagnostics</string>
-
-    <string name="settings_nav_diagnostics_subtitle">Capture, inspect, and share diagnostic reports</string>
 
     <string name="export_ratings">Export ratings</string>
 
