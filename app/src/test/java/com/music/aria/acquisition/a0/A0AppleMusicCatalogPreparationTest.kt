@@ -174,6 +174,14 @@ class A0AppleMusicCatalogPreparationTest {
             val observed = AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ -> body(count=1) })
                 .albumOutcome("101", "br")
             assertNotNull("Native album rejected: $observed", A0AppleMusicSourceEditionProof.exactAlbum("br", "101", observed, true))
+            val session = checkNotNull(A0AppleMusicNativeEditionProof.open(gate, "single", { true }))
+            val gateway = com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebEditorialGateway(
+                AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ -> body(count=1) }), gate)
+            val gatewayRead = gateway.album("101", "br")
+            assertTrue("Gateway refused: $gatewayRead", gatewayRead is ProviderCallResult.Success)
+            val gatewayOutcome = (gatewayRead as ProviderCallResult.Success).value.outcome
+            assertNotNull("Gateway native album rejected: $gatewayOutcome", session.exactAlbum("br", "101", gatewayOutcome))
+
             val resolver = A0AppleMusicCatalogPreparation(
                 A0MusicBrainzAcquisitionCatalogReader(db.catalogDao()),
                 catalog = AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ -> body(count=1) }),
