@@ -604,12 +604,5 @@ internal fun CanonicalRecordingFeedbackPanel(
     }
 }
 
-private fun localRatingDurationMs(value: String?): Long? {
-    val parts = value?.split(':')?.map(String::toLongOrNull) ?: return null
-    if (parts.size !in 2..3 || parts.any { it == null }) return null
-    val numbers = parts.filterNotNull()
-    if (numbers.drop(1).any { it !in 0..59 }) return null
-    val seconds = if (numbers.size == 2) numbers[0] * 60 + numbers[1]
-        else numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
-    return seconds.takeIf { it > 0L }?.times(1000L)
-}
+private fun localRatingDurationMs(value: String?): Long? =
+    com.music.aria.data.catalog.CanonicalLocalLibrary.parseDurationMillis(value)
