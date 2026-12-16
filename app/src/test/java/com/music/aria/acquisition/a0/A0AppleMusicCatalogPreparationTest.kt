@@ -171,6 +171,9 @@ class A0AppleMusicCatalogPreparationTest {
         try {
             val gate = ProviderPolicyGate(policy())
             assertNull(db.catalogDao().entityIdForExternalIdentity("musicbrainz","release",release))
+            val observed = AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ -> body(count=1) })
+                .albumOutcome("101", "br")
+            assertNotNull("Native album rejected: $observed", A0AppleMusicSourceEditionProof.exactAlbum("br", "101", observed, true))
             val resolver = A0AppleMusicCatalogPreparation(
                 A0MusicBrainzAcquisitionCatalogReader(db.catalogDao()),
                 catalog = AppleMusicWebCatalog(AppleMusicWebTransport { _, _, _ -> body(count=1) }),
