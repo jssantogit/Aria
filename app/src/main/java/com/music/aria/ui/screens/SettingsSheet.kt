@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 32636)
-Total output lines: 2697
-
 package com.music.aria.ui.screens
 
 import com.music.aria.ui.components.appleSettingsSwitchColors
@@ -1103,7 +1100,201 @@ internal fun SettingsScreen(
                             translationLanguageName(
                                 translationLanguage,
                                 AppCompatDelegate.getApplicationLocales().get(0) ?: Locale.getDefault(),
-         …2636 tokens truncated…/ (1024 * 1024)).toInt()),
+                            )
+                        },
+                        trailing = { Chevron() },
+                        onClick = onTranslationLanguage,
+                    )
+                }
+            }
+        }
+        }
+
+        if (selectedSection == SettingsSection.PERFORMANCE || (selectedSection == null && searchQuery.isNotBlank())) {
+        SearchableSettingsGroup(search, destination = SettingsSection.PERFORMANCE, onSearchNavigate = if (selectedSection == null) { _: String -> onSelectSection(SettingsSection.PERFORMANCE) } else null, header = stringResource(R.string.performance)) {
+            val highPerformanceModeTitle = stringResource(R.string.high_performance_mode)
+            row(highPerformanceModeTitle, "frame rate", "refresh rate", "hz", "battery", "smooth") {
+                SettingsRow(
+                    icon = AriaIcons.Performance,
+                    title = highPerformanceModeTitle,
+                    subtitle = if (highPerformanceMode) {
+                        stringResource(R.string.high_performance_active, selectedPerformanceRefreshRate)
+                    } else {
+                        stringResource(R.string.high_performance_subtitle)
+                    },
+                    trailing = {
+                        Switch(
+                            checked = highPerformanceMode,
+                            onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    showPerformanceWarning = true
+                                } else {
+                                    AppSettings.setHighPerformanceMode(false)
+                                }
+                            },
+                            colors = appleSettingsSwitchColors(),
+                        )
+                    },
+                    onClick = {
+                        if (highPerformanceMode) {
+                            AppSettings.setHighPerformanceMode(false)
+                        } else {
+                            showPerformanceWarning = true
+                        }
+                    },
+                )
+            }
+            if (highPerformanceMode) {
+                val refreshRateTitle = stringResource(R.string.refresh_rate)
+                row(refreshRateTitle, "hz", "frame rate") {
+                    SettingsRow(
+                        icon = AriaIcons.FrameRate,
+                        title = refreshRateTitle,
+                    )
+                    SegmentedControl(
+                        options = supportedRefreshRates.map { "$it Hz" },
+                        selectedIndex = supportedRefreshRates.indexOf(selectedPerformanceRefreshRate),
+                        onSelect = { index ->
+                            AppSettings.setPerformanceRefreshRate(supportedRefreshRates[index])
+                        },
+                        modifier = Modifier.padding(
+                            start = TEXT_INSET,
+                            end = ROW_INSET,
+                            bottom = 14.dp,
+                        ),
+                    )
+                }
+            }
+        }
+        }
+
+        val cacheUnlimited = cacheLimitBytes == AppSettings.UNLIMITED_CACHE_LIMIT_BYTES
+        // The slider's last stop, one step past the largest fixed size, is
+        // "Unlimited" — see [AppSettings.setAudioCacheLimitBytes].
+        val cacheLimitMb = if (cacheUnlimited) CACHE_UNLIMITED_STOP_MB else (cacheLimitBytes / (1024 * 1024)).toInt()
+        val unlimitedLabel = stringResource(R.string.song_cache_unlimited)
+        val cacheLimitLabel = if (cacheUnlimited) unlimitedLabel else formatCacheSize(cacheLimitMb)
+        if (selectedSection == SettingsSection.STORAGE || (selectedSection == null && searchQuery.isNotBlank())) {
+        SearchableSettingsGroup(search, destination = SettingsSection.STORAGE, onSearchNavigate = if (selectedSection == null) { _: String -> onSelectSection(SettingsSection.STORAGE) } else null, header = stringResource(R.string.storage)) {
+            val showCacheFolderTitle = stringResource(R.string.show_cache_folder)
+            row(showCacheFolderTitle, "cache", "cached songs", "library", "folder") {
+                SettingsRow(
+                    icon = Icons.Rounded.Cached,
+                    title = showCacheFolderTitle,
+                    subtitle = stringResource(R.string.show_cache_folder_subtitle),
+                    trailing = {
+                        Switch(
+                            checked = showCacheFolder,
+                            onCheckedChange = AppSettings::setShowCacheFolder,
+                            colors = appleSettingsSwitchColors(),
+                        )
+                    },
+                    onClick = { AppSettings.setShowCacheFolder(!showCacheFolder) },
+                )
+            }
+            val songCacheLimitTitle = stringResource(R.string.song_cache_limit)
+            row(songCacheLimitTitle, "cache", "space", "unlimited") {
+                SliderRow(
+                    icon = Icons.Rounded.Storage,
+                    title = songCacheLimitTitle,
+                    subtitle = when {
+                        cacheUnlimited -> stringResource(R.string.song_cache_unlimited_subtitle)
+                        cacheLimitMb > CACHE_WARNING_MB ->
+                            stringResource(R.string.song_cache_large_subtitle, cacheLimitLabel)
+                        else -> stringResource(R.string.song_cache_limit_subtitle)
+                    },
+                    value = cacheLimitLabel,
+                    sliderValue = cacheLimitMb.toFloat(),
+                    onSliderValue = {
+                        AppSettings.setAudioCacheLimitBytes(it.roundToInt().toLong() * 1024 * 1024)
+                    },
+                    valueRange = (AppSettings.DEFAULT_CACHE_LIMIT_BYTES / (1024 * 1024)).toFloat()..
+                        CACHE_UNLIMITED_STOP_MB.toFloat(),
+                    steps = 19,
+                )
+            }
+            val clearSongCacheTitle = stringResource(R.string.clear_song_cache)
+            row(clearSongCacheTitle, "cache", "free space") {
+                SettingsRow(
+                    icon = Icons.Rounded.DeleteSweep,
+                    title = clearSongCacheTitle,
+                    subtitle = stringResource(R.string.clear_song_cache_subtitle),
+                    onClick = { confirmClearSongCache = true },
+                )
+            }
+            // Storage owns retention, quotas and cleanup. Appearance remains
+            // responsible for *rendering* animated covers and its cellular
+            // playback preference; these are not disk-management settings.
+            val offlineVisualTitle = stringResource(R.string.visual_offline_title)
+            row(offlineVisualTitle, "animação", "cache", "wifi", "vídeo", "imagem", "offline") {
+                SettingsRow(
+                    icon = Icons.Rounded.Cached,
+                    title = offlineVisualTitle,
+                    subtitle = when (visualRetention) {
+                        VisualRetentionMode.STREAM_ONLY ->
+                            stringResource(R.string.visual_offline_stream)
+                        VisualRetentionMode.SAVE_ON_WIFI ->
+                            stringResource(R.string.visual_offline_wifi)
+                        VisualRetentionMode.STILL_ONLY ->
+                            stringResource(R.string.visual_offline_still)
+                    },
+                )
+                SegmentedControl(
+                    options = listOf(stringResource(R.string.visual_offline_temporary),
+                        stringResource(R.string.visual_offline_save_wifi),
+                        stringResource(R.string.visual_offline_only_stills)),
+                    selectedIndex = VisualRetentionMode.entries.indexOf(visualRetention),
+                    onSelect = { index ->
+                        AppSettings.setVisualRetentionMode(VisualRetentionMode.entries[index])
+                    },
+                    modifier = Modifier.padding(
+                        start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp,
+                    ),
+                )
+            }
+            row(stringResource(R.string.visual_offline_images_group),
+                "imagens", "offline", "fotos", divided = false,
+            ) {
+                Text(
+                    text = stringResource(R.string.visual_offline_images_group),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        start = TEXT_INSET, end = ROW_INSET,
+                        top = 14.dp, bottom = 6.dp,
+                    ),
+                )
+            }
+            row(stringResource(R.string.visual_offline_save_stills), "foto", "capa", "offline", divided = false) {
+                SettingsSubRow(
+                    title = stringResource(R.string.visual_offline_save_stills),
+                    checked = visualStills,
+                    onCheckedChange = AppSettings::setSaveVisualStillImages,
+                    subtitle = stringResource(R.string.visual_offline_stills_subtitle),
+                )
+            }
+            if (visualStills) {
+                listOf(
+                    VisualSurface.ARTIST to stringResource(R.string.visual_offline_artist_stills),
+                    VisualSurface.ALBUM to stringResource(R.string.visual_offline_album_stills),
+                    VisualSurface.NOW_PLAYING to stringResource(R.string.visual_offline_player_stills),
+                ).forEach { (surface, title) ->
+                    row(title, "imagem", "offline", "cache", divided = false) {
+                        SettingsSubRow(
+                            title = title,
+                            checked = surface in visualStillSurfaces,
+                            onCheckedChange = { AppSettings.setVisualStillSurface(surface, it) },
+                        )
+                    }
+                }
+            }
+            val stillLimitTitle = stringResource(R.string.visual_offline_still_limit)
+            row(stillLimitTitle, "cache", "imagens", "offline", "espaço", "limite") {
+                SliderRow(
+                    icon = Icons.Rounded.Storage,
+                    title = stillLimitTitle,
+                    subtitle = stringResource(R.string.visual_offline_still_limit_subtitle),
+                    value = formatCacheSize((visualStillCacheLimitBytes / (1024 * 1024)).toInt()),
                     sliderValue = (visualStillCacheLimitBytes / (1024 * 1024)).toFloat(),
                     onSliderValue = { requestedMb ->
                         val mb = ((requestedMb / 32f).roundToInt() * 32).toLong()
