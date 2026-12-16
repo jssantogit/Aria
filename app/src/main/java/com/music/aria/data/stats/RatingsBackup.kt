@@ -5,6 +5,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.room.withTransaction
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.UnifiedLocalCatalogIndex
+import com.music.aria.data.LocalMediaRepository
 import com.music.aria.data.listening.CanonicalEntityRatingEntity
 import com.music.aria.data.listening.ListeningEventDatabase
 import kotlinx.coroutines.CancellationException
@@ -49,8 +51,24 @@ internal object RatingsBackup {
     internal suspend fun restore(context: Context, parsed: ParsedRatings, operationId: String = "internal"): Summary {
         val catalog = CanonicalCatalogDatabase.get(context)
         val listening = ListeningEventDatabase.get(context)
+        val hasStoragePermission = LocalMediaRepository.hasStoragePermission(context)
+        val indexWasComplete = UnifiedLocalCatalogIndex.isComplete()
+        val refreshOutcome = if (!shouldRefreshLocalRatingIndex(hasStoragePermission, indexWasComplete)) {
+            if (!hasStoragePermission) "permission_missing" else "already_indexed_this_process"
+        } else try {
+            // Use the existing bounded process-wide MediaStore indexer.
+            // This does not toggle provider preferences and runs once per process.
+            UnifiedLocalCatalogIndex.ensure(context.applicationContext)
+            "indexed_or_reused"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            "refresh_failed_${failure.javaClass.simpleName}"
+        }
         val rows = catalog.catalogDao().ratingBackupLocalRows()
         diagnostic(operationId, "local_index", mapOf(
+            "refreshOutcome" to refreshOutcome,
+            "storagePermission" to hasStoragePermission.toString(),
             "localRows" to rows.size.toString(),
             "rowsWithPath" to rows.count { it.path.isNotBlank() }.toString(),
             "rowsWithRelease" to rows.count { it.releaseId != null }.toString(),
@@ -179,3 +197,8 @@ internal object RatingsBackup {
         Result.failure(e)
     }
 }
+
+
+/** The identity index depends on Android permission and process state, never provider visibility. */
+internal fun shouldRefreshLocalRatingIndex(hasStoragePermission: Boolean, indexComplete: Boolean): Boolean =
+    hasStoragePermission && !indexComplete

@@ -32,12 +32,19 @@ internal object CanonicalLocalLibrary {
      * reads Local Music back from Room. The existing UI/player sees only the
      * legacy adapter output; Room is the source of truth after this boundary.
      */
-    suspend fun sync(context: Context, scannedSongs: List<Song>): List<Song> {
+    suspend fun sync(
+        context: Context,
+        scannedSongs: List<Song>,
+        scheduleEmbeddedTagEnrichment: Boolean = true,
+    ): List<Song> {
         val database = CanonicalCatalogDatabase.get(context)
         val result = syncWithDatabase(context, database, scannedSongs)
-        // Header probes are incremental and asynchronous: no file decoding or
-        // tag I/O while Room holds the local-library transaction.
-        LocalEmbeddedTagEnricher.schedule(context.applicationContext, database)
+        // Normal library indexing may schedule incremental header probes.
+        // Ratings identity indexing deliberately opts out and writes only the
+        // MediaStore metadata already available from the user-authorized scan.
+        if (scheduleEmbeddedTagEnrichment) {
+            LocalEmbeddedTagEnricher.schedule(context.applicationContext, database)
+        }
         return result
     }
 
@@ -510,11 +517,11 @@ internal object UnifiedLocalCatalogIndex {
                     trace("permission_missing")
                     error("Local storage permission revoked during indexing")
                 }
-                val scanned = LocalMediaRepository.getLocalMusic(app)
+                val scanned = LocalMediaRepository.getLocalMusicForCanonicalIndex(app)
                 scannedCount = scanned.size
                 val scannedAt = SystemClock.elapsedRealtimeNanos()
                 trace("scanned", scannedCount, elapsedNanos = scannedAt - started)
-                val indexed = CanonicalLocalLibrary.sync(app, scanned)
+                val indexed = CanonicalLocalLibrary.sync(app, scanned, scheduleEmbeddedTagEnrichment = false)
                 trace("persisted", scannedCount, indexed.size,
                     SystemClock.elapsedRealtimeNanos() - scannedAt)
                 trace("ready", scannedCount, indexed.size,

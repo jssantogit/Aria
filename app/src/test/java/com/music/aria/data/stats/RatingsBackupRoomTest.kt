@@ -48,6 +48,34 @@ class RatingsBackupRoomTest {
         }
     }
 
+    @Test fun localIdentityRefreshRespectsPermissionAndSingleFlightNotProviderToggle() {
+        assertEquals(true, shouldRefreshLocalRatingIndex(hasStoragePermission = true, indexComplete = false))
+        assertEquals(false, shouldRefreshLocalRatingIndex(hasStoragePermission = false, indexComplete = false))
+        assertEquals(false, shouldRefreshLocalRatingIndex(hasStoragePermission = true, indexComplete = true))
+    }
+
+    @Test fun unresolvedImportCanBeRetriedAfterLocalIndexBecomesAvailable() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), ListeningEventDatabase::class.java).build()
+        try {
+            val path = "Music/Artist/Album/song.mp3"
+            val ratings = ParsedRatings(listOf(PortableRating("RECORDING", 4.5, paths = listOf(path))))
+            val noLocalProviderIndex = RatingsBackupFormat.LocalIndex(emptyList())
+            assertEquals(RatingsBackup.Summary(0, 0, 0, 1),
+                RatingsBackup.apply(db, ratings, noLocalProviderIndex, 100L))
+            assertNull(db.recordingRatingDao().current("recording"))
+            val populatedIndex = RatingsBackupFormat.LocalIndex(
+                listOf(RatingBackupLocalRow("recording", path, null, null)),
+            )
+            assertEquals(RatingsBackup.Summary(1, 0, 0, 0),
+                RatingsBackup.apply(db, ratings, populatedIndex, 200L))
+            assertEquals(RatingsBackup.Summary(0, 1, 0, 0),
+                RatingsBackup.apply(db, ratings, populatedIndex, 300L))
+            assertEquals(1, db.recordingRatingDao().history("recording").size)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun importedLibraryLargerThanLegacyVisibleLimitIsNotTruncated() = runTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), ListeningEventDatabase::class.java).build()
         try {

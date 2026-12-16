@@ -201,12 +201,26 @@ object LocalMediaRepository {
     /**
      * Queries MediaStore for all audio files available on the device.
      */
-    suspend fun getLocalMusic(context: Context): List<Song> = withContext(Dispatchers.IO) {
+    suspend fun getLocalMusic(context: Context): List<Song> = getLocalMusic(context, invokeAdditionalSources = true)
+
+    /** MediaStore-only read for identity indexing; skips TV hooks that may scan/enrich unrelated sources. */
+    internal suspend fun getLocalMusicForCanonicalIndex(context: Context): List<Song> {
+        check(hasStoragePermission(context)) { "MediaStore access permission missing" }
+        return getLocalMusic(context, invokeAdditionalSources = false)
+    }
+
+    private suspend fun getLocalMusic(
+        context: Context,
+        invokeAdditionalSources: Boolean,
+    ): List<Song> = withContext(Dispatchers.IO) {
         if (!hasStoragePermission(context)) {
-            return@withContext extraLocalMusic?.invoke(context, emptyList()) ?: emptyList()
+            return@withContext if (invokeAdditionalSources)
+                extraLocalMusic?.invoke(context, emptyList()) ?: emptyList()
+            else emptyList()
         }
 
         val songs = mutableListOf<Song>()
+        var mediaStoreScanSucceeded = false
         // This scan runs over every audio file on the device, which includes
         // whatever this app has downloaded into Music/Aria alongside
         // everything else — but by content URI, the only thing MediaStore
@@ -371,10 +385,14 @@ object LocalMediaRepository {
                         )
                     )
                 }
+                mediaStoreScanSucceeded = true
             }
         }.onFailure { Log.w(TAG, "Failed scanning device local music: ${it.message}") }
 
-        extraLocalMusic?.invoke(context, songs) ?: songs
+        if (!invokeAdditionalSources && !mediaStoreScanSucceeded) {
+            error("MediaStore identity scan failed")
+        }
+        if (invokeAdditionalSources) extraLocalMusic?.invoke(context, songs) ?: songs else songs
     }
 
     /** Human-readable path for the folder setting without exposing provider internals. */
