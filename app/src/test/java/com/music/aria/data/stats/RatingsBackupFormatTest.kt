@@ -42,6 +42,7 @@ class RatingsBackupFormatTest {
         val parsed = RatingsBackupFormat.decode(backup(song(path, 8, "Music/Other.mp3") + "," + song(path, 0)))
         assertTrue(parsed.ratings.isEmpty())
         assertEquals(1, parsed.unsupported)
+        assertEquals(1, parsed.unsupportedReasons["song_path_unverifiable"])
     }
 
     @Test fun conflictingFolderOrDuplicateAlbumIdentityIsNotGuessed() {

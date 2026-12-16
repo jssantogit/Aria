@@ -28,7 +28,11 @@ internal data class PortableRating(
     val ratedAt: Long? = null,
 )
 
-internal data class ParsedRatings(val ratings: List<PortableRating>, val unsupported: Int = 0)
+internal data class ParsedRatings(
+    val ratings: List<PortableRating>,
+    val unsupported: Int = 0,
+    val unsupportedReasons: Map<String, Int> = emptyMap(),
+)
 internal data class RatingTarget(val type: String, val id: String)
 
 internal object RatingsBackupFormat {
@@ -64,6 +68,8 @@ internal object RatingsBackupFormat {
         require(providers.isNotEmpty()) { "Empty Symfonium backup" }
         val ratings = mutableListOf<PortableRating>()
         var unsupported = 0
+        val reasons = mutableMapOf<String, Int>()
+        fun reject(reason: String) { unsupported++; reasons[reason] = (reasons[reason] ?: 0) + 1 }
         for (element in providers) {
             val provider = element as? JsonObject ?: error("Invalid Symfonium provider")
             require(provider.integer("providerId") != null && !provider.string("providerUuid").isNullOrBlank())
@@ -80,7 +86,8 @@ internal object RatingsBackupFormat {
             for (song in allSongs) {
                 val value = symfoniumScore(song) ?: continue
                 val path = symfoniumPath(song)
-                if (path == null || !validScore(value)) unsupported++
+                if (path == null) reject("song_path_unverifiable")
+                else if (!validScore(value)) reject("song_rating_invalid")
                 else ratings += PortableRating("RECORDING", value, paths = listOf(path))
             }
             val albumTitleCounts = albums.mapNotNull {
@@ -95,17 +102,18 @@ internal object RatingsBackupFormat {
                     folderKey(it.substringAfterLast('/')) == folderKey(title)
                 }
                 if (title == null || folders.size != 1 || albumTitleCounts[titleKey(title)] != 1 ||
-                    !validScore(value)) unsupported++
+                    !validScore(value)) reject("album_identity_ambiguous")
                 else ratings += PortableRating("ALBUM", value,
                     paths = byFolder.getValue(folders.single()).distinct(), albumTitle = title)
             }
             // No artist or genre ID can be inferred from a display name/hash.
             for (entry in artists + genres) {
-                if (symfoniumScore(entry as? JsonObject ?: error("Invalid entity")) != null) unsupported++
+                if (symfoniumScore(entry as? JsonObject ?: error("Invalid entity")) != null)
+                    reject("artist_or_genre_identity_unsupported")
             }
             require(ratings.size + unsupported <= MAX_RATINGS) { "Too many ratings" }
         }
-        return ParsedRatings(ratings, unsupported)
+        return ParsedRatings(ratings, unsupported, reasons)
     }
 
     private fun symfoniumScore(entry: JsonObject): Double? {

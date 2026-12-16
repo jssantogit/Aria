@@ -85,7 +85,7 @@ internal object RatingsBackup {
             } ?: error("Couldn't open ratings backup")
             Log.i(TAG, "op=$operationId phase=validation bytes=${text.encodeToByteArray().size}")
             val parsed = RatingsBackupFormat.decode(text)
-            Log.i(TAG, "op=$operationId phase=validated ratings=${parsed.ratings.size} unsupported=${parsed.unsupported}")
+            Log.i(TAG, "op=$operationId phase=validated ratings=${parsed.ratings.size} unsupported=${parsed.unsupported} reasons=${parsed.unsupportedReasons}")
             restore(context, parsed, operationId)
         }.onFailure { error ->
             // Never log provider URI, filenames, entry data, or exception text.
@@ -104,7 +104,7 @@ internal object RatingsBackup {
             index.resolve(rating)?.let { it to rating }
         }
         val unmatched = parsed.unsupported + parsed.ratings.size - resolved.size
-        if (operationId != "internal") Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported}")
+        if (operationId != "internal") Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported} reasons=${parsed.unsupportedReasons}")
         var imported = 0
         var unchanged = 0
         var conflicts = 0
