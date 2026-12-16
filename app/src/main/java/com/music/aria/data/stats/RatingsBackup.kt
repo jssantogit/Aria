@@ -2,6 +2,7 @@ package com.music.aria.data.stats
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.room.withTransaction
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.listening.CanonicalEntityRatingEntity
@@ -10,10 +11,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.util.UUID
 
 /** Ratings only: uses the current canonical tables (and the normal recording history). */
 internal object RatingsBackup {
     private const val MAX_BYTES = 32 * 1024 * 1024
+    private const val TAG = "RatingsBackup"
 
     data class Summary(
         val imported: Int,
@@ -41,11 +44,11 @@ internal object RatingsBackup {
         return snapshot(ListeningEventDatabase.get(context), index)
     }
 
-    internal suspend fun restore(context: Context, parsed: ParsedRatings): Summary {
+    internal suspend fun restore(context: Context, parsed: ParsedRatings, operationId: String = "internal"): Summary {
         val catalog = CanonicalCatalogDatabase.get(context)
         val listening = ListeningEventDatabase.get(context)
         val index = RatingsBackupFormat.LocalIndex(catalog.catalogDao().ratingBackupLocalRows())
-        return apply(listening, parsed, index)
+        return apply(listening, parsed, index, operationId = operationId)
     }
 
     internal suspend fun snapshot(
@@ -65,6 +68,8 @@ internal object RatingsBackup {
     }
 
     suspend fun importFrom(context: Context, source: Uri): Result<Summary> = withContext(Dispatchers.IO) {
+        val operationId = UUID.randomUUID().toString()
+        Log.i(TAG, "op=$operationId phase=import_start")
         attempt {
             val text = context.contentResolver.openInputStream(source)?.use { input ->
                 // Read at most the bound + 1; do not allocate based on a provider's reported size.
@@ -78,8 +83,13 @@ internal object RatingsBackup {
                 }
                 buffer.toByteArray().decodeToString()
             } ?: error("Couldn't open ratings backup")
+            Log.i(TAG, "op=$operationId phase=validation bytes=${text.encodeToByteArray().size}")
             val parsed = RatingsBackupFormat.decode(text)
-            restore(context, parsed)
+            Log.i(TAG, "op=$operationId phase=validated ratings=${parsed.ratings.size} unsupported=${parsed.unsupported}")
+            restore(context, parsed, operationId)
+        }.onFailure { error ->
+            // Never log provider URI, filenames, entry data, or exception text.
+            Log.w(TAG, "op=$operationId phase=import_failed error=${error.javaClass.simpleName}")
         }
     }
 
@@ -88,11 +98,13 @@ internal object RatingsBackup {
         parsed: ParsedRatings,
         index: RatingsBackupFormat.LocalIndex,
         now: Long = System.currentTimeMillis(),
+        operationId: String = "internal",
     ): Summary {
         val resolved = parsed.ratings.mapNotNull { rating ->
             index.resolve(rating)?.let { it to rating }
         }
         val unmatched = parsed.unsupported + parsed.ratings.size - resolved.size
+        Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported}")
         var imported = 0
         var unchanged = 0
         var conflicts = 0
@@ -124,7 +136,9 @@ internal object RatingsBackup {
                 }
             }
         }
-        return Summary(imported, unchanged, conflicts, unmatched)
+        val summary = Summary(imported, unchanged, conflicts, unmatched)
+        Log.i(TAG, "op=$operationId phase=persistence imported=${summary.imported} unchanged=${summary.unchanged} conflicts=${summary.conflicts} unmatched=${summary.unmatched}")
+        return summary
     }
 
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
