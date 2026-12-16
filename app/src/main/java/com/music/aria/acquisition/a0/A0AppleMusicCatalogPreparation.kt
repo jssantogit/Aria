@@ -123,7 +123,7 @@ internal class A0AppleMusicCatalogPreparation(
             ?: return reject(ObservationRefusal.NATIVE_ALBUM_EVIDENCE_INCOMPLETE)
         val barcode = album.identity.upc ?: return reject(ObservationRefusal.NATIVE_ALBUM_EVIDENCE_INCOMPLETE)
         val hits = collectCompleteMusicBrainzEditionCandidates(
-            maxRelevant = 12,
+            maxRelevant = 8,
             isRelevant = { true },
             searchPage = { limit, offset ->
                 if (!session.isCurrent()) {
