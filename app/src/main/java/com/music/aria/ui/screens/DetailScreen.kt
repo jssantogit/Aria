@@ -714,6 +714,11 @@ internal fun DetailScreen(
             metadataTracks.map { it.title to it.credit }, query, songSort,
         )
     }
+    val amsRatingTracks = remember(metadataTracks, appleArtistTracks) {
+        (metadataTracks + appleArtistTracks.take(16).map(::appleArtistNativeMetadataTrack))
+            .filter { com.music.aria.playback.AmsPreviewRoute.fromScopedId(it.key) != null }
+    }
+    val amsLocalRecordingIds = rememberAmsLocalRecordingIds(amsRatingTracks)
     val metadataHeaderQueue = remember(metadataTracks, metadataPlayableSongs) {
         metadataTracks.indices.mapNotNull(metadataPlayableSongs::get)
     }
@@ -1104,6 +1109,7 @@ internal fun DetailScreen(
                     AppleArtistMetadataTracksSection(
                         tracks = appleArtistTracks,
                         palette = palette,
+                        localRecordingIds = amsLocalRecordingIds,
                         onTrackClick = onAppleArtistTrackPlay,
                         onTrackHold = onMetadataTrackHold?.let { hold -> { track ->
                             hold(appleArtistNativeMetadataTrack(track))
@@ -1266,8 +1272,12 @@ internal fun DetailScreen(
                         },
                     ) { visibleIndex, originalIndex ->
                         val track = metadataTracks[originalIndex]
-                        val trackRating = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+                        val catalogTrackRating = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
                             .byRecordingId[track.key.takeIf { it.startsWith("apple_music_web:") }]
+                        val localRecordingId = amsLocalRecordingIds[track.key]
+                        val trackRating = catalogTrackRating ?: localRecordingId?.let {
+                            com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
+                        }
                         val playlist = page.type == BrowseType.PLAYLIST
                         val subtitle = if (playlist) track.credit?.takeIf { it.isNotBlank() }
                             else nativeMetadataAlbumTrackSubtitle(track, albumRowCredit.orEmpty())

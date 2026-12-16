@@ -213,6 +213,8 @@ internal object BackupCenter {
     suspend fun restore(context: Context, prepared: PreparedBackup, selected: Set<BackupComponent>): RestoreSummary =
         withContext(Dispatchers.IO) {
             require(selected.isNotEmpty() && prepared.available.containsAll(selected))
+            val operationId = UUID.randomUUID().toString()
+            android.util.Log.i("RatingsBackup", "op=$operationId phase=restore_start components=${selected.size} ratings=${prepared.ratings?.ratings?.size ?: 0} unsupported=${prepared.ratings?.unsupported ?: 0}")
             operations.withLock {
                 // A confirmed restore should not stop halfway because the page closes.
                 withContext(NonCancellable) {
@@ -227,15 +229,17 @@ internal object BackupCenter {
                                     SearchHistory.reload()
                                 }
                                 BackupComponent.REPLAY -> ListeningStats.importAll(requireNotNull(prepared.listening))
-                                BackupComponent.RATINGS -> ratingSummary = RatingsBackup.restore(context, requireNotNull(prepared.ratings))
+                                BackupComponent.RATINGS -> ratingSummary = RatingsBackup.restore(context, requireNotNull(prepared.ratings), operationId)
                             }
                             restored += component
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (_: Exception) {
+                        } catch (failure: Exception) {
+                            android.util.Log.w("RatingsBackup", "op=$operationId phase=restore_component_failed component=${component.name} error=${failure.javaClass.simpleName}")
                             failed += component
                         }
                     }
+                    android.util.Log.i("RatingsBackup", "op=$operationId phase=restore_complete ratingsImported=${ratingSummary?.imported ?: 0} ratingsUnmatched=${ratingSummary?.unmatched ?: 0} ratingsConflicts=${ratingSummary?.conflicts ?: 0}")
                     RestoreSummary(restored, failed, ratingSummary)
                 }
             }

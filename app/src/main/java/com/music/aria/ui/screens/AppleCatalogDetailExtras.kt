@@ -78,6 +78,7 @@ internal fun AppleArtistCatalogExtras(
 internal fun AppleArtistMetadataTracksSection(
     tracks: List<AppleEditorialTrackSearchRow>,
     palette: ArtworkPalette,
+    localRecordingIds: Map<String, String> = emptyMap(),
     onTrackClick: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
     onTrackHold: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
 ) {
@@ -97,6 +98,7 @@ internal fun AppleArtistMetadataTracksSection(
             palette = palette,
             onClick = onTrackClick?.let { click -> { click(track) } },
             onLongPress = onTrackHold?.let { hold -> { hold(track) } },
+            recordingRatingId = localRecordingIds[track.key],
             leading = {
                 Box(Modifier.size(NATIVE_ARTIST_TRACK_COVER_SIZE)
                     .clip(RoundedCornerShape(7.dp))
