@@ -1341,4 +1341,9 @@
     <string name="apple_library_search_in_category">Tìm trong %1$s</string>
     <string name="providers_settings">Nhà cung cấp</string>
     <string name="providers_settings_subtitle">Quản lý nhà cung cấp danh mục, ảnh bìa, lời bài hát, thống kê, âm thanh và tải xuống</string>
+    <string name="download_conversion">Chuyển đổi tệp tải xuống không mất dữ liệu</string>
+    <string name="download_conversion_subtitle">Chuyển đổi tệp FLAC hoặc PCM WAV đã xác minh sau khi thêm thẻ. Chất lượng nguồn vẫn quyết định nội dung có thể tải xuống. Tệp đa kênh được giữ nguyên vì tính năng trộn xuống chưa bật.</string>
+    <string name="download_conversion_unavailable">Thiết bị này không có bộ mã hóa tương thích.</string>
+    <string name="download_conversion_format">Định dạng đầu ra</string>
+    <string name="download_conversion_keep_original">Giữ bản gốc bên cạnh tệp đã chuyển đổi</string>
 </resources>

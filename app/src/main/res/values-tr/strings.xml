@@ -1381,4 +1381,9 @@
     <string name="apple_library_search_in_category">%1$s içinde ara</string>
     <string name="providers_settings">Sağlayıcılar</string>
     <string name="providers_settings_subtitle">Katalog, kapak, şarkı sözü, istatistik, ses ve indirme sağlayıcılarını yönet</string>
+    <string name="download_conversion">Kayıpsız indirmeleri dönüştür</string>
+    <string name="download_conversion_subtitle">Etiketler eklendikten sonra doğrulanmış FLAC veya PCM WAV indirmelerini dönüştürür. İndirilebilecek içeriği kaynak kalitesi belirlemeye devam eder. Kanal azaltma kapalı olduğundan çok kanallı dosyalar değiştirilmeden saklanır.</string>
+    <string name="download_conversion_unavailable">Bu cihazda uyumlu bir kodlayıcı yok.</string>
+    <string name="download_conversion_format">Çıktı biçimi</string>
+    <string name="download_conversion_keep_original">Orijinali dönüştürülen dosyanın yanında tut</string>
 </resources>

@@ -1456,4 +1456,9 @@
     <string name="apple_library_search_in_category">Поиск в %1$s</string>
     <string name="providers_settings">Провайдеры</string>
     <string name="providers_settings_subtitle">Управление провайдерами каталога, обложек, текстов песен, статистики, аудио и загрузок</string>
+    <string name="download_conversion">Преобразовывать загрузки без потерь</string>
+    <string name="download_conversion_subtitle">Преобразует проверенные файлы FLAC или PCM WAV после добавления тегов. Качество источника по-прежнему определяет, что можно загрузить. Многоканальные файлы сохраняются без изменений, поскольку сведение каналов отключено.</string>
+    <string name="download_conversion_unavailable">На этом устройстве нет совместимого кодировщика.</string>
+    <string name="download_conversion_format">Формат вывода</string>
+    <string name="download_conversion_keep_original">Сохранять оригинал рядом с преобразованным файлом</string>
 </resources>

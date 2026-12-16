@@ -1464,4 +1464,9 @@
     <string name="apple_library_search_in_category">Szukaj w %1$s</string>
     <string name="providers_settings">Dostawcy</string>
     <string name="providers_settings_subtitle">Zarządzaj dostawcami katalogu, okładek, tekstów, statystyk, dźwięku i pobierania</string>
+    <string name="download_conversion">Konwertuj pobrane pliki bezstratne</string>
+    <string name="download_conversion_subtitle">Konwertuje zweryfikowane pliki FLAC lub PCM WAV po dodaniu tagów. Jakość źródła nadal określa, co można pobrać. Pliki wielokanałowe pozostają bez zmian, ponieważ downmix jest wyłączony.</string>
+    <string name="download_conversion_unavailable">Na tym urządzeniu nie ma zgodnego enkodera.</string>
+    <string name="download_conversion_format">Format wyjściowy</string>
+    <string name="download_conversion_keep_original">Zachowaj oryginał obok przekonwertowanego pliku</string>
 </resources>

@@ -1407,4 +1407,9 @@
     <string name="apple_library_search_in_category">ค้นหาใน %1$s</string>
     <string name="providers_settings">ผู้ให้บริการ</string>
     <string name="providers_settings_subtitle">จัดการผู้ให้บริการแค็ตตาล็อก ปกอัลบั้ม เนื้อเพลง สถิติ เสียง และการดาวน์โหลด</string>
+    <string name="download_conversion">แปลงไฟล์เสียงแบบไม่สูญเสียที่ดาวน์โหลด</string>
+    <string name="download_conversion_subtitle">แปลงไฟล์ FLAC หรือ PCM WAV ที่ตรวจสอบแล้วหลังเพิ่มแท็ก คุณภาพต้นทางยังคงกำหนดว่าจะดาวน์โหลดอะไรได้ ไฟล์หลายแชนเนลจะคงเดิมเพราะไม่ได้เปิดการมิกซ์ลดจำนวนแชนเนล</string>
+    <string name="download_conversion_unavailable">อุปกรณ์นี้ไม่มีตัวเข้ารหัสที่รองรับ</string>
+    <string name="download_conversion_format">รูปแบบไฟล์เอาต์พุต</string>
+    <string name="download_conversion_keep_original">เก็บไฟล์ต้นฉบับไว้ข้างไฟล์ที่แปลงแล้ว</string>
 </resources>

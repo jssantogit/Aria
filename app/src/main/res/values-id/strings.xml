@@ -1401,4 +1401,9 @@
     <string name="apple_library_search_in_category">Cari di %1$s</string>
     <string name="providers_settings">Penyedia</string>
     <string name="providers_settings_subtitle">Kelola penyedia katalog, sampul, lirik, statistik, audio, dan unduhan</string>
+    <string name="download_conversion">Konversi unduhan lossless</string>
+    <string name="download_conversion_subtitle">Konversi unduhan FLAC atau PCM WAV yang terverifikasi setelah tag ditambahkan. Kualitas sumber tetap menentukan apa yang dapat diunduh. Berkas multisaluran tidak diubah karena downmix tidak diaktifkan.</string>
+    <string name="download_conversion_unavailable">Tidak ada encoder yang kompatibel di perangkat ini.</string>
+    <string name="download_conversion_format">Format keluaran</string>
+    <string name="download_conversion_keep_original">Simpan berkas asli di samping hasil konversi</string>
 </resources>

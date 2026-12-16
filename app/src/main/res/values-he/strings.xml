@@ -1429,4 +1429,9 @@
     <string name="apple_library_search_in_category">חיפוש ב%1$s</string>
     <string name="providers_settings">ספקים</string>
     <string name="providers_settings_subtitle">ניהול ספקי קטלוג, עטיפות, מילות שירים, נתונים סטטיסטיים, שמע והורדות</string>
+    <string name="download_conversion">המרת הורדות ללא אובדן</string>
+    <string name="download_conversion_subtitle">המרת הורדות FLAC או WAV PCM מאומתות לאחר הוספת תגיות. איכות המקור עדיין קובעת מה ניתן להוריד. קבצים מרובי ערוצים נשארים ללא שינוי כי מיזוג ערוצים אינו מופעל.</string>
+    <string name="download_conversion_unavailable">אין במכשיר הזה מקודד תואם.</string>
+    <string name="download_conversion_format">פורמט פלט</string>
+    <string name="download_conversion_keep_original">שמירת המקור לצד הקובץ שהומר</string>
 </resources>

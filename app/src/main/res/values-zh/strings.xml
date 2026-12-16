@@ -1394,4 +1394,9 @@
     <string name="apple_library_search_in_category">在%1$s中搜索</string>
     <string name="providers_settings">提供方</string>
     <string name="providers_settings_subtitle">管理目录、封面、歌词、统计、音频和下载提供方</string>
+    <string name="download_conversion">转换无损下载</string>
+    <string name="download_conversion_subtitle">添加标签后转换已验证的 FLAC 或 PCM WAV 下载。源音质仍决定可下载的内容。由于未启用降混，多声道文件会保持原样。</string>
+    <string name="download_conversion_unavailable">此设备没有可用的兼容编码器。</string>
+    <string name="download_conversion_format">输出格式</string>
+    <string name="download_conversion_keep_original">将原文件与转换后的文件一同保留</string>
 </resources>
