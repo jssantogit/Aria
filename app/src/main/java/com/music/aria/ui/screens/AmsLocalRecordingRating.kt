@@ -93,8 +93,8 @@ internal fun amsRatingPresentationCounts(
     byRecordingId: Map<String, RatingDisplay>,
 ): AmsRatingPresentationCounts {
     val resolvedIds = recordingIds.values
-    val found = resolvedIds.count { byRecordingId[it] != null }
     val visible = resolvedIds.count { byRecordingId[it]?.visibleStarValues()?.isNotEmpty() == true }
+    val found = visible
     return AmsRatingPresentationCounts(
         references.coerceAtLeast(0), recordingIds.size, found, visible,
         recordingIds.size - found, (references - recordingIds.size).coerceAtLeast(0),
