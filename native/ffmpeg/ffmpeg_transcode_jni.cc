@@ -113,14 +113,17 @@ AVSampleFormat chooseSampleFormat(const AVCodec* codec) {
 }
 
 int encodePackets(AVCodecContext* encoder, AVFormatContext* output,
-                  AVStream* stream, AVFrame* frame) {
+                  AVStream* stream, AVFrame* frame, const char** failedStage) {
+  *failedStage = "send frame to encoder";
   int result = avcodec_send_frame(encoder, frame);
   if (result < 0) return result;
   AVPacket* packet = av_packet_alloc();
   if (!packet) return AVERROR(ENOMEM);
+  *failedStage = "receive encoded packet";
   while ((result = avcodec_receive_packet(encoder, packet)) >= 0) {
     av_packet_rescale_ts(packet, encoder->time_base, stream->time_base);
     packet->stream_index = stream->index;
+    *failedStage = "mux/write encoded packet";
     result = av_interleaved_write_frame(output, packet);
     av_packet_unref(packet);
     if (result < 0) break;
@@ -246,7 +249,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
         encoded->pts = nextPts;
         nextPts += encoded->nb_samples;
         *failedStage = "encode/write audio packets";
-        if ((decodeResult = encodePackets(encoder, output, outputStream, encoded)) < 0) return decodeResult;
+        if ((decodeResult = encodePackets(encoder, output, outputStream, encoded, failedStage)) < 0) return decodeResult;
         av_frame_unref(decoded);
       }
       return decodeResult == AVERROR(EAGAIN) || decodeResult == AVERROR_EOF ? 0 : decodeResult;
@@ -268,7 +271,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
       result = avcodec_send_packet(decoder, nullptr);
       if (result >= 0) result = receiveDecoded();
     }
-    if (result >= 0) { *failedStage = "flush output encoder"; result = encodePackets(encoder, output, outputStream, nullptr); }
+    if (result >= 0) { *failedStage = "flush output encoder"; result = encodePackets(encoder, output, outputStream, nullptr, failedStage); }
     if (result >= 0) { *failedStage = "write output trailer"; result = av_write_trailer(output); }
   }
 
