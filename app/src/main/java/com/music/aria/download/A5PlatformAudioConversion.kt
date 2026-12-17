@@ -114,13 +114,13 @@ internal object A5PlatformAudioConversion {
                     throw IOException("Encoded output sample is invalid")
                 val time=extractor.sampleTime
                 if(previousTime!=null && time<previousTime)
-                    throw IOException("Encoded output timestamps are not monotonic")
-                // MP3 frames include encoder-delay preroll. Permit only a short,
-                // leading negative interval; reject negative timestamps for other
-                // containers and any preroll that never reaches presentation time.
+                    throw IOException("Encoded output timestamps are not monotonic for ${format.id}")
+                // Lossy encoders may expose a short leading priming interval.
+                // Require monotonic timestamps, bound preroll to 200 ms, and
+                // require actual presentation samples at or after time zero.
                 if(time<0) {
-                    if(format!=DownloadConversionFormat.MP3 || time < -200_000L || hasPresentationSample)
-                        throw IOException("Encoded output timestamp is outside valid preroll")
+                    if(time < -200_000L || hasPresentationSample)
+                        throw IOException("Encoded output ${format.id} timestamp $time is outside valid preroll")
                 } else {
                     hasPresentationSample=true
                 }
