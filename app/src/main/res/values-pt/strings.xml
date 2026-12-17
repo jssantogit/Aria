@@ -1431,7 +1431,7 @@
     <string name="apple_player_share_lyrics">Compartilhar Letra...</string>
     <string name="apple_library_search_in_category">Buscar em %1$s</string>
     <string name="download_conversion">Converter downloads sem perdas</string>
-    <string name="download_conversion_subtitle">Converte downloads FLAC ou WAV PCM verificados após adicionar metadados. A qualidade da fonte continua determinando o que pode ser baixado. Arquivos multicanal são mantidos sem alterações porque a redução de canais está desativada.</string>
+    <string name="download_conversion_subtitle">Converte FLAC ou WAV PCM verificados após adicionar os metadados. A qualidade da fonte continua valendo; o áudio multicanal fica intacto.</string>
     <string name="download_conversion_unavailable">Não há um codificador compatível disponível neste dispositivo.</string>
     <string name="download_conversion_format">Formato de saída</string>
     <string name="download_conversion_keep_original">Manter o original ao lado do arquivo convertido</string>

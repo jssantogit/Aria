@@ -435,4 +435,95 @@ class A3AcquisitionLedgerTest {
         )).isEmpty())
     }
 
+    @Test fun onlyFailedAutomaticSlotsWithoutAnyDestinationCanBeRetried() {
+        val store=MemoryStore()
+        val ledger=A3AcquisitionLedger(store)
+        val failedIdentity="musicbrainz:recording:11111111-1111-4111-8111-111111111111"
+        val savedIdentity="musicbrainz:recording:22222222-2222-4222-8222-222222222222"
+        val batch=listOf(
+            A3AcquisitionLedger.AutomaticSlot(id1,failedIdentity,"Artist - Failed","Album"),
+            A3AcquisitionLedger.AutomaticSlot(id2,savedIdentity,"Artist - Saved","Album"),
+        )
+        ledger.reserveAutomaticBatch(batch)
+        ledger.advance(id1,A3AcquisitionLedger.Phase.SEARCHING)
+        ledger.advance(id1,A3AcquisitionLedger.Phase.FAILED)
+        listOf(A3AcquisitionLedger.Phase.SEARCHING,A3AcquisitionLedger.Phase.AWAITING_SELECTION,
+            A3AcquisitionLedger.Phase.SELECTED,A3AcquisitionLedger.Phase.TRANSFERRING,
+            A3AcquisitionLedger.Phase.STAGED,A3AcquisitionLedger.Phase.PUBLISHING).forEach {
+            ledger.advance(id2,it)
+        }
+        ledger.available(id2,"content://media/external/audio/media/52",128,"a".repeat(64))
+
+        assertEquals(setOf(id1),ledger.releaseRetryableFailedAutomaticSlots(
+            listOf(id1,id2),setOf(id1,id2)))
+        assertNull(ledger.get(id1))
+        assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,ledger.get(id2)?.phase)
+        // The same exact failed recording may be explicitly retried, while
+        // the already published sibling remains an identity fence.
+        ledger.reserveAutomaticBatch(listOf(batch.first().copy(id="20e39a2c-8bbd-458d-b62e-c1ae490dad3f")))
+        try {
+            ledger.reserveAutomaticBatch(listOf(batch.last().copy(id="30e39a2c-8bbd-458d-b62e-c1ae490dad3f")))
+            fail("Published sibling must remain protected from duplicate acquisition")
+        } catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+    }
+
+    @Test fun failedAutomaticReservationWithUncertainDestinationCannotBeRetried() {
+        val ledger=A3AcquisitionLedger(MemoryStore())
+        val entry=A3AcquisitionLedger.AutomaticSlot(
+            id1,"musicbrainz:recording:11111111-1111-4111-8111-111111111111",
+            "Artist - Title","Album")
+        ledger.reserveAutomaticBatch(listOf(entry))
+        ledger.advance(id1,A3AcquisitionLedger.Phase.SEARCHING)
+        ledger.advance(id1,A3AcquisitionLedger.Phase.AWAITING_SELECTION)
+        ledger.advance(id1,A3AcquisitionLedger.Phase.SELECTED)
+        ledger.advance(id1,A3AcquisitionLedger.Phase.TRANSFERRING)
+        ledger.advance(id1,A3AcquisitionLedger.Phase.STAGED)
+        ledger.advance(id1,A3AcquisitionLedger.Phase.PUBLISHING)
+        ledger.reserveDestination(id1,"content://media/external/audio/media/88")
+        ledger.reconcile(id1,"content://media/external/audio/media/88",128)
+        assertTrue(ledger.releaseRetryableFailedAutomaticSlots(listOf(id1),setOf(id1)).isEmpty())
+        assertNotNull(ledger.get(id1))
+    }
+
+    @Test fun coldStartReleasesOnlyAutomaticRequestsThatNeverStartedSearch() {
+        val store=MemoryStore()
+        val ledger=A3AcquisitionLedger(store)
+        val notStarted=A3AcquisitionLedger.AutomaticSlot(
+            id1,"musicbrainz:recording:11111111-1111-4111-8111-111111111111",
+            "Artist - Not started","Album",
+        )
+        val started=A3AcquisitionLedger.AutomaticSlot(
+            id2,"musicbrainz:recording:22222222-2222-4222-8222-222222222222",
+            "Artist - Search started","Album",
+        )
+        ledger.reserveAutomaticBatch(listOf(notStarted,started))
+        ledger.advance(id2,A3AcquisitionLedger.Phase.SEARCHING)
+
+        val restarted=A3AcquisitionLedger(store)
+        assertEquals(2,restarted.interruptActiveOnColdStart())
+        assertNull(restarted.get(id1))
+        assertEquals(A3AcquisitionLedger.Phase.INTERRUPTED,restarted.get(id2)?.phase)
+        assertEquals(0,restarted.interruptActiveOnColdStart())
+    }
+
+    @Test fun duplicateAutomaticReservationReportsOnlySanitizedExistingPhases() {
+        val ledger=A3AcquisitionLedger(MemoryStore())
+        val recording="musicbrainz:recording:11111111-1111-4111-8111-111111111111"
+        ledger.reserveAutomaticBatch(listOf(
+            A3AcquisitionLedger.AutomaticSlot(id1,recording,"Artist - Title","Album"),
+        ))
+        try {
+            ledger.reserveAutomaticBatch(listOf(
+                A3AcquisitionLedger.AutomaticSlot(
+                    "20e39a2c-8bbd-458d-b62e-c1ae490dad3f",recording,
+                    "Artist - Title","Album"),
+            ))
+            fail("Existing recording reservation must remain fenced")
+        } catch(error:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {
+            assertEquals(mapOf(A3AcquisitionLedger.Phase.REQUESTED to 1),error.conflictingPhases)
+            assertFalse(error.toString().contains(recording))
+            assertFalse(error.toString().contains(id1))
+        }
+    }
+
 }

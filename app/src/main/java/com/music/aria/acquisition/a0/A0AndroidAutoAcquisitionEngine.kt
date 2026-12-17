@@ -322,9 +322,21 @@ internal object A0AndroidAutoAcquisitionEngine {
             },
         )
         } catch(error:Exception) {
-            A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
-                if(error is com.music.aria.download.A3AcquisitionLedger.AutomaticIdentityAlreadyReserved)
-                    A0AcquisitionDiagnostics.AdmissionReason.DUPLICATE_RESERVATION else A0AcquisitionDiagnostics.fault(error))
+            if(error is com.music.aria.download.A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {
+                A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
+                    A0AcquisitionDiagnostics.AdmissionReason.DUPLICATE_RESERVATION,
+                    count=error.conflictingPhases.values.sum().coerceIn(0,100_000))
+                error.conflictingPhases.forEach { (phase,count) ->
+                    A0AcquisitionDiagnostics.detail(traceScope,
+                        A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
+                        stage=phase,
+                        reason=A0AcquisitionDiagnostics.AdmissionReason.DUPLICATE_RESERVATION,
+                        count=count)
+                }
+            } else {
+                A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
+                    A0AcquisitionDiagnostics.fault(error))
+            }
             throw error
         }
         A0AcquisitionDiagnostics.emit(traceScope,A0AcquisitionDiagnostics.Phase.RESERVATION_RESULT,
@@ -408,6 +420,18 @@ internal object A0AndroidAutoAcquisitionEngine {
                 .releaseUntransferredAutomaticSlots(jobs.values.toList(),eligible)
             if(released.isNotEmpty()) {
                 onUnusedSlotsReleased(jobs.filterValues { it in released }.keys.toSet())
+            }
+            val failedEligible=entries.zip(outcome.value.batch.results)
+                .filter { (entry,status) -> entry.trackId in workTrackIds &&
+                    status==A0AutoBatchExecutor.TrackStatus.ATTEMPT_FAILED }
+                .mapNotNull { (entry,_) -> jobs[entry.trackId] }.toSet()
+            val retryable=A3AndroidAcquisitionLedger.get(app)
+                .releaseRetryableFailedAutomaticSlots(jobs.values.toList(),failedEligible)
+            if(retryable.isNotEmpty()) {
+                // This callback updates the in-process duplicate fence only
+                // after the A3 journal durably proves these failed slots have
+                // no committed or uncertain destination.
+                onUnusedSlotsReleased(jobs.filterValues { it in retryable }.keys.toSet())
             }
         }
         // Rewrap without discarding the coordinator's measured browse count.

@@ -119,6 +119,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -554,7 +555,7 @@ internal fun SettingsScreen(
                 if (availableConversionFormats.isEmpty()) {
                     Text(
                         stringResource(R.string.download_conversion_unavailable),
-                        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 10.dp),
+                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 12.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -562,30 +563,72 @@ internal fun SettingsScreen(
                     val selectedFormat = downloadConversion.format.takeIf { it in availableConversionFormats }
                         ?: availableConversionFormats.first()
                     Column(
-                        Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.padding(bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        DownloadQualityChoices(
-                            label = stringResource(R.string.download_conversion_format),
-                            values = availableConversionFormats,
-                            current = selectedFormat,
-                            display = { it.label },
-                            onSelect = { format ->
-                                AppSettings.setDownloadConversionOptions(downloadConversion.copy(
-                                    format = format, bitrateKbps = conversionBitrate(format,format.defaultBitrateKbps)))
+                        Text(
+                            stringResource(R.string.download_conversion_format),
+                            modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        SegmentedControl(
+                            options = availableConversionFormats.map { format ->
+                                when (format) {
+                                    DownloadConversionFormat.MP3 -> "MP3"
+                                    DownloadConversionFormat.AAC_M4A -> "AAC"
+                                    DownloadConversionFormat.VORBIS_OGG -> "Ogg"
+                                    DownloadConversionFormat.OPUS -> "Opus"
+                                }
                             },
+                            selectedIndex = availableConversionFormats.indexOf(selectedFormat),
+                            onSelect = { index ->
+                                val format = availableConversionFormats[index]
+                                AppSettings.setDownloadConversionOptions(downloadConversion.copy(
+                                    format = format,
+                                    bitrateKbps = conversionBitrate(format, format.defaultBitrateKbps),
+                                ))
+                            },
+                            modifier = Modifier.padding(
+                                start = TEXT_INSET, end = ROW_INSET, bottom = 8.dp,
+                            ),
+                        )
+                        Text(
+                            selectedFormat.label,
+                            modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val bitrates = A5PlatformAudioConversion.supportedBitrates(selectedFormat)
                         val bitrate = conversionBitrate(selectedFormat,downloadConversion.bitrateKbps)
-                        DownloadQualityChoices(
-                            label = stringResource(R.string.aria_download_bitrate),
-                            values = bitrates,
-                            current = bitrate,
-                            display = { "$it kbps" },
-                            onSelect = { value ->
-                                AppSettings.setDownloadConversionOptions(downloadConversion.copy(
-                                    format = selectedFormat, bitrateKbps = value))
+                        Text(
+                            stringResource(R.string.aria_download_bitrate),
+                            modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        SegmentedControl(
+                            options = bitrates.map(Int::toString),
+                            selectedIndex = bitrates.indexOf(bitrate).coerceAtLeast(0),
+                            enabled = bitrates.isNotEmpty(),
+                            onSelect = { index ->
+                                bitrates.getOrNull(index)?.let { value ->
+                                    AppSettings.setDownloadConversionOptions(downloadConversion.copy(
+                                        format = selectedFormat, bitrateKbps = value,
+                                    ))
+                                }
                             },
+                            modifier = Modifier.padding(
+                                start = TEXT_INSET, end = ROW_INSET,
+                            ),
+                        )
+                        Text(
+                            "kbps",
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .padding(end = ROW_INSET, top = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         SettingsSubRow(
                             title = stringResource(R.string.download_conversion_keep_original),
@@ -1898,7 +1941,7 @@ private fun QualitySheet(
                 Text(
                     text = stringResource(R.string.audio_quality),
                     style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = stringResource(
@@ -2429,7 +2472,7 @@ internal fun SettingsRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -2484,7 +2527,7 @@ internal fun SettingsSubRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(start = ROW_INSET, end = ROW_INSET, top = 0.dp, bottom = 10.dp),
+            .padding(start = TEXT_INSET, end = ROW_INSET, top = 0.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -2492,7 +2535,7 @@ internal fun SettingsSubRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -2676,12 +2719,13 @@ internal fun SegmentedControl(
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(pill)
-                    .clickable(enabled = enabled) {
+                    .clickable(enabled = enabled, role = Role.RadioButton) {
                         if (!chosen) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(index)
                         }
                     }
+                    .semantics { selected = chosen }
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {

@@ -97,6 +97,28 @@ internal object A0AcquisitionDiagnostics {
             "other_count" to otherCount.coerceIn(-1,100_000).toString()))
     }
 
+    /** Search/selection funnel only; fields are enum names and bounded counts. */
+    fun candidateDecision(
+        scope:Int,slot:Int,decision:A0AutoCandidateSelectionPolicy.Decision,
+    ) {
+        if(scope<=0)return
+        val metadata=mapOf(
+            "phase" to Phase.SLOT_DECISION.name,
+            "scope" to scope.toString(),
+            "slot" to slot.coerceIn(-1,500).toString(),
+            "stage" to decision.status.name,
+            "reason" to (decision.reason?.name ?: "NONE"),
+            "examined" to decision.examined.coerceIn(0,512).toString(),
+            "eligible" to decision.eligible.coerceIn(0,512).toString(),
+            "rank_rejected" to decision.funnel.rankRejected.coerceIn(0,512).toString(),
+            "preflight_rejected" to decision.funnel.preflightRejected.coerceIn(0,512).toString(),
+            "album_rejected" to decision.funnel.albumRejected.coerceIn(0,512).toString(),
+            "quality_rejected" to decision.funnel.qualityRejected.coerceIn(0,512).toString(),
+            "rejection_summary" to decision.rejectionDetails.summary().take(2_048),
+        )
+        export(Phase.SLOT_DECISION,metadata)
+    }
+
     /** Search funnel metrics are aggregate counters; no candidate identity or sample text is accepted. */
     fun searchFunnel(scope:Int,slot:Int,responses:Int,publicFiles:Int,validBeforeLimit:Int,
         titleMatched:Int,uniqueAdmitted:Int,unsupportedFormat:Int,titleFiltered:Int,

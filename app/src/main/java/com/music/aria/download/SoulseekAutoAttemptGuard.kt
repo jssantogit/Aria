@@ -12,9 +12,11 @@ import java.util.Locale
  * may use different IDs for identical audio. This is NOT a durable media
  * catalog deduplicator or proof of audio identity.
  *
- * Entries are deliberately NOT evicted. Once the bounded capacity is reached,
- * automatic requests fail closed until a process restart, where the durable
- * A3/local-library preflight must still prevent physical duplicates.
+ * Entries are never evicted for capacity. Explicit rollback is allowed only
+ * with independent evidence that no destination was committed (service
+ * rejected before claim, or A3 durably removed a FAILED reservation with no
+ * URI/digest). At capacity, automatic requests fail closed until restart;
+ * durable A3/local-library preflight still prevents physical duplicates.
  */
 internal class SoulseekAutoAttemptGuard(
     private val maxSlots:Int=4096,
@@ -105,9 +107,10 @@ internal class SoulseekAutoAttemptGuard(
     fun recordingIds(entries:List<SoulseekBatchPlan.Entry>):Set<String> =
         entries.flatMapTo(LinkedHashSet(),::keys)
 
-    /** Roll back only when starting the foreground service was refused, before
-     * any worker had the chance to accept the request. Never rollback after
-     * a cancellation, timeout, manual review or A3 publication attempt.
+    /** Roll back only with a caller-specific durable proof that no destination
+     * is committed or uncertain. A3 transfers must first be removed by its
+     * retry-safe FAILED-slot transition; cancellation, timeout, manual review
+     * and RECONCILE remain fenced.
      */
     fun rollback(entries:List<SoulseekBatchPlan.Entry>) {
         entries.forEach { entry ->

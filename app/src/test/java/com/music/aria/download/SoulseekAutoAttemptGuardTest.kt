@@ -102,6 +102,20 @@ class SoulseekAutoAttemptGuardTest {
         assertTrue(gate.reserve(b))
     }
 
+    @Test fun onlyA3ConfirmedFailedSlotRollbackMakesThatIdentityRetryable() {
+        val gate=SoulseekAutoAttemptGuard()
+        val failed=entry("failed","Artist - Failed")
+        val saved=entry("saved","Artist - Saved")
+        assertTrue(gate.reserve(listOf(failed,saved)))
+        gate.markPublished(listOf(saved))
+
+        // The engine calls rollback only after A3 durably removed the matching
+        // FAILED row with no destination URI or digest.
+        gate.rollback(listOf(failed))
+        assertTrue(gate.reserve(listOf(failed)))
+        assertFalse(gate.reserve(listOf(saved)))
+    }
+
     @Test fun guardFailsClosedAtCapacityWithoutEvictingOlderAttempts() {
         val gate=SoulseekAutoAttemptGuard(maxSlots=2)
         assertTrue(gate.reserve(listOf(entry("a","Artist - A"),entry("b","Artist - B"))))

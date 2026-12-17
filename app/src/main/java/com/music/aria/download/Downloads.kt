@@ -1535,6 +1535,9 @@ object Downloads {
                     },
                     onCandidateDecision={index,decision ->
                         noteAutoTrackDecision(id,index,decision)
+                        A0AcquisitionDiagnostics.candidateDecision(
+                            diagnosticScope,index,decision,
+                        )
                         com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.emit(diagnosticScope,com.music.aria.acquisition.a0.A0AcquisitionDiagnostics.Phase.SLOT_DECISION,
                             decision.reason,count=decision.eligible,slot=index)
                         A0AcquisitionDiagnostics.detail(diagnosticScope,A0AcquisitionDiagnostics.Phase.SLOT_DECISION,

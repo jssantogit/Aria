@@ -113,7 +113,10 @@ internal class A3AcquisitionLedger(private val store:Store) {
     }
 
     /** Safe for UI presentation: never contains the ID, query or peer path. */
-    class AutomaticIdentityAlreadyReserved:
+    class AutomaticIdentityAlreadyReserved(
+        /** Sanitized aggregate for diagnostics; never carries receipt IDs or catalog identities. */
+        val conflictingPhases:Map<Phase,Int> = emptyMap(),
+    ):
         IllegalStateException("A3 automatic identity previously reserved")
 
     @Serializable
@@ -197,7 +200,14 @@ internal class A3AcquisitionLedger(private val store:Store) {
             it.autoReleaseDigest in existingReleases } ||
             requestedRecordings.distinct().size!=requestedRecordings.size ||
             rows.map { it.autoReleaseDigest }.distinct().size!=rows.size) {
-            throw AutomaticIdentityAlreadyReserved()
+            val requestedIdentities=rows.flatMap(::recordingDigests).toSet()
+            val requestedReleaseDigests=rows.mapNotNull { it.autoReleaseDigest }.toSet()
+            val conflicting=items.values.filter { existing ->
+                existing.id in rows.map { it.id } ||
+                    recordingDigests(existing).any { it in requestedIdentities } ||
+                    existing.autoReleaseDigest in requestedReleaseDigests
+            }.groupingBy { it.phase }.eachCount()
+            throw AutomaticIdentityAlreadyReserved(conflicting)
         }
         val retained=LinkedHashMap(items)
         if(retained.size+rows.size>MAX_JOBS) {
@@ -273,6 +283,38 @@ internal class A3AcquisitionLedger(private val store:Store) {
             return@synchronized emptySet()
         val released=rows.filter { it.id in eligibleJobIds &&
             it.phase==Phase.REQUESTED }.map { it.id }.toSet()
+        if(released.isEmpty())return@synchronized emptySet()
+        val next=LinkedHashMap(items)
+        released.forEach { next.remove(it) }
+        commit(next)
+        released
+    }
+
+    /**
+     * Release explicitly failed automatic slots only when A3 proves their
+     * destination transaction left no public or uncertain URI behind. This
+     * keeps a fresh user tap retryable after a terminal pre-publication
+     * failure, while AVAILABLE, INTERRUPTED, RECONCILE and PUBLISHING work
+     * remain fenced against duplicate transfers.
+     */
+    fun releaseRetryableFailedAutomaticSlots(
+        batchJobIds:List<String>,eligibleJobIds:Set<String>,
+    ):Set<String> = synchronized(lock) {
+        if(batchJobIds.size !in 1..64 || batchJobIds.distinct().size!=batchJobIds.size ||
+            eligibleJobIds.isEmpty() || !batchJobIds.containsAll(eligibleJobIds))
+            return@synchronized emptySet()
+        val rows=batchJobIds.map { items[it] ?: return@synchronized emptySet() }
+        val batchId=rows.first().autoBatchId ?: return@synchronized emptySet()
+        if(rows.any { it.autoBatchId!=batchId || it.autoRecordingDigest==null ||
+                it.autoReleaseDigest==null } ||
+            items.values.count { it.autoBatchId==batchId }!=rows.size)
+            return@synchronized emptySet()
+        val released=rows.filter { row ->
+            row.id in eligibleJobIds && row.phase==Phase.FAILED &&
+                row.contentUri==null && row.byteCount==null &&
+                row.pendingContentUri==null && row.destinationUriAliases.isEmpty() &&
+                row.publishedByteDigest==null && !row.auxiliaryOnly
+        }.map { it.id }.toSet()
         if(released.isEmpty())return@synchronized emptySet()
         val next=LinkedHashMap(items)
         released.forEach { next.remove(it) }
@@ -590,19 +632,31 @@ internal class A3AcquisitionLedger(private val store:Store) {
      * A PUBLISHING row with a precommitted destination becomes RECONCILE, not
      * INTERRUPTED: provider visibility may have happened immediately before death. */
     fun interruptActiveOnColdStart():Int=synchronized(lock) {
-        val changed=items.mapValues { (_,row) ->
+        var releasedUnstarted=0
+        val changed=LinkedHashMap<String,Entry>()
+        items.forEach { (id,row) ->
             when {
+                // Automatic REQUESTED rows are committed before any search,
+                // login, or peer work starts. After process death there is no
+                // worker that can still use this reservation, and this phase
+                // cannot have published bytes. Drop only this proven-safe
+                // pre-transfer state so a fresh user action can retry it.
+                row.phase==Phase.REQUESTED && row.autoRecordingDigest!=null &&
+                    row.autoReleaseDigest!=null && row.pendingContentUri==null &&
+                    row.destinationUriAliases.isEmpty() && row.contentUri==null &&
+                    row.byteCount==null && row.publishedByteDigest==null &&
+                    !row.auxiliaryOnly -> releasedUnstarted++
                 row.phase==Phase.PUBLISHING && row.pendingContentUri!=null ->
-                    row.copy(phase=Phase.RECONCILE,contentUri=row.pendingContentUri,
+                    changed[id]=row.copy(phase=Phase.RECONCILE,contentUri=row.pendingContentUri,
                         byteCount=null,pendingContentUri=null)
                 row.phase in ACTIVE -> row.copy(phase=Phase.INTERRUPTED,
-                    contentUri=null,byteCount=null,pendingContentUri=null)
-                else -> row
+                    contentUri=null,byteCount=null,pendingContentUri=null).also { changed[id]=it }
+                else -> changed[id]=row
             }
         }
         val count=items.values.count { it.phase in ACTIVE }
-        if(count>0)commit(changed)
-        count
+        if(count>0 || releasedUnstarted>0)commit(changed)
+        count+releasedUnstarted
     }
 
     /** Requires a fresh explicit user action; no silent requery/re-download. */
