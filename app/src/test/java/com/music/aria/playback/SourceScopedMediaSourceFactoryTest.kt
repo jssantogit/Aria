@@ -6,7 +6,10 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.music.aria.data.model.AmsPreviewRatingEvidence
+import com.music.aria.data.model.Song
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +83,22 @@ class SourceScopedMediaSourceFactoryTest {
         assertTrue(!MediaItem.fromUri("file:///sdcard/Music/a.flac").isPreviewPlaybackBoundary())
         assertTrue(factory.createMediaSource(unmarked) is DeferredResolvedSourceMediaSource)
         assertEquals(0, sourceFactories)
+    }
+
+    @Test fun ratingEvidenceRoundTripsOnlyForAnActualScopedPreview() {
+        val evidence = AmsPreviewRatingEvidence("Test Album", 160_123L, "USABC2412345", 3)
+        val preview = Song("apple_music_web:br:song:123", "Test Track", "Test Artist", null,
+            isAudioPreview = true, amsPreviewRatingEvidence = evidence)
+        val roundTrip = preview.toMediaItem().toSong()
+        assertEquals(evidence, roundTrip.amsPreviewRatingEvidence)
+        assertNull(roundTrip.durationText)
+        assertNull(roundTrip.albumName)
+        assertNull(preview.copy(videoId = "not-an-ams-route").toMediaItem().toSong().amsPreviewRatingEvidence)
+        val item = preview.toMediaItem()
+        val unmarked = item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon()
+            .setExtras(Bundle(item.mediaMetadata.extras!!).apply { remove("bitchord.audioPreview") })
+            .build()).build()
+        assertNull(unmarked.toSong().amsPreviewRatingEvidence)
     }
 
     @Test fun localAndUnrelatedItemsPreserveDefaultFactory() {

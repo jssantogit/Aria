@@ -17,8 +17,13 @@ class AmsDetailPreviewProjectionTest {
     }
 
     @Test fun searchPreviewRequiresExactAmsIdentityAndEvidence() {
-        val row = AppleEditorialTrackSearchRow("apple_music_web:br:song:123","Track","Artist",null,null,180000L,hasAudioPreview=true)
-        assertTrue(requireNotNull(amsSearchPreviewSong(row)).isAudioPreview)
+        val row = AppleEditorialTrackSearchRow("apple_music_web:br:song:123","Track","Artist",null,null,180000L,
+            hasAudioPreview=true, recordingIsrc="USABC2412345", albumTitle="Album", trackNumber=2)
+        val sample = requireNotNull(amsSearchPreviewSong(row))
+        assertTrue(sample.isAudioPreview)
+        assertEquals(AmsPreviewRatingEvidence("Album",180000L,"USABC2412345",2), sample.amsPreviewRatingEvidence)
+        assertNull(sample.durationText)
+        assertNull(sample.albumName)
         assertNull(amsSearchPreviewSong(row.copy(hasAudioPreview=false)))
         assertNull(amsSearchPreviewSong(row.copy(key="itunes:br:song:123")))
     }

@@ -3856,6 +3856,7 @@ private fun AriaApp(
                 Modifier.hazeSource(playerOverflowMenuHaze)
             else Modifier,
         )) {
+        com.music.aria.ui.screens.AmsPreviewRatingPresentation(displayedSong) {
         NowPlayingScreen(
             song = displayedSong,
             playedBy = playedBy,
@@ -4134,6 +4135,7 @@ private fun AriaApp(
                 }
             },
         )
+        }
         val previewRatingLabel = com.music.aria.ui.screens.amsPreviewRatingLabel(displayedSong)
         if (localRatingDialogOpen && previewRatingLabel != null) {
             com.music.aria.ui.screens.CanonicalMetadataRecordingRatingDialog(

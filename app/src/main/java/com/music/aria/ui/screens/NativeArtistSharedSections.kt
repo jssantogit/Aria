@@ -262,10 +262,10 @@ internal fun NativeArtistInformationalTrackRow(
     onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     recordingRatingId: String? = null,
+    fallbackRecordingRatingId: String? = null,
 ) {
-    val rating = recordingRatingId?.let {
-        com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
-    }
+    val ratings = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId
+    val rating = recordingRatingId?.let(ratings::get) ?: fallbackRecordingRatingId?.let(ratings::get)
     NativeDetailTrackRowLayout(
         onClick = onClick,
         onLongPress = onLongPress,
@@ -299,6 +299,7 @@ internal fun NativeArtistSourceMetadataTracksSection(
     ranked: Boolean = false,
     onTrackHold: ((NativeMetadataTrack) -> Unit)? = null,
     onTrackClick: ((NativeMetadataTrack) -> Unit)? = null,
+    localRatingIds: Map<String, String> = emptyMap(),
 ) {
     val shown = tracks.filter { track ->
         query.isBlank() || track.title.contains(query, ignoreCase = true) ||
@@ -314,6 +315,7 @@ internal fun NativeArtistSourceMetadataTracksSection(
         NativeArtistInformationalTrackRow(
             title = track.title,
             recordingRatingId = track.key.takeIf { it.startsWith("apple_music_web:") },
+            fallbackRecordingRatingId = localRatingIds[track.key],
             subtitle = if (ranked) track.releaseCaption else track.credit,
             palette = palette,
             onClick = onTrackClick?.let { open -> { open(track) } },

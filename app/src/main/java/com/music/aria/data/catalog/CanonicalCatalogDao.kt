@@ -43,6 +43,10 @@ internal data class RatingBackupLocalRow(
     val path: String,
     val releaseId: String?,
     val releaseTitle: String?,
+    val trackTitle: String? = null,
+    val trackArtist: String? = null,
+    val durationMs: Long? = null,
+    val trackNumber: Int? = null,
 )
 
 internal data class CanonicalRatingAssetRow(
@@ -2572,11 +2576,16 @@ internal interface CanonicalCatalogDao {
     ): List<CanonicalLocalRow>
 
     @Query("""
-        SELECT asset.recordingId, asset.path, album.id AS releaseId, album.title AS releaseTitle
+        SELECT asset.recordingId, asset.path, album.id AS releaseId, album.title AS releaseTitle,
+               recording.title AS trackTitle, recording.artistDisplay AS trackArtist,
+               recording.durationMs AS durationMs, releaseTrack.trackNumber AS trackNumber
         FROM catalog_media_asset AS asset
+        INNER JOIN catalog_recording AS recording ON recording.id = asset.recordingId
         LEFT JOIN catalog_release_track_source AS membership
             ON membership.recordingId = asset.recordingId AND membership.provider = 'local-tags'
         LEFT JOIN catalog_release AS album ON album.id = membership.releaseId
+        LEFT JOIN catalog_release_track AS releaseTrack
+            ON releaseTrack.recordingId = recording.id AND releaseTrack.releaseId = album.id
         WHERE asset.provider = 'local-mediastore' AND asset.path IS NOT NULL
     """)
     suspend fun ratingBackupLocalRows(): List<RatingBackupLocalRow>

@@ -1130,6 +1130,7 @@ internal fun DetailScreen(
                 item(key = "source-artist-tracks") {
                     NativeArtistSourceMetadataTracksSection(metadataTracks, query, palette,
                         ranked = sourceArtistTracksRanked, onTrackHold = onMetadataTrackHold,
+                        localRatingIds = amsLocalRecordingIds,
                         onTrackClick = if (metadataPlayableSongs.isEmpty() && onMetadataLibraryPlay == null) onMetadataTrackOpenAlbum else ({ track ->
                             val index = metadataTracks.indexOf(track)
                             if (index in metadataPlayableSongs || onMetadataLibraryPlay != null) playMetadataRow(index)

@@ -1,5 +1,6 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.data.model.AmsPreviewRatingEvidence
 import com.music.aria.data.model.BrowseType
 import com.music.aria.data.model.DetailPage
 import com.music.aria.data.model.Song
@@ -28,7 +29,9 @@ internal fun amsDetailPreviewSongs(page: DetailPage, tracks: List<NativeMetadata
             thumbnailUrl=track.artworkUri ?: page.thumbnailUrl,
             albumId=page.browseId.takeIf { page.type == BrowseType.ALBUM },
             albumName=page.title.takeIf { page.type == BrowseType.ALBUM },
-            isAudioPreview=true)
+            isAudioPreview=true, amsPreviewRatingEvidence=AmsPreviewRatingEvidence(
+                track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber,
+            ))
     }.toMap()
 }
 
@@ -48,7 +51,9 @@ internal fun amsSearchPreviewSong(row: AppleEditorialTrackSearchRow): Song? {
                 album.storefront == route.storefront &&
                     album.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM
             } == true
-        },isAudioPreview=true)
+        },isAudioPreview=true,amsPreviewRatingEvidence=row.amsRatingEvidence ?: AmsPreviewRatingEvidence(
+            row.albumTitle, row.durationMs, row.recordingIsrc, row.trackNumber,
+        ))
 }
 
 internal fun amsHeldPreviewSong(track: NativeMetadataTrack, parent: String?): Song? {
@@ -58,7 +63,9 @@ internal fun amsHeldPreviewSong(track: NativeMetadataTrack, parent: String?): So
     return Song(videoId=route.scopedId,title=track.title,artist=track.credit.orEmpty(),
         thumbnailUrl=track.artworkUri,albumId=page.browseId.takeIf {
             page.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM
-        },isAudioPreview=true)
+        },isAudioPreview=true,amsPreviewRatingEvidence=AmsPreviewRatingEvidence(
+            track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber,
+        ))
 }
 
 /** Editorial card membership is revalidated by the caller before use. */
@@ -67,7 +74,9 @@ internal fun amsShelfPreviewSong(card: ShelfItem): Song? {
     if (!card.hasAudioPreview || card.videoId != null || card.title.isBlank() ||
         appleMusicWebVerifiedRouteUrl(card.appleStoreUrl, route.scopedId) == null) return null
     return Song(videoId=route.scopedId,title=card.title,artist=card.subtitle,
-        thumbnailUrl=card.thumbnailUrl,isAudioPreview=true)
+        thumbnailUrl=card.thumbnailUrl,isAudioPreview=true,amsPreviewRatingEvidence=AmsPreviewRatingEvidence(
+            null, card.recordingDurationMs, card.recordingIsrc, null,
+        ))
 }
 
 /** Collection actions reuse the same ordered sample subset as the detail hero.

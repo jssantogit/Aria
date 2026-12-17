@@ -2,10 +2,17 @@ package com.music.aria.data.stats
 
 import android.app.Application
 import androidx.room.Room
+import com.music.aria.data.catalog.CanonicalCatalogDatabase
+import com.music.aria.data.catalog.ExternalIdentityEntity
+import com.music.aria.data.catalog.MediaAssetEntity
+import com.music.aria.data.catalog.RecordingEntity
 import com.music.aria.data.catalog.RatingBackupLocalRow
 import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.data.listening.RoomRecordingRatingStore
+import com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository
+import com.music.aria.ui.screens.CatalogLibraryTrackReference
 import com.music.aria.ui.screens.MY_RATINGS_VISIBLE_LIMIT
+import java.net.URLEncoder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -89,6 +96,59 @@ class RatingsBackupRoomTest {
             assertEquals(false, visible.hasMore)
         } finally {
             db.close()
+        }
+    }
+
+    @Test fun verifiedSymfoniumPathProjectsExistingRatingToAmsWithoutLinkingPlayback() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        try {
+            val path = "Music/Test/Library/Rock/Test Artist/Test Album/03 Test Track.mp3"
+            val document = URLEncoder.encode("primary:$path", "UTF-8").replace("+", "%20")
+            val backup = """[{"providerId":6,"providerUuid":"synthetic","songs":[
+                {"externalId":"content://com.android.externalstorage.documents/tree/primary%3AMusic/document/$document","file":"$path","userRating":9}
+                ],"albums":[],"artists":[],"genres":[]}]"""
+            val dao = catalog.catalogDao()
+            suspend fun seed(id: String, artist: String = "Unknown Artist") {
+                dao.upsertRecording(RecordingEntity(id, "03 Test Track", artist, 160_000L))
+                dao.upsertMediaAsset(MediaAssetEntity("$id-file", id, "local-mediastore", id,
+                    "content://media/audio/$id", "/storage/emulated/0/$path", null, 10L, null))
+            }
+            seed("local")
+            val parsed = RatingsBackupFormat.decode(backup)
+            val index = RatingsBackupFormat.LocalIndex(dao.ratingBackupLocalRows())
+            assertEquals(1, RatingsBackup.apply(listening, parsed, index, 100L).imported)
+            assertEquals(1, RatingsBackup.apply(listening, parsed, index, 200L).unchanged)
+
+            val repo = CatalogLibraryLocalIdentityRepository(catalog)
+            val reference = CatalogLibraryTrackReference(
+                "apple_music_web", "apple_music_web:br:song:123", "Test Track", "Test Artist",
+                durationMs = 160_000L, albumTitle = "Test Album", trackNumber = 3,
+            )
+            assertNull(repo.resolveCollection(listOf(reference)).single())
+            val resolved = repo.resolveAmsRatingCollection(listOf(reference)).single()!!
+            assertEquals("local", resolved)
+            assertEquals(4.5, listening.recordingRatingDao().current(resolved)!!.ratingValue, 0.0)
+            assertEquals(1, listening.recordingRatingDao().history("local").size)
+            assertNull(dao.entityIdForExternalIdentity("apple_music_web", "recording", reference.externalId))
+            assertNull(repo.resolveAmsRatingCollection(listOf(reference.copy(albumTitle = null))).single())
+            assertNull(repo.resolveAmsRatingCollection(listOf(reference.copy(durationMs = 180_000L))).single())
+
+            // A different known provider identity disallows fallback even when
+            // there is only one path candidate with an already-imported rating.
+            dao.upsertRecording(RecordingEntity("other", "Other Track", "Test Artist", 160_000L))
+            dao.upsertExternalIdentity(ExternalIdentityEntity(
+                "apple_music_web", "recording", reference.externalId, "other",
+            ))
+            assertNull(repo.resolveAmsRatingCollection(listOf(reference)).single())
+            val unclaimed = reference.copy(externalId = "apple_music_web:br:song:456")
+            seed("duplicate")
+            assertNull(repo.resolveAmsRatingCollection(listOf(unclaimed)).single())
+            assertEquals(4.5, listening.recordingRatingDao().current("local")!!.ratingValue, 0.0)
+        } finally {
+            catalog.close()
+            listening.close()
         }
     }
 
