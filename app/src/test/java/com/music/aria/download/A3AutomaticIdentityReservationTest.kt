@@ -35,6 +35,10 @@ class A3AutomaticIdentityReservationTest {
         assertFalse(store.raw!!.contains("Magnetic"))
         assertFalse(store.raw!!.contains("SUPER REAL ME"))
         assertFalse(store.raw!!.contains("recording-1"))
+        // REQUESTED is safe to release on cold start; once SEARCHING is
+        // committed the process may have contacted a provider and its HMAC
+        // identity must remain fenced.
+        firstProcess.advance(first,A3AcquisitionLedger.Phase.SEARCHING)
         val next=A3AcquisitionLedger(store)
         next.interruptActiveOnColdStart()
         assertEquals(A3AcquisitionLedger.Phase.INTERRUPTED,
@@ -217,6 +221,7 @@ class A3AutomaticIdentityReservationTest {
         val store=Store()
         val ledger=A3AcquisitionLedger(store)
         ledger.reserveAutomaticBatch(listOf(slot(first)))
+        ledger.advance(first,A3AcquisitionLedger.Phase.SEARCHING)
         val restarted=A3AcquisitionLedger(store)
         restarted.interruptActiveOnColdStart()
         assertFalse(restarted.releaseUntransferredAutomaticBatch(listOf(first)))
@@ -261,6 +266,7 @@ class A3AutomaticIdentityReservationTest {
         val store=Store()
         val original=A3AcquisitionLedger(store)
         original.reserveAutomaticBatch(listOf(slot(first)))
+        original.advance(first,A3AcquisitionLedger.Phase.SEARCHING)
         val cold=A3AcquisitionLedger(store)
         cold.interruptActiveOnColdStart()
         try {
