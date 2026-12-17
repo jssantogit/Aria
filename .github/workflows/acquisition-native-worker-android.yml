@@ -48,7 +48,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Generate owned real-codec audio fixtures
         run: |
-          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          if ! command -v ffmpeg >/dev/null || ! command -v nasm >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg nasm; fi
           bash scripts/generate_acquisition_tag_fixtures.sh
       - name: Locate preinstalled Android SDK
         shell: bash

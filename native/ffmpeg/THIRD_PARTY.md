@@ -4,6 +4,7 @@
 statically links only the encoders needed by the Android conversion feature.
 The release APK includes the resulting `libffmpegJNI.so` for the supported
 Android ABIs. Source archives are not committed to this repository.
+A local Android build requires the NDK and NASM; x86_64 is built with x86 assembly enabled so every linked symbol is defined.
 
 | Component | Version | Source | License |
 | --- | --- | --- | --- |

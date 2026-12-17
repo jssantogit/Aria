@@ -56,6 +56,9 @@ jobs:
           SDKMANAGER_STATUS=${PIPESTATUS[1]}
           set -e
           test "$SDKMANAGER_STATUS" -eq 0
+      - name: Install NASM for x86_64 FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y nasm
+
       - name: Build bundled FFmpeg encoders for all shipped ABIs
         run: |
           sdkmanager --sdk_root="$ANDROID_HOME" --install "ndk;27.0.12077973" "cmake;3.22.1"

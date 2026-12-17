@@ -136,7 +136,7 @@ build_abi() {
         -L"$native_prefix/lib" \
         -Wl,--start-group -lavformat -lavcodec -lavfilter -lavutil \
           -lmp3lame -lvorbisenc -lvorbis -logg -lopus -Wl,--end-group -llog -lm \
-        -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,--gc-sections \
+        -static-libstdc++ -Wl,--no-undefined -Wl,--exclude-libs,ALL -Wl,--gc-sections \
         -Wl,-z,max-page-size=16384 -Wl,-soname,libffmpegJNI.so \
         -o "$out/libffmpegJNI.so"
     "$TC/llvm-strip$EXE" --strip-unneeded "$out/libffmpegJNI.so"
@@ -148,7 +148,7 @@ for abi in $ABIS; do
     case $abi in
         arm64-v8a) build_abi arm64-v8a aarch64-linux-android aarch64 armv8-a "" "" ;;
         armeabi-v7a) build_abi armeabi-v7a armv7a-linux-androideabi arm armv7-a "-mfpu=neon -mfloat-abi=softfp" "--enable-neon" ;;
-        x86_64) build_abi x86_64 x86_64-linux-android x86_64 x86-64 "" "--disable-x86asm" ;;
+        x86_64) build_abi x86_64 x86_64-linux-android x86_64 x86-64 "" "--enable-x86asm" ;;
         *) echo "unknown ABI $abi" >&2; exit 1 ;;
     esac
 done
