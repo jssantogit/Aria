@@ -33,10 +33,10 @@ class A0AcquisitionDiagnosticsTest {
     }
     @Test fun conversionDiagnosticsAreAllowlistedAndBounded() {
         val d=A0AcquisitionDiagnostics
-        val values=d.conversion(d.newScope(),d.Fault.STATE,
+        val values=d.conversion(d.newScope(),A0AcquisitionDiagnostics.Fault.STATE,
             com.music.aria.data.settings.DownloadConversionFormat.MP3,
-            d.ConversionSource.FLAC,320,elapsedMillis=Long.MAX_VALUE,
-            bytes=Long.MAX_VALUE,cover=d.ConversionCover.PRESENT)
+            A0AcquisitionDiagnostics.ConversionSource.FLAC,320,elapsedMillis=Long.MAX_VALUE,
+            bytes=Long.MAX_VALUE,cover=A0AcquisitionDiagnostics.ConversionCover.PRESENT)
         assertEquals(setOf("scope","stage","format","source","bitrate_kbps","elapsed_ms","bytes","cover","reason"),values.keys)
         assertEquals("320",values["bitrate_kbps"])
         assertEquals("86400000",values["elapsed_ms"])
@@ -54,10 +54,10 @@ class A0AcquisitionDiagnosticsTest {
     @Test fun libraryIndexDiagnosticsUseTypedStagesAndFaults() {
         val d=A0AcquisitionDiagnostics
         val scope=d.newScope()
-        d.detail(scope,d.Phase.LIBRARY_STEP,
-            stage=d.LibraryIndexStage.FAILED,reason=d.Fault.IO)
-        assertEquals("FAILED",d.LibraryIndexStage.FAILED.name)
-        assertEquals(d.Fault.IO,d.fault(IOException("private path")))
+        d.detail(scope,A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+            stage=A0AcquisitionDiagnostics.LibraryIndexStage.FAILED,reason=A0AcquisitionDiagnostics.Fault.IO)
+        assertEquals("FAILED",A0AcquisitionDiagnostics.LibraryIndexStage.FAILED.name)
+        assertEquals(A0AcquisitionDiagnostics.Fault.IO,d.fault(IOException("private path")))
     }
     @Test fun scopesArePositiveAndDistinctForSuccessiveAttempts() {
         val a=A0AcquisitionDiagnostics.newScope()
