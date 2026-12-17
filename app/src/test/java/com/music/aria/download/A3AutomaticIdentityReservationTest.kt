@@ -24,7 +24,7 @@ class A3AutomaticIdentityReservationTest {
         query:String="ILLIT - Magnetic",album:String?="SUPER REAL ME")=
         A3AcquisitionLedger.AutomaticSlot(id,recording,query,album)
 
-    @Test fun identitySurvivesProcessDeathAndBlocksDuplicateBeforeSocket() {
+    @Test fun activeReservationBlocksDuplicateButColdStartHistoryDoesNot() {
         val store=Store()
         val firstProcess=A3AcquisitionLedger(store)
         firstProcess.reserveAutomaticBatch(listOf(slot(first)))
@@ -35,17 +35,16 @@ class A3AutomaticIdentityReservationTest {
         assertFalse(store.raw!!.contains("Magnetic"))
         assertFalse(store.raw!!.contains("SUPER REAL ME"))
         assertFalse(store.raw!!.contains("recording-1"))
-        // REQUESTED is safe to release on cold start; once SEARCHING is
-        // committed the process may have contacted a provider and its HMAC
-        // identity must remain fenced.
+        // A cold-start interrupted row is historical evidence only. Preserve
+        // it, but require a current local-library proof before blocking a
+        // fresh explicit request.
         firstProcess.advance(first,A3AcquisitionLedger.Phase.SEARCHING)
         val next=A3AcquisitionLedger(store)
         next.interruptActiveOnColdStart()
         assertEquals(A3AcquisitionLedger.Phase.INTERRUPTED,
             next.get(first)?.phase)
-        try {next.reserveAutomaticBatch(listOf(slot(second)));fail("duplicate")}
-        catch(_:IllegalStateException) {}
-        assertEquals(1,next.all().size)
+        next.reserveAutomaticBatch(listOf(slot(second)))
+        assertEquals(2,next.all().size)
     }
 
     @Test fun differentProviderIdWithSameReleaseIdentityCannotDuplicate() {
@@ -100,13 +99,30 @@ class A3AutomaticIdentityReservationTest {
         assertEquals(2,A3AcquisitionLedger(store).all().size)
     }
 
-    @Test fun legacyFailedAutoReservationMustNeverBeEvicted() {
+    @Test fun failedHistoryDoesNotBlockFreshExplicitAcquisition() {
         val store=Store();val ledger=A3AcquisitionLedger(store)
         ledger.reserveAutomaticBatch(listOf(slot(first)))
         ledger.advance(first,A3AcquisitionLedger.Phase.FAILED)
-        try {A3AcquisitionLedger(store).reserveAutomaticBatch(
-            listOf(slot(second)));fail("failed auto is still a physical attempt")}
-        catch(_:IllegalStateException) {}
+        A3AcquisitionLedger(store).reserveAutomaticBatch(listOf(slot(second)))
+        assertEquals(A3AcquisitionLedger.Phase.FAILED,ledger.get(first)?.phase)
+        assertEquals(2,ledger.all().size)
+    }
+
+    @Test fun availableHistoricalReceiptDoesNotSubstituteForCurrentLibraryProof() {
+        val store=Store();val ledger=A3AcquisitionLedger(store)
+        ledger.reserveAutomaticBatch(listOf(slot(first)))
+        ledger.advance(first,A3AcquisitionLedger.Phase.SEARCHING)
+        ledger.advance(first,A3AcquisitionLedger.Phase.AWAITING_SELECTION)
+        ledger.advance(first,A3AcquisitionLedger.Phase.SELECTED)
+        ledger.advance(first,A3AcquisitionLedger.Phase.TRANSFERRING)
+        ledger.advance(first,A3AcquisitionLedger.Phase.STAGED)
+        ledger.advance(first,A3AcquisitionLedger.Phase.PUBLISHING)
+        ledger.available(first,"content://media/external/audio/media/42",12_345,"a".repeat(64))
+        val reopened=A3AcquisitionLedger(store)
+        reopened.reserveAutomaticBatch(listOf(slot(second)))
+        assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,reopened.get(first)?.phase)
+        assertNotNull(reopened.get(first)?.contentUri)
+        assertNotNull(reopened.get(second))
     }
 
     @Test fun malformedSaltOrIdentityFieldsCauseFailClosedRecovery() {

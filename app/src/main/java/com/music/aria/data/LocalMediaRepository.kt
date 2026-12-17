@@ -217,6 +217,13 @@ object LocalMediaRepository {
         // for — a content URI fails its id check on purpose, since most rows
         // here really are just local files with nothing to sync.
         val videoIdByUri = Downloads.saved.value.entries.associate { (id, uri) -> uri to id }
+        // A kept source file is deliberately not another playable library row.
+        // Match the exact provider identity across MediaStore/SAF URI aliases.
+        val auxiliaryUris=com.music.aria.download.A3AndroidAcquisitionLedger
+            .auxiliaryContentUris(context)
+        val auxiliaryIdentityKeys=auxiliaryUris.mapTo(mutableSetOf()) {
+            com.music.aria.download.A4LocalPhysicalIdentity.key(it)
+        }
         val mandatoryProjection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.DISPLAY_NAME,
@@ -329,6 +336,9 @@ object LocalMediaRepository {
                     if (!isInSelectedFolder(path, AppSettings.localMusicFolderUri.value)) continue
 
                     val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id).toString()
+                    if(contentUri in auxiliaryUris ||
+                        com.music.aria.download.A4LocalPhysicalIdentity.key(contentUri) in auxiliaryIdentityKeys)
+                        continue
                     val title = rawTitle.cleanTag()?.removeAudioExtension()
                         ?: displayName.substringBeforeLast('.').takeIf { it.isNotBlank() }
                         ?: "Track $id"

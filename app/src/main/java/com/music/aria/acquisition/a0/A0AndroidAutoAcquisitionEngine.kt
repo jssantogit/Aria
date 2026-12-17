@@ -1,6 +1,8 @@
 package com.music.aria.acquisition.a0
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Looper
 import com.music.aria.BuildConfig
 import com.music.aria.data.settings.AppSettings
@@ -13,6 +15,7 @@ import com.music.aria.download.A1DownloadDestinationPolicy
 import com.music.aria.download.A3AndroidAcquisitionLedger
 import com.music.aria.download.A3AcquisitionLedger
 import com.music.aria.download.A3AutomaticReservationScope
+import com.music.aria.download.A4CurrentLocalAssetProof
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import java.io.IOException
@@ -96,6 +99,39 @@ internal object A0AndroidAutoAcquisitionEngine {
         A0AutoDiscoveryCoordinator.Report(
             0,A0AutoBatchExecutor.Report(
                 List(size){A0AutoBatchExecutor.TrackStatus.MANUAL_REVIEW},0))
+
+    /** Historical Room identity edges or URIs that no longer open are not duplicates. */
+    private suspend fun hasReadableMusicBrainzLocalAsset(
+        context:Context,recordingMbid:String?,
+    ):Boolean = recordingMbid?.let {
+        hasReadableMusicBrainzLocalAsset(context,listOf(it))
+    } ?: false
+
+    private suspend fun hasReadableMusicBrainzLocalAsset(
+        context:Context,recordingMbids:List<String>,
+    ):Boolean {
+        val ids=recordingMbids.map { it.lowercase(java.util.Locale.ROOT) }.distinct()
+        if(ids.isEmpty())return false
+        val dao=CanonicalCatalogDatabase.get(context.applicationContext).catalogDao()
+        return dao.musicBrainzRecordingLocalAssetClaims(ids).any { claim ->
+            claim.provider=="local-mediastore" && isReadableLocalAudio(context,claim.uri)
+        }
+    }
+
+    private fun isReadableLocalAudio(context:Context,rawUri:String):Boolean = runCatching {
+        val uri=Uri.parse(rawUri)
+        A4CurrentLocalAssetProof.isPlayableMediaStoreAsset("local-mediastore",rawUri) {
+            context.contentResolver.openFileDescriptor(uri,"r")?.use { descriptor ->
+                if(descriptor.statSize<=0L)return@use false
+                val retriever=MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context,uri)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.let { it>0L }==true
+                }finally { runCatching { retriever.release() } }
+            }==true
+        }
+    }.getOrDefault(false)
 
     fun run(
         context:Context,
@@ -200,11 +236,12 @@ internal object A0AndroidAutoAcquisitionEngine {
                         withTimeoutOrNull(5_000L) {
                             val db=CanonicalCatalogDatabase.get(app)
                             val dao=db.catalogDao()
-                            val kind="verified-provider:apple_music_web"
                             val owner=dao.entityIdForExternalIdentity("apple_music_web","recording",native.slot.key)
-                            dao.localRecordingIdentityEvidence(kind,native.slot.key).isNotEmpty() ||
-                                (owner!=null && dao.browseAssetsForRecordingIds(
-                                    listOf("local-mediastore"),listOf(owner)).isNotEmpty())
+                            val indexed=owner?.let {
+                                dao.browseAssetsForRecordingIds(listOf("local-mediastore"),listOf(it))
+                            }.orEmpty()
+                            val assets=dao.mediaAssetsByIds(indexed.map { it.mediaAssetId }.distinct())
+                            assets.any { it.provider=="local-mediastore" && isReadableLocalAudio(app,it.uri) }
                         }
                     }
                 }catch(_:Exception) { null }
@@ -220,7 +257,13 @@ internal object A0AndroidAutoAcquisitionEngine {
                 ?:return A0AutoAcquisitionExecutor.CanonicalPreflight.UNAVAILABLE
             val current=try {
                 runBlocking {
-                    withTimeoutOrNull(5_000L) { reader.preflight(listOf(prepared)) }
+                    withTimeoutOrNull(5_000L) {
+                        val fresh=reader.preflight(listOf(prepared),includeHistoricalLocalClaims=false)
+                        if(fresh!=A0MusicBrainzAcquisitionCatalogReader.Preflight.READY) fresh
+                        else if(hasReadableMusicBrainzLocalAsset(app,prepared.intent.ids?.recordingMbid))
+                            A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM
+                        else A0MusicBrainzAcquisitionCatalogReader.Preflight.READY
+                    }
                 }
             }catch(_:Exception) { null }
             return when(current) {
@@ -238,7 +281,13 @@ internal object A0AndroidAutoAcquisitionEngine {
             val preflight=try {
                 runBlocking {
                     withTimeoutOrNull(5_000L) {
-                        catalogReader?.preflight(canonicalTracks)
+                        val fresh=catalogReader?.preflight(
+                            canonicalTracks,includeHistoricalLocalClaims=false)
+                        if(fresh!=A0MusicBrainzAcquisitionCatalogReader.Preflight.READY) fresh
+                        else if(hasReadableMusicBrainzLocalAsset(app,
+                                canonicalTracks.mapNotNull { it.intent.ids?.recordingMbid }))
+                            A0MusicBrainzAcquisitionCatalogReader.Preflight.LOCAL_ASSET_CLAIM
+                        else A0MusicBrainzAcquisitionCatalogReader.Preflight.READY
                     }
                 }
             }catch(_:Exception) { null }

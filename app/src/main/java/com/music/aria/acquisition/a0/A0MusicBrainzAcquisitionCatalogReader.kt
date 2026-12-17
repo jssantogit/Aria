@@ -628,10 +628,13 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
     enum class Preflight { READY, STALE_TARGET, LOCAL_ASSET_CLAIM }
 
     /** Re-read exact edition slots after the queue wait, before any reservation
-     * or peer request. An existing local identity claim blocks a duplicate,
-     * even if its URI is stale: storage reconciliation belongs to the library.
-     * This does not assert that the asset is readable or of the requested master. */
-    suspend fun preflight(tracks:List<PreparedTrack>):Preflight {
+     * or peer request. The optional claim check is for non-Android callers;
+     * Android acquisition performs a fresh readable-audio check on each local
+     * MediaStore URI instead of treating a historical Room link as proof. */
+    suspend fun preflight(
+        tracks:List<PreparedTrack>,
+        includeHistoricalLocalClaims:Boolean=true,
+    ):Preflight {
         if(tracks.isEmpty())return Preflight.READY
         val recordings=ArrayList<String>(tracks.size)
         for(track in tracks) {
@@ -648,7 +651,8 @@ internal class A0MusicBrainzAcquisitionCatalogReader(
             if(!track.matchesFresh(fresh))return Preflight.STALE_TARGET
             recordings.add(recording.lowercase(Locale.ROOT))
         }
-        if(dao.musicBrainzRecordingLocalAssetClaims(recordings.distinct()).isNotEmpty())
+        if(includeHistoricalLocalClaims &&
+            dao.musicBrainzRecordingLocalAssetClaims(recordings.distinct()).isNotEmpty())
             return Preflight.LOCAL_ASSET_CLAIM
         return Preflight.READY
     }

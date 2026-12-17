@@ -55,10 +55,12 @@ class A3AcquisitionLedgerTest {
         assertNull(restarted.publishedNativeRequest(A3AcquisitionLedger.NativeTarget(
             "apple_music_web:br:album:102",target.slotKey,1,2)))
         assertFalse(restarted.matchesPublishedRecording(id1,"11111111-1111-4111-8111-111111111111"))
-        try {
-            restarted.reserveAutomaticBatch(listOf(slot.copy(id=id2)))
-            fail("native identity must retain duplicate fence")
-        } catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+        // The receipt remains provenance, not proof that a playable asset is
+        // still indexed and readable. Android's current-library preflight owns
+        // that decision; do not erase this history row to permit retry.
+        restarted.reserveAutomaticBatch(listOf(slot.copy(id=id2)))
+        assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,restarted.get(id1)?.phase)
+        assertNotNull(restarted.get(id2))
     }
 
     @Test fun nativeTargetCannotMixStorefrontsOrInventMusicBrainzIdentity() {

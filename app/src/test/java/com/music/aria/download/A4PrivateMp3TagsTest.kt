@@ -81,6 +81,39 @@ class A4PrivateMp3TagsTest {
         assertEquals("2024-03-25",value(frames.getValue("TDRC")))
         assertArrayEquals(raw,source.file.readBytes())
     }
+    @Test fun convertedMp3CarriesPortableLyricsAndArtworkInTheActualId3File() {
+        val lrc="[00:01.00]line one\n[00:04.00]line two"
+        val enhanced="[00:01.00]<00:01.00>line <00:01.40>one"
+        val cover=byteArrayOf(0xff.toByte(),0xd8.toByte(),0xff.toByte(),0xe0.toByte(),1,2,3)
+        val result=A4PrivateMp3Tags.prepare(receipt(audio),"mp3",reference,
+            artwork=cover,artworkMime="image/jpeg",
+            lyrics=LyricsTag.Embeddable(lrc,enhanced))!!
+        val (frames,payload)=parsed(result.file.readBytes())
+        assertArrayEquals(audio,payload)
+        val uslt=frames.getValue("USLT")
+        assertEquals("eng",uslt.copyOfRange(1,4).toString(Charsets.US_ASCII))
+        assertEquals(lrc,uslt.copyOfRange(6,uslt.size).toString(Charsets.UTF_16))
+        assertTrue(frames.containsKey("TXXX"))
+        val apic=frames.getValue("APIC")
+        assertTrue(apic.toList().windowed(cover.size).any { it==cover.toList() })
+    }
+
+    @Test fun losslessSourceArtworkIsReadFromItsEmbeddedFlacPictureBlock() {
+        val picture=byteArrayOf(0xff.toByte(),0xd8.toByte(),0xff.toByte(),0xe0.toByte(),9,8,7)
+        fun be32(value:Int)=byteArrayOf((value ushr 24).toByte(),(value ushr 16).toByte(),
+            (value ushr 8).toByte(),value.toByte())
+        val mime="image/jpeg".toByteArray(Charsets.US_ASCII)
+        val block=be32(3)+be32(mime.size)+mime+be32(0)+ByteArray(16)+
+            be32(picture.size)+picture
+        val flac="fLaC".toByteArray(Charsets.US_ASCII)+byteArrayOf(0,0,0,34)+ByteArray(34)+
+            byteArrayOf(0x86.toByte(),(block.size ushr 16).toByte(),
+                (block.size ushr 8).toByte(),block.size.toByte())+block+ByteArray(64)
+        val source=directory.newFile("source.flac").apply { writeBytes(flac) }
+        val artwork=checkNotNull(A5SourceMediaMetadata.artwork(source))
+        assertEquals("image/jpeg",artwork.mime)
+        assertArrayEquals(picture,artwork.bytes)
+    }
+
     @Test fun unsupportedTagFlagsRetainOriginal() {
         val source=receipt(tag(3,128,frame("TIT2",byteArrayOf(0,65),3)))
         assertNull(A4PrivateMp3Tags.prepare(source,"mp3",reference))

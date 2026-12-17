@@ -38,6 +38,7 @@ internal object A4PrivateFlacTags {
         reference: A4CatalogAcquisitionReference,
         artwork: ByteArray? = null,
         artworkMime: String? = null,
+        lyrics: LyricsTag.Embeddable? = null,
         isCancelled: () -> Boolean = { false },
     ): Prepared? {
         if (!extension.equals("flac", true)) return null
@@ -77,7 +78,8 @@ internal object A4PrivateFlacTags {
                 }
                 if (blocks.count { it.type == 4 } > 1) throw Unsupported()
                 val index = blocks.indexOfFirst { it.type == 4 }
-                val normalized = Block(4, comments(blocks.getOrNull(index)?.data,fields))
+                val normalized = Block(4, comments(blocks.getOrNull(index)?.data,
+                    fieldsWithLyrics(fields,lyrics)))
                 if (index >= 0) blocks[index] = normalized else blocks.add(normalized)
                 if (artwork != null && artwork.isNotEmpty() && artwork.size <= 2 * 1024 * 1024) {
                     blocks.removeAll { it.type == 6 }
@@ -159,14 +161,28 @@ internal object A4PrivateFlacTags {
         reference: A4CatalogAcquisitionReference,
         artwork: ByteArray? = null,
         artworkMime: String? = null,
+        lyrics: LyricsTag.Embeddable? = null,
     ): ByteArray? {
         val fields=canonicalFields(reference)?.toMutableMap() ?:return null
+        fields.putAll(fieldsWithLyrics(emptyMap(),lyrics))
         if (artwork != null && artwork.isNotEmpty() && artwork.size <= 2 * 1024 * 1024) {
             fields["METADATA_BLOCK_PICTURE"] = listOf(
                 Base64.getEncoder().encodeToString(pictureBlock(artwork, artworkMime)))
         }
         if(existing.size>MAX_METADATA)return null
         return try { comments(existing,fields) } catch(_:Unsupported) { null }
+    }
+
+    private fun fieldsWithLyrics(
+        fields:Map<String,List<String>>,
+        lyrics:LyricsTag.Embeddable?,
+    ):Map<String,List<String>> = fields.toMutableMap().apply {
+        lyrics?.plain?.takeIf { it.isNotBlank() && it.length<=64_000 }?.let {
+            this["LYRICS"]=listOf(it)
+        }
+        lyrics?.enhanced?.takeIf { it.isNotBlank() && it.length<=128_000 }?.let {
+            this["ARIA_LYRICS"]=listOf(it)
+        }
     }
 
     private fun pictureBlock(image:ByteArray,mime:String?):ByteArray {

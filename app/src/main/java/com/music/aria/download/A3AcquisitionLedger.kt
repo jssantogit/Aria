@@ -135,11 +135,11 @@ internal class A3AcquisitionLedger(private val store:Store) {
     /**
      * Reserve ALL canonical slots before Soulseek discovery or authentication.
      * The same single A3 commit records both fingerprints and their opaque
-     * future job IDs. A process crash cannot leave an unindexed published
-     * artifact that a newly generated request could unknowingly repeat.
-     *
-     * Includes failed/interrupted slots: without proving A2 rolled back, a
-     * previous attempt is NOT permission for an unattended re-download.
+     * future job IDs. Existing in-flight work remains fenced. Historical
+     * receipts are not proof that a playable local asset still exists: the
+     * caller's A4/library preflight is the gate for a confirmed local copy.
+     * FAILED, INTERRUPTED, RECONCILE and AVAILABLE history therefore cannot
+     * by themselves prevent a fresh explicit acquisition.
      */
     fun reserveAutomaticBatch(
         requests:List<AutomaticSlot>,
@@ -192,8 +192,9 @@ internal class A3AcquisitionLedger(private val store:Store) {
                 }.distinct().filterNot { it==fingerprint(salt,"recording",slot.recordingId) },
             )
         }
-        val existingRecordings=items.values.flatMap(::recordingDigests).toSet()
-        val existingReleases=items.values.mapNotNull { it.autoReleaseDigest }.toSet()
+        val activeRows=items.values.filter { it.phase in ACTIVE }
+        val existingRecordings=activeRows.flatMap(::recordingDigests).toSet()
+        val existingReleases=activeRows.mapNotNull { it.autoReleaseDigest }.toSet()
         val requestedRecordings=rows.flatMap(::recordingDigests)
         if(rows.any { it.id in items ||
             recordingDigests(it).any { digest -> digest in existingRecordings } ||
@@ -202,7 +203,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
             rows.map { it.autoReleaseDigest }.distinct().size!=rows.size) {
             val requestedIdentities=rows.flatMap(::recordingDigests).toSet()
             val requestedReleaseDigests=rows.mapNotNull { it.autoReleaseDigest }.toSet()
-            val conflicting=items.values.filter { existing ->
+            val conflicting=activeRows.filter { existing ->
                 existing.id in rows.map { it.id } ||
                     recordingDigests(existing).any { it in requestedIdentities } ||
                     existing.autoReleaseDigest in requestedReleaseDigests

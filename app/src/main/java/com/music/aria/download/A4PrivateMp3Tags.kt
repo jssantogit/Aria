@@ -30,6 +30,7 @@ internal object A4PrivateMp3Tags {
         reference: A4CatalogAcquisitionReference,
         artwork: ByteArray? = null,
         artworkMime: String? = null,
+        lyrics: LyricsTag.Embeddable? = null,
         isCancelled: () -> Boolean = { false },
     ): A4PrivateFlacTags.Prepared? {
         if (!extension.equals("mp3",true)) return null
@@ -86,6 +87,7 @@ internal object A4PrivateMp3Tags {
                 val replace=fields.keys.toMutableSet()
                 if (artwork != null && artwork.isNotEmpty() && artwork.size <= 2 * 1024 * 1024)
                     replace.add("APIC")
+                if (lyrics?.plain?.isNotBlank() == true) replace.add("USLT")
                 if(version==3 && "TYER" in fields) replace.addAll(listOf("TDAT","TIME","TRDA"))
                 val frames=ByteArrayOutputStream()
                 var at=0
@@ -133,6 +135,22 @@ internal object A4PrivateMp3Tags {
                     frames.write(encodeSize(picture.size,version==4))
                     frames.write(byteArrayOf(0,0))
                     frames.write(picture)
+                }
+                lyrics?.plain?.takeIf { it.isNotBlank() && it.length <= 64_000 }?.let { plain ->
+                    val payload=byteArrayOf(1)+"eng".toByteArray(Charsets.US_ASCII)+
+                        byteArrayOf(0,0)+plain.toByteArray(Charsets.UTF_16)
+                    frames.write("USLT".toByteArray(Charsets.US_ASCII))
+                    frames.write(encodeSize(payload.size,version==4))
+                    frames.write(byteArrayOf(0,0))
+                    frames.write(payload)
+                }
+                lyrics?.enhanced?.takeIf { it.isNotBlank() && it.length <= 128_000 }?.let { enhanced ->
+                    val payload=byteArrayOf(1)+"ARIA_LYRICS".toByteArray(Charsets.UTF_16)+
+                        byteArrayOf(0,0)+enhanced.toByteArray(Charsets.UTF_16)
+                    frames.write("TXXX".toByteArray(Charsets.US_ASCII))
+                    frames.write(encodeSize(payload.size,version==4))
+                    frames.write(byteArrayOf(0,0))
+                    frames.write(payload)
                 }
                 if(frames.size()>MAX_TAG) throw Unsupported()
                 val file=File.createTempFile("a0-",".partial",source.file.parentFile)

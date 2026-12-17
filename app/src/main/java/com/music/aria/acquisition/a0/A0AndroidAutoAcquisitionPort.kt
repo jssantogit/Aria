@@ -17,6 +17,14 @@ import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Real Android receipt validation + transactional publication half of #184.
@@ -61,6 +69,8 @@ internal class A0AndroidAutoAcquisitionPort(
             reservedAutomatic=reservedAutomatic)
     }
     private val closed=AtomicBoolean(false)
+    private val metadataScope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    @Volatile private var lyricsLookup:Deferred<com.music.aria.download.LyricsTag.Embeddable?>?=null
     private val scratchRoot by lazy {
         A0AutoScratchRecovery.privateDirectory(app.cacheDir)
     }
@@ -132,6 +142,13 @@ internal class A0AndroidAutoAcquisitionPort(
         requireWorker()
         if(revoked(isCancelled))throw IOException("Soulseek auto session revoked")
         requireCanonicalCurrent()
+        if(conversionOptionsSnapshot.enabled && lyricsLookup==null) {
+            sourceSong?.let { track ->
+                lyricsLookup=metadataScope.async {
+                    com.music.aria.download.LyricsTag.forTrack(track)
+                }
+            }
+        }
         A0AcquisitionDiagnostics.emit(diagnosticScope,
             A0AcquisitionDiagnostics.Phase.A3_FETCH)
         job.beginTransfer()
@@ -261,12 +278,17 @@ internal class A0AndroidAutoAcquisitionPort(
                     throw IOException("A4 catalog publication reference not durable")
                 }
                 val extension=safeName.substringAfterLast('.')
-                conversionArtwork=sourceSong?.copy(
-                    title=finalReference.title,
-                    artist=finalReference.artist,
-                    albumName=finalReference.album,
-                    thumbnailUrl=finalReference.artworkUri,
-                )?.let { track -> runCatching { MediaTagger.artworkFor(app,track) }.getOrNull() }
+                conversionArtwork=sourceSong?.let { source ->
+                    source.copy(
+                        title=finalReference.title,
+                        artist=finalReference.artist,
+                        albumName=finalReference.album,
+                        thumbnailUrl=finalReference.artworkUri ?: source.thumbnailUrl,
+                    )
+                }?.let { track -> runCatching { MediaTagger.artworkFor(app,track) }.getOrNull() }
+                    ?:runCatching {
+                        com.music.aria.download.A5SourceMediaMetadata.artwork(receipt.file)
+                    }.getOrNull()
                 preparedTags=when {
                     extension.equals("flac",true) -> com.music.aria.download.A4PrivateFlacTags.prepare(
                         receipt,extension,finalReference,conversionArtwork?.bytes,
@@ -298,7 +320,15 @@ internal class A0AndroidAutoAcquisitionPort(
                 val options=conversionOptionsSnapshot
                 conversionOptions=options
                 val sourceIsLossless=extension.equals("flac",true) || extension.equals("wav",true)
+                val sourceLyrics=if(options.enabled && sourceIsLossless) runCatching {
+                    com.music.aria.download.A5SourceMediaMetadata.embeddedLyrics(
+                        sourcePreparedTags?.file ?: receipt.file)
+                }.getOrNull() else null
                 if(options.enabled && sourceIsLossless) {
+                    val fetchedLyrics=runCatching {
+                        runBlocking { withTimeoutOrNull(30_500L) { lyricsLookup?.await() } }
+                    }.getOrNull()
+                    val conversionLyrics=fetchedLyrics ?: sourceLyrics
                     val conversionSource=if(extension.equals("flac",true))
                         A0AcquisitionDiagnostics.ConversionSource.FLAC
                     else A0AcquisitionDiagnostics.ConversionSource.PCM_WAV
@@ -336,6 +366,7 @@ internal class A0AndroidAutoAcquisitionPort(
                         rawConvertedFile=raw.file
                         val tagged=A5PlatformAudioConversion.tag(
                             raw,options.format,finalReference,conversionArtwork,
+                            lyrics=conversionLyrics,
                             onStage={ stage,elapsed ->
                                 conversionStage=stage
                                 A0AcquisitionDiagnostics.conversion(diagnosticScope,stage,
@@ -553,6 +584,7 @@ internal class A0AndroidAutoAcquisitionPort(
 
     override fun finish() {
         if(!closed.compareAndSet(false,true))return
+        metadataScope.cancel()
         try {transport.cancel()}finally{job.finish()}
     }
 }

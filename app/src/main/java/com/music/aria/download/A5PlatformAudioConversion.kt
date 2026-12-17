@@ -141,6 +141,7 @@ internal object A5PlatformAudioConversion {
         format: DownloadConversionFormat,
         reference: A4CatalogAcquisitionReference,
         artwork: MediaTagger.Artwork?,
+        lyrics: LyricsTag.Embeddable? = null,
         onStage: (Stage, Long) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean,
     ): Output {
@@ -149,11 +150,11 @@ internal object A5PlatformAudioConversion {
             output.file,output.bytes,output.sha256,output.extension)
         val prepared=when(format) {
             DownloadConversionFormat.MP3 -> A4PrivateMp3Tags.prepare(
-                receipt,output.extension,reference,artwork?.bytes,artwork?.mime,isCancelled)
+                receipt,output.extension,reference,artwork?.bytes,artwork?.mime,lyrics,isCancelled)
             DownloadConversionFormat.VORBIS_OGG,DownloadConversionFormat.OPUS ->
                 A4PrivateOggTags.prepare(receipt,output.extension,reference,
-                    artwork?.bytes,artwork?.mime,isCancelled)
-            DownloadConversionFormat.AAC_M4A -> tagM4a(output,reference,artwork,isCancelled)
+                    artwork?.bytes,artwork?.mime,lyrics,isCancelled)
+            DownloadConversionFormat.AAC_M4A -> tagM4a(output,reference,artwork,lyrics,isCancelled)
         } ?: throw IOException("Canonical metadata could not be written to converted audio")
         onStage(Stage.TAGGED, android.os.SystemClock.elapsedRealtime() - startedAt)
         return Output(prepared.file,prepared.byteCount,prepared.sha256Hex,output.extension)
@@ -163,6 +164,7 @@ internal object A5PlatformAudioConversion {
         output: Output,
         reference: A4CatalogAcquisitionReference,
         artwork: MediaTagger.Artwork?,
+        lyrics: LyricsTag.Embeddable?,
         isCancelled: () -> Boolean,
     ): A4PrivateFlacTags.Prepared? {
         // Mp4Tagger's current structural rewrite is byte-array based. Bound its
@@ -171,8 +173,9 @@ internal object A5PlatformAudioConversion {
         active(isCancelled)
         val original=output.file.readBytes()
         val rewritten=Mp4Tagger.tag(
-            Mp4Sidx.ensure(original),reference.title,reference.artist,reference.album,null,
-            artwork?.bytes,coverIsPng=artwork?.mime=="image/png")
+            Mp4Sidx.ensure(original),reference.title,reference.artist,reference.album,
+            lyrics?.plain,artwork?.bytes,coverIsPng=artwork?.mime=="image/png",
+            wordLyrics=lyrics?.enhanced)
         if (rewritten === original || rewritten.contentEquals(original)) return null
         val file=File.createTempFile("aria-m4a-tag-",".partial",output.file.parentFile)
         try {
