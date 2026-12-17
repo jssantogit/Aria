@@ -97,6 +97,53 @@ internal object A0AcquisitionDiagnostics {
             "other_count" to otherCount.coerceIn(-1,100_000).toString()))
     }
 
+    /** Search funnel metrics are aggregate counters; no candidate identity or sample text is accepted. */
+    fun searchFunnel(scope:Int,slot:Int,responses:Int,publicFiles:Int,validBeforeLimit:Int,
+        titleMatched:Int,uniqueAdmitted:Int,unsupportedFormat:Int,titleFiltered:Int,
+        truncatedSlots:Int,shadowDropped:Int):Map<String,String> {
+        if(scope<=0)return emptyMap()
+        val values=linkedMapOf(
+            "scope" to scope,
+            "slot" to slot,
+            "responses" to responses,
+            "public_files" to publicFiles,
+            "valid_before_limit" to validBeforeLimit,
+            "title_matched" to titleMatched,
+            "unique_admitted" to uniqueAdmitted,
+            "unsupported_format" to unsupportedFormat,
+            "title_filtered" to titleFiltered,
+            "truncated_slots" to truncatedSlots,
+            "shadow_dropped" to shadowDropped,
+        ).mapValues { (key,value) ->
+            value.coerceIn(if(key=="slot") -1 else 0,100_000).toString()
+        }
+        export(Phase.SEARCH_RESULT,values)
+        return values
+    }
+
+    enum class ConversionCover { PRESENT, OPTIONAL_MISSING, REQUIRED_MISSING, UNKNOWN }
+    enum class ConversionSource { FLAC, PCM_WAV }
+    enum class LibraryIndexStage { DOWNLOADS_MAP_UPDATED, REFRESH_REQUESTED, FAILED }
+    /** Conversion milestones contain only enums and bounded numeric values. */
+    fun conversion(scope:Int,stage:Enum<*>,format:Enum<*>,source:Enum<*>,
+        bitrateKbps:Int,elapsedMillis:Long=-1L,bytes:Long=-1L,
+        cover:ConversionCover=ConversionCover.UNKNOWN,reason:Enum<*>?=null):Map<String,String> {
+        if(scope<=0)return emptyMap()
+        val values=mapOf(
+            "scope" to scope.toString(),
+            "stage" to stage.name.take(48),
+            "format" to format.name.take(32),
+            "source" to source.name.take(16),
+            "bitrate_kbps" to bitrateKbps.coerceIn(0,1024).toString(),
+            "elapsed_ms" to elapsedMillis.coerceIn(-1L,86_400_000L).toString(),
+            "bytes" to bytes.coerceIn(-1L,1_099_511_627_776L).toString(),
+            "cover" to cover.name,
+            "reason" to (reason?.name?.take(48) ?: "NONE"),
+        )
+        export(Phase.CONVERSION_STAGE,values)
+        return values
+    }
+
     /** Only random A3 job UUIDs are eligible; never hash a catalog ID, path or peer.
      * The anonymous receipt key survives process restart and joins the actual
      * library ingestion event with the transfer that produced it.

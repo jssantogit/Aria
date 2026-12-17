@@ -647,6 +647,12 @@ internal class A0FreshAutoSearchTransport(
             }
             A0AcquisitionDiagnostics.detail(traceScope,A0AcquisitionDiagnostics.Phase.SEARCH_RESULT,
                 reason=resultReason,slot=slotIndex,count=counts.responses,otherCount=counts.validBeforeLimit)
+            A0AcquisitionDiagnostics.searchFunnel(
+                traceScope,slotIndex,counts.responses,filesByTicket.sum(),
+                counts.validBeforeLimit,funnelByTicket.sumOf { it.titleMatched },
+                funnelByTicket.sumOf { it.uniqueAdmitted },counts.unsupportedFormat,
+                counts.shadowTitleFiltered,snapshot.truncatedSlots.size,
+                snapshot.shadowEvicted+snapshot.shadowDroppedAtGlobalLimit+snapshot.shadowDroppedAtPeerLimit)
             return if(snapshot.choices.isEmpty() && snapshot.truncatedSlots.isEmpty()) {
                 if(counts.responses>0)
                     A0AutoDiscoveryCoordinator.SearchResult.ScreenedOut

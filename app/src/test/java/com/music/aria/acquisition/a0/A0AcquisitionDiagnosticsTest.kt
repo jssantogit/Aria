@@ -31,6 +31,34 @@ class A0AcquisitionDiagnosticsTest {
         assertNull(d.receiptReference("apple_music_web:br:song:123"))
         assertNull(d.receiptReference("content://media/external/audio/media/52"))
     }
+    @Test fun conversionDiagnosticsAreAllowlistedAndBounded() {
+        val d=A0AcquisitionDiagnostics
+        val values=d.conversion(d.newScope(),d.Fault.STATE,
+            com.music.aria.data.settings.DownloadConversionFormat.MP3,
+            d.ConversionSource.FLAC,320,elapsedMillis=Long.MAX_VALUE,
+            bytes=Long.MAX_VALUE,cover=d.ConversionCover.PRESENT)
+        assertEquals(setOf("scope","stage","format","source","bitrate_kbps","elapsed_ms","bytes","cover","reason"),values.keys)
+        assertEquals("320",values["bitrate_kbps"])
+        assertEquals("86400000",values["elapsed_ms"])
+        assertEquals("1099511627776",values["bytes"])
+    }
+
+    @Test fun searchDiagnosticsContainAggregatesAndClampCounters() {
+        val d=A0AcquisitionDiagnostics
+        val values=d.searchFunnel(d.newScope(),-20,Int.MAX_VALUE,2,3,4,5,6,7,8,9)
+        assertEquals("-1",values["slot"])
+        assertEquals("100000",values["responses"])
+        assertEquals("100000",values["public_files"])
+        assertFalse(values.keys.any { it.contains("title_text") || it.contains("path") })
+    }
+    @Test fun libraryIndexDiagnosticsUseTypedStagesAndFaults() {
+        val d=A0AcquisitionDiagnostics
+        val scope=d.newScope()
+        d.detail(scope,d.Phase.LIBRARY_STEP,
+            stage=d.LibraryIndexStage.FAILED,reason=d.Fault.IO)
+        assertEquals("FAILED",d.LibraryIndexStage.FAILED.name)
+        assertEquals(d.Fault.IO,d.fault(IOException("private path")))
+    }
     @Test fun scopesArePositiveAndDistinctForSuccessiveAttempts() {
         val a=A0AcquisitionDiagnostics.newScope()
         val b=A0AcquisitionDiagnostics.newScope()

@@ -299,43 +299,54 @@ internal class A0AndroidAutoAcquisitionPort(
                 conversionOptions=options
                 val sourceIsLossless=extension.equals("flac",true) || extension.equals("wav",true)
                 if(options.enabled && sourceIsLossless) {
+                    val conversionSource=if(extension.equals("flac",true))
+                        A0AcquisitionDiagnostics.ConversionSource.FLAC
+                    else A0AcquisitionDiagnostics.ConversionSource.PCM_WAV
+                    val coverState=when {
+                        finalReference.artworkUri!=null && conversionArtwork==null ->
+                            A0AcquisitionDiagnostics.ConversionCover.REQUIRED_MISSING
+                        conversionArtwork!=null -> A0AcquisitionDiagnostics.ConversionCover.PRESENT
+                        else -> A0AcquisitionDiagnostics.ConversionCover.OPTIONAL_MISSING
+                    }
                     if(options.format !in A5PlatformAudioConversion.availableFormats()) {
                         step(A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK)
-                        A0AcquisitionDiagnostics.detail(diagnosticScope,
-                            A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,
-                            stage=A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK,
+                        A0AcquisitionDiagnostics.conversion(diagnosticScope,
+                            A5PlatformAudioConversion.Stage.STARTED,options.format,conversionSource,
+                            options.bitrateKbps,cover=coverState,
                             reason=A0AcquisitionDiagnostics.ConversionFallbackReason.ENCODER_UNAVAILABLE)
                         return@let sourceStoragePlan
                     }
+                    var conversionStage=A5PlatformAudioConversion.Stage.STARTED
                     try {
-                        if(finalReference.artworkUri!=null && conversionArtwork==null)
+                        if(coverState==A0AcquisitionDiagnostics.ConversionCover.REQUIRED_MISSING)
                             throw IOException("Canonical cover artwork unavailable for conversion")
                         val conversionStartedAt=android.os.SystemClock.elapsedRealtime()
-                        A0AcquisitionDiagnostics.emit(
-                            diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
-                            reason=A5PlatformAudioConversion.Stage.STARTED,
-                            elapsedMillis=0L,count=options.bitrateKbps)
+                        A0AcquisitionDiagnostics.conversion(diagnosticScope,conversionStage,
+                            options.format,conversionSource,options.bitrateKbps,
+                            elapsedMillis=0L,cover=coverState)
                         val raw=A5PlatformAudioConversion.convert(
                             sourcePreparedTags?.file ?: receipt.file,receipt.file.parentFile,
                             options.format,options.bitrateKbps,
                             onStage={ stage,elapsed ->
-                                A0AcquisitionDiagnostics.emit(
-                                    diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
-                                    reason=stage,elapsedMillis=elapsed,count=options.bitrateKbps)
+                                conversionStage=stage
+                                A0AcquisitionDiagnostics.conversion(diagnosticScope,stage,
+                                    options.format,conversionSource,options.bitrateKbps,
+                                    elapsedMillis=elapsed,cover=coverState)
                             }) { revoked(isCancelled) }
                         rawConvertedFile=raw.file
                         val tagged=A5PlatformAudioConversion.tag(
                             raw,options.format,finalReference,conversionArtwork,
                             onStage={ stage,elapsed ->
-                                A0AcquisitionDiagnostics.emit(
-                                    diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
-                                    reason=stage,elapsedMillis=elapsed,count=options.bitrateKbps)
+                                conversionStage=stage
+                                A0AcquisitionDiagnostics.conversion(diagnosticScope,stage,
+                                    options.format,conversionSource,options.bitrateKbps,
+                                    elapsedMillis=elapsed,bytes=raw.bytes,cover=coverState)
                             }) { revoked(isCancelled) }
-                        A0AcquisitionDiagnostics.emit(
-                            diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
-                            reason=options.format,elapsedMillis=
-                                android.os.SystemClock.elapsedRealtime()-conversionStartedAt,
-                            count=options.bitrateKbps)
+                        conversionStage=A5PlatformAudioConversion.Stage.TAGGED
+                        A0AcquisitionDiagnostics.conversion(diagnosticScope,conversionStage,
+                            options.format,conversionSource,options.bitrateKbps,
+                            elapsedMillis=android.os.SystemClock.elapsedRealtime()-conversionStartedAt,
+                            bytes=tagged.bytes,cover=coverState)
                         if(tagged.file!=raw.file)raw.file.delete()
                         rawConvertedFile=null
                         convertedOutput=tagged
@@ -353,6 +364,10 @@ internal class A0AndroidAutoAcquisitionPort(
                         rawConvertedFile=null
                         preparedTags=sourcePreparedTags
                         step(A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK)
+                        A0AcquisitionDiagnostics.conversion(diagnosticScope,conversionStage,
+                            options.format,conversionSource,options.bitrateKbps,
+                            cover=coverState,
+                            reason=A0AcquisitionDiagnostics.ConversionFallbackReason.TRANSCODE_OR_TAGGING_FAILED)
                         A0AcquisitionDiagnostics.detail(diagnosticScope,
                             A0AcquisitionDiagnostics.Phase.PUBLICATION_STEP,
                             stage=A0AcquisitionDiagnostics.AdmissionReason.CONVERSION_FALLBACK,
@@ -443,15 +458,35 @@ internal class A0AndroidAutoAcquisitionPort(
             // a second peer transfer.
             sourceSong?.let { song ->
                 runCatching { Downloads.rememberSoulseekPublished(song,published) }
-                    .onFailure {
+                    .onSuccess {
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,
+                            A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+                            stage=A0AcquisitionDiagnostics.LibraryIndexStage.DOWNLOADS_MAP_UPDATED)
+                    }
+                    .onFailure { error ->
                         step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_FAILED)
+                        A0AcquisitionDiagnostics.detail(diagnosticScope,
+                            A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+                            stage=A0AcquisitionDiagnostics.LibraryIndexStage.FAILED,
+                            reason=A0AcquisitionDiagnostics.fault(error))
                         android.util.Log.e("BitChord",
                             "A3 published audio, but Downloads index failed")
                     }
             }
             runCatching { com.music.aria.data.catalog.UnifiedLocalCatalogIndex.requestAcquisitionRefresh(app) }
-                .onSuccess { step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_REQUESTED) }
-                .onFailure { step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_FAILED) }
+                .onSuccess {
+                    step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_REQUESTED)
+                    A0AcquisitionDiagnostics.detail(diagnosticScope,
+                        A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+                        stage=A0AcquisitionDiagnostics.LibraryIndexStage.REFRESH_REQUESTED)
+                }
+                .onFailure { error ->
+                    step(A0AcquisitionDiagnostics.AdmissionReason.INDEX_FAILED)
+                    A0AcquisitionDiagnostics.detail(diagnosticScope,
+                        A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+                        stage=A0AcquisitionDiagnostics.LibraryIndexStage.FAILED,
+                        reason=A0AcquisitionDiagnostics.fault(error))
+                }
             A0AcquisitionDiagnostics.emit(diagnosticScope,
                 A0AcquisitionDiagnostics.Phase.A3_RESULT,
                 A0AutoAcquisitionExecutor.PublishResult.DURABLE)
