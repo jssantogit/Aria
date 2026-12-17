@@ -5,6 +5,7 @@ import android.media.MediaFormat
 import com.music.aria.acquisition.a0.A0ObservedTransferLimits
 import com.music.aria.data.settings.DownloadConversionFormat
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.security.MessageDigest

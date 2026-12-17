@@ -23,7 +23,7 @@ case "$(uname -s)" in
 esac
 TC="$NDK/toolchains/llvm/prebuilt/$HOST/bin"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 8)}"
-DECODERS=ac4,alac,ac3,eac3,truehd,mlp,dca,flac,mp3,aac,vorbis,opus,pcm_alaw,pcm_mulaw,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_s64le,pcm_f32le,pcm_f64le
+DECODERS=ac4,alac,ac3,eac3,truehd,mlp,dca,flac,mp3float,aac,vorbis,opus,pcm_alaw,pcm_mulaw,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_s64le,pcm_f32le,pcm_f64le
 SOURCE_CACHE="$WORK/downloads"
 mkdir -p "$SOURCE_CACHE"
 
