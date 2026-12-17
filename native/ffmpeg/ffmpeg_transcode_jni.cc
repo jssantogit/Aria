@@ -16,6 +16,7 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/audio_fifo.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
 #include <libavutil/mathematics.h>
@@ -143,6 +144,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
   AVPacket* packet = nullptr;
   AVFrame* decoded = nullptr;
   AVFrame* encoded = nullptr;
+  AVAudioFifo* audioFifo = nullptr;
   AVStream* outputStream = nullptr;
   bool outputOpened = false;
   *failedStage = "open input";
@@ -197,6 +199,13 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     if (result < 0) goto cleanup;
 
     *failedStage = "allocate output container";
+    audioFifo = av_audio_fifo_alloc(encoder->sample_fmt, channels,
+        std::max(encoder->frame_size, 1));
+    if (!audioFifo) { result = AVERROR(ENOMEM); goto cleanup; }
+    if (encoder->frame_size <= 0 && !(encoderCodec->capabilities & AV_CODEC_CAP_VARIABLE_FRAME_SIZE)) {
+      result = AVERROR(EINVAL); goto cleanup;
+    }
+
     result = avformat_alloc_output_context2(&output, nullptr, muxerName, outputPath);
     if (result < 0 || !output) { if (result >= 0) result = AVERROR_UNKNOWN; goto cleanup; }
     outputStream = avformat_new_stream(output, nullptr);
@@ -219,6 +228,46 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     if (!packet || !decoded || !encoded) { result = AVERROR(ENOMEM); goto cleanup; }
 
     int64_t nextPts = 0;
+    const bool variableFrameSize = (encoderCodec->capabilities & AV_CODEC_CAP_VARIABLE_FRAME_SIZE) != 0;
+    const int fixedFrameSize = encoder->frame_size;
+    auto encodeFromFifo = [&](int samples, int available) -> int {
+      av_frame_unref(encoded);
+      encoded->format = encoder->sample_fmt;
+      encoded->sample_rate = encoder->sample_rate;
+      encoded->nb_samples = samples;
+      if (av_channel_layout_copy(&encoded->ch_layout, &encoder->ch_layout) < 0) return AVERROR(ENOMEM);
+      int frameResult = av_frame_get_buffer(encoded, 0);
+      if (frameResult < 0) return frameResult;
+      frameResult = av_audio_fifo_read(audioFifo,
+          reinterpret_cast<void**>(encoded->extended_data), available);
+      if (frameResult != available) return frameResult < 0 ? frameResult : AVERROR(EIO);
+      if (samples > available) {
+        av_samples_set_silence(encoded->extended_data, available, samples - available,
+            channels, encoder->sample_fmt);
+      }
+      encoded->pts = nextPts;
+      nextPts += available;
+      *failedStage = "send frame to encoder";
+      frameResult = encodePackets(encoder, output, outputStream, encoded, failedStage);
+      av_frame_unref(encoded);
+      return frameResult;
+    };
+    auto drainFifo = [&](bool final) -> int {
+      while (av_audio_fifo_size(audioFifo) > 0) {
+        const int available = av_audio_fifo_size(audioFifo);
+        int samples = 0;
+        if (variableFrameSize) samples = available;
+        else if (available >= fixedFrameSize) samples = fixedFrameSize;
+        else if (!final) break;
+        else if (encoderCodec->capabilities & AV_CODEC_CAP_SMALL_LAST_FRAME) samples = available;
+        else samples = fixedFrameSize;
+        const int consume = std::min(available, samples);
+        const int frameResult = encodeFromFifo(samples, consume);
+        if (frameResult < 0) return frameResult;
+        if (variableFrameSize) break;
+      }
+      return 0;
+    };
     auto receiveDecoded = [&]() -> int {
       int decodeResult;
       while ((decodeResult = avcodec_receive_frame(decoder, decoded)) >= 0) {
@@ -246,15 +295,16 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
             writeSample(dst, targetIndex, encoder->sample_fmt, value);
           }
         }
-        encoded->pts = nextPts;
-        nextPts += encoded->nb_samples;
-        *failedStage = "encode/write audio packets";
-        if ((decodeResult = encodePackets(encoder, output, outputStream, encoded, failedStage)) < 0) return decodeResult;
+        *failedStage = "buffer converted audio";
+        decodeResult = av_audio_fifo_write(audioFifo,
+            reinterpret_cast<void**>(encoded->extended_data), encoded->nb_samples);
+        av_frame_unref(encoded);
+        if (decodeResult != decoded->nb_samples) return decodeResult < 0 ? decodeResult : AVERROR(EIO);
+        if ((decodeResult = drainFifo(false)) < 0) return decodeResult;
         av_frame_unref(decoded);
       }
       return decodeResult == AVERROR(EAGAIN) || decodeResult == AVERROR_EOF ? 0 : decodeResult;
     };
-
     while ((result = av_read_frame(input, packet)) >= 0) {
       if (cancelled(env, cancellation)) { result = AVERROR_EXIT; break; }
       *failedStage = "decode source packets";
@@ -271,6 +321,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
       result = avcodec_send_packet(decoder, nullptr);
       if (result >= 0) result = receiveDecoded();
     }
+    if (result >= 0) { *failedStage = "drain converted audio"; result = drainFifo(true); }
     if (result >= 0) { *failedStage = "flush output encoder"; result = encodePackets(encoder, output, outputStream, nullptr, failedStage); }
     if (result >= 0) { *failedStage = "write output trailer"; result = av_write_trailer(output); }
   }
@@ -279,6 +330,7 @@ cleanup:
   av_packet_free(&packet);
   av_frame_free(&decoded);
   av_frame_free(&encoded);
+  av_audio_fifo_free(audioFifo);
   avcodec_free_context(&decoder);
   avcodec_free_context(&encoder);
   if (outputOpened && output && output->pb) avio_closep(&output->pb);
