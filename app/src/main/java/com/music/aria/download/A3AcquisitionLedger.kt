@@ -656,7 +656,7 @@ internal class A3AcquisitionLedger(private val store:Store) {
         }
         val count=items.values.count { it.phase in ACTIVE }
         if(count>0 || releasedUnstarted>0)commit(changed)
-        count+releasedUnstarted
+        count
     }
 
     /** Requires a fresh explicit user action; no silent requery/re-download. */
