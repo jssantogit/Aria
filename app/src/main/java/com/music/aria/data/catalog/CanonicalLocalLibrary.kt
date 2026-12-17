@@ -501,6 +501,8 @@ internal object UnifiedLocalCatalogIndex {
         }
     }
 
+    fun isComplete(): Boolean = processIndex.isComplete()
+
     suspend fun ensure(context: Context) {
         if (processIndex.isComplete()) return
         if (!LocalMediaRepository.hasStoragePermission(context)) {
