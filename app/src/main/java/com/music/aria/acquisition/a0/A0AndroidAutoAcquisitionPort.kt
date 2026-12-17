@@ -310,12 +310,32 @@ internal class A0AndroidAutoAcquisitionPort(
                     try {
                         if(finalReference.artworkUri!=null && conversionArtwork==null)
                             throw IOException("Canonical cover artwork unavailable for conversion")
+                        val conversionStartedAt=android.os.SystemClock.elapsedRealtime()
+                        A0AcquisitionDiagnostics.emit(
+                            diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
+                            reason=A5PlatformAudioConversion.Stage.STARTED,
+                            elapsedMillis=0L,count=options.bitrateKbps)
                         val raw=A5PlatformAudioConversion.convert(
                             sourcePreparedTags?.file ?: receipt.file,receipt.file.parentFile,
-                            options.format,options.bitrateKbps) { revoked(isCancelled) }
+                            options.format,options.bitrateKbps,
+                            onStage={ stage,elapsed ->
+                                A0AcquisitionDiagnostics.emit(
+                                    diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
+                                    reason=stage,elapsedMillis=elapsed,count=options.bitrateKbps)
+                            }) { revoked(isCancelled) }
                         rawConvertedFile=raw.file
                         val tagged=A5PlatformAudioConversion.tag(
-                            raw,options.format,finalReference,conversionArtwork) { revoked(isCancelled) }
+                            raw,options.format,finalReference,conversionArtwork,
+                            onStage={ stage,elapsed ->
+                                A0AcquisitionDiagnostics.emit(
+                                    diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
+                                    reason=stage,elapsedMillis=elapsed,count=options.bitrateKbps)
+                            }) { revoked(isCancelled) }
+                        A0AcquisitionDiagnostics.emit(
+                            diagnosticScope,A0AcquisitionDiagnostics.Phase.CONVERSION_STAGE,
+                            reason=options.format,elapsedMillis=
+                                android.os.SystemClock.elapsedRealtime()-conversionStartedAt,
+                            count=options.bitrateKbps)
                         if(tagged.file!=raw.file)raw.file.delete()
                         rawConvertedFile=null
                         convertedOutput=tagged

@@ -1,34 +1,20 @@
 #!/usr/bin/env bash
-# Builds app/src/main/jniLibs/<abi>/libffmpegJNI.so: Media3's FFmpeg audio
-# decoder JNI (ffmpeg_jni.cc, beside this script) statically linked against
-# libavcodec + libavutil from librempeg.
-#
-# Why librempeg rather than FFmpeg: it is the only FFmpeg line with an AC-4
-# decoder, and AC-4 is what Dolby music downloads increasingly come as. Phones
-# with Dolby's own decoder never reach this library for it — the FFmpeg
-# renderer sits after MediaCodec in PlaybackService — so this is what plays
-# AC-4 everywhere else, along with ALAC, E-AC-3/AC-3, TrueHD and DTS.
-#
-# Licence: built with --enable-gpl --enable-version3 and without --enable-agpl
-# (in librempeg only avfilter's frame threading and the ffmpeg CLI are AGPL,
-# and neither is built), so the result is GPLv3, like the app. libavfilter is
-# built — librempeg's libavcodec will not configure without it — but with
-# --disable-everything it carries no filters.
-#
-# Run from any bash with GNU make, e.g. MSYS2 on Windows:
-#   D:/msys64/usr/bin/bash.exe -lc "/d/AndroidPorjects/BitChord/native/ffmpeg/build.sh"
-# Needs: git, make, a host C compiler (HOST_CC, default gcc — configure only
-# probes it), and an Android NDK (ANDROID_NDK or the one pinned below).
+# Builds the app's Media3 decoder and lossless-source conversion JNI library.
+# All third-party source archives are pinned by version and SHA-256.
 set -euo pipefail
 
 LIBREMPEG_URL=https://github.com/librempeg/librempeg
 LIBREMPEG_COMMIT=8e8b221e207f685119fcfe276ae28c94ff6f5aa0
 API=26
+LAME_VERSION=4.1
+OGG_VERSION=1.3.6
+VORBIS_VERSION=1.3.7
+OPUS_VERSION=1.5.2
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 WORK="${WORK:-$REPO/build/ffmpeg}"
-NDK="${ANDROID_NDK:-${LOCALAPPDATA:-/c/Users/$USER/AppData/Local}/Android/Sdk/ndk/27.0.12077973}"
+NDK="${ANDROID_NDK:?ANDROID_NDK must point to an installed Android NDK}"
 NDK="$(cd "$NDK" && pwd)"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) HOST=windows-x86_64; EXE=.exe ;;
@@ -37,27 +23,74 @@ case "$(uname -s)" in
 esac
 TC="$NDK/toolchains/llvm/prebuilt/$HOST/bin"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 8)}"
+DECODERS=ac4,alac,ac3,eac3,truehd,mlp,dca,flac,mp3,aac,vorbis,opus,pcm_alaw,pcm_mulaw,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_s64le,pcm_f32le,pcm_f64le
+SOURCE_CACHE="$WORK/downloads"
+mkdir -p "$SOURCE_CACHE"
 
-DECODERS=ac4,alac,ac3,eac3,truehd,mlp,dca,flac,mp3,aac,vorbis,opus,pcm_alaw,pcm_mulaw
+fetch_source() {
+    local file=$1 url=$2 sha=$3 directory=$4
+    if [ ! -f "$SOURCE_CACHE/$file" ]; then
+        curl --fail --location --retry 3 --output "$SOURCE_CACHE/$file" "$url"
+    fi
+    echo "$sha  $SOURCE_CACHE/$file" | sha256sum --check --status
+    rm -rf "$WORK/$directory"
+    mkdir -p "$WORK/$directory"
+    tar -xf "$SOURCE_CACHE/$file" --strip-components=1 -C "$WORK/$directory"
+}
+
+fetch_source "lame-$LAME_VERSION.tar.gz" \
+    "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" \
+    9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11 "lame-$LAME_VERSION"
+fetch_source "libogg-$OGG_VERSION.tar.xz" \
+    "https://downloads.xiph.org/releases/ogg/libogg-$OGG_VERSION.tar.xz" \
+    5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061 "libogg-$OGG_VERSION"
+fetch_source "libvorbis-$VORBIS_VERSION.tar.xz" \
+    "https://downloads.xiph.org/releases/vorbis/libvorbis-$VORBIS_VERSION.tar.xz" \
+    b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b "libvorbis-$VORBIS_VERSION"
+fetch_source "opus-$OPUS_VERSION.tar.gz" \
+    "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz" \
+    65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1 "opus-$OPUS_VERSION"
 
 SRC="$WORK/librempeg"
 if [ ! -d "$SRC/.git" ]; then
     mkdir -p "$WORK"
-    # autocrlf off: configure is a shell script and dies on CRLF.
     git -c core.autocrlf=false clone "$LIBREMPEG_URL" "$SRC"
 fi
 git -C "$SRC" -c core.autocrlf=false fetch --depth 1 origin "$LIBREMPEG_COMMIT" 2>/dev/null || true
 git -C "$SRC" -c advice.detachedHead=false checkout -q "$LIBREMPEG_COMMIT"
 
 build_abi() {
-    local abi=$1 triple=$2 arch=$3 cpu=$4 extra=$5
+    local abi=$1 triple=$2 arch=$3 cpu=$4 extra=$5 extra_config=$6
     local prefix="$WORK/prefix/$abi"
-    echo "==> $abi"
+    local cc="$TC/clang$EXE --target=$triple$API"
+    echo "==> $abi: encoding dependencies"
+    rm -rf "$prefix"
+    mkdir -p "$prefix"
+
+    build_autotools() {
+        local name=$1 host=$2; shift 2
+        local directory="$WORK/$name"
+        cd "$directory"
+        make distclean >/dev/null 2>&1 || true
+        CC="$cc" CFLAGS="-fPIC -O2 $extra" \
+        CPPFLAGS="-I$prefix/include" LDFLAGS="-L$prefix/lib" ./configure \
+            --host="$host" --prefix="$prefix" --enable-static --disable-shared \
+            --with-pic "$@" >/dev/null
+        make -j"$JOBS" >/dev/null
+        make install >/dev/null
+    }
+    build_autotools "lame-$LAME_VERSION" "$triple" --disable-frontend
+    build_autotools "libogg-$OGG_VERSION" "$triple"
+    build_autotools "libvorbis-$VORBIS_VERSION" "$triple" \
+        --with-ogg="$prefix" --disable-oggtest
+    build_autotools "opus-$OPUS_VERSION" "$triple" \
+        --disable-extra-programs --disable-doc
+
+    echo "==> $abi: librempeg"
     cd "$SRC"
-    # In-tree on purpose: an out-of-tree build writes absolute source paths
-    # into the .d files, and on Windows those carry a drive colon make
-    # cannot parse. One tree, cleaned between ABIs.
     [ -f ffbuild/config.mak ] && make -s distclean >/dev/null 2>&1 || true
+    PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
+    PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" \
     ./configure \
         --prefix="$prefix" \
         --enable-cross-compile --target-os=android --arch="$arch" --cpu="$cpu" \
@@ -65,30 +98,33 @@ build_abi() {
         --cc="$TC/clang$EXE" --cxx="$TC/clang++$EXE" \
         --ar="$TC/llvm-ar$EXE" --nm="$TC/llvm-nm$EXE" \
         --ranlib="$TC/llvm-ranlib$EXE" --strip="$TC/llvm-strip$EXE" \
-        --extra-cflags="--target=$triple$API -fPIC -O2 $extra" \
-        --extra-ldflags="--target=$triple$API" \
+        --extra-cflags="--target=$triple$API -fPIC -O2 -I$prefix/include $extra" \
+        --extra-ldflags="--target=$triple$API -L$prefix/lib" \
         --enable-gpl --enable-version3 \
         --enable-static --disable-shared --enable-pic \
         --disable-autodetect --disable-programs --disable-doc \
-        --disable-avdevice --disable-avformat --disable-swscale \
-        --enable-avfilter \
+        --disable-avdevice --disable-swscale \
+        --enable-avfilter --enable-avformat \
         --disable-network --disable-everything \
         --enable-decoder="$DECODERS" \
-        ${EXTRA_CONFIGURE:-} $6 >/dev/null
+        --enable-encoder=aac,libmp3lame,libvorbis,libopus \
+        --enable-muxer=mp3,ipod,ogg \
+        --enable-demuxer=flac,wav \
+        --enable-protocol=file \
+        --enable-libmp3lame --enable-libvorbis --enable-libopus \
+        $extra_config ${EXTRA_CONFIGURE:-} >/dev/null
     make -j"$JOBS" >/dev/null
     make install >/dev/null
 
     local out="$REPO/app/src/main/jniLibs/$abi"
     mkdir -p "$out"
-    # The NDK compiler is a native binary: on MSYS a path glued to a flag
-    # (-I/d/...) reaches it untranslated, so hand it Windows paths there.
     local native_prefix="$prefix"
     command -v cygpath >/dev/null && native_prefix="$(cygpath -m "$prefix")"
-    # avcodec and avfilter reference each other in librempeg, hence the group.
     "$TC/clang++$EXE" --target="$triple$API" -shared -fPIC -O2 -fvisibility=hidden \
-        -I"$native_prefix/include" "$HERE/ffmpeg_jni.cc" \
+        -I"$native_prefix/include" "$HERE/ffmpeg_jni.cc" "$HERE/ffmpeg_transcode_jni.cc" \
         -L"$native_prefix/lib" \
-        -Wl,--start-group -lavcodec -lavfilter -lavutil -Wl,--end-group -llog -lm \
+        -Wl,--start-group -lavformat -lavcodec -lavfilter -lavutil \
+          -lmp3lame -lvorbisenc -lvorbis -logg -lopus -Wl,--end-group -llog -lm \
         -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,--gc-sections \
         -Wl,-z,max-page-size=16384 -Wl,-soname,libffmpegJNI.so \
         -o "$out/libffmpegJNI.so"
@@ -101,7 +137,6 @@ for abi in $ABIS; do
     case $abi in
         arm64-v8a) build_abi arm64-v8a aarch64-linux-android aarch64 armv8-a "" "" ;;
         armeabi-v7a) build_abi armeabi-v7a armv7a-linux-androideabi arm armv7-a "-mfpu=neon -mfloat-abi=softfp" "--enable-neon" ;;
-        # No nasm on the build machine; x86_64 is the emulator, not a phone.
         x86_64) build_abi x86_64 x86_64-linux-android x86_64 x86-64 "" "--disable-x86asm" ;;
         *) echo "unknown ABI $abi" >&2; exit 1 ;;
     esac

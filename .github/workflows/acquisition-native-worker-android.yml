@@ -20,6 +20,8 @@ on:
       - 'app/src/main/java/com/music/aria/acquisition/a0/**'
       - 'app/src/main/java/com/music/aria/download/**'
       - 'app/src/test/java/com/music/aria/download/**'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/a0/A5FfmpegConversionSmokeTest.kt'
+      - 'native/ffmpeg/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,7 +29,7 @@ jobs:
   emulator:
     if: github.repository == 'jssantogit/Aria' && github.ref_name == 'integration/acquisition-main-20261215'
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +50,10 @@ jobs:
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           bash scripts/generate_acquisition_tag_fixtures.sh
+      - name: Build pinned FFmpeg encoders for Android emulator
+        run: |
+          sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1"
+          ANDROID_NDK="$ANDROID_HOME/ndk/27.0.12077973" bash native/ffmpeg/build.sh
       - name: Run acquisition, local publication and worker authorization suites offline
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -61,7 +67,7 @@ jobs:
           script: |
             adb shell svc wifi disable
             adb shell svc data disable
-            ./gradlew --no-daemon --build-cache -Pandroid.testInstrumentationRunnerArguments.class=com.music.aria.acquisition.a0.A0AcquisitionEmulatorSmokeTest,com.music.aria.acquisition.a0.SoulseekLocalPublicationSmokeTest,com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest,com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest :app:connectedDevDebugAndroidTest
+            ./gradlew --no-daemon --build-cache -Pandroid.testInstrumentationRunnerArguments.class=com.music.aria.acquisition.a0.A0AcquisitionEmulatorSmokeTest,com.music.aria.acquisition.a0.SoulseekLocalPublicationSmokeTest,com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest,com.music.aria.acquisition.a0.A5FfmpegConversionSmokeTest,com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest :app:connectedDevDebugAndroidTest
       - name: Require every acquisition, publication and worker regression to execute
         run: |
           python3 - <<'PY'
@@ -88,6 +94,10 @@ jobs:
               },
               "com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest": {
                   "normalizedRealCodecFixturesRetainExtractedAudioSamples",
+              },
+              "com.music.aria.acquisition.a0.A5FfmpegConversionSmokeTest": {
+                  "bundledEncodersTranscodeLosslessPcmAndRetainCanonicalTags",
+                  "lossyInputIsRejectedWithoutChangingSourceOrLeavingOutput",
               },
               "com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest": {
                   "workerCannotUseAnAbsentConsentTicketEvenWhenEnabled",

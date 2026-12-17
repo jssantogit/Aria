@@ -1,43 +1,37 @@
 package com.music.aria.download
 
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
-import android.os.Build
 import com.music.aria.acquisition.a0.A0ObservedTransferLimits
 import com.music.aria.data.settings.DownloadConversionFormat
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
-/** Device-backed encoder. A format is offered only when Android advertises a matching encoder. */
+/** FFmpeg-backed encoder. A format is offered only when its bundled encoder exists. */
 internal object A5PlatformAudioConversion {
     data class Output(val file: File, val bytes: Long, val sha256: String, val extension: String)
+    enum class Stage { STARTED, ENCODED, VERIFIED, DIGESTED, TAGGED }
 
-    fun availableFormats(): List<DownloadConversionFormat> {
-        return DownloadConversionFormat.entries.filter { target ->
-            (target != DownloadConversionFormat.OPUS && target != DownloadConversionFormat.VORBIS_OGG ||
-                Build.VERSION.SDK_INT >= 29) && supportedBitrates(target).isNotEmpty()
-        }
+    private fun encoderName(target: DownloadConversionFormat): String = when (target) {
+        DownloadConversionFormat.MP3 -> "libmp3lame"
+        DownloadConversionFormat.AAC_M4A -> "aac"
+        DownloadConversionFormat.VORBIS_OGG -> "libvorbis"
+        DownloadConversionFormat.OPUS -> "libopus"
     }
 
-    fun supportedBitrates(target: DownloadConversionFormat): List<Int> {
-        if ((target==DownloadConversionFormat.OPUS || target==DownloadConversionFormat.VORBIS_OGG) &&
-            Build.VERSION.SDK_INT<29) return emptyList()
-        val infos=runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }
-            .getOrDefault(emptyArray())
-        val ranges=infos.filter { info -> info.isEncoder && info.supportedTypes.any {
-            it.equals(target.encoderMime,true)
-        } }.mapNotNull { info -> runCatching {
-            info.getCapabilitiesForType(target.encoderMime).audioCapabilities?.bitrateRange
-        }.getOrNull() }
-        return target.bitrateChoices.filter { bitrate -> ranges.any { it.contains(bitrate*1000) } }
+    private fun muxerName(target: DownloadConversionFormat): String = when (target) {
+        DownloadConversionFormat.MP3 -> "mp3"
+        DownloadConversionFormat.AAC_M4A -> "ipod"
+        DownloadConversionFormat.VORBIS_OGG, DownloadConversionFormat.OPUS -> "ogg"
     }
+
+    fun availableFormats(): List<DownloadConversionFormat> = DownloadConversionFormat.entries
+        .filter { A5FfmpegTranscoder.hasEncoder(encoderName(it)) }
+
+    fun supportedBitrates(target: DownloadConversionFormat): List<Int> =
+        if (target in availableFormats()) target.bitrateChoices else emptyList()
 
     /** Decode a local, already verified lossless receipt and encode to a private temporary file. */
     fun convert(
@@ -45,22 +39,30 @@ internal object A5PlatformAudioConversion {
         outputDirectory: File,
         format: DownloadConversionFormat,
         bitrateKbps: Int,
+        onStage: (Stage, Long) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
     ): Output {
         require(format in availableFormats()) { "No compatible Android encoder is available" }
         require(bitrateKbps in supportedBitrates(format)) { "Selected encoder does not support this bitrate" }
         if (!source.isFile || source.length() !in A0ObservedTransferLimits.MIN_AUDIO_BYTES..
             A0ObservedTransferLimits.MAX_AUDIO_BYTES) throw IOException("Invalid private audio source")
+        if (!hasLosslessAudioHeader(source))
+            throw IOException("Only verified FLAC or PCM WAV sources can be converted")
         if (!outputDirectory.isDirectory && !outputDirectory.mkdirs())
             throw IOException("Private conversion directory unavailable")
         val output = File.createTempFile("aria-convert-", ".partial", outputDirectory)
         try {
+            var stageStartedAt = android.os.SystemClock.elapsedRealtime()
             encode(source, output, format, bitrateKbps, isCancelled)
+            onStage(Stage.ENCODED, android.os.SystemClock.elapsedRealtime() - stageStartedAt)
+            stageStartedAt = android.os.SystemClock.elapsedRealtime()
             active(isCancelled)
             val size = output.length()
             if (size !in A0ObservedTransferLimits.MIN_AUDIO_BYTES..A0ObservedTransferLimits.MAX_AUDIO_BYTES)
                 throw IOException("Encoded audio size is invalid")
             verifyEncodedOutput(output,format,isCancelled)
+            onStage(Stage.VERIFIED, android.os.SystemClock.elapsedRealtime() - stageStartedAt)
+            stageStartedAt = android.os.SystemClock.elapsedRealtime()
             val digest = MessageDigest.getInstance("SHA-256")
             output.inputStream().buffered().use { input ->
                 val buffer = ByteArray(64 * 1024)
@@ -71,6 +73,7 @@ internal object A5PlatformAudioConversion {
                     if (count > 0) digest.update(buffer, 0, count)
                 }
             }
+            onStage(Stage.DIGESTED, android.os.SystemClock.elapsedRealtime() - stageStartedAt)
             return Output(output, size, digest.digest().joinToString("") { "%02x".format(it) }, format.extension)
         } catch (error: Exception) {
             output.delete()
@@ -126,8 +129,10 @@ internal object A5PlatformAudioConversion {
         format: DownloadConversionFormat,
         reference: A4CatalogAcquisitionReference,
         artwork: MediaTagger.Artwork?,
+        onStage: (Stage, Long) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean,
     ): Output {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val receipt=com.music.aria.acquisition.a0.A0VerifiedByteStager.Receipt(
             output.file,output.bytes,output.sha256,output.extension)
         val prepared=when(format) {
@@ -138,6 +143,7 @@ internal object A5PlatformAudioConversion {
                     artwork?.bytes,artwork?.mime,isCancelled)
             DownloadConversionFormat.AAC_M4A -> tagM4a(output,reference,artwork,isCancelled)
         } ?: throw IOException("Canonical metadata could not be written to converted audio")
+        onStage(Stage.TAGGED, android.os.SystemClock.elapsedRealtime() - startedAt)
         return Output(prepared.file,prepared.byteCount,prepared.sha256Hex,output.extension)
     }
 
@@ -184,210 +190,63 @@ internal object A5PlatformAudioConversion {
         bitrateKbps: Int,
         isCancelled: () -> Boolean,
     ) {
-        val extractor = MediaExtractor()
-        var decoder: MediaCodec? = null
-        var encoder: MediaCodec? = null
-        var muxer: MediaMuxer? = null
-        var muxerStarted = false
-        var outputTrack = -1
-        var rawOutput: FileOutputStream? = null
-        try {
-            extractor.setDataSource(source.absolutePath)
-            val inputTrack = (0 until extractor.trackCount).firstOrNull { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IOException("No decodable audio track")
-            extractor.selectTrack(inputTrack)
-            val inputFormat = extractor.getTrackFormat(inputTrack)
-            val inputMime = inputFormat.getString(MediaFormat.KEY_MIME)
-                ?: throw IOException("Audio source format missing")
-            val prefix=source.inputStream().use { input ->
-                val bytes=ByteArray(12)
-                var count=0
-                while(count<bytes.size) {
-                    val read=input.read(bytes,count,bytes.size-count)
-                    if(read<0)break
-                    if(read>0)count+=read
-                }
-                bytes.copyOf(count)
-            }
-            val flac=inputMime.equals("audio/flac",true) &&
-                prefix.size>=4 && prefix.copyOfRange(0,4).contentEquals("fLaC".toByteArray())
-            val pcmWav=inputMime.equals("audio/raw",true) && prefix.size>=12 &&
-                prefix.copyOfRange(0,4).contentEquals("RIFF".toByteArray()) &&
-                prefix.copyOfRange(8,12).contentEquals("WAVE".toByteArray())
-            if (!flac && !pcmWav) throw IOException("Only verified FLAC or PCM WAV sources can be converted")
-            val rate = inputFormat.intOrNull(MediaFormat.KEY_SAMPLE_RATE)
-                ?: throw IOException("Audio source sample rate missing")
-            val channels = inputFormat.intOrNull(MediaFormat.KEY_CHANNEL_COUNT)
-                ?: throw IOException("Audio source channel count missing")
-            if(channels !in 1..2)throw IOException("Only mono or stereo sources can be converted safely")
-
-            decoder = MediaCodec.createDecoderByType(inputMime)
-            decoder.configure(inputFormat, null, null, 0)
-            decoder.start()
-
-            val encodedFormat = MediaFormat.createAudioFormat(target.encoderMime, rate, channels).apply {
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrateKbps * 1000)
-                setInteger(MediaFormat.KEY_PCM_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 256 * 1024)
-                if (target == DownloadConversionFormat.AAC_M4A)
-                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            }
-            encoder = MediaCodec.createEncoderByType(target.encoderMime)
-            encoder.configure(encodedFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-
-            when (target) {
-                DownloadConversionFormat.MP3 -> rawOutput = FileOutputStream(output)
-                DownloadConversionFormat.AAC_M4A -> muxer = MediaMuxer(
-                    output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                DownloadConversionFormat.OPUS, DownloadConversionFormat.VORBIS_OGG -> {
-                    if (Build.VERSION.SDK_INT < 29) throw IOException("Ogg muxing requires Android 10 or newer")
-                    muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG)
-                }
-            }
-            encoder.start()
-
-            val decoderInfo = MediaCodec.BufferInfo()
-            val encoderInfo = MediaCodec.BufferInfo()
-            var extractorDone = false
-            var decoderDone = false
-            var encoderInputDone = false
-            var encoderDone = false
-            var pendingPcm: ByteArray? = null
-            var pendingTimeUs = 0L
-            var writtenSamples = 0
-            var idleLoops = 0
-            var decodedPcmFormatVerified = false
-
-            while (!encoderDone) {
-                active(isCancelled)
-                var progressed = false
-                if (!extractorDone) {
-                    val index = decoder.dequeueInputBuffer(10_000)
-                    if (index >= 0) {
-                        val buffer = decoder.getInputBuffer(index)
-                            ?: throw IOException("Decoder input buffer unavailable")
-                        buffer.clear()
-                        val count = extractor.readSampleData(buffer, 0)
-                        if (count < 0) {
-                            decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            extractorDone = true
-                        } else {
-                            decoder.queueInputBuffer(index, 0, count, extractor.sampleTime.coerceAtLeast(0), 0)
-                            extractor.advance()
-                        }
-                        progressed = true
-                    }
-                }
-                if (pendingPcm != null) {
-                    val index = encoder.dequeueInputBuffer(10_000)
-                    if (index >= 0) {
-                        val buffer = encoder.getInputBuffer(index)
-                            ?: throw IOException("Encoder input buffer unavailable")
-                        val pcm = requireNotNull(pendingPcm)
-                        if (pcm.size > buffer.capacity()) throw IOException("Decoded PCM buffer exceeds encoder input")
-                        buffer.clear()
-                        buffer.put(pcm)
-                        encoder.queueInputBuffer(index, 0, pcm.size, pendingTimeUs, 0)
-                        pendingPcm = null
-                        progressed = true
-                    }
-                } else if (decoderDone && !encoderInputDone) {
-                    val index = encoder.dequeueInputBuffer(10_000)
-                    if (index >= 0) {
-                        encoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        encoderInputDone = true
-                        progressed = true
-                    }
-                } else if (!decoderDone) {
-                    val index = decoder.dequeueOutputBuffer(decoderInfo, 10_000)
-                    when {
-                        index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            val pcmFormat=decoder.outputFormat
-                            val decodedRate=pcmFormat.intOrNull(MediaFormat.KEY_SAMPLE_RATE)
-                            val decodedChannels=pcmFormat.intOrNull(MediaFormat.KEY_CHANNEL_COUNT)
-                            val encoding=pcmFormat.intOrNull(MediaFormat.KEY_PCM_ENCODING)
-                                ?:android.media.AudioFormat.ENCODING_PCM_16BIT
-                            if(encoding!=android.media.AudioFormat.ENCODING_PCM_16BIT ||
-                                decodedRate!=rate || decodedChannels!=channels)
-                                throw IOException("Decoder PCM format would require an unsupported conversion")
-                            decodedPcmFormatVerified=true
-                            progressed = true
-                        }
-                        index >= 0 -> {
-                            if (decoderInfo.size > 0) {
-                                if(!decodedPcmFormatVerified || decoderInfo.size%(channels*2)!=0)
-                                    throw IOException("Decoder PCM output format is not verified")
-                                val buffer = decoder.getOutputBuffer(index)
-                                    ?: throw IOException("Decoder output buffer unavailable")
-                                val copy = buffer.duplicate().apply {
-                                    position(decoderInfo.offset)
-                                    limit(decoderInfo.offset + decoderInfo.size)
-                                }
-                                pendingPcm = ByteArray(copy.remaining()).also(copy::get)
-                                pendingTimeUs = decoderInfo.presentationTimeUs.coerceAtLeast(0)
-                            }
-                            if (decoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) decoderDone = true
-                            decoder.releaseOutputBuffer(index, false)
-                            progressed = true
-                        }
-                    }
-                }
-
-                val encoded = encoder.dequeueOutputBuffer(encoderInfo, 10_000)
-                when {
-                    encoded == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val outputFormat = encoder.outputFormat
-                        muxer?.let { writer ->
-                            outputTrack = writer.addTrack(outputFormat)
-                            writer.start()
-                            muxerStarted = true
-                        }
-                        progressed = true
-                    }
-                    encoded >= 0 -> {
-                        val data = encoder.getOutputBuffer(encoded)
-                        if (encoderInfo.size > 0 && encoderInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                            val encodedData=data ?: throw IOException("Encoder output buffer unavailable")
-                            if (muxer != null) {
-                                if (!muxerStarted || outputTrack < 0) throw IOException("Muxer track was not initialized")
-                                muxer.writeSampleData(outputTrack, encodedData, encoderInfo)
-                            } else {
-                                val bytes=encodedData.duplicate().apply {
-                                    position(encoderInfo.offset)
-                                    limit(encoderInfo.offset+encoderInfo.size)
-                                }
-                                val chunk = ByteArray(bytes.remaining()).also(bytes::get)
-                                rawOutput?.write(chunk)
-                            }
-                            writtenSamples++
-                        }
-                        encoderDone = encoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                        encoder.releaseOutputBuffer(encoded, false)
-                        progressed = true
-                    }
-                }
-                if (progressed) idleLoops = 0 else if (++idleLoops > 5000)
-                    throw IOException("Audio conversion stalled")
-            }
-            if (writtenSamples == 0) throw IOException("Encoder produced no audio samples")
-        } catch (error: Exception) {
-            throw if (error is IOException) error else IOException("Audio conversion failed", error)
-        } finally {
-            runCatching { decoder?.stop() }
-            runCatching { encoder?.stop() }
-            runCatching { if (muxerStarted) muxer?.stop() }
-            runCatching { rawOutput?.fd?.sync() }
-            runCatching { rawOutput?.close() }
-            runCatching { muxer?.release() }
-            runCatching { encoder?.release() }
-            runCatching { decoder?.release() }
-            runCatching { extractor.release() }
-        }
+        A5FfmpegTranscoder.transcode(
+            source = source,
+            output = output,
+            encoder = encoderName(target),
+            muxer = muxerName(target),
+            bitrateKbps = bitrateKbps,
+            isCancelled = isCancelled,
+        )
+        active(isCancelled)
     }
 
-    private fun MediaFormat.intOrNull(key: String): Int? =
-        if (containsKey(key)) runCatching { getInteger(key) }.getOrNull() else null
+    /** The scratch-file suffix is not authoritative; inspect the actual lossless header. */
+    private fun hasLosslessAudioHeader(file: File): Boolean = runCatching {
+        val bytes = file.inputStream().use { input ->
+            val header = ByteArray(minOf(file.length(), 64L * 1024L).toInt())
+            var offset = 0
+            while (offset < header.size) {
+                val count = input.read(header, offset, header.size - offset)
+                if (count <= 0) break
+                offset += count
+            }
+            if (offset == header.size) header else header.copyOf(offset)
+        }
+        fun ascii(at: Int, value: String) = at >= 0 && at + value.length <= bytes.size &&
+            value.indices.all { bytes[at + it].toInt().toChar() == value[it] }
+        fun u8(at: Int) = bytes[at].toInt() and 0xff
+        fun le16(at: Int) = u8(at) or (u8(at + 1) shl 8)
+        fun le32(at: Int) = u8(at).toLong() or (u8(at + 1).toLong() shl 8) or
+            (u8(at + 2).toLong() shl 16) or (u8(at + 3).toLong() shl 24)
+        if (ascii(0, "fLaC")) {
+            if (bytes.size < 42 || (u8(4) and 0x7f) != 0 || u8(5) != 0 ||
+                u8(6) != 0 || u8(7) != 34) return@runCatching false
+            val sampleRate = (u8(18) shl 12) or (u8(19) shl 4) or (u8(20) ushr 4)
+            val channels = ((u8(20) ushr 1) and 7) + 1
+            val bitDepth = (((u8(20) and 1) shl 4) or (u8(21) ushr 4)) + 1
+            sampleRate in 8_000..384_000 && channels in 1..8 && bitDepth in 8..32
+        } else if (ascii(0, "RIFF") && ascii(8, "WAVE")) {
+            var offset = 12
+            var found = false
+            while (!found && offset + 8 <= bytes.size) {
+                val size = le32(offset + 4)
+                if (size > bytes.size - offset - 8L) break
+                if (ascii(offset, "fmt ")) {
+                    if (size < 16) break
+                    val encoding = le16(offset + 8)
+                    val channels = le16(offset + 10)
+                    val sampleRate = le32(offset + 12)
+                    val bitDepth = le16(offset + 22)
+                    found = encoding == 1 && channels in 1..8 &&
+                        sampleRate in 8_000L..384_000L && bitDepth in setOf(16, 24, 32)
+                    break
+                }
+                offset += (8L + size + (size and 1L)).toInt()
+            }
+            found
+        } else false
+    }.getOrDefault(false)
 
     private fun active(isCancelled: () -> Boolean) {
         if (isCancelled() || Thread.currentThread().isInterrupted)
