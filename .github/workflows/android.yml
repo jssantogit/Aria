@@ -3,7 +3,7 @@ name: Android Release APK
 on:
   workflow_dispatch:
   # One-shot smoke trigger for the authorized PR #248 ProdRelease ARM64 build.
-  # The triggering commit changes only this workflow file; app source is pinned at 550d27886291d6d44fe33e947dba527b9cfef75e.
+  # The triggering commit changes only this workflow file; app source is the Green PR #248 HEAD 13d7725acefbc42226fb32e647fbd6a7424df9ca.
   push:
     branches:
       - integration/acquisition-main-20261215
@@ -27,6 +27,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify exact green PR #248 app source
+        shell: bash
+        run: |
+          set -euo pipefail
+          approved="13d7725acefbc42226fb32e647fbd6a7424df9ca"
+          test "$(git rev-parse HEAD^)" = "$approved"
+          changed="$(git diff --name-only HEAD^ HEAD)"
+          test "$changed" = ".github/workflows/android.yml"
+          git diff --quiet "$approved" HEAD -- app/src native
+          {
+            echo "app_source_sha=$approved"
+            echo "smoke_trigger_commit=$(git rev-parse HEAD)"
+            echo "app_source_unchanged=true"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
