@@ -179,8 +179,15 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     encoder->sample_fmt = sampleFormat;
     encoder->bit_rate = static_cast<int64_t>(bitrate) * 1000;
     encoder->time_base = AVRational{1, encoder->sample_rate};
-    result = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
-    if (result < 0) goto cleanup;
+    // PCM WAV decoders can expose a valid mono/stereo channel count with
+    // AV_CHANNEL_ORDER_UNSPEC. Encoders such as libmp3lame require a canonical
+    // layout; normalize only that unspecified case and preserve explicit layouts.
+    if (decoder->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) {
+      av_channel_layout_default(&encoder->ch_layout, channels);
+    } else {
+      result = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
+      if (result < 0) goto cleanup;
+    }
     if (encoderCodec->id == AV_CODEC_ID_AAC) encoder->profile = AV_PROFILE_AAC_LOW;
     *failedStage = "open output encoder";
     result = avcodec_open2(encoder, encoderCodec, nullptr);
