@@ -95,6 +95,7 @@ build_abi() {
         --prefix="$prefix" \
         --enable-cross-compile --target-os=android --arch="$arch" --cpu="$cpu" \
         --host-cc="${HOST_CC:-gcc}" \
+        --pkg-config-flags=--static \
         --cc="$TC/clang$EXE" --cxx="$TC/clang++$EXE" \
         --ar="$TC/llvm-ar$EXE" --nm="$TC/llvm-nm$EXE" \
         --ranlib="$TC/llvm-ranlib$EXE" --strip="$TC/llvm-strip$EXE" \
