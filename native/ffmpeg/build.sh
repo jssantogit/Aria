@@ -6,7 +6,7 @@ set -euo pipefail
 LIBREMPEG_URL=https://github.com/librempeg/librempeg
 LIBREMPEG_COMMIT=8e8b221e207f685119fcfe276ae28c94ff6f5aa0
 API=26
-LAME_VERSION=4.1
+LAME_VERSION=3.100
 OGG_VERSION=1.3.6
 VORBIS_VERSION=1.3.7
 OPUS_VERSION=1.5.2
@@ -39,8 +39,8 @@ fetch_source() {
 }
 
 fetch_source "lame-$LAME_VERSION.tar.gz" \
-    "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" \
-    9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11 "lame-$LAME_VERSION"
+    "https://downloads.sourceforge.net/lame/lame-$LAME_VERSION.tar.gz" \
+    ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e "lame-$LAME_VERSION"
 fetch_source "libogg-$OGG_VERSION.tar.xz" \
     "https://downloads.xiph.org/releases/ogg/libogg-$OGG_VERSION.tar.xz" \
     5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061 "libogg-$OGG_VERSION"
