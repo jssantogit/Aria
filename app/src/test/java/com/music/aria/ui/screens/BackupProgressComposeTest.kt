@@ -2,11 +2,18 @@ package com.music.aria.ui.screens
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -14,6 +21,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.music.aria.R
 import com.music.aria.data.stats.BackupCenter
 import com.music.aria.data.stats.BackupComponent
@@ -74,6 +86,66 @@ class BackupProgressComposeTest {
 
     @Test
     @Config(qualifiers = "pt-rBR")
+    fun componentNameAndStatusShareARowAndAreReadTogetherWithoutClickAction() {
+        val progress = BackupProgress.selected(listOf(
+            BackupComponent.RATINGS, BackupComponent.APPEARANCE, BackupComponent.PLAYBACK, BackupComponent.DOWNLOADS,
+        )).completed(BackupComponent.RATINGS, true).completed(BackupComponent.APPEARANCE, false)
+            .started(BackupComponent.PLAYBACK)
+        show(progress, contentWidth = 340.dp)
+
+        for ((component, title, status) in listOf(
+            Triple(BackupComponent.RATINGS, R.string.backup_component_ratings, R.string.done),
+            Triple(BackupComponent.APPEARANCE, R.string.appearance, R.string.backup_item_failure),
+            Triple(BackupComponent.PLAYBACK, R.string.playback, R.string.backup_processing),
+            Triple(BackupComponent.DOWNLOADS, R.string.downloads, R.string.backup_item_waiting),
+        )) {
+            val row = compose.onNodeWithTag("backup-status-${component.name}").assertHasNoClickAction()
+                .assertTextContains(text(title)).assertTextContains(text(status)).fetchSemanticsNode().boundsInRoot
+            val left = rowText(component, title).fetchSemanticsNode().boundsInRoot
+            val right = rowText(component, status).fetchSemanticsNode().boundsInRoot
+            assertEquals(left.center.y, right.center.y, 1f)
+            assertTrue(left.right < right.left)
+            assertEquals(left.left - row.left, row.right - right.right, 1f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rBR")
+    fun largeTextStacksWithoutClippingEitherLabel() {
+        show(
+            BackupProgress.selected(listOf(BackupComponent.PLAYBACK)).started(BackupComponent.PLAYBACK),
+            contentWidth = 240.dp,
+            fontScale = 2f,
+        )
+        assertStackedPlaybackStatus()
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rBR")
+    fun narrowContentStacksWithoutClippingEitherLabel() {
+        show(
+            BackupProgress.selected(listOf(BackupComponent.PLAYBACK)).started(BackupComponent.PLAYBACK),
+            contentWidth = 194.dp,
+        )
+        assertStackedPlaybackStatus()
+    }
+
+    private fun assertStackedPlaybackStatus() {
+        val title = rowText(BackupComponent.PLAYBACK, R.string.playback)
+        val status = rowText(BackupComponent.PLAYBACK, R.string.backup_processing)
+        val titleBounds = title.fetchSemanticsNode().boundsInRoot
+        val statusBounds = status.fetchSemanticsNode().boundsInRoot
+        assertTrue(titleBounds.bottom < statusBounds.top)
+        assertEquals(titleBounds.left, statusBounds.left, 1f)
+        for (label in listOf(title, status)) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue(!layouts.single().hasVisualOverflow)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rBR")
     fun restoreShowsAShortPluralCountWithoutClaimingLinks() {
         showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 556, catalogPrepared = 3, catalogAlreadyPrepared = 553))
         compose.onNodeWithText("556 avaliações guardadas.").assertExists()
@@ -100,10 +172,20 @@ class BackupProgressComposeTest {
         show(progress, BackupCenter.RestoreSummary(selected, emptySet(), ratings))
     }
 
-    private fun show(progress: BackupProgress<BackupComponent>, restore: BackupCenter.RestoreSummary? = null) {
+    private fun show(
+        progress: BackupProgress<BackupComponent>,
+        restore: BackupCenter.RestoreSummary? = null,
+        contentWidth: Dp? = null,
+        fontScale: Float? = null,
+    ) {
         compose.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Column { BackupTransferProgress(progress, restore, onDone = {}) }
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    Column(if (contentWidth != null) Modifier.width(contentWidth) else Modifier) {
+                        BackupTransferProgress(progress, restore, onDone = {})
+                    }
+                }
             }
         }
     }
@@ -123,11 +205,13 @@ class BackupProgressComposeTest {
     }
 
     private fun assertRowStatus(component: BackupComponent, stateResource: Int) {
-        compose.onNode(
-            hasText(text(stateResource)) and hasAnyAncestor(hasTestTag("backup-status-${component.name}")),
-            useUnmergedTree = true,
-        ).assertExists()
+        rowText(component, stateResource).assertExists()
     }
+
+    private fun rowText(component: BackupComponent, resource: Int) = compose.onNode(
+        hasText(text(resource)) and hasAnyAncestor(hasTestTag("backup-status-${component.name}")),
+        useUnmergedTree = true,
+    )
 
     private fun text(resource: Int, vararg args: Any): String =
         RuntimeEnvironment.getApplication().getString(resource, *args)

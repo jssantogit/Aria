@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -36,6 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -435,17 +439,23 @@ internal fun BackupTransferProgress(
     }
     SettingsGroup(topSpacing = 0.dp) {
         progress.items.entries.forEachIndexed { index, (component, state) ->
-            if (index > 0) RowDivider()
+            if (index > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = ROW_INSET),
+                    thickness = 0.5.dp,
+                    color = scheme.outline,
+                )
+            }
             val itemLabel = stringResource(when (state) {
                 BackupItemState.WAITING -> R.string.backup_item_waiting
                 BackupItemState.RUNNING -> R.string.backup_processing
                 BackupItemState.SUCCEEDED -> R.string.done
                 BackupItemState.FAILED -> R.string.backup_item_failure
             })
-            SettingsRow(
+            BackupProgressRow(
                 title = stringResource(component.label()),
-                subtitle = itemLabel,
-                reserveIconSpace = false,
+                status = itemLabel,
+                failed = state == BackupItemState.FAILED,
                 modifier = Modifier.testTag("backup-status-${component.name}"),
             )
         }
@@ -459,6 +469,38 @@ internal fun BackupTransferProgress(
                 BackupNotice(stringResource(R.string.backup_restore_no_ratings_matched))
         }
         BackupAction(stringResource(R.string.backup_finish), enabled = true, onClick = onDone, tag = "backup-done")
+    }
+}
+
+@Composable
+private fun BackupProgressRow(title: String, status: String, failed: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.bodyMedium
+    Layout(
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+            .padding(horizontal = ROW_INSET, vertical = 12.dp),
+        content = {
+            Text(title, style = style, color = colors.onSurface)
+            Text(status, style = style, color = if (failed) colors.error else colors.onSurfaceVariant)
+        },
+    ) { measurables, constraints ->
+        // Measure both with the whole available width so larger fonts and longer
+        // localizations stack rather than ellipsize either label.
+        val textConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val name = measurables[0].measure(textConstraints)
+        val state = measurables[1].measure(textConstraints)
+        val inlineWidth = name.width + 12.dp.roundToPx() + state.width
+        val width = inlineWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+        val stacked = inlineWidth > width
+        val nameBaseline = name[FirstBaseline].takeUnless { it == AlignmentLine.Unspecified } ?: 0
+        val stateBaseline = state[FirstBaseline].takeUnless { it == AlignmentLine.Unspecified } ?: 0
+        val nameY = if (stacked) 0 else (stateBaseline - nameBaseline).coerceAtLeast(0)
+        val stateY = if (stacked) name.height + 4.dp.roundToPx() else (nameBaseline - stateBaseline).coerceAtLeast(0)
+        val height = maxOf(nameY + name.height, stateY + state.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            name.placeRelative(x = 0, y = nameY)
+            state.placeRelative(x = if (stacked) 0 else width - state.width, y = stateY)
+        }
     }
 }
 
