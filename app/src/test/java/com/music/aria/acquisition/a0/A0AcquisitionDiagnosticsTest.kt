@@ -48,7 +48,7 @@ class A0AcquisitionDiagnosticsTest {
         val values=d.searchFunnel(d.newScope(),-20,Int.MAX_VALUE,2,3,4,5,6,7,8,9)
         assertEquals("-1",values["slot"])
         assertEquals("100000",values["responses"])
-        assertEquals("100000",values["public_files"])
+        assertEquals("2",values["public_files"])
         assertFalse(values.keys.any { it.contains("title_text") || it.contains("path") })
     }
     @Test fun libraryIndexDiagnosticsUseTypedStagesAndFaults() {
