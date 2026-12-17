@@ -50,6 +50,8 @@ jobs:
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           bash scripts/generate_acquisition_tag_fixtures.sh
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Build pinned FFmpeg encoders for Android emulator
         run: |
           sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1"
