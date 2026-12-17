@@ -2,6 +2,7 @@ package com.music.aria.acquisition.a0
 
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.music.aria.download.A1AndroidDownloadDestination
@@ -73,6 +74,102 @@ class SoulseekLocalPublicationSmokeTest {
             assertEquals("content", savedUri?.scheme)
             val offlineBytes = context.contentResolver.openInputStream(checkNotNull(savedUri))!!.use { it.readBytes() }
             assertArrayEquals(bytes, offlineBytes)
+        } finally {
+            savedUri?.let { context.contentResolver.delete(it, null, null) }
+            fixture.delete()
+            executor.shutdownNow()
+            A1AndroidDownloadDestination.reset(context)
+        }
+    }
+
+    @Test fun acquisitionTraceSurvivesActualDiagnosticZipExport() {
+        val diagnostics=com.music.aria.diagnostics.Diagnostics
+        val tracer=A0AcquisitionDiagnostics
+        val root=tracer.newScope()
+        val slot=tracer.childScope(root,1)
+        val job=java.util.UUID.randomUUID().toString()
+        val ref=checkNotNull(tracer.receiptReference(job))
+        tracer.emit(root,A0AcquisitionDiagnostics.Phase.ACTION_START,count=2)
+        tracer.emit(root,A0AcquisitionDiagnostics.Phase.QUEUE_ACCEPTED,count=2)
+        tracer.receipt(root,job,A0AcquisitionDiagnostics.Phase.RECEIPT_LINK,slot=1)
+        tracer.detail(slot,A0AcquisitionDiagnostics.Phase.EXECUTOR_STAGE,
+            stage=A0AutoAcquisitionExecutor.DiagnosticStage.POST_TRANSFER_GATE,
+            reason=A0AcquisitionDiagnostics.Fault.IO,slot=1)
+        tracer.receipt(0,job,A0AcquisitionDiagnostics.Phase.LIBRARY_STEP,
+            A0AcquisitionDiagnostics.AdmissionReason.INDEX_OVERLAY_APPLIED)
+        val events=diagnostics.recentEvents().filter { it.name=="soulseek_acquisition_v1" }
+        assertTrue(events.any { it.metadata["phase"]=="SCOPE_LINK" &&
+            it.metadata["scope"]==slot.toString() && it.metadata["parent_scope"]==root.toString() })
+        assertTrue(events.any { it.metadata["phase"]=="LIBRARY_STEP" && it.metadata["receipt_ref"]==ref })
+        // Evict the request from the generic recent ring before export.
+        repeat(1050) {
+            diagnostics.event(com.music.aria.diagnostics.DiagnosticCategory.APP,"fixture_non_acquisition_noise")
+        }
+        val export=diagnostics.createExport()
+        try {
+            java.util.zip.ZipFile(export).use { zip ->
+                val entry=checkNotNull(zip.getEntry("acquisition-trace.txt"))
+                val trace=zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                assertTrue(trace.contains("soulseek_acquisition_v1"))
+                assertTrue(trace.contains("SCOPE_LINK"))
+                assertTrue(trace.contains("POST_TRANSFER_GATE"))
+                assertTrue(trace.contains("INDEX_OVERLAY_APPLIED"))
+                assertTrue(trace.contains(ref))
+                assertFalse("Raw job ID must never appear in export",trace.contains(job))
+            }
+        } finally { export.delete() }
+    }
+
+    @Test fun catalogHierarchyPublishesCanonicalTrackNameAndDiscFolder() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        assertTrue(A1AndroidDownloadDestination.reset(context))
+        val release = com.music.aria.download.A4CatalogStorageLayout.Release(
+            "Pop", "K-Pop", "ILLIT", "EP", "SUPER REAL ME " + UUID.randomUUID(), true,
+        )
+        val plan = com.music.aria.download.A4CatalogStorageLayout.plan(
+            release, "Magnetic", 2, 2, "wav",
+        )
+        assertEquals("02 - Magnetic.wav", plan.fileName)
+        assertEquals("Disco 2", plan.directories.last())
+        val expectedPath = A1DownloadDestinationPolicy.DEFAULT_RELATIVE_PATH +
+            plan.directories.joinToString("/", postfix = "/")
+        val fixture = File(context.cacheDir, "aria-hierarchy-" + UUID.randomUUID() + ".wav")
+        val bytes = ByteArray(48).apply {
+            "RIFF".toByteArray().copyInto(this, 0)
+            "WAVE".toByteArray().copyInto(this, 8)
+            "fmt ".toByteArray().copyInto(this, 12)
+            "data".toByteArray().copyInto(this, 36)
+        }
+        fixture.writeBytes(bytes)
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val executor = Executors.newSingleThreadExecutor()
+        var savedUri: Uri? = null
+        try {
+            val result = executor.submit<com.music.aria.download.A2LocalAudioPublisher.Published> {
+                A2AndroidAudioDestination.publishPrivateReceipt(
+                    context, fixture, plan.fileName, bytes.size.toLong(), digest,
+                    directories = plan.directories,
+                )
+            }.get(30, TimeUnit.SECONDS)
+            savedUri = Uri.parse(result.contentUri)
+            val row = context.contentResolver.query(
+                checkNotNull(savedUri),
+                arrayOf(
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    MediaStore.MediaColumns.IS_PENDING,
+                ), null, null, null,
+            )!!.use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                Triple(cursor.getString(0), cursor.getString(1), cursor.getInt(2))
+            }
+            assertEquals(plan.fileName, row.first)
+            assertEquals(expectedPath, row.second)
+            assertEquals(0, row.third)
+            val actual = context.contentResolver.openInputStream(checkNotNull(savedUri))!!
+                .use { it.readBytes() }
+            assertArrayEquals(bytes, actual)
         } finally {
             savedUri?.let { context.contentResolver.delete(it, null, null) }
             fixture.delete()

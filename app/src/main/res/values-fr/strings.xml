@@ -1425,4 +1425,11 @@
     <string name="apple_library_search_in_category">Rechercher dans %1$s</string>
     <string name="providers_settings">Fournisseurs</string>
     <string name="providers_settings_subtitle">Gérez les fournisseurs du catalogue, des pochettes, des paroles, des statistiques, de l’audio et des téléchargements</string>
+    <string name="download_conversion">Convertir les téléchargements sans perte</string>
+    <string name="download_conversion_subtitle">Convertit les téléchargements FLAC ou WAV PCM vérifiés après l’ajout des métadonnées. La qualité de la source détermine toujours ce qui peut être téléchargé. Les fichiers multicanaux restent inchangés car le mixage vers moins de canaux est désactivé.</string>
+    <string name="download_conversion_unavailable">Aucun encodeur compatible n’est disponible sur cet appareil.</string>
+    <string name="download_conversion_format">Format de sortie</string>
+    <string name="download_conversion_keep_original">Garder l’original à côté du fichier converti</string>
+    <string name="downloads_expand_tracks">Développer les pistes</string>
+    <string name="downloads_collapse_tracks">Réduire les pistes</string>
 </resources>

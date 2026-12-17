@@ -1424,4 +1424,11 @@
     <string name="apple_library_search_in_category">%1$s में खोजें</string>
     <string name="providers_settings">प्रदाता</string>
     <string name="providers_settings_subtitle">कैटलॉग, कवर, गीतों के बोल, आँकड़े, ऑडियो और डाउनलोड प्रदाताओं को प्रबंधित करें</string>
+    <string name="download_conversion">बिना गुणवत्ता खोए डाउनलोड को बदलें</string>
+    <string name="download_conversion_subtitle">टैग जोड़ने के बाद सत्यापित FLAC या PCM WAV डाउनलोड को बदलें। क्या डाउनलोड किया जा सकता है, यह स्रोत की गुणवत्ता तय करती है। मल्टीचैनल फ़ाइलें जस की तस रहती हैं क्योंकि डाउनमिक्स बंद है।</string>
+    <string name="download_conversion_unavailable">इस डिवाइस पर कोई संगत एन्कोडर उपलब्ध नहीं है।</string>
+    <string name="download_conversion_format">आउटपुट फ़ॉर्मैट</string>
+    <string name="download_conversion_keep_original">मूल फ़ाइल को बदली गई फ़ाइल के साथ रखें</string>
+    <string name="downloads_expand_tracks">ट्रैक फैलाएँ</string>
+    <string name="downloads_collapse_tracks">ट्रैक समेटें</string>
 </resources>

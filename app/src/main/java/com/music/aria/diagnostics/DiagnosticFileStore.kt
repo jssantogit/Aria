@@ -184,6 +184,7 @@ class DiagnosticFileStore(
         incidentReport: DiagnosticIncidentTriage? = null,
         performanceReport: List<DiagnosticBottleneckSummary> = emptyList(),
         catalogCoverReport: List<String> = emptyList(),
+        acquisitionEventLines:List<String> = emptyList(),
     ): File = synchronized(exportLock) {
         // Rotated segments are immutable and can be hard-linked into a private
         // snapshot. Copy the active segment (at most one segment of bytes).
@@ -218,7 +219,7 @@ class DiagnosticFileStore(
             val archive = snapshot.writeSnapshotZip(metadataLines, recentEventLines, fileName,
                 reportV2Input.copy(captureRotations = snapshot.rotationsSinceOpen,
                     captureEvictions = snapshot.evictionsSinceOpen),
-                incidentReport, performanceReport, catalogCoverReport)
+                incidentReport, performanceReport, catalogCoverReport, acquisitionEventLines)
             synchronized(lock) {
                 val target = exportsDir().apply { mkdirs() }.resolve(safeFileName(fileName))
                 check(archive.renameTo(target)) { "Could not publish diagnostics ZIP" }
@@ -238,6 +239,7 @@ class DiagnosticFileStore(
         incidentReport: DiagnosticIncidentTriage?,
         performanceReport: List<DiagnosticBottleneckSummary>,
         catalogCoverReport: List<String>,
+        acquisitionEventLines:List<String>,
     ): File = synchronized(lock) {
         ensureRoot()
         val target = exportsDir().apply { mkdirs() }.resolve(safeFileName(fileName))
@@ -279,6 +281,28 @@ class DiagnosticFileStore(
                 }
                 captureFilesLocked().forEach { file -> file.forEachLine { writeEvent(it, false) } }
                 recentEventLines.forEach { writeEvent(it, true) }
+                zip.closeEntry()
+                // Independent, bounded recent acquisition history plus all
+                // retained persisted acquisition events. No generic log
+                // traffic can obscure the original tap/queue failure.
+                zip.putNextEntry(ZipEntry("acquisition-trace.txt"))
+                val acquisitionKeys=acquisitionEventLines.mapNotNull {
+                    DiagnosticReportV2.parseCapture(safeSharedText(it))?.let { row -> row.sessionId to row.sequence }
+                }.toHashSet()
+                val observedAcquisition=hashSetOf<Pair<String,Long>>()
+                fun writeAcquisition(raw:String,recent:Boolean) {
+                    val safe=safeSharedText(raw)
+                    val row=DiagnosticReportV2.parseCapture(safe) ?:return
+                    if(row.name!="soulseek_acquisition_v1")return
+                    val key=row.sessionId to row.sequence
+                    if(recent && key in observedAcquisition)return
+                    if(!recent && key in acquisitionKeys)observedAcquisition.add(key)
+                    zip.write((safe+"\n").toByteArray(Charsets.UTF_8))
+                }
+                captureFilesLocked().forEach { file -> file.forEachLine { line ->
+                    if(line.contains("soulseek_acquisition_v1"))writeAcquisition(line,false)
+                } }
+                acquisitionEventLines.forEach { writeAcquisition(it,true) }
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("catalog-summary.txt"))
                 zip.write(summary.render().toByteArray(Charsets.UTF_8))

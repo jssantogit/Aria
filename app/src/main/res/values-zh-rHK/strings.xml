@@ -1293,4 +1293,11 @@
     <string name="visual_offline_confirm_title">清除离线视觉内容？</string>
     <string name="visual_offline_confirm_description">Saved images and animations will be deleted. Music, playlists and ratings will remain. Visuals can be retrieved again when connected.</string>
     <string name="visual_offline_cleared">已清除离线视觉内容</string>
+    <string name="download_conversion">轉換無損下載</string>
+    <string name="download_conversion_subtitle">新增標籤後轉換已驗證的 FLAC 或 PCM WAV 下載。來源音質仍決定可下載的內容。由於未啟用降混，多聲道檔案會保持原樣。</string>
+    <string name="download_conversion_unavailable">此裝置沒有可用的相容編碼器。</string>
+    <string name="download_conversion_format">輸出格式</string>
+    <string name="download_conversion_keep_original">將原始檔案與轉換後的檔案一同保留</string>
+    <string name="downloads_expand_tracks">展開曲目</string>
+    <string name="downloads_collapse_tracks">收合曲目</string>
 </resources>

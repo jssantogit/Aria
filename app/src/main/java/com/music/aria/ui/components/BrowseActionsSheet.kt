@@ -137,6 +137,19 @@ data class BrowseTarget(
  * app whose loss can't be undone by tapping the same row again, and a
  * mis-tapped card in a shelf is exactly how it would happen.
  */
+internal fun browseActionsDownloadWaiting(
+    browseId:String?,
+    nativeQueueActive:Set<String>,
+    requested:Map<String,Set<String>>,
+    active:Map<String,DownloadState>,
+):Boolean {
+    if(browseId==null)return false
+    if(browseId in nativeQueueActive)return true
+    return requested[browseId].orEmpty().any { id ->
+        active[id] is DownloadState.Queued || active[id] is DownloadState.Running
+    }
+}
+
 @Composable
 fun BrowseActionsSheet(
     target: BrowseTarget,
@@ -153,6 +166,8 @@ fun BrowseActionsSheet(
      * open an album from a track's Library context menu. */
     onOpenAlbum: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null,
+    /** Transient value for explicit native edition preparation before queue admission. */
+    downloadAllValue: String? = null,
     /**
      * Shares the release's own YouTube Music link — the album/playlist
      * counterpart to a track's own Share row in [SongActionsSheet]. Null for
@@ -211,6 +226,8 @@ fun BrowseActionsSheet(
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
     onRenameDraftChanged: (Boolean) -> Unit = {},
+    /** Explicit metadata recording action; not a release or a local-asset badge. */
+    onDownloadTrack: (() -> Unit)? = null,
 ) {
     val menu = presentation == SongActionsPresentation.Menu
     var renaming by remember { mutableStateOf(startRenaming) }
@@ -269,6 +286,9 @@ fun BrowseActionsSheet(
             onSelect?.let { select ->
                 ActionRow(Icons.Rounded.CheckCircle, "Selecionar", onClick = select)
             }
+            onDownloadTrack?.let { download ->
+                ActionRow(AriaIcons.Download, "Baixar", onClick = download)
+            }
             onDownloadAll?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that
@@ -278,22 +298,23 @@ fun BrowseActionsSheet(
                 // track that is saved, queued or running alone.
                 val active by Downloads.active.collectAsStateWithLifecycle()
                 val requested by Downloads.requested.collectAsStateWithLifecycle()
+                val nativeQueueActive by Downloads.nativeQueueActive.collectAsStateWithLifecycle()
                 val saved by Downloads.saved.collectAsStateWithLifecycle()
                 // Only the tracks *this release* asked for — two releases can share
                 // a track, and reading the whole queue would show this release
                 // waiting on a download some other one started. Failed entries stay
                 // in [Downloads.active] until dismissed, and a failure is not a wait.
-                val waiting = target.browseId?.let { requested[it] }.orEmpty().any { id ->
-                    when (active[id]) {
-                        is DownloadState.Queued, is DownloadState.Running -> true
-                        else -> false
-                    }
-                }
+                val waiting = browseActionsDownloadWaiting(
+                    target.browseId,nativeQueueActive,requested,active,
+                )
                 // The same reading [DownloadedBadge] does per row: a release counts
                 // as downloaded once every one of its tracks is in the saved set,
                 // not from any record of the release itself. Empty for a card whose
                 // page was never opened, which is not an answer either way.
-                val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
+                val requestedIds = target.browseId?.let { requested[it] }.orEmpty()
+                val ids = remember(target.songs,requestedIds) {
+                    target.songs.mapTo(HashSet()) { it.videoId }.ifEmpty { requestedIds }
+                }
                 val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
                 ActionRow(
                     icon = when {
@@ -301,12 +322,13 @@ fun BrowseActionsSheet(
                         downloaded -> AriaIcons.Check
                         else -> AriaIcons.Download
                     },
-                    label = stringResource(R.string.download_all),
-                    value = when {
+                    label = when {
                         waiting -> stringResource(R.string.downloading)
                         downloaded -> stringResource(R.string.downloaded)
-                        else -> null
+                        else -> stringResource(R.string.download_all)
                     },
+                    value = if (waiting || downloaded) null else downloadAllValue,
+                    enabled = !waiting,
                     onClick = download,
                 )
             }

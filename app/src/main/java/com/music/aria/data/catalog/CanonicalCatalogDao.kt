@@ -230,6 +230,29 @@ internal data class CanonicalLocalTagScanRow(
     val parsedFingerprint: String?,
 )
 
+/** Single-snapshot acquisition evidence; never infers aliases from display text. */
+internal data class CanonicalAcquisitionReleaseEvidenceRow(
+    val groupMbid:String?,
+    val recordingLinked:Boolean,
+    val ambiguousRelease:Boolean,
+    val ambiguousRecording:Boolean,
+    val ambiguousGroup:Boolean,
+)
+
+/** Cached context for a recording-only catalog action; never a guessed release. */
+internal data class CanonicalAcquisitionRecordingSlot(val releaseMbid:String,val trackMbid:String)
+
+/** Ordered canonical edition slots for a source-verified crosswalk. */
+internal data class CanonicalAcquisitionEditionSlot(val trackMbid:String,val recordingMbid:String,
+    val mediumNumber:Int,val trackNumber:Int)
+
+/** Exact edition-track metadata, captured under one Room transaction. */
+internal data class CanonicalAcquisitionTrackSelection(
+    val track:CatalogMusicBrainzTrackEntity,
+    val release:MusicBrainzReleaseEnrichmentEntity,
+    val groupMbid:String?,
+)
+
 @Dao
 internal interface CanonicalCatalogDao {
 
@@ -253,6 +276,118 @@ internal interface CanonicalCatalogDao {
         deleteExpiredAmsLandings(entry.fetchedAtMs)
         trimAmsLandings()
     }
+
+    /** A second cached slot is ambiguity, not a ranking tie to break. */
+    @Query("""
+        SELECT DISTINCT releaseIdentity.externalId AS releaseMbid, track.trackMbid AS trackMbid
+        FROM catalog_external_identity AS rec
+        JOIN catalog_musicbrainz_track AS track ON track.recordingId = rec.entityId
+        JOIN catalog_external_identity AS releaseIdentity ON releaseIdentity.entityId = track.releaseId
+          AND releaseIdentity.provider = 'musicbrainz' AND releaseIdentity.entityType = 'release'
+        WHERE rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+          AND rec.externalId = :recordingMbid
+        LIMIT 2
+    """)
+    suspend fun acquisitionRecordingSlots(recordingMbid:String):List<CanonicalAcquisitionRecordingSlot>
+
+    /** Resolve a complete cached edition without accepting titles as identity.
+     * A source match must independently establish completeness and order. */
+    @Transaction
+    suspend fun acquisitionEditionSlots(releaseMbid:String,groupMbid:String):List<CanonicalAcquisitionEditionSlot>? {
+        val releaseId=entityIdForExternalIdentity("musicbrainz","release",releaseMbid) ?:return null
+        val tracks=catalogMusicBrainzTracks(releaseId)
+        if(tracks.size !in 1..64 || tracks.any { it.mediumNumber<=0 || it.trackNumber<=0 } ||
+            tracks.map { it.mediumNumber to it.trackNumber }.distinct().size!=tracks.size)return null
+        val result=ArrayList<CanonicalAcquisitionEditionSlot>(tracks.size)
+        for(track in tracks) {
+            val rec=externalIdentitiesForEntity("musicbrainz","recording",track.recordingId)
+                .singleOrNull()?.externalId ?:return null
+            val selected=acquisitionTrackSelection(releaseMbid,rec,track.trackMbid) ?:return null
+            if(selected.groupMbid!=groupMbid)return null
+            result.add(CanonicalAcquisitionEditionSlot(track.trackMbid,rec,track.mediumNumber,track.trackNumber))
+        }
+        return result
+    }
+
+    @Transaction
+    suspend fun acquisitionTrackSelection(
+        releaseMbid:String,recordingMbid:String,trackMbid:String,
+    ):CanonicalAcquisitionTrackSelection? {
+        val evidence=acquisitionReleaseEvidence(releaseMbid,recordingMbid)
+            .singleOrNull() ?: return null
+        if(!evidence.recordingLinked || evidence.ambiguousRelease ||
+            evidence.ambiguousRecording || evidence.ambiguousGroup)return null
+        val releaseId=entityIdForExternalIdentity("musicbrainz","release",releaseMbid)
+            ?:return null
+        val recordingId=entityIdForExternalIdentity("musicbrainz","recording",recordingMbid)
+            ?:return null
+        val track=catalogMusicBrainzTrack(trackMbid) ?: return null
+        if(track.releaseId!=releaseId || track.recordingId!=recordingId ||
+            track.mediumNumber<=0 || track.trackNumber<=0)return null
+        val release=musicBrainzReleaseEnrichment(releaseId) ?: return null
+        if(release.mbid!=releaseMbid || !release.status.equals("Official",ignoreCase=true) ||
+            release.isVideoOnlyMedia==true || release.isVideoOnlyContent==true)return null
+        return CanonicalAcquisitionTrackSelection(track,release,evidence.groupMbid)
+    }
+
+
+    @Query("""
+        SELECT DISTINCT groupIdentity.externalId AS groupMbid,
+            EXISTS (
+                SELECT 1 FROM catalog_musicbrainz_track AS track
+                JOIN catalog_external_identity AS rec
+                  ON rec.entityId = track.recordingId
+                 AND rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+                WHERE track.releaseId = releaseIdentity.entityId
+                  AND rec.externalId = :recordingMbid
+                  AND NOT EXISTS (
+                      SELECT 1 FROM catalog_external_identity AS other
+                      WHERE other.entityId = rec.entityId
+                        AND other.provider = 'musicbrainz'
+                        AND other.entityType = 'recording'
+                        AND other.externalId != rec.externalId
+                  )
+            ) AS recordingLinked,
+            EXISTS (
+                SELECT 1 FROM catalog_external_identity AS other
+                WHERE other.entityId = releaseIdentity.entityId
+                  AND other.provider = 'musicbrainz' AND other.entityType = 'release'
+                  AND other.externalId != releaseIdentity.externalId
+            ) AS ambiguousRelease,
+            EXISTS (
+                SELECT 1 FROM catalog_external_identity AS rec
+                JOIN catalog_external_identity AS other
+                  ON other.entityId = rec.entityId
+                 AND other.provider = 'musicbrainz' AND other.entityType = 'recording'
+                 AND other.externalId != rec.externalId
+                WHERE rec.provider = 'musicbrainz' AND rec.entityType = 'recording'
+                  AND rec.externalId = :recordingMbid
+            ) AS ambiguousRecording,
+            (
+                SELECT COUNT(*) FROM catalog_release_group_edition AS edge
+                WHERE edge.releaseId = releaseIdentity.entityId
+            ) > 1 OR EXISTS (
+                SELECT 1 FROM catalog_external_identity AS other
+                WHERE other.entityId = membership.releaseGroupId
+                  AND other.provider = 'musicbrainz' AND other.entityType = 'release-group'
+                  AND other.externalId != groupIdentity.externalId
+            ) AS ambiguousGroup
+        FROM catalog_external_identity AS releaseIdentity
+        JOIN catalog_release AS edition ON edition.id = releaseIdentity.entityId
+        LEFT JOIN catalog_release_group_edition AS membership
+          ON membership.releaseId = edition.id
+        LEFT JOIN catalog_external_identity AS groupIdentity
+          ON groupIdentity.entityId = membership.releaseGroupId
+         AND groupIdentity.provider = 'musicbrainz' AND groupIdentity.entityType = 'release-group'
+        WHERE releaseIdentity.provider = 'musicbrainz'
+          AND releaseIdentity.entityType = 'release'
+          AND releaseIdentity.externalId = :releaseMbid
+        LIMIT 2
+    """)
+    suspend fun acquisitionReleaseEvidence(
+        releaseMbid:String, recordingMbid:String,
+    ):List<CanonicalAcquisitionReleaseEvidenceRow>
+
 
     @Upsert
     suspend fun upsertMediaAssetTags(tags: MediaAssetTagsEntity)
@@ -306,6 +441,21 @@ internal interface CanonicalCatalogDao {
         ORDER BY evidence.kind, evidence.externalId
     """)
     suspend fun localRecordingIdentityEvidenceForAsset(assetId: String): List<LocalRecordingIdentityEvidenceEntity>
+
+    /** The request-derived bibliography is separate from embedded tags.
+     * Only the current completed fingerprint can supply inherited fields. */
+    @Query("""
+        SELECT evidence.* FROM catalog_local_recording_identity_evidence evidence
+        JOIN catalog_media_asset asset ON asset.id = evidence.mediaAssetId
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE asset.recordingId IN (:recordingIds)
+          AND asset.provider = 'local-mediastore'
+          AND evidence.kind LIKE 'acquired-bibliography:%'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        ORDER BY evidence.mediaAssetId, evidence.kind, evidence.externalId
+    """)
+    suspend fun acquiredBibliographicEvidence(recordingIds:List<String>):List<LocalRecordingIdentityEvidenceEntity>
 
     /** All current identity observations across every local copy of one Recording. */
     @Query("""
@@ -832,7 +982,23 @@ internal interface CanonicalCatalogDao {
         """
         SELECT rt.recordingId AS recordingId,
                rt.releaseId AS releaseId,
-               enrichment.releaseDate AS releaseDate
+               COALESCE(enrichment.releaseDate,(
+                SELECT CASE WHEN COUNT(DISTINCT e.externalId)=1 THEN MIN(e.externalId) ELSE NULL END
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:release-date'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+            )) AS releaseDate
         FROM catalog_release_track AS rt
         LEFT JOIN musicbrainz_release_enrichment AS enrichment
             ON enrichment.releaseId = rt.releaseId
@@ -952,7 +1118,23 @@ internal interface CanonicalCatalogDao {
 
     /** Missing edition-specific MusicBrainz tracks remain unknown, not disc 1. */
     @Query("""
-        SELECT rt.recordingId AS recordingId, track.mediumNumber AS discNumber
+        SELECT rt.recordingId AS recordingId, COALESCE(track.mediumNumber,(
+                SELECT CASE WHEN COUNT(DISTINCT e.externalId)=1 THEN CAST(MIN(e.externalId) AS INTEGER) ELSE NULL END
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:disc'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+            )) AS discNumber
         FROM catalog_release_track AS rt
         LEFT JOIN catalog_musicbrainz_track AS track
           ON track.recordingId = rt.recordingId AND track.releaseId = rt.releaseId
@@ -964,7 +1146,23 @@ internal interface CanonicalCatalogDao {
 
     /** Never infer official release types from titles. */
     @Query("""
-        SELECT rt.recordingId AS recordingId, grp.primaryType AS primaryType
+        SELECT rt.recordingId AS recordingId, COALESCE(grp.primaryType,(
+                SELECT CASE WHEN COUNT(DISTINCT e.externalId)=1 THEN MIN(e.externalId) ELSE NULL END
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:release-type'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+            )) AS primaryType
         FROM catalog_release_track AS rt
         LEFT JOIN catalog_release_group_edition AS edition
           ON edition.releaseId = rt.releaseId
@@ -1030,7 +1228,23 @@ internal interface CanonicalCatalogDao {
     /** Only linked canonical releases and their actual ReleaseGroups may contribute. */
     @Query(
         """
-        SELECT rt.recordingId AS recordingId, grp.firstReleaseDate AS firstReleaseDate
+        SELECT rt.recordingId AS recordingId, COALESCE(grp.firstReleaseDate,(
+                SELECT CASE WHEN COUNT(DISTINCT e.externalId)=1 THEN MIN(e.externalId) ELSE NULL END
+                FROM catalog_local_recording_identity_evidence e
+                JOIN catalog_media_asset a ON a.id=e.mediaAssetId
+                JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+                JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+                    AND own.provider='local-tags' AND own.entityType='release'
+                JOIN catalog_local_recording_identity_evidence edition
+                    ON edition.mediaAssetId=e.mediaAssetId
+                    AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
+                    AND own.externalId='acquired-edition:' || edition.externalId
+                    AND edition.sourceFingerprint=e.sourceFingerprint
+                WHERE a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+                    AND e.kind='acquired-bibliography:original-release-date'
+                    AND t.localSourceFingerprint=e.sourceFingerprint
+                    AND t.localParsedFingerprint=e.sourceFingerprint
+            )) AS firstReleaseDate
         FROM catalog_release_track AS rt
         LEFT JOIN catalog_release_group_edition AS edition
           ON edition.releaseId = rt.releaseId
@@ -2241,6 +2455,48 @@ internal interface CanonicalCatalogDao {
         releaseIds: List<String>,
     ): List<CanonicalArtistReleaseEvidenceRow>
 
+    /** Only the current receipt-bound facts of this exact local edition.
+     * A homonymous release, retired membership or replaced file cannot
+     * contribute. Disagreement remains unknown rather than selecting a row. */
+    @Query("""
+        SELECT rt.releaseId AS releaseId,
+            CASE WHEN COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:release-type'
+                THEN e.externalId ELSE NULL END)=1
+                THEN MIN(CASE WHEN e.kind='acquired-bibliography:release-type'
+                    THEN e.externalId ELSE NULL END) ELSE NULL END AS primaryType,
+            CASE WHEN COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:original-release-date'
+                THEN e.externalId ELSE NULL END)=1
+                THEN MIN(CASE WHEN e.kind='acquired-bibliography:original-release-date'
+                    THEN e.externalId ELSE NULL END)
+                WHEN COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:original-release-date'
+                    THEN e.externalId ELSE NULL END)=0
+                    AND COUNT(DISTINCT CASE WHEN e.kind='acquired-bibliography:release-date'
+                        THEN e.externalId ELSE NULL END)=1
+                THEN MIN(CASE WHEN e.kind='acquired-bibliography:release-date'
+                    THEN e.externalId ELSE NULL END) ELSE NULL END AS firstReleaseDate
+        FROM catalog_release_track rt
+        JOIN catalog_release_track_source owner ON owner.releaseId=rt.releaseId
+            AND owner.recordingId=rt.recordingId AND owner.provider='local-tags'
+        JOIN catalog_media_asset a ON a.recordingId=rt.recordingId AND a.provider='local-mediastore'
+        JOIN catalog_media_asset_tags t ON t.mediaAssetId=a.id
+        JOIN catalog_local_recording_identity_evidence e ON e.mediaAssetId=a.id
+            AND e.sourceFingerprint=t.localSourceFingerprint
+            AND e.sourceFingerprint=t.localParsedFingerprint
+        JOIN catalog_local_recording_identity_evidence edition ON edition.mediaAssetId=a.id
+            AND edition.kind IN ('acquired-bibliography:release-mbid','acquired-bibliography:release-native')
+            AND edition.sourceFingerprint=e.sourceFingerprint
+        JOIN catalog_external_identity own ON own.entityId=rt.releaseId
+            AND own.provider='local-tags' AND own.entityType='release'
+            AND own.externalId='acquired-edition:' || edition.externalId
+        WHERE rt.releaseId IN (:releaseIds)
+            AND e.kind IN ('acquired-bibliography:release-type','acquired-bibliography:release-date',
+                'acquired-bibliography:original-release-date')
+        GROUP BY rt.releaseId
+    """)
+    suspend fun acquiredArtistReleaseEvidence(
+        releaseIds: List<String>,
+    ): List<CanonicalArtistReleaseEvidenceRow>
+
     /**
      * One grouped read for provisional artist-page shelves when a release has
      * no verified ReleaseGroup type. Source-scoped; never infer completeness
@@ -2551,6 +2807,27 @@ internal interface CanonicalCatalogDao {
             ON recording.id = asset.recordingId
         LEFT JOIN catalog_release_track AS releaseTrack
             ON releaseTrack.recordingId = recording.id
+            AND (
+                NOT EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                )
+                OR EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                        AND owned.releaseId = releaseTrack.releaseId
+                )
+            )
         LEFT JOIN catalog_release AS albumRelease
             ON albumRelease.id = releaseTrack.releaseId
         WHERE asset.provider = :localProvider
@@ -2591,6 +2868,27 @@ internal interface CanonicalCatalogDao {
             ON recording.id = asset.recordingId
         LEFT JOIN catalog_release_track AS releaseTrack
             ON releaseTrack.recordingId = recording.id
+            AND (
+                NOT EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                )
+                OR EXISTS (
+                    SELECT 1 FROM catalog_release_track_source AS owned
+                    INNER JOIN catalog_external_identity AS identity
+                        ON identity.entityId = owned.releaseId
+                        AND identity.provider = 'local-tags'
+                        AND identity.entityType = 'release'
+                        AND identity.externalId LIKE 'acquired-edition:%'
+                    WHERE owned.recordingId = recording.id AND owned.provider = 'local-tags'
+                        AND owned.releaseId = releaseTrack.releaseId
+                )
+            )
         LEFT JOIN catalog_release AS albumRelease
             ON albumRelease.id = releaseTrack.releaseId
         WHERE asset.provider = :localProvider AND asset.id IN (:mediaAssetIds)

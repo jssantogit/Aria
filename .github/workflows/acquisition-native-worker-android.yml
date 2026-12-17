@@ -1,0 +1,151 @@
+name: Acquisition — Android native worker authorization
+on:
+  push:
+    branches:
+      - integration/acquisition-main-20261215
+    paths:
+      - '.github/workflows/acquisition-native-worker-android.yml'
+      - '.github/workflows/acquisition-native-integration.yml'
+      - 'app/build.gradle.kts'
+      - 'scripts/generate_acquisition_tag_fixtures.sh'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/a0/A0AcquisitionEmulatorSmokeTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/a0/SoulseekLocalPublicationSmokeTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/a0/A4PhysicalTagCodecSmokeTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A0NativeWorkerAuthorizationInstrumentedTest.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A2FixtureDocumentsProvider.kt'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A2FixtureControlProviderHost.java'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/offline/A2FixtureDocumentsProviderHost.java'
+      - 'app/src/androidTest/AndroidManifest.xml'
+      - 'app/src/test/java/com/music/aria/acquisition/a0/A0NativeEditionPreparationTest.kt'
+      - 'app/src/main/java/com/music/aria/acquisition/a0/**'
+      - 'app/src/main/java/com/music/aria/download/**'
+      - 'app/src/test/java/com/music/aria/download/**'
+      - 'app/src/androidTest/java/com/music/aria/acquisition/a0/A5FfmpegConversionSmokeTest.kt'
+      - 'native/ffmpeg/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    if: github.repository == 'jssantogit/Aria' && github.ref_name == 'integration/acquisition-main-20261215'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Empty test credentials and enable KVM
+        run: |
+          printf 'LASTFM_API_KEY=\nLASTFM_SECRET=\n' > local.properties
+          chmod +x gradlew
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Generate owned real-codec audio fixtures
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v nasm >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg nasm; fi
+          bash scripts/generate_acquisition_tag_fixtures.sh
+      - name: Locate preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(printf '%s\n' "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          set +e
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          SDKMANAGER_STATUS=${PIPESTATUS[1]}
+          set -e
+          test "$SDKMANAGER_STATUS" -eq 0
+      - name: Build pinned FFmpeg encoders for Android emulator
+        run: |
+          sdkmanager --sdk_root="$ANDROID_HOME" --install "ndk;27.0.12077973" "cmake;3.22.1"
+          ANDROID_NDK="$ANDROID_HOME/ndk/27.0.12077973" bash native/ffmpeg/build.sh
+      - name: Run acquisition, local publication and worker authorization suites offline
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb shell svc wifi disable
+            adb shell svc data disable
+            ./gradlew --no-daemon --build-cache -Pandroid.testInstrumentationRunnerArguments.class=com.music.aria.acquisition.a0.A0AcquisitionEmulatorSmokeTest,com.music.aria.acquisition.a0.SoulseekLocalPublicationSmokeTest,com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest,com.music.aria.acquisition.a0.A5FfmpegConversionSmokeTest,com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest :app:connectedDevDebugAndroidTest
+      - name: Require every acquisition, publication and worker regression to execute
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {
+              "com.music.aria.acquisition.a0.A0AcquisitionEmulatorSmokeTest": {
+                  "installedApkHasExpectedRuntimeAndPrivateStorage",
+                  "onDeviceLoginAndSearchUseLocalTcpAndCloseSocket",
+                  "localTcpWavIsVerifiedInRealAndroidAppPrivateStorage",
+                  "corruptedLocalBytesAreDiscardedInsideInstalledApp",
+                  "androidPeerMessageHandshakeAndDecisionAreLoopbackOnly",
+                  "separatePeerMessageAndFileSocketsReceiveOnlyOwnedLocalAudio",
+                  "deniedPResponseNeverOpensFileSocketOrTouchesPrivateStorage",
+                  "disconnectedFileChannelDeletesPartialBytesOnAndroid",
+                  "stalledFileChannelTimesOutAndCleansPartialOnAndroid",
+              },
+              "com.music.aria.acquisition.a0.SoulseekLocalPublicationSmokeTest": {
+                  "destinationSettingsNoLongerClaimFeatureIsUpcoming",
+                  "forgedSafGrantIsRejectedAndDefaultDestinationRemainsSelected",
+                  "publishedOwnedWavIsReadableOfflineAndCleanlyRemoved",
+                  "catalogHierarchyPublishesCanonicalTrackNameAndDiscFolder",
+                  "acquisitionTraceSurvivesActualDiagnosticZipExport",
+              },
+              "com.music.aria.acquisition.a0.A4PhysicalTagCodecSmokeTest": {
+                  "normalizedRealCodecFixturesRetainExtractedAudioSamples",
+              },
+              "com.music.aria.acquisition.a0.A5FfmpegConversionSmokeTest": {
+                  "bundledEncodersTranscodeLosslessPcmAndRetainCanonicalTags",
+                  "lossyInputIsRejectedWithoutChangingSourceOrLeavingOutput",
+              },
+              "com.music.aria.acquisition.offline.A0NativeWorkerAuthorizationInstrumentedTest": {
+                  "workerCannotUseAnAbsentConsentTicketEvenWhenEnabled",
+                  "disabledThenReenabledConsentCannotReviveQueuedWorker",
+                  "validConsentDoesNotPermitMalformedBatchOrNativeRouteWithoutProof",
+                  "consentOffOnDuringWorkerRefreshCannotClaimOldTicket",
+                  "pendingDestinationIdentitySurvivesAndroidJournalRestartBeforeAvailableCommit",
+                  "safRenameChangingUriWithFailedDeleteRecoversBothIdentitiesAndBlocksDuplicate",
+                  "safRenameIdentityRecordedFailureStillLeavesOriginalFenceAndNoDuplicate",
+                  "productionPublisherPersistsSafRenameAliasBeforeFailingClosed",
+                  "stableSafRollbackUsesDocumentsContractDeleteAfterRevocation",
+                  "stableSafPublicationIsReadBackBeforeAvailable",
+                  "corruptSafPublicationIsReconciledInsteadOfAvailable",
+                  "nestedSafPublicationReusesEditionFoldersAndRejectsDuplicate",
+              },
+          }
+          seen = {klass: set() for klass in expected}
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  klass = case.get("classname")
+                  if klass not in expected:
+                      continue
+                  assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), (klass, case.get("name"))
+                  seen[klass].add(case.get("name"))
+          assert seen == expected, (seen, expected)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acquisition-native-worker-android-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: ignore
+          retention-days: 7

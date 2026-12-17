@@ -476,7 +476,7 @@ internal class MusicBrainzCatalogIndex private constructor(
             info?.title?.takeIf(String::isNotBlank) ?: release.title,
             info?.artistDisplay?.takeIf(String::isNotBlank) ?: release.artistDisplay,
             info?.country, info?.releaseDate,
-            tracks, isVideoOnlyContent = info?.isVideoOnlyContent)
+            tracks, isVideoOnlyContent = info?.isVideoOnlyContent, status = info?.status)
             }
         }
 
@@ -591,8 +591,12 @@ internal class MusicBrainzCatalogIndex private constructor(
                     dao.deleteObsoleteCatalogMusicBrainzTracks(releaseId, chunk)
                 }
             }
+            // Preserve the source's exact release status. Direct graph
+            // lookup may be the first observation, without a search result
+            // that has already supplied Official/Bootleg/etc.
             persistReleases(listOf(MusicBrainzReleaseHit(releaseMbid, detail.title,
-                detail.country, detail.releaseDate, detail.artistDisplay)))
+                detail.country, detail.releaseDate, detail.artistDisplay,
+                status = detail.status)))
             if (detail.isVideoOnlyContent != null) {
                 // Exact edition video evidence, not a canonical media claim.
                 val previous = dao.musicBrainzReleaseEnrichment(releaseId)

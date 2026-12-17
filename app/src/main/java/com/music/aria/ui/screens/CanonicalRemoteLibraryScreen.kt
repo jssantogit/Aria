@@ -1009,16 +1009,21 @@ internal fun CanonicalRemoteLibraryScreen(
             ?: return@produceState
         catalogDb.invalidationTracker.createFlow(
             "catalog_release_group", "catalog_release_group_edition",
-            "musicbrainz_release_enrichment",
+            "musicbrainz_release_enrichment", "catalog_external_identity",
+            "catalog_release_track", "catalog_release_track_source", "catalog_media_asset",
+            "catalog_media_asset_tags", "catalog_local_recording_identity_evidence",
         ).collectLatest {
             value = try {
                 withContext(Dispatchers.IO) {
                     val group = catalogDao.canonicalArtistReleaseEvidence(listOf(releaseId))
                         .firstOrNull()
-                    val edition = catalogDao.musicBrainzReleaseEnrichment(releaseId)
+                    val edition = catalogDao.trustedReleaseDatesByIds(listOf(releaseId))
+                        .firstOrNull()
+                    val acquired = catalogDao.acquiredArtistReleaseEvidence(listOf(releaseId))
+                        .firstOrNull()
                     CanonicalAlbumHeaderEvidence(
-                        primaryType = group?.primaryType,
-                        releaseDate = group?.firstReleaseDate ?: edition?.releaseDate,
+                        primaryType = group?.primaryType ?: acquired?.primaryType,
+                        releaseDate = group?.firstReleaseDate ?: edition?.releaseDate ?: acquired?.firstReleaseDate,
                     )
                 }
             } catch (cancelled: CancellationException) {

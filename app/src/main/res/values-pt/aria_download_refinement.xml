@@ -1,0 +1,23 @@
+<resources>
+    <string name="aria_download_hires">Hi-Res</string>
+    <string name="aria_download_high_quality">Alta qualidade</string>
+    <string name="aria_download_custom">Personalizado</string>
+    <string name="aria_download_quality_explanation">Escolha a qualidade do arquivo original. Os arquivos não são convertidos.</string>
+    <string name="aria_download_hires_detail">FLAC ou WAV sem perdas, pelo menos 24 bits e acima de 48 kHz.</string>
+    <string name="aria_download_lossless_detail">FLAC ou WAV sem perdas, sem resolução mínima.</string>
+    <string name="aria_download_high_detail">MP3 320, AAC ≥256, Opus ≥160 ou Ogg Vorbis ≥192 kbps. Os formatos podem variar.</string>
+    <string name="aria_download_custom_detail">Escolha um único formato de arquivo e a qualidade mínima.</string>
+    <string name="aria_download_format">Formato de arquivo</string>
+    <string name="aria_download_sample_rate">Frequência mínima</string>
+    <string name="aria_download_bit_depth">Profundidade mínima</string>
+    <string name="aria_download_bitrate">Bitrate mínimo</string>
+    <string name="aria_download_any">Qualquer</string>
+    <string name="aria_download_apply">Aplicar</string>
+    <string name="aria_download_slots_saved">%1$d de %2$d faixas salvas</string>
+    <string name="aria_download_processing">Processando</string>
+    <string name="aria_download_active_count">%1$d em andamento</string>
+    <string name="aria_download_track_search">Buscando</string>
+    <string name="aria_download_track_verify">Verificando edição</string>
+    <string name="aria_download_track_match_missing">Correspondência segura não encontrada</string>
+    <string name="aria_download_track_quality_missing">Sem correspondência na qualidade selecionada</string>
+</resources>

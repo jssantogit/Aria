@@ -1402,4 +1402,11 @@
     <string name="apple_library_search_in_category">%1$sを検索</string>
     <string name="providers_settings">プロバイダー</string>
     <string name="providers_settings_subtitle">カタログ、アートワーク、歌詞、統計、オーディオ、ダウンロードのプロバイダーを管理</string>
+    <string name="download_conversion">可逆音源のダウンロードを変換</string>
+    <string name="download_conversion_subtitle">タグ付け後に、確認済みのFLACまたはPCM WAVを変換します。ダウンロードできる音源は引き続きソースの音質設定で決まります。ダウンミックスは無効のため、マルチチャンネルのファイルはそのまま保存されます。</string>
+    <string name="download_conversion_unavailable">このデバイスでは対応するエンコーダーを利用できません。</string>
+    <string name="download_conversion_format">出力形式</string>
+    <string name="download_conversion_keep_original">変換後のファイルと一緒に元のファイルを保存</string>
+    <string name="downloads_expand_tracks">トラックを展開</string>
+    <string name="downloads_collapse_tracks">トラックを折りたたむ</string>
 </resources>

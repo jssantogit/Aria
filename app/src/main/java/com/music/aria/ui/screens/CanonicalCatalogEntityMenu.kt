@@ -13,10 +13,26 @@ import com.music.aria.ui.components.BrowseActionsSheet
 import com.music.aria.ui.components.BrowseTarget
 import com.music.aria.ui.components.SongActionsPresentation
 
+import android.widget.Toast
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import com.music.aria.BuildConfig
+import com.music.aria.acquisition.a0.A0AndroidAutoConsent
+import com.music.aria.download.SoulseekDownloadAction
+import com.music.aria.download.Downloads
+import com.music.aria.download.DownloadTarget
+import com.music.aria.data.settings.AppSettings
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.launch
+
 /**
  * A catalogue artist/release is an identity and metadata, not an audio asset.
  * The header overflow never receives playback callbacks. A held card may
  * explicitly supply local-first collection actions through the same body.
+ * Exact source-owned native albums may request verified download preparation.
  */
 internal data class CanonicalCatalogEntityMenuSpec(
     val browseType: BrowseType,
@@ -27,6 +43,14 @@ internal data class CanonicalCatalogEntityMenuSpec(
     val sourceUrl: String? = musicBrainzUrl.takeIf(String::isNotBlank),
     val sourceLabel: String = "Ver no MusicBrainz",
 )
+
+/** Only exact native album routes can request edition preparation; groups and artists cannot. */
+internal fun canonicalNativeEditionMenuKey(spec:CanonicalCatalogEntityMenuSpec):String? {
+    if(spec.ratingTarget.entityType!="ALBUM")return null
+    val id=spec.ratingTarget.entityId
+    val key=if(spec.playlistKind==CanonicalSearchKind.RELEASE) "musicbrainz:release:$id" else id
+    return key.takeIf { com.music.aria.acquisition.a0.A0NativeEditionPreparation.parse(it)!=null }
+}
 
 internal fun canonicalCatalogEntityMenuSpec(
     browseId: String?, sourceStoreUrl: String? = null,
@@ -81,6 +105,31 @@ internal fun canonicalCatalogEntityMenuSpec(
 }
 
 /**
+ * A menu may stay in the same composition slot while its target changes.
+ * A captured request belongs to the original route, not to the newest
+ * callback. Disposal permanently retires that route's fence, including
+ * A -> B -> A navigation. Read the latest host guard for the same route.
+ */
+@Composable
+internal fun rememberCanonicalNativeEditionRouteCurrent(
+    browseId: String,
+    isCurrent: () -> Boolean,
+): () -> Boolean {
+    val latest = rememberUpdatedState(browseId to isCurrent)
+    val alive = remember(browseId) { AtomicBoolean(true) }
+    DisposableEffect(alive) {
+        onDispose { alive.set(false) }
+    }
+    return remember(browseId, alive) {
+        {
+            alive.get() && latest.value.let { (key, current) ->
+                key == browseId && current()
+            } && alive.get()
+        }
+    }
+}
+
+/**
  * Renders *only* verified metadata operations for online artists/releases.
  *
  * The host owns the frosted card, anchor and dismissal. This keeps the
@@ -113,6 +162,11 @@ internal fun CanonicalCatalogEntityMenuBody(
         canonicalCatalogEntityMenuSpec(browseId,sourceStoreUrl)
     } ?: return
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val nativeRouteCurrent = rememberCanonicalNativeEditionRouteCurrent(browseId, isCurrent)
+    var preparingNativeEdition by remember(browseId) { mutableStateOf(false) }
+    val nativeEditionKey = remember(spec) { canonicalNativeEditionMenuKey(spec) }
+        .takeIf { com.music.aria.download.A4AcquisitionAvailability.automatic && A0AndroidAutoConsent.enabled(context) }
     val repository = remember(context) {
         CatalogMetadataPinRepository.get(context.applicationContext)
     }
@@ -173,6 +227,58 @@ internal fun CanonicalCatalogEntityMenuBody(
                 onRate(spec)
             }
         },
+        onDownloadAll = nativeEditionKey?.let { sourceKey ->
+            {
+                if (nativeRouteCurrent() && !preparingNativeEdition &&
+                    sourceKey !in Downloads.nativeQueueActive.value) {
+                    preparingNativeEdition = true
+                    scope.launch {
+                        try {
+                            val networkInitiallyRestricted = !AppSettings.downloadsAllowedNow
+                            val preparation = SoulseekDownloadAction.prepareNativeEdition(
+                                context,sourceKey,userRequested=true,
+                            ) { nativeRouteCurrent() }
+                            val preparationFailure = (preparation as? SoulseekDownloadAction.NativeEditionPreparation.Refused)?.reason
+                            var queueRefusal:Enum<*>?=null
+                            val result = when(preparation) {
+                                is SoulseekDownloadAction.NativeEditionPreparation.Ready ->
+                                    SoulseekDownloadAction.submitNativeEdition(
+                                        context,preparation.preview,userRequested=true,sourceArtworkUrl=artworkUrl,
+                                        collectionTarget=DownloadTarget(
+                                            id=browseId,
+                                            title=title,
+                                            subtitle=subtitle,
+                                            thumbnailUrl=artworkUrl,
+                                        ),
+                                        onAdmissionRefused={ queueRefusal=it },
+                                    )
+                                is SoulseekDownloadAction.NativeEditionPreparation.Refused ->
+                                    if(networkInitiallyRestricted || !AppSettings.downloadsAllowedNow)
+                                        SoulseekDownloadAction.Result.NETWORK_RESTRICTED
+                                    else SoulseekDownloadAction.Result.REFUSED
+                            }
+                            val message = preparationFailure?.let { reason ->
+                                SoulseekDownloadAction.nativePreparationRefusalMessage(reason)
+                            }
+                                ?: queueRefusal?.let(SoulseekDownloadAction::queueRefusalMessage)
+                                ?: when(result) {
+                                SoulseekDownloadAction.Result.QUEUED -> "Download adicionado à fila."
+                                SoulseekDownloadAction.Result.NETWORK_RESTRICTED ->
+                                    "Download bloqueado pela opção Somente Wi-Fi."
+                                else -> "Não foi possível preparar esta edição."
+                            }
+                            if (nativeRouteCurrent()) {
+                                Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+                                if (result==SoulseekDownloadAction.Result.QUEUED) onDismiss()
+                            }
+                        } finally {
+                            preparingNativeEdition = false
+                        }
+                    }
+                }
+            }
+        },
+        downloadAllValue = if(preparingNativeEdition) "Preparando…" else null,
         isPinned = pinned,
         onTogglePin = if (canPin) {
             {

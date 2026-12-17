@@ -17,18 +17,31 @@ import java.util.zip.InflaterInputStream
  */
 internal object A0SoulseekSearchResponseParser {
     private const val MAX_WIRE_BYTES = 1_048_576
-    private const val MAX_DECODED_BYTES = 524_288
-    private const val MAX_FILES = 128
+    private const val MAX_DECODED_BYTES = 2_097_152
+    // Peers with large shared libraries can send thousands of files in one
+    // reply. Keep both the inflated byte limit and the decoded entry limit;
+    // never discard all of a peer's results merely because it has >512 files.
+    private const val MAX_FILES = 4096
     private const val MAX_ATTRIBUTES = 32
     private const val MAX_FIELD_BYTES = 2_048
     private const val SEARCH_RESPONSE_CODE = 9
 
-    fun parse(frame: ByteArray, expectedToken: Int): A0SoulseekSearchResponse {
-        require(expectedToken > 0) { "A positive search token is required" }
-        if (frame.size < 10 || frame.size > MAX_WIRE_BYTES) fail()
+    enum class FailureKind { FRAME_HEADER, COMPRESSED_PAYLOAD, UNSOLICITED_TICKET,
+        PEER_MISMATCH, MALFORMED_FIELDS, PRIOR_SESSION_TICKET }
+    class RejectedReply(val kind:FailureKind, internal val rejectedToken:Int?=null):IOException("Rejected peer search response: ${kind.name}")
+
+    fun parse(frame: ByteArray, expectedToken: Int): A0SoulseekSearchResponse =
+        parse(frame,setOf(expectedToken))
+
+    /** Only search tickets dispatched by this session may authorize peer replies. */
+    fun parse(frame: ByteArray, expectedTokens: Set<Int>): A0SoulseekSearchResponse {
+        require(expectedTokens.isNotEmpty() && expectedTokens.all { it>0 }) {
+            "Positive registered search tokens are required"
+        }
+        if (frame.size < 10 || frame.size > MAX_WIRE_BYTES) fail(FailureKind.FRAME_HEADER)
         val header = Fields(frame)
         val declaredLength = header.int32()
-        if (declaredLength != frame.size - 4 || header.int32() != SEARCH_RESPONSE_CODE) fail()
+        if (declaredLength != frame.size - 4 || header.int32() != SEARCH_RESPONSE_CODE) fail(FailureKind.FRAME_HEADER)
 
         val raw = try {
             InflaterInputStream(ByteArrayInputStream(frame, 8, frame.size - 8)).use { zipped ->
@@ -44,14 +57,14 @@ internal object A0SoulseekSearchResponseParser {
                 output.toByteArray()
             }
         } catch (_: IOException) {
-            throw IOException("Invalid compressed peer search response")
+            throw RejectedReply(FailureKind.COMPRESSED_PAYLOAD)
         }
 
         val fields = Fields(raw)
         val username = fields.string()
         if (username.isBlank()) fail()
         val token = fields.int32()
-        if (token != expectedToken) fail()
+        if (token !in expectedTokens) throw RejectedReply(FailureKind.UNSOLICITED_TICKET,token)
 
         var totalFiles = 0
         fun files(): List<A0SoulseekSearchFile> {
@@ -97,7 +110,7 @@ internal object A0SoulseekSearchResponseParser {
         )
     }
 
-    private fun fail(): Nothing = throw IOException("Malformed or unsolicited peer search response")
+    private fun fail(kind:FailureKind=FailureKind.MALFORMED_FIELDS): Nothing = throw RejectedReply(kind)
 
     private class Fields(private val data: ByteArray) {
         private var position = 0

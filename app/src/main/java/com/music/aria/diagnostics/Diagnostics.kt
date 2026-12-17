@@ -32,6 +32,7 @@ object Diagnostics {
     private const val KEY_CAPTURE_EXPIRES_AT = "capture_expires_at"
     private const val KEY_DIAGNOSTIC_MODE = "diagnostic_mode"
     private const val BUFFER_CAPACITY = 1_000
+    private const val ACQUISITION_BUFFER_CAPACITY = 8_192
     private const val WRITER_QUEUE_CAPACITY = 512
     private const val MAX_CAPTURE_BYTES = 8L * 1024L * 1024L
     private const val MAX_CAPTURE_SEGMENTS = 16
@@ -49,6 +50,9 @@ object Diagnostics {
     private val sessionId: String = UUID.randomUUID().toString().substring(0, 8)
     private val traceReferenceSalt: String = UUID.randomUUID().toString()
     private val buffer = DiagnosticBuffer(BUFFER_CAPACITY)
+    private val acquisitionLock=Any()
+    private val acquisitionBuffer=java.util.ArrayDeque<DiagnosticEvent>()
+    private var acquisitionEvicted=0L
     private val installLock = Any()
     private val writer = DiagnosticWriteQueue(WRITER_QUEUE_CAPACITY)
     private val structuredTracerInstance: StructuredTracer by lazy {
@@ -309,6 +313,7 @@ object Diagnostics {
     fun clear() {
         captureObservationRevision.incrementAndGet()
         buffer.clear()
+        synchronized(acquisitionLock) { acquisitionBuffer.clear(); acquisitionEvicted=0L }
         CatalogCoverTelemetry.process.reset()
         writer.runControl { fileStore?.clear() }
         event(category = DiagnosticCategory.APP, name = "diagnostics_cleared")
@@ -327,11 +332,16 @@ object Diagnostics {
         val flushComplete = writer.awaitWritesIssuedBeforeCall(timeoutMillis = 2_000L)
         val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val snapshot = buffer.snapshot()
+        val (acquisitionSnapshot,acquisitionDrops)=synchronized(acquisitionLock) {
+            acquisitionBuffer.toList() to acquisitionEvicted
+        }
         return store.createZipExport(
             metadataLines = reportMetadataLines() +
                 DiagnosticAndroidExitProbe.summary(application) +
-                "captureFlushStatus=${DiagnosticCaptureIntegrity.flushStatus(flushComplete)}",
+                "captureFlushStatus=${DiagnosticCaptureIntegrity.flushStatus(flushComplete)}" +
+                "acquisitionTraceMemoryEvictions=$acquisitionDrops",
             recentEventLines = snapshot.map(DiagnosticFormatter::format),
+            acquisitionEventLines=acquisitionSnapshot.map(DiagnosticFormatter::format),
             fileName = "aria-diagnostics-$timestamp-${UUID.randomUUID().toString().take(8)}.zip",
             reportV2Input = DiagnosticReportV2Input(
                 recentEvents = snapshot,
@@ -359,6 +369,12 @@ object Diagnostics {
 
     private fun record(event: DiagnosticEvent) {
         val numbered = buffer.append(event)
+        if(event.name=="soulseek_acquisition_v1") synchronized(acquisitionLock) {
+            if(acquisitionBuffer.size>=ACQUISITION_BUFFER_CAPACITY) {
+                acquisitionBuffer.removeFirst();acquisitionEvicted++
+            }
+            acquisitionBuffer.addLast(numbered)
+        }
         // Release producers must not format every persisted event on the UI thread.
         if (BuildConfig.DEBUG) logcat(numbered.level, DiagnosticFormatter.format(numbered))
         if (isCaptureActive(event.epochMillis)) {

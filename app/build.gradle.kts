@@ -127,8 +127,14 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86_64")
-            isUniversalApk = true
+            val smokeArm64Only =
+                providers.gradleProperty("aria.releaseSmokeArm64Only").orNull == "true"
+            if (smokeArm64Only) {
+                include("arm64-v8a")
+            } else {
+                include("armeabi-v7a", "arm64-v8a", "x86_64")
+            }
+            isUniversalApk = !smokeArm64Only
         }
     }
 
@@ -246,7 +252,8 @@ android {
         // Robolectric resolves the framework jars at runtime. Use the same
         // canonical Maven Central endpoint as Gradle instead of its repo1 default.
         unitTests.all {
-            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            it.systemProperty("robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2/")
             // CI prepares the exact pinned framework jars before starting tests.
             // Local developers retain the existing online default unless opted in.
             providers.gradleProperty("ariaRobolectricFrameworkDir").orNull?.let { directory ->
@@ -440,6 +447,8 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    // Test-only ContentProviders execute in the instrumentation APK process.
+    androidTestImplementation(kotlin("stdlib"))
 }
 
 /*
