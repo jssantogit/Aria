@@ -2,11 +2,8 @@ name: Android Release APK
 
 on:
   workflow_dispatch:
-  # One-shot smoke trigger for the authorized PR #248 ProdRelease build.
-  # Its application source is the validated PR head b4591d4063f3e00088576cc34f2f82e71e135b41;
-  # this trigger commit changes only this workflow file.
-  # Keep this pinned to the orchestration commit so later branch pushes do not
-  # produce additional signed release artifacts.
+  # One-shot smoke trigger for the authorized PR #248 ProdRelease ARM64 build.
+  # The triggering commit changes only this workflow file; app source is pinned at 601b251ab3698710c324d88b02f3b0901be07d9b.
   push:
     branches:
       - integration/acquisition-main-20261215
@@ -56,13 +53,13 @@ jobs:
           SDKMANAGER_STATUS=${PIPESTATUS[1]}
           set -e
           test "$SDKMANAGER_STATUS" -eq 0
-      - name: Install NASM for x86_64 FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y nasm
-
-      - name: Build bundled FFmpeg encoders for all shipped ABIs
+      - name: Build bundled FFmpeg encoders for arm64-v8a only
+        env:
+          ABIS: arm64-v8a
         run: |
           sdkmanager --sdk_root="$ANDROID_HOME" --install "ndk;27.0.12077973" "cmake;3.22.1"
           ANDROID_NDK="$ANDROID_HOME/ndk/27.0.12077973" bash native/ffmpeg/build.sh
+          test -s app/src/main/jniLibs/arm64-v8a/libffmpegJNI.so
 
       - name: Require explicitly approved Aria signing certificate
         env:
@@ -95,26 +92,27 @@ jobs:
           test -n "$GH_TOKEN" && test -n "$MB_PUBLIC"
           printf '%s' "$MB_PUBLIC" | base64 -d > "$RUNNER_TEMP/mb-release-public.der"
           python3 scripts/aria_index_release.py download --trusted-key "$RUNNER_TEMP/mb-release-public.der" --output "$RUNNER_TEMP/mb-release-bundle"
-      - name: Build signed prod release APK
+      - name: Build signed arm64-v8a prod release APK only
         run: |
           ./gradlew :app:assembleProdRelease \
+            -Paria.releaseSmokeArm64Only=true \
             -Paria.musicBrainzIndexRequired=true \
             -Paria.musicBrainzIndexBundle="$RUNNER_TEMP/mb-release-bundle" \
             -Paria.musicBrainzIndexTrustKey="$RUNNER_TEMP/mb-release-public.der"
-      - name: Verify exact authenticated index inside production APKs
+      - name: Verify exact authenticated index inside the ARM64 production APK
         run: |
           python3 scripts/verify_musicbrainz_apk_assets.py --bundle "$RUNNER_TEMP/mb-release-bundle" --trusted-key "$RUNNER_TEMP/mb-release-public.der" --apk-dir app/build/outputs/apk/prod/release
 
 
-      - name: Verify and stage production distribution APKs
+      - name: Require exactly one signed ARM64 production APK
         env:
           ARIA_EXPECTED_CERT_SHA256: ${{ vars.ARIA_RELEASE_CERT_SHA256 }}
-        run: python3 scripts/verify-aria-production-apks.py app/build/outputs/apk/prod/release production-evidence/identity.json --output verified-release
+        run: python3 scripts/verify-aria-production-apks.py app/build/outputs/apk/prod/release production-evidence/identity.json --output verified-release --arm64-only
 
-      - name: Upload Android release APK
+      - name: Upload ARM64 Android smoke APK
         uses: actions/upload-artifact@v4
         with:
-          name: aria-android-prod-release-${{ github.sha }}
+          name: aria-android-prod-release-arm64-${{ github.sha }}
           path: |
             verified-release/*.apk
             production-evidence/identity.json
