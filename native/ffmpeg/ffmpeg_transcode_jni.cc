@@ -132,7 +132,7 @@ int encodePackets(AVCodecContext* encoder, AVFormatContext* output,
 
 int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
               const char* encoderName, const char* muxerName, int bitrate,
-              jobject cancellation) {
+              jobject cancellation, const char** failedStage) {
   AVFormatContext* input = nullptr;
   AVFormatContext* output = nullptr;
   AVCodecContext* decoder = nullptr;
@@ -142,8 +142,10 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
   AVFrame* encoded = nullptr;
   AVStream* outputStream = nullptr;
   bool outputOpened = false;
+  *failedStage = "open input";
   int result = avformat_open_input(&input, inputPath, nullptr, nullptr);
   if (result < 0) return result;
+  *failedStage = "inspect input streams";
   result = avformat_find_stream_info(input, nullptr);
   if (result < 0) goto cleanup;
   {
@@ -156,9 +158,11 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     if (!decoder) { result = AVERROR(ENOMEM); goto cleanup; }
     result = avcodec_parameters_to_context(decoder, inputStream->codecpar);
     if (result < 0) goto cleanup;
+    *failedStage = "open source decoder";
     result = avcodec_open2(decoder, decoderCodec, nullptr);
     if (result < 0) goto cleanup;
 
+    *failedStage = "find output encoder";
     const AVCodec* encoderCodec = avcodec_find_encoder_by_name(encoderName);
     if (!encoderCodec) { result = AVERROR_ENCODER_NOT_FOUND; goto cleanup; }
     const AVSampleFormat sampleFormat = chooseSampleFormat(encoderCodec);
@@ -178,9 +182,11 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     result = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
     if (result < 0) goto cleanup;
     if (encoderCodec->id == AV_CODEC_ID_AAC) encoder->profile = AV_PROFILE_AAC_LOW;
+    *failedStage = "open output encoder";
     result = avcodec_open2(encoder, encoderCodec, nullptr);
     if (result < 0) goto cleanup;
 
+    *failedStage = "allocate output container";
     result = avformat_alloc_output_context2(&output, nullptr, muxerName, outputPath);
     if (result < 0 || !output) { if (result >= 0) result = AVERROR_UNKNOWN; goto cleanup; }
     outputStream = avformat_new_stream(output, nullptr);
@@ -189,10 +195,12 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     result = avcodec_parameters_from_context(outputStream->codecpar, encoder);
     if (result < 0) goto cleanup;
     if (!(output->oformat->flags & AVFMT_NOFILE)) {
+      *failedStage = "open output file";
       result = avio_open(&output->pb, outputPath, AVIO_FLAG_WRITE);
       if (result < 0) goto cleanup;
       outputOpened = true;
     }
+    *failedStage = "write output header";
     result = avformat_write_header(output, nullptr);
     if (result < 0) goto cleanup;
     packet = av_packet_alloc();
@@ -205,6 +213,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
       int decodeResult;
       while ((decodeResult = avcodec_receive_frame(decoder, decoded)) >= 0) {
         if (cancelled(env, cancellation)) return AVERROR_EXIT;
+        *failedStage = "validate decoded frame";
         if (decoded->ch_layout.nb_channels != channels || decoded->sample_rate != encoder->sample_rate ||
             !supportedSampleFormat(static_cast<AVSampleFormat>(decoded->format))) return AVERROR(EINVAL);
         av_frame_unref(encoded);
@@ -229,6 +238,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
         }
         encoded->pts = nextPts;
         nextPts += encoded->nb_samples;
+        *failedStage = "encode/write audio packets";
         if ((decodeResult = encodePackets(encoder, output, outputStream, encoded)) < 0) return decodeResult;
         av_frame_unref(decoded);
       }
@@ -237,6 +247,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
 
     while ((result = av_read_frame(input, packet)) >= 0) {
       if (cancelled(env, cancellation)) { result = AVERROR_EXIT; break; }
+      *failedStage = "decode source packets";
       if (packet->stream_index == streamIndex) {
         result = avcodec_send_packet(decoder, packet);
         if (result >= 0) result = receiveDecoded();
@@ -246,11 +257,12 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     }
     if (result == AVERROR_EOF) result = 0;
     if (result >= 0) {
+      *failedStage = "flush source decoder";
       result = avcodec_send_packet(decoder, nullptr);
       if (result >= 0) result = receiveDecoded();
     }
-    if (result >= 0) result = encodePackets(encoder, output, outputStream, nullptr);
-    if (result >= 0) result = av_write_trailer(output);
+    if (result >= 0) { *failedStage = "flush output encoder"; result = encodePackets(encoder, output, outputStream, nullptr); }
+    if (result >= 0) { *failedStage = "write output trailer"; result = av_write_trailer(output); }
   }
 
 cleanup:
@@ -287,11 +299,13 @@ Java_com_music_aria_download_A5FfmpegTranscoder_nativeTranscode(JNIEnv* env, job
   if (!input || !output || !codec || !format) {
     throwIOException(env, "FFmpeg could not read conversion settings");
   } else {
-    const int result = transcode(env, input, output, codec, format, bitrateKbps, cancellation);
+    const char* failedStage = "initialize";
+    const int result = transcode(env, input, output, codec, format, bitrateKbps, cancellation, &failedStage);
     if (env->ExceptionCheck()) {
       // Preserve a cancellation exception from the Kotlin callback.
     } else if (result < 0) {
-      throwIOException(env, std::string("FFmpeg conversion failed: ") + avMessage(result));
+      throwIOException(env, std::string("FFmpeg conversion failed at ") + failedStage +
+          " (encoder=" + codec + ", muxer=" + format + "): " + avMessage(result));
     }
   }
   if (input) env->ReleaseStringUTFChars(inputPath, input);
