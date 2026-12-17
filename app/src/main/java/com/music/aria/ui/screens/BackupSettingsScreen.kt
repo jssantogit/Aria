@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,7 +39,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -365,45 +372,80 @@ internal fun BackupTransferProgress(
     restore: BackupCenter.RestoreSummary? = null,
     onDone: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val amber = ariaAccentColor()
-    val success = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFF56D77D) else Color(0xFF157A37)
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-        contentAlignment = Alignment.Center,
+    val success = if (scheme.surface.luminance() < .5f) Color(0xFF56D77D) else Color(0xFF157A37)
+    val outcome = progress.outcome
+    val stateLabel = stringResource(when (outcome) {
+        BackupOutcome.SUCCESS -> R.string.done
+        BackupOutcome.FAILURE -> R.string.backup_item_failure
+        null -> R.string.backup_processing
+    })
+    val percent = stringResource(R.string.backup_progress_percent, progress.percent)
+    val fraction = if (progress.items.isEmpty()) 0f else progress.successes.toFloat() / progress.items.size
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp).testTag("backup-progress-summary")
+            .semantics(mergeDescendants = true) {
+                stateDescription = stateLabel
+                if (outcome == null) progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                else liveRegion = LiveRegionMode.Polite
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(
-            progress = { if (progress.items.isEmpty()) 0f else progress.successes.toFloat() / progress.items.size },
+        Box(
             modifier = Modifier.size(124.dp).testTag("backup-progress-ring"),
-            color = amber, strokeWidth = 8.dp,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-        )
-        Text(stringResource(R.string.backup_progress_percent, progress.percent),
-            style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("backup-progress-percent"))
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxSize().clearAndSetSemantics {},
+                color = amber, strokeWidth = 8.dp,
+                trackColor = scheme.surfaceVariant,
+            )
+            when (outcome) {
+                BackupOutcome.SUCCESS -> Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(42.dp).testTag("backup-result-success"),
+                    tint = success,
+                )
+                BackupOutcome.FAILURE -> Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(42.dp).testTag("backup-result-failure"),
+                    tint = scheme.error,
+                )
+                null -> Text(
+                    text = percent,
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.testTag("backup-progress-percent"),
+                )
+            }
+        }
+        if (outcome != null) {
+            Text(
+                text = percent,
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(top = 8.dp).testTag("backup-progress-percent"),
+            )
+        }
     }
     SettingsGroup(topSpacing = 0.dp) {
         progress.items.entries.forEachIndexed { index, (component, state) ->
             if (index > 0) RowDivider()
-            val stateLabel = stringResource(when (state) {
+            val itemLabel = stringResource(when (state) {
                 BackupItemState.WAITING -> R.string.backup_item_waiting
                 BackupItemState.RUNNING -> R.string.backup_processing
                 BackupItemState.SUCCEEDED -> R.string.done
-                BackupItemState.FAILED -> R.string.failed
+                BackupItemState.FAILED -> R.string.backup_item_failure
             })
             SettingsRow(
                 title = stringResource(component.label()),
-                subtitle = stateLabel,
+                subtitle = itemLabel,
                 reserveIconSpace = false,
-                modifier = Modifier.testTag("backup-status-${component.name}").semantics { stateDescription = stateLabel },
-                trailing = {
-                    when (state) {
-                        BackupItemState.SUCCEEDED -> Icon(Icons.Rounded.Check, contentDescription = null, tint = success)
-                        BackupItemState.FAILED -> Icon(Icons.Rounded.Close, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error)
-                        BackupItemState.RUNNING -> CircularProgressIndicator(color = amber,
-                            modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        BackupItemState.WAITING -> Unit
-                    }
-                },
+                modifier = Modifier.testTag("backup-status-${component.name}"),
             )
         }
     }

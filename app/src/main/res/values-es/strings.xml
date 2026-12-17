@@ -1498,6 +1498,7 @@
 
     <string name="backup_component_repeats">Repeticiones</string>
     <string name="backup_component_skips">Saltos</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">En espera</string>
     <string name="backup_no_supported_components">Este respaldo no contiene componentes compatibles.</string>
     <string name="backup_finish">Finalizar</string>

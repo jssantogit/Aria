@@ -1558,6 +1558,7 @@
 
     <string name="backup_component_repeats">Повторы</string>
     <string name="backup_component_skips">Пропуски</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">Ожидание</string>
     <string name="backup_no_supported_components">В этой резервной копии нет совместимых компонентов.</string>
     <string name="backup_finish">Готово</string>

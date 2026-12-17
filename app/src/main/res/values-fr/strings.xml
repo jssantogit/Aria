@@ -1527,6 +1527,7 @@
 
     <string name="backup_component_repeats">Répétitions</string>
     <string name="backup_component_skips">Titres passés</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">En attente</string>
     <string name="backup_no_supported_components">Cette sauvegarde ne contient aucun composant compatible.</string>
     <string name="backup_finish">Terminer</string>

@@ -1566,6 +1566,7 @@
 
     <string name="backup_component_repeats">Powtórzenia</string>
     <string name="backup_component_skips">Pominięcia</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">Oczekuje</string>
     <string name="backup_no_supported_components">Ta kopia zapasowa nie zawiera zgodnych składników.</string>
     <string name="backup_finish">Zakończ</string>

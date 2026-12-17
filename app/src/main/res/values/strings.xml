@@ -1355,6 +1355,7 @@
     <string name="backup_component_count">%1$d entries in the backup</string>
     <string name="backup_component_repeats">Repeats</string>
     <string name="backup_component_skips">Skips</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">Waiting</string>
     <string name="backup_no_supported_components">This backup has no compatible components.</string>
     <string name="backup_finish">Done</string>

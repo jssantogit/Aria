@@ -1503,6 +1503,7 @@
 
     <string name="backup_component_repeats">Pengulangan</string>
     <string name="backup_component_skips">Lagu yang dilewati</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">Menunggu</string>
     <string name="backup_no_supported_components">Cadangan ini tidak memiliki komponen yang kompatibel.</string>
     <string name="backup_finish">Selesai</string>

@@ -1496,6 +1496,7 @@
 
     <string name="backup_component_repeats">重复播放</string>
     <string name="backup_component_skips">跳过</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">等待中</string>
     <string name="backup_no_supported_components">此备份不含兼容组件。</string>
     <string name="backup_finish">完成</string>

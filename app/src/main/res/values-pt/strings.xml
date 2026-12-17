@@ -1483,6 +1483,7 @@
 
     <string name="backup_component_repeats">Repetições</string>
     <string name="backup_component_skips">Pulos</string>
+    <string name="backup_item_failure">Falha</string>
     <string name="backup_item_waiting">Aguardando</string>
     <string name="backup_no_supported_components">Nenhum componente compatível neste backup.</string>
     <string name="backup_finish">Concluir</string>

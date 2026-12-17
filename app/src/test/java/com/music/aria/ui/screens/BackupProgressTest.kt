@@ -2,6 +2,7 @@ package com.music.aria.ui.screens
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +22,17 @@ class BackupProgressTest {
         assertFalse(partial.finished)
         assertTrue(partial.finish().finished)
         assertEquals(75, partial.finish().percent)
+    }
+
+    @Test fun finalOutcomeUsesOnlyCompletedSuccessfulComponents() {
+        val selected = BackupProgress.selected(listOf("a", "b"))
+        val partiallySuccessful = selected.completed("a", true).completed("b", false)
+        assertNull(partiallySuccessful.outcome)
+        assertNull(selected.completed("a", true).completed("b", true).outcome)
+        assertEquals(BackupOutcome.SUCCESS, selected.completed("a", true).completed("b", true).finish().outcome)
+        assertEquals(BackupOutcome.FAILURE, partiallySuccessful.finish().outcome)
+        assertEquals(BackupOutcome.FAILURE, selected.finish().outcome)
+        assertEquals(BackupOutcome.FAILURE, BackupProgress.selected(emptyList<String>()).finish().outcome)
     }
 
     @Test fun finishingWithoutPersistenceCallbackCannotReportSuccess() {

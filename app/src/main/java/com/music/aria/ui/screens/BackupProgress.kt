@@ -1,6 +1,7 @@
 package com.music.aria.ui.screens
 
 internal enum class BackupItemState { WAITING, RUNNING, SUCCEEDED, FAILED }
+internal enum class BackupOutcome { SUCCESS, FAILURE }
 
 /** Count only selected components confirmed persisted, not work started or elapsed time. */
 internal data class BackupProgress<T>(
@@ -9,6 +10,13 @@ internal data class BackupProgress<T>(
 ) {
     val successes: Int get() = items.values.count { it == BackupItemState.SUCCEEDED }
     val percent: Int get() = if (items.isEmpty()) 0 else successes * 100 / items.size
+
+    val outcome: BackupOutcome?
+        get() = when {
+            !finished -> null
+            items.isNotEmpty() && successes == items.size -> BackupOutcome.SUCCESS
+            else -> BackupOutcome.FAILURE
+        }
 
     fun started(item: T): BackupProgress<T> =
         if (!finished && items[item] == BackupItemState.WAITING) copy(items = items + (item to BackupItemState.RUNNING))

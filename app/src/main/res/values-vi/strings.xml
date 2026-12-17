@@ -1443,6 +1443,7 @@
 
     <string name="backup_component_repeats">Phát lại</string>
     <string name="backup_component_skips">Bỏ qua</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">Đang chờ</string>
     <string name="backup_no_supported_components">Bản sao lưu này không có thành phần tương thích.</string>
     <string name="backup_finish">Hoàn tất</string>

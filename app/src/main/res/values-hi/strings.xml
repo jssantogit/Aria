@@ -1526,6 +1526,7 @@
 
     <string name="backup_component_repeats">दोहराव</string>
     <string name="backup_component_skips">छोड़े गए गाने</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">प्रतीक्षा में</string>
     <string name="backup_no_supported_components">इस बैकअप में कोई संगत घटक नहीं है।</string>
     <string name="backup_finish">पूरा करें</string>

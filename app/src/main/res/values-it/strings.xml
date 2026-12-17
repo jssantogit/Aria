@@ -1465,6 +1465,7 @@
 
     <string name="backup_component_repeats">Ripetizioni</string>
     <string name="backup_component_skips">Brani saltati</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">In attesa</string>
     <string name="backup_no_supported_components">Questo backup non contiene componenti compatibili.</string>
     <string name="backup_finish">Fine</string>

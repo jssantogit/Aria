@@ -1526,6 +1526,7 @@
 
     <string name="backup_component_repeats">Wiederholungen</string>
     <string name="backup_component_skips">Übersprungene Titel</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">Wartet</string>
     <string name="backup_no_supported_components">Diese Sicherung enthält keine kompatiblen Komponenten.</string>
     <string name="backup_finish">Fertig</string>

@@ -1504,6 +1504,7 @@
 
     <string name="backup_component_repeats">リピート</string>
     <string name="backup_component_skips">スキップ</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">待機中</string>
     <string name="backup_no_supported_components">このバックアップに対応する項目がありません。</string>
     <string name="backup_finish">完了</string>

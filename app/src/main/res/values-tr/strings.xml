@@ -1483,6 +1483,7 @@
 
     <string name="backup_component_repeats">Tekrarlar</string>
     <string name="backup_component_skips">Atlamalar</string>
+    <string name="backup_item_failure">@string/failed</string>
     <string name="backup_item_waiting">Bekliyor</string>
     <string name="backup_no_supported_components">Bu yedekte uyumlu bileşen yok.</string>
     <string name="backup_finish">Bitir</string>
