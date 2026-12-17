@@ -59,10 +59,10 @@ class DiagnosticZipExportTest {
             ZipFile(file).use { zip ->
                 val trace=zip.getInputStream(zip.getEntry("acquisition-trace.txt"))
                     .bufferedReader().use { it.readText() }
-                assertTrue(trace.contains("\"phase\":\"CONVERSION_STAGE\""))
-                assertTrue(trace.contains("\"format\":\"MP3\""))
-                assertTrue(trace.contains("\"bitrate_kbps\":\"320\""))
-                assertTrue(trace.contains("\"cover\":\"PRESENT\""))
+                assertTrue(trace.contains("phase=CONVERSION_STAGE"))
+                assertTrue(trace.contains("format=MP3"))
+                assertTrue(trace.contains("bitrate_kbps=320"))
+                assertTrue(trace.contains("cover=PRESENT"))
                 assertFalse(trace.contains("content://"))
             }
         } finally { dir.deleteRecursively() }
