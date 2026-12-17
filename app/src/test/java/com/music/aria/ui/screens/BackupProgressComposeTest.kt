@@ -39,6 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
@@ -109,28 +110,33 @@ class BackupProgressComposeTest {
         }
     }
 
+    // Legacy Robolectric LineBreaker always returns one line; these tests need
+    // Android's text shaping and line breaking to assert visual overflow.
     @Test
     @Config(qualifiers = "pt-rBR")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeTextStacksWithoutClippingEitherLabel() {
         show(
             BackupProgress.selected(listOf(BackupComponent.PLAYBACK)).started(BackupComponent.PLAYBACK),
             contentWidth = 240.dp,
             fontScale = 2f,
         )
-        assertStackedPlaybackStatus()
+        assertStackedPlaybackStatus(expectedFontScale = 2f)
     }
 
     @Test
     @Config(qualifiers = "pt-rBR")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowContentStacksWithoutClippingEitherLabel() {
         show(
             BackupProgress.selected(listOf(BackupComponent.PLAYBACK)).started(BackupComponent.PLAYBACK),
             contentWidth = 194.dp,
+            fontScale = 1f,
         )
-        assertStackedPlaybackStatus()
+        assertStackedPlaybackStatus(expectedFontScale = 1f)
     }
 
-    private fun assertStackedPlaybackStatus() {
+    private fun assertStackedPlaybackStatus(expectedFontScale: Float) {
         val title = rowText(BackupComponent.PLAYBACK, R.string.playback)
         val status = rowText(BackupComponent.PLAYBACK, R.string.backup_processing)
         val titleBounds = title.fetchSemanticsNode().boundsInRoot
@@ -143,7 +149,15 @@ class BackupProgressComposeTest {
         for (label in listOf(title, status)) {
             val layouts = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue(!layouts.single().hasVisualOverflow)
+            val layout = layouts.single()
+            assertEquals(expectedFontScale, layout.layoutInput.density.fontScale, 0f)
+            assertTrue(
+                "Clipped [${layout.layoutInput.text.text}]: box=${layout.size}, " +
+                    "paragraph=${layout.multiParagraph.width}×${layout.multiParagraph.height}, " +
+                    "constraints=${layout.layoutInput.constraints}, lines=${layout.lineCount}, " +
+                    "overflowWidth=${layout.didOverflowWidth}, overflowHeight=${layout.didOverflowHeight}",
+                !layout.hasVisualOverflow,
+            )
         }
     }
 
