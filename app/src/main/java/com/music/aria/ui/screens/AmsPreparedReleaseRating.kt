@@ -31,6 +31,8 @@ internal data class AmsPreparedReleaseFolders(
     val vocals: List<PreparedCatalogRelease> = emptyList(),
     val exactVocals: List<PreparedCatalogRelease> = emptyList(),
 ) {
+    val hasEditionEvidence: Boolean get() = full.isNotEmpty() || exactFull.isNotEmpty() ||
+        vocals.isNotEmpty() || exactVocals.isNotEmpty()
     val usesVocalPrefix: Boolean get() = full.isEmpty() && vocals.size == 1 &&
         exactFull.isEmpty() && exactVocals.isEmpty()
 }

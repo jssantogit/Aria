@@ -65,6 +65,7 @@ internal data class AppleSharedDetail(
     val releaseMotion: com.music.aria.data.canvas.CanvasArtwork? = null,
     val sourceDeclaredTrackCount: Int? = null,
     val amsPreparedReleaseRating: AmsPreparedReleaseRating? = null,
+    val amsIndividualReleaseRating: AmsIndividualReleaseRating? = null,
 )
 
 /** Revalidate all recording evidence consumed by the local playback resolver. */

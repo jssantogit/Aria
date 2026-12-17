@@ -63,6 +63,7 @@ internal fun rememberAmsLocalRecordingIds(
     release: AmsPreparedReleaseRating? = null,
     hydration: AmsRatingAlbumHydration? = null,
     surface: String = "detail",
+    individualRelease: AmsIndividualReleaseRating? = null,
 ): AmsRatingPresentation {
     val references = remember(tracks) { tracks.mapNotNull(::amsDetailRatingReference) }
     val claims = remember(tracks, hydration) {
@@ -72,7 +73,7 @@ internal fun rememberAmsLocalRecordingIds(
             }
         }
     }
-    return rememberAmsRatingRecordingIds(references, surface, release, claims, hydration)
+    return rememberAmsRatingRecordingIds(references, surface, release, claims, hydration, individualRelease)
 }
 
 @Composable
@@ -158,30 +159,33 @@ private fun rememberAmsRatingRecordingIds(
     release: AmsPreparedReleaseRating? = null,
     claims: List<AmsRatingAlbumClaim> = emptyList(),
     hydration: AmsRatingAlbumHydration? = null,
+    individualRelease: AmsIndividualReleaseRating? = null,
 ): AmsRatingPresentation {
     if (references.isEmpty()) return AmsRatingPresentation()
     val context = LocalContext.current.applicationContext
     val localIdentities = LocalCanonicalRatingDisplay.current.recordingIdBySongKey
     val refs = remember(references) { unambiguousAmsRatingReferences(references) }
     // A re-used provider ID with changed metadata cannot flash the former result.
-    return key(context, references, localIdentities, release) {
+    return key(context, references, localIdentities, release, individualRelease) {
         val projectionRef = remember { "run_" + UUID.randomUUID().toString().replace("-", "").take(12) }
         val listening = remember(context) { ListeningEventDatabase.get(context) }
         val pendingFlow = remember(listening, refs) {
             PreparedAmsRatingProjection.observe(refs, listening.preparedCatalogRatingDao()::observe).ratingOutcome()
         }
-        val fallbackFlow = remember(listening, release, refs) {
-            if (release == null) flowOf(null) else {
+        val fallbackFlow = remember(listening, release, refs, individualRelease) {
+            val folderTitle = release?.folderTitle ?: individualRelease?.folderTitle
+            if (folderTitle == null) flowOf(null) else {
                 val albumDao = listening.preparedCatalogReleaseDao()
-                val proof = release.vocalPrefix
-                val folders = combine(
-                    albumDao.observe(release.lookupKey), albumDao.observe(release.exactLookupKey),
-                    proof?.let { albumDao.observe(it.lookupKey) } ?: flowOf(emptyList()),
-                    proof?.let { albumDao.observe(it.exactLookupKey) } ?: flowOf(emptyList()),
-                ) { full, exactFull, vocals, exactVocals ->
-                    AmsPreparedReleaseFolders(full, exactFull, vocals, exactVocals)
-                }
-                combine(folders, PreparedAmsRatingProjection.observe(refs.map { it.copy(albumTitle = release.folderTitle) },
+                val proof = release?.vocalPrefix
+                val folders = if (release == null) flowOf(AmsPreparedReleaseFolders(emptyList(), emptyList()))
+                    else combine(
+                        albumDao.observe(release.lookupKey), albumDao.observe(release.exactLookupKey),
+                        proof?.let { albumDao.observe(it.lookupKey) } ?: flowOf(emptyList()),
+                        proof?.let { albumDao.observe(it.exactLookupKey) } ?: flowOf(emptyList()),
+                    ) { full, exactFull, vocals, exactVocals ->
+                        AmsPreparedReleaseFolders(full, exactFull, vocals, exactVocals)
+                    }
+                combine(folders, PreparedAmsRatingProjection.observe(refs.map { it.copy(albumTitle = folderTitle) },
                     listening.preparedCatalogRatingDao()::observe),
                 ) { proofs, rows -> proofs to rows }.ratingOutcome()
             }
@@ -215,11 +219,17 @@ private fun rememberAmsRatingRecordingIds(
             else release.project(references, stored.first.full, stored.first.exactFull,
                 preparedRows, stored.second, matches, explicitIds.toSet(), stored.first.vocals, stored.first.exactVocals)
         }
+        val individualRatings = remember(individualRelease, references, matches, preparedRows, explicitIds, fallback) {
+            val stored = fallback?.getOrNull()
+            if (individualRelease == null || stored == null || stored.first.hasEditionEvidence ||
+                matches == null || preparedRows == null || explicitIds == null) emptyMap()
+            else individualRelease.project(references, preparedRows, stored.second, matches, explicitIds.toSet())
+        }
         val hydrated = rememberHydratedAmsRatings(hydration, claims, listening, matches, preparedRows, explicitIds)
-        val result = remember(matches, projection, aliasRatings, hydrated) {
+        val result = remember(matches, projection, aliasRatings, individualRatings, hydrated) {
             AmsRatingPresentation(
                 matches.orEmpty().mapNotNull { (key, identity) -> identity.recordingId?.let { key to it } }.toMap(),
-                (hydrated.ratings + aliasRatings + projection?.ratings.orEmpty()).mapValues { (_, score) -> RatingDisplay(localValue = score) },
+                (hydrated.ratings + individualRatings + aliasRatings + projection?.ratings.orEmpty()).mapValues { (_, score) -> RatingDisplay(localValue = score) },
             )
         }
         val failure = when {
@@ -229,17 +239,18 @@ private fun rememberAmsRatingRecordingIds(
             else -> null
         }
         val counts = projection?.diagnosticCounts().orEmpty() + mapOf(
-            "verifiedReleaseAliases" to (aliasRatings.size + hydrated.ratings.size).toString(),
-            "releaseAliasEligible" to if (release != null) "1" else "0",
+            "verifiedReleaseAliases" to (aliasRatings.size + individualRatings.size + hydrated.ratings.size).toString(),
+            "releaseAliasEligible" to if (release != null || individualRelease != null) "1" else "0",
             "releaseAliasQueryFailed" to if (fallback?.isFailure == true || hydrated.failed) "1" else "0",
             "albumProofClaims" to claims.size.toString(),
             "albumProofConsidered" to hydrated.considered.toString(),
             "albumProofVerified" to hydrated.verified.toString(),
             "releaseAliasFolders" to (fallback?.getOrNull()?.first?.full?.size ?: 0).toString(),
             "releaseAliasVocalFolders" to (fallback?.getOrNull()?.first?.vocals?.size ?: 0).toString(),
+            "releaseAliasIndividualStars" to (individualRatings.size + hydrated.individualStars).toString(),
             "releaseAliasVocalStars" to (hydrated.vocalStars + if (fallback?.getOrNull()?.first?.usesVocalPrefix == true)
                 aliasRatings.size else 0).toString(),
-            "releaseAliasReady" to if (fallback != null || release == null) "1" else "0",
+            "releaseAliasReady" to if (fallback != null || (release == null && individualRelease == null)) "1" else "0",
         )
         val candidates = preparedRows?.size ?: 0
         val projectedStars = result.preparedByExternalId.values.count { it.visibleStarValues().isNotEmpty() }
@@ -253,7 +264,6 @@ private fun rememberAmsRatingRecordingIds(
             if (failure != null || projection != null) {
                 amsProjectionDiagnostic(projectionRef, surface, failure ?: "projection_complete", mapOf(
                     "inputRows" to references.size.toString(),
-                    "distinctReferences" to references.distinctBy { it.externalId }.size.toString(),
                     "localResolved" to result.recordingIds.size.toString(),
                     "preparedCandidates" to candidates.toString(),
                     "projectedStarRows" to projectedStars.toString(),
@@ -269,6 +279,7 @@ internal data class HydratedAmsRatings(
     val considered: Int = 0,
     val verified: Int = 0,
     val vocalStars: Int = 0,
+    val individualStars: Int = 0,
     val failed: Boolean = false,
 )
 
@@ -320,7 +331,14 @@ internal suspend fun hydrateAmsPreparedRatings(
     folders: suspend (String) -> List<com.music.aria.data.listening.PreparedCatalogRelease>,
 ): HydratedAmsRatings {
     val exact = exactRows.mapTo(hashSetOf()) { it.matchKey }
-    val candidates = amsHydrationCandidates(claims, draftRows).filter { claim ->
+    val eligible = amsHydrationCandidates(claims, draftRows)
+    // Multiple provider IDs competing for the same canonical draft are
+    // ambiguous for individual mode, even if only one is within budget.
+    val collisions = eligible.groupBy { claim ->
+        SymfoniumCatalogRatingEvidence.matchKey(claim.reference.title, claim.reference.artist, claim.folderTitle)
+    }.values.filter { group -> group.map { it.reference.externalId }.distinct().size > 1 }
+        .flatten().mapTo(hashSetOf()) { it.reference.externalId }
+    val candidates = eligible.filter { claim ->
         val ref = claim.reference
         val identity = identities[ref.externalId] ?: return@filter false
         val key = SymfoniumCatalogRatingEvidence.matchKey(ref.title, ref.artist, ref.albumTitle)
@@ -329,32 +347,42 @@ internal suspend fun hydrateAmsPreparedRatings(
     }.groupBy { it.albumRoute }.entries.sortedByDescending { it.value.size }.take(2)
     var verified = 0
     var vocalStars = 0
+    var individualStars = 0
     val ratings = linkedMapOf<String, Double>()
     for ((album, rows) in candidates) {
         val page = hydration.load(album) ?: continue
-        val proof = page.amsPreparedReleaseRating ?: continue
+        val proof = page.amsPreparedReleaseRating
+        val individual = page.amsIndividualReleaseRating
+        val family = proof?.folderTitle ?: individual?.folderTitle ?: continue
         val full = page.metadataTracks.mapNotNull(::amsDetailRatingReference)
         val byId = full.associateBy { it.externalId }
         val allowed = rows.mapNotNull { claim ->
             val member = byId[claim.reference.externalId] ?: return@mapNotNull null
-            member.externalId.takeIf { SymfoniumCatalogRatingEvidence.identityText(proof.folderTitle) ==
+            member.externalId.takeIf { SymfoniumCatalogRatingEvidence.identityText(family) ==
                 SymfoniumCatalogRatingEvidence.identityText(claim.folderTitle) && amsProvenVisibleMember(claim, member) }
         }.toSet()
         if (allowed.isEmpty()) continue
         verified++
         val fullExact = scores(full)
-        val fullAlias = scores(full.map { it.copy(albumTitle = proof.folderTitle) })
-        val stored = AmsPreparedReleaseFolders(
-            folders(proof.lookupKey), folders(proof.exactLookupKey),
-            proof.vocalPrefix?.let { folders(it.lookupKey) }.orEmpty(),
-            proof.vocalPrefix?.let { folders(it.exactLookupKey) }.orEmpty(),
-        )
-        val projected = proof.project(full, stored.full, stored.exactFull, fullExact,
-            fullAlias, identities.filterKeys { it in allowed }, explicit, stored.vocals, stored.exactVocals)
+        val fullAlias = scores(full.map { it.copy(albumTitle = family) })
+        val stored = if (proof == null) AmsPreparedReleaseFolders(emptyList(), emptyList())
+            else AmsPreparedReleaseFolders(
+                folders(proof.lookupKey), folders(proof.exactLookupKey),
+                proof.vocalPrefix?.let { folders(it.lookupKey) }.orEmpty(),
+                proof.vocalPrefix?.let { folders(it.exactLookupKey) }.orEmpty(),
+            )
+        val selected = identities.filterKeys { it in allowed }
+        val projected = if (stored.hasEditionEvidence) proof?.project(
+            full, stored.full, stored.exactFull, fullExact, fullAlias, selected, explicit,
+            stored.vocals, stored.exactVocals,
+        ).orEmpty() else individual?.project(
+            full, fullExact, fullAlias, selected.filterKeys { it !in collisions }, explicit,
+        ).orEmpty()
         if (stored.usesVocalPrefix) vocalStars += projected.size
+        if (!stored.hasEditionEvidence) individualStars += projected.size
         ratings += projected
     }
-    return if (hydration.active()) HydratedAmsRatings(ratings, candidates.size, verified, vocalStars) else HydratedAmsRatings()
+    return if (hydration.active()) HydratedAmsRatings(ratings, candidates.size, verified, vocalStars, individualStars) else HydratedAmsRatings()
 }
 
 /**

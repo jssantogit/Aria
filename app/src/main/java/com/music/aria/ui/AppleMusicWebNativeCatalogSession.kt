@@ -2895,7 +2895,7 @@ internal class AppleMusicWebNativeCatalogSession(
             ?: return null
         return withContext(Dispatchers.Default) {
             com.music.aria.ui.screens.appleMusicWebAsSharedDetail(browseId, AppleMusicWebNativeDetail.Album(album))
-                ?.takeIf { it.amsPreparedReleaseRating != null }
+                ?.takeIf { it.amsPreparedReleaseRating != null || it.amsIndividualReleaseRating != null }
         }
     }
 

@@ -73,7 +73,8 @@ internal class AmsRatingAlbumHydration(
         } catch (_: Exception) {
             null
         }
-        loaded?.takeIf { current() && it.page.browseId == albumRoute && it.amsPreparedReleaseRating != null }
+        loaded?.takeIf { current() && it.page.browseId == albumRoute &&
+            (it.amsPreparedReleaseRating != null || it.amsIndividualReleaseRating != null) }
             .also { attempted[albumRoute] = it }
     }
 

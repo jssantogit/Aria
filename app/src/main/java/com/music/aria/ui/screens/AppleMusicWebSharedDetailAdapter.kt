@@ -252,10 +252,13 @@ internal fun appleMusicWebAsSharedDetail(
             val completeTracks = !incomplete && !record.possiblyTruncated &&
                 metadataTracks.size == record.tracks.size
             val preparedRelease = verifiedAmsPreparedReleaseRating(record,completeTracks)
+            val individualRelease = verifiedAmsIndividualReleaseRating(record,completeTracks)
             // A confirmed display-only spelling difference inside this exact
             // source edition does not suppress a rating with the exact title.
-            val ratingTracks = if (preparedRelease == null) metadataTracks else metadataTracks.map {
-                it.copy(amsRatingEvidence=it.amsRatingEvidence?.copy(albumTitle=identity.title))
+            val ratingTracks = metadataTracks.map {
+                if (preparedRelease != null || individualRelease?.members?.containsKey(it.key) == true)
+                    it.copy(amsRatingEvidence=it.amsRatingEvidence?.copy(albumTitle=identity.title))
+                else it
             }
             AppleSharedDetail(
                 page=DetailPage(route.browseId,identity.title,
@@ -266,6 +269,7 @@ internal fun appleMusicWebAsSharedDetail(
                 sourceDeclaredTrackCount=identity.trackCount?.takeIf { it > 0 },
                 sourceAlbumMetadata=amsAlbumMetadata(identity,metadataTracks,completeTracks),
                 amsPreparedReleaseRating=preparedRelease,
+                amsIndividualReleaseRating=individualRelease,
                 releaseHeroUrl=identity.editorialTallHeroUrl,
                 releaseMotion=identity.editorialMotionUrl?.let { url ->
                     com.music.aria.data.canvas.CanvasArtwork(url=url,

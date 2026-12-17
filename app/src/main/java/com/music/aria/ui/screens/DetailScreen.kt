@@ -421,6 +421,7 @@ internal fun DetailScreen(
     sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
     sourceDeclaredTrackCount: Int? = null,
     amsPreparedReleaseRating: AmsPreparedReleaseRating? = null,
+    amsIndividualReleaseRating: AmsIndividualReleaseRating? = null,
     amsRatingHydration: AmsRatingAlbumHydration? = null,
     /** Explicit Apple Music URL → MusicBrainz artist relation; never inferred. */
     verifiedAppleArtistMbid: String? = null,
@@ -728,7 +729,7 @@ internal fun DetailScreen(
         BrowseType.ALBUM -> "album"
         BrowseType.ARTIST -> "artist"
         else -> "detail"
-    })
+    }, individualRelease = amsIndividualReleaseRating)
     val amsLocalRecordingIds = amsRatingProjection.recordingIds
     val amsRatingPresentationOperationId = remember(amsRatingTracks) { java.util.UUID.randomUUID().toString() }
     val amsRatingsSnapshot = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current

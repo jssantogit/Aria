@@ -423,6 +423,9 @@ internal fun CanonicalProviderDetailHost(
         amsPreparedReleaseRating = applePage?.amsPreparedReleaseRating?.takeIf {
             isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true
         },
+        amsIndividualReleaseRating = applePage?.amsIndividualReleaseRating?.takeIf {
+            isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true
+        },
         amsRatingHydration = amsRatingHydration,
         verifiedAppleArtistMbid = applePage?.verifiedArtistMbid,
         artistHeroOverride = applePage?.artistHeroUrl,
