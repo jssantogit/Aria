@@ -405,6 +405,9 @@ internal fun CanonicalProviderDetailHost(
         }) else null,
         sourceAlbumMetadata = if (isAms) applePage?.sourceAlbumMetadata else null,
         sourceDeclaredTrackCount = if (isAms) applePage?.sourceDeclaredTrackCount else null,
+        amsPreparedReleaseRating = applePage?.amsPreparedReleaseRating?.takeIf {
+            isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true
+        },
         verifiedAppleArtistMbid = applePage?.verifiedArtistMbid,
         artistHeroOverride = applePage?.artistHeroUrl,
         sourceArtistStoreUrl = applePage?.sourceStoreUrl.takeIf { isAms },

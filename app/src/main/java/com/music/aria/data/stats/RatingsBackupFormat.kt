@@ -33,6 +33,7 @@ internal data class ParsedRatings(
     val unsupported: Int = 0,
     val unsupportedReasons: Map<String, Int> = emptyMap(),
     val symfonium: Boolean = false,
+    val preparedCatalogReleases: List<com.music.aria.data.listening.PreparedCatalogRelease> = emptyList(),
 )
 internal data class RatingTarget(val type: String, val id: String)
 
@@ -69,6 +70,7 @@ internal object RatingsBackupFormat {
         require(providers.isNotEmpty()) { "Empty Symfonium backup" }
         val ratings = mutableListOf<PortableRating>()
         var unsupported = 0
+        val verifiedSongPaths = mutableSetOf<String>()
         val reasons = mutableMapOf<String, Int>()
         fun reject(reason: String) { unsupported++; reasons[reason] = (reasons[reason] ?: 0) + 1 }
         for (element in providers) {
@@ -83,6 +85,8 @@ internal object RatingsBackupFormat {
             // Symfonium's file names are relative to primary storage. Accept them
             // only when the provider's SAF document ID independently agrees.
             val paths = allSongs.mapNotNull(::symfoniumPath)
+            if (paths.size == allSongs.size) verifiedSongPaths += paths
+            require(verifiedSongPaths.size <= MAX_RATINGS) { "Too many verified song paths" }
             val byFolder = paths.groupBy { it.substringBeforeLast('/') }
             for (song in allSongs) {
                 val value = symfoniumScore(song) ?: continue
@@ -114,7 +118,8 @@ internal object RatingsBackupFormat {
             }
             require(ratings.size + unsupported <= MAX_RATINGS) { "Too many ratings" }
         }
-        return ParsedRatings(ratings, unsupported, reasons, symfonium = true)
+        return ParsedRatings(ratings, unsupported, reasons, symfonium = true,
+            preparedCatalogReleases = SymfoniumCatalogRatingEvidence.prepareReleases(verifiedSongPaths))
     }
 
     private fun symfoniumScore(entry: JsonObject): Double? {

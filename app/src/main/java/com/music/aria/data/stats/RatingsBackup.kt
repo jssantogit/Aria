@@ -171,6 +171,9 @@ internal object RatingsBackup {
                 catalogPrepared = inserted.count { it != -1L }
                 catalogAlreadyPrepared = inserted.size - catalogPrepared
             }
+            if (parsed.symfonium && parsed.preparedCatalogReleases.isNotEmpty()) {
+                listening.preparedCatalogReleaseDao().upsert(parsed.preparedCatalogReleases)
+            }
             val recordings = listening.recordingRatingDao()
             val entities = listening.canonicalEntityRatingDao()
             for ((target, entries) in resolved.groupBy({ it.first }, { it.second })) {
@@ -200,6 +203,7 @@ internal object RatingsBackup {
         diagnostic(operationId, "persistence", mapOf(
             "imported" to summary.imported.toString(), "unchanged" to summary.unchanged.toString(),
             "conflicts" to summary.conflicts.toString(), "unmatched" to summary.unmatched.toString(),
+            "preparedReleaseFolders" to parsed.preparedCatalogReleases.size.toString(),
         ))
         if (operationId != "internal") Log.i(TAG, "op=$operationId phase=persistence imported=${summary.imported} unchanged=${summary.unchanged} conflicts=${summary.conflicts} unmatched=${summary.unmatched}")
         return summary

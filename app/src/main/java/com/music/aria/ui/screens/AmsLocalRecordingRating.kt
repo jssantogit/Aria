@@ -16,6 +16,8 @@ import com.music.aria.ui.components.LocalCanonicalRatingDisplay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -47,9 +49,12 @@ internal data class AmsRatingPresentation(
 
 /** Source-specific ratings; neither the local nor prepared projection grants playback. */
 @Composable
-internal fun rememberAmsLocalRecordingIds(tracks: List<NativeMetadataTrack>): AmsRatingPresentation {
+internal fun rememberAmsLocalRecordingIds(
+    tracks: List<NativeMetadataTrack>,
+    release: AmsPreparedReleaseRating? = null,
+): AmsRatingPresentation {
     val references = remember(tracks) { tracks.mapNotNull(::amsDetailRatingReference) }
-    return rememberAmsRatingRecordingIds(references, "detail")
+    return rememberAmsRatingRecordingIds(references, "detail", release)
 }
 
 @Composable
@@ -99,18 +104,28 @@ private fun <T> Flow<T>.ratingOutcome(): Flow<Result<T>> =
 private fun rememberAmsRatingRecordingIds(
     references: List<CatalogLibraryTrackReference>,
     surface: String,
+    release: AmsPreparedReleaseRating? = null,
 ): AmsRatingPresentation {
     if (references.isEmpty()) return AmsRatingPresentation()
     val context = LocalContext.current.applicationContext
     val localIdentities = LocalCanonicalRatingDisplay.current.recordingIdBySongKey
     val refs = remember(references) { unambiguousAmsRatingReferences(references) }
     // A re-used provider ID with changed metadata cannot flash the former result.
-    return key(context, references, localIdentities) {
+    return key(context, references, localIdentities, release) {
         val projectionRef = remember { "run_" + UUID.randomUUID().toString().replace("-", "").take(12) }
         val listening = remember(context) { ListeningEventDatabase.get(context) }
         val pendingFlow = remember(listening, refs) {
             PreparedAmsRatingProjection.observe(refs, listening.preparedCatalogRatingDao()::observe).ratingOutcome()
         }
+        val fallbackFlow = remember(listening, release, refs) {
+            if (release == null) flowOf(null) else combine(
+                listening.preparedCatalogReleaseDao().observe(release.lookupKey),
+                listening.preparedCatalogReleaseDao().observe(release.exactLookupKey),
+                PreparedAmsRatingProjection.observe(refs.map { it.copy(albumTitle = release.folderTitle) },
+                    listening.preparedCatalogRatingDao()::observe),
+            ) { folders, exactFolders, rows -> Triple(folders, exactFolders, rows) }.ratingOutcome()
+        }
+        val fallback = fallbackFlow.collectAsStateWithLifecycle(initialValue = null).value
         val explicitFlow = remember(listening) { listening.recordingRatingDao().observeExplicitRatingIds().ratingOutcome() }
         val pending = pendingFlow.collectAsStateWithLifecycle(initialValue = null).value
         val explicit = explicitFlow.collectAsStateWithLifecycle(initialValue = null).value
@@ -132,10 +147,16 @@ private fun rememberAmsRatingRecordingIds(
             if (matches == null || preparedRows == null || explicitIds == null) null
             else PreparedAmsRatingProjection.project(references, matches, preparedRows, explicitIds.toSet())
         }
-        val result = remember(matches, projection) {
+        val aliasRatings = remember(release, references, matches, preparedRows, explicitIds, fallback) {
+            val stored = fallback?.getOrNull()
+            if (release == null || stored == null || matches == null || preparedRows == null || explicitIds == null)
+                emptyMap()
+            else release.project(references, stored.first, stored.second, preparedRows, stored.third, matches, explicitIds.toSet())
+        }
+        val result = remember(matches, projection, aliasRatings) {
             AmsRatingPresentation(
                 matches.orEmpty().mapNotNull { (key, identity) -> identity.recordingId?.let { key to it } }.toMap(),
-                projection?.ratings.orEmpty().mapValues { (_, score) -> RatingDisplay(localValue = score) },
+                (aliasRatings + projection?.ratings.orEmpty()).mapValues { (_, score) -> RatingDisplay(localValue = score) },
             )
         }
         val failure = when {
@@ -144,7 +165,11 @@ private fun rememberAmsRatingRecordingIds(
             identityOutcome?.isFailure == true -> "identity_resolution_failed"
             else -> null
         }
-        val counts = projection?.diagnosticCounts().orEmpty()
+        val counts = projection?.diagnosticCounts().orEmpty() + mapOf(
+            "verifiedReleaseAliases" to aliasRatings.size.toString(),
+            "releaseAliasFolders" to (fallback?.getOrNull()?.first?.size ?: 0).toString(),
+            "releaseAliasReady" to if (fallback != null || release == null) "1" else "0",
+        )
         val candidates = preparedRows?.size ?: 0
         val projectedStars = result.preparedByExternalId.values.count { it.visibleStarValues().isNotEmpty() }
         LaunchedEffect(projectionRef) {

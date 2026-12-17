@@ -1452,7 +1452,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">バックアップから %1$d 件の評価を準備しました。カタログの曲を読み込むと照合されます。ローカルライブラリとの一致には含まれません。今後のインポート用に元の Symfonium バックアップを保管してください。</string>
+    <string name="backup_restore_catalog_prepared">バックアップから %1$d 件の評価を保存しました。カタログを開いたときに照合されますが、すべての評価が一致するとは限りません。今後のインポート用に元の Symfonium バックアップを保管してください。</string>
     <string name="backup_restore_no_ratings_matched">現在のローカルライブラリに一致する評価がありません。ローカルファイルをスキャンするか確認してから、もう一度お試しください。</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

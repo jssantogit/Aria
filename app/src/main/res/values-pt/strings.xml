@@ -1462,7 +1462,7 @@
     <string name="backup_restore_replace_warning">As configurações e estatísticas do Replay selecionadas substituirão as atuais. Avaliações existentes serão preservadas. Crie um backup antes se quiser manter os dados anteriores.</string>
     <string name="backup_restore_ratings_warning">Importar avaliações do arquivo validado? Avaliações existentes serão preservadas e correspondências ambíguas serão ignoradas.</string>
     <string name="backup_restore_result">%1$d componentes restaurados · %2$d com falha</string>
-    <string name="backup_restore_catalog_prepared">%1$d avaliações do backup estão prontas para associação ao carregar as faixas do catálogo. Elas não contam como correspondências locais. Guarde o backup original do Symfonium para futuras importações.</string>
+    <string name="backup_restore_catalog_prepared">%1$d avaliações do backup foram guardadas. O vínculo é conferido ao abrir o catálogo; nem todas as avaliações terão correspondência. Guarde o backup original do Symfonium para futuras importações.</string>
     <string name="backup_restore_no_ratings_matched">Nenhuma avaliação correspondeu à biblioteca local atual. Verifique ou examine os arquivos locais antes de tentar novamente.</string>
     <string name="backup_every_12_hours">A cada 12 horas</string>
     <string name="backup_every_day">Diariamente</string>

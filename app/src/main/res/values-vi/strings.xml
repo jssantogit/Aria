@@ -1391,7 +1391,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">Đã chuẩn bị %1$d xếp hạng từ bản sao lưu để đối chiếu khi tải bài hát trong danh mục. Những xếp hạng này không được tính là kết quả khớp với thư viện cục bộ. Hãy giữ bản sao lưu Symfonium gốc để nhập lại sau này.</string>
+    <string name="backup_restore_catalog_prepared">Đã lưu %1$d xếp hạng từ bản sao lưu. Hệ thống kiểm tra đối chiếu khi bạn mở danh mục; không phải xếp hạng nào cũng liên kết được. Hãy giữ bản sao lưu Symfonium gốc để nhập lại sau này.</string>
     <string name="backup_restore_no_ratings_matched">Không có xếp hạng nào khớp với thư viện nhạc cục bộ hiện tại. Hãy quét hoặc kiểm tra các tệp cục bộ trước khi thử lại.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

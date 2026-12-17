@@ -1444,7 +1444,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">已准备备份中的 %1$d 条评分，加载目录曲目时会尝试匹配。这些评分不计入本地音乐库匹配结果。请保留原始 Symfonium 备份以供以后导入。</string>
+    <string name="backup_restore_catalog_prepared">已保存备份中的 %1$d 条评分。打开目录时会检查匹配情况，并非所有评分都能关联。请保留原始 Symfonium 备份以供以后导入。</string>
     <string name="backup_restore_no_ratings_matched">没有评分与当前本地音乐库中的内容匹配。请先扫描或检查本地文件，再重试。</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

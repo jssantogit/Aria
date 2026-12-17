@@ -1514,7 +1514,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">%1$d ocen z kopii zapasowej jest gotowych do dopasowania przy wczytywaniu utworów z katalogu. Nie są to dopasowania lokalne. Zachowaj oryginalną kopię Symfonium na potrzeby przyszłych importów.</string>
+    <string name="backup_restore_catalog_prepared">Zapisano %1$d ocen z kopii zapasowej. Dopasowanie jest sprawdzane po otwarciu katalogu; nie każdą ocenę można powiązać. Zachowaj oryginalną kopię Symfonium na potrzeby przyszłych importów.</string>
     <string name="backup_restore_no_ratings_matched">Nie udało się dopasować żadnej oceny do obecnej biblioteki lokalnej. Przed ponowną próbą przeskanuj lub sprawdź pliki lokalne.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

@@ -15,6 +15,7 @@ import com.music.aria.data.providers.ProviderCapability
 import com.music.aria.ui.AppleMusicWebNativeDetail
 import com.music.aria.ui.screens.amsDetailRatingReference
 import com.music.aria.ui.screens.appleMusicWebAsSharedDetail
+import com.music.aria.ui.screens.project
 import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.data.listening.RoomRecordingRatingStore
 import com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository
@@ -248,6 +249,81 @@ class RatingsBackupRoomTest {
         }
     }
 
+    @Test fun verifiedAmsAlbumCanProjectPreparedRatingsThroughCompleteFolderAlias() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        assertFalse(LocalMediaRepository.hasStoragePermission(context))
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        try {
+            fun backupSong(genre: String, position: Int, title: String, rating: Int): String {
+                val path = "Music/$genre/Synthetic Artist/Synthetic Release/0$position $title.mp3"
+                val doc = URLEncoder.encode("primary:$path", "UTF-8").replace("+", "%20")
+                return """{"externalId":"content://com.android.externalstorage.documents/tree/primary%3AMusic/document/$doc","file":"$path","userRating":$rating}"""
+            }
+            fun restoreInput(vararg folders: String): ParsedRatings {
+                val songs = folders.flatMap { genre -> listOf(
+                    backupSong(genre, 1, "First", 9),
+                    backupSong(genre, 2, "Second", 0),
+                    backupSong(genre, 3, "Third", 7),
+                ) }.joinToString(",")
+                return RatingsBackupFormat.decode("""[{"providerId":6,"providerUuid":"synthetic",
+                    "songs":[$songs],"albums":[],"artists":[],"genres":[]}]""")
+            }
+            val restored = RatingsBackup.restore(context, restoreInput("Pop"), catalog = catalog, listening = listening)
+            assertEquals(2, restored.catalogPrepared)
+            assertEquals(0, restored.imported)
+            fun song(id: Int, title: String, position: Int) = """{"id":"$id","type":"songs",
+                "attributes":{"name":"$title","artistName":"Synthetic Artist","albumId":"987",
+                    "albumName":"Synthetic Release","trackNumber":$position,"discNumber":1}}"""
+            suspend fun sourceFor(title: String, vararg tracks: String) = AppleMusicWebCatalog { capability, path, _ ->
+                assertEquals(ProviderCapability.EDITORIAL_DISCOGRAPHY, capability)
+                assertEquals("/v1/catalog/br/albums/987", path)
+                """{"data":[{"id":"987","type":"albums","attributes":{
+                    "name":"$title","artistName":"Synthetic Artist","trackCount":${tracks.size}},
+                    "relationships":{"artists":{"data":[{"id":"44","type":"artists","attributes":{"name":"Synthetic Artist"}}]},
+                    "tracks":{"data":[${tracks.joinToString(",")}]}}}]}"""
+            }.album("987", "br").let { album -> requireNotNull(appleMusicWebAsSharedDetail(
+                album.identity.scopedId, AppleMusicWebNativeDetail.Album(album),
+            )) }
+            suspend fun projectPage(page: com.music.aria.ui.screens.AppleSharedDetail): Map<String, Double> {
+                val release = page.amsPreparedReleaseRating ?: return emptyMap()
+                val refs = page.metadataTracks.mapNotNull(::amsDetailRatingReference)
+                val resolver = CatalogLibraryLocalIdentityRepository(catalog)
+                val scores = listening.preparedCatalogRatingDao()
+                val membership = listening.preparedCatalogReleaseDao()
+                return release.project(
+                    refs, membership.observe(release.lookupKey).first(), membership.observe(release.exactLookupKey).first(),
+                    PreparedAmsRatingProjection.observe(refs, scores::observe).first(),
+                    PreparedAmsRatingProjection.observe(refs.map { it.copy(albumTitle = release.folderTitle) }, scores::observe).first(),
+                    refs.map { it.externalId }.zip(resolver.resolveAmsRatingEvidence(refs)).toMap(),
+                    listening.recordingRatingDao().observeExplicitRatingIds().first().toSet(),
+                )
+            }
+            val decorated = "Synthetic Artist 2nd EP 'Synthetic Release'"
+            val first = song(101, "First", 1)
+            val second = song(102, "Second", 2)
+            val third = song(103, "Third", 3)
+            val page = sourceFor(decorated, first, second, third)
+            assertEquals(mapOf("apple_music_web:br:song:101" to 4.5, "apple_music_web:br:song:103" to 3.5), projectPage(page))
+            assertTrue(projectPage(sourceFor(decorated, song(102, "Second", 1), song(101, "First", 2), third)).isEmpty())
+            assertTrue(projectPage(sourceFor("Synthetic Release (Deluxe) - EP", first, second, third)).isEmpty())
+            assertTrue(projectPage(sourceFor(decorated, first, second)).isEmpty())
+            assertTrue(projectPage(sourceFor(decorated, first, second, third, song(104, "Instrumental", 4))).isEmpty())
+            val recording = listening.recordingRatingDao()
+            recording.setRating("apple_music_web:br:song:101", 2.0, 10)
+            recording.clearRating("apple_music_web:br:song:101", 20)
+            assertEquals(mapOf("apple_music_web:br:song:103" to 3.5), projectPage(page))
+            RatingsBackup.restore(context, restoreInput("Pop", "Other Folder"), catalog = catalog, listening = listening)
+            assertTrue(projectPage(page).isEmpty())
+            assertTrue(catalog.catalogDao().ratingBackupLocalRows().isEmpty())
+            assertNull(catalog.catalogDao().entityIdForExternalIdentity("apple_music_web", "recording", "apple_music_web:br:song:103"))
+        } finally {
+            catalog.close()
+            listening.close()
+        }
+    }
+
     @Test fun preparedRatingMigrationPreservesExistingCanonicalScoreAndHistory() = runTest {
         val context = RuntimeEnvironment.getApplication()
         val name = "ratings-migration-" + java.util.UUID.randomUUID()
@@ -260,10 +336,11 @@ class RatingsBackupRoomTest {
             }
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { v4 ->
                 v4.execSQL("DROP TABLE prepared_catalog_rating")
+                v4.execSQL("DROP TABLE prepared_catalog_release")
                 v4.version = 4
             }
             val migrated = Room.databaseBuilder(context, ListeningEventDatabase::class.java, name)
-                .addMigrations(ListeningEventDatabase.MIGRATION_4_5).build()
+                .addMigrations(ListeningEventDatabase.MIGRATION_4_5, ListeningEventDatabase.MIGRATION_5_6).build()
             try {
                 val recording = migrated.recordingRatingDao().current("retained")!!
                 assertEquals(3.5, recording.ratingValue, 0.0)

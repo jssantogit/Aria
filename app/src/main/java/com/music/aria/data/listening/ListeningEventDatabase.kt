@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecordingRatingHistoryEntity::class,
         CanonicalEntityRatingEntity::class,
         PreparedCatalogRating::class,
+        PreparedCatalogRelease::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 internal abstract class ListeningEventDatabase : RoomDatabase() {
@@ -24,6 +25,7 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
     abstract fun recordingRatingDao(): RecordingRatingDao
     abstract fun canonicalEntityRatingDao(): CanonicalEntityRatingDao
     abstract fun preparedCatalogRatingDao(): PreparedCatalogRatingDao
+    abstract fun preparedCatalogReleaseDao(): PreparedCatalogReleaseDao
 
     internal companion object {
         const val DATABASE_NAME = "listening-events.db"
@@ -111,6 +113,21 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS prepared_catalog_release (
+                        folderKey TEXT NOT NULL PRIMARY KEY,
+                        lookupKey TEXT NOT NULL,
+                        orderedPathKeys TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_prepared_catalog_release_lookupKey ON prepared_catalog_release(lookupKey)")
+            }
+        }
+
         @Volatile
         private var instance: ListeningEventDatabase? = null
 
@@ -120,7 +137,7 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
                     context.applicationContext,
                     ListeningEventDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

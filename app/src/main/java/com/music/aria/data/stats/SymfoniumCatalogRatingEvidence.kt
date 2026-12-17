@@ -1,6 +1,7 @@
 package com.music.aria.data.stats
 
 import com.music.aria.data.listening.PreparedCatalogRating
+import com.music.aria.data.listening.PreparedCatalogRelease
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -24,9 +25,65 @@ internal object SymfoniumCatalogRatingEvidence {
         return digest(parts.joinToString("") { "${it.length}:$it" })
     }
 
+    internal data class TrackPosition(val title: String, val disc: Int, val track: Int)
+
+    private data class FolderTrack(
+        val folder: String, val artist: String, val album: String, val title: String,
+        val track: Int, val disc: Int?, val pathKey: String,
+    )
+
+    /** The input set contains independently verified file paths, rated or not. */
+    fun prepareReleases(paths: Collection<String>): List<PreparedCatalogRelease> {
+        // Group by physical directory before validating a track. An unsupported
+        // filename in that directory must veto the whole folder, not disappear
+        // and leave an apparently complete ordered subset.
+        fun folderOf(path: String): String {
+            val directory = path.substringBeforeLast('/')
+            return if (numberedDisc.matches(directory.substringAfterLast('/')))
+                directory.substringBeforeLast('/') else directory
+        }
+        return paths.distinct().groupBy(::folderOf).values.mapNotNull { folderPaths ->
+            if (folderPaths.size !in 1..250) return@mapNotNull null
+            val rows = folderPaths.map { folderTrack(it) ?: return@mapNotNull null }
+            if (rows.any { it.disc == null } && rows.any { it.disc != null }) return@mapNotNull null
+            val first = rows.first()
+            if (rows.any { it.folder != first.folder || it.artist != first.artist || it.album != first.album })
+                return@mapNotNull null
+            val ordered = rows.sortedWith(compareBy({ it.disc ?: 1 }, { it.track }))
+            val signature = releaseKey(first.artist, first.album,
+                ordered.map { TrackPosition(it.title, it.disc ?: 1, it.track) }) ?: return@mapNotNull null
+            PreparedCatalogRelease(digest(first.folder), signature, ordered.joinToString("") { it.pathKey })
+        }
+    }
+
+    /** Requires the source order to describe every position starting at disc/track 1. */
+    fun releaseKey(artist: String, album: String, ordered: List<TrackPosition>): String? {
+        if (ordered.size !in 1..250 || matchKey("release", artist, album) == null) return null
+        var disc = 1
+        var track = 1
+        for ((title, actualDisc, actualTrack) in ordered) {
+            if (actualDisc == disc + 1 && actualTrack == 1 && track > 1) {
+                disc++
+                track = 1
+            }
+            if (actualDisc != disc || actualTrack != track || matchKey(title, artist, album) == null) return null
+            track++
+        }
+        return digest(frame(listOf("aria-release-1", identityText(artist), identityText(album)) +
+            ordered.flatMap { listOf(it.disc.toString(), it.track.toString(), identityText(it.title)) }))
+    }
+
+    private fun frame(parts: List<String>) = parts.joinToString("") { "${it.length}:$it" }
+
     /** Only use the path already validated against the Symfonium SAF document ID. */
     fun fromVerifiedPath(path: String, value: Double): PreparedCatalogRating? {
         if (!RatingsBackupFormat.validScore(value)) return null
+        val row = folderTrack(path) ?: return null
+        val identity = matchKey(row.title, row.artist, row.album) ?: return null
+        return PreparedCatalogRating(identity, row.pathKey, row.track, row.disc, value)
+    }
+
+    private fun folderTrack(path: String): FolderTrack? {
         val normalized = RatingsBackupFormat.normalizePath(path)?.takeUnless { it.startsWith('/') } ?: return null
         val parts = normalized.split('/')
         val file = parts.last()
@@ -37,10 +94,9 @@ internal object SymfoniumCatalogRatingEvidence {
             numberedDisc.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull()
         }
         val albumIndex = parts.lastIndex - if (disc == null) 1 else 2
-        // Require library-root context besides artist, album and file.
         if (albumIndex < 2) return null
-        val identity = matchKey(track.groupValues[2], parts[albumIndex - 1], parts[albumIndex]) ?: return null
-        return PreparedCatalogRating(identity, digest(normalized), trackNumber, disc, value)
+        return FolderTrack(parts.take(albumIndex + 1).joinToString("/"), parts[albumIndex - 1],
+            parts[albumIndex], track.groupValues[2], trackNumber, disc, digest(normalized))
     }
 
     private fun digest(value: String): String =

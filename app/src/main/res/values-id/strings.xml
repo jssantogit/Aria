@@ -1451,7 +1451,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">%1$d penilaian dari cadangan siap dicocokkan saat lagu katalog dimuat. Penilaian ini tidak dihitung sebagai kecocokan lokal. Simpan cadangan Symfonium asli untuk impor berikutnya.</string>
+    <string name="backup_restore_catalog_prepared">%1$d penilaian dari cadangan telah disimpan. Kecocokan diperiksa saat katalog dibuka; tidak semua penilaian dapat ditautkan. Simpan cadangan Symfonium asli untuk impor berikutnya.</string>
     <string name="backup_restore_no_ratings_matched">Tidak ada penilaian yang cocok dengan pustaka lokal saat ini. Pindai atau periksa berkas lokal sebelum mencoba lagi.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
