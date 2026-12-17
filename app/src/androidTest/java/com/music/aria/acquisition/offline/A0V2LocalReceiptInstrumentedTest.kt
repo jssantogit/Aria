@@ -408,11 +408,12 @@ class A0V2LocalReceiptInstrumentedTest {
                                     fixture.byteCount,fixture.sha256Hex))
                             }
                         }
-                        try {
-                            reopened.reserveAutomaticBatch(listOf(slot.copy(
-                                id="22222222-2222-4222-8222-222222222222")))
-                            fail("Journal restart must retain the automatic identity fence")
-                        } catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+                        // This fixture records journal outcomes but its synthetic URI
+                        // is not a proven local asset. A fresh explicit request is
+                        // allowed; a real acquisition checks the current library first.
+                        val retryId="22222222-2222-4222-8222-222222222222"
+                        reopened.reserveAutomaticBatch(listOf(slot.copy(id=retryId)))
+                        assertEquals(A3AcquisitionLedger.Phase.REQUESTED,reopened.get(retryId)?.phase)
                         assertFalse(store.raw.orEmpty().contains(fixture.sha256Hex))
                         assertEquals(A0V2PrivateReceiptOwner.Cleanup.DISCARDED,session.discard())
                     } finally { session.discard() }

@@ -348,10 +348,14 @@ class A3AutomaticIdentityReservationTest {
         val retry="fb49678b-5d24-4b57-82f8-ccf8f7fbda04"
         reopened.reserveAutomaticBatch(listOf(slot(retry,"recording-2","Artist - Two")))
         assertEquals(A3AcquisitionLedger.Phase.REQUESTED,reopened.get(retry)?.phase)
-        try {
-            reopened.reserveAutomaticBatch(listOf(slot(second)))
-            fail("published identity must remain fenced")
-        }catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+        // The first slot's AVAILABLE row is history only; the current local
+        // MediaStore preflight, not this ledger, proves whether it exists.
+        val retryPublishedIdentity="06e9a83a-cf33-4e02-969b-a0167b79d5f4"
+        reopened.reserveAutomaticBatch(listOf(slot(
+            retryPublishedIdentity,"recording-1","ILLIT - Magnetic")))
+        assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,reopened.get(first)?.phase)
+        assertEquals(A3AcquisitionLedger.Phase.REQUESTED,
+            reopened.get(retryPublishedIdentity)?.phase)
     }
 
     @Test fun partialReleaseRejectsIncompleteOrForeignBatchAndInterruptedRows() {

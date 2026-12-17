@@ -460,13 +460,13 @@ class A3AcquisitionLedgerTest {
             listOf(id1,id2),setOf(id1,id2)))
         assertNull(ledger.get(id1))
         assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,ledger.get(id2)?.phase)
-        // The same exact failed recording may be explicitly retried, while
-        // the already published sibling remains an identity fence.
+        // A3 history alone does not prove that an AVAILABLE URI is still a
+        // readable local track. The live library preflight owns that decision.
         ledger.reserveAutomaticBatch(listOf(batch.first().copy(id="20e39a2c-8bbd-458d-b62e-c1ae490dad3f")))
-        try {
-            ledger.reserveAutomaticBatch(listOf(batch.last().copy(id="30e39a2c-8bbd-458d-b62e-c1ae490dad3f")))
-            fail("Published sibling must remain protected from duplicate acquisition")
-        } catch(_:A3AcquisitionLedger.AutomaticIdentityAlreadyReserved) {}
+        ledger.reserveAutomaticBatch(listOf(batch.last().copy(id="30e39a2c-8bbd-458d-b62e-c1ae490dad3f")))
+        assertEquals(A3AcquisitionLedger.Phase.AVAILABLE,ledger.get(id2)?.phase)
+        assertEquals(A3AcquisitionLedger.Phase.REQUESTED,
+            ledger.get("30e39a2c-8bbd-458d-b62e-c1ae490dad3f")?.phase)
     }
 
     @Test fun failedAutomaticReservationWithUncertainDestinationCannotBeRetried() {
