@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.music.aria.data.settings.DownloadConversionFormat
 import com.music.aria.download.A4CatalogAcquisitionReference
 import com.music.aria.download.A5PlatformAudioConversion
+import com.music.aria.download.A5FfmpegTranscoder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -45,7 +46,7 @@ class A5FfmpegConversionSmokeTest {
             2000L, 2, 1, false, "EP", "2024", null, genres = listOf("Test"),
         )
         val expected = DownloadConversionFormat.entries.toSet()
-        assertEquals("Every selected format must have a bundled encoder", expected,
+        assertEquals("Every selected format must have a bundled encoder; ${A5FfmpegTranscoder.diagnosticSummary()}", expected,
             A5PlatformAudioConversion.availableFormats().toSet())
 
         val stages = mutableMapOf<DownloadConversionFormat, MutableSet<A5PlatformAudioConversion.Stage>>()
