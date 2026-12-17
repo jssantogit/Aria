@@ -151,13 +151,30 @@ class BackupProgressComposeTest {
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
             assertEquals(expectedFontScale, layout.layoutInput.density.fontScale, 0f)
-            assertTrue(
-                "Clipped [${layout.layoutInput.text.text}]: box=${layout.size}, " +
-                    "paragraph=${layout.multiParagraph.width}×${layout.multiParagraph.height}, " +
-                    "constraints=${layout.layoutInput.constraints}, lines=${layout.lineCount}, " +
-                    "overflowWidth=${layout.didOverflowWidth}, overflowHeight=${layout.didOverflowHeight}",
-                !layout.hasVisualOverflow,
+            val bounds = label.fetchSemanticsNode().boundsInRoot
+            val width = minOf(bounds.width, layout.size.width.toFloat())
+            val height = minOf(bounds.height, layout.size.height.toFloat())
+            val text = layout.layoutInput.text.text
+            val details = "[$text] node=$bounds, measured=${layout.size}, constraints=${layout.layoutInput.constraints}"
+            // String Text semantics rebuilds a MultiParagraph at the incoming max width.
+            // Its canvas can be wider than the measured label even when every line fits.
+            assertTrue("No visible lines: $details", layout.lineCount > 0)
+            assertEquals(
+                "Not all text is visible: $details",
+                text.trimEnd().length,
+                layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
             )
+            for (line in 0 until layout.lineCount) {
+                assertTrue("Ellipsized line $line: $details", !layout.isLineEllipsized(line))
+                val left = layout.getLineLeft(line)
+                val top = layout.getLineTop(line)
+                val right = layout.getLineRight(line)
+                val bottom = layout.getLineBottom(line)
+                assertTrue(
+                    "Clipped line $line ($left, $top, $right, $bottom) in ${width}×$height: $details",
+                    left >= -1f && top >= -1f && right <= width + 1f && bottom <= height + 1f,
+                )
+            }
         }
     }
 
