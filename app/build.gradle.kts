@@ -127,8 +127,14 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86_64")
-            isUniversalApk = true
+            val smokeArm64Only =
+                providers.gradleProperty("aria.releaseSmokeArm64Only").orNull == "true"
+            if (smokeArm64Only) {
+                include("arm64-v8a")
+            } else {
+                include("armeabi-v7a", "arm64-v8a", "x86_64")
+            }
+            isUniversalApk = !smokeArm64Only
         }
     }
 

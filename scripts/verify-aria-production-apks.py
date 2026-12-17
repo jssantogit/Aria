@@ -168,14 +168,21 @@ def inspect(apk, expected, aapt, apksigner, apkanalyzer):
             "defaultLauncher": DEFAULT, "launcherAliases": aliases}
 
 
-def verify(input_dir, expected, report, output=None):
+def verify(input_dir, expected, report, output=None, arm64_only=False):
     expected = fingerprint(expected)
     apks = sorted(input_dir.glob("*.apk"))
-    require(len(apks) == 4, "Expected exactly one universal and three ABI APKs")
+    if arm64_only:
+        require(len(apks) == 1, "Expected exactly one ARM64 APK")
+    else:
+        require(len(apks) == 4, "Expected exactly one universal and three ABI APKs")
     aapt, apksigner = sdk_tool("aapt"), sdk_tool("apksigner")
     apkanalyzer = sdk_tool("apkanalyzer")
     results = [inspect(apk, expected, aapt, apksigner, apkanalyzer) for apk in apks]
-    require({r["abi"] for r in results} == ABIS | {"universal"}, "Duplicate or missing ABI APK")
+    if arm64_only:
+        require(len(results) == 1 and results[0]["abi"] == "arm64-v8a",
+                "Smoke output must be exactly one arm64-v8a APK")
+    else:
+        require({r["abi"] for r in results} == ABIS | {"universal"}, "Duplicate or missing ABI APK")
     require(len({(r["version"], r["versionCode"]) for r in results}) == 1, "Inconsistent APK versions")
     if output is not None:
         output.mkdir(parents=True, exist_ok=False)
@@ -183,7 +190,8 @@ def verify(input_dir, expected, report, output=None):
             shutil.copyfile(input_dir / item["source"], output / item["name"])
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({"package": "com.music.aria", "apks": results}, indent=2) + "\n")
-    print(f"Verified four non-debuggable Aria production APKs: {report}")
+    description = "one arm64-v8a" if arm64_only else "four"
+    print(f"Verified {description} non-debuggable Aria production APK(s): {report}")
 
 
 if __name__ == "__main__":
@@ -191,5 +199,8 @@ if __name__ == "__main__":
     parser.add_argument("input", type=Path)
     parser.add_argument("report", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--arm64-only", action="store_true",
+                        help="Require exactly one signed arm64-v8a APK and no universal or other ABI APKs")
     args = parser.parse_args()
-    verify(args.input, os.environ.get("ARIA_EXPECTED_CERT_SHA256", ""), args.report, args.output)
+    verify(args.input, os.environ.get("ARIA_EXPECTED_CERT_SHA256", ""), args.report, args.output,
+           arm64_only=args.arm64_only)
