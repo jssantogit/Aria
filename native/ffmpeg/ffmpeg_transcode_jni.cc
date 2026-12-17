@@ -96,11 +96,17 @@ AVSampleFormat chooseSampleFormat(const AVCodec* codec) {
   const AVSampleFormat preferred[] = {AV_SAMPLE_FMT_FLTP, AV_SAMPLE_FMT_S16P,
       AV_SAMPLE_FMT_FLT, AV_SAMPLE_FMT_S16, AV_SAMPLE_FMT_S32P,
       AV_SAMPLE_FMT_S32, AV_SAMPLE_FMT_DBLP, AV_SAMPLE_FMT_DBL};
-  if (!codec->sample_fmts) return AV_SAMPLE_FMT_FLTP;
+  const void* configuration = nullptr;
+  if (avcodec_get_supported_config(nullptr, codec, AV_CODEC_CONFIG_SAMPLE_FORMAT,
+                                   0, &configuration, nullptr) < 0) {
+    return AV_SAMPLE_FMT_NONE;
+  }
+  const auto* supported = static_cast<const AVSampleFormat*>(configuration);
+  if (!supported) return AV_SAMPLE_FMT_FLTP;
   for (AVSampleFormat candidate : preferred) {
-    for (const AVSampleFormat* supported = codec->sample_fmts;
-         *supported != AV_SAMPLE_FMT_NONE; ++supported) {
-      if (*supported == candidate) return candidate;
+    for (const AVSampleFormat* current = supported;
+         *current != AV_SAMPLE_FMT_NONE; ++current) {
+      if (*current == candidate) return candidate;
     }
   }
   return AV_SAMPLE_FMT_NONE;
@@ -171,7 +177,7 @@ int transcode(JNIEnv* env, const char* inputPath, const char* outputPath,
     encoder->time_base = AVRational{1, encoder->sample_rate};
     result = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
     if (result < 0) goto cleanup;
-    if (encoderCodec->id == AV_CODEC_ID_AAC) encoder->profile = FF_PROFILE_AAC_LOW;
+    if (encoderCodec->id == AV_CODEC_ID_AAC) encoder->profile = AV_PROFILE_AAC_LOW;
     result = avcodec_open2(encoder, encoderCodec, nullptr);
     if (result < 0) goto cleanup;
 
