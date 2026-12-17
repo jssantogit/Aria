@@ -103,7 +103,8 @@ internal object A5PlatformAudioConversion {
             extractor.selectTrack(track)
             val buffer=ByteBuffer.allocate(1024*1024)
             var samples=0
-            var previousTime=-1L
+            var previousTime: Long? = null
+            var hasPresentationSample=false
             while(true) {
                 active(isCancelled)
                 buffer.clear()
@@ -112,13 +113,23 @@ internal object A5PlatformAudioConversion {
                 if(size==0 || size>buffer.capacity() || extractor.sampleTrackIndex!=track)
                     throw IOException("Encoded output sample is invalid")
                 val time=extractor.sampleTime
-                if(time<0 || (previousTime>=0 && time<previousTime))
-                    throw IOException("Encoded output timestamps are invalid")
+                if(previousTime!=null && time<previousTime)
+                    throw IOException("Encoded output timestamps are not monotonic")
+                // MP3 frames include encoder-delay preroll. Permit only a short,
+                // leading negative interval; reject negative timestamps for other
+                // containers and any preroll that never reaches presentation time.
+                if(time<0) {
+                    if(format!=DownloadConversionFormat.MP3 || time < -200_000L || hasPresentationSample)
+                        throw IOException("Encoded output timestamp is outside valid preroll")
+                } else {
+                    hasPresentationSample=true
+                }
                 previousTime=time
                 if(++samples>400_000)throw IOException("Encoded output sample count exceeds safety limit")
                 extractor.advance()
             }
-            if(samples==0)throw IOException("Encoded output contains no samples")
+            if(samples==0 || !hasPresentationSample)
+                throw IOException("Encoded output contains no presentation samples")
         } finally {
             runCatching { extractor.release() }
         }
