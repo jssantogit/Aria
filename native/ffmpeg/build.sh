@@ -112,7 +112,11 @@ build_abi() {
         --enable-demuxer=flac,wav \
         --enable-protocol=file \
         --enable-libmp3lame --enable-libvorbis --enable-libopus \
-        $extra_config ${EXTRA_CONFIGURE:-} >/dev/null
+        $extra_config ${EXTRA_CONFIGURE:-} >"$prefix/librempeg-configure.log" 2>&1 || {
+            tail -n 120 "$prefix/librempeg-configure.log" >&2
+            echo "librempeg configure failed for $abi" >&2
+            exit 1
+        }
     make -j"$JOBS" >/dev/null
     make install >/dev/null
 
