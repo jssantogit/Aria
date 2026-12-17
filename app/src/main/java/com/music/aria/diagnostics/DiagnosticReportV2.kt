@@ -198,6 +198,7 @@ private val amsRatingProjectionCounts = setOf(
     "ambiguousSourcePaths", "ambiguousCatalogRows", "identityUnavailable", "identityConflict",
     "explicitRatingOrClear", "verifiedReleaseAliases", "releaseAliasFolders", "releaseAliasReady",
     "releaseAliasEligible", "releaseAliasQueryFailed", "albumProofClaims", "albumProofConsidered", "albumProofVerified",
+    "releaseAliasVocalFolders", "releaseAliasVocalStars",
 )
 private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
 

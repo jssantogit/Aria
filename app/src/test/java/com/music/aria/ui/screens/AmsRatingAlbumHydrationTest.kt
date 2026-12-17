@@ -116,6 +116,29 @@ class AmsRatingAlbumHydrationTest {
         assertTrue(project(revoked, claim).ratings.isEmpty())
     }
 
+    @Test fun artistAndSearchReuseTheVocalProofWithoutPropagatingToInstrumentals() = runTest {
+        var roots = 0
+        val access = AmsRatingAlbumHydration({ true }, { {} }) { route ->
+            roots++
+            val original = sourceAlbum()
+            val complete = original.copy(
+                identity = original.identity.copy(trackCount = 4),
+                tracks = original.tracks + original.tracks.mapIndexed { index, track ->
+                    track.copy(id = (125 + index).toString(), title = "${track.title} (Instrumental)",
+                        trackNumber = 3 + index, storeUrl = null)
+                },
+            )
+            appleMusicWebAsSharedDetail(route, AppleMusicWebNativeDetail.Album(complete))
+        }
+        val artist = project(access, requireNotNull(artistClaim()))
+        val search = project(access, searchClaim())
+        assertEquals(mapOf(song.scopedId to 4.5), artist.ratings)
+        assertEquals(artist.ratings, search.ratings)
+        assertEquals(1, artist.vocalStars)
+        assertEquals(1, search.vocalStars)
+        assertEquals(1, roots)
+    }
+
     @Test fun boundedCheckReadsOnlyFirstProviderPageAndNeverMoreThanTwoRoots() = runTest {
         var pages = 0
         val result = AppleMusicWebCatalog { _, path, _ ->
