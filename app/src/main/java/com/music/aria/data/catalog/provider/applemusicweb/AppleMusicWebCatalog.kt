@@ -1087,6 +1087,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
     suspend fun albumOutcome(
         id: String,
         country: String,
+        followTrackPages: Boolean = true,
     ): AppleMusicWebOutcome<AppleMusicWebAlbum> {
         val sf = storefront(country)
         val albumId = resourceId(id, AppleMusicWebKind.ALBUM)
@@ -1111,7 +1112,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         var cursor = first?.str("next")
         var interrupted = false
         val itemIds = tracks.mapTo(mutableSetOf()) { it.scopedId }
-        while (cursor != null && tracks.size < 500) {
+        while (followTrackPages && cursor != null && tracks.size < 500) {
             if (!seen.add(cursor)) throw AppleMusicWebProtocolException("Cyclic album cursor")
             val path = runCatching { URI(cursor).path }.getOrNull()
                 ?: throw AppleMusicWebProtocolException("Malformed album cursor")

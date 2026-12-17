@@ -584,9 +584,10 @@ internal class AppleMusicWebEditorialGateway(
     suspend fun album(
         id: String,
         country: String,
+        followTrackPages: Boolean = true,
     ): ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebAlbum>> =
         guarded(ProviderCapability.EDITORIAL_DISCOGRAPHY, country) { storefront ->
-            val outcome = catalog.albumOutcome(id, storefront)
+            val outcome = catalog.albumOutcome(id, storefront, followTrackPages)
             fun validate(record: AppleMusicWebAlbum) {
                 if (record.identity.kind != AppleMusicWebKind.ALBUM ||
                     record.identity.id != id || record.identity.storefront != storefront

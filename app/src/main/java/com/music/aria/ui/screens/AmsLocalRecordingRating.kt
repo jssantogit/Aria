@@ -1,6 +1,7 @@
 package com.music.aria.ui.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
@@ -14,7 +15,15 @@ import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.playback.AmsPreviewRoute
 import com.music.aria.ui.components.LocalCanonicalRatingDisplay
 import kotlinx.coroutines.Dispatchers
+import com.music.aria.data.listening.PreparedCatalogRating
+import com.music.aria.data.providers.BuiltInProviderKeys
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.data.providers.ProviderReadLease
+import com.music.aria.data.providers.ProviderRuntime
+import com.music.aria.data.stats.SymfoniumCatalogRatingEvidence
+import com.music.aria.ui.MainViewModel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -52,15 +61,57 @@ internal data class AmsRatingPresentation(
 internal fun rememberAmsLocalRecordingIds(
     tracks: List<NativeMetadataTrack>,
     release: AmsPreparedReleaseRating? = null,
+    hydration: AmsRatingAlbumHydration? = null,
+    surface: String = "detail",
 ): AmsRatingPresentation {
     val references = remember(tracks) { tracks.mapNotNull(::amsDetailRatingReference) }
-    return rememberAmsRatingRecordingIds(references, "detail", release)
+    val claims = remember(tracks, hydration) {
+        if (hydration == null) emptyList() else tracks.take(24).mapNotNull { track ->
+            amsDetailRatingReference(track)?.let {
+                amsRatingAlbumClaim(it, track.amsRatingAlbumRoute, null)
+            }
+        }
+    }
+    return rememberAmsRatingRecordingIds(references, surface, release, claims, hydration)
 }
 
 @Composable
-internal fun rememberAmsSearchLocalRecordingIds(tracks: List<AppleEditorialTrackSearchRow>): AmsRatingPresentation {
+internal fun rememberAmsSearchLocalRecordingIds(
+    tracks: List<AppleEditorialTrackSearchRow>,
+    viewModel: MainViewModel,
+    visibleQuery: String,
+    enabled: Boolean,
+): AmsRatingPresentation {
+    val search = viewModel.appleMusicWebSearchUi
+    val visible by search.state.collectAsStateWithLifecycle()
+    val policy = ProviderRuntime.state?.collectAsStateWithLifecycle()?.value
+    val owner = ProviderRuntime.gateOrNull()
+    val query = visible.query
+    val liveSearch = enabled && policy != null && visible.selected &&
+        query != null && query == visibleQuery.trim() && search.current()
+    // Do not reset the two-root budget for an unrelated policy publication.
+    val hydration = remember(viewModel, owner, query, liveSearch) {
+        if (!liveSearch) null
+        else ProviderReadLease.acquire(owner, listOf(
+            ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+            ProviderCapability.CATALOG_SEARCH to BuiltInProviderKeys.APPLE_MUSIC_WEB,
+        ))?.let { lease ->
+            AmsRatingAlbumHydration(
+                current = { lease.isCurrent() && search.current() && search.state.value.selected &&
+                    search.state.value.query == query },
+                onRevoked = lease::cancelJobOnRevoke, read = viewModel.appleMusicWebNativeCatalog::ratingAlbumProof,
+            )
+        }
+    }
     val references = remember(tracks) { tracks.mapNotNull(::amsSearchRatingReference) }
-    return rememberAmsRatingRecordingIds(references, "search")
+    val claims = remember(tracks, hydration) {
+        if (hydration == null) emptyList() else tracks.take(24).mapNotNull { track ->
+            amsSearchRatingReference(track)?.let {
+                amsRatingAlbumClaim(it, track.albumBrowseId, track.appleStoreUrl)
+            }
+        }
+    }
+    return rememberAmsRatingRecordingIds(references, "search", claims = claims, hydration = hydration)
 }
 
 /** Exact source references shared by the production screens and integration tests. */
@@ -105,6 +156,8 @@ private fun rememberAmsRatingRecordingIds(
     references: List<CatalogLibraryTrackReference>,
     surface: String,
     release: AmsPreparedReleaseRating? = null,
+    claims: List<AmsRatingAlbumClaim> = emptyList(),
+    hydration: AmsRatingAlbumHydration? = null,
 ): AmsRatingPresentation {
     if (references.isEmpty()) return AmsRatingPresentation()
     val context = LocalContext.current.applicationContext
@@ -153,10 +206,11 @@ private fun rememberAmsRatingRecordingIds(
                 emptyMap()
             else release.project(references, stored.first, stored.second, preparedRows, stored.third, matches, explicitIds.toSet())
         }
-        val result = remember(matches, projection, aliasRatings) {
+        val hydrated = rememberHydratedAmsRatings(hydration, claims, listening, matches, preparedRows, explicitIds)
+        val result = remember(matches, projection, aliasRatings, hydrated) {
             AmsRatingPresentation(
                 matches.orEmpty().mapNotNull { (key, identity) -> identity.recordingId?.let { key to it } }.toMap(),
-                (aliasRatings + projection?.ratings.orEmpty()).mapValues { (_, score) -> RatingDisplay(localValue = score) },
+                (hydrated.ratings + aliasRatings + projection?.ratings.orEmpty()).mapValues { (_, score) -> RatingDisplay(localValue = score) },
             )
         }
         val failure = when {
@@ -166,7 +220,12 @@ private fun rememberAmsRatingRecordingIds(
             else -> null
         }
         val counts = projection?.diagnosticCounts().orEmpty() + mapOf(
-            "verifiedReleaseAliases" to aliasRatings.size.toString(),
+            "verifiedReleaseAliases" to (aliasRatings.size + hydrated.ratings.size).toString(),
+            "releaseAliasEligible" to if (release != null) "1" else "0",
+            "releaseAliasQueryFailed" to if (fallback?.isFailure == true || hydrated.failed) "1" else "0",
+            "albumProofClaims" to claims.size.toString(),
+            "albumProofConsidered" to hydrated.considered.toString(),
+            "albumProofVerified" to hydrated.verified.toString(),
             "releaseAliasFolders" to (fallback?.getOrNull()?.first?.size ?: 0).toString(),
             "releaseAliasReady" to if (fallback != null || release == null) "1" else "0",
         )
@@ -191,6 +250,91 @@ private fun rememberAmsRatingRecordingIds(
         }
         result
     }
+}
+
+internal data class HydratedAmsRatings(
+    val ratings: Map<String, Double> = emptyMap(),
+    val considered: Int = 0,
+    val verified: Int = 0,
+    val failed: Boolean = false,
+)
+
+@Composable
+private fun rememberHydratedAmsRatings(
+    hydration: AmsRatingAlbumHydration?,
+    claims: List<AmsRatingAlbumClaim>,
+    listening: ListeningEventDatabase,
+    identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>?,
+    exactRows: List<PreparedCatalogRating>?,
+    explicit: List<String>?,
+): HydratedAmsRatings {
+    if (hydration == null || claims.isEmpty() || identities == null || exactRows == null || explicit == null) return HydratedAmsRatings()
+    val scoreDao = listening.preparedCatalogRatingDao()
+    val albumDao = listening.preparedCatalogReleaseDao()
+    val draftsFlow = remember(scoreDao, claims) {
+        PreparedAmsRatingProjection.observe(claims.map { it.draft }, scoreDao::observe).ratingOutcome()
+    }
+    val drafts = draftsFlow.collectAsStateWithLifecycle(initialValue = null).value
+    if (drafts?.isFailure == true) return HydratedAmsRatings(failed = true)
+    val draftRows = drafts?.getOrNull() ?: return HydratedAmsRatings()
+    // Reset visible hydrated scores immediately when an explicit note/clear or source claim changes.
+    return key(hydration, claims, draftRows, identities, exactRows, explicit) {
+        val result = produceState(HydratedAmsRatings()) {
+            try {
+                value = hydrateAmsPreparedRatings(
+                    hydration, claims, draftRows, identities, exactRows, explicit.toSet(),
+                    scores = { PreparedAmsRatingProjection.observe(it, scoreDao::observe).first() },
+                    folders = { albumDao.observe(it).first() },
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                value = HydratedAmsRatings(failed = true)
+            }
+        }.value
+        if (hydration.active()) result else HydratedAmsRatings()
+    }
+}
+
+internal suspend fun hydrateAmsPreparedRatings(
+    hydration: AmsRatingAlbumHydration,
+    claims: List<AmsRatingAlbumClaim>,
+    draftRows: List<PreparedCatalogRating>,
+    identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>,
+    exactRows: List<PreparedCatalogRating>,
+    explicit: Set<String>,
+    scores: suspend (List<CatalogLibraryTrackReference>) -> List<PreparedCatalogRating>,
+    folders: suspend (String) -> List<com.music.aria.data.listening.PreparedCatalogRelease>,
+): HydratedAmsRatings {
+    val exact = exactRows.mapTo(hashSetOf()) { it.matchKey }
+    val candidates = amsHydrationCandidates(claims, draftRows).filter { claim ->
+        val ref = claim.reference
+        val identity = identities[ref.externalId] ?: return@filter false
+        val key = SymfoniumCatalogRatingEvidence.matchKey(ref.title, ref.artist, ref.albumTitle)
+        !identity.blocksPreparedRating && ref.externalId !in explicit &&
+            identity.recordingId?.let(explicit::contains) != true && (key == null || key !in exact)
+    }.groupBy { it.albumRoute }.entries.sortedByDescending { it.value.size }.take(2)
+    var verified = 0
+    val ratings = linkedMapOf<String, Double>()
+    for ((album, rows) in candidates) {
+        val page = hydration.load(album) ?: continue
+        val proof = page.amsPreparedReleaseRating ?: continue
+        val full = page.metadataTracks.mapNotNull(::amsDetailRatingReference)
+        val byId = full.associateBy { it.externalId }
+        val allowed = rows.mapNotNull { claim ->
+            val member = byId[claim.reference.externalId] ?: return@mapNotNull null
+            member.externalId.takeIf { SymfoniumCatalogRatingEvidence.identityText(proof.folderTitle) ==
+                SymfoniumCatalogRatingEvidence.identityText(claim.folderTitle) && amsProvenVisibleMember(claim, member) }
+        }.toSet()
+        if (allowed.isEmpty()) continue
+        verified++
+        val fullExact = scores(full)
+        val fullAlias = scores(full.map { it.copy(albumTitle = proof.folderTitle) })
+        val projected = proof.project(full, folders(proof.lookupKey), folders(proof.exactLookupKey), fullExact,
+            fullAlias, identities.filterKeys { it in allowed }, explicit)
+        ratings += projected
+    }
+    return if (hydration.active()) HydratedAmsRatings(ratings, candidates.size, verified) else HydratedAmsRatings()
 }
 
 /**

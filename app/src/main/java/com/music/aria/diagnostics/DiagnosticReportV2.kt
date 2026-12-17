@@ -186,7 +186,7 @@ private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpSt
 private val frameAttributeKeys = setOf("context", "frames", "overBudget", "overBudgetPercent", "p50Ms", "p90Ms", "p95Ms", "p99Ms", "maxMs", "over33Ms", "over50Ms", "over100Ms", "over250Ms", "over500Ms", "refreshRateHz", "frameBudgetMs")
 private val stallAttributeKeys = setOf("severity", "duration")
 private const val AMS_RATING_PROJECTION_EVENT = "ams_prepared_rating_projection_v1"
-private val amsRatingProjectionSurfaces = setOf("search", "detail", "player")
+private val amsRatingProjectionSurfaces = setOf("search", "detail", "artist", "album", "player")
 private val amsRatingProjectionStates = setOf(
     "projection_started", "projection_complete", "prepared_query_failed", "explicit_query_failed",
     "identity_resolution_failed",
@@ -197,6 +197,7 @@ private val amsRatingProjectionCounts = setOf(
     "invalidMetadata", "noPreparedTriplet", "trackPositionConflict", "discPositionConflict",
     "ambiguousSourcePaths", "ambiguousCatalogRows", "identityUnavailable", "identityConflict",
     "explicitRatingOrClear", "verifiedReleaseAliases", "releaseAliasFolders", "releaseAliasReady",
+    "releaseAliasEligible", "releaseAliasQueryFailed", "albumProofClaims", "albumProofConsidered", "albumProofVerified",
 )
 private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
 

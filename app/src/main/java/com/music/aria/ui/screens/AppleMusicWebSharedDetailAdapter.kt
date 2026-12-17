@@ -118,7 +118,9 @@ private fun tracks(
             albumTitle=suppliedTitle ?: compatible?.title,
             sourceStoreUrl=verifiedStoreUrl,
             hasAudioPreview=appleMusicWebAudioPreviewUrl(song.previewUrl) != null,
-            recordingIsrc=ratingEvidence.recordingIsrc, amsRatingEvidence=ratingEvidence)
+            recordingIsrc=ratingEvidence.recordingIsrc, amsRatingEvidence=ratingEvidence,
+            amsRatingAlbumRoute=provenAmsRatingAlbumRoute(song.scopedId,
+                song.albumId?.let { "apple_music_web:$market:album:$it" }, verifiedStoreUrl))
     }
 
 /** The source's verified fields fill the existing native genre/year caption.

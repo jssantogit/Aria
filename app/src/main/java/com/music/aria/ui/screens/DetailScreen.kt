@@ -329,6 +329,7 @@ data class NativeMetadataTrack(
     val albumTitle: String? = null,
     /** Source-owned rating metadata; never consulted for audio or navigation. */
     val amsRatingEvidence: com.music.aria.data.model.AmsPreviewRatingEvidence? = null,
+    val amsRatingAlbumRoute: String? = null,
 )
 
 internal data class NativeDetailAttribution(
@@ -420,6 +421,7 @@ internal fun DetailScreen(
     sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
     sourceDeclaredTrackCount: Int? = null,
     amsPreparedReleaseRating: AmsPreparedReleaseRating? = null,
+    amsRatingHydration: AmsRatingAlbumHydration? = null,
     /** Explicit Apple Music URL → MusicBrainz artist relation; never inferred. */
     verifiedAppleArtistMbid: String? = null,
     /** Exact artist photo if the source has an independently proven identity. */
@@ -722,7 +724,11 @@ internal fun DetailScreen(
         (metadataTracks + appleArtistTracks.take(16).map(::appleArtistNativeMetadataTrack))
             .filter { com.music.aria.playback.AmsPreviewRoute.fromScopedId(it.key) != null }
     }
-    val amsRatingProjection = rememberAmsLocalRecordingIds(amsRatingTracks, amsPreparedReleaseRating)
+    val amsRatingProjection = rememberAmsLocalRecordingIds(amsRatingTracks, amsPreparedReleaseRating, amsRatingHydration, when (page.type) {
+        BrowseType.ALBUM -> "album"
+        BrowseType.ARTIST -> "artist"
+        else -> "detail"
+    })
     val amsLocalRecordingIds = amsRatingProjection.recordingIds
     val amsRatingPresentationOperationId = remember(amsRatingTracks) { java.util.UUID.randomUUID().toString() }
     val amsRatingsSnapshot = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current

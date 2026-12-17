@@ -1158,17 +1158,6 @@ private fun AriaApp(
     val catalogRuntime = collectCanonicalCatalogRuntime(viewModel)
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val nativeAppleSearch = com.music.aria.ui.collectNativeAppleSearchPresentation(viewModel,filter)
-    val appleTrackRowsForRatings = (nativeAppleSearch.tracks as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
-    val appleTrackRatingProjection = com.music.aria.ui.screens.rememberAmsSearchLocalRecordingIds(appleTrackRowsForRatings)
-    val appleTrackLocalRatingIds = appleTrackRatingProjection.recordingIds
-    val appleTrackRatingPresentationOperationId = remember(appleTrackRowsForRatings) { java.util.UUID.randomUUID().toString() }
-    val appleRatingsSnapshot = LocalCanonicalRatingDisplay.current
-    androidx.compose.runtime.LaunchedEffect(appleTrackRatingPresentationOperationId, appleTrackRowsForRatings, appleTrackLocalRatingIds, appleRatingsSnapshot) {
-        com.music.aria.ui.screens.reportAmsRatingPresentation(
-            appleTrackRatingPresentationOperationId, appleTrackRowsForRatings.size,
-            appleTrackLocalRatingIds, appleRatingsSnapshot.byRecordingId,
-        )
-    }
     val canonicalDiscoveryCatalog = catalogRuntime.discovery
     val canonicalHomeLocalPicks = catalogRuntime.localPicks
     val canonicalHomeRemotePicks = catalogRuntime.remotePicks
@@ -5757,7 +5746,15 @@ private fun AriaApp(
                             isPlaying = player.isPlaying,
                         )
                         }
-                        TAB_SEARCH -> SearchScreen(
+                        TAB_SEARCH -> {
+                            val visibleCatalogDetail = viewModel.canonicalDetail.collectAsStateWithLifecycle().value
+                            val appleTrackRatings = com.music.aria.ui.screens.rememberAmsSearchLocalRecordingIds(
+                                (nativeAppleSearch.tracks as? com.music.aria.data.model.UiState.Success)?.data.orEmpty(),
+                                viewModel, query,
+                                enabled = searchSource == SearchSource.CANONICAL && visibleCatalogDetail == null &&
+                                    (filter == SearchFilter.ALL || filter == SearchFilter.SONGS),
+                            )
+                            SearchScreen(
                             query = query,
                             onQueryChange = viewModel::onQueryChange,
                             filter = filter,
@@ -5956,8 +5953,8 @@ private fun AriaApp(
                             appleResults = nativeAppleSearch.albums,
                             appleArtistResults = nativeAppleSearch.artists,
                             appleTrackResults = nativeAppleSearch.tracks,
-                            appleTrackLocalRatingIds = appleTrackLocalRatingIds,
-                            appleTrackPreparedRatings = appleTrackRatingProjection.preparedByExternalId,
+                            appleTrackLocalRatingIds = appleTrackRatings.recordingIds,
+                            appleTrackPreparedRatings = appleTrackRatings.preparedByExternalId,
                             onAppleOpen = viewModel::openAppleEditorialEntry,
                             onAppleTrackOpen = { row ->
                                 val search = viewModel.appleMusicWebSearchUi
@@ -6045,7 +6042,7 @@ private fun AriaApp(
                                 heldPublicPlaylistSearchOrigin = LongPressOrigin.consume()
                                 heldPublicPlaylistSearchRow = row
                             },
-                            canonicalDetail = viewModel.canonicalDetail.collectAsStateWithLifecycle().value,
+                            canonicalDetail = visibleCatalogDetail,
                             onCanonicalOpen = viewModel::openCanonicalNativeDetail,
                             onCanonicalLongPress = { row ->
                                 heldServerSearchRow = null
@@ -6137,6 +6134,7 @@ private fun AriaApp(
                                 )
                             },
                         )
+                        }
                         else -> LibraryScreen(
                             signedIn = signedIn,
                             state = libraryState,

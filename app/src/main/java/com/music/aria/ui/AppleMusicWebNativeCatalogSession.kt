@@ -2887,6 +2887,18 @@ internal class AppleMusicWebNativeCatalogSession(
         }
     }
 
+    /** A background rating check reads only the exact album root, never artist shelves or continuation pages. */
+    suspend fun ratingAlbumProof(browseId: String): com.music.aria.ui.screens.AppleSharedDetail? {
+        val route = AppleMusicWebNativeRoute.parse(browseId)?.takeIf { it.kind == AppleMusicWebKind.ALBUM } ?: return null
+        val result = admitted(editorial) { gateway -> gateway.album(route.id, route.storefront, followTrackPages = false) }
+        val album = ((result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value
+            ?: return null
+        return withContext(Dispatchers.Default) {
+            com.music.aria.ui.screens.appleMusicWebAsSharedDetail(browseId, AppleMusicWebNativeDetail.Album(album))
+                ?.takeIf { it.amsPreparedReleaseRating != null }
+        }
+    }
+
     suspend fun detail(browseId: String): ProviderCallResult<AppleMusicWebOutcome<AppleMusicWebNativeDetail>> {
         val route = AppleMusicWebNativeRoute.parse(browseId)
             ?: return ProviderCallResult.Failed(IllegalArgumentException("Invalid AMS route"))
