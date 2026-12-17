@@ -48,6 +48,32 @@ class PreparedAmsRatingProjectionTest {
         assertEquals(2, catalog.ambiguous)
     }
 
+    @Test fun diagnosticSeparatesMissingMetadataNoMatchConflictsAndExplicitNotes() {
+        val missingAlbum = reference.copy(externalId = "apple_music_web:br:song:201", albumTitle = null)
+        val differentCredit = reference.copy(externalId = "apple_music_web:br:song:202", artist = "Test Artist & Guest")
+        val wrongTrack = reference.copy(externalId = "apple_music_web:br:song:203", trackNumber = 12)
+        val wrongDisc = reference.copy(externalId = "apple_music_web:br:song:204", discNumber = 4)
+        val conflictingId = reference.copy(externalId = "apple_music_web:br:song:205", trackNumber = 13)
+        val conflictingIdAgain = conflictingId.copy(trackNumber = 14)
+        val sources = listOf(reference, missingAlbum, differentCredit, wrongTrack, wrongDisc, conflictingId, conflictingIdAgain)
+        assertEquals(mapOf(
+            PreparedAmsRatingProjection.Outcome.EXPLICIT_RATING_OR_CLEAR to 1,
+            PreparedAmsRatingProjection.Outcome.MISSING_ALBUM to 1,
+            PreparedAmsRatingProjection.Outcome.NO_PREPARED_TRIPLET to 1,
+            PreparedAmsRatingProjection.Outcome.TRACK_POSITION_CONFLICT to 1,
+            PreparedAmsRatingProjection.Outcome.DISC_POSITION_CONFLICT to 1,
+            PreparedAmsRatingProjection.Outcome.CONFLICTING_REFERENCE to 1,
+        ), PreparedAmsRatingProjection.project(
+            sources, mapOf(reference.externalId to identity), listOf(prepared), setOf(reference.externalId),
+        ).outcomes)
+        val counts = PreparedAmsRatingProjection.project(
+            sources, mapOf(reference.externalId to identity), listOf(prepared), emptySet(),
+        ).diagnosticCounts()
+        assertEquals("1", counts["preparedMatched"])
+        assertEquals("0", counts["explicitRatingOrClear"])
+        assertTrue(counts.values.all { it.toIntOrNull() != null })
+    }
+
     @Test fun observedQueriesAreBoundedForLargeCollections() = runBlocking {
         val refs = (1..1_001).map {
             reference.copy(externalId = "apple_music_web:br:song:$it", title = "Song $it")

@@ -1,11 +1,13 @@
 package com.music.aria.ui.screens
 
 import com.music.aria.data.catalog.provider.applemusicweb.*
+import com.music.aria.data.model.AmsPreviewRatingEvidence
 import com.music.aria.data.model.BrowseType
 import com.music.aria.data.model.DetailPage
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.model.UiState
+import com.music.aria.data.stats.SymfoniumCatalogRatingEvidence.identityText
 import com.music.aria.ui.AppleMusicWebNativeDetail
 import com.music.aria.ui.AppleMusicWebNativeRoute
 import java.net.URI
@@ -71,6 +73,7 @@ private fun tracks(
     items: List<AppleMusicWebItem>,
     market: String,
     artistReleases: List<AppleMusicWebItem> = emptyList(),
+    parentAlbum: AppleMusicWebItem? = null,
 ): List<NativeMetadataTrack> =
     items.filter {
         it.kind == AppleMusicWebKind.SONG && it.storefront == market &&
@@ -88,14 +91,34 @@ private fun tracks(
         val releaseCaption = (suppliedTitle ?: compatible?.title)?.let { title ->
             listOf(title,compatible?.year().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
         }
+        // A verified album track relationship can supply missing edition metadata,
+        // but must not overwrite a different, explicitly named edition for the rating.
+        val verifiedStoreUrl = appleMusicWebVerifiedStoreUrl(song)
+        val albumFromSongUrl = verifiedStoreUrl
+            ?.let { URI(it).path.trim('/').split('/') }
+            ?.takeIf { it.getOrNull(1) == "album" }?.last()
+        val ratingAlbumTitle = when {
+            parentAlbum != null -> parentAlbum.title.takeIf {
+                (song.albumId == null || song.albumId == parentAlbum.id) &&
+                    (albumFromSongUrl == null || albumFromSongUrl == parentAlbum.id) &&
+                    (suppliedTitle == null || identityText(suppliedTitle) == identityText(it))
+            }
+            album != null && compatible == null -> null
+            else -> suppliedTitle ?: compatible?.title
+        }
+        val ratingEvidence = AmsPreviewRatingEvidence(
+            ratingAlbumTitle, song.durationMillis?.takeIf { it > 0 },
+            com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(song.isrc),
+            song.trackNumber?.takeIf { it > 0 }, song.discNumber?.takeIf { it > 0 },
+        )
         NativeMetadataTrack(key=song.scopedId,title=song.title,credit=song.artistName,
             trackNumber=song.trackNumber?.takeIf { it > 0 },discNumber=song.discNumber?.takeIf { it > 0 },
             durationMs=song.durationMillis?.takeIf { it > 0 },
             artworkUri=song.cover(),releaseCaption=releaseCaption,
             albumTitle=suppliedTitle ?: compatible?.title,
-            sourceStoreUrl=appleMusicWebVerifiedStoreUrl(song),
+            sourceStoreUrl=verifiedStoreUrl,
             hasAudioPreview=appleMusicWebAudioPreviewUrl(song.previewUrl) != null,
-            recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(song.isrc))
+            recordingIsrc=ratingEvidence.recordingIsrc, amsRatingEvidence=ratingEvidence)
     }
 
 /** The source's verified fields fill the existing native genre/year caption.
@@ -222,7 +245,8 @@ internal fun appleMusicWebAsSharedDetail(
                 "Alguns lançamentos relacionados podem estar incompletos."
                     .takeIf { evidence?.incomplete == true },
             )
-            val metadataTracks = tracks(record.tracks,market).map { it.copy(albumTitle = identity.title) }
+            val metadataTracks = tracks(record.tracks,market,parentAlbum=identity)
+                .map { it.copy(albumTitle = identity.title) }
             val completeTracks = !incomplete && !record.possiblyTruncated &&
                 metadataTracks.size == record.tracks.size
             AppleSharedDetail(

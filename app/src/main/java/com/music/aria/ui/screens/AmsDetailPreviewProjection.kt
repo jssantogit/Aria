@@ -29,11 +29,12 @@ internal fun amsDetailPreviewSongs(page: DetailPage, tracks: List<NativeMetadata
             thumbnailUrl=track.artworkUri ?: page.thumbnailUrl,
             albumId=page.browseId.takeIf { page.type == BrowseType.ALBUM },
             albumName=page.title.takeIf { page.type == BrowseType.ALBUM },
-            isAudioPreview=true, amsPreviewRatingEvidence=AmsPreviewRatingEvidence(
-                track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber, track.discNumber,
-            ))
+            isAudioPreview=true, amsPreviewRatingEvidence=track.amsRatingEvidence ?: track.fallbackAmsRatingEvidence())
     }.toMap()
 }
+
+private fun NativeMetadataTrack.fallbackAmsRatingEvidence() =
+    AmsPreviewRatingEvidence(albumTitle, durationMs, recordingIsrc, trackNumber, discNumber)
 
 /** Preserve the tapped occurrence rather than using Song equality. */
 internal fun selectPlayableQueueOccurrence(songs: List<Song>, index: Int): Pair<List<Song>,Int>? {
@@ -63,9 +64,7 @@ internal fun amsHeldPreviewSong(track: NativeMetadataTrack, parent: String?): So
     return Song(videoId=route.scopedId,title=track.title,artist=track.credit.orEmpty(),
         thumbnailUrl=track.artworkUri,albumId=page.browseId.takeIf {
             page.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM
-        },isAudioPreview=true,amsPreviewRatingEvidence=AmsPreviewRatingEvidence(
-            track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber, track.discNumber,
-        ))
+        },isAudioPreview=true,amsPreviewRatingEvidence=track.amsRatingEvidence ?: track.fallbackAmsRatingEvidence())
 }
 
 /** Editorial card membership is revalidated by the caller before use. */

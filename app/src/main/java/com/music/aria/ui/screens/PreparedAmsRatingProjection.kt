@@ -23,7 +23,35 @@ internal object PreparedAmsRatingProjection {
         return combine(chunks.map(query)) { batches -> batches.flatMap { it } }
     }
 
-    internal data class Projection(val ratings: Map<String, Double>, val ambiguous: Int)
+    internal enum class Outcome(val metric: String) {
+        ELIGIBLE("preparedMatched"),
+        CONFLICTING_REFERENCE("conflictingReference"),
+        NON_AMS_REFERENCE("nonAmsReference"),
+        MISSING_ARTIST("missingArtist"),
+        MISSING_ALBUM("missingAlbum"),
+        INVALID_METADATA("invalidMetadata"),
+        NO_PREPARED_TRIPLET("noPreparedTriplet"),
+        TRACK_POSITION_CONFLICT("trackPositionConflict"),
+        DISC_POSITION_CONFLICT("discPositionConflict"),
+        AMBIGUOUS_SOURCE_PATHS("ambiguousSourcePaths"),
+        AMBIGUOUS_CATALOG_ROWS("ambiguousCatalogRows"),
+        IDENTITY_UNAVAILABLE("identityUnavailable"),
+        IDENTITY_CONFLICT("identityConflict"),
+        EXPLICIT_RATING_OR_CLEAR("explicitRatingOrClear"),
+    }
+
+    internal data class Projection(
+        val ratings: Map<String, Double>,
+        val outcomes: Map<Outcome, Int>,
+    ) {
+        val ambiguous: Int get() =
+            (outcomes[Outcome.AMBIGUOUS_SOURCE_PATHS] ?: 0) + (outcomes[Outcome.AMBIGUOUS_CATALOG_ROWS] ?: 0)
+
+        /** Fixed metric names and counts only; never return keys, hashes or scores. */
+        fun diagnosticCounts(): Map<String, String> = Outcome.entries.associate {
+            it.metric to (outcomes[it] ?: 0).toString()
+        }
+    }
 
     fun project(
         references: List<CatalogLibraryTrackReference>,
@@ -32,31 +60,47 @@ internal object PreparedAmsRatingProjection {
         explicitOrCleared: Set<String>,
     ): Projection {
         val byKey = pending.groupBy { it.matchKey }
-        val candidates = unambiguousAmsRatingReferences(references).mapNotNull { reference ->
-            val key = reference.preparedKey() ?: return@mapNotNull null
-            val matches = byKey[key].orEmpty().filter { row ->
-                (reference.trackNumber == null || reference.trackNumber == row.trackNumber) &&
-                    (reference.discNumber == null || row.discNumber == null || reference.discNumber == row.discNumber)
-            }
-            reference.externalId to matches
+        val outcomes = mutableMapOf<Outcome, Int>()
+        fun count(outcome: Outcome) {
+            outcomes[outcome] = (outcomes[outcome] ?: 0) + 1
         }
-        // No catalogue ID or rating is written. If one prepared observation
-        // could be used by multiple versions among these rows, display none.
+        val candidates = references.groupBy { it.externalId }.mapNotNull { (id, group) ->
+            val reference = group.distinct().singleOrNull()
+            fun reject(outcome: Outcome): Nothing? { count(outcome); return null }
+            if (reference == null) return@mapNotNull reject(Outcome.CONFLICTING_REFERENCE)
+            if (reference.providerKey != "apple_music_web" || AmsPreviewRoute.fromScopedId(id) == null)
+                return@mapNotNull reject(Outcome.NON_AMS_REFERENCE)
+            if (reference.artist.isBlank()) return@mapNotNull reject(Outcome.MISSING_ARTIST)
+            if (reference.albumTitle.isNullOrBlank()) return@mapNotNull reject(Outcome.MISSING_ALBUM)
+            val key = reference.preparedKey() ?: return@mapNotNull reject(Outcome.INVALID_METADATA)
+            val matches = byKey[key].orEmpty()
+            if (matches.isEmpty()) return@mapNotNull reject(Outcome.NO_PREPARED_TRIPLET)
+            val byTrack = matches.filter { reference.trackNumber == null || reference.trackNumber == it.trackNumber }
+            if (byTrack.isEmpty()) return@mapNotNull reject(Outcome.TRACK_POSITION_CONFLICT)
+            val byDisc = byTrack.filter {
+                reference.discNumber == null || it.discNumber == null || reference.discNumber == it.discNumber
+            }
+            if (byDisc.isEmpty()) return@mapNotNull reject(Outcome.DISC_POSITION_CONFLICT)
+            id to byDisc
+        }
+        // No catalog identity is written; ambiguous matches are rejected across the whole batch.
         val usedBy = candidates.flatMap { (id, rows) -> rows.map { it to id } }
             .groupBy({ it.first }, { it.second })
-        var ambiguous = 0
         val ratings = candidates.mapNotNull { (id, rows) ->
             val row = rows.singleOrNull()
-            if (rows.size > 1 || (row != null && usedBy[row].orEmpty().distinct().size != 1)) {
-                ambiguous++
-                return@mapNotNull null
+            val identity = identities[id]
+            val outcome = when {
+                row == null -> Outcome.AMBIGUOUS_SOURCE_PATHS
+                usedBy[row].orEmpty().distinct().size != 1 -> Outcome.AMBIGUOUS_CATALOG_ROWS
+                identity == null -> Outcome.IDENTITY_UNAVAILABLE
+                identity.blocksPreparedRating -> Outcome.IDENTITY_CONFLICT
+                id in explicitOrCleared || identity.recordingId?.let(explicitOrCleared::contains) == true ->
+                    Outcome.EXPLICIT_RATING_OR_CLEAR
+                else -> Outcome.ELIGIBLE
             }
-            val identity = identities[id] ?: return@mapNotNull null
-            if (identity.blocksPreparedRating || id in explicitOrCleared ||
-                identity.recordingId?.let(explicitOrCleared::contains) == true
-            ) return@mapNotNull null
-            row?.let { id to it.ratingValue }
+            count(outcome)
+            row?.takeIf { outcome == Outcome.ELIGIBLE }?.let { id to it.ratingValue }
         }.toMap()
-        return Projection(ratings, ambiguous)
+        return Projection(ratings, outcomes)
     }
 }

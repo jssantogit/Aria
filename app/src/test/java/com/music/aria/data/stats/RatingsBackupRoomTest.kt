@@ -10,6 +10,11 @@ import com.music.aria.data.catalog.MediaAssetEntity
 import com.music.aria.data.catalog.RecordingEntity
 import com.music.aria.data.catalog.RatingBackupLocalRow
 import com.music.aria.data.LocalMediaRepository
+import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebCatalog
+import com.music.aria.data.providers.ProviderCapability
+import com.music.aria.ui.AppleMusicWebNativeDetail
+import com.music.aria.ui.screens.amsDetailRatingReference
+import com.music.aria.ui.screens.appleMusicWebAsSharedDetail
 import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.data.listening.RoomRecordingRatingStore
 import com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository
@@ -178,10 +183,29 @@ class RatingsBackupRoomTest {
             val reimport = RatingsBackup.restore(context, parsed, catalog = catalog, listening = listening)
             assertEquals(RatingsBackup.Summary(0, 0, 0, 1, catalogAlreadyPrepared = 1), reimport)
 
-            val reference = CatalogLibraryTrackReference(
-                "apple_music_web", "apple_music_web:br:song:123", "24 Hours", "Test Artist",
-                albumTitle = "Test Album - EP", trackNumber = 3, discNumber = 2,
-            )
+            // The AMS native album endpoint may omit the song's albumName
+            // because the containing edition supplies it. Exercise its real
+            // decoder, detail adapter and rating-reference mapper, not a hand-built ref.
+            suspend fun albumReference(songAlbumFields: String): CatalogLibraryTrackReference {
+                val source = AppleMusicWebCatalog { capability, requestPath, _ ->
+                    assertEquals(ProviderCapability.EDITORIAL_DISCOGRAPHY, capability)
+                    assertEquals("/v1/catalog/br/albums/987", requestPath)
+                    """{"data":[{"id":"987","type":"albums",
+                        "attributes":{"name":"Test Album - EP","artistName":"Test Artist","trackCount":1},
+                        "relationships":{"tracks":{"data":[{"id":"123","type":"songs","attributes":{
+                            "name":"24 Hours","artistName":"Test Artist","trackNumber":3,"discNumber":2
+                            $songAlbumFields
+                        }}]}}}]}"""
+                }.album("987", "br")
+                val page = requireNotNull(appleMusicWebAsSharedDetail(
+                    source.identity.scopedId, AppleMusicWebNativeDetail.Album(source),
+                ))
+                return requireNotNull(amsDetailRatingReference(page.metadataTracks.single()))
+            }
+            val reference = albumReference("")
+            assertEquals("Test Album - EP", reference.albumTitle)
+            assertEquals(3, reference.trackNumber)
+            assertEquals(2, reference.discNumber)
             val resolver = CatalogLibraryLocalIdentityRepository(catalog)
             val dao = listening.preparedCatalogRatingDao()
             val recordingRatings = listening.recordingRatingDao()
@@ -193,6 +217,9 @@ class RatingsBackupRoomTest {
                 return PreparedAmsRatingProjection.project(sources, state, pending, explicit).ratings
             }
             assertEquals(mapOf(reference.externalId to 4.5), project(reference))
+            assertTrue(project(albumReference(""","albumName":"Test Album - Deluxe" """)).isEmpty())
+            assertTrue(project(albumReference(""","albumId":"888" """)).isEmpty())
+            assertTrue(project(albumReference(""","url":"https://music.apple.com/br/album/test/888?i=123" """)).isEmpty())
             assertTrue(project(reference.copy(albumTitle = "Test Album")).isEmpty())
             assertTrue(project(reference.copy(trackNumber = 4)).isEmpty())
             assertTrue(project(reference.copy(discNumber = 1)).isEmpty())

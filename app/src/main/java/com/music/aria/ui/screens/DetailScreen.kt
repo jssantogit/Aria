@@ -306,6 +306,7 @@ internal fun appleArtistNativeMetadataTrack(track: AppleEditorialTrackSearchRow)
         trackNumber = track.trackNumber, discNumber = null, durationMs = track.durationMs,
         artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
         albumTitle = track.albumTitle, hasAudioPreview = track.hasAudioPreview,
+        amsRatingEvidence = track.amsRatingEvidence,
     )
 
 data class NativeMetadataTrack(
@@ -326,6 +327,8 @@ data class NativeMetadataTrack(
     val hasAudioPreview: Boolean = false,
     val recordingIsrc: String? = null,
     val albumTitle: String? = null,
+    /** Source-owned rating metadata; never consulted for audio or navigation. */
+    val amsRatingEvidence: com.music.aria.data.model.AmsPreviewRatingEvidence? = null,
 )
 
 internal data class NativeDetailAttribution(

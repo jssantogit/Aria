@@ -185,8 +185,39 @@ private val indexFallbackReasons = setOf("manifest_missing_or_unreadable", "sign
 private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "failureKind", "duration", "catalogFlow", "parentCatalogFlow", "genreRef", "genreLabel")
 private val frameAttributeKeys = setOf("context", "frames", "overBudget", "overBudgetPercent", "p50Ms", "p90Ms", "p95Ms", "p99Ms", "maxMs", "over33Ms", "over50Ms", "over100Ms", "over250Ms", "over500Ms", "refreshRateHz", "frameBudgetMs")
 private val stallAttributeKeys = setOf("severity", "duration")
+private const val AMS_RATING_PROJECTION_EVENT = "ams_prepared_rating_projection_v1"
+private val amsRatingProjectionSurfaces = setOf("search", "detail", "player")
+private val amsRatingProjectionStates = setOf(
+    "projection_started", "projection_complete", "prepared_query_failed", "explicit_query_failed",
+    "identity_resolution_failed",
+)
+private val amsRatingProjectionCounts = setOf(
+    "inputRows", "distinctReferences", "localResolved", "preparedCandidates", "projectedStarRows",
+    "preparedMatched", "conflictingReference", "nonAmsReference", "missingArtist", "missingAlbum",
+    "invalidMetadata", "noPreparedTriplet", "trackPositionConflict", "discPositionConflict",
+    "ambiguousSourcePaths", "ambiguousCatalogRows", "identityUnavailable", "identityConflict",
+    "explicitRatingOrClear",
+)
+private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
+
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
 internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {
+    if (eventName == AMS_RATING_PROJECTION_EVENT) {
+        // Keep only exact metric names and finite controlled values. Neither
+        // the catalog key nor the private backup evidence is exportable here.
+        return typedAttributePattern.findAll(line).mapNotNull { field ->
+            val key = field.groupValues[1]
+            val value = field.groupValues[2]
+            val allowed = when (key) {
+                "projectionRef" -> amsRatingProjectionRef.matches(value)
+                "surface" -> value in amsRatingProjectionSurfaces
+                "state" -> value in amsRatingProjectionStates
+                in amsRatingProjectionCounts -> value.toIntOrNull()?.let { it >= 0 } == true
+                else -> false
+            }
+            if (allowed) key to value else null
+        }.toMap()
+    }
     val keys = when (eventName) {
         "catalog_decision_v1" -> catalogAttributeKeys
         "metadata_http" -> httpAttributeKeys

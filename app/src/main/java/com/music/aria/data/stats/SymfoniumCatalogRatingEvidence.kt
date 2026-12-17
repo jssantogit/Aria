@@ -13,10 +13,11 @@ internal object SymfoniumCatalogRatingEvidence {
     private val numberedDisc = Regex("^(?:cd|disc|disk)[ ]*0?([1-9][0-9]?)$", RegexOption.IGNORE_CASE)
     private val placeholders = setOf("", "<unknown>", "unknown artist", "unknown album")
 
+    fun identityText(value: String): String =
+        Normalizer.normalize(value.trim(), Normalizer.Form.NFC).replace(whitespace, " ").lowercase(Locale.ROOT)
+
     fun matchKey(title: String, artist: String, album: String?): String? {
-        val parts = listOf(title, artist, album ?: return null).map {
-            Normalizer.normalize(it.trim(), Normalizer.Form.NFC).replace(whitespace, " ").lowercase(Locale.ROOT)
-        }
+        val parts = listOf(title, artist, album ?: return null).map(::identityText)
         if (parts.any { it in placeholders || it.length > 1_024 }) return null
         // Length framing means punctuation, accents and edition suffixes are
         // never removed or confused with a key separator.
