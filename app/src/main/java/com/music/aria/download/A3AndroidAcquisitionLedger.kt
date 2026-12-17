@@ -1,6 +1,7 @@
 package com.music.aria.download
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
@@ -93,6 +94,43 @@ internal object A3AndroidAcquisitionLedger {
         return publishStaged(context,id,privateFile,safeName,byteCount,observedDigest,
             commitGuard=commitGuard,isCancelled=isCancelled,directories=directories)
     }
+
+    /**
+     * Source companions are hidden only while their AVAILABLE MediaStore row
+     * still opens as audio and matches the recorded byte count. Historical or
+     * stale A3 URIs cannot suppress a current library item.
+     */
+    fun auxiliaryContentUris(context:Context):Set<String> {
+        val app=context.applicationContext
+        return A4AuxiliaryMediaStoreUris.from(get(app).all()) { rawUri, expectedBytes ->
+            val uri=Uri.parse(rawUri)
+            A4CurrentLocalAssetProof.isPlayableMediaStoreAsset(
+                "local-mediastore",rawUri
+            ) {
+                isCurrentlyReadableAudio(app,uri,expectedBytes)
+            }
+        }
+    }
+
+    private fun isCurrentlyReadableAudio(
+        context:Context,
+        uri:Uri,
+        expectedBytes:Long?,
+    ):Boolean = runCatching {
+        val descriptor=context.contentResolver.openFileDescriptor(uri,"r") ?: return@runCatching false
+        descriptor.use { file ->
+            val size=file.statSize
+            if(size<=0L || (expectedBytes!=null && size!=expectedBytes)) return@use false
+            val retriever=MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context,uri)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()?.let { it>0L }==true
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+    }.getOrDefault(false)
 
     /** Reset only the in-process cache so instrumentation can simulate a cold start. */
     fun resetForTests() {
