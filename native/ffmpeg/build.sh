@@ -113,6 +113,12 @@ build_abi() {
         --enable-protocol=file \
         --enable-libmp3lame --enable-libvorbis --enable-libopus \
         $extra_config ${EXTRA_CONFIGURE:-} >"$prefix/librempeg-configure.log" 2>&1 || {
+            echo "pkg-config diagnostics for $abi:" >&2
+            find "$prefix" -type f -name '*.pc' -print >&2
+            PKG_CONFIG_PATH="$prefix/lib/pkgconfig" PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" pkg-config --modversion opus >&2 || true
+            PKG_CONFIG_PATH="$prefix/lib/pkgconfig" PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" pkg-config --cflags --libs opus >&2 || true
+            PKG_CONFIG_PATH="$prefix/lib/pkgconfig" PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" pkg-config --static --libs opus >&2 || true
+            find "$SRC" -maxdepth 4 -name config.log -type f -exec sh -c 'echo "--- $1"; tail -n 100 "$1"' _ {} \; >&2
             tail -n 120 "$prefix/librempeg-configure.log" >&2
             echo "librempeg configure failed for $abi" >&2
             exit 1
