@@ -64,6 +64,7 @@ internal fun amsArtistSearchProduct(artist: CatalogSearchItem, item: AppleMusicW
         durationMs=item.durationMillis,recordingIsrc=item.isrc.takeIf { kind == CatalogSearchKind.TRACK },
         trackAlbumTitle=item.albumName?.takeIf { kind == CatalogSearchKind.TRACK && it.isNotBlank() },
         trackNumber=item.trackNumber?.takeIf { kind == CatalogSearchKind.TRACK && it > 0 },
+        discNumber=item.discNumber?.takeIf { kind == CatalogSearchKind.TRACK && it > 0 },
         hasAudioPreview=kind == CatalogSearchKind.TRACK &&
             appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
 }

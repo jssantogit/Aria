@@ -1431,6 +1431,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
+    <string name="backup_restore_catalog_prepared">Yedekteki %1$d puan, katalogdaki parçalar yüklenirken eşleştirilmek üzere hazır. Bunlar yerel eşleşme sayılmaz. Gelecekteki aktarımlar için orijinal Symfonium yedeğini saklayın.</string>
     <string name="backup_restore_no_ratings_matched">Mevcut yerel arşivle eşleşen puanlama bulunamadı. Yeniden denemeden önce yerel dosyaları tarayın veya kontrol edin.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

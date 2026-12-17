@@ -254,6 +254,8 @@ internal object BackupCenter {
                         "operationId" to operationId, "stage" to "restore_complete",
                         "restoredComponents" to restored.size.toString(), "failedComponents" to failed.size.toString(),
                         "ratingsImported" to (ratingSummary?.imported ?: 0).toString(),
+                        "ratingsCatalogPrepared" to (ratingSummary?.catalogPrepared ?: 0).toString(),
+                        "ratingsCatalogPreviouslySaved" to (ratingSummary?.catalogAlreadyPrepared ?: 0).toString(),
                         "ratingsUnmatched" to (ratingSummary?.unmatched ?: 0).toString(),
                     ))
                     RestoreSummary(restored, failed, ratingSummary)

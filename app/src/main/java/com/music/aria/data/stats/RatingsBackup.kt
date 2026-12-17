@@ -27,6 +27,8 @@ internal object RatingsBackup {
         val unchanged: Int,
         val conflicts: Int,
         val unmatched: Int,
+        val catalogPrepared: Int = 0,
+        val catalogAlreadyPrepared: Int = 0,
     )
 
     fun suggestedName() = "aria-ratings-${LocalDate.now()}.json"
@@ -48,9 +50,13 @@ internal object RatingsBackup {
         return snapshot(ListeningEventDatabase.get(context), index)
     }
 
-    internal suspend fun restore(context: Context, parsed: ParsedRatings, operationId: String = "internal"): Summary {
-        val catalog = CanonicalCatalogDatabase.get(context)
-        val listening = ListeningEventDatabase.get(context)
+    internal suspend fun restore(
+        context: Context,
+        parsed: ParsedRatings,
+        operationId: String = "internal",
+        catalog: CanonicalCatalogDatabase = CanonicalCatalogDatabase.get(context),
+        listening: ListeningEventDatabase = ListeningEventDatabase.get(context),
+    ): Summary {
         val hasStoragePermission = LocalMediaRepository.hasStoragePermission(context)
         val indexWasComplete = UnifiedLocalCatalogIndex.isComplete()
         val refreshOutcome = if (!shouldRefreshLocalRatingIndex(hasStoragePermission, indexWasComplete)) {
@@ -143,12 +149,28 @@ internal object RatingsBackup {
             "parseReasons" to parsed.unsupportedReasons.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" },
         ))
         if (operationId != "internal") Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported} reasons=${parsed.unsupportedReasons}")
+        val catalogCandidates = if (parsed.symfonium) parsed.ratings.mapNotNull { entry ->
+            if (entry.type != "RECORDING") null else entry.paths.singleOrNull()?.let {
+                SymfoniumCatalogRatingEvidence.fromVerifiedPath(it, entry.value)
+            }
+        } else emptyList()
+        // Conflicting snapshots of the same verified source path must not
+        // select a rating by arrival order within one backup.
+        val pending = catalogCandidates.groupBy { it.matchKey to it.pathKey }.values
+            .mapNotNull { it.distinct().singleOrNull() }
+        var catalogPrepared = 0
+        var catalogAlreadyPrepared = 0
         var imported = 0
         var unchanged = 0
         var conflicts = 0
         // The whole resolved batch is written atomically. Existing ratings
         // (including explicitly cleared recordings) always win over an import.
         listening.withTransaction {
+            if (pending.isNotEmpty()) {
+                val inserted = listening.preparedCatalogRatingDao().insert(pending)
+                catalogPrepared = inserted.count { it != -1L }
+                catalogAlreadyPrepared = inserted.size - catalogPrepared
+            }
             val recordings = listening.recordingRatingDao()
             val entities = listening.canonicalEntityRatingDao()
             for ((target, entries) in resolved.groupBy({ it.first }, { it.second })) {
@@ -174,7 +196,7 @@ internal object RatingsBackup {
                 }
             }
         }
-        val summary = Summary(imported, unchanged, conflicts, unmatched)
+        val summary = Summary(imported, unchanged, conflicts, unmatched, catalogPrepared, catalogAlreadyPrepared)
         diagnostic(operationId, "persistence", mapOf(
             "imported" to summary.imported.toString(), "unchanged" to summary.unchanged.toString(),
             "conflicts" to summary.conflicts.toString(), "unmatched" to summary.unmatched.toString(),

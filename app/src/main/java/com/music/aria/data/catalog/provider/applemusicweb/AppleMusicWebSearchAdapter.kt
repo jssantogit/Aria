@@ -122,6 +122,7 @@ internal class AppleMusicWebSearchAdapter(
                 recordingIsrc = item.isrc.takeIf { sourceKind == CatalogSearchKind.TRACK },
                 trackAlbumTitle = item.albumName?.takeIf { sourceKind == CatalogSearchKind.TRACK && it.isNotBlank() },
                 trackNumber = item.trackNumber?.takeIf { sourceKind == CatalogSearchKind.TRACK && it > 0 },
+                discNumber = item.discNumber?.takeIf { sourceKind == CatalogSearchKind.TRACK && it > 0 },
                 hasAudioPreview = sourceKind == CatalogSearchKind.TRACK &&
                     appleMusicWebAudioPreviewUrl(item.previewUrl) != null,
             )

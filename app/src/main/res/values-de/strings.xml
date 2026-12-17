@@ -1474,6 +1474,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
+    <string name="backup_restore_catalog_prepared">%1$d Bewertungen aus der Sicherung stehen bereit und können beim Laden von Katalogtiteln zugeordnet werden. Sie zählen nicht zu den lokalen Treffern. Bewahre die ursprüngliche Symfonium-Sicherung für spätere Importe auf.</string>
     <string name="backup_restore_no_ratings_matched">Keine Bewertung konnte der aktuellen lokalen Mediathek zugeordnet werden. Durchsuche oder überprüfe die lokalen Dateien, bevor du es erneut versuchst.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

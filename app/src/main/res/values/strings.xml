@@ -1337,6 +1337,7 @@
     <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
+    <string name="backup_restore_catalog_prepared">%1$d ratings from the backup are ready to match when catalog tracks load. These are not local-library matches. Keep the original Symfonium backup for future imports.</string>
     <string name="backup_restore_no_ratings_matched">No ratings matched the current local library. Scan or verify local files before retrying.</string>
     <string name="backup_every_12_hours">Every 12 hours</string>
     <string name="backup_every_day">Every day</string>

@@ -464,6 +464,7 @@ fun MediaItem.toSong() = Song(
                 recordingDurationMs = evidence.getLong("duration").takeIf { it > 0L },
                 recordingIsrc = evidence.getString("isrc"),
                 trackNumber = evidence.getInt("track").takeIf { it > 0 },
+                discNumber = evidence.getInt("disc").takeIf { it > 0 },
             )
         }
     } else null,
@@ -789,6 +790,7 @@ fun Song.toMediaItem(): MediaItem {
                                         "duration" to (evidence.recordingDurationMs ?: 0L),
                                         "isrc" to evidence.recordingIsrc,
                                         "track" to (evidence.trackNumber ?: 0),
+                                        "disc" to (evidence.discNumber ?: 0),
                                     )
                                 },
                         ),

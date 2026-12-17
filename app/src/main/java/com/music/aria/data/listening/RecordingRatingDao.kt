@@ -36,6 +36,21 @@ internal interface RecordingRatingDao {
     @Query("SELECT * FROM recording_rating_current ORDER BY ratedAtEpochMs DESC, recordingId ASC LIMIT :limit")
     fun observeRatedRecordings(limit: Int): Flow<List<RecordingRatingCurrentEntity>>
 
+    /**
+     * Explicit scores and explicit clears both outrank a prepared score.
+     * Observe them in one query so a clear cannot briefly expose the fallback
+     * between observing removal of the score and insertion of its tombstone.
+     */
+    @Query("""
+        SELECT recordingId FROM recording_rating_current
+        UNION
+        SELECT h.recordingId FROM recording_rating_history AS h
+        WHERE h.operation = 'CLEAR'
+          AND NOT EXISTS (SELECT 1 FROM recording_rating_history AS newer
+                          WHERE newer.recordingId = h.recordingId AND newer.sequence > h.sequence)
+    """)
+    fun observeExplicitRatingIds(): Flow<List<String>>
+
     /** Read-only all-current batch for UI badges; Room invalidates on local edits. */
     @Query("SELECT * FROM recording_rating_current")
     fun observeAllCurrentRatings(): Flow<List<RecordingRatingCurrentEntity>>

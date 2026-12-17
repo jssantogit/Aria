@@ -718,7 +718,8 @@ internal fun DetailScreen(
         (metadataTracks + appleArtistTracks.take(16).map(::appleArtistNativeMetadataTrack))
             .filter { com.music.aria.playback.AmsPreviewRoute.fromScopedId(it.key) != null }
     }
-    val amsLocalRecordingIds = rememberAmsLocalRecordingIds(amsRatingTracks)
+    val amsRatingProjection = rememberAmsLocalRecordingIds(amsRatingTracks)
+    val amsLocalRecordingIds = amsRatingProjection.recordingIds
     val amsRatingPresentationOperationId = remember(amsRatingTracks) { java.util.UUID.randomUUID().toString() }
     val amsRatingsSnapshot = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
     LaunchedEffect(amsRatingPresentationOperationId, amsRatingTracks, amsLocalRecordingIds, amsRatingsSnapshot) {
@@ -1118,6 +1119,7 @@ internal fun DetailScreen(
                         tracks = appleArtistTracks,
                         palette = palette,
                         localRecordingIds = amsLocalRecordingIds,
+                        preparedRatings = amsRatingProjection.preparedByExternalId,
                         onTrackClick = onAppleArtistTrackPlay,
                         onTrackHold = onMetadataTrackHold?.let { hold -> { track ->
                             hold(appleArtistNativeMetadataTrack(track))
@@ -1131,6 +1133,7 @@ internal fun DetailScreen(
                     NativeArtistSourceMetadataTracksSection(metadataTracks, query, palette,
                         ranked = sourceArtistTracksRanked, onTrackHold = onMetadataTrackHold,
                         localRatingIds = amsLocalRecordingIds,
+                        preparedRatings = amsRatingProjection.preparedByExternalId,
                         onTrackClick = if (metadataPlayableSongs.isEmpty() && onMetadataLibraryPlay == null) onMetadataTrackOpenAlbum else ({ track ->
                             val index = metadataTracks.indexOf(track)
                             if (index in metadataPlayableSongs || onMetadataLibraryPlay != null) playMetadataRow(index)
@@ -1286,7 +1289,7 @@ internal fun DetailScreen(
                         val localRecordingId = amsLocalRecordingIds[track.key]
                         val trackRating = catalogTrackRating ?: localRecordingId?.let {
                             com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
-                        }
+                        } ?: amsRatingProjection.preparedByExternalId[track.key]
                         val playlist = page.type == BrowseType.PLAYLIST
                         val subtitle = if (playlist) track.credit?.takeIf { it.isNotBlank() }
                             else nativeMetadataAlbumTrackSubtitle(track, albumRowCredit.orEmpty())

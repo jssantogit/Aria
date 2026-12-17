@@ -24,6 +24,7 @@ import com.music.aria.data.model.ROW_ART_PX
 import com.music.aria.data.model.artworkAt
 import com.music.aria.sharedui.resources.*
 import com.music.aria.ui.components.PAGE_GUTTER
+import com.music.aria.ui.components.RatingDisplay
 import com.music.aria.ui.components.NativeDetailTrackArtwork
 import com.music.aria.ui.components.NativeDetailTrackRowLayout
 import com.music.aria.ui.components.thumbnailBorder
@@ -55,10 +56,12 @@ fun NativeSearchResultRow(
     horizontalPadding: androidx.compose.ui.unit.Dp = PAGE_GUTTER,
     genreCategoryArtworkTitle: String? = null,
     recordingRatingId: String? = null,
+    fallbackRecordingRatingId: String? = null,
+    preparedRating: RatingDisplay? = null,
 ) {
-    val rating = recordingRatingId?.let {
-        com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
-    }
+    val ratings = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId
+    val rating = recordingRatingId?.let(ratings::get)
+        ?: fallbackRecordingRatingId?.let(ratings::get) ?: preparedRating
     // The same geometry, held capture and touch behavior as SongRow, but
     // without claiming a playable Song, rating or source-specific queue.
     NativeDetailTrackRowLayout(

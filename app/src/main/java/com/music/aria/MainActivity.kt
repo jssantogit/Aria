@@ -1159,7 +1159,8 @@ private fun AriaApp(
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val nativeAppleSearch = com.music.aria.ui.collectNativeAppleSearchPresentation(viewModel,filter)
     val appleTrackRowsForRatings = (nativeAppleSearch.tracks as? com.music.aria.data.model.UiState.Success)?.data.orEmpty()
-    val appleTrackLocalRatingIds = com.music.aria.ui.screens.rememberAmsSearchLocalRecordingIds(appleTrackRowsForRatings)
+    val appleTrackRatingProjection = com.music.aria.ui.screens.rememberAmsSearchLocalRecordingIds(appleTrackRowsForRatings)
+    val appleTrackLocalRatingIds = appleTrackRatingProjection.recordingIds
     val appleTrackRatingPresentationOperationId = remember(appleTrackRowsForRatings) { java.util.UUID.randomUUID().toString() }
     val appleRatingsSnapshot = LocalCanonicalRatingDisplay.current
     androidx.compose.runtime.LaunchedEffect(appleTrackRatingPresentationOperationId, appleTrackRowsForRatings, appleTrackLocalRatingIds, appleRatingsSnapshot) {
@@ -5956,6 +5957,7 @@ private fun AriaApp(
                             appleArtistResults = nativeAppleSearch.artists,
                             appleTrackResults = nativeAppleSearch.tracks,
                             appleTrackLocalRatingIds = appleTrackLocalRatingIds,
+                            appleTrackPreparedRatings = appleTrackRatingProjection.preparedByExternalId,
                             onAppleOpen = viewModel::openAppleEditorialEntry,
                             onAppleTrackOpen = { row ->
                                 val search = viewModel.appleMusicWebSearchUi

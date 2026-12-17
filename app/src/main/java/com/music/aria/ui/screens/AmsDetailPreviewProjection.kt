@@ -30,7 +30,7 @@ internal fun amsDetailPreviewSongs(page: DetailPage, tracks: List<NativeMetadata
             albumId=page.browseId.takeIf { page.type == BrowseType.ALBUM },
             albumName=page.title.takeIf { page.type == BrowseType.ALBUM },
             isAudioPreview=true, amsPreviewRatingEvidence=AmsPreviewRatingEvidence(
-                track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber,
+                track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber, track.discNumber,
             ))
     }.toMap()
 }
@@ -64,7 +64,7 @@ internal fun amsHeldPreviewSong(track: NativeMetadataTrack, parent: String?): So
         thumbnailUrl=track.artworkUri,albumId=page.browseId.takeIf {
             page.kind == com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind.ALBUM
         },isAudioPreview=true,amsPreviewRatingEvidence=AmsPreviewRatingEvidence(
-            track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber,
+            track.albumTitle, track.durationMs, track.recordingIsrc, track.trackNumber, track.discNumber,
         ))
 }
 

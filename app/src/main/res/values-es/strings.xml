@@ -1446,6 +1446,7 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
+    <string name="backup_restore_catalog_prepared">Se prepararon %1$d valoraciones del respaldo para asociarlas al cargar canciones del catálogo. No cuentan como coincidencias locales. Conserva el respaldo original de Symfonium para futuras importaciones.</string>
     <string name="backup_restore_no_ratings_matched">Ninguna valoración coincide con la biblioteca local actual. Escanea o comprueba los archivos locales antes de volver a intentarlo.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

@@ -81,13 +81,36 @@ internal class CatalogLibraryLocalIdentityRepository(
     suspend fun resolveCollection(references: List<CatalogLibraryTrackReference>): List<String?> =
         resolveCollection(references, ratingPathIndex = null)
 
+    internal data class RatingIdentity(val recordingId: String?, val blocksPreparedRating: Boolean)
+
     /** A separate presentation-only fallback. Playback never calls this overload. */
-    suspend fun resolveAmsRatingCollection(references: List<CatalogLibraryTrackReference>): List<String?> {
+    suspend fun resolveAmsRatingCollection(references: List<CatalogLibraryTrackReference>): List<String?> =
+        resolveAmsRatingEvidence(references).map { it.recordingId }
+
+    suspend fun resolveAmsRatingEvidence(references: List<CatalogLibraryTrackReference>): List<RatingIdentity> {
         var pathIndex: RatingLocalPathMetadata? = null
-        // Build once, lazily, for the entire batch and read from the same DAO
-        // snapshot as the ratings backup path projection. No per-track file scans.
-        return resolveCollection(references) {
+        val index: suspend () -> RatingLocalPathMetadata = {
             pathIndex ?: RatingLocalPathMetadata(dao.ratingBackupLocalRows()).also { pathIndex = it }
+        }
+        return references.chunked(16).flatMap { chunk ->
+            database.withTransaction {
+                val windows = CandidateWindows()
+                chunk.map { reference ->
+                    var disqualified = false
+                    val scoped = CatalogLibraryLocalIdentityRepository(database) { reason ->
+                        trace(reason)
+                        // A missing local asset does not disqualify a prepared
+                        // score. Positive incompatible/ambiguous evidence does.
+                        if (reason.endsWith("_conflict") || reason.endsWith("_limit") ||
+                            reason in setOf("claimed_identity_rejected", "isrc_metadata_unresolved",
+                                "path_ambiguous", "path_blocked_by_metadata_ambiguity")
+                        ) disqualified = true
+                    }
+                    val id = scoped.trustedRecordingId(reference)
+                        ?: scoped.resolveLocalRecordingId(reference, windows, index)
+                    RatingIdentity(id, id == null && disqualified)
+                }
+            }
         }
     }
 
@@ -254,6 +277,13 @@ internal class CatalogLibraryLocalIdentityRepository(
             }
             val recordingId = durationMatch ?: albumMatch
             if (recordingId == null) {
+                if (ratingPathIndex != null && (candidates.size >= MAX_METADATA_CANDIDATES ||
+                    candidates.hasSeveralMatchingRecordings(reference, requireDuration = true) ||
+                    albumCandidates.hasSeveralMatchingRecordings(reference, requireDuration = false))
+                ) {
+                    trace("path_blocked_by_metadata_ambiguity")
+                    return@withTransaction null
+                }
                 if (duration == null && album == null) trace("corroboration_missing")
                 else if (durationMatch == null && album == null) {
                     trace(if (candidates.isEmpty()) "duration_candidates_empty" else "duration_metadata_unresolved")
@@ -262,15 +292,6 @@ internal class CatalogLibraryLocalIdentityRepository(
                     com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) == null ||
                     album == null
                 ) return@withTransaction null
-                // A path can supply missing tags, not override multiple or
-                // incomplete stronger candidates.
-                if (candidates.size >= MAX_METADATA_CANDIDATES ||
-                    candidates.hasSeveralMatchingRecordings(reference, requireDuration = true) ||
-                    albumCandidates.hasSeveralMatchingRecordings(reference, requireDuration = false)
-                ) {
-                    trace("path_blocked_by_metadata_ambiguity")
-                    return@withTransaction null
-                }
                 val path = ratingPathIndex().resolve(
                     reference.title, reference.artist, album, duration, reference.trackNumber,
                 )

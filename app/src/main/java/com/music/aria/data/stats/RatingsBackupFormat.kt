@@ -32,6 +32,7 @@ internal data class ParsedRatings(
     val ratings: List<PortableRating>,
     val unsupported: Int = 0,
     val unsupportedReasons: Map<String, Int> = emptyMap(),
+    val symfonium: Boolean = false,
 )
 internal data class RatingTarget(val type: String, val id: String)
 
@@ -113,7 +114,7 @@ internal object RatingsBackupFormat {
             }
             require(ratings.size + unsupported <= MAX_RATINGS) { "Too many ratings" }
         }
-        return ParsedRatings(ratings, unsupported, reasons)
+        return ParsedRatings(ratings, unsupported, reasons, symfonium = true)
     }
 
     private fun symfoniumScore(entry: JsonObject): Double? {

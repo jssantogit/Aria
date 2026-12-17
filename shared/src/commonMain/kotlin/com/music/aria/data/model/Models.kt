@@ -27,6 +27,7 @@ data class AmsPreviewRatingEvidence(
     val recordingDurationMs: Long?,
     val recordingIsrc: String?,
     val trackNumber: Int?,
+    val discNumber: Int? = null,
 )
 
 /** A playable YouTube Music track. */

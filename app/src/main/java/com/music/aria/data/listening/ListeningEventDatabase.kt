@@ -14,14 +14,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecordingRatingCurrentEntity::class,
         RecordingRatingHistoryEntity::class,
         CanonicalEntityRatingEntity::class,
+        PreparedCatalogRating::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 internal abstract class ListeningEventDatabase : RoomDatabase() {
     abstract fun listeningEventDao(): ListeningEventDao
     abstract fun recordingRatingDao(): RecordingRatingDao
     abstract fun canonicalEntityRatingDao(): CanonicalEntityRatingDao
+    abstract fun preparedCatalogRatingDao(): PreparedCatalogRatingDao
 
     internal companion object {
         const val DATABASE_NAME = "listening-events.db"
@@ -92,6 +94,23 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS prepared_catalog_rating (
+                        matchKey TEXT NOT NULL,
+                        pathKey TEXT NOT NULL,
+                        trackNumber INTEGER NOT NULL,
+                        discNumber INTEGER,
+                        ratingValue REAL NOT NULL,
+                        PRIMARY KEY(matchKey, pathKey)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var instance: ListeningEventDatabase? = null
 
@@ -101,7 +120,7 @@ internal abstract class ListeningEventDatabase : RoomDatabase() {
                     context.applicationContext,
                     ListeningEventDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

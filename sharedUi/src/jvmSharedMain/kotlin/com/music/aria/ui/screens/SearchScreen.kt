@@ -303,6 +303,7 @@ fun SearchScreen(
     appleArtistResults: UiState<List<AppleEditorialSearchRow>>? = null,
     appleTrackResults: UiState<List<AppleEditorialTrackSearchRow>>? = null,
     appleTrackLocalRatingIds: Map<String, String> = emptyMap(),
+    appleTrackPreparedRatings: Map<String, com.music.aria.ui.components.RatingDisplay> = emptyMap(),
     onAppleOpen: (AppleEditorialSearchRow) -> Unit = {},
     onAppleTrackOpen: (AppleEditorialTrackSearchRow) -> Unit = {},
     onAppleHold: ((AppleEditorialSearchRow) -> Unit)? = null,
@@ -649,6 +650,7 @@ fun SearchScreen(
                         appleEditorialTrackRows(
                             appleTrackResults, onAppleTrackOpen,
                             localRatingIds = appleTrackLocalRatingIds,
+                            preparedRatings = appleTrackPreparedRatings,
                             onHold = onAppleTrackHold,
                             paging = applePaging[AppleSearchSection.TRACKS],
                             onLoadMore = { onAppleLoadMore(AppleSearchSection.TRACKS) },
@@ -664,6 +666,7 @@ fun SearchScreen(
                             artists = appleArtistResults,
                             tracks = appleTrackResults,
                             localRatingIds = appleTrackLocalRatingIds,
+                            preparedRatings = appleTrackPreparedRatings,
                             albums = appleResults,
                             onOpen = onAppleOpen,
                             onTrackOpen = onAppleTrackOpen,
@@ -1047,6 +1050,7 @@ private fun LazyListScope.appleUnifiedSearchRows(
     artists: UiState<List<AppleEditorialSearchRow>>?,
     tracks: UiState<List<AppleEditorialTrackSearchRow>>?,
     localRatingIds: Map<String, String>,
+    preparedRatings: Map<String, com.music.aria.ui.components.RatingDisplay>,
     albums: UiState<List<AppleEditorialSearchRow>>?,
     onOpen: (AppleEditorialSearchRow) -> Unit,
     onTrackOpen: (AppleEditorialTrackSearchRow) -> Unit,
@@ -1109,7 +1113,9 @@ private fun LazyListScope.appleUnifiedSearchRows(
                         artworkUri = result.row.artworkUri,
                         artistPortrait = false,
                     ),
-                    recordingRatingId = localRatingIds[result.row.key] ?: result.row.key.takeIf { it.startsWith("apple_music_web:") },
+                    recordingRatingId = result.row.key.takeIf { it.startsWith("apple_music_web:") },
+                    fallbackRecordingRatingId = localRatingIds[result.row.key],
+                    preparedRating = preparedRatings[result.row.key],
                     onClick = if (result.row.albumBrowseId != null ||
                         result.row.key.startsWith("apple_music_web:"))
                         ({ onTrackOpen(result.row) }) else null,
@@ -1202,6 +1208,7 @@ private fun LazyListScope.appleEditorialTrackRows(
     results: UiState<List<AppleEditorialTrackSearchRow>>?,
     onAlbumOpen: (AppleEditorialTrackSearchRow) -> Unit,
     localRatingIds: Map<String, String> = emptyMap(),
+    preparedRatings: Map<String, com.music.aria.ui.components.RatingDisplay> = emptyMap(),
     showHeading: Boolean = false,
     onHold: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
     paging: AppleSearchPageStatus? = null,
@@ -1243,7 +1250,9 @@ private fun LazyListScope.appleEditorialTrackRows(
                     artworkUri = track.artworkUri,
                     artistPortrait = false,
                 ),
-                recordingRatingId = localRatingIds[track.key] ?: track.key.takeIf { it.startsWith("apple_music_web:") },
+                recordingRatingId = track.key.takeIf { it.startsWith("apple_music_web:") },
+                fallbackRecordingRatingId = localRatingIds[track.key],
+                preparedRating = preparedRatings[track.key],
                 onClick = if (track.albumBrowseId != null ||
                     track.key.startsWith("apple_music_web:")) {
                     { onAlbumOpen(track) }

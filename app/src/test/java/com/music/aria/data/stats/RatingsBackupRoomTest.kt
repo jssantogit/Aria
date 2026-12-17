@@ -1,26 +1,33 @@
 package com.music.aria.data.stats
 
+import android.Manifest
 import android.app.Application
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.ExternalIdentityEntity
 import com.music.aria.data.catalog.MediaAssetEntity
 import com.music.aria.data.catalog.RecordingEntity
 import com.music.aria.data.catalog.RatingBackupLocalRow
+import com.music.aria.data.LocalMediaRepository
 import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.data.listening.RoomRecordingRatingStore
 import com.music.aria.ui.screens.CatalogLibraryLocalIdentityRepository
 import com.music.aria.ui.screens.CatalogLibraryTrackReference
 import com.music.aria.ui.screens.MY_RATINGS_VISIBLE_LIMIT
+import com.music.aria.ui.screens.PreparedAmsRatingProjection
 import java.net.URLEncoder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 
@@ -149,6 +156,97 @@ class RatingsBackupRoomTest {
         } finally {
             catalog.close()
             listening.close()
+        }
+    }
+
+    @Test fun productionRestorePreparesAmsRatingsWithPermissionDeniedAndNoMediaStore() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        assertFalse(LocalMediaRepository.hasStoragePermission(context))
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        try {
+            val path = "Music/Library/Rock/Test Artist/Test Album - EP/Disc 2/03 24 Hours.mp3"
+            val document = URLEncoder.encode("primary:$path", "UTF-8").replace("+", "%20")
+            val backup = """[{"providerId":6,"providerUuid":"synthetic","songs":[
+                {"externalId":"content://com.android.externalstorage.documents/tree/primary%3AMusic/document/$document","file":"$path","userRating":9}
+                ],"albums":[],"artists":[],"genres":[]}]"""
+            val parsed = RatingsBackupFormat.decode(backup)
+            assertTrue(catalog.catalogDao().ratingBackupLocalRows().isEmpty())
+            val restored = RatingsBackup.restore(context, parsed, catalog = catalog, listening = listening)
+            assertEquals(RatingsBackup.Summary(0, 0, 0, 1, catalogPrepared = 1), restored)
+            val reimport = RatingsBackup.restore(context, parsed, catalog = catalog, listening = listening)
+            assertEquals(RatingsBackup.Summary(0, 0, 0, 1, catalogAlreadyPrepared = 1), reimport)
+
+            val reference = CatalogLibraryTrackReference(
+                "apple_music_web", "apple_music_web:br:song:123", "24 Hours", "Test Artist",
+                albumTitle = "Test Album - EP", trackNumber = 3, discNumber = 2,
+            )
+            val resolver = CatalogLibraryLocalIdentityRepository(catalog)
+            val dao = listening.preparedCatalogRatingDao()
+            val recordingRatings = listening.recordingRatingDao()
+            suspend fun project(vararg refs: CatalogLibraryTrackReference): Map<String, Double> {
+                val sources = refs.toList()
+                val pending = PreparedAmsRatingProjection.observe(sources, dao::observe).first()
+                val state = sources.map { it.externalId }.zip(resolver.resolveAmsRatingEvidence(sources)).toMap()
+                val explicit = recordingRatings.observeExplicitRatingIds().first().toSet()
+                return PreparedAmsRatingProjection.project(sources, state, pending, explicit).ratings
+            }
+            assertEquals(mapOf(reference.externalId to 4.5), project(reference))
+            assertTrue(project(reference.copy(albumTitle = "Test Album")).isEmpty())
+            assertTrue(project(reference.copy(trackNumber = 4)).isEmpty())
+            assertTrue(project(reference.copy(discNumber = 1)).isEmpty())
+            assertTrue(project(reference, reference.copy(externalId = "apple_music_web:br:song:456")).isEmpty())
+            assertNull(recordingRatings.current(reference.externalId))
+            assertNull(catalog.catalogDao().entityIdForExternalIdentity("apple_music_web", "recording", reference.externalId))
+            assertNull(resolver.resolveCollection(listOf(reference)).single())
+            assertTrue(catalog.catalogDao().ratingBackupLocalRows().isEmpty())
+
+            recordingRatings.setRating(reference.externalId, 2.0, 300L)
+            assertTrue(project(reference).isEmpty())
+            assertEquals(2.0, recordingRatings.current(reference.externalId)!!.ratingValue, 0.0)
+            recordingRatings.clearRating(reference.externalId, 400L)
+            assertTrue(project(reference).isEmpty())
+            assertNull(recordingRatings.current(reference.externalId))
+
+            val conflicting = reference.copy(externalId = "apple_music_web:br:song:456")
+            catalog.catalogDao().upsertRecording(RecordingEntity("other", "Different Track", "Test Artist", null))
+            catalog.catalogDao().upsertExternalIdentity(ExternalIdentityEntity(
+                "apple_music_web", "recording", conflicting.externalId, "other",
+            ))
+            assertTrue(project(conflicting).isEmpty())
+        } finally {
+            catalog.close()
+            listening.close()
+        }
+    }
+
+    @Test fun preparedRatingMigrationPreservesExistingCanonicalScoreAndHistory() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "ratings-migration-" + java.util.UUID.randomUUID()
+        try {
+            val current = Room.databaseBuilder(context, ListeningEventDatabase::class.java, name).build()
+            try {
+                current.recordingRatingDao().setRating("retained", 3.5, 100L)
+            } finally {
+                current.close()
+            }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { v4 ->
+                v4.execSQL("DROP TABLE prepared_catalog_rating")
+                v4.version = 4
+            }
+            val migrated = Room.databaseBuilder(context, ListeningEventDatabase::class.java, name)
+                .addMigrations(ListeningEventDatabase.MIGRATION_4_5).build()
+            try {
+                val recording = migrated.recordingRatingDao().current("retained")!!
+                assertEquals(3.5, recording.ratingValue, 0.0)
+                assertEquals(1, migrated.recordingRatingDao().history("retained").size)
+                assertTrue(migrated.preparedCatalogRatingDao().observe(listOf("unused")).first().isEmpty())
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 

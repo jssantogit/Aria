@@ -303,16 +303,25 @@ internal fun BackupSettingsContent(section: SettingsSection, navigate: (Settings
                         scope.launch {
                             try {
                                 val result = BackupCenter.restore(context, file, selected)
+                                val catalogPrepared = result.ratingSummary?.let {
+                                    it.catalogPrepared + it.catalogAlreadyPrepared
+                                } ?: 0
                                 val noRatingsMatched = result.ratingSummary?.let {
                                     it.imported == 0 && it.unchanged == 0 && it.conflicts == 0 && it.unmatched > 0
-                                } == true
+                                } == true && catalogPrepared == 0
                                 val message = if (noRatingsMatched)
                                     context.getString(R.string.backup_restore_no_ratings_matched)
                                 else context.getString(R.string.backup_restore_result, result.restored.size, result.failures.size)
                                 val ratings = result.ratingSummary?.let {
-                                    context.getString(R.string.ratings_import_success, it.imported, it.unchanged, it.conflicts, it.unmatched)
+                                    val summary = context.getString(
+                                        R.string.ratings_import_success, it.imported, it.unchanged, it.conflicts, it.unmatched,
+                                    )
+                                    if (catalogPrepared > 0) "${context.getString(R.string.local_music)}: $summary" else summary
                                 }
-                                status = listOfNotNull(message, ratings).joinToString("\n")
+                                val catalog = if (catalogPrepared > 0) context.getString(
+                                    R.string.backup_restore_catalog_prepared, catalogPrepared,
+                                ) else null
+                                status = listOfNotNull(message, catalog, ratings).joinToString("\n")
                                 prepared = null
                                 restoreMask = 0
                                 navigate(SettingsSection.BACKUP)

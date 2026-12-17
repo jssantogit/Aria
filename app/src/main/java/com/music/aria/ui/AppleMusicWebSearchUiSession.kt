@@ -55,7 +55,7 @@ internal fun amsSearchTrack(item: CatalogSearchItem): AppleEditorialTrackSearchR
         recordingIsrc=isrc,
         amsRatingEvidence=AmsPreviewRatingEvidence(
             item.trackAlbumTitle?.trim()?.takeIf(String::isNotBlank), duration, isrc,
-            item.trackNumber?.takeIf { it > 0 },
+            item.trackNumber?.takeIf { it > 0 }, item.discNumber?.takeIf { it > 0 },
         ))
 }
 
@@ -83,7 +83,8 @@ internal fun amsSearchWithArtistProducts(rows: List<CatalogSearchItem>, products
         val albumIds = listOfNotNull(hit.albumNativeId, product.albumNativeId).distinct()
         val albumTitles = listOfNotNull(hit.trackAlbumTitle, product.trackAlbumTitle).distinct()
         val positions = listOfNotNull(hit.trackNumber, product.trackNumber).distinct()
-        val trackReleaseAgrees = albumIds.size <= 1 && albumTitles.size <= 1 && positions.size <= 1
+        val discs = listOfNotNull(hit.discNumber, product.discNumber).distinct()
+        val trackReleaseAgrees = albumIds.size <= 1 && albumTitles.size <= 1 && positions.size <= 1 && discs.size <= 1
         hit.copy(
             artistNativeId=product.artistNativeId,
             subtitle=hit.subtitle?.takeIf { it.isNotBlank() } ?: product.subtitle,
@@ -96,6 +97,7 @@ internal fun amsSearchWithArtistProducts(rows: List<CatalogSearchItem>, products
             recordingIsrc=codes.singleOrNull(),
             trackAlbumTitle=albumTitles.singleOrNull().takeIf { trackReleaseAgrees },
             trackNumber=positions.singleOrNull().takeIf { trackReleaseAgrees },
+            discNumber=discs.singleOrNull().takeIf { trackReleaseAgrees },
         )
     }
     // Keep the search engine's release relevance: a discography shelf is
