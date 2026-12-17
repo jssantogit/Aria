@@ -491,7 +491,9 @@ private fun BackupProgressRow(title: String, status: String, failed: Boolean, mo
         val state = measurables[1].measure(textConstraints)
         val inlineWidth = name.width + 12.dp.roundToPx() + state.width
         val width = inlineWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
-        val stacked = inlineWidth > width
+        // Keep labels on separate lines in narrow cards and at accessibility font sizes,
+        // even when this particular translation would just fit on one line.
+        val stacked = width <= 160.dp.roundToPx() || fontScale >= 1.5f || inlineWidth > width
         val nameBaseline = name[FirstBaseline].takeUnless { it == AlignmentLine.Unspecified } ?: 0
         val stateBaseline = state[FirstBaseline].takeUnless { it == AlignmentLine.Unspecified } ?: 0
         val nameY = if (stacked) 0 else (stateBaseline - nameBaseline).coerceAtLeast(0)

@@ -135,7 +135,10 @@ class BackupProgressComposeTest {
         val status = rowText(BackupComponent.PLAYBACK, R.string.backup_processing)
         val titleBounds = title.fetchSemanticsNode().boundsInRoot
         val statusBounds = status.fetchSemanticsNode().boundsInRoot
-        assertTrue(titleBounds.bottom < statusBounds.top)
+        assertTrue(
+            "Expected the status below the label, but label=$titleBounds and status=$statusBounds",
+            titleBounds.bottom < statusBounds.top,
+        )
         assertEquals(titleBounds.left, statusBounds.left, 1f)
         for (label in listOf(title, status)) {
             val layouts = mutableListOf<TextLayoutResult>()
