@@ -1440,7 +1440,7 @@
 
     <string name="backup_automatic">Automatic backup</string>
 
-    <string name="backup_auto_folder">Automatic backup folder</string>
+    <string name="backup_auto_folder">Ordner</string>
 
     <string name="backup_auto_no_folder">No folder selected</string>
 
@@ -1448,7 +1448,7 @@
 
     <string name="backup_auto_folder_selected">Folder selected</string>
 
-    <string name="backup_auto_frequency">Automatic backup frequency</string>
+    <string name="backup_auto_frequency">Häufigkeit</string>
 
     <string name="backup_auto_last_success">Last successful automatic backup</string>
 
@@ -1470,7 +1470,7 @@
 
     <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
 
-    <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
+    <string name="backup_restore_replace_warning">Ausgewählte Einstellungen ersetzen die aktuellen Werte. Nicht ausgewählte Daten und vorhandene Bewertungen bleiben erhalten.</string>
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
@@ -1524,4 +1524,11 @@
 
     <string name="ratings_transfer_busy">Transferring ratings…</string>
 
+    <string name="backup_component_repeats">Wiederholungen</string>
+    <string name="backup_component_skips">Übersprungene Titel</string>
+    <string name="backup_item_waiting">Wartet</string>
+    <string name="backup_no_supported_components">Diese Sicherung enthält keine kompatiblen Komponenten.</string>
+    <string name="backup_finish">Fertig</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">Übertragbare Playlists</string>
 </resources>

@@ -1357,7 +1357,7 @@
 
     <string name="backup_automatic">Automatic backup</string>
 
-    <string name="backup_auto_folder">Automatic backup folder</string>
+    <string name="backup_auto_folder">Thư mục</string>
 
     <string name="backup_auto_no_folder">No folder selected</string>
 
@@ -1365,7 +1365,7 @@
 
     <string name="backup_auto_folder_selected">Folder selected</string>
 
-    <string name="backup_auto_frequency">Automatic backup frequency</string>
+    <string name="backup_auto_frequency">Tần suất</string>
 
     <string name="backup_auto_last_success">Last successful automatic backup</string>
 
@@ -1387,7 +1387,7 @@
 
     <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
 
-    <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
+    <string name="backup_restore_replace_warning">Các tùy chọn đã chọn sẽ thay thế giá trị hiện tại. Dữ liệu không được chọn và các xếp hạng hiện có sẽ được giữ lại.</string>
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
@@ -1441,4 +1441,11 @@
 
     <string name="ratings_transfer_busy">Transferring ratings…</string>
 
+    <string name="backup_component_repeats">Phát lại</string>
+    <string name="backup_component_skips">Bỏ qua</string>
+    <string name="backup_item_waiting">Đang chờ</string>
+    <string name="backup_no_supported_components">Bản sao lưu này không có thành phần tương thích.</string>
+    <string name="backup_finish">Hoàn tất</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">Danh sách phát có thể chuyển</string>
 </resources>

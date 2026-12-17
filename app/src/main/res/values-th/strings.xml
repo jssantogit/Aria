@@ -1423,7 +1423,7 @@
 
     <string name="backup_automatic">Automatic backup</string>
 
-    <string name="backup_auto_folder">Automatic backup folder</string>
+    <string name="backup_auto_folder">โฟลเดอร์</string>
 
     <string name="backup_auto_no_folder">No folder selected</string>
 
@@ -1431,7 +1431,7 @@
 
     <string name="backup_auto_folder_selected">Folder selected</string>
 
-    <string name="backup_auto_frequency">Automatic backup frequency</string>
+    <string name="backup_auto_frequency">ความถี่</string>
 
     <string name="backup_auto_last_success">Last successful automatic backup</string>
 
@@ -1453,7 +1453,7 @@
 
     <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
 
-    <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
+    <string name="backup_restore_replace_warning">การตั้งค่าที่เลือกจะแทนที่ค่าปัจจุบัน ข้อมูลที่ไม่ได้เลือกและคะแนนเดิมจะยังคงอยู่</string>
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
@@ -1507,4 +1507,11 @@
 
     <string name="ratings_transfer_busy">Transferring ratings…</string>
 
+    <string name="backup_component_repeats">เล่นซ้ำ</string>
+    <string name="backup_component_skips">ข้ามเพลง</string>
+    <string name="backup_item_waiting">รอดำเนินการ</string>
+    <string name="backup_no_supported_components">ข้อมูลสำรองนี้ไม่มีองค์ประกอบที่รองรับ</string>
+    <string name="backup_finish">เสร็จสิ้น</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">เพลย์ลิสต์ที่ย้ายได้</string>
 </resources>

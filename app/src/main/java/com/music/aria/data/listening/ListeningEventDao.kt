@@ -11,8 +11,55 @@ internal data class RecentPopularRecordingRow(
     val starts: Long,
 )
 
+/** Explicit export projection omitting account, asset, and recommendation attributes. */
+internal data class PortableListeningRow(
+    val id: String,
+    val sessionId: String,
+    val sessionStarted: Long,
+    val sessionLastActivity: Long,
+    val recordingId: String,
+    val occurredAt: Long,
+    val type: String,
+    val listenedDurationMs: Long?,
+    val recordingDurationMs: Long?,
+    val endCause: String?,
+    val selectionIntent: String?,
+    val selectionOrigin: String?,
+)
+
 @Dao
 internal interface ListeningEventDao {
+    @Query(
+        """
+        SELECT event.id, event.sessionId, session.startedAtEpochMs AS sessionStarted,
+            MAX(session.lastActivityAtEpochMs, event.occurredAtEpochMs) AS sessionLastActivity,
+            event.recordingId, event.occurredAtEpochMs AS occurredAt, event.type,
+            event.listenedDurationMs, event.recordingDurationMs, event.endCause,
+            event.selectionIntent, event.selectionOrigin
+        FROM listening_event AS event JOIN listening_session AS session ON session.id = event.sessionId
+        WHERE (:skips = 1 AND event.type IN ('PLAYBACK_SKIPPED_EARLY', 'PLAYBACK_SKIPPED_LATE'))
+           OR (:skips = 0 AND event.selectionIntent = 'REPLAY' AND event.type IN ('PLAYBACK_STARTED', 'PLAYBACK_COMPLETED'))
+        ORDER BY event.occurredAtEpochMs, event.id LIMIT :limit
+        """,
+    )
+    suspend fun portableEvents(skips: Boolean, limit: Int): List<PortableListeningRow>
+
+    @Query("SELECT id FROM listening_event WHERE id IN (:ids)")
+    suspend fun existingEventIds(ids: List<String>): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun restoreClosedSession(session: ListeningSessionEntity): Long
+
+    @Query(
+        """
+        UPDATE listening_session SET startedAtEpochMs = MIN(startedAtEpochMs, :start),
+            lastActivityAtEpochMs = MAX(lastActivityAtEpochMs, :end),
+            endedAtEpochMs = MAX(endedAtEpochMs, :end)
+        WHERE id = :id AND endedAtEpochMs IS NOT NULL
+        """,
+    )
+    suspend fun extendRestoredClosedSession(id: String, start: Long, end: Long)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSession(session: ListeningSessionEntity)
 

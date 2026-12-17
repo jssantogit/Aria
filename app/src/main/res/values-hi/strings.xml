@@ -1440,7 +1440,7 @@
 
     <string name="backup_automatic">Automatic backup</string>
 
-    <string name="backup_auto_folder">Automatic backup folder</string>
+    <string name="backup_auto_folder">फ़ोल्डर</string>
 
     <string name="backup_auto_no_folder">No folder selected</string>
 
@@ -1448,7 +1448,7 @@
 
     <string name="backup_auto_folder_selected">Folder selected</string>
 
-    <string name="backup_auto_frequency">Automatic backup frequency</string>
+    <string name="backup_auto_frequency">आवृत्ति</string>
 
     <string name="backup_auto_last_success">Last successful automatic backup</string>
 
@@ -1470,7 +1470,7 @@
 
     <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
 
-    <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
+    <string name="backup_restore_replace_warning">चुनी गई प्राथमिकताएँ मौजूदा मानों की जगह लेंगी। न चुना गया डेटा और मौजूदा रेटिंग सुरक्षित रहेंगी।</string>
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
@@ -1524,4 +1524,11 @@
 
     <string name="ratings_transfer_busy">Transferring ratings…</string>
 
+    <string name="backup_component_repeats">दोहराव</string>
+    <string name="backup_component_skips">छोड़े गए गाने</string>
+    <string name="backup_item_waiting">प्रतीक्षा में</string>
+    <string name="backup_no_supported_components">इस बैकअप में कोई संगत घटक नहीं है।</string>
+    <string name="backup_finish">पूरा करें</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">पोर्टेबल प्लेलिस्ट</string>
 </resources>

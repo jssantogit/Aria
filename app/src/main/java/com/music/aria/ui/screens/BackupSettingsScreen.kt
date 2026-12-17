@@ -4,329 +4,181 @@ import android.content.SharedPreferences
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.music.aria.R
 import com.music.aria.data.stats.AutomaticBackup
 import com.music.aria.data.stats.BackupCenter
 import com.music.aria.data.stats.BackupComponent
 import com.music.aria.data.stats.BackupSource
 import com.music.aria.data.stats.PreparedBackup
-import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.ChoiceAlert
+import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.LocalNeutralOverlayHazeState
-import dev.chrisbanes.haze.HazeState
 import com.music.aria.ui.components.NativeAlertHost
 import com.music.aria.ui.components.applePrimaryButtonColors
 import com.music.aria.ui.components.appleSettingsSwitchColors
+import com.music.aria.ui.theme.ariaAccentColor
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
-/** Lives in the same Settings column and top-bar route as the other Aria pages. */
 @Composable
-internal fun BackupSettingsContent(section: SettingsSection, navigate: (SettingsSection?) -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var createMask by rememberSaveable { mutableStateOf(BackupComponent.allMask) }
-    var restoreMask by rememberSaveable { mutableStateOf(0) }
-    var prepared by remember { mutableStateOf<PreparedBackup?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var status by rememberSaveable { mutableStateOf<String?>(null) }
+internal fun BackupSettingsContent(
+    section: SettingsSection,
+    navigate: (SettingsSection?) -> Unit,
+    scrollToProgress: suspend () -> Unit = {},
+    transfer: BackupOperationViewModel = viewModel(),
+) {
+    val state by transfer.state.collectAsStateWithLifecycle()
     var confirmRestore by remember { mutableStateOf(false) }
-    var frequencyPicker by remember { mutableStateOf(false) }
-    var auto by remember(context) { mutableStateOf(AutomaticBackup.state(context)) }
-    val prefs = remember(context) { AutomaticBackup.preferences(context) }
-    DisposableEffect(prefs) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            auto = AutomaticBackup.state(context)
-        }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
+    val createPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json"), transfer::create)
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), transfer::prepare)
+    val chooseFile = { restorePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }
 
-    val createPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val selected = BackupComponent.selection(createMask)
-        if (uri == null || busy || selected.isEmpty()) return@rememberLauncherForActivityResult
-        busy = true
-        status = null
-        scope.launch {
-            try {
-                status = BackupCenter.create(context, selected, uri).fold(
-                    onSuccess = { context.getString(R.string.backup_created, it) },
-                    onFailure = { context.getString(R.string.export_failed, it.message ?: context.getString(R.string.unknown_error)) },
-                )
-            } finally { busy = false }
-        }
-    }
-    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || busy) return@rememberLauncherForActivityResult
-        busy = true
-        status = null
-        prepared = null
-        restoreMask = 0
-        scope.launch {
-            try {
-                BackupCenter.prepare(context, uri).fold(
-                    onSuccess = { file ->
-                        prepared = file
-                        restoreMask = file.available.fold(0) { mask, component -> mask or component.bit }
+    if (section == SettingsSection.BACKUP) {
+        val runningOrFinished = state.progress != null
+        SettingsGroup(topSpacing = 0.dp) {
+            SettingsRow(
+                icon = Icons.Rounded.FileUpload,
+                title = stringResource(R.string.backup_create_title),
+                enabled = !state.busy || state.operation == BackupOperation.CREATE,
+                onClick = {
+                    if ((state.operation == BackupOperation.CREATE && runningOrFinished) ||
+                        transfer.begin(BackupOperation.CREATE)) navigate(SettingsSection.BACKUP_CREATE)
+                },
+                modifier = Modifier.testTag("backup-create-route"),
+            )
+            RowDivider()
+            SettingsRow(
+                icon = Icons.Rounded.FileDownload,
+                title = stringResource(R.string.backup_restore_title),
+                enabled = !state.busy || state.operation == BackupOperation.RESTORE,
+                onClick = {
+                    if (state.operation == BackupOperation.RESTORE && (runningOrFinished || state.readingDocument)) {
                         navigate(SettingsSection.BACKUP_RESTORE)
-                    },
-                    onFailure = { status = context.getString(R.string.import_failed, it.message ?: context.getString(R.string.unknown_error)) },
-                )
-            } finally { busy = false }
-        }
-    }
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri == null || busy) return@rememberLauncherForActivityResult
-        busy = true
-        scope.launch {
-            try {
-                val ok = AutomaticBackup.selectDirectory(context, uri)
-                auto = AutomaticBackup.state(context)
-                status = if (ok) null else context.getString(R.string.backup_auto_config_error)
-            } finally { busy = false }
-        }
-    }
-
-    fun openRestore() {
-        restorePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
-    }
-
-    when (section) {
-        SettingsSection.BACKUP -> {
-            SettingsGroup(topSpacing = 0.dp) {
-                SettingsRow(
-                    icon = Icons.Rounded.FileUpload,
-                    title = stringResource(R.string.backup_create_title),
-                    subtitle = stringResource(R.string.backup_create_subtitle),
-                    enabled = !busy,
-                    onClick = {
-                        createMask = BackupComponent.allMask
-                        status = null
-                        navigate(SettingsSection.BACKUP_CREATE)
-                    },
-                    modifier = Modifier.testTag("backup-create-route"),
-                )
-                RowDivider()
-                SettingsRow(
-                    icon = Icons.Rounded.FileDownload,
-                    title = stringResource(R.string.backup_restore_title),
-                    subtitle = stringResource(R.string.backup_restore_subtitle),
-                    enabled = !busy,
-                    onClick = ::openRestore,
-                    modifier = Modifier.testTag("backup-restore-file"),
-                )
-            }
-            val directoryName = auto.directory?.let { uri ->
-                runCatching { DocumentsContract.getTreeDocumentId(uri).substringAfterLast('/') }.getOrNull()
-            }
-            val directoryDescription = when {
-                auto.directory == null -> stringResource(R.string.backup_auto_no_folder)
-                !auto.grantValid -> stringResource(R.string.backup_auto_folder_revoked)
-                else -> directoryName ?: stringResource(R.string.backup_auto_folder_selected)
-            }
-            SettingsGroup(
-                header = stringResource(R.string.backup_automatic),
-                footer = stringResource(R.string.backup_auto_explanation),
-            ) {
-                SettingsRow(
-                    icon = Icons.Rounded.Folder,
-                    title = stringResource(R.string.backup_auto_folder),
-                    subtitle = directoryDescription,
-                    enabled = !busy,
-                    onClick = { folderPicker.launch(auto.directory) },
-                    modifier = Modifier.testTag("backup-auto-folder"),
-                )
-                RowDivider()
-                SettingsRow(
-                    icon = Icons.Rounded.History,
-                    title = stringResource(R.string.backup_auto_frequency),
-                    subtitle = frequencyLabel(auto.hours),
-                    enabled = !busy,
-                    onClick = { frequencyPicker = true },
-                    modifier = Modifier.testTag("backup-auto-frequency"),
-                )
-                RowDivider()
-                SettingsRow(
-                    title = stringResource(R.string.backup_auto_last_success),
-                    subtitle = if (auto.lastSuccess == 0L) stringResource(R.string.backup_never)
-                    else DateFormat.getDateTimeInstance().format(Date(auto.lastSuccess)),
-                    reserveIconSpace = false,
-                )
-                if (auto.failed) {
-                    RowDivider()
-                    SettingsRow(
-                        title = stringResource(R.string.backup_auto_failed),
-                        subtitle = stringResource(R.string.backup_auto_failed_subtitle),
-                        reserveIconSpace = false,
-                    )
-                }
-            }
-            Text(
-                stringResource(R.string.backup_privacy_note),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            )
-        }
-        SettingsSection.BACKUP_CREATE -> {
-            BackupComponentSelection(
-                available = BackupComponent.all,
-                selectedMask = createMask,
-                onSelection = { createMask = it },
-                busy = busy,
-            )
-            BackupAction(
-                label = stringResource(R.string.backup_create_title),
-                enabled = !busy && BackupComponent.selection(createMask).isNotEmpty(),
-                onClick = { createPicker.launch(BackupCenter.suggestedName()) },
-                tag = "backup-create-confirm",
-            )
-        }
-        SettingsSection.BACKUP_RESTORE -> {
-            val file = prepared
-            if (file == null) {
-                // Rotation/process death can discard a parsed file. Never restore
-                // from saved selection alone; ask for the document again.
-                SettingsGroup(topSpacing = 0.dp) {
-                    SettingsRow(
-                        title = stringResource(R.string.choose_file),
-                        subtitle = stringResource(R.string.backup_restore_subtitle),
-                        enabled = !busy,
-                        onClick = ::openRestore,
-                        reserveIconSpace = false,
-                    )
-                }
-            } else {
-                val source = if (file.source == BackupSource.SYMFONIUM) "Symfonium" else "Aria"
-                Text(
-                    stringResource(R.string.backup_validated_source, source),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("backup-validated-file"),
-                )
-                BackupComponentSelection(
-                    available = file.available,
-                    selectedMask = restoreMask,
-                    onSelection = { restoreMask = it },
-                    busy = busy,
-                    preview = file,
-                )
-                BackupAction(
-                    label = stringResource(R.string.backup_restore_title),
-                    enabled = !busy && BackupComponent.selection(restoreMask).isNotEmpty(),
-                    onClick = { confirmRestore = true },
-                    tag = "backup-restore-confirm",
-                )
-            }
-        }
-        else -> Unit
-    }
-
-    val feedback = if (busy) stringResource(R.string.backup_processing) else status
-    feedback?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("backup-feedback"))
-    }
-
-    if (frequencyPicker) {
-        val options = if (auto.grantValid) AutomaticBackup.frequencies else listOf(0)
-        val labels = mapOf(
-            0 to stringResource(R.string.backup_auto_off),
-            12 to stringResource(R.string.backup_every_12_hours),
-            24 to stringResource(R.string.backup_every_day),
-            168 to stringResource(R.string.backup_every_week),
-        )
-        val fallbackHaze = remember { HazeState() }
-        NativeAlertHost(onDismiss = { frequencyPicker = false }) {
-            ChoiceAlert(
-                hazeState = LocalNeutralOverlayHazeState.current ?: fallbackHaze,
-                title = stringResource(R.string.backup_auto_frequency),
-                message = if (auto.grantValid) null else stringResource(R.string.backup_auto_choose_folder_first),
-                options = options,
-                selected = auto.hours,
-                label = { labels.getValue(it) },
-                onSelect = { hours ->
-                    frequencyPicker = false
-                    busy = true
-                    scope.launch {
-                        try {
-                            val ok = AutomaticBackup.setFrequency(context, hours)
-                            auto = AutomaticBackup.state(context)
-                            status = if (ok) null else context.getString(R.string.backup_auto_config_error)
-                        } finally { busy = false }
+                    } else if (transfer.begin(BackupOperation.RESTORE)) {
+                        navigate(SettingsSection.BACKUP_RESTORE)
+                        chooseFile()
                     }
                 },
-                onDismiss = { frequencyPicker = false },
+                modifier = Modifier.testTag("backup-restore-file"),
             )
         }
+        AutomaticBackupSettings()
+        return
     }
 
-    if (confirmRestore) {
-        val file = prepared
-        val selected = BackupComponent.selection(restoreMask)
-        if (file != null && selected.isNotEmpty()) {
-            val replacesData = selected.any { it != BackupComponent.RATINGS }
+    val operation = if (section == SettingsSection.BACKUP_CREATE) BackupOperation.CREATE else BackupOperation.RESTORE
+    // Navigation can outlive the ViewModel after process death. Recreate only
+    // an empty selection screen; do not replay an SAF request or confirmation.
+    LaunchedEffect(operation) {
+        if (state.operation != operation) transfer.begin(operation)
+    }
+    val progress = state.progress?.takeIf { state.operation == operation }
+    LaunchedEffect(progress != null) { if (progress != null) scrollToProgress() }
+    if (progress != null) {
+        BackupTransferProgress(progress, state.restore) {
+            if (transfer.finish()) navigate(SettingsSection.BACKUP)
+        }
+        return
+    }
+
+    if (operation == BackupOperation.CREATE) {
+        BackupComponentSelection(BackupComponent.all, state.selectedMask, transfer::select, state.busy)
+        BackupAction(
+            label = stringResource(R.string.backup_create_title),
+            enabled = !state.busy && BackupComponent.selection(state.selectedMask).isNotEmpty(),
+            onClick = {
+                if (transfer.chooseCreateTarget()) createPicker.launch(BackupCenter.suggestedName())
+            },
+            tag = "backup-create-confirm",
+        )
+        return
+    }
+
+    val file = state.document
+    if (state.readingDocument) {
+        BackupNotice(stringResource(R.string.backup_processing))
+    } else if (file == null || file.available.isEmpty()) {
+        if (file != null) BackupNotice(stringResource(R.string.backup_no_supported_components))
+        else if (state.invalidDocument) BackupNotice(
+            stringResource(R.string.import_failed, stringResource(R.string.unknown_error)),
+        )
+        SettingsGroup(topSpacing = 0.dp) {
+            SettingsRow(
+                title = stringResource(R.string.choose_file),
+                reserveIconSpace = false,
+                onClick = chooseFile,
+                modifier = Modifier.testTag("backup-choose-file"),
+            )
+        }
+    } else {
+        val source = if (file.source == BackupSource.SYMFONIUM) "Symfonium" else "Aria"
+        BackupNotice(
+            stringResource(R.string.backup_validated_source, source),
+            Modifier.testTag("backup-validated-file"),
+        )
+        BackupComponentSelection(file.available, state.selectedMask, transfer::select, state.busy, file)
+        val selected = BackupComponent.selection(state.selectedMask).intersect(file.available)
+        val replacesData = selected.any { it.replacesData }
+        BackupAction(
+            label = stringResource(R.string.backup_restore_title),
+            enabled = selected.isNotEmpty() && !state.busy,
+            onClick = { if (replacesData) confirmRestore = true else transfer.restore() },
+            tag = "backup-restore-confirm",
+        )
+        if (confirmRestore && replacesData && !state.busy) {
+            val fallbackHaze = remember { HazeState() }
             NativeAlertHost(onDismiss = { confirmRestore = false }) {
                 ConfirmationAlert(
-                    hazeState = null,
+                    hazeState = LocalNeutralOverlayHazeState.current ?: fallbackHaze,
                     title = stringResource(R.string.backup_restore_title),
-                    description = stringResource(if (replacesData) R.string.backup_restore_replace_warning else R.string.backup_restore_ratings_warning),
+                    description = stringResource(R.string.backup_restore_replace_warning),
                     confirmLabel = stringResource(R.string.backup_restore_title),
-                    destructive = replacesData,
+                    destructive = true,
                     onConfirm = {
                         confirmRestore = false
-                        busy = true
-                        scope.launch {
-                            try {
-                                val result = BackupCenter.restore(context, file, selected)
-                                val catalogPrepared = result.ratingSummary?.let {
-                                    it.catalogPrepared + it.catalogAlreadyPrepared
-                                } ?: 0
-                                val noRatingsMatched = result.ratingSummary?.let {
-                                    it.imported == 0 && it.unchanged == 0 && it.conflicts == 0 && it.unmatched > 0
-                                } == true && catalogPrepared == 0
-                                val message = if (noRatingsMatched)
-                                    context.getString(R.string.backup_restore_no_ratings_matched)
-                                else context.getString(R.string.backup_restore_result, result.restored.size, result.failures.size)
-                                val ratings = result.ratingSummary?.let {
-                                    val summary = context.getString(
-                                        R.string.ratings_import_success, it.imported, it.unchanged, it.conflicts, it.unmatched,
-                                    )
-                                    if (catalogPrepared > 0) "${context.getString(R.string.local_music)}: $summary" else summary
-                                }
-                                val catalog = if (catalogPrepared > 0) context.getString(
-                                    R.string.backup_restore_catalog_prepared, catalogPrepared,
-                                ) else null
-                                status = listOfNotNull(message, catalog, ratings).joinToString("\n")
-                                prepared = null
-                                restoreMask = 0
-                                navigate(SettingsSection.BACKUP)
-                            } finally { busy = false }
-                        }
+                        transfer.restore()
                     },
                     onDismiss = { confirmRestore = false },
                 )
@@ -336,11 +188,131 @@ internal fun BackupSettingsContent(section: SettingsSection, navigate: (Settings
 }
 
 @Composable
-private fun frequencyLabel(hours: Int): String = when (hours) {
-    12 -> stringResource(R.string.backup_every_12_hours)
-    24 -> stringResource(R.string.backup_every_day)
-    168 -> stringResource(R.string.backup_every_week)
-    else -> stringResource(R.string.backup_auto_off)
+private fun AutomaticBackupSettings() {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    var auto by remember(context) { mutableStateOf(AutomaticBackup.state(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    var frequencyPicker by remember { mutableStateOf(false) }
+    val prefs = remember(context) { AutomaticBackup.preferences(context) }
+    DisposableEffect(prefs, lifecycle) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> auto = AutomaticBackup.state(context) }
+        val resume = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) auto = AutomaticBackup.state(context)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        lifecycle.addObserver(resume)
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            lifecycle.removeObserver(resume)
+        }
+    }
+    fun changeAutomatic(action: suspend () -> Boolean) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                if (!action()) error = R.string.backup_auto_config_error
+            } finally {
+                auto = AutomaticBackup.state(context)
+                busy = false
+            }
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) changeAutomatic { AutomaticBackup.selectDirectory(context, uri) }
+    }
+    val directoryName = auto.directory?.let { uri ->
+        runCatching { DocumentsContract.getTreeDocumentId(uri).substringAfterLast('/').substringAfterLast(':') }
+            .getOrNull()?.takeIf(String::isNotBlank)
+    }
+    val folderLabel = when {
+        auto.directory == null -> stringResource(R.string.backup_auto_no_folder)
+        !auto.grantValid -> stringResource(R.string.backup_auto_folder_revoked)
+        else -> directoryName ?: stringResource(R.string.backup_auto_folder_selected)
+    }
+
+    val automaticLabel = stringResource(R.string.backup_automatic)
+    SettingsGroup {
+        SettingsRow(
+            icon = Icons.Rounded.Folder,
+            title = stringResource(R.string.backup_auto_folder),
+            subtitle = folderLabel,
+            enabled = !busy,
+            onClick = { folderPicker.launch(auto.directory) },
+            modifier = Modifier.testTag("backup-auto-folder"),
+        )
+        RowDivider()
+        SettingsRow(
+            title = automaticLabel,
+            enabled = !busy,
+            trailing = {
+                Switch(
+                    checked = auto.enabled, enabled = !busy,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !auto.grantValid) error = R.string.backup_auto_choose_folder_first
+                        else changeAutomatic { AutomaticBackup.setEnabled(context, enabled) }
+                    },
+                    colors = appleSettingsSwitchColors(),
+                    modifier = Modifier.testTag("backup-auto-toggle").semantics { contentDescription = automaticLabel },
+                )
+            },
+        )
+        if (auto.enabled) {
+            RowDivider()
+            SettingsRow(
+                icon = Icons.Rounded.History,
+                title = stringResource(R.string.backup_auto_frequency),
+                value = stringResource(frequencyLabel(auto.frequency)),
+                enabled = !busy,
+                onClick = { frequencyPicker = true },
+                modifier = Modifier.testTag("backup-auto-frequency"),
+            )
+        }
+    }
+    error?.let { BackupNotice(stringResource(it)) }
+
+    if (frequencyPicker && auto.enabled) {
+        val options = AutomaticBackup.frequencies
+        val labels = options.associateWith { stringResource(frequencyLabel(it)) }
+        val fallbackHaze = remember { HazeState() }
+        NativeAlertHost(onDismiss = { frequencyPicker = false }) {
+            ChoiceAlert(
+                hazeState = LocalNeutralOverlayHazeState.current ?: fallbackHaze,
+                title = stringResource(R.string.backup_auto_frequency),
+                message = null,
+                options = options,
+                selected = auto.frequency,
+                label = { labels.getValue(it) },
+                onSelect = { hours ->
+                    frequencyPicker = false
+                    changeAutomatic { AutomaticBackup.setFrequency(context, hours) }
+                },
+                onDismiss = { frequencyPicker = false },
+            )
+        }
+    }
+}
+
+@StringRes
+private fun frequencyLabel(hours: Int): Int = when (hours) {
+    12 -> R.string.backup_every_12_hours
+    168 -> R.string.backup_every_week
+    else -> R.string.backup_every_day
+}
+
+@StringRes
+private fun BackupComponent.label(): Int = when (this) {
+    BackupComponent.PLAYLISTS -> R.string.backup_component_portable_playlists
+    BackupComponent.RATINGS -> R.string.backup_component_ratings
+    BackupComponent.REPEATS -> R.string.backup_component_repeats
+    BackupComponent.SKIPS -> R.string.backup_component_skips
+    BackupComponent.APPEARANCE -> R.string.appearance
+    BackupComponent.PLAYBACK -> R.string.playback
+    BackupComponent.DOWNLOADS -> R.string.downloads
 }
 
 @Composable
@@ -352,38 +324,104 @@ internal fun BackupComponentSelection(
     preview: PreparedBackup? = null,
 ) {
     val groups = listOf(
-        R.string.backup_component_library to listOf(BackupComponent.RATINGS, BackupComponent.REPLAY),
-        R.string.backup_component_settings_group to listOf(BackupComponent.SETTINGS),
+        R.string.backup_component_library to listOf(
+            BackupComponent.PLAYLISTS, BackupComponent.RATINGS, BackupComponent.REPEATS, BackupComponent.SKIPS,
+        ),
+        R.string.backup_component_settings_group to listOf(
+            BackupComponent.APPEARANCE, BackupComponent.PLAYBACK, BackupComponent.DOWNLOADS,
+        ),
     )
     groups.forEach { (header, components) ->
         val visible = components.filter { it in available }
         if (visible.isNotEmpty()) SettingsGroup(header = stringResource(header)) {
             visible.forEachIndexed { index, component ->
                 if (index > 0) RowDivider()
-                val (title, description) = when (component) {
-                    BackupComponent.RATINGS -> R.string.backup_component_ratings to R.string.backup_component_ratings_desc
-                    BackupComponent.REPLAY -> R.string.backup_component_replay to R.string.backup_component_replay_desc
-                    BackupComponent.SETTINGS -> R.string.backup_component_settings to R.string.backup_component_settings_desc
-                }
-                val checked = selectedMask and component.bit != 0
+                val title = stringResource(component.label())
                 SettingsRow(
-                    title = stringResource(title),
-                    subtitle = if (preview == null) stringResource(description)
-                    else stringResource(R.string.backup_component_count, preview.count(component)),
+                    title = title,
+                    subtitle = preview?.let { stringResource(R.string.backup_component_count, it.count(component)) },
                     enabled = !busy,
                     reserveIconSpace = false,
-                    onClick = { onSelection(selectedMask xor component.bit) },
                     trailing = {
-                        Switch(checked = checked, enabled = !busy,
-                            onCheckedChange = { picked ->
-                                onSelection(if (picked) selectedMask or component.bit else selectedMask and component.bit.inv())
-                            }, colors = appleSettingsSwitchColors())
+                        Switch(
+                            checked = selectedMask and component.bit != 0, enabled = !busy,
+                            onCheckedChange = { checked ->
+                                onSelection(if (checked) selectedMask or component.bit else selectedMask and component.bit.inv())
+                            },
+                            colors = appleSettingsSwitchColors(),
+                            modifier = Modifier.semantics { contentDescription = title },
+                        )
                     },
                     modifier = Modifier.testTag("backup-component-${component.name}"),
                 )
             }
         }
     }
+}
+
+@Composable
+internal fun BackupTransferProgress(
+    progress: BackupProgress<BackupComponent>,
+    restore: BackupCenter.RestoreSummary? = null,
+    onDone: () -> Unit,
+) {
+    val amber = ariaAccentColor()
+    val success = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFF56D77D) else Color(0xFF157A37)
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            progress = { if (progress.items.isEmpty()) 0f else progress.successes.toFloat() / progress.items.size },
+            modifier = Modifier.size(124.dp).testTag("backup-progress-ring"),
+            color = amber, strokeWidth = 8.dp,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
+        Text(stringResource(R.string.backup_progress_percent, progress.percent),
+            style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("backup-progress-percent"))
+    }
+    SettingsGroup(topSpacing = 0.dp) {
+        progress.items.entries.forEachIndexed { index, (component, state) ->
+            if (index > 0) RowDivider()
+            val stateLabel = stringResource(when (state) {
+                BackupItemState.WAITING -> R.string.backup_item_waiting
+                BackupItemState.RUNNING -> R.string.backup_processing
+                BackupItemState.SUCCEEDED -> R.string.done
+                BackupItemState.FAILED -> R.string.failed
+            })
+            SettingsRow(
+                title = stringResource(component.label()),
+                subtitle = stateLabel,
+                reserveIconSpace = false,
+                modifier = Modifier.testTag("backup-status-${component.name}").semantics { stateDescription = stateLabel },
+                trailing = {
+                    when (state) {
+                        BackupItemState.SUCCEEDED -> Icon(Icons.Rounded.Check, contentDescription = null, tint = success)
+                        BackupItemState.FAILED -> Icon(Icons.Rounded.Close, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error)
+                        BackupItemState.RUNNING -> CircularProgressIndicator(color = amber,
+                            modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        BackupItemState.WAITING -> Unit
+                    }
+                },
+            )
+        }
+    }
+    if (progress.finished) {
+        restore?.ratingSummary?.let { ratings ->
+            val prepared = ratings.catalogPrepared + ratings.catalogAlreadyPrepared
+            if (prepared > 0) BackupNotice(stringResource(R.string.backup_restore_catalog_prepared, prepared))
+            else if (ratings.imported == 0 && ratings.unchanged == 0 && ratings.conflicts == 0 && ratings.unmatched > 0)
+                BackupNotice(stringResource(R.string.backup_restore_no_ratings_matched))
+        }
+        BackupAction(stringResource(R.string.backup_finish), enabled = true, onClick = onDone, tag = "backup-done")
+    }
+}
+
+@Composable
+private fun BackupNotice(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp))
 }
 
 @Composable

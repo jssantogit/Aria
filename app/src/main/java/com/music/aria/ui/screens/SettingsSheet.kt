@@ -396,7 +396,8 @@ internal fun SettingsScreen(
         }
 
         if (selectedSection != null && selectedSection in SettingsNavigation.nestedSections) {
-            BackupSettingsContent(selectedSection, onSelectSection)
+            BackupSettingsContent(selectedSection, onSelectSection,
+                scrollToProgress = { sectionScrollState.scrollTo(0) })
         }
 
         if (selectedSection == SettingsSection.ACCOUNT || (selectedSection == null && searchQuery.isNotBlank())) {

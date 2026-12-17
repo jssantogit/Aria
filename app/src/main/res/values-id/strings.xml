@@ -1417,7 +1417,7 @@
 
     <string name="backup_automatic">Automatic backup</string>
 
-    <string name="backup_auto_folder">Automatic backup folder</string>
+    <string name="backup_auto_folder">Folder</string>
 
     <string name="backup_auto_no_folder">No folder selected</string>
 
@@ -1425,7 +1425,7 @@
 
     <string name="backup_auto_folder_selected">Folder selected</string>
 
-    <string name="backup_auto_frequency">Automatic backup frequency</string>
+    <string name="backup_auto_frequency">Frekuensi</string>
 
     <string name="backup_auto_last_success">Last successful automatic backup</string>
 
@@ -1447,7 +1447,7 @@
 
     <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
 
-    <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
+    <string name="backup_restore_replace_warning">Preferensi yang dipilih akan menggantikan pengaturan saat ini. Data yang tidak dipilih dan penilaian yang ada tetap disimpan.</string>
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
@@ -1501,4 +1501,11 @@
 
     <string name="ratings_transfer_busy">Transferring ratings…</string>
 
+    <string name="backup_component_repeats">Pengulangan</string>
+    <string name="backup_component_skips">Lagu yang dilewati</string>
+    <string name="backup_item_waiting">Menunggu</string>
+    <string name="backup_no_supported_components">Cadangan ini tidak memiliki komponen yang kompatibel.</string>
+    <string name="backup_finish">Selesai</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">Daftar putar portabel</string>
 </resources>

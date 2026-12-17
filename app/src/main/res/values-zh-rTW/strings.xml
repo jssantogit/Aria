@@ -1410,7 +1410,7 @@
 
     <string name="backup_automatic">Automatic backup</string>
 
-    <string name="backup_auto_folder">Automatic backup folder</string>
+    <string name="backup_auto_folder">資料夾</string>
 
     <string name="backup_auto_no_folder">No folder selected</string>
 
@@ -1418,7 +1418,7 @@
 
     <string name="backup_auto_folder_selected">Folder selected</string>
 
-    <string name="backup_auto_frequency">Automatic backup frequency</string>
+    <string name="backup_auto_frequency">頻率</string>
 
     <string name="backup_auto_last_success">Last successful automatic backup</string>
 
@@ -1440,7 +1440,7 @@
 
     <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
 
-    <string name="backup_restore_replace_warning">Selected settings and Replay statistics will replace the current ones. Existing ratings are preserved. Create a backup first if you want to keep the old data.</string>
+    <string name="backup_restore_replace_warning">選取的設定會取代目前的值。未選取的資料和現有評分將保留。</string>
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
@@ -1494,4 +1494,11 @@
 
     <string name="ratings_transfer_busy">Transferring ratings…</string>
 
+    <string name="backup_component_repeats">重複播放</string>
+    <string name="backup_component_skips">跳過</string>
+    <string name="backup_item_waiting">等待中</string>
+    <string name="backup_no_supported_components">此備份不含相容項目。</string>
+    <string name="backup_finish">完成</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">可移轉的播放清單</string>
 </resources>

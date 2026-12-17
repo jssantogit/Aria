@@ -1444,11 +1444,11 @@
     <string name="backup_restore_title">Restaurar backup</string>
     <string name="backup_restore_subtitle">Valide um backup do Aria ou user_data.json do Symfonium antes de escolher o que restaurar</string>
     <string name="backup_automatic">Backup automático</string>
-    <string name="backup_auto_folder">Pasta do backup automático</string>
+    <string name="backup_auto_folder">Pasta</string>
     <string name="backup_auto_no_folder">Pasta não definida</string>
     <string name="backup_auto_folder_revoked">Acesso à pasta revogado. Selecione novamente.</string>
     <string name="backup_auto_folder_selected">Pasta selecionada</string>
-    <string name="backup_auto_frequency">Frequência de backup automático</string>
+    <string name="backup_auto_frequency">Frequência</string>
     <string name="backup_auto_last_success">Último backup automático concluído</string>
     <string name="backup_auto_failed">A última tentativa automática falhou</string>
     <string name="backup_auto_failed_subtitle">Verifique o destino e o espaço disponível.</string>
@@ -1459,7 +1459,7 @@
     <string name="backup_validated_source">Backup validado · %1$s</string>
     <string name="backup_processing">Processando backup…</string>
     <string name="backup_auto_choose_folder_first">Selecione uma pasta antes de ativar o backup automático.</string>
-    <string name="backup_restore_replace_warning">As configurações e estatísticas do Replay selecionadas substituirão as atuais. Avaliações existentes serão preservadas. Crie um backup antes se quiser manter os dados anteriores.</string>
+    <string name="backup_restore_replace_warning">As preferências selecionadas substituirão as atuais. Os dados não selecionados e as avaliações existentes serão mantidos.</string>
     <string name="backup_restore_ratings_warning">Importar avaliações do arquivo validado? Avaliações existentes serão preservadas e correspondências ambíguas serão ignoradas.</string>
     <string name="backup_restore_result">%1$d componentes restaurados · %2$d com falha</string>
     <string name="backup_restore_catalog_prepared">%1$d avaliações do backup foram guardadas. O vínculo é conferido ao abrir o catálogo; nem todas as avaliações terão correspondência. Guarde o backup original do Symfonium para futuras importações.</string>
@@ -1481,4 +1481,11 @@
 
     <!-- English fallback for untranslated resources -->
 
+    <string name="backup_component_repeats">Repetições</string>
+    <string name="backup_component_skips">Pulos</string>
+    <string name="backup_item_waiting">Aguardando</string>
+    <string name="backup_no_supported_components">Nenhum componente compatível neste backup.</string>
+    <string name="backup_finish">Concluir</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">Playlists portáteis</string>
 </resources>
