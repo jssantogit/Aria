@@ -26,6 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebArtistShelf
+import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.UiState
 import com.music.aria.data.settings.SongSort
