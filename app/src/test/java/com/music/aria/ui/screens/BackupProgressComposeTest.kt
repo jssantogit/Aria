@@ -13,8 +13,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import com.music.aria.R
+import com.music.aria.data.stats.BackupCenter
 import com.music.aria.data.stats.BackupComponent
+import com.music.aria.data.stats.RatingsBackup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -69,10 +72,38 @@ class BackupProgressComposeTest {
         compose.onNodeWithTag("backup-done").assertDoesNotExist()
     }
 
-    private fun show(progress: BackupProgress<BackupComponent>) {
+    @Test
+    @Config(qualifiers = "pt-rBR")
+    fun restoreShowsAShortPluralCountWithoutClaimingLinks() {
+        showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 556, catalogPrepared = 3, catalogAlreadyPrepared = 553))
+        compose.onNodeWithText("556 avaliações guardadas.").assertExists()
+        compose.onNodeWithText("Nenhuma avaliação vinculada.").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rBR")
+    fun restoreShowsASingularCountForOnePreviouslySavedRating() {
+        showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 1, catalogAlreadyPrepared = 1))
+        compose.onNodeWithText("1 avaliação guardada.").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rBR")
+    fun restoreWithOnlyUnmatchedRatingsShowsTheShortUnlinkedNotice() {
+        showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 2))
+        compose.onNodeWithText("Nenhuma avaliação vinculada.").assertExists()
+    }
+
+    private fun showRatingsRestore(ratings: RatingsBackup.Summary) {
+        val selected = setOf(BackupComponent.RATINGS)
+        val progress = BackupProgress.selected(selected).completed(BackupComponent.RATINGS, true).finish()
+        show(progress, BackupCenter.RestoreSummary(selected, emptySet(), ratings))
+    }
+
+    private fun show(progress: BackupProgress<BackupComponent>, restore: BackupCenter.RestoreSummary? = null) {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Column { BackupTransferProgress(progress, onDone = {}) }
+                Column { BackupTransferProgress(progress, restore, onDone = {}) }
             }
         }
     }

@@ -1413,8 +1413,11 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">Sono state salvate %1$d valutazioni dal backup. La corrispondenza viene verificata all’apertura del catalogo; non tutte le valutazioni potranno essere associate. Conserva il backup originale di Symfonium per importazioni future.</string>
-    <string name="backup_restore_no_ratings_matched">Nessuna valutazione corrisponde alla libreria locale attuale. Esegui una scansione dei file locali o controllali prima di riprovare.</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="one">%1$d valutazione salvata.</item>
+        <item quantity="other">%1$d valutazioni salvate.</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">Nessuna valutazione associata.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 

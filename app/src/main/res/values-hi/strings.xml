@@ -1474,8 +1474,11 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">बैकअप से %1$d रेटिंग सेव की गईं। कैटलॉग खोलने पर मिलान जाँचा जाता है; हर रेटिंग का मिलान नहीं हो सकता। भविष्य में आयात के लिए असली Symfonium बैकअप संभालकर रखें।</string>
-    <string name="backup_restore_no_ratings_matched">मौजूदा स्थानीय लाइब्रेरी में किसी भी रेटिंग का मिलान नहीं हुआ। दोबारा कोशिश करने से पहले स्थानीय फ़ाइलों को स्कैन करें या जाँचें।</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="one">%1$d रेटिंग सहेजी गई।</item>
+        <item quantity="other">%1$d रेटिंग सहेजी गईं।</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">कोई रेटिंग लिंक नहीं हुई।</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 

@@ -1506,8 +1506,13 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">Из резервной копии сохранено оценок: %1$d. Соответствия проверяются при открытии каталога; не все оценки можно сопоставить. Сохраните исходную копию Symfonium для будущих импортов.</string>
-    <string name="backup_restore_no_ratings_matched">Ни одну оценку не удалось сопоставить с текущей локальной медиатекой. Перед повторной попыткой просканируйте или проверьте локальные файлы.</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="one">%1$d оценка сохранена.</item>
+        <item quantity="few">%1$d оценки сохранены.</item>
+        <item quantity="many">%1$d оценок сохранено.</item>
+        <item quantity="other">Сохранено оценок: %1$d.</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">Ни одна оценка не привязана.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 

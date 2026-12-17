@@ -1457,8 +1457,10 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">บันทึกคะแนนจากข้อมูลสำรองแล้ว %1$d รายการ ระบบจะตรวจสอบการจับคู่เมื่อเปิดแค็ตตาล็อก และอาจจับคู่ไม่ได้ทุกรายการ โปรดเก็บข้อมูลสำรอง Symfonium ต้นฉบับไว้สำหรับการนำเข้าครั้งต่อไป</string>
-    <string name="backup_restore_no_ratings_matched">ไม่มีคะแนนที่ตรงกับรายการในคลังเพลงในเครื่องปัจจุบัน โปรดสแกนหรือตรวจสอบไฟล์ในเครื่องก่อนลองอีกครั้ง</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="other">บันทึกคะแนนแล้ว %1$d รายการ</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">ไม่มีคะแนนที่เชื่อมโยง</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -452,7 +453,8 @@ internal fun BackupTransferProgress(
     if (progress.finished) {
         restore?.ratingSummary?.let { ratings ->
             val prepared = ratings.catalogPrepared + ratings.catalogAlreadyPrepared
-            if (prepared > 0) BackupNotice(stringResource(R.string.backup_restore_catalog_prepared, prepared))
+            // These ratings are stored; the catalog verifies connections separately when browsed.
+            if (prepared > 0) BackupNotice(pluralStringResource(R.plurals.backup_restore_catalog_prepared, prepared, prepared))
             else if (ratings.imported == 0 && ratings.unchanged == 0 && ratings.conflicts == 0 && ratings.unmatched > 0)
                 BackupNotice(stringResource(R.string.backup_restore_no_ratings_matched))
         }

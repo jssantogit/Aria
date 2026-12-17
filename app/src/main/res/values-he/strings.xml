@@ -1479,8 +1479,11 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">%1$d דירוגים נשמרו מהגיבוי. ההתאמה נבדקת בפתיחת הקטלוג; לא ניתן לשייך את כל הדירוגים. מומלץ לשמור את גיבוי Symfonium המקורי לייבוא עתידי.</string>
-    <string name="backup_restore_no_ratings_matched">לא נמצאו דירוגים שתואמים לספרייה המקומית הנוכחית. לפני ניסיון נוסף, יש לסרוק את הקבצים המקומיים או לבדוק אותם.</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="one">%1$d דירוג נשמר.</item>
+        <item quantity="other">%1$d דירוגים נשמרו.</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">לא שויך אף דירוג.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 

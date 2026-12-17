@@ -1444,8 +1444,10 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
-    <string name="backup_restore_catalog_prepared">已儲存備份中的 %1$d 筆評分。開啟目錄時會檢查能否配對，並非所有評分都能連結。請保留原始 Symfonium 備份，以便日後匯入。</string>
-    <string name="backup_restore_no_ratings_matched">沒有評分符合目前本機音樂庫中的內容。請先掃描或檢查本機檔案，再試一次。</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="other">已儲存 %1$d 筆評分。</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">沒有已連結的評分。</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 

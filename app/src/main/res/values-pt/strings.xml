@@ -1462,8 +1462,11 @@
     <string name="backup_restore_replace_warning">As preferências selecionadas substituirão as atuais. Os dados não selecionados e as avaliações existentes serão mantidos.</string>
     <string name="backup_restore_ratings_warning">Importar avaliações do arquivo validado? Avaliações existentes serão preservadas e correspondências ambíguas serão ignoradas.</string>
     <string name="backup_restore_result">%1$d componentes restaurados · %2$d com falha</string>
-    <string name="backup_restore_catalog_prepared">%1$d avaliações do backup foram guardadas. O vínculo é conferido ao abrir o catálogo; nem todas as avaliações terão correspondência. Guarde o backup original do Symfonium para futuras importações.</string>
-    <string name="backup_restore_no_ratings_matched">Nenhuma avaliação correspondeu à biblioteca local atual. Verifique ou examine os arquivos locais antes de tentar novamente.</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="one">%1$d avaliação guardada.</item>
+        <item quantity="other">%1$d avaliações guardadas.</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">Nenhuma avaliação vinculada.</string>
     <string name="backup_every_12_hours">A cada 12 horas</string>
     <string name="backup_every_day">Diariamente</string>
     <string name="backup_every_week">Semanalmente</string>

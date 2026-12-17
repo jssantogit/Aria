@@ -1337,8 +1337,11 @@
     <string name="backup_restore_replace_warning">Selected preferences will replace their current values. Unselected data and existing ratings are kept.</string>
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
-    <string name="backup_restore_catalog_prepared">%1$d ratings were saved from the backup. The app checks for a match when you open the catalog; not every rating can be linked. Keep the original Symfonium backup for future imports.</string>
-    <string name="backup_restore_no_ratings_matched">No ratings matched the current local library. Scan or verify local files before retrying.</string>
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="one">%1$d rating saved.</item>
+        <item quantity="other">%1$d ratings saved.</item>
+    </plurals>
+    <string name="backup_restore_no_ratings_matched">No ratings linked.</string>
     <string name="backup_every_12_hours">Every 12 hours</string>
     <string name="backup_every_day">Every day</string>
     <string name="backup_every_week">Every week</string>
