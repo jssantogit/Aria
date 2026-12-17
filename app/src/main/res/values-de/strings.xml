@@ -1474,6 +1474,8 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
+    <string name="backup_restore_no_ratings_matched">Keine Bewertung konnte der aktuellen lokalen Mediathek zugeordnet werden. Durchsuche oder überprüfe die lokalen Dateien, bevor du es erneut versuchst.</string>
+
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 
     <string name="backup_every_12_hours">Every 12 hours</string>

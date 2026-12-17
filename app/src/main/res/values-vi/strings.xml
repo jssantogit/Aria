@@ -1391,6 +1391,8 @@
 
     <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
 
+    <string name="backup_restore_no_ratings_matched">Không có xếp hạng nào khớp với thư viện nhạc cục bộ hiện tại. Hãy quét hoặc kiểm tra các tệp cục bộ trước khi thử lại.</string>
+
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
 
     <string name="backup_every_12_hours">Every 12 hours</string>
