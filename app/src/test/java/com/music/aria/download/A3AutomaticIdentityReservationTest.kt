@@ -103,9 +103,10 @@ class A3AutomaticIdentityReservationTest {
         val store=Store();val ledger=A3AcquisitionLedger(store)
         ledger.reserveAutomaticBatch(listOf(slot(first)))
         ledger.advance(first,A3AcquisitionLedger.Phase.FAILED)
-        A3AcquisitionLedger(store).reserveAutomaticBatch(listOf(slot(second)))
-        assertEquals(A3AcquisitionLedger.Phase.FAILED,ledger.get(first)?.phase)
-        assertEquals(2,ledger.all().size)
+        val reopened=A3AcquisitionLedger(store)
+        reopened.reserveAutomaticBatch(listOf(slot(second)))
+        assertEquals(A3AcquisitionLedger.Phase.FAILED,reopened.get(first)?.phase)
+        assertEquals(2,reopened.all().size)
     }
 
     @Test fun availableHistoricalReceiptDoesNotSubstituteForCurrentLibraryProof() {
