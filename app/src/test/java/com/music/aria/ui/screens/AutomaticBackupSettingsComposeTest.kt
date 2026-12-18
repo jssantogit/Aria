@@ -65,7 +65,7 @@ class AutomaticBackupSettingsComposeTest {
         assertFalse(AutomaticBackup.state(application).enabled)
 
         openConfig()
-        compose.onNodeWithText("Configurar backup automático").assertExists()
+        compose.onNodeWithText("Backup Automático").assertExists()
         compose.onNodeWithTag("backup-create-confirm").assertDoesNotExist()
         compose.onNodeWithTag("backup-restore-confirm").assertDoesNotExist()
         BackupComponent.all.forEach { component -> componentSwitch(component).assertIsOn() }
