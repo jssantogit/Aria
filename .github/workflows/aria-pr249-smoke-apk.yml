@@ -1,0 +1,83 @@
+name: Aria PR #249 Physical Smoke APK
+
+on:
+  push:
+    branches:
+      - feature/ratings-backup-20261215
+    paths:
+      - .github/workflows/aria-pr249-smoke-apk.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aria-pr249-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-dev-smoke:
+    name: Android · PR #249 Dev smoke APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pin and verify approved code parent
+        env:
+          APPROVED_PARENT: d5aa18187a4d99d245f501a3fd7a8d0b8cf64320
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          test "$PUSH_BEFORE" = "$APPROVED_PARENT"
+          test "$(git rev-parse HEAD^)" = "$APPROVED_PARENT"
+          test "$(git diff --name-only "$APPROVED_PARENT" HEAD)" = ".github/workflows/aria-pr249-smoke-apk.yml"
+          git checkout --detach "$APPROVED_PARENT"
+          test "$(git rev-parse HEAD)" = "$APPROVED_PARENT"
+          test -f app/src/main/java/com/music/aria/ui/screens/BackupSettingsScreen.kt
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Write local.properties
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        run: |
+          printf 'LASTFM_API_KEY=%s\nLASTFM_SECRET=%s\n' "$LASTFM_API_KEY" "$LASTFM_SECRET" > local.properties
+
+      - name: Grant Gradle wrapper execute permission
+        run: chmod +x gradlew
+
+      - name: Build Dev smoke APK
+        run: ./gradlew --no-daemon --build-cache -Pbitchord.bundleWear=false :app:assembleDevDebug
+
+      - name: Prepare APK and SHA-256 manifest
+        env:
+          APPROVED_PARENT: d5aa18187a4d99d245f501a3fd7a8d0b8cf64320
+        run: |
+          set -euo pipefail
+          mkdir -p aria-pr249-smoke
+          find app/build/outputs/apk/dev/debug -maxdepth 1 -type f -name '*.apk' -exec cp '{}' aria-pr249-smoke/ \;
+          test -n "$(find aria-pr249-smoke -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          {
+            echo "approved_parent=$APPROVED_PARENT"
+            echo "workflow_commit=$GITHUB_SHA"
+            sha256sum aria-pr249-smoke/*.apk
+          } | tee aria-pr249-smoke/manifest.txt
+
+      - name: Upload PR #249 Dev smoke APK and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: aria-pr249-dev-smoke-${{ github.sha }}
+          path: aria-pr249-smoke/
+          if-no-files-found: error
+          retention-days: 3
