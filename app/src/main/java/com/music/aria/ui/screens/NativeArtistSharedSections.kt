@@ -265,8 +265,11 @@ internal fun NativeArtistInformationalTrackRow(
     fallbackRecordingRatingId: String? = null,
     preparedRating: com.music.aria.ui.components.RatingDisplay? = null,
 ) {
-    val ratings = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId
-    val rating = recordingRatingId?.let(ratings::get) ?: fallbackRecordingRatingId?.let(ratings::get) ?: preparedRating
+    val ratings = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+    val rating = if (recordingRatingId?.startsWith("apple_music_web:") == true) {
+        ratings.forVerifiedAmsRecording(recordingRatingId, fallbackRecordingRatingId, preparedRating)
+    } else recordingRatingId?.let(ratings.byRecordingId::get)
+        ?: fallbackRecordingRatingId?.let(ratings.byRecordingId::get) ?: preparedRating
     NativeDetailTrackRowLayout(
         onClick = onClick,
         onLongPress = onLongPress,

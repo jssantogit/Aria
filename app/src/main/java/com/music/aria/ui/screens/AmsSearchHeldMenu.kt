@@ -146,7 +146,13 @@ internal fun AmsSearchHeldMenu(
     }
     if (admitted != null) {
         AmsHeldRatingDialog(rating, { allowed(admitted) }) { rating = null; pendingTarget = null }
-        recordingRating?.let { CanonicalMetadataRecordingRatingDialog(it.recordingId,{ recordingRating=null; pendingTarget=null },it, isCurrent = { allowed(admitted) }, hazeState = hazeState) }
+        recordingRating?.let { label ->
+            val reference = admitted.track?.let(::amsSearchRatingReference)
+                ?: CatalogLibraryTrackReference("apple_music_web", label.recordingId, label.title, label.artist)
+            AmsCatalogRecordingRatingDialog(label, reference,
+                onDismiss = { recordingRating = null; pendingTarget = null },
+                isCurrent = { allowed(admitted) }, hazeState = hazeState)
+        }
         recordingPlaylist?.let { CanonicalMetadataRecordingPlaylistPicker(it.recordingId,it.title,it.artist, isCurrent = { allowed(admitted) }) { recordingPlaylist=null; pendingTarget=null } }
         collection?.let { selected ->
             CanonicalSearchMetadataPlaylistPicker(
@@ -332,7 +338,14 @@ internal fun AmsShelfHeldMenu(
     }
     if (admitted != null) {
         AmsHeldRatingDialog(rating, { latestAllowed(admitted) }) { rating = null; pendingTarget = null }
-        recordingRating?.let { CanonicalMetadataRecordingRatingDialog(it.recordingId,{ recordingRating=null; pendingTarget=null },it, isCurrent = { latestAllowed(admitted) }, hazeState = hazeState) }
+        recordingRating?.let { label ->
+            val reference = admitted.track?.let(::amsDetailRatingReference)
+                ?: CatalogLibraryTrackReference("apple_music_web", label.recordingId, label.title, label.artist,
+                    admitted.card?.recordingDurationMs, admitted.card?.recordingIsrc)
+            AmsCatalogRecordingRatingDialog(label, reference,
+                onDismiss = { recordingRating = null; pendingTarget = null },
+                isCurrent = { latestAllowed(admitted) }, hazeState = hazeState)
+        }
         recordingPlaylist?.let { CanonicalMetadataRecordingPlaylistPicker(it.recordingId,it.title,it.artist, isCurrent = { latestAllowed(admitted) }) { recordingPlaylist=null; pendingTarget=null } }
         collection?.let { selected ->
             CanonicalSearchMetadataPlaylistPicker(

@@ -12,6 +12,9 @@ internal data class RecordingRatingSnapshotRows(
     val latestChange: RecordingRatingHistoryEntity?,
 )
 
+/** The display must distinguish an explicit clear from no first-party note. */
+internal data class RecordingRatingPresentationRow(val recordingId: String, val ratingValue: Double?)
+
 @Dao
 internal interface RecordingRatingDao {
     @Query("SELECT * FROM recording_rating_current WHERE recordingId IN (:recordingIds)")
@@ -61,9 +64,18 @@ internal interface RecordingRatingDao {
     """)
     suspend fun explicitRatingIdsFor(ids: List<String>): List<String>
 
-    /** Read-only all-current batch for UI badges; Room invalidates on local edits. */
-    @Query("SELECT * FROM recording_rating_current")
-    fun observeAllCurrentRatings(): Flow<List<RecordingRatingCurrentEntity>>
+    /** One atomic revision for native scores and latest clears; no per-row observers. */
+    @Query("""
+        SELECT recordingId, ratingValue FROM recording_rating_current
+        UNION ALL
+        SELECT h.recordingId, NULL AS ratingValue FROM recording_rating_history AS h
+        WHERE h.operation = 'CLEAR'
+          AND NOT EXISTS (SELECT 1 FROM recording_rating_current AS current
+                          WHERE current.recordingId = h.recordingId)
+          AND NOT EXISTS (SELECT 1 FROM recording_rating_history AS newer
+                          WHERE newer.recordingId = h.recordingId AND newer.sequence > h.sequence)
+    """)
+    fun observeRatingPresentation(): Flow<List<RecordingRatingPresentationRow>>
 
     @Query(
         """

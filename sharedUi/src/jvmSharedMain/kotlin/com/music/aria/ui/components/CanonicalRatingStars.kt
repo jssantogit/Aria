@@ -67,7 +67,29 @@ data class CanonicalRatingDisplaySnapshot(
     // Unlike a remote rating, this is a verified catalog reference, never a
     // provider ID, an artist/title heuristic or a credential-bearing URL.
     val recordingIdBySongKey: Map<String, String> = emptyMap(),
+    /** First-party state, never remote stars or a fabricated zero value. */
+    val explicitRecordingIds: Set<String>? = null,
+    val clearedRecordingIds: Set<String> = emptySet(),
 ) {
+    /**
+     * An exact AMS scope is independent until the caller has verified a
+     * canonical association. An explicit canonical note/clear then wins.
+     */
+    fun forVerifiedAmsRecording(
+        exactId: String?,
+        verifiedCanonicalId: String?,
+        prepared: RatingDisplay? = null,
+    ): RatingDisplay? {
+        if (verifiedCanonicalId != null) {
+            if (verifiedCanonicalId in clearedRecordingIds) return null
+            byRecordingId[verifiedCanonicalId]?.takeIf { it.localValue != null }?.let { return it }
+        }
+        if (exactId != null && exactId in clearedRecordingIds) return null
+        return exactId?.let(byRecordingId::get)
+            ?: verifiedCanonicalId?.let(byRecordingId::get)
+            ?: prepared
+    }
+
     fun forSong(song: Song): RatingDisplay? =
         bySongKey[song.videoId]
             ?: song.localUri?.let(bySongKey::get)

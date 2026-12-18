@@ -384,6 +384,7 @@ import com.music.aria.ui.canonicalBrowseCardId
 import com.music.aria.ui.screens.CanonicalSearchKind
 import com.music.aria.ui.screens.CanonicalSongMenuRating
 import com.music.aria.ui.screens.CanonicalSongRatingDialog
+import com.music.aria.ui.screens.amsPlaybackRatingReference
 import com.music.aria.ui.screens.rememberCanonicalRatingDisplay
 import com.music.aria.ui.components.LocalCanonicalRatingDisplay
 import com.music.aria.ui.components.LocalCompactRatingStyle
@@ -3846,7 +3847,8 @@ private fun AriaApp(
                 Modifier.hazeSource(playerOverflowMenuHaze)
             else Modifier,
         )) {
-        com.music.aria.ui.screens.AmsPreviewRatingPresentation(displayedSong) {
+        val amsPlaybackRatings = com.music.aria.ui.screens.rememberAmsPlaybackRatings(displayedSong, player.queue, player.queueIndex)
+        CompositionLocalProvider(LocalCanonicalRatingDisplay provides amsPlaybackRatings) {
         NowPlayingScreen(
             song = displayedSong,
             playedBy = playedBy,
@@ -4127,11 +4129,12 @@ private fun AriaApp(
         )
         }
         val previewRatingLabel = com.music.aria.ui.screens.amsPreviewRatingLabel(displayedSong)
-        if (localRatingDialogOpen && previewRatingLabel != null) {
-            com.music.aria.ui.screens.CanonicalMetadataRecordingRatingDialog(
-                recordingId = previewRatingLabel.recordingId,
+        val previewRatingReference = displayedSong.amsPlaybackRatingReference()
+        if (localRatingDialogOpen && previewRatingLabel != null && previewRatingReference != null) {
+            com.music.aria.ui.screens.AmsCatalogRecordingRatingDialog(
+                label = previewRatingLabel,
+                reference = previewRatingReference,
                 onDismiss = { localRatingDialogOpen = false },
-                sourceLabel = previewRatingLabel,
                 isCurrent = {
                     controller?.currentMediaItem?.toSong()?.let {
                         it.isAudioPreview && it.videoId == previewRatingLabel.recordingId &&

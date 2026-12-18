@@ -14,6 +14,7 @@ import com.music.aria.data.model.Song
 import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.playback.AmsPreviewRoute
 import com.music.aria.ui.components.LocalCanonicalRatingDisplay
+import com.music.aria.ui.components.CanonicalRatingDisplaySnapshot
 import kotlinx.coroutines.Dispatchers
 import com.music.aria.data.listening.PreparedCatalogRating
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -160,10 +161,13 @@ private fun rememberAmsRatingRecordingIds(
     claims: List<AmsRatingAlbumClaim> = emptyList(),
     hydration: AmsRatingAlbumHydration? = null,
     individualRelease: AmsIndividualReleaseRating? = null,
+    playbackFocusId: String? = null,
 ): AmsRatingPresentation {
     if (references.isEmpty()) return AmsRatingPresentation()
     val context = LocalContext.current.applicationContext
-    val localIdentities = LocalCanonicalRatingDisplay.current.recordingIdBySongKey
+    val ratingSnapshot = LocalCanonicalRatingDisplay.current
+    val localIdentities = ratingSnapshot.recordingIdBySongKey
+    val explicitIds = ratingSnapshot.explicitRecordingIds
     val refs = remember(references) { unambiguousAmsRatingReferences(references) }
     // A re-used provider ID with changed metadata cannot flash the former result.
     return key(context, references, localIdentities, release, individualRelease) {
@@ -191,14 +195,19 @@ private fun rememberAmsRatingRecordingIds(
             }
         }
         val fallback = fallbackFlow.collectAsStateWithLifecycle(initialValue = null).value
-        val explicitFlow = remember(listening) { listening.recordingRatingDao().observeExplicitRatingIds().ratingOutcome() }
         val pending = pendingFlow.collectAsStateWithLifecycle(initialValue = null).value
-        val explicit = explicitFlow.collectAsStateWithLifecycle(initialValue = null).value
-        val identityOutcome = produceState<Result<Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>>?>(null) {
+        val preparedRows = pending?.getOrNull()
+        val identityOutcome = produceState<Result<Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>>?>(
+            initialValue = null, key1 = playbackFocusId, key2 = preparedRows.takeIf { playbackFocusId != null },
+        ) {
             try {
-                val identity = CatalogLibraryLocalIdentityRepository(CanonicalCatalogDatabase.get(context))
-                val resolved = withContext(Dispatchers.IO) { identity.resolveAmsRatingEvidence(refs) }
-                value = Result.success(refs.map { it.externalId }.zip(resolved).toMap())
+                value = Result.success(withContext(Dispatchers.IO) {
+                    val catalog = CanonicalCatalogDatabase.get(context)
+                    if (playbackFocusId == null) {
+                        val resolved = CatalogLibraryLocalIdentityRepository(catalog).resolveAmsRatingEvidence(refs)
+                        refs.map { it.externalId }.zip(resolved).toMap()
+                    } else resolveAmsQueueRatingEvidence(catalog, listening, refs, playbackFocusId, preparedRows.orEmpty())
+                })
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -206,31 +215,29 @@ private fun rememberAmsRatingRecordingIds(
             }
         }.value
         val matches = identityOutcome?.getOrNull()
-        val preparedRows = pending?.getOrNull()
-        val explicitIds = explicit?.getOrNull()
         val projection = remember(references, matches, preparedRows, explicitIds) {
             if (matches == null || preparedRows == null || explicitIds == null) null
-            else PreparedAmsRatingProjection.project(references, matches, preparedRows, explicitIds.toSet())
+            else PreparedAmsRatingProjection.project(references, matches, preparedRows, explicitIds)
         }
         val aliasRatings = remember(release, references, matches, preparedRows, explicitIds, fallback) {
             val stored = fallback?.getOrNull()
             if (release == null || stored == null || matches == null || preparedRows == null || explicitIds == null)
                 emptyMap()
             else release.project(references, stored.first.full, stored.first.exactFull,
-                preparedRows, stored.second, matches, explicitIds.toSet(), stored.first.vocals, stored.first.exactVocals)
+                preparedRows, stored.second, matches, explicitIds, stored.first.vocals, stored.first.exactVocals)
         }
         val individualRatings = remember(individualRelease, references, matches, preparedRows, explicitIds, fallback) {
             val stored = fallback?.getOrNull()
             if (individualRelease == null || stored == null || stored.first.hasEditionEvidence ||
                 matches == null || preparedRows == null || explicitIds == null) emptyMap()
-            else individualRelease.project(references, preparedRows, stored.second, matches, explicitIds.toSet())
+            else individualRelease.project(references, preparedRows, stored.second, matches, explicitIds)
         }
         val portableRatings = remember(individualRelease, references, matches, preparedRows, explicitIds, fallback) {
             val stored = fallback?.getOrNull()
             val proof = individualRelease?.portable
             if (proof == null || stored == null || stored.first.hasEditionEvidence ||
                 matches == null || preparedRows == null || explicitIds == null) emptyMap()
-            else proof.project(references, preparedRows, stored.second, matches, explicitIds.toSet())
+            else proof.project(references, preparedRows, stored.second, matches, explicitIds)
         }
         val hydrated = rememberHydratedAmsRatings(hydration, claims, listening, matches, preparedRows, explicitIds)
         val result = remember(matches, projection, aliasRatings, individualRatings, portableRatings, hydrated) {
@@ -241,7 +248,6 @@ private fun rememberAmsRatingRecordingIds(
         }
         val failure = when {
             pending?.isFailure == true -> "prepared_query_failed"
-            explicit?.isFailure == true -> "explicit_query_failed"
             identityOutcome?.isFailure == true -> "identity_resolution_failed"
             else -> null
         }
@@ -297,7 +303,7 @@ private fun rememberHydratedAmsRatings(
     listening: ListeningEventDatabase,
     identities: Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity>?,
     exactRows: List<PreparedCatalogRating>?,
-    explicit: List<String>?,
+    explicit: Set<String>?,
 ): HydratedAmsRatings {
     if (hydration == null || claims.isEmpty() || identities == null || exactRows == null || explicit == null) return HydratedAmsRatings()
     val scoreDao = listening.preparedCatalogRatingDao()
@@ -392,31 +398,100 @@ internal suspend fun hydrateAmsPreparedRatings(
     return if (hydration.active()) HydratedAmsRatings(ratings, candidates.size, verified, vocalStars, individualStars) else HydratedAmsRatings()
 }
 
-/**
- * Now Playing's shared star renderer reads a Song-keyed snapshot. Shadow only
- * the current preview's visual entry and leave explicit catalog ratings, edit
- * targets, playback and the rest of the queue unchanged.
- */
-@Composable
-internal fun AmsPreviewRatingPresentation(song: Song, content: @Composable () -> Unit) {
-    val snapshot = LocalCanonicalRatingDisplay.current
-    val reference = remember(song) {
-        val evidence = song.amsPreviewRatingEvidence
-        if (!song.isAudioPreview || AmsPreviewRoute.fromScopedId(song.videoId) == null) null
-        else CatalogLibraryTrackReference(
-            providerKey = "apple_music_web", externalId = song.videoId,
-            title = song.title, artist = song.artist, albumTitle = evidence?.albumTitle,
-            durationMs = evidence?.recordingDurationMs, isrc = evidence?.recordingIsrc,
-            trackNumber = evidence?.trackNumber, discNumber = evidence?.discNumber,
-        )
+private const val AMS_PLAYBACK_RATING_BATCH = 400
+private const val MAX_AMS_PLAYBACK_RATING_REFS = 500
+
+/** Indexed reads first; no provider discovery or per-row observation from
+ * the queue. Reuse the verified rating resolver only for viable candidates. */
+private suspend fun resolveAmsQueueRatingEvidence(
+    catalog: CanonicalCatalogDatabase,
+    listening: ListeningEventDatabase,
+    refs: List<CatalogLibraryTrackReference>,
+    focused: String,
+    pending: List<PreparedCatalogRating>,
+): Map<String, CatalogLibraryLocalIdentityRepository.RatingIdentity> {
+    val dao = catalog.catalogDao()
+    val ids = refs.map { it.externalId }.chunked(AMS_PLAYBACK_RATING_BATCH)
+    val aliases = ids.flatMap {
+        dao.linkedAmsRecordingIds(it) +
+            dao.knownLocalRecordingEvidenceValues("verified-provider:apple_music_web", it)
+    }.toSet()
+    val anchored = ids.flatMap { listening.amsRatedCatalogTrackDao().existing(it) }
+        .filter { it.sourceId != it.ratingId }.mapTo(hashSetOf()) { it.sourceId }
+    val nativeIsrcs = refs.mapNotNull { it.isrc }.distinct().chunked(AMS_PLAYBACK_RATING_BATCH)
+        .flatMap { dao.knownLocalRecordingEvidenceValues("isrc", it) }.toSet()
+    val candidates = amsQueueRatingCandidates(
+        refs, focused, aliases + anchored, nativeIsrcs, pending.mapTo(hashSetOf()) { it.matchKey },
+    )
+    val verified = CatalogLibraryLocalIdentityRepository(catalog).resolveAmsRatingEvidence(candidates)
+    return candidates.map { it.externalId }.zip(verified).toMap()
+}
+
+/** Complete-looking metadata does not justify a library resolver call.
+ * In particular a nonempty MediaStore must not make every queued preview
+ * eligible; unproven scopes keep only their exact first-party note. */
+internal fun amsQueueRatingCandidates(
+    refs: List<CatalogLibraryTrackReference>,
+    focused: String,
+    positiveScopeIds: Set<String>,
+    positiveIsrcs: Set<String>,
+    preparedKeys: Set<String>,
+): List<CatalogLibraryTrackReference> = refs.filter { ref ->
+    ref.externalId == focused || ref.externalId in positiveScopeIds || ref.isrc in positiveIsrcs ||
+        (preparedKeys.isNotEmpty() &&
+            SymfoniumCatalogRatingEvidence.matchKey(ref.title, ref.artist, ref.albumTitle) in preparedKeys)
+}
+
+internal fun Song.amsPlaybackRatingReference(): CatalogLibraryTrackReference? {
+    val evidence = amsPreviewRatingEvidence
+    if (!isAudioPreview || AmsPreviewRoute.fromScopedId(videoId) == null) return null
+    return CatalogLibraryTrackReference(
+        providerKey = "apple_music_web", externalId = videoId,
+        title = title, artist = artist, albumTitle = evidence?.albumTitle,
+        durationMs = evidence?.recordingDurationMs, isrc = evidence?.recordingIsrc,
+        trackNumber = evidence?.trackNumber, discNumber = evidence?.discNumber,
+    )
+}
+
+/** Use the same rule for the playing entry and every verified queue entry. */
+internal fun overlayAmsPlaybackRatings(
+    snapshot: CanonicalRatingDisplaySnapshot,
+    references: List<CatalogLibraryTrackReference>,
+    projection: AmsRatingPresentation,
+): CanonicalRatingDisplaySnapshot {
+    if (references.isEmpty()) return snapshot
+    val updated = snapshot.bySongKey.toMutableMap()
+    for (ref in unambiguousAmsRatingReferences(references)) {
+        val id = ref.externalId
+        if (AmsPreviewRoute.fromScopedId(id) == null || ref.providerKey != "apple_music_web") continue
+        val canonical = projection.recordingIds[id]
+        val rating = snapshot.forVerifiedAmsRecording(id, canonical, projection.preparedByExternalId[id])
+        if (rating != null) updated[id] = rating
+        else if (canonical in snapshot.clearedRecordingIds || id in snapshot.clearedRecordingIds) updated.remove(id)
     }
-    val projection = rememberAmsRatingRecordingIds(listOfNotNull(reference), "player")
-    val inherited = projection.recordingIds[song.videoId]?.let(snapshot.byRecordingId::get)
-        ?: projection.preparedByExternalId[song.videoId]
-    val displayed = if (inherited != null && song.videoId !in snapshot.bySongKey) {
-        snapshot.copy(bySongKey = snapshot.bySongKey + (song.videoId to inherited))
-    } else snapshot
-    CompositionLocalProvider(LocalCanonicalRatingDisplay provides displayed, content = content)
+    return if (updated == snapshot.bySongKey) snapshot else snapshot.copy(bySongKey = updated)
+}
+
+internal fun amsPlaybackRatingWindow(song: Song, queue: List<Song>, queueIndex: Int): List<CatalogLibraryTrackReference> =
+    (sequenceOf(song) + queue.asSequence().drop(queueIndex.coerceIn(0, queue.size)))
+        .mapNotNull { it.amsPlaybackRatingReference() }.distinct()
+        .take(MAX_AMS_PLAYBACK_RATING_REFS).toList()
+
+@Composable
+internal fun rememberAmsPlaybackRatings(
+    song: Song,
+    queue: List<Song>,
+    queueIndex: Int,
+): CanonicalRatingDisplaySnapshot {
+    val snapshot = LocalCanonicalRatingDisplay.current
+    val references = remember(song, queue, queueIndex) {
+        // Never spend the native admission budget on hidden played history.
+        amsPlaybackRatingWindow(song, queue, queueIndex)
+    }
+    val projection = rememberAmsRatingRecordingIds(references, "player", playbackFocusId = song.videoId)
+    return remember(snapshot, references, projection) {
+        overlayAmsPlaybackRatings(snapshot, references, projection)
+    }
 }
 
 /** Counts aggregate evidence without retaining or logging catalog identifiers. */

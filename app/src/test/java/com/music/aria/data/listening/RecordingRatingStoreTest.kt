@@ -51,6 +51,29 @@ class RecordingRatingStoreTest {
     }
 
     @Test
+    fun presentationDistinguishesNativeClearFromNoDecisionAndFromALaterEdit() = runTest {
+        val listening = openDatabase(persistent = false)
+        try {
+            val dao = listening.recordingRatingDao()
+            val scoped = "apple_music_web:br:song:101"
+            assertTrue(dao.observeRatingPresentation().first().isEmpty())
+            dao.setRating(scoped, 5.0, 1L)
+            dao.setRating(RECORDING_A, 2.0, 2L)
+            assertEquals(mapOf(scoped to 5.0, RECORDING_A to 2.0),
+                dao.observeRatingPresentation().first().associate { it.recordingId to it.ratingValue })
+            dao.clearRating(RECORDING_A, 3L)
+            val clear = dao.observeRatingPresentation().first()
+            assertEquals(setOf(scoped, RECORDING_A), clear.map { it.recordingId }.toSet())
+            assertNull(clear.single { it.recordingId == RECORDING_A }.ratingValue)
+            dao.setRating(RECORDING_A, 4.5, 4L)
+            val edited = dao.observeRatingPresentation().first()
+            assertEquals(4.5, edited.single { it.recordingId == RECORDING_A }.ratingValue)
+        } finally {
+            listening.close()
+        }
+    }
+
+    @Test
     fun canonicalFeedbackEditorRevalidatesAvailabilityAndPreservesRoomHistory() = runTest {
         val clock = MutableClock(1_000L)
         val store = openStore(clock, persistent = true)

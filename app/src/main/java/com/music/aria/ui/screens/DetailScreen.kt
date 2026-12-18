@@ -1298,12 +1298,12 @@ internal fun DetailScreen(
                         },
                     ) { visibleIndex, originalIndex ->
                         val track = metadataTracks[originalIndex]
-                        val catalogTrackRating = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
-                            .byRecordingId[track.key.takeIf { it.startsWith("apple_music_web:") }]
-                        val localRecordingId = amsLocalRecordingIds[track.key]
-                        val trackRating = catalogTrackRating ?: localRecordingId?.let {
-                            com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
-                        } ?: amsRatingProjection.preparedByExternalId[track.key]
+                        val trackRating = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+                            .forVerifiedAmsRecording(
+                                track.key.takeIf { it.startsWith("apple_music_web:") },
+                                amsLocalRecordingIds[track.key],
+                                amsRatingProjection.preparedByExternalId[track.key],
+                            )
                         val playlist = page.type == BrowseType.PLAYLIST
                         val subtitle = if (playlist) track.credit?.takeIf { it.isNotBlank() }
                             else nativeMetadataAlbumTrackSubtitle(track, albumRowCredit.orEmpty())

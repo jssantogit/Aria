@@ -59,9 +59,11 @@ fun NativeSearchResultRow(
     fallbackRecordingRatingId: String? = null,
     preparedRating: RatingDisplay? = null,
 ) {
-    val ratings = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId
-    val rating = recordingRatingId?.let(ratings::get)
-        ?: fallbackRecordingRatingId?.let(ratings::get) ?: preparedRating
+    val ratings = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+    val rating = if (recordingRatingId?.startsWith("apple_music_web:") == true) {
+        ratings.forVerifiedAmsRecording(recordingRatingId, fallbackRecordingRatingId, preparedRating)
+    } else recordingRatingId?.let(ratings.byRecordingId::get)
+        ?: fallbackRecordingRatingId?.let(ratings.byRecordingId::get) ?: preparedRating
     // The same geometry, held capture and touch behavior as SongRow, but
     // without claiming a playable Song, rating or source-specific queue.
     NativeDetailTrackRowLayout(
