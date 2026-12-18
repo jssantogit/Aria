@@ -331,6 +331,10 @@ internal object BackupCenter {
                         "ratingsImported" to (ratingSummary?.imported ?: 0).toString(),
                         "ratingsCatalogPrepared" to (ratingSummary?.catalogPrepared ?: 0).toString(),
                         "ratingsCatalogPreviouslySaved" to (ratingSummary?.catalogAlreadyPrepared ?: 0).toString(),
+                        "ratingsCatalogLinked" to (ratingSummary?.catalogLinked ?: 0).toString(),
+                        "ratingsCatalogProtected" to (ratingSummary?.catalogProtected ?: 0).toString(),
+                        "ratingsCatalogPending" to (ratingSummary?.catalogPending ?: 0).toString(),
+                        "ratingsCatalogPreviouslyResolved" to (ratingSummary?.catalogPreviouslyResolved ?: 0).toString(),
                         "ratingsUnmatched" to (ratingSummary?.unmatched ?: 0).toString(),
                     ))
                     RestoreSummary(restored, failed, ratingSummary)

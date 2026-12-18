@@ -180,17 +180,19 @@ class BackupProgressComposeTest {
 
     @Test
     @Config(qualifiers = "pt-rBR")
-    fun restoreShowsAShortPluralCountWithoutClaimingLinks() {
-        showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 556, catalogPrepared = 3, catalogAlreadyPrepared = 553))
-        compose.onNodeWithText("556 avaliações guardadas.").assertExists()
+    fun restoreShowsActualLinkedAndPendingCounts() {
+        showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 556, catalogPrepared = 3,
+            catalogAlreadyPrepared = 553, catalogPending = 545, catalogLinked = 11))
+        compose.onNodeWithText("Catálogo: 11 vinculadas agora · 545 pendentes").assertExists()
         compose.onNodeWithText("Nenhuma avaliação vinculada.").assertDoesNotExist()
     }
 
     @Test
     @Config(qualifiers = "pt-rBR")
-    fun restoreShowsASingularCountForOnePreviouslySavedRating() {
-        showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 1, catalogAlreadyPrepared = 1))
-        compose.onNodeWithText("1 avaliação guardada.").assertExists()
+    fun restoreReplayCountsOnlyPendingAndNewLinksWithoutClaimingOldReceipts() {
+        showRatingsRestore(RatingsBackup.Summary(0, 0, 0, 1, catalogAlreadyPrepared = 1,
+            catalogPreviouslyResolved = 1))
+        compose.onNodeWithText("Catálogo: 0 vinculadas agora · 0 pendentes").assertExists()
     }
 
     @Test

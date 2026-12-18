@@ -1457,6 +1457,7 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">%1$d penilaian disimpan.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Katalog: %1$d baru ditautkan · %2$d tertunda</string>
     <string name="backup_restore_no_ratings_matched">Tidak ada penilaian yang ditautkan.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

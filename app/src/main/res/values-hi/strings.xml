@@ -1481,6 +1481,7 @@
         <item quantity="one">%1$d रेटिंग सहेजी गई।</item>
         <item quantity="other">%1$d रेटिंग सहेजी गईं।</item>
     </plurals>
+    <string name="backup_restore_catalog_result">कैटलॉग: %1$d नई लिंक · %2$d लंबित</string>
     <string name="backup_restore_no_ratings_matched">कोई रेटिंग लिंक नहीं हुई।</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

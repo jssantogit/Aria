@@ -1463,6 +1463,7 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">บันทึกคะแนนแล้ว %1$d รายการ</item>
     </plurals>
+    <string name="backup_restore_catalog_result">แค็ตตาล็อก: เชื่อมโยงใหม่ %1$d รายการ · รออยู่ %2$d รายการ</string>
     <string name="backup_restore_no_ratings_matched">ไม่มีคะแนนที่เชื่อมโยง</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

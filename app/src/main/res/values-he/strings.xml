@@ -1486,6 +1486,7 @@
         <item quantity="one">%1$d דירוג נשמר.</item>
         <item quantity="other">%1$d דירוגים נשמרו.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">קטלוג: %1$d קישורים חדשים · %2$d בהמתנה</string>
     <string name="backup_restore_no_ratings_matched">לא שויך אף דירוג.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

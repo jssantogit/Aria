@@ -1344,6 +1344,7 @@
         <item quantity="one">%1$d rating saved.</item>
         <item quantity="other">%1$d ratings saved.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Catalog: %1$d newly linked · %2$d pending</string>
     <string name="backup_restore_no_ratings_matched">No ratings linked.</string>
     <string name="backup_every_12_hours">Every 12 hours</string>
     <string name="backup_every_day">Every day</string>

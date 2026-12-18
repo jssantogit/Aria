@@ -1458,6 +1458,7 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">%1$d 件の評価を保存しました。</item>
     </plurals>
+    <string name="backup_restore_catalog_result">カタログ：新規リンク %1$d 件 · 保留 %2$d 件</string>
     <string name="backup_restore_no_ratings_matched">紐付けられた評価はありません。</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

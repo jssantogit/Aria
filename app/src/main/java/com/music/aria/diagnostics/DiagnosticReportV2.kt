@@ -205,8 +205,17 @@ private val amsPlaylistRatingCounts = mapOf(
         "publicTracks", "nominatedAlbums", "completeAlbums", "promotedRatings", "protectedRatings",
     ),
     "smart_playlist_ams_preview_v1" to setOf("cachedTracks", "identityChecks", "nativeRatingRows",
-        "nativeRatingInputs", "metadataRequested", "metadataReturned"),
+        "nativeRatingInputs", "metadataRequested", "metadataReturned", "matchedTracks"),
+    "ratings_backup_v1" to setOf("catalogLinked", "catalogProtected", "catalogPending",
+        "catalogPreviouslyResolved", "admittedAlbums", "ratingsCatalogLinked", "ratingsCatalogProtected",
+        "ratingsCatalogPending", "ratingsCatalogPreviouslyResolved"),
 )
+private val amsPlaylistEvaluationStates = setOf("started", "no_candidates", "no_matches", "evaluated", "source",
+    "budget", "cross_source_reference", "listening_sort")
+private val amsRestoreCatalogReasons = setOf("already_processed", "no_pending_in_restore",
+    "restore_evidence_limit", "source_not_admitted", "source_changed", "catalog_evidence_limit",
+    "no_verified_album_inventory", "linked", "protected", "no_unique_verified_match", "proof_unavailable")
+
 private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
 
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
@@ -215,7 +224,11 @@ internal fun catalogDecisionAttributes(line: String, eventName: String): Map<Str
         return typedAttributePattern.findAll(line).mapNotNull { field ->
             val key = field.groupValues[1]
             val value = field.groupValues[2]
-            if (key in keys && value.toIntOrNull()?.let { it >= 0 } == true) key to value else null
+            val allowed = (key in keys && value.toIntOrNull()?.let { it >= 0 } == true) ||
+                (eventName == "smart_playlist_ams_preview_v1" && key == "state" && value in amsPlaylistEvaluationStates) ||
+                (eventName == "ratings_backup_v1" && ((key == "catalogReason" && value in amsRestoreCatalogReasons) ||
+                    (key == "stage" && value in setOf("catalog_link", "restore_complete"))))
+            if (allowed) key to value else null
         }.toMap()
     }
     if (eventName == AMS_RATING_PROJECTION_EVENT) {

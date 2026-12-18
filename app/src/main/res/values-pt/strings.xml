@@ -1469,6 +1469,7 @@
         <item quantity="one">%1$d avaliação guardada.</item>
         <item quantity="other">%1$d avaliações guardadas.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Catálogo: %1$d vinculadas agora · %2$d pendentes</string>
     <string name="backup_restore_no_ratings_matched">Nenhuma avaliação vinculada.</string>
     <string name="backup_every_12_hours">A cada 12 horas</string>
     <string name="backup_every_day">Diariamente</string>

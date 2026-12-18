@@ -1450,6 +1450,7 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">已保存 %1$d 条评分。</item>
     </plurals>
+    <string name="backup_restore_catalog_result">目录：本次关联 %1$d 项 · 待关联 %2$d 项</string>
     <string name="backup_restore_no_ratings_matched">没有已关联的评分。</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

@@ -9,6 +9,7 @@ import com.music.aria.data.catalog.UnifiedLocalCatalogIndex
 import com.music.aria.data.LocalMediaRepository
 import com.music.aria.data.listening.CanonicalEntityRatingEntity
 import com.music.aria.data.listening.ListeningEventDatabase
+import com.music.aria.data.listening.PreparedCatalogRating
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,6 +30,10 @@ internal object RatingsBackup {
         val unmatched: Int,
         val catalogPrepared: Int = 0,
         val catalogAlreadyPrepared: Int = 0,
+        val catalogPending: Int = 0,
+        val catalogLinked: Int = 0,
+        val catalogProtected: Int = 0,
+        val catalogPreviouslyResolved: Int = 0,
     )
 
     fun suggestedName() = "aria-ratings-${LocalDate.now()}.json"
@@ -56,6 +61,9 @@ internal object RatingsBackup {
         operationId: String = "internal",
         catalog: CanonicalCatalogDatabase = CanonicalCatalogDatabase.get(context),
         listening: ListeningEventDatabase = ListeningEventDatabase.get(context),
+        linkCatalog: suspend (Set<Pair<String, String>>) -> AmsRestoreLinkResult = { keys ->
+            linkAmsRatingsDuringRestore(context, catalog, listening, keys)
+        },
     ): Summary {
         val hasStoragePermission = LocalMediaRepository.hasStoragePermission(context)
         val indexWasComplete = UnifiedLocalCatalogIndex.isComplete()
@@ -81,7 +89,45 @@ internal object RatingsBackup {
             "indexState" to if (rows.isEmpty()) "empty" else "available",
         ))
         val index = RatingsBackupFormat.LocalIndex(rows)
-        return apply(listening, parsed, index, operationId = operationId)
+        val prepared = catalogEvidence(parsed)
+        val persisted = apply(listening, parsed, index, operationId = operationId, pending = prepared)
+        if (prepared.isEmpty()) {
+            if (parsed.symfonium) diagnostic(operationId, "catalog_link", mapOf(
+                "catalogReason" to "no_pending_in_restore", "catalogLinked" to "0", "catalogPending" to "0",
+            ))
+            return persisted
+        }
+        val keys = prepared.mapTo(hashSetOf()) { it.matchKey to it.pathKey }
+        val linked = if (persisted.catalogPending == 0) AmsRestoreLinkResult(reason = "already_processed")
+            else try {
+                linkCatalog(keys)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Optional proof cannot undo a successful component restore.
+                // Exception messages may contain private source data.
+                AmsRestoreLinkResult(reason = "proof_unavailable")
+            }
+        // The album route could concurrently settle a note after local preparation.
+        // Count live outcomes by exact receipts for this archive only; do not
+        // present a protected/CLEAR receipt as a newly saved rating.
+        val pendingAfter = if (keys.size <= 1_500) listening.withTransaction {
+            val dao = listening.preparedCatalogRatingDao()
+            val processed = keys.map { it.first }.distinct().chunked(400)
+                .flatMap { dao.receiptsByKeys(it) }.count { (it.matchKey to it.pathKey) in keys }
+            keys.size - processed
+        } else (persisted.catalogPending - linked.linked - linked.protected).coerceAtLeast(0)
+        val result = persisted.copy(catalogLinked = linked.linked, catalogProtected = linked.protected,
+            catalogPending = pendingAfter)
+        diagnostic(operationId, "catalog_link", mapOf(
+            "catalogReason" to linked.reason,
+            "admittedAlbums" to linked.admittedAlbums.toString(),
+            "catalogLinked" to result.catalogLinked.toString(),
+            "catalogProtected" to result.catalogProtected.toString(),
+            "catalogPending" to result.catalogPending.toString(),
+            "catalogPreviouslyResolved" to result.catalogPreviouslyResolved.toString(),
+        ))
+        return result
     }
 
     internal suspend fun snapshot(
@@ -132,6 +178,7 @@ internal object RatingsBackup {
         index: RatingsBackupFormat.LocalIndex,
         now: Long = System.currentTimeMillis(),
         operationId: String = "internal",
+        pending: List<PreparedCatalogRating> = catalogEvidence(parsed),
     ): Summary {
         val reasons = mutableMapOf<String, Int>()
         val resolved = parsed.ratings.mapNotNull { rating ->
@@ -149,17 +196,10 @@ internal object RatingsBackup {
             "parseReasons" to parsed.unsupportedReasons.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" },
         ))
         if (operationId != "internal") Log.i(TAG, "op=$operationId phase=resolution input=${parsed.ratings.size} resolved=${resolved.size} unmatched=$unmatched unsupported=${parsed.unsupported} reasons=${parsed.unsupportedReasons}")
-        val catalogCandidates = if (parsed.symfonium) parsed.ratings.mapNotNull { entry ->
-            if (entry.type != "RECORDING") null else entry.paths.singleOrNull()?.let {
-                SymfoniumCatalogRatingEvidence.fromVerifiedPath(it, entry.value)
-            }
-        } else emptyList()
-        // Conflicting snapshots of the same verified source path must not
-        // select a rating by arrival order within one backup.
-        val pending = catalogCandidates.groupBy { it.matchKey to it.pathKey }.values
-            .mapNotNull { it.distinct().singleOrNull() }
         var catalogPrepared = 0
         var catalogAlreadyPrepared = 0
+        var catalogPending = 0
+        var catalogPreviouslyResolved = 0
         var imported = 0
         var unchanged = 0
         var conflicts = 0
@@ -175,6 +215,8 @@ internal object RatingsBackup {
                 val inserted = if (fresh.isEmpty()) emptyList() else preparedDao.insert(fresh)
                 catalogPrepared = inserted.count { it != -1L }
                 catalogAlreadyPrepared = pending.size - catalogPrepared
+                catalogPending = fresh.size
+                catalogPreviouslyResolved = pending.size - fresh.size
             }
             if (parsed.symfonium && parsed.preparedCatalogReleases.isNotEmpty()) {
                 listening.preparedCatalogReleaseDao().upsert(parsed.preparedCatalogReleases)
@@ -204,7 +246,8 @@ internal object RatingsBackup {
                 }
             }
         }
-        val summary = Summary(imported, unchanged, conflicts, unmatched, catalogPrepared, catalogAlreadyPrepared)
+        val summary = Summary(imported, unchanged, conflicts, unmatched, catalogPrepared, catalogAlreadyPrepared,
+            catalogPending = catalogPending, catalogPreviouslyResolved = catalogPreviouslyResolved)
         diagnostic(operationId, "persistence", mapOf(
             "imported" to summary.imported.toString(), "unchanged" to summary.unchanged.toString(),
             "conflicts" to summary.conflicts.toString(), "unmatched" to summary.unmatched.toString(),
@@ -212,6 +255,18 @@ internal object RatingsBackup {
         ))
         if (operationId != "internal") Log.i(TAG, "op=$operationId phase=persistence imported=${summary.imported} unchanged=${summary.unchanged} conflicts=${summary.conflicts} unmatched=${summary.unmatched}")
         return summary
+    }
+
+    private fun catalogEvidence(parsed: ParsedRatings): List<PreparedCatalogRating> {
+        val catalogCandidates = if (parsed.symfonium) parsed.ratings.mapNotNull { entry ->
+            if (entry.type != "RECORDING") null else entry.paths.singleOrNull()?.let {
+                SymfoniumCatalogRatingEvidence.fromVerifiedPath(it, entry.value)
+            }
+        } else emptyList()
+        // Conflicting snapshots of the same verified source path must not
+        // select a rating by arrival order within one backup.
+        return catalogCandidates.groupBy { it.matchKey to it.pathKey }.values
+            .mapNotNull { it.distinct().singleOrNull() }
     }
 
     private fun diagnostic(operationId: String, stage: String, values: Map<String, String>) {

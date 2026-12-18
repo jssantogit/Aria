@@ -180,9 +180,9 @@ class RatingsBackupRoomTest {
             val parsed = RatingsBackupFormat.decode(backup)
             assertTrue(catalog.catalogDao().ratingBackupLocalRows().isEmpty())
             val restored = RatingsBackup.restore(context, parsed, catalog = catalog, listening = listening)
-            assertEquals(RatingsBackup.Summary(0, 0, 0, 1, catalogPrepared = 1), restored)
+            assertEquals(RatingsBackup.Summary(0, 0, 0, 1, catalogPrepared = 1, catalogPending = 1), restored)
             val reimport = RatingsBackup.restore(context, parsed, catalog = catalog, listening = listening)
-            assertEquals(RatingsBackup.Summary(0, 0, 0, 1, catalogAlreadyPrepared = 1), reimport)
+            assertEquals(RatingsBackup.Summary(0, 0, 0, 1, catalogAlreadyPrepared = 1, catalogPending = 1), reimport)
 
             // The AMS native album endpoint may omit the song's albumName
             // because the containing edition supplies it. Exercise its real

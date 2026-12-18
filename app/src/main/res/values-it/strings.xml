@@ -1420,6 +1420,7 @@
         <item quantity="one">%1$d valutazione salvata.</item>
         <item quantity="other">%1$d valutazioni salvate.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Catalogo: %1$d nuovi collegamenti · %2$d in attesa</string>
     <string name="backup_restore_no_ratings_matched">Nessuna valutazione associata.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

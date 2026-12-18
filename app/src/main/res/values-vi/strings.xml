@@ -1397,6 +1397,7 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">Đã lưu %1$d lượt đánh giá.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Danh mục: %1$d mới liên kết · %2$d đang chờ</string>
     <string name="backup_restore_no_ratings_matched">Không có đánh giá nào được liên kết.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

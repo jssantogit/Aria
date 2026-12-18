@@ -1523,6 +1523,7 @@
         <item quantity="many">Zapisano %1$d ocen.</item>
         <item quantity="other">Zapisane oceny: %1$d.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Katalog: %1$d nowych powiązań · %2$d oczekuje</string>
     <string name="backup_restore_no_ratings_matched">Nie powiązano żadnej oceny.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

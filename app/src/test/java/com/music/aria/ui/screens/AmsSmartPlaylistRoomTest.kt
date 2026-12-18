@@ -1,6 +1,8 @@
 package com.music.aria.ui.screens
 
+import android.Manifest
 import android.app.Application
+import com.music.aria.data.LocalMediaRepository
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.music.aria.data.catalog.AmsSmartPlaylistCatalog
@@ -25,6 +27,8 @@ import com.music.aria.data.stats.PortableRating
 import com.music.aria.data.stats.RatingsBackup
 import com.music.aria.data.stats.RatingsBackupFormat
 import com.music.aria.data.stats.SymfoniumCatalogRatingEvidence
+import com.music.aria.data.stats.linkAmsRatingsDuringRestore
+import java.net.URLEncoder
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -40,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 
@@ -249,6 +254,95 @@ class AmsSmartPlaylistRoomTest {
         assertFalse(SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ANY, listOf(positive, missing)).requiresCurrentNativeRating())
         assertFalse(SmartPlaylistRule.Not(positive).requiresCurrentNativeRating())
         assertFalse(missing.requiresCurrentNativeRating())
+    }
+
+    private fun restoreDocument(vararg songs: Pair<String, Int>): ParsedRatings {
+        val json = songs.joinToString(",") { (path, score) ->
+            val safId = URLEncoder.encode("primary:$path", "UTF-8").replace("+", "%20")
+            """{"file":"$path","externalId":"content://com.android.externalstorage.documents/tree/primary%3AMusic/document/$safId","userRating":$score}"""
+        }
+        return RatingsBackupFormat.decode("""[{"providerId":6,"providerUuid":"fixture-restore",
+           "songs":[$json],"albums":[],"artists":[],"genres":[]}]""")
+    }
+
+    @Test fun coldRestoreUsesOnlyVerifiedCatalogInventoryThenNativePlaylistNeedsNoBrowsingOrNetwork() = runTest {
+        shadowOf(context).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        assertFalse(LocalMediaRepository.hasStoragePermission(context))
+        val catalogDb = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        try {
+            val index = AmsSmartPlaylistCatalog(catalogDb, access) { 42L }
+            val album = album()
+            val clear = album.tracks[2].scopedId
+            listening.recordingRatingDao().setRating(clear, 3.0, 1)
+            listening.recordingRatingDao().clearRating(clear, 2)
+            val parsed = restoreDocument(
+                "$archiveFolder/01 Island.mp3" to 10, "$archiveFolder/02 Mountain.mp3" to 8,
+                "$archiveFolder/03 Baseline.mp3" to 10,
+                "Music/Example/K-pop/Fixture Artist/Absent Release/01 Not observed.mp3" to 10,
+            )
+            suspend fun restore() = RatingsBackup.restore(context, parsed, catalog = catalogDb, listening = listening,
+                linkCatalog = { keys -> linkAmsRatingsDuringRestore(context, catalogDb, listening, keys, index,
+                    currentGate = access::currentGateOrNull) })
+            suspend fun preview() = previewAmsSmartPlaylist(context, query, index, listening, catalogDb,
+                currentGate = access::currentGateOrNull,
+                activeSample = { error("No discovery in a rating playlist") },
+                ratedMetadataReader = { _, _, _, allowNetwork ->
+                    assertFalse(allowNetwork)
+                    emptyMap()
+                },
+                allowRatingDiscovery = false,
+            )
+            assertTrue(catalogDb.catalogDao().ratingBackupLocalRows().isEmpty())
+            assertTrue(listening.recordingRatingDao().ratedRecordings(100).isEmpty())
+            assertTrue(preview().isEmpty())
+
+            // Independent provider ingestion supplied an already verified local album.
+            // No album is opened or requested by this restore or by its playlist.
+            index.remember(album)
+            val restored = restore()
+            assertEquals(2, restored.catalogLinked)
+            assertEquals(1, restored.catalogProtected)
+            assertEquals(1, restored.catalogPending)
+            assertEquals(0, restored.imported)
+            assertEquals(4.0, listening.recordingRatingDao().current(album.tracks[1].scopedId)?.ratingValue)
+            assertNull(listening.recordingRatingDao().current(clear))
+            assertEquals(album.tracks.first().scopedId, preview().single().ratingId)
+            val again = restore()
+            assertEquals(0, again.catalogLinked)
+            assertEquals(1, again.catalogPending)
+            assertEquals(3, again.catalogPreviouslyResolved)
+            assertEquals(1, listening.recordingRatingDao().history(album.tracks.first().scopedId).size)
+        } finally { listening.close(); catalogDb.close() }
+    }
+
+    @Test fun emptyCatalogLeavesPendingAndAnIndependentKnownGroupCanLaterLinkWhileCollisionStaysPending() = runTest {
+        val catalogDb = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        try {
+            val index = AmsSmartPlaylistCatalog(catalogDb, access) { 42L }
+            val original = album()
+            val competing = original.copy(identity = original.identity.copy(id = "34"),
+                tracks = original.tracks.map { it.copy(id = (it.id.toInt() + 100).toString(), albumId = "34") })
+            val other = original.copy(identity = original.identity.copy(id = "35", title = "Independent Release",
+                trackCount = 1), tracks = listOf(original.tracks.first().copy(id = "304", albumId = "35",
+                albumName = "Independent Release", title = "Only Track")))
+            val parsed = restoreDocument("$archiveFolder/01 Island.mp3" to 10,
+                "Music/Example/K-pop/Fixture Artist/Independent Release/01 Only Track.mp3" to 10)
+            var reason = ""
+            suspend fun restore() = RatingsBackup.restore(context, parsed, catalog = catalogDb, listening = listening,
+                linkCatalog = { keys -> linkAmsRatingsDuringRestore(context, catalogDb, listening, keys, index,
+                    currentGate = access::currentGateOrNull).also { reason = it.reason } })
+            assertEquals(2, restore().catalogPending)
+            assertEquals("no_verified_album_inventory", reason)
+            listOf(original, competing, other).forEach { index.remember(it) }
+            val rescanned = restore()
+            assertEquals(1, rescanned.catalogLinked)
+            assertEquals(1, rescanned.catalogPending)
+            assertNull(listening.recordingRatingDao().current(original.tracks.first().scopedId))
+            assertNull(listening.recordingRatingDao().current(competing.tracks.first().scopedId))
+            assertEquals(5.0, listening.recordingRatingDao().current(other.tracks.single().scopedId)?.ratingValue)
+        } finally { listening.close(); catalogDb.close() }
     }
 
     @Test fun receiptAndNativeWriteRollbackTogetherAndManualWinsAfterProof() = runTest {

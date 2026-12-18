@@ -1482,6 +1482,7 @@
         <item quantity="one">%1$d note enregistrée.</item>
         <item quantity="other">%1$d notes enregistrées.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Catalogue : %1$d nouvelles associations · %2$d en attente</string>
     <string name="backup_restore_no_ratings_matched">Aucune note associée.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>

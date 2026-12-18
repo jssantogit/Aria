@@ -1481,6 +1481,7 @@
         <item quantity="one">%1$d Bewertung gespeichert.</item>
         <item quantity="other">%1$d Bewertungen gespeichert.</item>
     </plurals>
+    <string name="backup_restore_catalog_result">Katalog: %1$d neu verknüpft · %2$d ausstehend</string>
     <string name="backup_restore_no_ratings_matched">Keine Bewertungen zugeordnet.</string>
 
     <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
