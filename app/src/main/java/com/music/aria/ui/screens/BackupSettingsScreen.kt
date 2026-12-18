@@ -1,5 +1,8 @@
 package com.music.aria.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.provider.DocumentsContract
 import android.text.format.DateFormat
@@ -66,6 +69,7 @@ import com.music.aria.data.stats.BackupCenter
 import com.music.aria.data.stats.BackupComponent
 import com.music.aria.data.stats.BackupSource
 import com.music.aria.data.stats.PreparedBackup
+import com.music.aria.data.stats.AmsRestoreSearchProgress
 import com.music.aria.ui.components.ChoiceAlert
 import com.music.aria.ui.components.ConfirmationAlert
 import com.music.aria.ui.components.LocalNeutralOverlayHazeState
@@ -77,6 +81,12 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import java.util.Date
 
+private tailrec fun Context.backupHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> if (baseContext === this) null else baseContext.backupHostActivity()
+    else -> null
+}
+
 @Composable
 internal fun BackupSettingsContent(
     section: SettingsSection,
@@ -87,6 +97,23 @@ internal fun BackupSettingsContent(
     if (section == SettingsSection.BACKUP_AUTOMATIC_CONFIG) {
         AutomaticBackupConfiguration { navigate(SettingsSection.BACKUP) }
         return
+    }
+    if (section == SettingsSection.BACKUP_RESTORE) {
+        val activity = LocalContext.current.backupHostActivity()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle, transfer) {
+            fun stopOnLeave() {
+                if (activity?.isChangingConfigurations != true) transfer.leaveAmsRestoreSurface()
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) stopOnLeave()
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                stopOnLeave()
+            }
+        }
     }
     val state by transfer.state.collectAsStateWithLifecycle()
     var confirmRestore by remember { mutableStateOf(false) }
@@ -136,7 +163,11 @@ internal fun BackupSettingsContent(
     val progress = state.progress?.takeIf { state.operation == operation }
     LaunchedEffect(progress != null) { if (progress != null) scrollToProgress() }
     if (progress != null) {
-        BackupTransferProgress(progress, state.restore) {
+        BackupTransferProgress(
+            progress, state.restore, amsRestoreProgress = state.amsRestoreProgress,
+            onStopAmsSearch = transfer::stopAmsRestoreSearch,
+            amsSearchStopRequested = state.amsSearchStopRequested,
+        ) {
             if (transfer.finish()) navigate(SettingsSection.BACKUP)
         }
         return
@@ -179,6 +210,26 @@ internal fun BackupSettingsContent(
         )
         BackupComponentSelection(file.available, state.selectedMask, transfer::select, state.busy, file)
         val selected = BackupComponent.selection(state.selectedMask).intersect(file.available)
+        if (state.canOfferAmsSearch) {
+            val label = stringResource(R.string.backup_restore_ams_search)
+            SettingsGroup(topSpacing = 0.dp) {
+                SettingsRow(
+                    title = label,
+                    enabled = !state.busy,
+                    reserveIconSpace = false,
+                    trailing = {
+                        Switch(
+                            checked = state.searchUnknownAmsReleases,
+                            onCheckedChange = transfer::selectAmsSearch,
+                            enabled = !state.busy,
+                            colors = appleSettingsSwitchColors(),
+                            modifier = Modifier.testTag("backup-restore-ams-search")
+                                .semantics { contentDescription = label },
+                        )
+                    },
+                )
+            }
+        }
         val replacesData = selected.any { it.replacesData }
         BackupAction(
             label = stringResource(R.string.backup_restore_title),
@@ -434,6 +485,9 @@ internal fun BackupComponentSelection(
 internal fun BackupTransferProgress(
     progress: BackupProgress<BackupComponent>,
     restore: BackupCenter.RestoreSummary? = null,
+    amsRestoreProgress: AmsRestoreSearchProgress? = null,
+    onStopAmsSearch: (() -> Unit)? = null,
+    amsSearchStopRequested: Boolean = false,
     onDone: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -517,6 +571,21 @@ internal fun BackupTransferProgress(
                 failed = state == BackupItemState.FAILED,
                 modifier = Modifier.testTag("backup-status-${component.name}"),
             )
+        }
+    }
+    if (!progress.finished && progress.items[BackupComponent.RATINGS] == BackupItemState.RUNNING) {
+        amsRestoreProgress?.takeIf { it.total > 0 && it.checked in 0..it.total }?.let { counts ->
+            BackupNotice(
+                stringResource(R.string.backup_restore_ams_progress, counts.checked, counts.total),
+                Modifier.testTag("backup-restore-ams-progress"),
+            )
+            if (onStopAmsSearch != null) {
+                TextButton(
+                    onClick = onStopAmsSearch,
+                    enabled = !amsSearchStopRequested,
+                    modifier = Modifier.testTag("backup-stop-ams-search"),
+                ) { Text(stringResource(R.string.backup_stop_ams_search)) }
+            }
         }
     }
     if (progress.finished) {

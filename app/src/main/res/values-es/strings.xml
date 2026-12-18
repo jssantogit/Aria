@@ -1453,6 +1453,9 @@
         <item quantity="one">Se guardó %1$d valoración.</item>
         <item quantity="other">Se guardaron %1$d valoraciones.</item>
     </plurals>
+    <string name="backup_stop_ams_search">Detener búsqueda</string>
+    <string name="backup_restore_ams_progress">Apple Music: %1$d/%2$d</string>
+    <string name="backup_restore_ams_search">Buscar en Apple Music (enviar solo nombres de artistas y álbumes)</string>
     <string name="backup_restore_catalog_result">Catálogo: %1$d nuevas vinculaciones · %2$d pendientes</string>
     <string name="backup_restore_no_ratings_matched">No se vinculó ninguna valoración.</string>
 

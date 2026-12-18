@@ -1463,6 +1463,9 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">บันทึกคะแนนแล้ว %1$d รายการ</item>
     </plurals>
+    <string name="backup_stop_ams_search">หยุดค้นหา</string>
+    <string name="backup_restore_ams_progress">Apple Music: %1$d/%2$d</string>
+    <string name="backup_restore_ams_search">ค้นหาใน Apple Music (ส่งเฉพาะชื่อศิลปินและอัลบั้ม)</string>
     <string name="backup_restore_catalog_result">แค็ตตาล็อก: เชื่อมโยงใหม่ %1$d รายการ · รออยู่ %2$d รายการ</string>
     <string name="backup_restore_no_ratings_matched">ไม่มีคะแนนที่เชื่อมโยง</string>
 

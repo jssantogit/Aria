@@ -37,6 +37,7 @@ internal object SymfoniumCatalogRatingEvidence {
         val artist: String,
         val album: String,
         val tracks: List<TrackPosition>,
+        val ratedKeys: Set<Pair<String, String>> = emptySet(),
     ) {
         override fun toString(): String = "PlaylistHint(tracks=${tracks.size})"
     }
@@ -51,7 +52,11 @@ internal object SymfoniumCatalogRatingEvidence {
                 .sortedWith(compareBy({ it.disc }, { it.track }))
             if (tracks.distinctBy { it.disc to it.track }.size != tracks.size ||
                 tracks.any { matchKey(it.title, first.artist, first.album) == null }) return@mapNotNull null
-            PlaylistHint(first.artist, first.album, tracks)
+            val keys = rows.zip(files).mapNotNullTo(hashSetOf()) { (row, file) ->
+                if (!file.second) null else matchKey(row.title, row.artist, row.album)?.let { it to row.pathKey }
+            }
+            if (keys.isEmpty()) return@mapNotNull null
+            PlaylistHint(first.artist, first.album, tracks, keys)
         }.groupBy { identityText(it.artist) to identityText(it.album) }.values.mapNotNull { it.singleOrNull() }
 
     private fun folderOf(path: String): String {

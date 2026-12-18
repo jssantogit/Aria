@@ -1481,6 +1481,9 @@
         <item quantity="one">%1$d रेटिंग सहेजी गई।</item>
         <item quantity="other">%1$d रेटिंग सहेजी गईं।</item>
     </plurals>
+    <string name="backup_stop_ams_search">खोज रोकें</string>
+    <string name="backup_restore_ams_progress">Apple Music: %1$d/%2$d</string>
+    <string name="backup_restore_ams_search">Apple Music में खोजें (केवल कलाकार और एल्बम के नाम भेजें)</string>
     <string name="backup_restore_catalog_result">कैटलॉग: %1$d नई लिंक · %2$d लंबित</string>
     <string name="backup_restore_no_ratings_matched">कोई रेटिंग लिंक नहीं हुई।</string>
 

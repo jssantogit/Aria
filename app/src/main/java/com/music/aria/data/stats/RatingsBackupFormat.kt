@@ -34,6 +34,9 @@ internal data class ParsedRatings(
     val unsupportedReasons: Map<String, Int> = emptyMap(),
     val symfonium: Boolean = false,
     val preparedCatalogReleases: List<com.music.aria.data.listening.PreparedCatalogRelease> = emptyList(),
+    // Transient hints are derived only from independently verified SAF paths.
+    // ParsedRatings is never serialized to a preference, log, or worker.
+    val onlineReleaseHints: List<SymfoniumCatalogRatingEvidence.PlaylistHint> = emptyList(),
 )
 internal data class RatingTarget(val type: String, val id: String)
 
@@ -97,6 +100,7 @@ internal object RatingsBackupFormat {
         val ratings = mutableListOf<PortableRating>()
         var unsupported = 0
         val verifiedSongPaths = mutableSetOf<String>()
+        val verifiedRatedPaths = mutableSetOf<String>()
         val reasons = mutableMapOf<String, Int>()
         fun reject(reason: String) { unsupported++; reasons[reason] = (reasons[reason] ?: 0) + 1 }
         for (element in providers) {
@@ -119,7 +123,10 @@ internal object RatingsBackupFormat {
                 val path = symfoniumPath(song)
                 if (path == null) reject("song_path_unverifiable")
                 else if (!validScore(value)) reject("song_rating_invalid")
-                else ratings += PortableRating("RECORDING", value, paths = listOf(path))
+                else {
+                    ratings += PortableRating("RECORDING", value, paths = listOf(path))
+                    if (paths.size == allSongs.size) verifiedRatedPaths += path
+                }
             }
             val albumTitleCounts = albums.mapNotNull {
                 it.string("externalId")?.substringBefore('/')?.let(::titleKey)
@@ -145,7 +152,10 @@ internal object RatingsBackupFormat {
             require(ratings.size + unsupported <= MAX_RATINGS) { "Too many ratings" }
         }
         return ParsedRatings(ratings, unsupported, reasons, symfonium = true,
-            preparedCatalogReleases = SymfoniumCatalogRatingEvidence.prepareReleases(verifiedSongPaths))
+            preparedCatalogReleases = SymfoniumCatalogRatingEvidence.prepareReleases(verifiedSongPaths),
+            onlineReleaseHints = if (verifiedSongPaths.size in 1..1_500)
+                SymfoniumCatalogRatingEvidence.playlistHints(verifiedSongPaths.map { it to (it in verifiedRatedPaths) })
+            else emptyList())
     }
 
     private fun symfoniumScore(entry: JsonObject): Double? {

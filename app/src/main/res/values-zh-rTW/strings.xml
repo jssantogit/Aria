@@ -1450,6 +1450,9 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">已儲存 %1$d 筆評分。</item>
     </plurals>
+    <string name="backup_stop_ams_search">停止搜尋</string>
+    <string name="backup_restore_ams_progress">Apple Music: %1$d/%2$d</string>
+    <string name="backup_restore_ams_search">在 Apple Music 中搜尋（僅傳送藝人與專輯名稱）</string>
     <string name="backup_restore_catalog_result">目錄：本次連結 %1$d 項 · 待連結 %2$d 項</string>
     <string name="backup_restore_no_ratings_matched">沒有已連結的評分。</string>
 

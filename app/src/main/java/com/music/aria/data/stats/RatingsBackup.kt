@@ -130,6 +130,52 @@ internal object RatingsBackup {
         return result
     }
 
+    internal suspend fun finishOptInCatalogSearch(
+        context: Context,
+        parsed: ParsedRatings,
+        local: Summary,
+        operationId: String,
+        onProgress: (AmsRestoreSearchProgress) -> Unit,
+        catalog: CanonicalCatalogDatabase = CanonicalCatalogDatabase.get(context),
+        listening: ListeningEventDatabase = ListeningEventDatabase.get(context),
+        searchCatalog: suspend (Set<Pair<String, String>>) -> AmsOnlineRestoreResult = { keys ->
+            linkUnknownAmsRatingsDuringRestore(context, parsed, keys, catalog, listening, onProgress)
+        },
+    ): Summary {
+        if (!parsed.symfonium || local.catalogPending == 0) return local
+        val keys = catalogEvidence(parsed).mapTo(hashSetOf()) { it.matchKey to it.pathKey }
+        val remote = try {
+            searchCatalog(keys)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Local preparation was already committed; no provider failure
+            // turns it into a failed restore or leaks a search term in logs.
+            AmsOnlineRestoreResult(reason = "proof_unavailable")
+        }
+        val pending = try {
+            if (keys.size <= 1_500) listening.withTransaction {
+                val consumed = keys.map { it.first }.distinct().chunked(400)
+                    .flatMap { listening.preparedCatalogRatingDao().receiptsByKeys(it) }
+                    .count { (it.matchKey to it.pathKey) in keys }
+                keys.size - consumed
+            } else local.catalogPending
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            (local.catalogPending - remote.linked - remote.protected).coerceAtLeast(0)
+        }
+        val result = local.copy(catalogLinked = local.catalogLinked + remote.linked,
+            catalogProtected = local.catalogProtected + remote.protected, catalogPending = pending)
+        diagnostic(operationId, "catalog_online_link", mapOf(
+            "onlineReason" to remote.reason, "catalogGroupsSearched" to remote.searched.toString(),
+            "catalogGroupsChecked" to remote.checked.toString(), "catalogGroupsTotal" to remote.total.toString(),
+            "catalogLinked" to result.catalogLinked.toString(), "catalogProtected" to result.catalogProtected.toString(),
+            "catalogPending" to result.catalogPending.toString(),
+        ))
+        return result
+    }
+
     internal suspend fun snapshot(
         listening: ListeningEventDatabase,
         index: RatingsBackupFormat.LocalIndex,

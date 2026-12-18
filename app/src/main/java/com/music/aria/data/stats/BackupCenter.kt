@@ -8,6 +8,11 @@ import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.data.listening.SmartPlaylistDefinitionDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -280,6 +285,9 @@ internal object BackupCenter {
         context: Context,
         prepared: PreparedBackup,
         selected: Set<BackupComponent>,
+        searchUnknownAmsReleases: Boolean = false,
+        onAmsRestoreProgress: (AmsRestoreSearchProgress) -> Unit = {},
+        stopAmsRestoreSearch: Deferred<Unit>? = null,
         onComponentStarted: (BackupComponent) -> Unit = {},
         onComponentResult: (BackupComponent, Boolean) -> Unit = { _, _ -> },
     ): RestoreSummary =
@@ -296,11 +304,14 @@ internal object BackupCenter {
                     .entries.joinToString(",") { "${it.key}:${it.value}" },
             ))
             operations.withLock {
-                // A confirmed restore should not stop halfway because the page closes.
+                val onlineOptIn = searchUnknownAmsReleases && prepared.source == BackupSource.SYMFONIUM &&
+                    BackupComponent.RATINGS in selected
+                val restored = linkedSetOf<BackupComponent>()
+                val failed = linkedSetOf<BackupComponent>()
+                var ratingSummary: RatingsBackup.Summary? = null
+                // Only local confirmed writes are noncancellable. An optional
+                // provider lookup must never continue after leaving the restore.
                 withContext(NonCancellable) {
-                    val restored = linkedSetOf<BackupComponent>()
-                    val failed = linkedSetOf<BackupComponent>()
-                    var ratingSummary: RatingsBackup.Summary? = null
                     for (component in selected) {
                         onComponentStarted(component)
                         val result = attempt {
@@ -322,23 +333,50 @@ internal object BackupCenter {
                             android.util.Log.w("RatingsBackup", "op=$operationId phase=restore_component_failed component=${component.name} error=${failure.javaClass.simpleName}")
                             failed += component
                         })
-                        onComponentResult(component, result.isSuccess)
+                        if (!(component == BackupComponent.RATINGS && onlineOptIn && result.isSuccess &&
+                            (ratingSummary?.catalogPending ?: 0) > 0)) onComponentResult(component, result.isSuccess)
                     }
-                    android.util.Log.i("RatingsBackup", "op=$operationId phase=restore_complete ratingsImported=${ratingSummary?.imported ?: 0} ratingsUnmatched=${ratingSummary?.unmatched ?: 0} ratingsConflicts=${ratingSummary?.conflicts ?: 0}")
-                    Diagnostics.event(category = DiagnosticCategory.DATABASE, name = "ratings_backup_v1", metadata = mapOf(
-                        "operationId" to operationId, "stage" to "restore_complete",
-                        "restoredComponents" to restored.size.toString(), "failedComponents" to failed.size.toString(),
-                        "ratingsImported" to (ratingSummary?.imported ?: 0).toString(),
-                        "ratingsCatalogPrepared" to (ratingSummary?.catalogPrepared ?: 0).toString(),
-                        "ratingsCatalogPreviouslySaved" to (ratingSummary?.catalogAlreadyPrepared ?: 0).toString(),
-                        "ratingsCatalogLinked" to (ratingSummary?.catalogLinked ?: 0).toString(),
-                        "ratingsCatalogProtected" to (ratingSummary?.catalogProtected ?: 0).toString(),
-                        "ratingsCatalogPending" to (ratingSummary?.catalogPending ?: 0).toString(),
-                        "ratingsCatalogPreviouslyResolved" to (ratingSummary?.catalogPreviouslyResolved ?: 0).toString(),
-                        "ratingsUnmatched" to (ratingSummary?.unmatched ?: 0).toString(),
-                    ))
-                    RestoreSummary(restored, failed, ratingSummary)
                 }
+                val localRatings = ratingSummary
+                if (onlineOptIn && localRatings != null && localRatings.catalogPending > 0) {
+                    val ratings = requireNotNull(prepared.ratings)
+                    ratingSummary = coroutineScope {
+                        var committed = AmsRestoreSearchProgress(0, 0)
+                        val online = async {
+                            if (stopAmsRestoreSearch?.isCompleted == true) return@async localRatings
+                            RatingsBackup.finishOptInCatalogSearch(context, ratings, localRatings, operationId,
+                                onProgress = { committed = it; onAmsRestoreProgress(it) })
+                        }
+                        select {
+                            online.onAwait { it }
+                            stopAmsRestoreSearch?.let { stop -> stop.onAwait {
+                                online.cancelAndJoin()
+                                // Recount authoritative receipts after the
+                                // optional child stopped; local work stays done.
+                                RatingsBackup.finishOptInCatalogSearch(context, ratings, localRatings, operationId,
+                                    onProgress = {}, searchCatalog = {
+                                        AmsOnlineRestoreResult(committed.linked, committed.protected,
+                                            committed.searched, committed.checked, committed.total, "user_stopped")
+                                    })
+                            } }
+                        }
+                    }
+                    onComponentResult(BackupComponent.RATINGS, true)
+                }
+                android.util.Log.i("RatingsBackup", "op=$operationId phase=restore_complete ratingsImported=${ratingSummary?.imported ?: 0} ratingsUnmatched=${ratingSummary?.unmatched ?: 0} ratingsConflicts=${ratingSummary?.conflicts ?: 0}")
+                Diagnostics.event(category = DiagnosticCategory.DATABASE, name = "ratings_backup_v1", metadata = mapOf(
+                    "operationId" to operationId, "stage" to "restore_complete",
+                    "restoredComponents" to restored.size.toString(), "failedComponents" to failed.size.toString(),
+                    "ratingsImported" to (ratingSummary?.imported ?: 0).toString(),
+                    "ratingsCatalogPrepared" to (ratingSummary?.catalogPrepared ?: 0).toString(),
+                    "ratingsCatalogPreviouslySaved" to (ratingSummary?.catalogAlreadyPrepared ?: 0).toString(),
+                    "ratingsCatalogLinked" to (ratingSummary?.catalogLinked ?: 0).toString(),
+                    "ratingsCatalogProtected" to (ratingSummary?.catalogProtected ?: 0).toString(),
+                    "ratingsCatalogPending" to (ratingSummary?.catalogPending ?: 0).toString(),
+                    "ratingsCatalogPreviouslyResolved" to (ratingSummary?.catalogPreviouslyResolved ?: 0).toString(),
+                    "ratingsUnmatched" to (ratingSummary?.unmatched ?: 0).toString(),
+                ))
+                RestoreSummary(restored, failed, ratingSummary)
             }
         }
 

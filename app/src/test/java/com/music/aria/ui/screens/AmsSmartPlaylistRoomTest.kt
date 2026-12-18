@@ -28,6 +28,9 @@ import com.music.aria.data.stats.RatingsBackup
 import com.music.aria.data.stats.RatingsBackupFormat
 import com.music.aria.data.stats.SymfoniumCatalogRatingEvidence
 import com.music.aria.data.stats.linkAmsRatingsDuringRestore
+import com.music.aria.data.stats.searchUnknownAmsRestoreReleases
+import com.music.aria.data.stats.AmsRestoreCursor
+import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebPage
 import java.net.URLEncoder
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.Dispatchers
@@ -343,6 +346,104 @@ class AmsSmartPlaylistRoomTest {
             assertNull(listening.recordingRatingDao().current(competing.tracks.first().scopedId))
             assertEquals(5.0, listening.recordingRatingDao().current(other.tracks.single().scopedId)?.ratingValue)
         } finally { listening.close(); catalogDb.close() }
+    }
+
+    @Test fun freshOptInRestoreLinksVerifiedVocalAndPortableTracksThenNativePlaylistFiltersGenreAndRendersArt() = runTest {
+        shadowOf(context).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        assertFalse(LocalMediaRepository.hasStoragePermission(context))
+        val catalog = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        try {
+            val visual = "https://is1-ssl.mzstatic.com/image/thumb/Music1/v4/aa/bb/folder.png/600x600bb.jpg"
+            fun edition(id: Int, artist: String, title: String, genres: List<String>, names: List<String>): AppleMusicWebAlbum {
+                val owner = AppleMusicWebItem((id + 88).toString(), AppleMusicWebKind.ARTIST, "br", artist)
+                val parent = AppleMusicWebItem(id.toString(), AppleMusicWebKind.ALBUM, "br", title,
+                    artistName = artist, artistId = owner.id, trackCount = names.size)
+                return AppleMusicWebAlbum(parent, names.mapIndexed { position, name ->
+                    AppleMusicWebItem((id * 100 + position).toString(), AppleMusicWebKind.SONG, "br", name,
+                        artistName = artist, artistId = owner.id, albumId = parent.id, albumName = title,
+                        discNumber = 1, trackNumber = position + 1, genreNames = genres, artworkUrl = visual,
+                        previewUrl = "https://audio-ssl.itunes.apple.com/preview/fixture.m4a")
+                }, listOf(owner), false)
+            }
+            // Public release naming/shape; notes, storefront response and genres are entirely synthetic.
+            val sweet = edition(500, "NewJeans", "How Sweet - EP", listOf("Fixture Pop"),
+                listOf("How Sweet", "Bubble Gum", "How Sweet (Instrumental)", "Bubble Gum (Instrumental)"))
+            val superNative = edition(501, "NewJeans", "Supernatural - Single", listOf("Fixture Rock"),
+                listOf("Supernatural", "Right Now", "Supernatural (Instrumental)", "Right Now (Instrumental)"))
+            val dall = edition(502, "ARTMS", "<Dall>", listOf("Fixture Pop"),
+                (1..11).map { if (it == 8) "Unf/Air" else "Fixture Member $it" })
+            val releases = mapOf("NewJeans How Sweet" to sweet, "NewJeans Supernatural" to superNative,
+                "ARTMS _Dall_" to dall)
+            val exactTracks = releases.values.flatMap { it.tracks }.associateBy { it.id }
+            val parsed = restoreDocument(
+                "Music/Fixture/Artist/NewJeans/How Sweet/01 How Sweet.mp3" to 10,
+                "Music/Fixture/Artist/NewJeans/How Sweet/02 Bubble Gum.mp3" to 10,
+                "Music/Fixture/Artist/NewJeans/Supernatural/01 Supernatural.mp3" to 10,
+                "Music/Fixture/Artist/NewJeans/Supernatural/02 Right Now.mp3" to 10,
+                "Music/Fixture/Artist/ARTMS/_Dall_/01 Fixture Member 1.mp3" to 10,
+                "Music/Fixture/Artist/ARTMS/_Dall_/08 Unf_Air.mp3" to 10,
+            )
+            val native = listening.recordingRatingDao()
+            val manual = superNative.tracks[0].scopedId
+            val cleared = superNative.tracks[1].scopedId
+            native.setRating(manual, 3.0, 5)
+            native.setRating(cleared, 4.0, 6)
+            native.clearRating(cleared, 7)
+            val empty = AmsSmartPlaylistCatalog(catalog, access) { 42L }
+            suspend fun local() = RatingsBackup.restore(context, parsed, catalog = catalog, listening = listening,
+                linkCatalog = { keys -> linkAmsRatingsDuringRestore(context, catalog, listening, keys, empty,
+                    currentGate = access::currentGateOrNull) })
+            val base = local()
+            assertEquals(6, base.catalogPending)
+            assertEquals(0, base.catalogLinked)
+            val sent = mutableListOf<String>()
+            val cursor = object : AmsRestoreCursor {
+                override fun load(archive: String) = 0
+                override fun save(archive: String, position: Int) = Unit
+            }
+            val resolved = RatingsBackup.finishOptInCatalogSearch(context, parsed, base, "internal", {}, catalog,
+                listening, searchCatalog = { keys ->
+                    searchUnknownAmsRestoreReleases(parsed.onlineReleaseHints, keys, emptyList(), cursor,
+                        { true }, search = { term ->
+                            sent += term
+                            AppleMusicWebPage(listOf(releases.getValue(term).identity), 1, 12, false)
+                        }, album = { id -> releases.values.single { it.identity.id == id } },
+                        promote = { albums, batch ->
+                            val result = promoteAmsPreparedRatings(context, albums, { true }, listening, catalog,
+                                restoreKeys = batch)
+                            result.saved to result.shadowed
+                        }, pause = {})
+                })
+            assertEquals(releases.keys, sent.toSet())
+            assertEquals(4, resolved.catalogLinked)
+            assertEquals(2, resolved.catalogProtected)
+            assertEquals(0, resolved.catalogPending)
+            assertEquals(3.0, native.current(manual)?.ratingValue)
+            assertNull(native.current(cleared))
+            assertTrue(listOf(sweet, superNative).flatMap { it.tracks.drop(2) }.none {
+                native.current(it.scopedId) != null
+            })
+            val sourceOnly = (query.rules as SmartPlaylistRule.Group).children.filterIsInstance<SmartPlaylistRule.Comparison>()
+                .filterNot { it.field == SmartPlaylistRuleField.GENRE }
+            val ratingOnly = query.copy(rules = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, sourceOnly))
+            val withGenre = query.copy(rules = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, sourceOnly +
+                SmartPlaylistRule.Comparison(SmartPlaylistRuleField.GENRE, SmartPlaylistRuleOperator.CONTAINS,
+                    textValue = "Fixture Pop")))
+            suspend fun run(rule: SmartPlaylistV2Query) = previewAmsSmartPlaylist(context, rule, empty, listening, catalog,
+                currentGate = access::currentGateOrNull, activeSample = { error("No playlist discovery") },
+                ratedMetadataReader = { _, market, ids, _ ->
+                    assertEquals("br", market)
+                    ids.mapNotNull { id -> exactTracks[id]?.let { id to it } }.toMap()
+                })
+            val rows = run(ratingOnly)
+            assertEquals(4, rows.size)
+            assertEquals(rows.map { it.reference.externalId }.toSet(),
+                run(withGenre).map { it.reference.externalId }.toSet())
+            assertTrue(rows.all { it.artwork == visual })
+            assertTrue(empty.read().albums.isEmpty())
+            assertEquals(6, local().catalogPreviouslyResolved)
+        } finally { listening.close(); catalog.close() }
     }
 
     @Test fun receiptAndNativeWriteRollbackTogetherAndManualWinsAfterProof() = runTest {

@@ -208,7 +208,8 @@ private val amsPlaylistRatingCounts = mapOf(
         "nativeRatingInputs", "metadataRequested", "metadataReturned", "matchedTracks"),
     "ratings_backup_v1" to setOf("catalogLinked", "catalogProtected", "catalogPending",
         "catalogPreviouslyResolved", "admittedAlbums", "ratingsCatalogLinked", "ratingsCatalogProtected",
-        "ratingsCatalogPending", "ratingsCatalogPreviouslyResolved"),
+        "ratingsCatalogPending", "ratingsCatalogPreviouslyResolved", "catalogGroupsSearched",
+        "catalogGroupsChecked", "catalogGroupsTotal"),
 )
 private val amsPlaylistEvaluationStates = setOf("started", "no_candidates", "no_matches", "evaluated", "source",
     "budget", "cross_source_reference", "listening_sort")
@@ -216,6 +217,10 @@ private val amsRestoreCatalogReasons = setOf("already_processed", "no_pending_in
     "restore_evidence_limit", "source_not_admitted", "source_changed", "catalog_evidence_limit",
     "no_verified_album_inventory", "linked", "protected", "no_unique_verified_match", "proof_unavailable")
 
+private val amsOnlineRestoreReasons = setOf("no_verified_album_hints", "restore_evidence_limit",
+    "source_not_admitted", "source_changed", "catalog_evidence_limit", "already_processed",
+    "provider_stopped", "session_timeout", "session_budget", "completed", "proof_unavailable", "user_stopped",
+    "offline", "rate_limited", "exchange_budget")
 private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
 
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
@@ -227,7 +232,8 @@ internal fun catalogDecisionAttributes(line: String, eventName: String): Map<Str
             val allowed = (key in keys && value.toIntOrNull()?.let { it >= 0 } == true) ||
                 (eventName == "smart_playlist_ams_preview_v1" && key == "state" && value in amsPlaylistEvaluationStates) ||
                 (eventName == "ratings_backup_v1" && ((key == "catalogReason" && value in amsRestoreCatalogReasons) ||
-                    (key == "stage" && value in setOf("catalog_link", "restore_complete"))))
+                    (key == "onlineReason" && value in amsOnlineRestoreReasons) ||
+                    (key == "stage" && value in setOf("catalog_link", "catalog_online_link", "restore_complete"))))
             if (allowed) key to value else null
         }.toMap()
     }

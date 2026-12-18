@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.aria.R
+import com.music.aria.data.stats.AmsRestoreSearchProgress
 import com.music.aria.data.stats.BackupCenter
 import com.music.aria.data.stats.BackupComponent
 import com.music.aria.data.stats.RatingsBackup
@@ -202,6 +204,25 @@ class BackupProgressComposeTest {
         compose.onNodeWithText("Nenhuma avaliação vinculada.").assertExists()
     }
 
+    @Test fun appleMusicCountShowsWhileTheRatingsComponentRuns() {
+        val progress = BackupProgress.selected(listOf(BackupComponent.RATINGS)).started(BackupComponent.RATINGS)
+        var stopped = false
+        show(progress, amsRestoreProgress = AmsRestoreSearchProgress(2, 7), onStopAmsSearch = { stopped = true })
+        compose.onNodeWithTag("backup-restore-ams-progress")
+            .assertTextEquals(text(R.string.backup_restore_ams_progress, 2, 7))
+        compose.onNodeWithTag("backup-stop-ams-search").performClick()
+        compose.runOnIdle { assertTrue(stopped) }
+    }
+
+    @Test fun appleMusicCountDoesNotReplaceTheFinishedSummary() {
+        val progress = BackupProgress.selected(listOf(BackupComponent.RATINGS))
+            .completed(BackupComponent.RATINGS, true).finish()
+        show(progress, amsRestoreProgress = AmsRestoreSearchProgress(7, 7), onStopAmsSearch = {})
+        compose.onNodeWithTag("backup-restore-ams-progress").assertDoesNotExist()
+        compose.onNodeWithTag("backup-stop-ams-search").assertDoesNotExist()
+        compose.onNodeWithTag("backup-done").assertExists()
+    }
+
     private fun showRatingsRestore(ratings: RatingsBackup.Summary) {
         val selected = setOf(BackupComponent.RATINGS)
         val progress = BackupProgress.selected(selected).completed(BackupComponent.RATINGS, true).finish()
@@ -213,13 +234,15 @@ class BackupProgressComposeTest {
         restore: BackupCenter.RestoreSummary? = null,
         contentWidth: Dp? = null,
         fontScale: Float? = null,
+        amsRestoreProgress: AmsRestoreSearchProgress? = null,
+        onStopAmsSearch: (() -> Unit)? = null,
     ) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
                     Column(if (contentWidth != null) Modifier.width(contentWidth) else Modifier) {
-                        BackupTransferProgress(progress, restore, onDone = {})
+                        BackupTransferProgress(progress, restore, amsRestoreProgress, onStopAmsSearch, onDone = {})
                     }
                 }
             }

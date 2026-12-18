@@ -1458,6 +1458,9 @@
     <plurals name="backup_restore_catalog_prepared">
         <item quantity="other">%1$d 件の評価を保存しました。</item>
     </plurals>
+    <string name="backup_stop_ams_search">検索を停止</string>
+    <string name="backup_restore_ams_progress">Apple Music: %1$d/%2$d</string>
+    <string name="backup_restore_ams_search">Apple Music で検索（アーティスト名とアルバム名のみ送信）</string>
     <string name="backup_restore_catalog_result">カタログ：新規リンク %1$d 件 · 保留 %2$d 件</string>
     <string name="backup_restore_no_ratings_matched">紐付けられた評価はありません。</string>
 
