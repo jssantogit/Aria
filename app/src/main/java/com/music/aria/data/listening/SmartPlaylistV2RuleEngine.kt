@@ -93,6 +93,14 @@ internal fun SmartPlaylistRule.selectsOnlineCatalog(): Boolean {
         join == SmartPlaylistRuleJoin.ALL && children.any { it.isSelector() })
 }
 
+/** A mandatory source selector is not a user-added condition. */
+internal fun SmartPlaylistRule.isUnfilteredOnlineCatalog(): Boolean = when (this) {
+    is SmartPlaylistRule.Comparison -> selectsOnlineCatalog()
+    is SmartPlaylistRule.Group -> join == SmartPlaylistRuleJoin.ALL &&
+        children.singleOrNull()?.isUnfilteredOnlineCatalog() == true
+    else -> false
+}
+
 @Serializable
 internal enum class SmartPlaylistRuleOperator {
     EQUAL, NOT_EQUAL, GREATER_THAN, GREATER_OR_EQUAL, LESS_THAN, LESS_OR_EQUAL,

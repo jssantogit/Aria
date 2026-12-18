@@ -58,6 +58,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.coroutines.Job
+import kotlin.random.Random
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -102,6 +108,7 @@ import com.music.aria.data.listening.SmartPlaylistV2Query
 import com.music.aria.data.listening.SmartPlaylistV2Sort
 import com.music.aria.data.listening.NEW_SMART_PLAYLIST_LIMIT
 import com.music.aria.data.listening.selectsOnlineCatalog
+import com.music.aria.data.listening.isUnfilteredOnlineCatalog
 import com.music.aria.playback.CanonicalCollectionIntent
 import com.music.aria.playback.CanonicalCollectionIntentPlanner
 import com.music.aria.sharedui.resources.Res
@@ -127,6 +134,13 @@ internal fun normalPlaylistSearchDebounceMillis(query: String): Long =
 
 /** Only the Library-embedded creator needs an enlarged floating dialog radius. */
 internal val playlistLibraryCreatorModalShape = RoundedCornerShape(32.dp)
+
+internal val smartPlaylistRuleSaver = Saver<SmartPlaylistRule, String>(
+    save = { Json.encodeToString(it) },
+    restore = { encoded -> runCatching { Json.decodeFromString<SmartPlaylistRule>(encoded) }.getOrNull() },
+)
+
+private fun newSmartPlaylistSeed(): String = Random.nextInt(1, Int.MAX_VALUE).toString()
 
 private fun newRule(): SmartPlaylistRule = SmartPlaylistRule.Comparison(
     SmartPlaylistRuleField.AUDIBLE_COMPLETIONS,
@@ -327,27 +341,27 @@ internal fun SmartPlaylistV2BuilderScreen(
     val catalog = remember(catalogDatabase) { catalogDatabase.catalogDao() }
     val evaluator = remember(context) { persistentSmartPlaylistPreview(context) }
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var coverUri by remember { mutableStateOf<String?>(null) }
-    var normalMode by remember { mutableStateOf(
+    var name by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var coverUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var normalMode by rememberSaveable { mutableStateOf(
         initialPlaylistWizardNormalMode(normalOnlyCreation)
     ) }
-    var editingNormalId by remember { mutableStateOf<String?>(null) }
-    var normalSearch by remember { mutableStateOf("") }
-    var normalSourceProviderKey by remember {
+    var editingNormalId by rememberSaveable { mutableStateOf<String?>(null) }
+    var normalSearch by rememberSaveable { mutableStateOf("") }
+    var normalSourceProviderKey by rememberSaveable {
         mutableStateOf(initialLibrarySource)
     }
-    var normalSourceTouched by remember {
+    var normalSourceTouched by rememberSaveable {
         mutableStateOf(initialLibraryRecordingIds.isNotEmpty())
     }
-    var normalBrowseType by remember { mutableStateOf(CanonicalPlaylistBrowseType.TRACKS) }
+    var normalBrowseType by rememberSaveable { mutableStateOf(CanonicalPlaylistBrowseType.TRACKS) }
     var normalBrowseGroup by remember { mutableStateOf<CanonicalPlaylistBrowseGroup?>(null) }
     var normalGroups by remember { mutableStateOf<List<CanonicalPlaylistBrowseGroup>>(emptyList()) }
     var normalRows by remember { mutableStateOf<List<V2DisplayRow>>(emptyList()) }
     // Initialized once from the selected canonical RecordingIds. The wizard
     // itself still handles all subsequent edits, reordering and source rules.
-    var normalSelectedIds by remember {
+    var normalSelectedIds by rememberSaveable {
         mutableStateOf(initialLibraryRecordingIds.filter(String::isNotBlank).distinct())
     }
     var normalSelectedRows by remember { mutableStateOf<List<V2DisplayRow>>(emptyList()) }
@@ -356,21 +370,28 @@ internal fun SmartPlaylistV2BuilderScreen(
     // Only groups actually opened/selected are queried; no N+1 queries for
     // an entire artist catalog while scrolling.
     var normalGroupMembers by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
-    var editingId by remember { mutableStateOf<String?>(null) }
-    var editingFilterId by remember { mutableStateOf<String?>(null) }
-    var creatingFilter by remember { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A commit can finish just before recreation while its close callback
+    // is cancelled. A retry of this draft must then write the same ID.
+    var draftPlaylistId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var editingFilterId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingFilter by rememberSaveable { mutableStateOf(false) }
     var exportedFilterId by remember { mutableStateOf<String?>(null) }
     var filterNotice by remember { mutableStateOf<String?>(null) }
     var pendingFilterReplacementId by remember { mutableStateOf<String?>(null) }
-    var rule by remember { mutableStateOf<SmartPlaylistRule>(
+    var rule by rememberSaveable(stateSaver = smartPlaylistRuleSaver) { mutableStateOf<SmartPlaylistRule>(
         SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(newRule())),
     ) }
     // The AST needs one child; never treat this seed as a chosen rule.
-    var hasConfiguredRules by remember { mutableStateOf(false) }
-    var sort by remember { mutableStateOf(SmartPlaylistV2Sort.RATING_DESC) }
-    var limit by remember { mutableStateOf(NEW_SMART_PLAYLIST_LIMIT.toString()) }
-    var seed by remember { mutableStateOf("0") }
+    var hasConfiguredRules by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(SmartPlaylistV2Sort.RATING_DESC) }
+    var limit by rememberSaveable { mutableStateOf(NEW_SMART_PLAYLIST_LIMIT.toString()) }
+    var seed by rememberSaveable { mutableStateOf(newSmartPlaylistSeed()) }
     var loading by remember { mutableStateOf(false) }
+    var previewLoading by remember { mutableStateOf(false) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
+    var previewGeneration by remember { mutableStateOf(0) }
+    var loadedInitialId by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -390,8 +411,8 @@ internal fun SmartPlaylistV2BuilderScreen(
     var savedFailure by remember { mutableStateOf(false) }
     var filtersFailure by remember { mutableStateOf(false) }
     var legacyFailure by remember { mutableStateOf(false) }
-    var editorEpoch by remember { mutableStateOf(0) }
-    var showWizard by remember { mutableStateOf(true) }
+    var editorEpoch by rememberSaveable { mutableStateOf(0) }
+    var showWizard by rememberSaveable { mutableStateOf(true) }
     var manageTab by remember { mutableStateOf(SmartPlaylistManageTab.FILTERS) }
     var pendingDeletion by remember { mutableStateOf<PendingSmartDeletion?>(null) }
     var heldSavedFilter by remember { mutableStateOf<SavedSmartPlaylistV2Filter?>(null) }
@@ -432,8 +453,18 @@ internal fun SmartPlaylistV2BuilderScreen(
         }
     }
 
+    fun clearPreview() {
+        previewGeneration++
+        previewJob?.cancel()
+        previewJob = null
+        previewLoading = false
+        preview = null
+        previewQuery = null
+    }
     fun reset() {
         editorEpoch++
+        draftPlaylistId = UUID.randomUUID().toString()
+        loading = false
         editingId = null
         editingFilterId = null
         creatingFilter = false
@@ -458,9 +489,8 @@ internal fun SmartPlaylistV2BuilderScreen(
         hasConfiguredRules = false
         sort = SmartPlaylistV2Sort.RATING_DESC
         limit = NEW_SMART_PLAYLIST_LIMIT.toString()
-        seed = "0"
-        preview = null
-        previewQuery = null
+        seed = newSmartPlaylistSeed()
+        clearPreview()
         error = null
     }
 
@@ -620,6 +650,7 @@ internal fun SmartPlaylistV2BuilderScreen(
     // This does not infer an ID from its visible name or create a duplicate.
     LaunchedEffect(initialPlaylistId, repo) {
         val id = initialPlaylistId ?: return@LaunchedEffect
+        if (loadedInitialId == id) return@LaunchedEffect
         val item = try {
             withContext(Dispatchers.IO) {
                 repo.list().firstOrNull { it.id == id }
@@ -634,6 +665,7 @@ internal fun SmartPlaylistV2BuilderScreen(
             error = "Playlist não encontrada na biblioteca local."
             return@LaunchedEffect
         }
+        loadedInitialId = id
         editorEpoch++
         editingId = item.id
         editingFilterId = null
@@ -655,6 +687,7 @@ internal fun SmartPlaylistV2BuilderScreen(
     // Switching between Normal and Smart on a fresh draft preserves the name.
     LaunchedEffect(initialNormalPlaylistId, normalRepo) {
         val id = initialNormalPlaylistId ?: return@LaunchedEffect
+        if (loadedInitialId == id) return@LaunchedEffect
         val item = try {
             withContext(Dispatchers.IO) { normalRepo.list().firstOrNull { it.id == id } }
         } catch (cancelled: CancellationException) {
@@ -667,6 +700,7 @@ internal fun SmartPlaylistV2BuilderScreen(
             error = "Playlist normal indisponível."
             return@LaunchedEffect
         }
+        loadedInitialId = id
         editorEpoch++
         editingNormalId = item.id
         normalMode = true
@@ -732,11 +766,10 @@ internal fun SmartPlaylistV2BuilderScreen(
         }
     }
 
-    fun query() = SmartPlaylistV2Query(
-        rules = rule,
-        sort = sort,
-        limit = limit.toIntOrNull() ?: throw IllegalArgumentException("Limite inválido"),
-        randomSeed = seed.toIntOrNull() ?: throw IllegalArgumentException("Semente inválida"),
+    fun query() = smartPlaylistWizardQuery(
+        rule, hasConfiguredRules, sort,
+        limit.toIntOrNull() ?: throw IllegalArgumentException("Limite inválido"),
+        seed.toIntOrNull() ?: throw IllegalArgumentException("Semente inválida"),
     )
 
     suspend fun loadPreviewRows(
@@ -793,8 +826,11 @@ internal fun SmartPlaylistV2BuilderScreen(
     // effects may outlive an Android onStop, so scope both account watching and
     // age ticks to ProcessLifecycleOwner rather than relying on composition.
     var lastReferenceSnapshot by remember { mutableStateOf<List<SavedSmartPlaylistV2Definition>?>(null) }
-    LaunchedEffect(previewQuery, catalogDatabase, listeningDatabase, accountPersistence, saved) {
+    LaunchedEffect(editorEpoch, previewQuery, catalogDatabase, listeningDatabase, accountPersistence, saved) {
         val active = previewQuery ?: return@LaunchedEffect
+        // A source-only review is a sampled result. Rating invalidation or
+        // backgrounding must not start the provider sampler again.
+        if (active.rules.isUnfilteredOnlineCatalog()) return@LaunchedEffect
         if (active.rules.selectsOnlineCatalog()) {
             var initial = true
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -886,25 +922,33 @@ internal fun SmartPlaylistV2BuilderScreen(
 
 
     fun loadPreview() {
-        if (loading) return
-        loading = true
-        scope.launch {
+        if (previewLoading || loading) return
+        val parsed = runCatching { query() }.getOrNull() ?: return
+        val owner = editingId
+        val epoch = editorEpoch
+        val generation = ++previewGeneration
+        fun current() = editorEpoch == epoch && previewGeneration == generation &&
+            runCatching { query() }.getOrNull() == parsed
+        previewLoading = true
+        previewJob = scope.launch {
             try {
-                val parsed = query()
-                val rows = loadPreviewRows(parsed)
-                preview = rows
-                previewQuery = parsed
-                error = null
+                val rows = loadPreviewRows(parsed, owner)
+                if (current()) { preview = rows; previewQuery = parsed; error = null }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                preview = null
-                previewQuery = null
-                error = if (failure is AmsSmartPlaylistUnavailableException)
-                    amsSmartPlaylistUnavailableText(failure.reason)
-                else "Não foi possível avaliar a playlist; verifique regras e fontes."
+                if (current()) {
+                    preview = null
+                    previewQuery = null
+                    error = if (failure is AmsSmartPlaylistUnavailableException)
+                        amsSmartPlaylistUnavailableText(failure.reason)
+                    else "Não foi possível avaliar a playlist; verifique regras e fontes."
+                }
             } finally {
-                loading = false
+                if (editorEpoch == epoch && previewGeneration == generation) {
+                    previewLoading = false
+                    previewJob = null
+                }
             }
         }
     }
@@ -955,6 +999,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                     preview = preview,
                     currentPreviewQuery = previewQuery,
                     loading = loading,
+                    previewLoading = previewLoading,
                     error = error,
                     editingId = editingId,
                     editingFilterId = editingFilterId,
@@ -979,48 +1024,47 @@ internal fun SmartPlaylistV2BuilderScreen(
                         rule = it
                         hasConfiguredRules = true
                         filterNotice = null
-                        preview = null
-                        previewQuery = null
+                        clearPreview()
                         error = null
                     },
                     onClearRules = {
-                        // The AST placeholder is not an actual user condition.
-                        // An empty editor must not serialize an invalid Group.
-                        rule = SmartPlaylistRule.Group(
+                        val scopeOnly = smartRuleWithGlobalSource(rule, smartRuleGlobalSource(rule), false)
+                        rule = editableSmartPlaylistRuleRoot(scopeOnly ?: SmartPlaylistRule.Group(
                             SmartPlaylistRuleJoin.ALL, listOf(newRule()),
-                        )
-                        hasConfiguredRules = false
+                        ))
+                        hasConfiguredRules = scopeOnly != null
                         filterNotice = null
-                        preview = null
-                        previewQuery = null
+                        clearPreview()
                         error = null
                     },
-                    onSortChange = { sort = it; preview = null; previewQuery = null },
-                    onLimitChange = { limit = it; preview = null; previewQuery = null },
-                    onSeedChange = { seed = it; preview = null; previewQuery = null },
+                    onSortChange = { sort = it; clearPreview() },
+                    onLimitChange = { limit = it; clearPreview() },
+                    onSeedChange = { seed = it; clearPreview() },
                     onPreview = ::loadPreview,
                     onSave = {
                         if (!loading) {
-                            loading = true
-                            scope.launch {
-                                try {
-                                    val parsed = query()
-                                    val id = editingId ?: UUID.randomUUID().toString()
-                                    withContext(Dispatchers.IO) {
-                                        repo.save(SavedSmartPlaylistV2Definition(
-                                            id, name, parsed, description = description.trim(),
-                                            coverUri = coverUri,
-                                        ))
+                            val parsed = runCatching { query() }.getOrNull()
+                            if (parsed != null) {
+                                val epoch = editorEpoch
+                                val definition = SavedSmartPlaylistV2Definition(
+                                    editingId ?: draftPlaylistId, name, parsed,
+                                    description = description.trim(), coverUri = coverUri,
+                                )
+                                loading = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { repo.save(definition) }
+                                        if (editorEpoch == epoch) onBack()
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        if (editorEpoch == epoch) {
+                                            error = "Não foi possível salvar. Verifique as condições e referências."
+                                        }
+                                    } finally {
+                                        if (editorEpoch == epoch) loading = false
                                     }
-                                    // The saved draft stays intact until the parent
-                                    // removes this Dialog; resetting it first flashed
-                                    // a brand-new creation screen during dismissal.
-                                    onBack()
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    error = "Não foi possível salvar. Verifique as condições e referências."
-                                } finally { loading = false }
+                                }
                             }
                         }
                     },
@@ -1052,8 +1096,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                             rule = editableSmartPlaylistRuleRoot(scoped)
                             hasConfiguredRules = true
                         }
-                        preview = null
-                        previewQuery = null
+                        clearPreview()
                         error = null
                     },
                     normalBrowseType = normalBrowseType,

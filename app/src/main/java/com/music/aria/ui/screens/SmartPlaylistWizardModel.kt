@@ -1,6 +1,8 @@
 package com.music.aria.ui.screens
 
 import com.music.aria.data.listening.SMART_PLAYLIST_ONLINE_SOURCE
+import com.music.aria.data.listening.isUnfilteredOnlineCatalog
+import com.music.aria.data.listening.SmartPlaylistV2Sort
 import com.music.aria.data.listening.SmartPlaylistRule
 import com.music.aria.data.listening.SmartPlaylistRuleField
 import com.music.aria.data.listening.SmartPlaylistRuleJoin
@@ -489,6 +491,25 @@ internal fun smartRuleWithGlobalSource(
         existing.join == SmartPlaylistRuleJoin.ALL) {
         existing.copy(children = existing.children + selector)
     } else SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(existing, selector))
+}
+
+internal fun smartPlaylistWizardQuery(
+    rule: SmartPlaylistRule, configured: Boolean, sort: SmartPlaylistV2Sort, limit: Int, seed: Int,
+): SmartPlaylistV2Query {
+    require(configured) { "No configured rules or source" }
+    return SmartPlaylistV2Query(rule,
+        if (rule.isUnfilteredOnlineCatalog()) SmartPlaylistV2Sort.STABLE_RANDOM else sort,
+        limit, seed)
+}
+
+/** Hide the source control from rules without changing paths of real conditions. */
+internal fun smartPlaylistWizardConditionEntries(
+    rule: SmartPlaylistRule, configured: Boolean,
+): List<IndexedValue<SmartPlaylistRule>> {
+    if (!configured) return emptyList()
+    val entries = ((rule as? SmartPlaylistRule.Group)?.children ?: listOf(rule)).withIndex().toList()
+    return if (smartRuleGlobalSource(rule) == SMART_PLAYLIST_ONLINE_SOURCE)
+        entries.filterNot { it.value.isUnfilteredOnlineCatalog() } else entries
 }
 
 /**

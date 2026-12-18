@@ -2922,23 +2922,6 @@ internal class AppleMusicWebNativeCatalogSession(
         return result
     }
 
-    /** The archive helper is invoked only by an explicit, leased manual batch. */
-    internal suspend fun smartPlaylistHintSearch(
-        market: String, query: String, limit: Int,
-    ): AppleMusicWebPage? {
-        require(limit in 1..12)
-        val result = admitted(ProviderCapability.CATALOG_SEARCH) { gateway ->
-            gateway.search(AppleMusicWebKind.ALBUM, query, market, page = 1, limit = limit)
-        }
-        return ((result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value
-    }
-
-    internal suspend fun smartPlaylistHintAlbum(market: String, id: String): AppleMusicWebAlbum? {
-        if (AppleMusicWebNativeRoute.parse("apple_music_web:$market:album:$id") == null) return null
-        val result = admitted(editorial) { gateway -> gateway.album(id, market, followTrackPages = false) }
-        return ((result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value
-    }
-
     /** A background rating check reads only the exact album root, never artist shelves or continuation pages. */
     suspend fun ratingAlbumProof(browseId: String): com.music.aria.ui.screens.AppleSharedDetail? {
         val route = AppleMusicWebNativeRoute.parse(browseId)?.takeIf { it.kind == AppleMusicWebKind.ALBUM } ?: return null

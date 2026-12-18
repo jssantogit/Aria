@@ -8,6 +8,9 @@ import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebAlbum
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebItem
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind
 import com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebAudioPreviewUrl
+import com.music.aria.data.catalog.provider.applemusicweb.activeAmsSmartPlaylistSample
+import com.music.aria.data.catalog.provider.applemusicweb.appleMusicWebArtworkUrl
+import com.music.aria.data.catalog.identity.IsrcNormalizer
 import com.music.aria.data.listening.AmsRatedCatalogTrack
 import com.music.aria.data.listening.ListeningEventDatabase
 import com.music.aria.data.listening.PreparedCatalogRating
@@ -26,7 +29,9 @@ import com.music.aria.data.listening.SmartPlaylistV2Sort
 import com.music.aria.data.listening.normalizedSmartPlaylistText
 import com.music.aria.data.listening.referencedPlaylistIds
 import com.music.aria.data.listening.selectsOnlineCatalog
+import com.music.aria.data.listening.isUnfilteredOnlineCatalog
 import com.music.aria.data.model.Song
+import com.music.aria.data.model.AmsPreviewRatingEvidence
 import com.music.aria.playback.AmsPreviewRoute
 import com.music.aria.ui.AppleMusicWebNativeRoute
 import com.music.aria.data.providers.BuiltInProviderKeys
@@ -42,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 /** A conservative read boundary, not a hidden truncation before evaluating rules. */
 private const val MAX_IDENTITY_CHECKS = 640
@@ -63,9 +69,6 @@ internal fun amsSmartPlaylistUnavailableText(reason: AmsSmartPlaylistUnavailable
     AmsSmartPlaylistUnavailable.LISTENING_SORT -> "A ordenação por histórico de escuta não está disponível para o catálogo online."
 }
 
-internal const val AMS_SMART_PLAYLIST_COVERAGE =
-    "Apple Music (Brasil): somente faixas já verificadas no Aria. Avaliações sem vínculo confirmado não entram."
-
 internal data class AmsSmartPlaylistRow(
     val reference: CatalogLibraryTrackReference,
     val title: String,
@@ -79,6 +82,50 @@ internal data class AmsSmartPlaylistRow(
         id = reference.externalId, title = title, artist = artist, durationMs = durationMs,
         localArtworkUri = artwork, onlineRatingId = ratingId,
     )
+}
+
+/** A native source row is a song identity, not a fabricated album or asset. */
+internal fun randomAmsSmartPlaylistRows(
+    market: String,
+    admitted: List<AppleMusicWebItem>,
+    limit: Int,
+    seed: Int,
+): List<AmsSmartPlaylistRow> {
+    val exact = admitted.asSequence().filter { it.kind == AppleMusicWebKind.SONG && it.storefront == market }
+        .mapNotNull { item ->
+            val route = AmsPreviewRoute.fromScopedId(item.scopedId) ?: return@mapNotNull null
+            val artist = item.artistName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val title = item.title.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val ref = CatalogLibraryTrackReference(
+                "apple_music_web", route.scopedId, title, artist,
+                item.durationMillis?.takeIf { it > 0 }, IsrcNormalizer.normalize(item.isrc),
+                item.albumName?.takeIf { it.isNotBlank() }, item.trackNumber?.takeIf { it > 0 },
+                item.discNumber?.takeIf { it > 0 },
+            )
+            val image = appleMusicWebArtworkUrl(item.artworkUrl, 600)
+            val exactAlbum = provenAmsRatingAlbumRoute(route.scopedId,
+                item.albumId?.let { "apple_music_web:$market:album:$it" }, item.storeUrl)
+            val preview = if (appleMusicWebAudioPreviewUrl(item.previewUrl) == null) null
+                else Song(
+                    videoId = route.scopedId, title = title, artist = artist, thumbnailUrl = image,
+                    albumId = exactAlbum, albumName = ref.albumTitle.takeIf { exactAlbum != null },
+                    isAudioPreview = true,
+                    amsPreviewRatingEvidence = AmsPreviewRatingEvidence(
+                        ref.albumTitle, ref.durationMs, ref.isrc, ref.trackNumber, ref.discNumber,
+                    ),
+                )
+            AmsSmartPlaylistRow(ref, title, artist, image, ref.durationMs, route.scopedId, preview)
+        }.groupBy { it.reference.externalId }
+    return exact.values.mapNotNull { group ->
+        // Keep exactly one native recording. An ID with contradictory facts
+        // must not become whichever metadata row happened to arrive first.
+        val matching = group.takeIf { it.map(AmsSmartPlaylistRow::reference).distinct().size == 1 }
+            ?: return@mapNotNull null
+        // Prefer an independently admitted sample, never manufacture a URL.
+        matching.minWithOrNull(compareBy<AmsSmartPlaylistRow> { it.preview == null }
+            .thenBy { it.artwork.orEmpty() }.thenBy { it.preview?.albumId.orEmpty() })
+    }.sortedBy { it.reference.externalId }.shuffled(Random(seed))
+        .take(limit.coerceIn(1, SMART_PLAYLIST_ONLINE_LIMIT))
 }
 
 private data class AmsSmartPlaylistScores(
@@ -225,15 +272,14 @@ internal suspend fun previewAmsSmartPlaylist(
     listeningDatabase: ListeningEventDatabase? = null,
     canonicalDatabase: CanonicalCatalogDatabase? = null,
     currentGate: () -> ProviderPolicyGate? = ProviderRuntime::gateOrNull,
+    activeSample: suspend (String) -> List<AppleMusicWebItem> = { market ->
+        activeAmsSmartPlaylistSample(context, market)
+    },
 ): List<AmsSmartPlaylistRow> = withContext(Dispatchers.IO) {
     require(query.rules.selectsOnlineCatalog())
     if (query.rules.referencedPlaylistIds().isNotEmpty()) {
         throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.CROSS_SOURCE_REFERENCE)
     }
-    if (query.sort in setOf(
-            SmartPlaylistV2Sort.COMPLETIONS_ASC, SmartPlaylistV2Sort.COMPLETIONS_DESC,
-            SmartPlaylistV2Sort.LAST_AUDIBLE_ASC, SmartPlaylistV2Sort.LAST_AUDIBLE_DESC,
-        )) throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.LISTENING_SORT)
     val owner = currentGate()
     val lease = ProviderReadLease.acquire(owner, listOf(
         ProviderCapability.EDITORIAL_DISCOGRAPHY to BuiltInProviderKeys.APPLE_MUSIC_WEB,
@@ -243,6 +289,17 @@ internal suspend fun previewAmsSmartPlaylist(
         if (!lease.isCurrent() || currentGate() !== owner) throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.SOURCE)
     }
     checkLease()
+    if (query.rules.isUnfilteredOnlineCatalog()) {
+        val sample = activeSample(AMS_SMART_PLAYLIST_STOREFRONT)
+        checkLease()
+        return@withContext randomAmsSmartPlaylistRows(
+            AMS_SMART_PLAYLIST_STOREFRONT, sample, query.limit, query.randomSeed,
+        )
+    }
+    if (query.sort in setOf(
+            SmartPlaylistV2Sort.COMPLETIONS_ASC, SmartPlaylistV2Sort.COMPLETIONS_DESC,
+            SmartPlaylistV2Sort.LAST_AUDIBLE_ASC, SmartPlaylistV2Sort.LAST_AUDIBLE_DESC,
+        )) throw AmsSmartPlaylistUnavailableException(AmsSmartPlaylistUnavailable.LISTENING_SORT)
     val genre = amsSmartPlaylistExactGenre(query)
     val listening = listeningDatabase ?: ListeningEventDatabase.get(context)
     val ratingMetadata = listening.amsRatedCatalogTrackDao().live(

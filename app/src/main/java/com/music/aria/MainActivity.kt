@@ -401,6 +401,7 @@ import com.music.aria.ui.screens.SmartCollectionActionSource
 import com.music.aria.ui.screens.SmartPlaylistBuilderEntry
 import com.music.aria.ui.screens.explicitCoverUri
 import com.music.aria.ui.screens.PlaylistCreatorDialogRoute
+import com.music.aria.ui.screens.rememberPlaylistCreatorHost
 import com.music.aria.ui.screens.ExploreScreen
 import com.music.aria.ui.screens.SearchScreen
 import com.music.aria.ui.screens.AppleNativeDetailKind
@@ -3603,10 +3604,8 @@ private fun AriaApp(
         playlistDetailQuery = ""
         playlistDetailSort = com.music.aria.ui.screens.PlaylistLibrarySort.DEFAULT
     }
-    var showSmartPlaylistBuilder by rememberSaveable { mutableStateOf(false) }
-    var editingSmartPlaylistId by remember { mutableStateOf<String?>(null) }
-    var editingNormalPlaylistId by remember { mutableStateOf<String?>(null) }
-    var startNormalPlaylistSongPicker by remember { mutableStateOf(false) }
+    val playlistCreator = rememberPlaylistCreatorHost()
+    val showSmartPlaylistBuilder = playlistCreator.request.visible
     val replayOpen = showReplay || replayStory != null || showReplayShare ||
         (selectedTab == TAB_LIBRARY && detail == null && !showSettings)
     val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
@@ -4280,7 +4279,7 @@ private fun AriaApp(
                 if (openedCanonicalPlaylist != null) openedCanonicalPlaylist = null
                 else showPlaylistLibrary = false
             }
-            BackHandler(enabled = showSmartPlaylistBuilder) { showSmartPlaylistBuilder = false }
+            BackHandler(enabled = showSmartPlaylistBuilder) { playlistCreator.close() }
             // Exact Apple storefront routes belong to the Search tab, not
             // the legacy MusicBrainz/native detail stack. Nested album back
             // returns to its Apple artist before Search, never to Home.
@@ -4535,22 +4534,13 @@ private fun AriaApp(
                                     name = "playlist_create_requested",
                                     metadata = mapOf("origin" to "playlist_library"),
                                 )
-                                startNormalPlaylistSongPicker = false
-                                editingSmartPlaylistId = null
-                                editingNormalPlaylistId = null
-                                showSmartPlaylistBuilder = true
+                                playlistCreator.open()
                             },
                             onOpenSmartPlaylist = { id ->
-                                startNormalPlaylistSongPicker = false
-                                editingSmartPlaylistId = id
-                                editingNormalPlaylistId = null
-                                showSmartPlaylistBuilder = true
+                                playlistCreator.open(v2Id = id)
                             },
                             onOpenCanonicalNormalPlaylist = { id ->
-                                startNormalPlaylistSongPicker = false
-                                editingNormalPlaylistId = id
-                                editingSmartPlaylistId = null
-                                showSmartPlaylistBuilder = true
+                                playlistCreator.open(normalId = id)
                             },
                             onOpenCanonicalAlbum = { canonicalAlbumRoute, albumTitle, albumArtist ->
                                 openedCanonicalPlaylist = null
@@ -4566,10 +4556,7 @@ private fun AriaApp(
                                 )
                             },
                             onAddSongsToCanonicalNormalPlaylist = { id ->
-                                startNormalPlaylistSongPicker = true
-                                editingNormalPlaylistId = id
-                                editingSmartPlaylistId = null
-                                showSmartPlaylistBuilder = true
+                                playlistCreator.open(normalId = id, startOnSongs = true)
                             },
                             onLegacyPlay = { id, songs, index ->
                                 if (songs.isNotEmpty()) {
@@ -6149,9 +6136,7 @@ private fun AriaApp(
                             // does nothing; see [onBrowseLongPress].
                             onShelfItemLongPress = onBrowseLongPress,
                             onNewPlaylist = {
-                                editingSmartPlaylistId = null
-                                editingNormalPlaylistId = null
-                                showSmartPlaylistBuilder = true
+                                playlistCreator.open()
                             },
                             onShowAll = { shelf -> libraryShowAll = shelf },
                             replay = {},
@@ -6333,16 +6318,10 @@ private fun AriaApp(
                 // AnimatedContent: removing Library before Android attaches the
                 // Dialog left the center of the screen completely black.
                 if (showSmartPlaylistBuilder) {
+                    val request = playlistCreator.request
                     PlaylistCreatorDialogRoute(
-                        initialV2Id = editingSmartPlaylistId,
-                        initialNormalId = editingNormalPlaylistId,
-                        startOnNormalSongs = startNormalPlaylistSongPicker,
-                        onBack = {
-                            showSmartPlaylistBuilder = false
-                            editingSmartPlaylistId = null
-                            editingNormalPlaylistId = null
-                            startNormalPlaylistSongPicker = false
-                        },
+                        request = request,
+                        onBack = { playlistCreator.close(request.generation) },
                         onCollectionAction = executeSmartCollection,
                     )
                 }
@@ -6811,9 +6790,7 @@ private fun AriaApp(
                                 hazeState = hazeState,
                                 showCreate = appleLibraryLandingChrome || applePlaylistCategoryChrome,
                                 onCreate = {
-                                    editingSmartPlaylistId = null
-                                    editingNormalPlaylistId = null
-                                    showSmartPlaylistBuilder = true
+                                    playlistCreator.open()
                                 },
                                 showCategoryFilters = appleLibraryCategoryChrome,
                                 unifiedControls = unifiedControls,
@@ -6888,9 +6865,7 @@ private fun AriaApp(
                                         name = "playlist_create_requested",
                                         metadata = mapOf("origin" to "toolbar"),
                                     )
-                                    editingSmartPlaylistId = null
-                                    editingNormalPlaylistId = null
-                                    showSmartPlaylistBuilder = true
+                                    playlistCreator.open()
                                 },
                                 onSearch = {
                                     if (openedCanonicalPlaylist == null) {
@@ -7165,10 +7140,7 @@ private fun AriaApp(
                     showPlaylistLibrary = false
                     openedCanonicalPlaylist = null
                     pinnedPlaylistRequest = null
-                    showSmartPlaylistBuilder = false
-                    editingSmartPlaylistId = null
-                    editingNormalPlaylistId = null
-                    startNormalPlaylistSongPicker = false
+                    playlistCreator.close()
                     playlistLibrarySortMenu = false
                     playlistLibraryOptionsMenu = false
                     playlistDetailSortMenu = false
@@ -8712,14 +8684,10 @@ private fun AriaApp(
                         openedCanonicalPlaylist = null
                         when (selected) {
                             is com.music.aria.ui.screens.LibraryPlaylistCard.Smart -> {
-                                editingSmartPlaylistId = selected.definition.id
-                                editingNormalPlaylistId = null
-                                showSmartPlaylistBuilder = true
+                                playlistCreator.open(v2Id = selected.definition.id)
                             }
                             is com.music.aria.ui.screens.LibraryPlaylistCard.CanonicalNormal -> {
-                                editingNormalPlaylistId = selected.definition.id
-                                editingSmartPlaylistId = null
-                                showSmartPlaylistBuilder = true
+                                playlistCreator.open(normalId = selected.definition.id)
                             }
                             else -> Unit
                         }

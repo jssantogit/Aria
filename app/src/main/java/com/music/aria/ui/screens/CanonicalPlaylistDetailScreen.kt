@@ -97,6 +97,7 @@ import com.music.aria.ui.components.NativeTrackRowText
 import com.music.aria.ui.components.CanonicalRatingStars
 import com.music.aria.ui.components.LocalCanonicalRatingDisplay
 import com.music.aria.data.listening.selectsOnlineCatalog
+import com.music.aria.data.listening.isUnfilteredOnlineCatalog
 import com.music.aria.ui.components.CanonicalRatingDisplaySnapshot
 import com.music.aria.ui.components.RatingDisplay
 import com.music.aria.ui.theme.rememberArtworkPalette
@@ -795,7 +796,8 @@ internal fun CanonicalPlaylistDetailScreen(
                 emptyList()
             }
         }
-        if (onlineCatalog) {
+        val unfiltered = (card as? LibraryPlaylistCard.Smart)?.definition?.query?.rules?.isUnfilteredOnlineCatalog() == true
+        if (onlineCatalog && !unfiltered) {
             val listening = ListeningEventDatabase.get(context)
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The initial emission registers the observer before reading,
@@ -1194,9 +1196,6 @@ internal fun CanonicalPlaylistDetailScreen(
                 modifier = Modifier.padding(start = 80.dp),
                 thickness = 0.5.dp, color = palette.divider,
             )
-        }
-        if (onlineCatalog && rows != null && !trackLoadFailed) item(key = "playlist-ams-coverage") {
-            NativePlaylistDetailFooter(AMS_SMART_PLAYLIST_COVERAGE, palette)
         }
         if (query.isBlank()) {
             val summary = if (card is LibraryPlaylistCard.Normal) {
