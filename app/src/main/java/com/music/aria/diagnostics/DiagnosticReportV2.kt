@@ -200,10 +200,23 @@ private val amsRatingProjectionCounts = setOf(
     "releaseAliasEligible", "releaseAliasQueryFailed", "albumProofClaims", "albumProofConsidered", "albumProofVerified",
     "releaseAliasVocalFolders", "releaseAliasVocalStars", "releaseAliasIndividualStars",
 )
+private val amsPlaylistRatingCounts = mapOf(
+    "smart_playlist_ams_rating_discovery_v1" to setOf(
+        "publicTracks", "nominatedAlbums", "completeAlbums", "promotedRatings", "protectedRatings",
+    ),
+    "smart_playlist_ams_preview_v1" to setOf("cachedTracks", "identityChecks", "nativeRatingRows"),
+)
 private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
 
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
 internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {
+    amsPlaylistRatingCounts[eventName]?.let { keys ->
+        return typedAttributePattern.findAll(line).mapNotNull { field ->
+            val key = field.groupValues[1]
+            val value = field.groupValues[2]
+            if (key in keys && value.toIntOrNull()?.let { it >= 0 } == true) key to value else null
+        }.toMap()
+    }
     if (eventName == AMS_RATING_PROJECTION_EVENT) {
         // Keep only exact metric names and finite controlled values. Neither
         // the catalog key nor the private backup evidence is exportable here.

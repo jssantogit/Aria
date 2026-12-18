@@ -775,9 +775,10 @@ internal fun SmartPlaylistV2BuilderScreen(
     suspend fun loadPreviewRows(
         parsed: SmartPlaylistV2Query,
         ownerId: String? = editingId,
+        allowRatingDiscovery: Boolean = true,
     ): List<V2DisplayRow> = withContext(Dispatchers.IO) {
             if (parsed.rules.selectsOnlineCatalog()) return@withContext previewAmsSmartPlaylist(
-                context, parsed,
+                context, parsed, allowRatingDiscovery = allowRatingDiscovery,
             ).map(AmsSmartPlaylistRow::displayRow)
             val matched = evaluator.preview(parsed, ownerId)
             val ids = matched.map { it.recordingId }
@@ -840,7 +841,7 @@ internal fun SmartPlaylistV2BuilderScreen(
                         return@collectLatest
                     }
                     try {
-                        val rows = loadPreviewRows(active)
+                        val rows = loadPreviewRows(active, allowRatingDiscovery = false)
                         if (previewQuery == active) { preview = rows; error = null }
                     } catch (cancelled: CancellationException) {
                         throw cancelled

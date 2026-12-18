@@ -40,12 +40,15 @@ private sealed interface SampleSource {
         val verifiedStyle: String? = null) : SampleSource
 }
 private data class SamplePage(val source: SampleSource, val cursor: String? = null)
-private class SampleExchangeLimit : IOException()
+internal class SampleExchangeLimit : IOException()
 private class StopSample : IOException()
 
 /** Counts physical exchanges including anonymous token fetches and retries. */
-internal class AmsEditorialSampleExchange(private val exchange: AppleMusicWebExchange) : AppleMusicWebExchange {
-    private var remaining = MAX_HTTP_EXCHANGES
+internal class AmsEditorialSampleExchange(
+    private val exchange: AppleMusicWebExchange,
+    maxExchanges: Int = MAX_HTTP_EXCHANGES,
+) : AppleMusicWebExchange {
+    private var remaining = maxExchanges
     override suspend fun get(host: AppleMusicWebHost, path: String, parameters: Map<String, String>,
         headers: Map<String, String>, maxBytes: Int): AppleMusicWebHttpResponse {
         if (remaining == 0) throw SampleExchangeLimit()
@@ -54,7 +57,7 @@ internal class AmsEditorialSampleExchange(private val exchange: AppleMusicWebExc
     }
 }
 
-private fun AppleMusicWebItem.isOfficialPlaylist(market: String): Boolean {
+internal fun AppleMusicWebItem.isOfficialPlaylist(market: String): Boolean {
     val credit = artistName?.trim()?.lowercase(Locale.ROOT) ?: return false
     return storefront == market && kind == AppleMusicWebKind.PLAYLIST && id.matches(playlistId) &&
         playlistType == "editorial" && (credit == "apple music" || credit.startsWith("apple music:") ||
@@ -64,7 +67,7 @@ private fun AppleMusicWebItem.isOfficialPlaylist(market: String): Boolean {
 private fun safeText(value: String?, maxLength: Int = 512): String? = value?.trim()
     ?.takeIf { it.isNotEmpty() && it.length <= maxLength && it.none(Char::isISOControl) && "://" !in it }
 
-private fun AppleMusicWebItem.sampleSong(): AppleMusicWebItem? {
+internal fun AppleMusicWebItem.sampleSong(): AppleMusicWebItem? {
     val cleanTitle = safeText(title) ?: return null
     val cleanArtist = safeText(artistName) ?: return null
     if (albumId != null && !albumId.matches(nativeId) || artistId != null && !artistId.matches(nativeId)) return null
@@ -87,7 +90,7 @@ private fun AppleMusicWebItem.sampleSong(): AppleMusicWebItem? {
     )
 }
 
-private fun AppleMusicWebItem.conflictsWith(other: AppleMusicWebItem): Boolean {
+internal fun AppleMusicWebItem.conflictsWith(other: AppleMusicWebItem): Boolean {
     fun conflict(a: Any?, b: Any?) = a != null && b != null && a != b
     return title != other.title || artistName != other.artistName ||
         conflict(artistId, other.artistId) || conflict(albumId, other.albumId) ||

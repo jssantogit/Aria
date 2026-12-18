@@ -134,6 +134,58 @@ class AmsSmartPlaylistRoomTest {
         } finally { listening.close(); catalogDb.close() }
     }
 
+    @Test fun coldContainsReviewMaterializesVerifiedRatingsWithoutWarmingAnyAlbum() = runTest {
+        val catalogDb = Room.inMemoryDatabaseBuilder(context, CanonicalCatalogDatabase::class.java).build()
+        val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
+        try {
+            val index = AmsSmartPlaylistCatalog(catalogDb, access) { 42L }
+            val original = album()
+            val clearTrack = original.tracks.first().copy(id = "104", title = "Cove", trackNumber = 4)
+            val album = original.copy(identity = original.identity.copy(trackCount = 4),
+                tracks = original.tracks + clearTrack)
+            val data = ParsedRatings(listOf(
+                PortableRating("RECORDING", 5.0, paths = listOf("$archiveFolder/01 Island.mp3")),
+                PortableRating("RECORDING", 5.0, paths = listOf("$archiveFolder/02 Mountain.mp3")),
+                PortableRating("RECORDING", 4.0, paths = listOf("$archiveFolder/03 Baseline.mp3")),
+                PortableRating("RECORDING", 5.0, paths = listOf("$archiveFolder/04 Cove.mp3")),
+            ), symfonium = true)
+            assertEquals(4, RatingsBackup.apply(listening, data,
+                RatingsBackupFormat.LocalIndex(emptyList())).catalogPrepared)
+            assertTrue(index.read().albums.isEmpty())
+            listening.recordingRatingDao().setRating(clearTrack.scopedId, 3.0, 1)
+            listening.recordingRatingDao().clearRating(clearTrack.scopedId, 2)
+            val rule = query.rules as SmartPlaylistRule.Group
+            val contains = query.copy(rules = rule.copy(children = rule.children.map { condition ->
+                if (condition is SmartPlaylistRule.Comparison && condition.field == SmartPlaylistRuleField.GENRE)
+                    condition.copy(operator = SmartPlaylistRuleOperator.CONTAINS)
+                else condition
+            }))
+            val refresh = AmsPlaylistRatingRefresh { 42L }
+            var reads = 0
+            val discovery: AmsRatedAlbumDiscovery = { _, market, genre, choose ->
+                reads++
+                assertEquals("br", market)
+                assertEquals("k-pop", genre)
+                assertEquals(listOf("33"), choose(listOf(album.tracks.first(),
+                    album.tracks.first().copy(id = "205", storefront = "us", albumId = "34"))))
+                listOf(album)
+            }
+            suspend fun preview(network: Boolean = true) = previewAmsSmartPlaylist(
+                context, contains, index, listening, catalogDb, currentGate = access::currentGateOrNull,
+                ratingDiscovery = discovery, ratingRefresh = refresh, allowRatingDiscovery = network,
+            )
+            assertTrue(preview(network = false).isEmpty()) // No cached genre/ratings to find.
+            val row = preview().single()
+            assertEquals(album.tracks.first().scopedId, row.reference.externalId)
+            assertEquals(5.0, listening.recordingRatingDao().current(row.ratingId)?.ratingValue)
+            assertNull(listening.recordingRatingDao().current(clearTrack.scopedId))
+            assertEquals(5.0, listening.recordingRatingDao().current(album.tracks[1].scopedId)?.ratingValue)
+            assertTrue(index.read().albums.isEmpty()) // Durable limited anchors, not warmed browsing cache.
+            assertEquals(row.ratingId, preview().single().ratingId)
+            assertEquals(1, reads)
+        } finally { listening.close(); catalogDb.close() }
+    }
+
     @Test fun receiptAndNativeWriteRollbackTogetherAndManualWinsAfterProof() = runTest {
         val listening = Room.inMemoryDatabaseBuilder(context, ListeningEventDatabase::class.java).build()
         try {

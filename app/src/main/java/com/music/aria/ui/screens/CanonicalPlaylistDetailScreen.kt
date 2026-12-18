@@ -765,7 +765,7 @@ internal fun CanonicalPlaylistDetailScreen(
         }
     }
     val rows by produceState<List<V2DisplayRow>?>(initialValue = null, key1 = card.id, key2 = card) {
-        suspend fun refresh() {
+        suspend fun refresh(allowRatingDiscovery: Boolean = true) {
             value = try {
                 trackLoadFailed = false
                 onlineLoadFailure = null
@@ -775,7 +775,8 @@ internal fun CanonicalPlaylistDetailScreen(
                             context, card.definition.recordingIds, card.definition.sourceProviderKey,
                         )
                     is LibraryPlaylistCard.Smart -> if (onlineCatalog) {
-                        previewAmsSmartPlaylist(context, card.definition.query).map(AmsSmartPlaylistRow::displayRow)
+                        previewAmsSmartPlaylist(context, card.definition.query,
+                            allowRatingDiscovery = allowRatingDiscovery).map(AmsSmartPlaylistRow::displayRow)
                     } else {
                         val ids = withContext(Dispatchers.IO) {
                             // Building the rule evaluator can read Room configuration.
@@ -799,10 +800,15 @@ internal fun CanonicalPlaylistDetailScreen(
         val unfiltered = (card as? LibraryPlaylistCard.Smart)?.definition?.query?.rules?.isUnfilteredOnlineCatalog() == true
         if (onlineCatalog && !unfiltered) {
             val listening = ListeningEventDatabase.get(context)
+            var initial = true
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                // The initial emission registers the observer before reading,
-                // so an edit between launch and the first read is not missed.
-                amsSmartPlaylistEvidenceChanges(listening).collectLatest { refresh() }
+                // Start discovery only for the first visible load. Later Room
+                // updates (including our promotion) only re-evaluate local rows.
+                amsSmartPlaylistEvidenceChanges(listening).collectLatest {
+                    val discover = initial
+                    initial = false
+                    refresh(allowRatingDiscovery = discover)
+                }
             }
         } else refresh()
     }

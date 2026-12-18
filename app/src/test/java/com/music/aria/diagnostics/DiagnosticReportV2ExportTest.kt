@@ -168,6 +168,19 @@ class DiagnosticReportV2ExportTest {
         assertFalse(catalogDecisionAttributes(line, "metadata_http").containsKey("entryCount"))
     }
 
+    @Test fun playlistDiscoveryOnlyExportsBoundedTypedAggregateCounts() {
+        val fields = catalogDecisionAttributes(
+            "publicTracks=110 completeAlbums=2 promotedRatings=8 protectedRatings=-1 " +
+                "nominatedAlbums=invalid secret=private recordingId=302 score=5",
+            "smart_playlist_ams_rating_discovery_v1",
+        )
+        assertEquals(mapOf("publicTracks" to "110", "completeAlbums" to "2", "promotedRatings" to "8"), fields)
+        assertEquals(mapOf("nativeRatingRows" to "3"), catalogDecisionAttributes(
+            "nativeRatingRows=3 recordingId=302 identityChecks=negative",
+            "smart_playlist_ams_preview_v1",
+        ))
+    }
+
     @Test fun legacyCaptureAndCrashCannotLeakPreSanitizerSecretsInSharedTxt() {
         val store = DiagnosticFileStore(temp.newFolder(), 4096L)
         val privateId = "dd51b6f2-2a2a-4f7b-aa8f-a8aa0136a70e"
