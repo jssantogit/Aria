@@ -67,11 +67,11 @@ internal interface RecordingRatingDao {
     /** One atomic revision for native scores and latest clears; no per-row observers. */
     @Query("""
         SELECT recordingId, ratingValue FROM recording_rating_current
-        UNION ALL
-        SELECT h.recordingId, NULL AS ratingValue FROM recording_rating_history AS h
+        UNION
+        SELECT h.recordingId, CAST(NULL AS REAL) AS ratingValue FROM recording_rating_history AS h
         WHERE h.operation = 'CLEAR'
-          AND NOT EXISTS (SELECT 1 FROM recording_rating_current AS current
-                          WHERE current.recordingId = h.recordingId)
+          AND NOT EXISTS (SELECT 1 FROM recording_rating_current AS existing_rating
+                          WHERE existing_rating.recordingId = h.recordingId)
           AND NOT EXISTS (SELECT 1 FROM recording_rating_history AS newer
                           WHERE newer.recordingId = h.recordingId AND newer.sequence > h.sequence)
     """)
