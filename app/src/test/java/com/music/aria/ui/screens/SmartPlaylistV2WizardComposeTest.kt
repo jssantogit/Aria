@@ -1027,6 +1027,7 @@ class SmartPlaylistV2WizardComposeTest {
     }
 
     @Test fun editorStartsWithIdentityAndKeepsRuleEngineOutOfTheMainForm() {
+        var previewRequests = 0
         val rule = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(
             SmartPlaylistRule.Comparison(
                 SmartPlaylistRuleField.AUDIBLE_COMPLETIONS,
@@ -1052,7 +1053,7 @@ class SmartPlaylistV2WizardComposeTest {
                 onSortChange = {},
                 onLimitChange = {},
                 onSeedChange = {},
-                onPreview = {},
+                onPreview = { previewRequests++ },
                 onSave = {},
                 onSaveFilter = {},
                 onPreviewAction = null,
@@ -1073,7 +1074,8 @@ class SmartPlaylistV2WizardComposeTest {
         compose.onNodeWithText("Revisar e criar").assertExists()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
         compose.onNodeWithText("Prévia").assertExists()
-        compose.onNodeWithText("Buscando músicas…").assertExists()
+        compose.runOnIdle { assertEquals(1, previewRequests) }
+        compose.onNodeWithText("Buscando músicas…").assertDoesNotExist()
         compose.onNodeWithText("Criar playlist").assertIsNotEnabled()
     }
 
