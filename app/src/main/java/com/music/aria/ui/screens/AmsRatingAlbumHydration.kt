@@ -74,7 +74,7 @@ internal class AmsRatingAlbumHydration(
             null
         }
         loaded?.takeIf { current() && it.page.browseId == albumRoute &&
-            (it.amsPreparedReleaseRating != null || it.amsIndividualReleaseRating != null) }
+            (it.amsPreparedReleaseRating != null || it.amsIndividualReleaseRating?.members?.isNotEmpty() == true) }
             .also { attempted[albumRoute] = it }
     }
 

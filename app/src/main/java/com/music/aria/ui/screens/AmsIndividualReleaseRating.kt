@@ -12,9 +12,10 @@ import java.net.URI
 internal data class AmsIndividualReleaseRating(
     val folderTitle: String,
     val members: Map<String, AmsRatingAlbumClaim>,
+    val portable: AmsPortablePreparedRating? = null,
 )
 
-private val alternateMemberMarker = Regex(
+internal val alternateMemberMarker = Regex(
     """(?iu)\b(deluxe|expanded|remaster(?:ed)?|remix(?:es)?|live|acoustic|anniversary|reissue|instrumental|demo|ver(?:sion)?|alternate|karaoke|radio edit|re[ -]?record(?:ed|ing)?)\b""",
 )
 

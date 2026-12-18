@@ -185,8 +185,8 @@ private fun rememberAmsRatingRecordingIds(
                     ) { full, exactFull, vocals, exactVocals ->
                         AmsPreparedReleaseFolders(full, exactFull, vocals, exactVocals)
                     }
-                combine(folders, PreparedAmsRatingProjection.observe(refs.map { it.copy(albumTitle = folderTitle) },
-                    listening.preparedCatalogRatingDao()::observe),
+                val drafts = refs.map { it.copy(albumTitle = folderTitle) } + individualRelease?.portable?.drafts.orEmpty()
+                combine(folders, PreparedAmsRatingProjection.observe(drafts, listening.preparedCatalogRatingDao()::observe),
                 ) { proofs, rows -> proofs to rows }.ratingOutcome()
             }
         }
@@ -225,11 +225,18 @@ private fun rememberAmsRatingRecordingIds(
                 matches == null || preparedRows == null || explicitIds == null) emptyMap()
             else individualRelease.project(references, preparedRows, stored.second, matches, explicitIds.toSet())
         }
+        val portableRatings = remember(individualRelease, references, matches, preparedRows, explicitIds, fallback) {
+            val stored = fallback?.getOrNull()
+            val proof = individualRelease?.portable
+            if (proof == null || stored == null || stored.first.hasEditionEvidence ||
+                matches == null || preparedRows == null || explicitIds == null) emptyMap()
+            else proof.project(references, preparedRows, stored.second, matches, explicitIds.toSet())
+        }
         val hydrated = rememberHydratedAmsRatings(hydration, claims, listening, matches, preparedRows, explicitIds)
-        val result = remember(matches, projection, aliasRatings, individualRatings, hydrated) {
+        val result = remember(matches, projection, aliasRatings, individualRatings, portableRatings, hydrated) {
             AmsRatingPresentation(
                 matches.orEmpty().mapNotNull { (key, identity) -> identity.recordingId?.let { key to it } }.toMap(),
-                (hydrated.ratings + individualRatings + aliasRatings + projection?.ratings.orEmpty()).mapValues { (_, score) -> RatingDisplay(localValue = score) },
+                (hydrated.ratings + portableRatings + individualRatings + aliasRatings + projection?.ratings.orEmpty()).mapValues { (_, score) -> RatingDisplay(localValue = score) },
             )
         }
         val failure = when {
@@ -239,7 +246,7 @@ private fun rememberAmsRatingRecordingIds(
             else -> null
         }
         val counts = projection?.diagnosticCounts().orEmpty() + mapOf(
-            "verifiedReleaseAliases" to (aliasRatings.size + individualRatings.size + hydrated.ratings.size).toString(),
+            "verifiedReleaseAliases" to (aliasRatings.size + (individualRatings + portableRatings).size + hydrated.ratings.size).toString(),
             "releaseAliasEligible" to if (release != null || individualRelease != null) "1" else "0",
             "releaseAliasQueryFailed" to if (fallback?.isFailure == true || hydrated.failed) "1" else "0",
             "albumProofClaims" to claims.size.toString(),
@@ -247,7 +254,7 @@ private fun rememberAmsRatingRecordingIds(
             "albumProofVerified" to hydrated.verified.toString(),
             "releaseAliasFolders" to (fallback?.getOrNull()?.first?.full?.size ?: 0).toString(),
             "releaseAliasVocalFolders" to (fallback?.getOrNull()?.first?.vocals?.size ?: 0).toString(),
-            "releaseAliasIndividualStars" to (individualRatings.size + hydrated.individualStars).toString(),
+            "releaseAliasIndividualStars" to ((individualRatings + portableRatings).size + hydrated.individualStars).toString(),
             "releaseAliasVocalStars" to (hydrated.vocalStars + if (fallback?.getOrNull()?.first?.usesVocalPrefix == true)
                 aliasRatings.size else 0).toString(),
             "releaseAliasReady" to if (fallback != null || (release == null && individualRelease == null)) "1" else "0",

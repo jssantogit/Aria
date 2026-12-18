@@ -252,11 +252,18 @@ internal fun appleMusicWebAsSharedDetail(
             val completeTracks = !incomplete && !record.possiblyTruncated &&
                 metadataTracks.size == record.tracks.size
             val preparedRelease = verifiedAmsPreparedReleaseRating(record,completeTracks)
-            val individualRelease = verifiedAmsIndividualReleaseRating(record,completeTracks)
+            val portable = verifiedAmsPortablePreparedRating(record, completeTracks)
+            val individual = verifiedAmsIndividualReleaseRating(record, completeTracks)
+            val individualRelease = individual?.copy(portable = portable)
+                ?: portable?.let {
+                    val folder = amsPlainFolderTitle(identity.title, credit, identity.isSingle) ?: identity.title
+                    AmsIndividualReleaseRating(folder, emptyMap(), it)
+                }
             // A confirmed display-only spelling difference inside this exact
             // source edition does not suppress a rating with the exact title.
             val ratingTracks = metadataTracks.map {
-                if (preparedRelease != null || individualRelease?.members?.containsKey(it.key) == true)
+                if (preparedRelease != null || individualRelease?.members?.containsKey(it.key) == true ||
+                    portable?.members?.containsKey(it.key) == true)
                     it.copy(amsRatingEvidence=it.amsRatingEvidence?.copy(albumTitle=identity.title))
                 else it
             }
