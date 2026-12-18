@@ -1,4 +1,4 @@
-name: Aria PR #249 Physical Smoke APK
+name: "Aria PR #249 Physical Smoke APK"
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
 
       - name: Pin and verify approved code parent
         env:
-          APPROVED_PARENT: d5aa18187a4d99d245f501a3fd7a8d0b8cf64320
+          APPROVED_PARENT: 6c4385078badc82506df331fccb79bc7a079d455
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
@@ -62,12 +62,12 @@ jobs:
 
       - name: Prepare APK and SHA-256 manifest
         env:
-          APPROVED_PARENT: d5aa18187a4d99d245f501a3fd7a8d0b8cf64320
+          APPROVED_PARENT: 6c4385078badc82506df331fccb79bc7a079d455
         run: |
           set -euo pipefail
           mkdir -p aria-pr249-smoke
-          find app/build/outputs/apk/dev/debug -maxdepth 1 -type f -name '*.apk' -exec cp '{}' aria-pr249-smoke/ \;
-          test -n "$(find aria-pr249-smoke -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          cp app/build/outputs/apk/dev/debug/app-dev-arm64-v8a-debug.apk aria-pr249-smoke/
+          test -s aria-pr249-smoke/app-dev-arm64-v8a-debug.apk
           {
             echo "approved_parent=$APPROVED_PARENT"
             echo "workflow_commit=$GITHUB_SHA"
