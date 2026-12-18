@@ -78,6 +78,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
+internal const val MY_RATINGS_VISIBLE_LIMIT = 1_000
+
 /**
  * Ratings-specific wrapper keeps the established action tag and star glyph.
  */
@@ -162,7 +164,7 @@ internal fun CanonicalMyRatingsScreen(
         try {
             ratingFeedOverride ?: RoomRecordingRatingStore(
                 ListeningEventDatabase.get(context).recordingRatingDao(),
-            ).observeRatedRecordings(limit = 500)
+            ).observeRatedRecordings(limit = MY_RATINGS_VISIBLE_LIMIT)
         } catch (_: Exception) {
             // Database opening can fail before the Flow is subscribed.
             null
@@ -186,9 +188,9 @@ internal fun CanonicalMyRatingsScreen(
                     val metadata = try {
                         withContext(Dispatchers.IO) {
                             val dao = CanonicalCatalogDatabase.get(context).catalogDao()
-                            snapshot.items.associate { rated ->
-                                rated.recordingId to dao.recordingById(rated.recordingId)
-                            }
+                            snapshot.items.map { it.recordingId }.distinct().chunked(400)
+                                .flatMap { dao.recordingsByIds(it) }
+                                .associateBy { it.id }
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled

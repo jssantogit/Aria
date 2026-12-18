@@ -44,6 +44,18 @@ class AppleMusicWebSearchUiSessionTest {
             identity=CatalogNativeIdentity(BuiltInProviderKeys.ITUNES,CatalogSearchKind.TRACK,"30","br"))))
     }
 
+    @Test fun ratingEvidencePreservesTrackReleaseAndFailsClosedWhenSourcesDisagree() {
+        val track = item(CatalogSearchKind.TRACK,"30").copy(trackAlbumTitle="Actual Album", trackNumber=4)
+        val row = amsSearchTrack(track)!!
+        assertEquals(AmsPreviewRatingEvidence("Actual Album",1234L,null,4),row.amsRatingEvidence)
+        assertNull(row.albumTitle)
+        assertNull(row.trackNumber)
+        val supplement = track.copy(trackAlbumTitle="Another Album", albumNativeId="21")
+        val mixed = amsSearchWithArtistProducts(listOf(track),listOf(supplement),CatalogSearchKind.TRACK).single()
+        assertNull(amsSearchTrack(mixed)!!.amsRatingEvidence?.albumTitle)
+        assertNull(amsSearchTrack(mixed)!!.amsRatingEvidence?.trackNumber)
+    }
+
     @Test fun expansionUsesExactArtistAndKeepsTypedRowsIndependent(): Unit = runBlocking {
         val caps = setOf(cap,ProviderCapability.EDITORIAL_DISCOGRAPHY)
         val g = ProviderPolicyGate(ProviderCapabilityPolicy(

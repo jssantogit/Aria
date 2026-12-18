@@ -8,6 +8,8 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+internal data class RatedAmsSourceLink(val entityId: String, val externalId: String)
+
 /**
  * Ephemeral asset candidates for conservative Spotify metadata matching.
  * The query is read-only and intentionally never records an identity claim.
@@ -35,6 +37,18 @@ internal data class CanonicalPlaylistAlbumCoverRow(
 internal data class CanonicalRecentLocalReleaseTitleRow(
     val recordingId: String,
     val albumTitle: String,
+)
+
+/** Portable rating backup evidence: an actual local file and its local-tag release. */
+internal data class RatingBackupLocalRow(
+    val recordingId: String,
+    val path: String,
+    val releaseId: String?,
+    val releaseTitle: String?,
+    val trackTitle: String? = null,
+    val trackArtist: String? = null,
+    val durationMs: Long? = null,
+    val trackNumber: Int? = null,
 )
 
 internal data class CanonicalRatingAssetRow(
@@ -1173,6 +1187,35 @@ internal interface CanonicalCatalogDao {
         """,
     )
     suspend fun mediaAsset(provider: String, sourceKey: String): MediaAssetEntity?
+
+    /** Reverse only independently verified AMS edges from already rated native rows. */
+    @Query("""
+        SELECT entityId, externalId FROM catalog_external_identity
+        WHERE provider = 'apple_music_web' AND entityType = 'recording' AND entityId IN (:ids)
+        UNION
+        SELECT asset.recordingId AS entityId, evidence.externalId AS externalId
+        FROM catalog_media_asset asset
+        JOIN catalog_local_recording_identity_evidence evidence ON evidence.mediaAssetId = asset.id
+        JOIN catalog_media_asset_tags tags ON tags.mediaAssetId = asset.id
+        WHERE asset.recordingId IN (:ids) AND asset.provider = 'local-mediastore'
+          AND evidence.kind = 'verified-provider:apple_music_web'
+          AND tags.localSourceFingerprint = evidence.sourceFingerprint
+          AND tags.localParsedFingerprint = evidence.sourceFingerprint
+        LIMIT :limit
+    """)
+    suspend fun ratedAmsSourceLinks(ids: List<String>, limit: Int): List<RatedAmsSourceLink>
+
+    @Query("""
+        SELECT externalId FROM catalog_external_identity
+        WHERE provider = 'apple_music_web' AND entityType = 'recording' AND externalId IN (:ids)
+    """)
+    suspend fun linkedAmsRecordingIds(ids: List<String>): List<String>
+
+    @Query("""
+        SELECT DISTINCT externalId FROM catalog_local_recording_identity_evidence
+        WHERE kind = :kind AND externalId IN (:values)
+    """)
+    suspend fun knownLocalRecordingEvidenceValues(kind: String, values: List<String>): List<String>
 
     @Query(
         """
@@ -2562,6 +2605,21 @@ internal interface CanonicalCatalogDao {
         youtubeProvider: String,
         recordingEntityType: String,
     ): List<CanonicalLocalRow>
+
+    @Query("""
+        SELECT asset.recordingId, asset.path, album.id AS releaseId, album.title AS releaseTitle,
+               recording.title AS trackTitle, recording.artistDisplay AS trackArtist,
+               recording.durationMs AS durationMs, releaseTrack.trackNumber AS trackNumber
+        FROM catalog_media_asset AS asset
+        INNER JOIN catalog_recording AS recording ON recording.id = asset.recordingId
+        LEFT JOIN catalog_release_track_source AS membership
+            ON membership.recordingId = asset.recordingId AND membership.provider = 'local-tags'
+        LEFT JOIN catalog_release AS album ON album.id = membership.releaseId
+        LEFT JOIN catalog_release_track AS releaseTrack
+            ON releaseTrack.recordingId = recording.id AND releaseTrack.releaseId = album.id
+        WHERE asset.provider = 'local-mediastore' AND asset.path IS NOT NULL
+    """)
+    suspend fun ratingBackupLocalRows(): List<RatingBackupLocalRow>
 
     /**
      * Same canonical/local projection as localRows, but restrict decoding,

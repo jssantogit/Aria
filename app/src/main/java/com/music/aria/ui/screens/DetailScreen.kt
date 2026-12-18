@@ -306,6 +306,7 @@ internal fun appleArtistNativeMetadataTrack(track: AppleEditorialTrackSearchRow)
         trackNumber = track.trackNumber, discNumber = null, durationMs = track.durationMs,
         artworkUri = track.artworkUri, recordingIsrc = track.recordingIsrc,
         albumTitle = track.albumTitle, hasAudioPreview = track.hasAudioPreview,
+        amsRatingEvidence = track.amsRatingEvidence,
     )
 
 data class NativeMetadataTrack(
@@ -326,6 +327,9 @@ data class NativeMetadataTrack(
     val hasAudioPreview: Boolean = false,
     val recordingIsrc: String? = null,
     val albumTitle: String? = null,
+    /** Source-owned rating metadata; never consulted for audio or navigation. */
+    val amsRatingEvidence: com.music.aria.data.model.AmsPreviewRatingEvidence? = null,
+    val amsRatingAlbumRoute: String? = null,
 )
 
 internal data class NativeDetailAttribution(
@@ -416,6 +420,9 @@ internal fun DetailScreen(
     onMetadataLibraryPlay: ((List<NativeMetadataTrack>, Int?, Boolean) -> Unit)? = null,
     sourceAlbumMetadata: CanonicalAlbumFooterMetadata? = null,
     sourceDeclaredTrackCount: Int? = null,
+    amsPreparedReleaseRating: AmsPreparedReleaseRating? = null,
+    amsIndividualReleaseRating: AmsIndividualReleaseRating? = null,
+    amsRatingHydration: AmsRatingAlbumHydration? = null,
     /** Explicit Apple Music URL → MusicBrainz artist relation; never inferred. */
     verifiedAppleArtistMbid: String? = null,
     /** Exact artist photo if the source has an independently proven identity. */
@@ -712,6 +719,24 @@ internal fun DetailScreen(
     val metadataVisibleTrackIndices = remember(metadataTracks, query, songSort) {
         canonicalMetadataAlbumVisibleIndices(
             metadataTracks.map { it.title to it.credit }, query, songSort,
+        )
+    }
+    val amsRatingTracks = remember(metadataTracks, appleArtistTracks) {
+        (metadataTracks + appleArtistTracks.take(16).map(::appleArtistNativeMetadataTrack))
+            .filter { com.music.aria.playback.AmsPreviewRoute.fromScopedId(it.key) != null }
+    }
+    val amsRatingProjection = rememberAmsLocalRecordingIds(amsRatingTracks, amsPreparedReleaseRating, amsRatingHydration, when (page.type) {
+        BrowseType.ALBUM -> "album"
+        BrowseType.ARTIST -> "artist"
+        else -> "detail"
+    }, individualRelease = amsIndividualReleaseRating)
+    val amsLocalRecordingIds = amsRatingProjection.recordingIds
+    val amsRatingPresentationOperationId = remember(amsRatingTracks) { java.util.UUID.randomUUID().toString() }
+    val amsRatingsSnapshot = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+    LaunchedEffect(amsRatingPresentationOperationId, amsRatingTracks, amsLocalRecordingIds, amsRatingsSnapshot) {
+        reportAmsRatingPresentation(
+            amsRatingPresentationOperationId, amsRatingTracks.size,
+            amsLocalRecordingIds, amsRatingsSnapshot.byRecordingId,
         )
     }
     val metadataHeaderQueue = remember(metadataTracks, metadataPlayableSongs) {
@@ -1104,6 +1129,8 @@ internal fun DetailScreen(
                     AppleArtistMetadataTracksSection(
                         tracks = appleArtistTracks,
                         palette = palette,
+                        localRecordingIds = amsLocalRecordingIds,
+                        preparedRatings = amsRatingProjection.preparedByExternalId,
                         onTrackClick = onAppleArtistTrackPlay,
                         onTrackHold = onMetadataTrackHold?.let { hold -> { track ->
                             hold(appleArtistNativeMetadataTrack(track))
@@ -1116,6 +1143,8 @@ internal fun DetailScreen(
                 item(key = "source-artist-tracks") {
                     NativeArtistSourceMetadataTracksSection(metadataTracks, query, palette,
                         ranked = sourceArtistTracksRanked, onTrackHold = onMetadataTrackHold,
+                        localRatingIds = amsLocalRecordingIds,
+                        preparedRatings = amsRatingProjection.preparedByExternalId,
                         onTrackClick = if (metadataPlayableSongs.isEmpty() && onMetadataLibraryPlay == null) onMetadataTrackOpenAlbum else ({ track ->
                             val index = metadataTracks.indexOf(track)
                             if (index in metadataPlayableSongs || onMetadataLibraryPlay != null) playMetadataRow(index)
@@ -1193,9 +1222,12 @@ internal fun DetailScreen(
                         key = { _, original -> "canonical:track:$original" },
                     ) { index, originalIndex ->
                         val row = canonicalTracks[originalIndex]
-                        val canPlay = isVerifiedCatalogRecordingId(row.musicBrainzId) &&
-                            onCanonicalTrackPlay != null
                         val hasMetadataActions = isVerifiedCatalogRecordingId(row.musicBrainzId)
+                        val canPlay = hasMetadataActions && onCanonicalTrackPlay != null
+                        val trackRating = if (hasMetadataActions) {
+                            com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+                                .byRecordingId[row.musicBrainzId]
+                        } else null
                         NativeDetailTrackRowLayout(
                             onClick = if (canPlay) ({
                                 if (page.type == BrowseType.ALBUM && onCanonicalCollectionPlay != null)
@@ -1236,8 +1268,8 @@ internal fun DetailScreen(
                                     )
                                 }
                             },
-                            rating = {},
-                            showRatingSlot = false,
+                            rating = { CanonicalRatingStars(trackRating, color = palette.onBackground) },
+                            showRatingSlot = trackRating != null,
                             actions = {},
 
                         )
@@ -1267,7 +1299,11 @@ internal fun DetailScreen(
                     ) { visibleIndex, originalIndex ->
                         val track = metadataTracks[originalIndex]
                         val trackRating = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
-                            .byRecordingId[track.key.takeIf { it.startsWith("apple_music_web:") }]
+                            .forVerifiedAmsRecording(
+                                track.key.takeIf { it.startsWith("apple_music_web:") },
+                                amsLocalRecordingIds[track.key],
+                                amsRatingProjection.preparedByExternalId[track.key],
+                            )
                         val playlist = page.type == BrowseType.PLAYLIST
                         val subtitle = if (playlist) track.credit?.takeIf { it.isNotBlank() }
                             else nativeMetadataAlbumTrackSubtitle(track, albumRowCredit.orEmpty())

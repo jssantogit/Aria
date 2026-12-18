@@ -140,5 +140,5 @@ internal fun SavedSmartPlaylistV2Filter.toPlaylistCopy(
 ): SavedSmartPlaylistV2Definition = SavedSmartPlaylistV2Definition(
     id = playlistId,
     name = playlistName,
-    query = SmartPlaylistV2Query(rules = rules),
+    query = SmartPlaylistV2Query(rules = rules, limit = NEW_SMART_PLAYLIST_LIMIT),
 )

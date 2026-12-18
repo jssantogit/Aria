@@ -179,9 +179,9 @@ class PlaylistWizardNativeActionsTest {
             normalMode = false,
             availableSourceKeys = listOf("local-mediastore", "opensubsonic:alpha"),
         )
-        assertEquals(listOf(null, "local", "opensubsonic"), smart.map { it.value })
+        assertEquals(listOf(null, "local", "online-catalog", "opensubsonic"), smart.map { it.value })
         assertEquals(
-            listOf(null, "local"),
+            listOf(null, "local", "online-catalog"),
             playlistWizardSourceChoices(false, listOf("local-mediastore")).map { it.value },
         )
     }

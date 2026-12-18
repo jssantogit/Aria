@@ -1,5 +1,7 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.data.model.AmsPreviewRatingEvidence
+
 /**
  * Native search presentations of Apple commercial products. These are NOT
  * MusicBrainz IDs, Song/videoId assets or a source of playable media.
@@ -95,6 +97,8 @@ data class AppleEditorialTrackSearchRow(
     /** Exact collection metadata supplied by the same storefront track row. */
     val albumTitle: String? = null,
     val trackNumber: Int? = null,
+    /** AMS search evidence for rating presentation only, not playback matching. */
+    val amsRatingEvidence: AmsPreviewRatingEvidence? = null,
 )
 
 /**

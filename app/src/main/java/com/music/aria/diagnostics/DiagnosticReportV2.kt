@@ -185,8 +185,74 @@ private val indexFallbackReasons = setOf("manifest_missing_or_unreadable", "sign
 private val httpAttributeKeys = setOf("provider", "endpoint", "outcome", "httpStatus", "failureKind", "duration", "catalogFlow", "parentCatalogFlow", "genreRef", "genreLabel")
 private val frameAttributeKeys = setOf("context", "frames", "overBudget", "overBudgetPercent", "p50Ms", "p90Ms", "p95Ms", "p99Ms", "maxMs", "over33Ms", "over50Ms", "over100Ms", "over250Ms", "over500Ms", "refreshRateHz", "frameBudgetMs")
 private val stallAttributeKeys = setOf("severity", "duration")
+private const val AMS_RATING_PROJECTION_EVENT = "ams_prepared_rating_projection_v1"
+private val amsRatingProjectionSurfaces = setOf("search", "detail", "artist", "album", "player")
+private val amsRatingProjectionStates = setOf(
+    "projection_started", "projection_complete", "prepared_query_failed", "explicit_query_failed",
+    "identity_resolution_failed",
+)
+private val amsRatingProjectionCounts = setOf(
+    "inputRows", "distinctReferences", "localResolved", "preparedCandidates", "projectedStarRows",
+    "preparedMatched", "conflictingReference", "nonAmsReference", "missingArtist", "missingAlbum",
+    "invalidMetadata", "noPreparedTriplet", "trackPositionConflict", "discPositionConflict",
+    "ambiguousSourcePaths", "ambiguousCatalogRows", "identityUnavailable", "identityConflict",
+    "explicitRatingOrClear", "verifiedReleaseAliases", "releaseAliasFolders", "releaseAliasReady",
+    "releaseAliasEligible", "releaseAliasQueryFailed", "albumProofClaims", "albumProofConsidered", "albumProofVerified",
+    "releaseAliasVocalFolders", "releaseAliasVocalStars", "releaseAliasIndividualStars",
+)
+private val amsPlaylistRatingCounts = mapOf(
+    "smart_playlist_ams_rating_discovery_v1" to setOf(
+        "publicTracks", "nominatedAlbums", "completeAlbums", "promotedRatings", "protectedRatings",
+    ),
+    "smart_playlist_ams_preview_v1" to setOf("cachedTracks", "identityChecks", "nativeRatingRows",
+        "nativeRatingInputs", "metadataRequested", "metadataReturned", "matchedTracks"),
+    "ratings_backup_v1" to setOf("catalogLinked", "catalogProtected", "catalogPending",
+        "catalogPreviouslyResolved", "admittedAlbums", "ratingsCatalogLinked", "ratingsCatalogProtected",
+        "ratingsCatalogPending", "ratingsCatalogPreviouslyResolved", "catalogGroupsSearched",
+        "catalogGroupsChecked", "catalogGroupsTotal"),
+)
+private val amsPlaylistEvaluationStates = setOf("started", "no_candidates", "no_matches", "evaluated", "source",
+    "budget", "cross_source_reference", "listening_sort")
+private val amsRestoreCatalogReasons = setOf("already_processed", "no_pending_in_restore",
+    "restore_evidence_limit", "source_not_admitted", "source_changed", "catalog_evidence_limit",
+    "no_verified_album_inventory", "linked", "protected", "no_unique_verified_match", "proof_unavailable")
+
+private val amsOnlineRestoreReasons = setOf("no_verified_album_hints", "restore_evidence_limit",
+    "source_not_admitted", "source_changed", "catalog_evidence_limit", "already_processed",
+    "provider_stopped", "session_timeout", "session_budget", "completed", "proof_unavailable", "user_stopped",
+    "offline", "rate_limited", "exchange_budget")
+private val amsRatingProjectionRef = Regex("run_[0-9a-f]{12}")
+
 private val typedAttributePattern = Regex("""(?:^|\s)([A-Za-z][A-Za-z0-9_]{0,40})=([A-Za-z0-9_./:-]{1,128})(?=\s|$)""")
 internal fun catalogDecisionAttributes(line: String, eventName: String): Map<String, String> {
+    amsPlaylistRatingCounts[eventName]?.let { keys ->
+        return typedAttributePattern.findAll(line).mapNotNull { field ->
+            val key = field.groupValues[1]
+            val value = field.groupValues[2]
+            val allowed = (key in keys && value.toIntOrNull()?.let { it >= 0 } == true) ||
+                (eventName == "smart_playlist_ams_preview_v1" && key == "state" && value in amsPlaylistEvaluationStates) ||
+                (eventName == "ratings_backup_v1" && ((key == "catalogReason" && value in amsRestoreCatalogReasons) ||
+                    (key == "onlineReason" && value in amsOnlineRestoreReasons) ||
+                    (key == "stage" && value in setOf("catalog_link", "catalog_online_link", "restore_complete"))))
+            if (allowed) key to value else null
+        }.toMap()
+    }
+    if (eventName == AMS_RATING_PROJECTION_EVENT) {
+        // Keep only exact metric names and finite controlled values. Neither
+        // the catalog key nor the private backup evidence is exportable here.
+        return typedAttributePattern.findAll(line).mapNotNull { field ->
+            val key = field.groupValues[1]
+            val value = field.groupValues[2]
+            val allowed = when (key) {
+                "projectionRef" -> amsRatingProjectionRef.matches(value)
+                "surface" -> value in amsRatingProjectionSurfaces
+                "state" -> value in amsRatingProjectionStates
+                in amsRatingProjectionCounts -> value.toIntOrNull()?.let { it >= 0 } == true
+                else -> false
+            }
+            if (allowed) key to value else null
+        }.toMap()
+    }
     val keys = when (eventName) {
         "catalog_decision_v1" -> catalogAttributeKeys
         "metadata_http" -> httpAttributeKeys

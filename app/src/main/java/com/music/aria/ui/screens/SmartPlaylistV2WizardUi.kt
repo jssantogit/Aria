@@ -51,6 +51,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -61,6 +65,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.music.aria.data.listening.SavedSmartPlaylistV2Definition
+import com.music.aria.data.listening.SMART_PLAYLIST_ONLINE_SOURCE
 import com.music.aria.data.listening.SmartPlaylistRule
 import com.music.aria.data.listening.SmartPlaylistRuleField
 import com.music.aria.data.listening.SmartPlaylistRuleJoin
@@ -96,6 +101,12 @@ internal fun smartConditionCountLabel(count: Int, configured: Boolean = false): 
     return if (configured) "$label ${if (count == 1) "configurada" else "configuradas"}"
     else label
 }
+
+private val comparisonDraftSaver = Saver<SmartPlaylistRule.Comparison, String>(
+    save = { Json.encodeToString<SmartPlaylistRule>(it) },
+    restore = { json -> runCatching { Json.decodeFromString<SmartPlaylistRule>(json) }
+        .getOrNull() as? SmartPlaylistRule.Comparison },
+)
 
 internal enum class WizardStep { IDENTITY, EDIT, SONGS, RULES, GROUP, CATEGORIES, FIELDS, EDITOR, REVIEW }
 
@@ -135,8 +146,8 @@ internal fun playlistWizardArrivalKey(
     return "wizard:$depth:${page.name}:$slot:$scope"
 }
 
-/** Only known audio-source providers are selectable. iTunes/MusicBrainz
- * metadata must never masquerade as playable catalog endpoints here. */
+/** Manual playlists admit existing audio sources only. Smart catalog membership
+ * is independent of whether a verified catalog track can be played. */
 internal fun playlistWizardSourceChoices(
     normalMode: Boolean,
     availableSourceKeys: List<String>,
@@ -169,7 +180,11 @@ internal fun playlistWizardSourceChoices(
             caption = "Músicas disponíveis neste servidor configurado.",
             icon = PlaylistEditorIcons.Audio,
         )
-    } else listOf(all, local) +
+    } else listOf(all, local, PlaylistWizardSourceChoice(
+        value = SMART_PLAYLIST_ONLINE_SOURCE, title = "Catálogo online",
+        caption = "Faixas do catálogo ativo.",
+        icon = PlaylistEditorIcons.Globe,
+    )) +
         if (servers.isEmpty()) emptyList()
         else listOf(PlaylistWizardSourceChoice(
             value = "opensubsonic", title = "Navidrome",
@@ -560,35 +575,45 @@ internal fun SmartPlaylistV2WizardUi(
     onDeleteSmart: () -> Unit = {},
     onPreviewAction: ((SmartPlaylistV2Query, String?, CanonicalCollectionIntent) -> Unit)?,
     currentPreviewQuery: SmartPlaylistV2Query?,
+    previewLoading: Boolean = false,
     onManage: () -> Unit,
     onBack: () -> Unit,
 ) {
     val filterMode = editingFilterId != null || creatingFilter
     val isEditing = openingAsEdit ||
         editingId != null || editingNormalId != null || filterMode
-    var page by remember {
+    var page by rememberSaveable {
         mutableStateOf(when {
             isEditing && normalMode && startOnNormalSongs -> WizardStep.SONGS
             isEditing -> WizardStep.EDIT
             else -> WizardStep.IDENTITY
         })
     }
-    var selectedPath by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var selectedPath by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
     var expandedGroups by remember { mutableStateOf(setOf<Int>()) }
     var pendingRuleDeletion by remember { mutableStateOf<List<Int>?>(null) }
     var pendingRuleDeletionIsGroup by remember { mutableStateOf(false) }
-    var targetGroupPath by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var selectedCategory by remember { mutableStateOf(smartConditionCategories.first()) }
-    var selectedFieldTab by remember { mutableStateOf("all") }
+    var targetGroupPath by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
+    val categorySaver = remember {
+        Saver<SmartConditionCategory, String>(
+            save = { it.id }, restore = { id -> smartConditionCategories.firstOrNull { it.id == id } },
+        )
+    }
+    var selectedCategory by rememberSaveable(stateSaver = categorySaver) {
+        mutableStateOf(smartConditionCategories.first())
+    }
+    var selectedFieldTab by rememberSaveable { mutableStateOf("all") }
     // Global catalog search and in-category search have separate ownership.
     // A query entered inside a category must never become a global query on Back.
-    var globalSearch by remember { mutableStateOf("") }
-    var categorySearch by remember { mutableStateOf("") }
-    var editingPath by remember { mutableStateOf<List<Int>?>(null) }
-    var addingGroup by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf(smartRuleNewComparison(SmartPlaylistRuleField.TITLE)) }
-    var negated by remember { mutableStateOf(false) }
-    var returnAfterEditor by remember { mutableStateOf(WizardStep.GROUP) }
+    var globalSearch by rememberSaveable { mutableStateOf("") }
+    var categorySearch by rememberSaveable { mutableStateOf("") }
+    var editingPath by rememberSaveable { mutableStateOf<List<Int>?>(null) }
+    var addingGroup by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable(stateSaver = comparisonDraftSaver) {
+        mutableStateOf(smartRuleNewComparison(SmartPlaylistRuleField.TITLE))
+    }
+    var negated by rememberSaveable { mutableStateOf(false) }
+    var returnAfterEditor by rememberSaveable { mutableStateOf(WizardStep.GROUP) }
     var picker by remember { mutableStateOf<String?>(null) }
     // Source choices are an inline grouped card, not a separate bottom sheet.
     // Entering another wizard step or switching playlist kind resets it.
@@ -701,9 +726,11 @@ internal fun SmartPlaylistV2WizardUi(
         if (page == WizardStep.SONGS) pageListState.scrollToItem(0)
     }
     val canContinue = name.trim().isNotEmpty() && name.length <= 80
-    val canReview = hasConfiguredRules && canContinue && runCatching {
-        SmartPlaylistV2Query(rule, sort, limit.toInt(), seed.toInt())
+    val canReview = canContinue && runCatching {
+        smartPlaylistWizardQuery(rule, hasConfiguredRules, sort, limit.toInt(), seed.toInt())
     }.isSuccess
+    val onlineScope = smartRuleGlobalSource(rule) == SMART_PLAYLIST_ONLINE_SOURCE
+    val conditionEntries = smartPlaylistWizardConditionEntries(rule, hasConfiguredRules)
 
     // Review recomputes automatically, without a request loop on loading/preview changes.
     LaunchedEffect(page, rule, sort, limit, seed, normalMode) {
@@ -1090,7 +1117,7 @@ internal fun SmartPlaylistV2WizardUi(
                         val root = if (hasConfiguredRules)
                             rule as? SmartPlaylistRule.Group else null
                         item {
-                            if (root != null && root.children.size > 1) {
+                            if (root != null && root.children.size > 1 && !onlineScope) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         "Combinar condições",
@@ -1103,22 +1130,22 @@ internal fun SmartPlaylistV2WizardUi(
                                 }
                             }
                         }
-                        val children = if (!hasConfiguredRules) emptyList()
-                            else root?.children ?: listOf(rule)
-                        if (!hasConfiguredRules) item {
+                        if (conditionEntries.isEmpty()) item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     "Nenhuma condição adicionada",
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                                 Text(
-                                    "Adicione uma regra para começar.",
+                                    if (onlineScope) "Adicione condições se quiser filtrar as músicas."
+                                    else "Adicione uma regra para começar.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
-                        itemsIndexed(children, key = { index, _ -> "group-$index" }) { index, child ->
+                        items(conditionEntries, key = { "group-${it.index}" }) { entry ->
+                            val (index, child) = entry
                             val path = if (root == null) emptyList() else listOf(index)
                             val core = if (child is SmartPlaylistRule.Not) child.child else child
                             val named = (core as? SmartPlaylistRule.Group)?.name.orEmpty()
@@ -1193,14 +1220,14 @@ internal fun SmartPlaylistV2WizardUi(
                             PlaylistWizardRuleActions(
                                 listOf(
                                     PlaylistWizardRuleAction(
-                                        label = if (hasConfiguredRules) "Adicionar grupo"
+                                        label = if (conditionEntries.isNotEmpty()) "Adicionar grupo"
                                             else "Adicionar primeira condição",
                                         icon = PlaylistEditorIcons.Add,
                                         enabled = !hasConfiguredRules ||
                                             (root != null && root.children.size < 64),
                                         onClick = {
                                             targetGroupPath = emptyList()
-                                            addingGroup = hasConfiguredRules
+                                            addingGroup = conditionEntries.isNotEmpty()
                                             globalSearch = ""
                                             categorySearch = ""
                                             routeScrollStates.remove(WizardStep.CATEGORIES.name)
@@ -1220,8 +1247,10 @@ internal fun SmartPlaylistV2WizardUi(
                                 SettingsGroupSurface {
                                     SettingsRow(
                                         title = "Ordenar por",
-                                        value = sortUiLabel(sort),
-                                        onClick = { picker = "sort" },
+                                        value = if (onlineScope && conditionEntries.isEmpty()) "Aleatória"
+                                            else sortUiLabel(sort),
+                                        onClick = if (onlineScope && conditionEntries.isEmpty()) null
+                                            else ({ picker = "sort" }),
                                         reserveIconSpace = false,
                                     )
                                     RowDivider()
@@ -1235,7 +1264,8 @@ internal fun SmartPlaylistV2WizardUi(
                                             value = limit,
                                             onValueChange = onLimitChange,
                                             label = "Máximo de músicas",
-                                            hint = "De 1 a 10.000",
+                                            hint = if (smartRuleGlobalSource(rule) == SMART_PLAYLIST_ONLINE_SOURCE)
+                                                "Até 1.000 no catálogo online" else "De 1 a 10.000",
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             emphasized = true,
                                         )
@@ -1748,6 +1778,7 @@ internal fun SmartPlaylistV2WizardUi(
                                 when (smartRuleGlobalSource(rule)) {
                                     "local" -> "Somente música local"
                                     "opensubsonic" -> "Somente servidor atual (Navidrome)"
+                                    SMART_PLAYLIST_ONLINE_SOURCE -> "Catálogo online"
                                     else -> "Todas as fontes (respeitando as condições configuradas)"
                                 },
                                 onClick = { page = WizardStep.IDENTITY },
@@ -1759,7 +1790,9 @@ internal fun SmartPlaylistV2WizardUi(
                                     title = "Regras aplicadas",
                                     subtitleContent = {
                                         Text(
-                                            ruleUiSummary(rule, names),
+                                            if (onlineScope) smartRuleWithGlobalSource(rule, null, hasConfiguredRules)
+                                                ?.let { ruleUiSummary(it, names) } ?: "Nenhuma regra"
+                                            else ruleUiSummary(rule, names),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
@@ -1778,7 +1811,7 @@ internal fun SmartPlaylistV2WizardUi(
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onBackground,
                                 )
-                                Text(
+                                if (previewLoading || preview != null) Text(
                                     if (preview == null) "Buscando músicas…"
                                     else if (preview.size == 1) "1 música encontrada"
                                     else "${preview.size} músicas encontradas",
@@ -1786,6 +1819,12 @@ internal fun SmartPlaylistV2WizardUi(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                        if (onlineScope && preview != null && conditionEntries.isEmpty() &&
+                            preview.size < (limit.toIntOrNull()?.coerceAtMost(1000) ?: 0)) item {
+                            Text("Esta prévia encontrou menos faixas que o limite.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         items(preview.orEmpty().take(24), key = { it.id }) { row ->
                             PlaylistReviewRatedRow(row)
@@ -1888,13 +1927,8 @@ internal fun SmartPlaylistV2WizardUi(
                             enabled = if (normalMode) canContinue && !loading && !normalLoading &&
                                 normalAddingAlbumId == null
                                 else canReview && !loading &&
-                                    currentPreviewQuery != null && preview != null,
+                                    (onlineScope || (currentPreviewQuery != null && preview != null)),
                         )
-                        if (!normalMode && preview == null) {
-                            Text("Calcule a prévia antes de criar a playlist.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
 
                     }
                     WizardStep.CATEGORIES, WizardStep.FIELDS -> Unit

@@ -1424,4 +1424,122 @@
     <string name="apple_library_search_in_category">In %1$s suchen</string>
     <string name="providers_settings">Anbieter</string>
     <string name="providers_settings_subtitle">Anbieter für Katalog, Cover, Songtexte, Statistiken, Audio und Downloads verwalten</string>
+
+    <!-- Backup center -->
+    <string name="backup_center_title">Backup and restore</string>
+
+    <string name="backup_center_subtitle">Create, restore and schedule backups</string>
+
+    <string name="backup_create_title">Create backup</string>
+
+    <string name="backup_create_subtitle">Choose what to include before saving</string>
+
+    <string name="backup_restore_title">Restore backup</string>
+
+    <string name="backup_restore_subtitle">Validate an Aria backup or Symfonium user_data.json before choosing what to restore</string>
+
+    <string name="backup_automatic">Automatic backup</string>
+    <string name="backup_auto_configure_title">Automatische Sicherung konfigurieren</string>
+    <string name="backup_auto_no_success">Noch keine automatische Sicherung abgeschlossen</string>
+    <string name="backup_auto_last_success_at">Letzte Sicherung: %1$s, %2$s</string>
+
+    <string name="backup_auto_folder">Ordner</string>
+
+    <string name="backup_auto_no_folder">No folder selected</string>
+
+    <string name="backup_auto_folder_revoked">Folder access expired. Select it again.</string>
+
+    <string name="backup_auto_folder_selected">Folder selected</string>
+
+    <string name="backup_auto_frequency">Häufigkeit</string>
+
+    <string name="backup_auto_last_success">Last successful automatic backup</string>
+
+    <string name="backup_auto_failed">Last automatic attempt failed</string>
+
+    <string name="backup_auto_failed_subtitle">Check the destination and available storage.</string>
+
+    <string name="backup_auto_explanation">Automatic backups include all available components. Android may delay the scheduled time. Each copy is kept as a separate file.</string>
+
+    <string name="backup_privacy_note">Keep copies in another location. Backups contain personal listening data, but not audio files, downloads or saved service credentials.</string>
+
+    <string name="backup_created">Backup saved · %1$d components</string>
+
+    <string name="backup_auto_config_error">Could not configure automatic backup.</string>
+
+    <string name="backup_validated_source">Validated backup · %1$s</string>
+
+    <string name="backup_processing">Processing backup…</string>
+
+    <string name="backup_auto_choose_folder_first">Select a backup folder before enabling automatic backups.</string>
+
+    <string name="backup_restore_replace_warning">Ausgewählte Einstellungen ersetzen die aktuellen Werte. Nicht ausgewählte Daten und vorhandene Bewertungen bleiben erhalten.</string>
+
+    <string name="backup_restore_ratings_warning">Import ratings from the validated file? Existing ratings and ambiguous matches are preserved or skipped.</string>
+
+    <plurals name="backup_restore_catalog_prepared">
+        <item quantity="one">%1$d Bewertung gespeichert.</item>
+        <item quantity="other">%1$d Bewertungen gespeichert.</item>
+    </plurals>
+    <string name="backup_stop_ams_search">Suche stoppen</string>
+    <string name="backup_restore_ams_progress">Apple Music: %1$d/%2$d</string>
+    <string name="backup_restore_ams_search">In Apple Music suchen (nur Künstler- und Albumnamen senden)</string>
+    <string name="backup_restore_catalog_result">Katalog: %1$d neu verknüpft · %2$d ausstehend</string>
+    <string name="backup_restore_no_ratings_matched">Keine Bewertungen zugeordnet.</string>
+
+    <string name="backup_restore_result">%1$d components restored · %2$d failed</string>
+
+    <string name="backup_every_12_hours">Every 12 hours</string>
+
+    <string name="backup_every_day">Every day</string>
+
+    <string name="backup_every_week">Every week</string>
+
+    <string name="backup_auto_off">Disabled</string>
+
+    <string name="backup_never">Never</string>
+
+    <string name="backup_component_library">Listening data</string>
+
+    <string name="backup_component_settings_group">Configuration</string>
+
+    <string name="backup_component_ratings">Ratings</string>
+
+    <string name="backup_component_ratings_desc">Your track, album and other first-party ratings</string>
+
+    <string name="backup_component_replay">Replay statistics</string>
+
+    <string name="backup_component_replay_desc">Monthly listening summaries</string>
+
+    <string name="backup_component_settings">Application settings</string>
+
+    <string name="backup_component_settings_desc">Portable preferences, excluding credentials and device-local data</string>
+
+    <string name="backup_component_count">%1$d entries in the backup</string>
+
+
+    <!-- English fallback for untranslated resources -->
+
+    <string name="export_ratings">Export ratings</string>
+
+    <string name="export_ratings_subtitle">Save your current ratings as a separate JSON backup</string>
+
+    <string name="import_ratings">Import ratings</string>
+
+    <string name="import_ratings_subtitle">Choose an Aria ratings backup or Symfonium user_data.json. Existing ratings are kept.</string>
+
+    <string name="ratings_export_success">Exported %1$d ratings</string>
+
+    <string name="ratings_import_success">%1$d imported · %2$d unchanged · %3$d conflicts · %4$d unmatched. Keep the original file to retry unmatched items after scanning.</string>
+
+    <string name="ratings_transfer_busy">Transferring ratings…</string>
+
+    <string name="backup_component_repeats">Wiederholungen</string>
+    <string name="backup_component_skips">Übersprungene Titel</string>
+    <string name="backup_item_failure">@string/failed</string>
+    <string name="backup_item_waiting">Wartet</string>
+    <string name="backup_no_supported_components">Diese Sicherung enthält keine kompatiblen Komponenten.</string>
+    <string name="backup_finish">Fertig</string>
+    <string name="backup_progress_percent">%1$d%%</string>
+    <string name="backup_component_portable_playlists">Übertragbare Playlists</string>
 </resources>

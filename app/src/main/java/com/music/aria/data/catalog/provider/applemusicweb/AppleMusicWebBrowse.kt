@@ -28,11 +28,12 @@ internal enum class AppleMusicWebHomeShelf(val labels: Set<String>, val kind: Ap
 
 internal fun resolveAppleMusicWebHomeRoom(
     rooms: List<AppleMusicWebRoomRef>, storefront: String, shelf: AppleMusicWebHomeShelf,
+    genreId: String? = null,
 ): AppleMusicWebRoomRef? {
     fun fold(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKD)
         .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     val keys = shelf.labels.map(::fold).toSet()
-    return rooms.filter { it.storefront == storefront && it.genreId == null && it.curatorId == null && fold(it.title) in keys }
+    return rooms.filter { it.storefront == storefront && it.genreId == genreId && it.curatorId == null && fold(it.title) in keys }
         .distinctBy { it.id }.singleOrNull()
 }

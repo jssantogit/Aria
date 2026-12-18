@@ -796,6 +796,59 @@ class SmartPlaylistV2WizardComposeTest {
         compose.onNodeWithContentDescription("Fonte selecionada: Navidrome 2").assertExists()
     }
 
+    @Test fun onlineCreatorUsesOrdinaryReviewAndSecondInvocationStartsEmpty() {
+        val host = PlaylistCreatorHostState().apply { open() }
+        val saved = mutableListOf<SmartPlaylistV2Query>()
+        compose.setContent {
+            val request = host.request
+            if (request.visible) androidx.compose.runtime.key(request.generation) {
+                var rule by androidx.compose.runtime.remember {
+                    mutableStateOf<SmartPlaylistRule>(SmartPlaylistRule.Group(
+                        SmartPlaylistRuleJoin.ALL, emptyList(),
+                    ))
+                }
+                var configured by androidx.compose.runtime.remember { mutableStateOf(false) }
+                SmartPlaylistV2WizardUi(
+                    name = "Sorteio", rule = rule, hasConfiguredRules = configured,
+                    sort = SmartPlaylistV2Sort.RATING_DESC, limit = "1000", seed = "765",
+                    preview = null, loading = false, error = null, editingId = null,
+                    editingFilterId = null, savedDefinitions = emptyList(), onNameChange = {},
+                    onSmartSourceChange = { source ->
+                        val selected = smartRuleWithGlobalSource(rule, source, configured)
+                        if (selected != null) { rule = editableSmartPlaylistRuleRoot(selected); configured = true }
+                    },
+                    onRuleChange = { rule = it; configured = true }, onSortChange = {},
+                    onLimitChange = {}, onSeedChange = {}, onPreview = {},
+                    onSave = {
+                        saved += smartPlaylistWizardQuery(rule, configured, SmartPlaylistV2Sort.RATING_DESC, 1000, 765)
+                        host.close(request.generation)
+                    },
+                    onSaveFilter = {}, onPreviewAction = null, currentPreviewQuery = null,
+                    onManage = {}, onBack = { host.close(request.generation) },
+                )
+            }
+        }
+        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
+        compose.onNodeWithTag("playlist-source-selector").performClick()
+        compose.onNodeWithTag("playlist-source-option-online-catalog").performScrollTo().performClick()
+        compose.onNodeWithText("Identificar lançamentos de um backup Symfonium").assertDoesNotExist()
+        compose.onNodeWithText("Continuar").performClick()
+        compose.onNodeWithText("Regras da playlist").assertExists()
+        compose.onNodeWithText("Nenhuma condição adicionada").assertExists()
+        compose.onNodeWithText("Revisar playlist").performClick()
+        compose.onNodeWithText("Revisar e criar").assertExists()
+        compose.onNodeWithText("Criar playlist").performClick()
+        compose.runOnIdle {
+            assertEquals(SmartPlaylistV2Sort.STABLE_RANDOM, saved.single().sort)
+            assertEquals(1000, saved.single().limit)
+            host.open()
+        }
+        compose.onNodeWithText("Nova playlist").assertExists()
+        compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
+        compose.onNodeWithContentDescription("Fonte selecionada: Todas as fontes").assertExists()
+        compose.onNodeWithText("Revisar e criar").assertDoesNotExist()
+    }
+
     @Test fun existingSmartPlaylistCanExportReusableFilterWithoutLeavingEditFlow() {
         var exports = 0
         compose.setContent {
@@ -974,6 +1027,7 @@ class SmartPlaylistV2WizardComposeTest {
     }
 
     @Test fun editorStartsWithIdentityAndKeepsRuleEngineOutOfTheMainForm() {
+        var previewRequests = 0
         val rule = SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(
             SmartPlaylistRule.Comparison(
                 SmartPlaylistRuleField.AUDIBLE_COMPLETIONS,
@@ -999,7 +1053,7 @@ class SmartPlaylistV2WizardComposeTest {
                 onSortChange = {},
                 onLimitChange = {},
                 onSeedChange = {},
-                onPreview = {},
+                onPreview = { previewRequests++ },
                 onSave = {},
                 onSaveFilter = {},
                 onPreviewAction = null,
@@ -1020,7 +1074,8 @@ class SmartPlaylistV2WizardComposeTest {
         compose.onNodeWithText("Revisar e criar").assertExists()
         compose.onNodeWithTag("smart-playlist-wizard-list").performScrollToIndex(4)
         compose.onNodeWithText("Prévia").assertExists()
-        compose.onNodeWithText("Buscando músicas…").assertExists()
+        compose.runOnIdle { assertEquals(1, previewRequests) }
+        compose.onNodeWithText("Buscando músicas…").assertDoesNotExist()
         compose.onNodeWithText("Criar playlist").assertIsNotEnabled()
     }
 

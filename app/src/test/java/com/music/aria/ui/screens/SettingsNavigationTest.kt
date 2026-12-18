@@ -46,13 +46,21 @@ class SettingsNavigationTest {
 
     @Test fun onlyCurrentDestinationsAreShownExactlyOnce() {
         val allSections = SettingsNavigation.groups.flatMap { it.sections }
-        val current = SettingsSection.entries.toSet() - SettingsNavigation.hiddenSections
+        val current = SettingsSection.entries.toSet() - SettingsNavigation.hiddenSections - SettingsNavigation.nestedSections
         assertEquals(current.size, allSections.size)
         assertEquals(current, allSections.toSet())
         assertTrue(SettingsNavigation.groups.all { it.sections.isNotEmpty() })
         assertTrue(SettingsNavigation.groups.none {
             it.titleRes == com.music.aria.R.string.settings_nav_group_account
         })
+    }
+
+    @Test fun backupPagesReturnToTheirParent() {
+        assertEquals(SettingsSection.BACKUP, SettingsNavigation.parent(SettingsSection.BACKUP_CREATE))
+        assertEquals(SettingsSection.BACKUP, SettingsNavigation.parent(SettingsSection.BACKUP_RESTORE))
+        assertEquals(SettingsSection.BACKUP, SettingsNavigation.parent(SettingsSection.BACKUP_AUTOMATIC_CONFIG))
+        assertEquals(SettingsSection.YOUR_DATA, SettingsNavigation.parent(SettingsSection.BACKUP))
+        assertEquals(null, SettingsNavigation.parent(SettingsSection.YOUR_DATA))
     }
 
     @Test fun retiredAccountQualityAndLocalShortcutsAreAbsentFromSettings() {

@@ -2,6 +2,7 @@ package com.music.aria.ui
 
 import com.music.aria.data.catalog.metadata.safeAppleArtwork
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebOutcome
+import com.music.aria.data.model.AmsPreviewRatingEvidence
 import com.music.aria.data.model.SearchFilter
 import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
@@ -44,12 +45,18 @@ internal fun amsSearchTrack(item: CatalogSearchItem): AppleEditorialTrackSearchR
     val market = identity.storefront?.takeIf { it.matches(Regex("[a-z]{2}")) } ?: return null
     if (identity.provider != amsKey || identity.kind != CatalogSearchKind.TRACK || item.title.isBlank()) return null
     val key = route(market,"song",identity.nativeId) ?: return null
+    val duration = item.durationMs?.takeIf { it > 0 }
+    val isrc = com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(item.recordingIsrc)
     return AppleEditorialTrackSearchRow(key,item.title,item.subtitle.orEmpty(),item.artwork(),
-        route(market,"album",item.albumNativeId),item.durationMs?.takeIf { it > 0 },
+        route(market,"album",item.albumNativeId),duration,
         appleStoreUrl=appleMusicWebVerifiedRouteUrl(item.storeUrl,key),
         artistBrowseId=route(market,"artist",item.artistNativeId),
         hasAudioPreview=item.hasAudioPreview,
-        recordingIsrc=com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(item.recordingIsrc))
+        recordingIsrc=isrc,
+        amsRatingEvidence=AmsPreviewRatingEvidence(
+            item.trackAlbumTitle?.trim()?.takeIf(String::isNotBlank), duration, isrc,
+            item.trackNumber?.takeIf { it > 0 }, item.discNumber?.takeIf { it > 0 },
+        ))
 }
 
 internal data class AmsSearchSectionState(
@@ -73,6 +80,11 @@ internal fun amsSearchWithArtistProducts(rows: List<CatalogSearchItem>, products
             com.music.aria.data.catalog.identity.IsrcNormalizer.normalize(product.recordingIsrc),
         ).distinct()
         if (codes.size > 1) return@mapNotNull null
+        val albumIds = listOfNotNull(hit.albumNativeId, product.albumNativeId).distinct()
+        val albumTitles = listOfNotNull(hit.trackAlbumTitle, product.trackAlbumTitle).distinct()
+        val positions = listOfNotNull(hit.trackNumber, product.trackNumber).distinct()
+        val discs = listOfNotNull(hit.discNumber, product.discNumber).distinct()
+        val trackReleaseAgrees = albumIds.size <= 1 && albumTitles.size <= 1 && positions.size <= 1 && discs.size <= 1
         hit.copy(
             artistNativeId=product.artistNativeId,
             subtitle=hit.subtitle?.takeIf { it.isNotBlank() } ?: product.subtitle,
@@ -83,6 +95,9 @@ internal fun amsSearchWithArtistProducts(rows: List<CatalogSearchItem>, products
             durationMs=hit.durationMs?.takeIf { it > 0 } ?: product.durationMs,
             hasAudioPreview=hit.hasAudioPreview || product.hasAudioPreview,
             recordingIsrc=codes.singleOrNull(),
+            trackAlbumTitle=albumTitles.singleOrNull().takeIf { trackReleaseAgrees },
+            trackNumber=positions.singleOrNull().takeIf { trackReleaseAgrees },
+            discNumber=discs.singleOrNull().takeIf { trackReleaseAgrees },
         )
     }
     // Keep the search engine's release relevance: a discography shelf is

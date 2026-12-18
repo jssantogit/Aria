@@ -8,6 +8,7 @@ import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.LocalRecordingIdentityEvidenceEntity
 import com.music.aria.data.catalog.SpotifyCanonicalAssetCandidate
 import com.music.aria.data.catalog.identity.IsrcNormalizer
+import com.music.aria.data.stats.RatingLocalPathMetadata
 import com.music.aria.playback.RoomCanonicalQueueResolver
 
 /**
@@ -78,14 +79,52 @@ internal class CatalogLibraryLocalIdentityRepository(
     }
 
     suspend fun resolveCollection(references: List<CatalogLibraryTrackReference>): List<String?> =
-        references.chunked(16).flatMap { chunk ->
+        resolveCollection(references, ratingPathIndex = null)
+
+    internal data class RatingIdentity(val recordingId: String?, val blocksPreparedRating: Boolean)
+
+    /** A separate presentation-only fallback. Playback never calls this overload. */
+    suspend fun resolveAmsRatingCollection(references: List<CatalogLibraryTrackReference>): List<String?> =
+        resolveAmsRatingEvidence(references).map { it.recordingId }
+
+    suspend fun resolveAmsRatingEvidence(references: List<CatalogLibraryTrackReference>): List<RatingIdentity> {
+        var pathIndex: RatingLocalPathMetadata? = null
+        val index: suspend () -> RatingLocalPathMetadata = {
+            pathIndex ?: RatingLocalPathMetadata(dao.ratingBackupLocalRows()).also { pathIndex = it }
+        }
+        return references.chunked(16).flatMap { chunk ->
             database.withTransaction {
                 val windows = CandidateWindows()
                 chunk.map { reference ->
-                    trustedRecordingId(reference) ?: resolveLocalRecordingId(reference, windows)
+                    var disqualified = false
+                    val scoped = CatalogLibraryLocalIdentityRepository(database) { reason ->
+                        trace(reason)
+                        // A missing local asset does not disqualify a prepared
+                        // score. Positive incompatible/ambiguous evidence does.
+                        if (reason.endsWith("_conflict") || reason.endsWith("_limit") ||
+                            reason in setOf("claimed_identity_rejected", "isrc_metadata_unresolved",
+                                "path_ambiguous", "path_blocked_by_metadata_ambiguity")
+                        ) disqualified = true
+                    }
+                    val id = scoped.trustedRecordingId(reference)
+                        ?: scoped.resolveLocalRecordingId(reference, windows, index)
+                    RatingIdentity(id, id == null && disqualified)
                 }
             }
         }
+    }
+
+    private suspend fun resolveCollection(
+        references: List<CatalogLibraryTrackReference>,
+        ratingPathIndex: (suspend () -> RatingLocalPathMetadata)?,
+    ): List<String?> = references.chunked(16).flatMap { chunk ->
+        database.withTransaction {
+            val windows = CandidateWindows()
+            chunk.map { reference ->
+                trustedRecordingId(reference) ?: resolveLocalRecordingId(reference, windows, ratingPathIndex)
+            }
+        }
+    }
 
     suspend fun resolveLocalRecordingId(reference: CatalogLibraryTrackReference): String? =
         resolveLocalRecordingId(reference, null)
@@ -93,6 +132,7 @@ internal class CatalogLibraryLocalIdentityRepository(
     private suspend fun resolveLocalRecordingId(
         reference: CatalogLibraryTrackReference,
         windows: CandidateWindows?,
+        ratingPathIndex: (suspend () -> RatingLocalPathMetadata)? = null,
     ): String? = database.withTransaction {
             // A canonical claim is handled by trustedRecordingId. A persisted
             // source alias that failed trust is a conflict, not permission to
@@ -237,11 +277,31 @@ internal class CatalogLibraryLocalIdentityRepository(
             }
             val recordingId = durationMatch ?: albumMatch
             if (recordingId == null) {
+                if (ratingPathIndex != null && (candidates.size >= MAX_METADATA_CANDIDATES ||
+                    candidates.hasSeveralMatchingRecordings(reference, requireDuration = true) ||
+                    albumCandidates.hasSeveralMatchingRecordings(reference, requireDuration = false))
+                ) {
+                    trace("path_blocked_by_metadata_ambiguity")
+                    return@withTransaction null
+                }
                 if (duration == null && album == null) trace("corroboration_missing")
                 else if (durationMatch == null && album == null) {
                     trace(if (candidates.isEmpty()) "duration_candidates_empty" else "duration_metadata_unresolved")
                 }
-                return@withTransaction null
+                if (ratingPathIndex == null || reference.providerKey != "apple_music_web" ||
+                    com.music.aria.playback.AmsPreviewRoute.fromScopedId(reference.externalId) == null ||
+                    album == null
+                ) return@withTransaction null
+                val path = ratingPathIndex().resolve(
+                    reference.title, reference.artist, album, duration, reference.trackNumber,
+                )
+                val pathId = path.recordingId
+                if (pathId != null && !localIdentityEvidenceAgrees(reference, pathId)) {
+                    trace("path_identity_conflict")
+                    return@withTransaction null
+                }
+                trace(path.reason)
+                return@withTransaction pathId
             }
             if (!localIdentityEvidenceAgrees(reference, recordingId)) {
                 trace("identity_conflict")
@@ -250,6 +310,16 @@ internal class CatalogLibraryLocalIdentityRepository(
             trace(if (durationMatch != null) "duration_match" else "album_match")
             recordingId
         }
+
+    private fun List<SpotifyCanonicalAssetCandidate>.hasSeveralMatchingRecordings(
+        reference: CatalogLibraryTrackReference,
+        requireDuration: Boolean,
+    ): Boolean = groupBy { it.recordingId }.values.asSequence().filter {
+        uniqueCatalogLocalMetadataRecording(
+            reference, it, requireDuration = requireDuration, candidateLimit = MAX_METADATA_CANDIDATES,
+            allowMissingLocalDuration = !requireDuration,
+        ) != null
+    }.take(2).count() > 1
 
     /** Public seam used by search and source-owned playlists after authorization. */
     suspend fun verifyEmbeddedMusicBrainz(reference: CatalogLibraryTrackReference): String? =

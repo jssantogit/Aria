@@ -26,6 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebArtistShelf
+import com.music.aria.data.catalog.provider.applemusicweb.AppleMusicWebKind
 import com.music.aria.data.model.HomeShelf
 import com.music.aria.data.model.UiState
 import com.music.aria.data.settings.SongSort
@@ -226,6 +227,20 @@ internal fun CanonicalProviderDetailHost(
     }
     val amsStack by viewModel.appleMusicWebDetailNavigation.stack.collectAsStateWithLifecycle()
     val amsEntry = amsStack.lastOrNull()?.takeIf { isAms && it.route.browseId == routeKey }
+    val hydrateArtistRatings = appleReadAllowed && activeShelf == null && detailMotionVisible
+    val amsRatingHydration = remember(viewModel, routeKey, gate, amsEntry?.lease, hydrateArtistRatings) {
+        val entry = amsEntry?.takeIf { it.route.kind == AppleMusicWebKind.ARTIST }
+        if (!hydrateArtistRatings || entry == null) null
+        else entry.lease.let { lease ->
+            AmsRatingAlbumHydration(
+                current = { ProviderRuntime.gateOrNull() === gate && lease.isCurrent() &&
+                    viewModel.appleMusicWebDetailNavigation.stack.value.lastOrNull()
+                    ?.let { it.route.browseId == routeKey && it.lease === lease } == true },
+                onRevoked = lease::cancelJobOnRevoke,
+                read = viewModel.appleMusicWebNativeCatalog::ratingAlbumProof,
+            )
+        }
+    }
     val amsPaging = applePage?.amsArtistPaging
     val canContinueAms = amsEntry != null && appleReadAllowed &&
         amsPaging?.hasMore == true && !searching
@@ -405,6 +420,13 @@ internal fun CanonicalProviderDetailHost(
         }) else null,
         sourceAlbumMetadata = if (isAms) applePage?.sourceAlbumMetadata else null,
         sourceDeclaredTrackCount = if (isAms) applePage?.sourceDeclaredTrackCount else null,
+        amsPreparedReleaseRating = applePage?.amsPreparedReleaseRating?.takeIf {
+            isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true
+        },
+        amsIndividualReleaseRating = applePage?.amsIndividualReleaseRating?.takeIf {
+            isAms && appleReadAllowed && amsEntry?.lease?.isCurrent() == true
+        },
+        amsRatingHydration = amsRatingHydration,
         verifiedAppleArtistMbid = applePage?.verifiedArtistMbid,
         artistHeroOverride = applePage?.artistHeroUrl,
         sourceArtistStoreUrl = applePage?.sourceStoreUrl.takeIf { isAms },

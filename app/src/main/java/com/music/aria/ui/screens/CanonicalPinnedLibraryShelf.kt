@@ -57,6 +57,7 @@ import com.music.aria.data.model.ShelfItem
 import com.music.aria.data.listening.CanonicalStaticPlaylistRepository
 import com.music.aria.data.listening.SavedCanonicalStaticPlaylist
 import com.music.aria.data.listening.SavedSmartPlaylistV2Definition
+import com.music.aria.data.listening.selectsOnlineCatalog
 import com.music.aria.data.listening.SmartPlaylistDefinitionDatabase
 import com.music.aria.data.listening.SmartPlaylistV2DefinitionRepository
 import com.music.aria.diagnostics.Diagnostics
@@ -131,6 +132,10 @@ private fun PinnedSmartPlaylistCover(
     definition: SavedSmartPlaylistV2Definition,
     modifier: Modifier = Modifier,
 ) {
+    if (definition.query.rules.selectsOnlineCatalog()) {
+        AmsSavedPlaylistCoverArt(definition, modifier)
+        return
+    }
     val context = LocalContext.current.applicationContext
     val coverRows by produceState<List<V2DisplayRow>>(
         initialValue = emptyList(), key1 = definition.id, key2 = definition.query,

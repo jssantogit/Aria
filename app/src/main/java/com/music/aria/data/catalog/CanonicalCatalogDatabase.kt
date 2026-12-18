@@ -33,12 +33,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CatalogReleaseTrackSourceEntity::class,
         AppleMusicWebLandingCacheEntity::class,
         LocalRecordingIdentityEvidenceEntity::class,
+        AmsSmartPlaylistAlbumEntity::class,
+        AmsSmartPlaylistGenreEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = false,
 )
 internal abstract class CanonicalCatalogDatabase : RoomDatabase() {
     abstract fun catalogDao(): CanonicalCatalogDao
+    abstract fun amsSmartPlaylistCatalogDao(): AmsSmartPlaylistCatalogDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -500,6 +503,38 @@ internal abstract class CanonicalCatalogDatabase : RoomDatabase() {
             }
         }
 
+        /** Bounded public AMS album facts; old canonical and local data is untouched. */
+        internal val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS catalog_ams_smart_album (
+                        storefront TEXT NOT NULL,
+                        albumId TEXT NOT NULL,
+                        seenAtMs INTEGER NOT NULL,
+                        trackCount INTEGER NOT NULL,
+                        payloadBytes INTEGER NOT NULL,
+                        payload TEXT NOT NULL,
+                        memberIds TEXT NOT NULL,
+                        PRIMARY KEY(storefront, albumId)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_catalog_ams_smart_album_storefront_seenAtMs_albumId " +
+                    "ON catalog_ams_smart_album (storefront, seenAtMs, albumId)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS catalog_ams_smart_genre (
+                        storefront TEXT NOT NULL,
+                        genreKey TEXT NOT NULL,
+                        albumId TEXT NOT NULL,
+                        PRIMARY KEY(storefront, genreKey, albumId),
+                        FOREIGN KEY(storefront, albumId) REFERENCES catalog_ams_smart_album(storefront, albumId)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_catalog_ams_smart_genre_storefront_albumId " +
+                    "ON catalog_ams_smart_genre (storefront, albumId)")
+            }
+        }
+
         @Volatile
         private var instance: CanonicalCatalogDatabase? = null
 
@@ -512,7 +547,7 @@ internal abstract class CanonicalCatalogDatabase : RoomDatabase() {
                 )
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
-                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
+                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
                     )
                     .build()
                     .also { instance = it }

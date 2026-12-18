@@ -72,6 +72,12 @@ internal fun appleMusicWebAudioPreviewUrl(raw: String?): String? {
     }
 }
 
+internal data class AppleMusicWebEditorialPlaylistPage(
+    val identity: AppleMusicWebItem?,
+    val songs: List<AppleMusicWebItem>,
+    val nextCursor: String?,
+)
+
 internal data class AppleMusicWebGenre(val id: String, val storefront: String, val title: String)
 internal data class AppleMusicWebChartPage(
     val name: String?, val storefront: String, val genreId: String?,
@@ -691,6 +697,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
     suspend fun roomContents(
         room: AppleMusicWebRoomRef, kind: AppleMusicWebKind, limit: Int = 25,
         cursor: String? = null,
+        enrichPlaylistArtwork: Boolean = true,
     ): AppleMusicWebRoomPage {
         require(kind in setOf(AppleMusicWebKind.SONG, AppleMusicWebKind.ALBUM, AppleMusicWebKind.PLAYLIST, AppleMusicWebKind.ARTIST))
         require(limit in 1..100 && room.id.matches(Regex("[0-9]{1,12}")))
@@ -736,7 +743,8 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
             cursorArgs(next)
             if (next == cursor) throw AppleMusicWebProtocolException("Cyclic room cursor")
         }
-        val projected = if (kind == AppleMusicWebKind.PLAYLIST) playlistRoomArtwork(sf,rows) else rows
+        val projected = if (kind == AppleMusicWebKind.PLAYLIST && enrichPlaylistArtwork)
+            playlistRoomArtwork(sf, rows) else rows
         if (com.music.aria.ui.CatalogDecisionTrace.hasActiveFlow()) {
             val parserAttributes = linkedMapOf(
                 "inputCount" to raw.size.toString(),
@@ -949,6 +957,24 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
      * must still verify the current provider lease and the media transport.
      * Never resolve by title, switch storefronts or return a full stream.
      */
+    /** Public metadata only, never an inferred title match or an equivalents query. */
+    suspend fun linkedSongMetadata(ids: List<String>, country: String): List<AppleMusicWebItem> {
+        require(ids.size in 1..AMS_RATED_METADATA_IDS_PER_READ && ids.distinct().size == ids.size)
+        val sf = storefront(country)
+        ids.forEach { resourceId(it, AppleMusicWebKind.SONG) }
+        val body = parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY, "/v1/catalog/$sf/songs",
+            mapOf("ids" to ids.joinToString(","))))
+        if ("errors" in body || body["data"] !is JsonArray || body.str("next") != null)
+            throw AppleMusicWebProtocolException("Invalid linked song metadata envelope")
+        val seen = hashSetOf<String>()
+        return body.objects("data").map { raw ->
+            val id = raw.str("id") ?: throw AppleMusicWebProtocolException("Missing linked song identity")
+            if (id !in ids || raw.str("type") != "songs" || !seen.add(id))
+                throw AppleMusicWebProtocolException("Wrong linked song identity")
+            convert(raw, sf) ?: throw AppleMusicWebProtocolException("Invalid linked song")
+        }
+    }
+
     suspend fun songPreview(scopedId: String): AppleMusicWebItem? {
         val match = Regex("^apple_music_web:([a-z]{2}):song:([1-9][0-9]{0,11})$")
             .matchEntire(scopedId) ?: return null
@@ -983,6 +1009,55 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         if (ids.size != ids.distinct().size)
             throw AppleMusicWebProtocolException("Duplicate song album linkage")
         return AppleMusicWebSongCollections(song, ids, albums.str("next") != null)
+    }
+
+    /** One public catalog page; no editorial-asset enrichment. Callers must
+     * validate the first playlist identity before observing songs or paging. */
+    suspend fun editorialPlaylistPage(id: String, country: String, cursor: String? = null):
+        AppleMusicWebEditorialPlaylistPage {
+        val sf = storefront(country)
+        val playlistId = resourceId(id, AppleMusicWebKind.PLAYLIST)
+        val path = "/v1/catalog/$sf/playlists/$playlistId"
+        fun continuation(value: String): Pair<String, Map<String, String>> {
+            val nextPath = runCatching { URI(value).path }.getOrNull()
+                ?: throw AppleMusicWebProtocolException("Malformed editorial playlist cursor")
+            if (nextPath !in setOf("$path/tracks", "$path/relationships/tracks"))
+                throw AppleMusicWebProtocolException("Cross-playlist editorial cursor")
+            val args = follow(value, nextPath)
+            if (args.keys.any { it !in setOf("limit", "offset", "l") } ||
+                args["offset"]?.toIntOrNull()?.let { it in 1..500 } != true ||
+                (args["limit"] != null && args["limit"]?.toIntOrNull()?.let { it in 1..100 } != true))
+                throw AppleMusicWebProtocolException("Invalid editorial playlist cursor")
+            return nextPath to args
+        }
+        val identity: AppleMusicWebItem?
+        val block = if (cursor == null) {
+            val raw = detail(sf, AppleMusicWebKind.PLAYLIST, playlistId, mapOf("include" to "tracks"))
+            identity = convert(raw, sf) ?: throw AppleMusicWebProtocolException("Invalid editorial playlist")
+            raw.obj("relationships")?.obj("tracks")
+        } else {
+            identity = null
+            val (nextPath, args) = continuation(cursor)
+            parse(transport.get(ProviderCapability.EDITORIAL_DISCOGRAPHY, nextPath,
+                mapOf("limit" to "100") + args))
+        } ?: throw AppleMusicWebProtocolException("Missing editorial playlist tracklist")
+        if ("errors" in block || block["data"] !is JsonArray)
+            throw AppleMusicWebProtocolException("Invalid editorial playlist tracklist")
+        val rows = block.objects("data")
+        if (rows.size > 100) throw AppleMusicWebProtocolException("Oversized editorial playlist page")
+        val songs = rows.mapNotNull { row ->
+            val type = row.str("type")
+            if (type == AppleMusicWebKind.MUSIC_VIDEO.apiType) return@mapNotNull null
+            if (type != AppleMusicWebKind.SONG.apiType)
+                throw AppleMusicWebProtocolException("Wrong editorial playlist track type")
+            resourceId(row.str("id") ?: throw AppleMusicWebProtocolException("Missing ID"), AppleMusicWebKind.SONG)
+            if (row.obj("attributes") == null) null else convert(row, sf)
+        }
+        val next = block.str("next")?.also {
+            continuation(it)
+            if (it == cursor) throw AppleMusicWebProtocolException("Cyclic editorial playlist cursor")
+        }
+        return AppleMusicWebEditorialPlaylistPage(identity, songs, next)
     }
 
     /** Public editorial playlist: preserve order and intentional repeated songs.
@@ -1087,6 +1162,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
     suspend fun albumOutcome(
         id: String,
         country: String,
+        followTrackPages: Boolean = true,
     ): AppleMusicWebOutcome<AppleMusicWebAlbum> {
         val sf = storefront(country)
         val albumId = resourceId(id, AppleMusicWebKind.ALBUM)
@@ -1111,7 +1187,7 @@ internal class AppleMusicWebCatalog(private val transport: AppleMusicWebTranspor
         var cursor = first?.str("next")
         var interrupted = false
         val itemIds = tracks.mapTo(mutableSetOf()) { it.scopedId }
-        while (cursor != null && tracks.size < 500) {
+        while (followTrackPages && cursor != null && tracks.size < 500) {
             if (!seen.add(cursor)) throw AppleMusicWebProtocolException("Cyclic album cursor")
             val path = runCatching { URI(cursor).path }.getOrNull()
                 ?: throw AppleMusicWebProtocolException("Malformed album cursor")

@@ -43,6 +43,23 @@ class CanonicalRatingPresentationTest {
     }
 
     @Test
+    fun nativeMusicBrainzRatingIsVisibleByRecordingWithoutAudioAsset() {
+        val recording = "98765432-1234-4321-8765-abcde0123456"
+        val result = buildCanonicalRatingPresentation(
+            assets = emptyList(),
+            localValues = mapOf(recording to 4.5, "not-a-recording" to 5.0),
+            remote = emptyList(),
+            activeProvider = null,
+            activeScope = null,
+        )
+        assertEquals(4.5, result.byRecordingId[recording]?.localValue)
+        assertNull(result.byRecordingId["not-a-recording"])
+        assertTrue(result.bySongKey.isEmpty())
+        assertTrue(result.byMediaAssetId.isEmpty())
+        assertTrue(result.recordingIdBySongKey.isEmpty())
+    }
+
+    @Test
     fun remoteFiveAndThreeAreSeparateRealNumericRatingsNotFavoriteFlags() {
         val result = buildCanonicalRatingPresentation(
             assets = listOf(asset(), asset("recording-two", "asset-two")),

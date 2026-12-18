@@ -25,6 +25,7 @@ internal data class CatalogLibraryTrackReference(
     val isrc: String? = null,
     val albumTitle: String? = null,
     val trackNumber: Int? = null,
+    val discNumber: Int? = null,
 )
 
 /**

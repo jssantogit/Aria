@@ -1,6 +1,7 @@
 package com.music.aria.ui
 
 import android.content.Context
+import com.music.aria.data.catalog.AmsSmartPlaylistCatalog
 import com.music.aria.data.catalog.CanonicalCatalogDatabase
 import com.music.aria.data.catalog.provider.applemusicweb.*
 import com.music.aria.data.model.HomeShelf
@@ -10,6 +11,7 @@ import com.music.aria.data.model.UiState
 import com.music.aria.data.providers.*
 import com.music.aria.data.catalog.metadata.safeAppleArtwork
 import com.music.aria.ui.screens.appleMusicWebVerifiedStoreUrl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,6 +64,9 @@ internal fun amsArtistSearchProduct(artist: CatalogSearchItem, item: AppleMusicW
         item.title,item.artistName ?: artist.title,artworkUrl=item.artworkUrl,storeUrl=item.storeUrl,
         artistNativeId=identity.nativeId,albumNativeId=item.albumId,releaseDate=item.releaseDate,
         durationMs=item.durationMillis,recordingIsrc=item.isrc.takeIf { kind == CatalogSearchKind.TRACK },
+        trackAlbumTitle=item.albumName?.takeIf { kind == CatalogSearchKind.TRACK && it.isNotBlank() },
+        trackNumber=item.trackNumber?.takeIf { kind == CatalogSearchKind.TRACK && it > 0 },
+        discNumber=item.discNumber?.takeIf { kind == CatalogSearchKind.TRACK && it > 0 },
         hasAudioPreview=kind == CatalogSearchKind.TRACK &&
             appleMusicWebAudioPreviewUrl(item.previewUrl) != null)
 }
@@ -938,6 +943,7 @@ internal fun projectNativeAmsGenreShelf(
  */
 internal class AppleMusicWebNativeCatalogSession(
     private val currentGate: () -> ProviderPolicyGate?,
+    private val captureSmartAlbum: (suspend (AppleMusicWebAlbum, () -> Boolean) -> Unit)? = null,
     private val createGateway: (ProviderPolicyGate) -> AppleMusicWebEditorialGateway,
 ) {
     private val provider = BuiltInProviderKeys.APPLE_MUSIC_WEB
@@ -989,6 +995,14 @@ internal class AppleMusicWebNativeCatalogSession(
                     ProviderCachedReadAccess { ProviderRuntime.gateOrNull() },
                 ),
             )
+        },
+        captureSmartAlbum = { album, sourceCurrent ->
+            val app = context.applicationContext
+            AmsSmartPlaylistCatalog.get(app).remember(album, sourceCurrent)
+            if (sourceCurrent()) {
+                // Same complete native response, with no additional provider request.
+                com.music.aria.ui.screens.promoteAmsPreparedRatings(app, listOf(album), sourceCurrent)
+            }
         },
     )
 
@@ -2884,12 +2898,48 @@ internal class AppleMusicWebNativeCatalogSession(
         }
     }
 
+    /** The exact native album response is already policy-admitted. A passive
+     * metadata snapshot cannot trigger more network reads. */
+    private suspend fun readAlbumAndRemember(
+        gateway: AppleMusicWebEditorialGateway,
+        route: AppleMusicWebNativeRoute,
+        followTrackPages: Boolean = true,
+    ): ProviderCallResult<AppleMusicWebEditorialResult<AppleMusicWebAlbum>> {
+        val gate = currentGate()
+        val lease = if (captureSmartAlbum == null) null else ProviderReadLease.acquire(gate, listOf(editorial to provider))
+        val result = gateway.album(route.id, route.storefront, followTrackPages)
+        val album = ((result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value
+        if (album != null && album.identity.scopedId == route.browseId && lease != null &&
+            currentGate() === gate && lease.isCurrent()) {
+            try {
+                captureSmartAlbum?.invoke(album) { currentGate() === gate && lease.isCurrent() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // This optional cache must never surface as an album-navigation failure.
+            }
+        }
+        return result
+    }
+
+    /** A background rating check reads only the exact album root, never artist shelves or continuation pages. */
+    suspend fun ratingAlbumProof(browseId: String): com.music.aria.ui.screens.AppleSharedDetail? {
+        val route = AppleMusicWebNativeRoute.parse(browseId)?.takeIf { it.kind == AppleMusicWebKind.ALBUM } ?: return null
+        val result = admitted(editorial) { gateway -> readAlbumAndRemember(gateway, route, followTrackPages = false) }
+        val album = ((result as? ProviderCallResult.Success)?.value?.outcome as? AppleMusicWebOutcome.Complete)?.value
+            ?: return null
+        return withContext(Dispatchers.Default) {
+            com.music.aria.ui.screens.appleMusicWebAsSharedDetail(browseId, AppleMusicWebNativeDetail.Album(album))
+                ?.takeIf { it.amsPreparedReleaseRating != null || it.amsIndividualReleaseRating != null }
+        }
+    }
+
     suspend fun detail(browseId: String): ProviderCallResult<AppleMusicWebOutcome<AppleMusicWebNativeDetail>> {
         val route = AppleMusicWebNativeRoute.parse(browseId)
             ?: return ProviderCallResult.Failed(IllegalArgumentException("Invalid AMS route"))
         return admitted(editorial) { gateway ->
             when (route.kind) {
-                AppleMusicWebKind.ALBUM -> mapDetail(gateway.album(route.id,route.storefront)) { AppleMusicWebNativeDetail.Album(it) }
+                AppleMusicWebKind.ALBUM -> mapDetail(readAlbumAndRemember(gateway, route)) { AppleMusicWebNativeDetail.Album(it) }
                 AppleMusicWebKind.ARTIST -> mapDetail(gateway.artist(route.id,route.storefront)) { AppleMusicWebNativeDetail.Artist(it) }
                 AppleMusicWebKind.PLAYLIST -> mapDetail(gateway.playlist(route.id,route.storefront)) { AppleMusicWebNativeDetail.Playlist(it) }
                 else -> error("Unsupported AMS route")

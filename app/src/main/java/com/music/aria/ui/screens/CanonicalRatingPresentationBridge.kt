@@ -44,6 +44,8 @@ internal fun buildCanonicalRatingPresentation(
     activeProvider: String?,
     activeScope: String?,
     remoteCacheAvailable: Boolean = true,
+    clearedRecordingIds: Set<String> = emptySet(),
+    localFeedbackReady: Boolean = true,
 ): CanonicalRatingDisplaySnapshot {
     // A malformed/stale remote snapshot can contain duplicate evidence for
     // the same MediaAsset. Never let input order decide its rating. Even a
@@ -185,6 +187,11 @@ internal fun buildCanonicalRatingPresentation(
             val display = RatingDisplay(localValue=score)
             byRecording[id] = display
             bySong[id] = display
+        } else if (id !in byRecording && isVerifiedCatalogRecordingId(id) &&
+            score.isFinite() && score in 1.0..5.0 && score * 2 == (score * 2).toInt().toDouble()) {
+            // An exact MusicBrainz RecordingId may carry a native note before
+            // any MediaAsset exists. Do not create a Song key or a playable asset.
+            byRecording[id] = RatingDisplay(localValue = score)
         }
     }
     return CanonicalRatingDisplaySnapshot(
@@ -192,6 +199,8 @@ internal fun buildCanonicalRatingPresentation(
         byMediaAssetId = byAsset,
         byRecordingId = byRecording,
         recordingIdBySongKey = recordingBySongKey,
+        explicitRecordingIds = if (localFeedbackReady) localValues.keys + clearedRecordingIds else null,
+        clearedRecordingIds = clearedRecordingIds,
     )
 }
 
@@ -216,8 +225,8 @@ internal fun rememberCanonicalRatingDisplay(): CanonicalRatingDisplaySnapshot {
     }
     val accountFlow = remember(persistence) { persistence.observe() }
     val account by accountFlow.collectAsStateWithLifecycle(initialValue = persistence.read())
-    val localFlow = remember(listening) { listening.recordingRatingDao().observeAllCurrentRatings() }
-    val localRows by localFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val localFlow = remember(listening) { listening.recordingRatingDao().observeRatingPresentation() }
+    val localRows by localFlow.collectAsStateWithLifecycle(initialValue = null)
     val revisionFlow = remember(catalog) { catalog.catalogDao().observeRemoteRatingCoverage() }
     val revisions by revisionFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeProvider = account?.let { "opensubsonic:${it.accountId}" }
@@ -283,9 +292,16 @@ internal fun rememberCanonicalRatingDisplay(): CanonicalRatingDisplaySnapshot {
                                 it.providerKey == activeProvider && it.scopeId == activeScope
                             }
                         )
+                    val feedback = localRows
                     val assembled = buildCanonicalRatingPresentation(
                         assets = assets,
-                        localValues = localRows.associate { it.recordingId to it.ratingValue },
+                        localValues = feedback.orEmpty().mapNotNull { row ->
+                            row.ratingValue?.let { row.recordingId to it }
+                        }.toMap(),
+                        clearedRecordingIds = feedback.orEmpty().mapNotNull { row ->
+                            row.recordingId.takeIf { row.ratingValue == null }
+                        }.toSet(),
+                        localFeedbackReady = feedback != null,
                         remote = remote,
                         activeProvider = activeProvider,
                         activeScope = activeScope,

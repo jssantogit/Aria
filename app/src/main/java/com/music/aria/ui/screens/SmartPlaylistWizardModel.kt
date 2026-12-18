@@ -1,5 +1,8 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.data.listening.SMART_PLAYLIST_ONLINE_SOURCE
+import com.music.aria.data.listening.isUnfilteredOnlineCatalog
+import com.music.aria.data.listening.SmartPlaylistV2Sort
 import com.music.aria.data.listening.SmartPlaylistRule
 import com.music.aria.data.listening.SmartPlaylistRuleField
 import com.music.aria.data.listening.SmartPlaylistRuleJoin
@@ -447,17 +450,17 @@ private fun SmartPlaylistRule.isGlobalSourceComparison(): Boolean =
     this is SmartPlaylistRule.Comparison &&
         field == SmartPlaylistRuleField.SOURCE_KIND &&
         operator == SmartPlaylistRuleOperator.EQUAL &&
-        textValue in setOf("local", "opensubsonic")
+        textValue?.trim()?.lowercase(Locale.ROOT) in setOf("local", "opensubsonic", SMART_PLAYLIST_ONLINE_SOURCE)
 
 internal fun smartRuleGlobalSource(rule: SmartPlaylistRule): String? =
     when (rule) {
         is SmartPlaylistRule.Group ->
             if (rule.join == SmartPlaylistRuleJoin.ALL) {
                 (rule.children.firstOrNull { it.isGlobalSourceComparison() }
-                    as? SmartPlaylistRule.Comparison)?.textValue
+                    as? SmartPlaylistRule.Comparison)?.textValue?.trim()?.lowercase(Locale.ROOT)
             } else null
         is SmartPlaylistRule.Comparison -> if (rule.isGlobalSourceComparison())
-            rule.textValue else null
+            rule.textValue?.trim()?.lowercase(Locale.ROOT) else null
         else -> null
     }
 
@@ -469,7 +472,7 @@ internal fun smartRuleGlobalSource(rule: SmartPlaylistRule): String? =
 internal fun smartRuleWithGlobalSource(
     rule: SmartPlaylistRule, source: String?, hasConfiguredRules: Boolean,
 ): SmartPlaylistRule? {
-    require(source == null || source == "local" || source == "opensubsonic")
+    require(source in setOf(null, "local", "opensubsonic", SMART_PLAYLIST_ONLINE_SOURCE))
     val existing: SmartPlaylistRule? = if (!hasConfiguredRules) null else when (rule) {
         is SmartPlaylistRule.Group ->
             if (rule.join == SmartPlaylistRuleJoin.ALL) {
@@ -490,6 +493,25 @@ internal fun smartRuleWithGlobalSource(
     } else SmartPlaylistRule.Group(SmartPlaylistRuleJoin.ALL, listOf(existing, selector))
 }
 
+internal fun smartPlaylistWizardQuery(
+    rule: SmartPlaylistRule, configured: Boolean, sort: SmartPlaylistV2Sort, limit: Int, seed: Int,
+): SmartPlaylistV2Query {
+    require(configured) { "No configured rules or source" }
+    return SmartPlaylistV2Query(rule,
+        if (rule.isUnfilteredOnlineCatalog()) SmartPlaylistV2Sort.STABLE_RANDOM else sort,
+        limit, seed)
+}
+
+/** Hide the source control from rules without changing paths of real conditions. */
+internal fun smartPlaylistWizardConditionEntries(
+    rule: SmartPlaylistRule, configured: Boolean,
+): List<IndexedValue<SmartPlaylistRule>> {
+    if (!configured) return emptyList()
+    val entries = ((rule as? SmartPlaylistRule.Group)?.children ?: listOf(rule)).withIndex().toList()
+    return if (smartRuleGlobalSource(rule) == SMART_PLAYLIST_ONLINE_SOURCE)
+        entries.filterNot { it.value.isUnfilteredOnlineCatalog() } else entries
+}
+
 /**
  * Read-only description of SOURCE_KIND evidence requested by the rule tree.
  * This is NOT a selection of sourceRefs. In OR/NOT trees even an equality is
@@ -508,6 +530,7 @@ internal fun smartRuleSourceSummary(rule: SmartPlaylistRule): String {
                 mentioned += when (node.textValue?.lowercase(Locale.ROOT)) {
                     "local" -> "músicas locais"
                     "opensubsonic" -> "OpenSubsonic (conta ativa)"
+                    SMART_PLAYLIST_ONLINE_SOURCE -> "catálogo online"
                     else -> "origem não identificada"
                 }
             }

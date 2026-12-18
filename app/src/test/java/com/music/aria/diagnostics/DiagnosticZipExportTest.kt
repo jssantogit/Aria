@@ -38,4 +38,40 @@ class DiagnosticZipExportTest {
             assertEquals(listOf("capture.zip"), store.exportFiles().map { it.name })
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun capturedAmsProjectionKeepsOnlyAggregateFieldsInJsonl() {
+        val dir = Files.createTempDirectory("aria-rating-zip").toFile()
+        try {
+            val store = DiagnosticFileStore(dir, 8192, 16)
+            val event = DiagnosticEvent(
+                epochMillis = 1_700_000_000_000, monotonicNanos = 100, sessionId = "s1",
+                level = DiagnosticLevel.INFO, category = DiagnosticCategory.CATALOG,
+                name = "ams_prepared_rating_projection_v1", message = null, threadName = "test",
+                durationNanos = null, metadata = DiagnosticSanitizer.metadata(mapOf(
+                    "surface" to "detail", "state" to "projection_complete", "projectionRef" to "run_8899aabbccdd",
+                    "preparedMatched" to "2", "missingAlbum" to "1", "noPreparedTriplet" to "4",
+                    "trackPositionConflict" to "not_a_number", "discPositionConflict" to "-7",
+                    "recordingId" to "apple_music_web:br:song:123", "score" to "4.5",
+                )), error = null, sequence = 1,
+            )
+            val line = DiagnosticFormatter.format(event)
+            store.appendCapture(line)
+            val file = store.createZipExport(emptyList(), listOf(line), "ratings.zip",
+                DiagnosticReportV2Input(listOf(event), true, 0, 0))
+            ZipFile(file).use { zip ->
+                val json = zip.getInputStream(zip.getEntry("events.jsonl")).bufferedReader().use { it.readText() }
+                assertEquals(1, json.lineSequence().count { it.isNotBlank() })
+                assertTrue(json.contains("\"origin\":\"capture\""))
+                assertTrue(json.contains("\"projectionRef\":\"run_8899aabbccdd\""))
+                assertTrue(json.contains("\"state\":\"projection_complete\""))
+                assertTrue(json.contains("\"preparedMatched\":\"2\""))
+                assertTrue(json.contains("\"missingAlbum\":\"1\""))
+                assertTrue(json.contains("\"noPreparedTriplet\":\"4\""))
+                assertFalse(json.contains("trackPositionConflict"))
+                assertFalse(json.contains("discPositionConflict"))
+                assertFalse(json.contains("apple_music_web:br:song:123"))
+                assertFalse(json.contains("\"score\""))
+            }
+        } finally { dir.deleteRecursively() }
+    }
 }

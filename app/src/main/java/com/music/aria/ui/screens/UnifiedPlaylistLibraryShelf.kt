@@ -1,5 +1,7 @@
 package com.music.aria.ui.screens
 
+import com.music.aria.data.listening.selectsOnlineCatalog
+
 import com.music.aria.playlistLibraryHeadingExtraTopPadding
 
 import com.music.aria.R
@@ -790,7 +792,10 @@ private fun UnifiedPlaylistCompactRow(
             // The canonical normal cover is rendered by
             // CanonicalStaticPlaylistCoverArt, shared with the destination picker.
             is LibraryPlaylistCard.CanonicalNormal -> emptyList()
-            is LibraryPlaylistCard.Smart -> {
+            is LibraryPlaylistCard.Smart -> if (card.definition.query.rules.selectsOnlineCatalog()) {
+                // Do not run one catalog-wide rule evaluation per shelf card.
+                emptyList()
+            } else {
                 try {
                     val ids = withContext(Dispatchers.IO) {
                         // Building the rule evaluator can read Room configuration.
@@ -840,6 +845,9 @@ private fun UnifiedPlaylistCompactRow(
                     canonicalCover, Modifier.fillMaxSize(),
                     customCoverUri = card.explicitCoverUri(),
                 )
+            })
+            card is LibraryPlaylistCard.Smart && card.definition.query.rules.selectsOnlineCatalog() -> ({
+                AmsSavedPlaylistCoverArt(card.definition, Modifier.fillMaxSize())
             })
             canonicalCover.isNotEmpty() -> ({
                 CanonicalPlaylistCoverArt(canonicalCover, Modifier.fillMaxSize())

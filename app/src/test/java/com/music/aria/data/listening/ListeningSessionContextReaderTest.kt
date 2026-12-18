@@ -85,10 +85,12 @@ class ListeningSessionContextReaderTest {
     fun `session context remains compatible with canonical entity rating migration`() {
         database = openDatabase()
 
-        // V4 introduces a separate canonical Artist/Release rating table.
-        // Listening-session reads still operate on the same Room database.
-        assertEquals(4, requireNotNull(database).openHelper.readableDatabase.version)
+        // V7 adds a promotion receipt while retaining separate
+        // canonical Artist/Release ratings in the same listening database.
+        assertEquals(7, requireNotNull(database).openHelper.readableDatabase.version)
         assertNotNull(requireNotNull(database).canonicalEntityRatingDao())
+        assertNotNull(requireNotNull(database).preparedCatalogRatingDao())
+        assertNotNull(requireNotNull(database).preparedCatalogReleaseDao())
     }
 
     private fun store(now: Long, ids: Array<String> = emptyArray()): RoomListeningEventStore {

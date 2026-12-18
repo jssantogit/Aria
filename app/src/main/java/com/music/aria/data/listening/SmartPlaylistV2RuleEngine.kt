@@ -79,7 +79,27 @@ internal enum class SmartPlaylistRuleField {
     RELEASE_GROUP_TYPE,
 }
 
-internal enum class SmartPlaylistSourceKind { LOCAL, OPENSUBSONIC }
+internal const val SMART_PLAYLIST_ONLINE_SOURCE = "online-catalog"
+internal const val SMART_PLAYLIST_ONLINE_LIMIT = 1_000
+
+internal enum class SmartPlaylistSourceKind { LOCAL, OPENSUBSONIC, ONLINE_CATALOG }
+
+internal fun SmartPlaylistRule.selectsOnlineCatalog(): Boolean {
+    fun SmartPlaylistRule.isSelector() = this is SmartPlaylistRule.Comparison &&
+        field == SmartPlaylistRuleField.SOURCE_KIND &&
+        operator == SmartPlaylistRuleOperator.EQUAL &&
+        textValue?.trim()?.equals(SMART_PLAYLIST_ONLINE_SOURCE, ignoreCase = true) == true
+    return isSelector() || (this is SmartPlaylistRule.Group &&
+        join == SmartPlaylistRuleJoin.ALL && children.any { it.isSelector() })
+}
+
+/** A mandatory source selector is not a user-added condition. */
+internal fun SmartPlaylistRule.isUnfilteredOnlineCatalog(): Boolean = when (this) {
+    is SmartPlaylistRule.Comparison -> selectsOnlineCatalog()
+    is SmartPlaylistRule.Group -> join == SmartPlaylistRuleJoin.ALL &&
+        children.singleOrNull()?.isUnfilteredOnlineCatalog() == true
+    else -> false
+}
 
 @Serializable
 internal enum class SmartPlaylistRuleOperator {
@@ -185,9 +205,12 @@ internal fun SmartPlaylistRuleField.allowedOperators(): List<SmartPlaylistRuleOp
         SmartPlaylistRuleOperator.IS_MISSING,
     )
 
-private fun String?.normalizedSmartPlaylistText(): String? =
+internal fun String?.normalizedSmartPlaylistText(): String? =
     this?.trim()?.takeIf(String::isNotEmpty)?.lowercase(Locale.ROOT)
 
+
+/** Only new V2 drafts use this value. Older backups may omit a limit of 100. */
+internal const val NEW_SMART_PLAYLIST_LIMIT = 1_000
 
 /**
  * Query validation is strict, but a missing piece of candidate evidence is not
@@ -203,6 +226,8 @@ internal data class SmartPlaylistV2Query(
     init {
         require(limit in 1..10_000) { "Invalid result limit" }
         var count = 0
+        var onlineSelectors = 0
+        val sourceRoot = rules as? SmartPlaylistRule.Group
         fun validate(node: SmartPlaylistRule, depth: Int) {
             require(depth <= 8) { "Rule nesting exceeds safe depth" }
             count++
@@ -240,8 +265,15 @@ internal data class SmartPlaylistV2Query(
                             }
                             if (node.field == SmartPlaylistRuleField.SOURCE_KIND) {
                                 require(node.textValue.trim().lowercase(Locale.ROOT) in
-                                    setOf("local", "opensubsonic")) {
+                                    setOf("local", "opensubsonic", SMART_PLAYLIST_ONLINE_SOURCE)) {
                                     "Source selection must use an allowed, scoped source category"
+                                }
+                                if (node.textValue.trim().equals(SMART_PLAYLIST_ONLINE_SOURCE, ignoreCase = true)) {
+                                    require(++onlineSelectors == 1 &&
+                                        node.operator == SmartPlaylistRuleOperator.EQUAL &&
+                                        (depth == 0 || (depth == 1 && sourceRoot?.join == SmartPlaylistRuleJoin.ALL))) {
+                                        "Online catalog must be a mandatory selected source"
+                                    }
                                 }
                             }
                         }
@@ -389,6 +421,12 @@ internal fun normalizeLocalSmartFilterPath(value: String?): String? {
     return raw.replace(Regex("/+"), "/").trimEnd('/')
         .lowercase(Locale.ROOT).takeIf(String::isNotEmpty)
 }
+
+private val ONLINE_UNKNOWN_LISTENING_FIELDS = setOf(
+    SmartPlaylistRuleField.AUDIBLE_COMPLETIONS, SmartPlaylistRuleField.DAYS_SINCE_LAST_AUDIBLE,
+    SmartPlaylistRuleField.EARLY_SKIPS, SmartPlaylistRuleField.LATE_SKIPS,
+    SmartPlaylistRuleField.TOTAL_SKIPS, SmartPlaylistRuleField.DAYS_SINCE_LAST_SKIP,
+)
 
 private enum class RuleTruth { TRUE, FALSE, UNKNOWN }
 
@@ -773,6 +811,7 @@ internal class SmartPlaylistV2RuleEngine(
             val requested = when (rule.textValue?.trim()?.lowercase(Locale.ROOT)) {
                 "local" -> SmartPlaylistSourceKind.LOCAL
                 "opensubsonic" -> SmartPlaylistSourceKind.OPENSUBSONIC
+                SMART_PLAYLIST_ONLINE_SOURCE -> SmartPlaylistSourceKind.ONLINE_CATALOG
                 else -> return RuleTruth.UNKNOWN
             }
             val matching = requested in availableKinds
@@ -931,7 +970,8 @@ internal class SmartPlaylistV2RuleEngine(
             } || when (rule.field) {
                 SmartPlaylistRuleField.GENRE ->
                     (row.genreEvidenceUnknown && (row.sourceKinds == null ||
-                        row.sourceKinds?.contains(SmartPlaylistSourceKind.OPENSUBSONIC) == true)) ||
+                        row.sourceKinds?.contains(SmartPlaylistSourceKind.OPENSUBSONIC) == true ||
+                        row.sourceKinds?.contains(SmartPlaylistSourceKind.ONLINE_CATALOG) == true)) ||
                     (row.sourceKinds?.contains(SmartPlaylistSourceKind.LOCAL) == true && !row.localGenresComplete)
                 SmartPlaylistRuleField.MOOD -> row.moodEvidenceUnknown
                 SmartPlaylistRuleField.STYLE -> row.styleEvidenceUnknown
@@ -996,6 +1036,8 @@ internal class SmartPlaylistV2RuleEngine(
         if (rule.field == SmartPlaylistRuleField.EXPLICIT_RATING &&
             row.ratingEvidenceUnknown
         ) return RuleTruth.UNKNOWN
+        if (row.listeningEvidenceUnknown && rule.field in ONLINE_UNKNOWN_LISTENING_FIELDS)
+            return RuleTruth.UNKNOWN
         if (rule.field == SmartPlaylistRuleField.DAYS_SINCE_LOCAL_RATING) {
             if (!row.localRatingDateEvidenceKnown) return RuleTruth.UNKNOWN
             val updated = row.localRatingUpdatedAtEpochMs

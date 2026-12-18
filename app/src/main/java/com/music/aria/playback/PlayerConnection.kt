@@ -23,6 +23,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import com.music.aria.data.model.AmsPreviewRatingEvidence
 import com.music.aria.data.model.ArtistRef
 import com.music.aria.data.model.NOTIFICATION_ART_PX
 import com.music.aria.data.model.PlaybackSourceType
@@ -456,6 +457,17 @@ fun MediaItem.toSong() = Song(
         ?.let { runCatching { PlaybackSourceType.valueOf(it) }.getOrNull() },
     playbackSourceId = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_ID),
     catalogRecordingSourceId = mediaMetadata.extras?.getString(EXTRA_CATALOG_RECORDING_SOURCE_ID),
+    amsPreviewRatingEvidence = if (hasAudioPreviewMarker() && AmsPreviewRoute.fromScopedId(mediaId) != null) {
+        mediaMetadata.extras?.getBundle(EXTRA_AMS_PREVIEW_RATING_EVIDENCE)?.let { evidence ->
+            AmsPreviewRatingEvidence(
+                albumTitle = evidence.getString("album"),
+                recordingDurationMs = evidence.getLong("duration").takeIf { it > 0L },
+                recordingIsrc = evidence.getString("isrc"),
+                trackNumber = evidence.getInt("track").takeIf { it > 0 },
+                discNumber = evidence.getInt("disc").takeIf { it > 0 },
+            )
+        }
+    } else null,
     localUri = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI),
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
 )
@@ -548,6 +560,8 @@ internal const val EXTRA_LOCAL_URI = "bitchord.localUri"
 
 /** @see Song.localPath */
 internal const val EXTRA_LOCAL_PATH = "bitchord.localPath"
+
+private const val EXTRA_AMS_PREVIEW_RATING_EVIDENCE = "aria.amsPreviewRatingEvidence"
 
 /**
  * How long the track runs, as the row that queued it said.
@@ -768,6 +782,17 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_SOURCE_QUALITY to sourceQuality,
                             EXTRA_SOURCE_HI_RES to sourceHiRes,
                             EXTRA_AUDIO_PREVIEW to isAudioPreview,
+                            EXTRA_AMS_PREVIEW_RATING_EVIDENCE to amsPreviewRatingEvidence
+                                ?.takeIf { isAudioPreview && AmsPreviewRoute.fromScopedId(videoId) != null }
+                                ?.let { evidence ->
+                                    bundleOf(
+                                        "album" to evidence.albumTitle,
+                                        "duration" to (evidence.recordingDurationMs ?: 0L),
+                                        "isrc" to evidence.recordingIsrc,
+                                        "track" to (evidence.trackNumber ?: 0),
+                                        "disc" to (evidence.discNumber ?: 0),
+                                    )
+                                },
                         ),
                     )
                 }

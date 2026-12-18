@@ -2090,6 +2090,24 @@ object AppSettings {
         reload()
     }
 
+    /** Called only with a validated portable category. Do not read/replace other preferences. */
+    internal fun mergePortableBackupPrefs(values: Map<String, Any>) {
+        check(this::prefs.isInitialized) { "Settings are not initialized" }
+        if (values.isEmpty()) return
+        val editor = prefs.edit()
+        values.filterKeys { it !in SECRETS && it !in DEVICE_LOCAL }.forEach { (key, value) ->
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Float -> editor.putFloat(key, value)
+                is String -> editor.putString(key, value)
+                else -> error("Unsupported portable preference value")
+            }
+        }
+        check(editor.commit()) { "Couldn't save preferences" }
+        reload()
+    }
+
     /**
      * Preferences an export must not carry — credentials, not configuration.
      * See [exportPrefs].

@@ -59,8 +59,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -172,7 +170,6 @@ import com.music.aria.data.sources.DeviceCodecs
 import com.music.aria.data.settings.AudioQuality
 import com.music.aria.data.settings.DownloadQuality
 import com.music.aria.data.settings.ThemeMode
-import com.music.aria.data.stats.Backup
 import com.music.aria.playback.AudioCache
 import com.music.aria.ui.player.fullBleedArtworkAvailable
 import kotlinx.coroutines.launch
@@ -298,13 +295,6 @@ internal fun SettingsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var pickingDownloadQuality by remember { mutableStateOf(false) }
     var pickingAutomixPerformance by remember { mutableStateOf(false) }
-    // What the last export or import did, shown on the row that did it rather
-    // than as a toast: a backup is the one action here whose outcome nobody can
-    // check by looking at the app afterwards. Held per direction, or an import's
-    // result reports itself under the word "Export".
-    var exportStatus by remember { mutableStateOf<String?>(null) }
-    var importStatus by remember { mutableStateOf<String?>(null) }
-    var confirmImport by remember { mutableStateOf(false) }
     var confirmClearSongCache by remember { mutableStateOf(false) }
     var confirmClearVisualMedia by remember { mutableStateOf(false) }
     var showPerformanceWarning by remember { mutableStateOf(false) }
@@ -315,43 +305,6 @@ internal fun SettingsScreen(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         showPerformanceConfirmation = true
-    }
-    /**
-     * Both halves go through the system document picker rather than a path of
-     * this app's own choosing. That is what puts the file somewhere the user can
-     * actually find it — Drive, Files, a folder they already back up — and it
-     * means neither direction needs a storage permission, since the grant
-     * arrives with the document they picked.
-     */
-    val exportPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { target ->
-        if (target == null) return@rememberLauncherForActivityResult
-        backupScope.launch {
-            exportStatus = Backup.exportTo(context, target).fold(
-                onSuccess = { months ->
-                    context.getString(R.string.export_succeeded, context.countOfMonths(months))
-                },
-                onFailure = {
-                    context.getString(R.string.export_failed, it.message ?: context.getString(R.string.unknown_error))
-                },
-            )
-        }
-    }
-    val importPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { source ->
-        if (source == null) return@rememberLauncherForActivityResult
-        backupScope.launch {
-            importStatus = Backup.importFrom(context, source).fold(
-                onSuccess = {
-                    context.getString(R.string.import_succeeded, context.countOfMonths(it.months), it.from)
-                },
-                onFailure = {
-                    context.getString(R.string.import_failed, it.message ?: context.getString(R.string.unknown_error))
-                },
-            )
-        }
     }
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
     var showLastfmLoginDialog by remember { mutableStateOf(false) }
@@ -437,9 +390,14 @@ internal fun SettingsScreen(
         } else {
             SettingsDetailHeader(
                 section = selectedSection,
-                filteredQuery = searchQuery,
+                filteredQuery = if (selectedSection in SettingsNavigation.nestedSections) "" else searchQuery,
                 onClearFilter = { searchQuery = "" },
             )
+        }
+
+        if (selectedSection != null && selectedSection in SettingsNavigation.nestedSections) {
+            BackupSettingsContent(selectedSection, onSelectSection,
+                scrollToProgress = { sectionScrollState.scrollTo(0) })
         }
 
         if (selectedSection == SettingsSection.ACCOUNT || (selectedSection == null && searchQuery.isNotBlank())) {
@@ -1325,22 +1283,16 @@ internal fun SettingsScreen(
                     onClick = { AppSettings.setReplayGenres(!replayGenres) },
                 )
             }
-            val exportDataTitle = stringResource(R.string.export_data)
-            row(exportDataTitle, "backup") {
+            val backupTitle = stringResource(R.string.backup_center_title)
+            row(backupTitle, "backup", "restore", "ratings", "symfonium", "automatic") {
                 SettingsRow(
-                    icon = Icons.Rounded.FileUpload,
-                    title = exportDataTitle,
-                    subtitle = exportStatus ?: stringResource(R.string.export_data_subtitle),
-                    onClick = { exportPicker.launch(Backup.suggestedName()) },
-                )
-            }
-            val importDataTitle = stringResource(R.string.import_data)
-            row(importDataTitle, "backup", "restore") {
-                SettingsRow(
-                    icon = Icons.Rounded.FileDownload,
-                    title = importDataTitle,
-                    subtitle = importStatus ?: stringResource(R.string.import_data_subtitle),
-                    onClick = { confirmImport = true },
+                    icon = Icons.Rounded.Storage,
+                    title = backupTitle,
+                    subtitle = stringResource(R.string.backup_center_subtitle),
+                    onClick = {
+                        searchQuery = ""
+                        onSelectSection(SettingsSection.BACKUP)
+                    },
                 )
             }
         }
@@ -1573,25 +1525,6 @@ internal fun SettingsScreen(
         }
     }
 
-    // Asked before the picker opens rather than after a file is chosen: the
-    // thing being confirmed is that this device's own history is about to be
-    // thrown away, and that is true whichever file gets picked.
-    if (confirmImport) {
-        NativeAlertHost(onDismiss = { confirmImport = false }) {
-            ConfirmationAlert(
-                hazeState = null,
-                title = stringResource(R.string.import_backup_title),
-                description = stringResource(R.string.import_backup_warning),
-                confirmLabel = stringResource(R.string.choose_file),
-                onConfirm = {
-                    confirmImport = false
-                    importPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
-                },
-                onDismiss = { confirmImport = false },
-            )
-        }
-    }
-
     if (showPerformanceWarning) {
         NativeAlertHost(onDismiss = { showPerformanceWarning = false }) {
             ConfirmationAlert(
@@ -1700,13 +1633,6 @@ internal fun SettingsScreen(
         }
     }
 
-}
-
-/** "3 months of listening" — the unit a backup is actually measured in. */
-private fun Context.countOfMonths(months: Int): String = if (months == 0) {
-    getString(R.string.no_listening_history)
-} else {
-    resources.getQuantityString(R.plurals.listening_month_count, months, months)
 }
 
 /** Which ceiling the open picker is editing. */

@@ -262,10 +262,14 @@ internal fun NativeArtistInformationalTrackRow(
     onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     recordingRatingId: String? = null,
+    fallbackRecordingRatingId: String? = null,
+    preparedRating: com.music.aria.ui.components.RatingDisplay? = null,
 ) {
-    val rating = recordingRatingId?.let {
-        com.music.aria.ui.components.LocalCanonicalRatingDisplay.current.byRecordingId[it]
-    }
+    val ratings = com.music.aria.ui.components.LocalCanonicalRatingDisplay.current
+    val rating = if (recordingRatingId?.startsWith("apple_music_web:") == true) {
+        ratings.forVerifiedAmsRecording(recordingRatingId, fallbackRecordingRatingId, preparedRating)
+    } else recordingRatingId?.let(ratings.byRecordingId::get)
+        ?: fallbackRecordingRatingId?.let(ratings.byRecordingId::get) ?: preparedRating
     NativeDetailTrackRowLayout(
         onClick = onClick,
         onLongPress = onLongPress,
@@ -299,6 +303,8 @@ internal fun NativeArtistSourceMetadataTracksSection(
     ranked: Boolean = false,
     onTrackHold: ((NativeMetadataTrack) -> Unit)? = null,
     onTrackClick: ((NativeMetadataTrack) -> Unit)? = null,
+    localRatingIds: Map<String, String> = emptyMap(),
+    preparedRatings: Map<String, com.music.aria.ui.components.RatingDisplay> = emptyMap(),
 ) {
     val shown = tracks.filter { track ->
         query.isBlank() || track.title.contains(query, ignoreCase = true) ||
@@ -314,6 +320,8 @@ internal fun NativeArtistSourceMetadataTracksSection(
         NativeArtistInformationalTrackRow(
             title = track.title,
             recordingRatingId = track.key.takeIf { it.startsWith("apple_music_web:") },
+            fallbackRecordingRatingId = localRatingIds[track.key],
+            preparedRating = preparedRatings[track.key],
             subtitle = if (ranked) track.releaseCaption else track.credit,
             palette = palette,
             onClick = onTrackClick?.let { open -> { open(track) } },

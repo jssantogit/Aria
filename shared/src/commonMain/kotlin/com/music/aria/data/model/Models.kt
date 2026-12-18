@@ -21,6 +21,15 @@ data class ArtistRef(
     val browseId: String? = null,
 )
 
+/** Source-authored metadata for rating presentation, not the sample's duration or playback identity. */
+data class AmsPreviewRatingEvidence(
+    val albumTitle: String?,
+    val recordingDurationMs: Long?,
+    val recordingIsrc: String?,
+    val trackNumber: Int?,
+    val discNumber: Int? = null,
+)
+
 /** A playable YouTube Music track. */
 data class Song(
     val videoId: String,
@@ -158,6 +167,7 @@ data class Song(
     val isAudioPreview: Boolean = false,
     /** Typed catalog recording that initiated playback, independent of the audio asset. */
     val catalogRecordingSourceId: String? = null,
+    val amsPreviewRatingEvidence: AmsPreviewRatingEvidence? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

@@ -302,6 +302,8 @@ fun SearchScreen(
     appleResults: UiState<List<AppleEditorialSearchRow>>? = null,
     appleArtistResults: UiState<List<AppleEditorialSearchRow>>? = null,
     appleTrackResults: UiState<List<AppleEditorialTrackSearchRow>>? = null,
+    appleTrackLocalRatingIds: Map<String, String> = emptyMap(),
+    appleTrackPreparedRatings: Map<String, com.music.aria.ui.components.RatingDisplay> = emptyMap(),
     onAppleOpen: (AppleEditorialSearchRow) -> Unit = {},
     onAppleTrackOpen: (AppleEditorialTrackSearchRow) -> Unit = {},
     onAppleHold: ((AppleEditorialSearchRow) -> Unit)? = null,
@@ -647,6 +649,8 @@ fun SearchScreen(
                     } else if (filter == SearchFilter.SONGS && canonicalDetail == null) {
                         appleEditorialTrackRows(
                             appleTrackResults, onAppleTrackOpen,
+                            localRatingIds = appleTrackLocalRatingIds,
+                            preparedRatings = appleTrackPreparedRatings,
                             onHold = onAppleTrackHold,
                             paging = applePaging[AppleSearchSection.TRACKS],
                             onLoadMore = { onAppleLoadMore(AppleSearchSection.TRACKS) },
@@ -661,6 +665,8 @@ fun SearchScreen(
                             query = query,
                             artists = appleArtistResults,
                             tracks = appleTrackResults,
+                            localRatingIds = appleTrackLocalRatingIds,
+                            preparedRatings = appleTrackPreparedRatings,
                             albums = appleResults,
                             onOpen = onAppleOpen,
                             onTrackOpen = onAppleTrackOpen,
@@ -1043,6 +1049,8 @@ private fun LazyListScope.appleUnifiedSearchRows(
     query: String,
     artists: UiState<List<AppleEditorialSearchRow>>?,
     tracks: UiState<List<AppleEditorialTrackSearchRow>>?,
+    localRatingIds: Map<String, String>,
+    preparedRatings: Map<String, com.music.aria.ui.components.RatingDisplay>,
     albums: UiState<List<AppleEditorialSearchRow>>?,
     onOpen: (AppleEditorialSearchRow) -> Unit,
     onTrackOpen: (AppleEditorialTrackSearchRow) -> Unit,
@@ -1106,6 +1114,8 @@ private fun LazyListScope.appleUnifiedSearchRows(
                         artistPortrait = false,
                     ),
                     recordingRatingId = result.row.key.takeIf { it.startsWith("apple_music_web:") },
+                    fallbackRecordingRatingId = localRatingIds[result.row.key],
+                    preparedRating = preparedRatings[result.row.key],
                     onClick = if (result.row.albumBrowseId != null ||
                         result.row.key.startsWith("apple_music_web:"))
                         ({ onTrackOpen(result.row) }) else null,
@@ -1197,6 +1207,8 @@ private fun LazyListScope.appleSearchPagingFooter(
 private fun LazyListScope.appleEditorialTrackRows(
     results: UiState<List<AppleEditorialTrackSearchRow>>?,
     onAlbumOpen: (AppleEditorialTrackSearchRow) -> Unit,
+    localRatingIds: Map<String, String> = emptyMap(),
+    preparedRatings: Map<String, com.music.aria.ui.components.RatingDisplay> = emptyMap(),
     showHeading: Boolean = false,
     onHold: ((AppleEditorialTrackSearchRow) -> Unit)? = null,
     paging: AppleSearchPageStatus? = null,
@@ -1239,6 +1251,8 @@ private fun LazyListScope.appleEditorialTrackRows(
                     artistPortrait = false,
                 ),
                 recordingRatingId = track.key.takeIf { it.startsWith("apple_music_web:") },
+                fallbackRecordingRatingId = localRatingIds[track.key],
+                preparedRating = preparedRatings[track.key],
                 onClick = if (track.albumBrowseId != null ||
                     track.key.startsWith("apple_music_web:")) {
                     { onAlbumOpen(track) }
@@ -1702,6 +1716,7 @@ private fun LazyListScope.canonicalMusicBrainzResults(
                 // presentation data, and playback stays evidence-gated.
                 NativeSearchResultRow(
                     row = canonicalNativeSearchRowUi(row, kind),
+                    recordingRatingId = row.musicBrainzId.takeIf { row.kind == CanonicalSearchKind.RECORDING },
                     onLongPress = onLongPress?.let { held -> { held(row) } },
                     onClick = when {
                         row.kind != CanonicalSearchKind.RECORDING -> ({ onOpen(row) })
