@@ -1,7 +1,7 @@
 package com.music.aria.data.listening
 
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 
 /** Caller-supplied canonical Recording candidate. Candidate generation is intentionally external. */
@@ -41,6 +41,8 @@ internal data class RecordingRecommendationFeatures(
     val manualSelections: Int,
     val replays: Int,
     val lastAudibleListenAtEpochMs: Long?,
+    /** False when the aggregate contains future-dated rows and was conservatively discarded. */
+    val behaviorSummaryReliable: Boolean = true,
 )
 
 /** Every component is inspectable; [behavioralEvidence] is the bounded behavioral subtotal. */
@@ -55,6 +57,10 @@ internal data class RecommendationScoreComponents(
     val recentListeningCooldown: Double,
     val recentRatingChange: Double,
     val total: Double,
+    /** Actual bounded delta of the opt-in taste reranker; zero in baseline. */
+    val tasteProfileAdjustment: Double = 0.0,
+    /** Experimental collaborative prior; zero unless a caller explicitly supplies it. */
+    val collaborativeFactorAdjustment: Double = 0.0,
 )
 
 internal data class RankedRecordingCandidate(
@@ -63,6 +69,8 @@ internal data class RankedRecordingCandidate(
     val components: RecommendationScoreComponents,
     val reasons: Set<RecommendationReason>,
     val features: RecordingRecommendationFeatures,
+    /** Optional experimental semantic evidence; original first-party components remain inspectable. */
+    val tasteProfileScore: MusicTasteProfileScore? = null,
 )
 
 /**
@@ -197,18 +205,101 @@ internal class PersonalRanker(
             )
     }
 
+    /** Experimental opt-in path; normal production rank() remains the reference. */
+    suspend fun rankWithEvidence(
+        candidates: List<RecommendationCandidate>,
+        reader: RecommendationEvidenceReader,
+    ): List<RankedRecordingCandidate> {
+        if (candidates.isEmpty()) return emptyList()
+        val ids = candidates.map { it.recordingId }.distinct()
+        return reader.withReadScope(ids.size) {
+            val now = nowEpochMs()
+            // Release raw event lists after scoring each chunk; do not retain an
+            // entire large library's recent listening history in memory.
+            val ranked = ArrayList<RankedRecordingCandidate>(ids.size)
+            for (chunk in ids.chunked(500)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val evidence = reader.readAtOrBefore(chunk, policy.recentEventLimit, now)
+                require(evidence.keys == chunk.toSet()) { "Incomplete or foreign recommendation evidence" }
+                for (id in chunk) {
+                    val row = evidence.getValue(id)
+                    require(row.rating.recordingId == id && row.summary.recordingId == id &&
+                        row.recentEvents.size <= policy.recentEventLimit &&
+                        row.recentEvents.all { it.recordingId == id }) {
+                        "Mismatched recording evidence"
+                    }
+                    ranked += scoreOne(
+                        id,
+                        row.rating,
+                        row.summary,
+                        row.recentEvents,
+                        now,
+                        futureEvidencePresent = row.hasFutureEvents,
+                    )
+                }
+            }
+            ranked.sortedWith(compareByDescending<RankedRecordingCandidate> { it.score }.thenBy { it.recordingId })
+        }
+    }
+
     private suspend fun rankOne(
         candidate: RecommendationCandidate,
         now: Long,
     ): RankedRecordingCandidate {
         val recordingId = candidate.recordingId
         val ratingSignal = ratingReader.explicitRatingSignal(recordingId)
-        val summary = behaviorReader.behaviorSummary(recordingId)
-        val recentEvents = behaviorReader.recentEventsForRecording(
+        val temporalSummary = (behaviorReader as? TemporalListeningBehaviorReader)
+            ?.behaviorSummaryAtOrBefore(recordingId, now)
+        val summary = temporalSummary?.summary ?: behaviorReader.behaviorSummary(recordingId)
+        val recentEvents = behaviorReader.recentEventsForRecordingAtOrBefore(
             recordingId = recordingId,
+            cutoffEpochMs = now,
             limit = policy.recentEventLimit,
         )
-        val features = features(recordingId, ratingSignal, summary, recentEvents)
+        return scoreOne(
+            recordingId,
+            ratingSignal,
+            summary,
+            recentEvents,
+            now,
+            futureEvidencePresent = temporalSummary?.hasFutureEvents ?: false,
+        )
+    }
+
+    private fun scoreOne(
+        recordingId: String,
+        ratingSignal: ExplicitRecordingRatingSignal,
+        rawSummary: RecordingBehaviorSummary,
+        recentEvents: List<ListeningEvent>,
+        now: Long,
+        futureEvidencePresent: Boolean = false,
+    ): RankedRecordingCandidate {
+        // Keep the as-of aggregate, but do not interpret a candidate with malformed
+        // future-dated rows as proven underexposure. Legacy readers are still guarded
+        // by their unfiltered latest-event timestamp.
+        val summaryContainsFuture = rawSummary.lastEventAtEpochMs?.let { it > now } == true
+        val hasFutureBehavior = futureEvidencePresent || summaryContainsFuture
+        val summary = if (summaryContainsFuture) {
+            rawSummary.copy(
+                starts = 0L,
+                completions = 0L,
+                earlySkips = 0L,
+                lateSkips = 0L,
+                interruptions = 0L,
+                totalListenedMs = 0L,
+                lastEventAtEpochMs = null,
+            )
+        } else {
+            rawSummary
+        }
+        val validRecentEvents = recentEvents.filter { it.occurredAtEpochMs <= now }
+        val features = features(
+            recordingId,
+            ratingSignal,
+            summary,
+            validRecentEvents,
+            behaviorSummaryReliable = !hasFutureBehavior,
+        )
         val reasons = linkedSetOf<RecommendationReason>()
 
         val explicitPreference = policy.explicitPreference(features.explicitRating)
@@ -322,6 +413,7 @@ internal class PersonalRanker(
         ratingSignal: ExplicitRecordingRatingSignal,
         summary: RecordingBehaviorSummary,
         recentEvents: List<ListeningEvent>,
+        behaviorSummaryReliable: Boolean,
     ): RecordingRecommendationFeatures {
         val manualSelections = recentEvents.count { event ->
             event.type == ListeningEventType.PLAYBACK_STARTED &&
@@ -345,6 +437,7 @@ internal class PersonalRanker(
             manualSelections = manualSelections,
             replays = replays,
             lastAudibleListenAtEpochMs = lastAudibleListenAt,
+            behaviorSummaryReliable = behaviorSummaryReliable,
         )
     }
 
@@ -433,7 +526,10 @@ internal class PersonalRanker(
     }
 
     private fun decayingRecency(now: Long, occurredAt: Long, windowMs: Long): Double {
-        val ageMs = max(0.0, now.toDouble() - occurredAt.toDouble())
+        // A device clock rollback can make a persisted event appear to be in the future.
+        // Future evidence is not fresh evidence: abstain until the local clock catches up.
+        if (occurredAt > now) return 0.0
+        val ageMs = now.toDouble() - occurredAt.toDouble()
         if (ageMs >= windowMs.toDouble()) return 0.0
         return (1.0 - ageMs / windowMs.toDouble()).coerceIn(0.0, 1.0)
     }
@@ -461,5 +557,6 @@ internal class PersonalRanker(
         recentListeningCooldown,
         recentRatingChange,
         total,
+        tasteProfileAdjustment,
     ).all { value -> value.isFinite() }
 }

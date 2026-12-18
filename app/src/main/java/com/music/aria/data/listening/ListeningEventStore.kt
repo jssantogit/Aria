@@ -27,11 +27,26 @@ internal interface ListeningBehaviorReader {
         limit: Int = DEFAULT_RECENT_EVENT_LIMIT,
     ): List<ListeningEvent>
 
+    /** Returns the newest bounded events at or before the ranking decision cutoff. */
+    suspend fun recentEventsForRecordingAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+        limit: Int = DEFAULT_RECENT_EVENT_LIMIT,
+    ): List<ListeningEvent>
+
     suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummary
 
     private companion object {
         const val DEFAULT_RECENT_EVENT_LIMIT = 50
     }
+}
+
+/** Optional temporal aggregate reader; legacy readers remain usable but must fail closed on future aggregates. */
+internal interface TemporalListeningBehaviorReader {
+    suspend fun behaviorSummaryAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+    ): TemporalRecordingBehaviorSummary
 }
 
 internal interface ListeningEventStore : ListeningEventIngestor, ListeningBehaviorReader
@@ -41,7 +56,7 @@ internal class RoomListeningEventStore(
     private val classifier: ListeningOutcomeClassifier = ListeningOutcomeClassifier(),
     private val clock: ListeningClock = ListeningClock { System.currentTimeMillis() },
     private val idGenerator: ListeningIdGenerator = ListeningIdGenerator { UUID.randomUUID().toString() },
-) : ListeningEventStore, ListeningSessionContextReader {
+) : ListeningEventStore, ListeningSessionContextReader, TemporalListeningBehaviorReader {
     private val ingestionMutex = Mutex()
 
     override suspend fun recordPlaybackStarted(start: PlaybackStart): ListeningEvent =
@@ -138,19 +153,28 @@ internal class RoomListeningEventStore(
         return dao.recentEventsForRecording(recordingId, limit).map(ListeningEventEntity::toDomain)
     }
 
+    override suspend fun recentEventsForRecordingAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+        limit: Int,
+    ): List<ListeningEvent> {
+        require(recordingId.isNotBlank())
+        require(limit > 0)
+        return dao.recentEventsForRecordingAtOrBefore(recordingId, cutoffEpochMs, limit)
+            .map(ListeningEventEntity::toDomain)
+    }
+
     override suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummary {
         require(recordingId.isNotBlank())
-        val row = dao.behaviorSummary(recordingId)
-        return RecordingBehaviorSummary(
-            recordingId = recordingId,
-            starts = row.starts,
-            completions = row.completions,
-            earlySkips = row.earlySkips,
-            lateSkips = row.lateSkips,
-            interruptions = row.interruptions,
-            totalListenedMs = row.totalListenedMs,
-            lastEventAtEpochMs = row.lastEventAtEpochMs,
-        )
+        return dao.behaviorSummary(recordingId).toDomain(recordingId)
+    }
+
+    override suspend fun behaviorSummaryAtOrBefore(
+        recordingId: String,
+        cutoffEpochMs: Long,
+    ): TemporalRecordingBehaviorSummary {
+        require(recordingId.isNotBlank())
+        return dao.behaviorSummaryAtOrBefore(recordingId, cutoffEpochMs).toTemporalSummary()
     }
 
     private suspend fun activeSessionFor(nowEpochMs: Long): SessionResolution {
@@ -209,6 +233,33 @@ internal object ListeningEventStores {
             dao = ListeningEventDatabase.get(context).listeningEventDao(),
         )
 }
+
+private fun RecordingBehaviorSummaryRow.toDomain(recordingId: String): RecordingBehaviorSummary =
+    RecordingBehaviorSummary(
+        recordingId = recordingId,
+        starts = starts,
+        completions = completions,
+        earlySkips = earlySkips,
+        lateSkips = lateSkips,
+        interruptions = interruptions,
+        totalListenedMs = totalListenedMs,
+        lastEventAtEpochMs = lastEventAtEpochMs,
+    )
+
+internal fun TemporalRecordingBehaviorSummaryRow.toTemporalSummary(): TemporalRecordingBehaviorSummary =
+    TemporalRecordingBehaviorSummary(
+        summary = RecordingBehaviorSummary(
+            recordingId = recordingId,
+            starts = starts,
+            completions = completions,
+            earlySkips = earlySkips,
+            lateSkips = lateSkips,
+            interruptions = interruptions,
+            totalListenedMs = totalListenedMs,
+            lastEventAtEpochMs = lastEventAtEpochMs,
+        ),
+        hasFutureEvents = futureEventsPresent > 0L,
+    )
 
 private fun ListeningSession.toEntity(): ListeningSessionEntity =
     ListeningSessionEntity(

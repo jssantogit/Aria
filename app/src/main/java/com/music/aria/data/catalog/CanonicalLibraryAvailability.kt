@@ -52,8 +52,22 @@ internal data class CanonicalAvailableRecordingTags(
     val folderPathEvidenceUnknown: Boolean = true,
 )
 
+/** Request-local metadata scope; callers must discard derived evidence if invalidated.
+ * Provider/account identifiers never cross the Catalog boundary.
+ */
+internal interface CanonicalTagReadScope {
+    fun isCurrent(): Boolean
+    suspend fun read(recordingIds: List<String>): List<CanonicalAvailableRecordingTags>
+}
+
 internal fun interface CanonicalLibraryAvailabilityReader {
     suspend fun availableRecordingIds(): List<String>
+
+    /** Legacy injected readers cannot certify a multi-batch scope. */
+    fun openTagReadScope(): CanonicalTagReadScope? = null
+
+    /** Optional conservative projection; legacy readers cannot certify copy agreement. */
+    fun openConservativeTagReadScope(): CanonicalTagReadScope? = null
 
     /** Old readers cannot prove remote tags, so their default stays unknown. */
     suspend fun availableRecordingTags(
@@ -176,10 +190,65 @@ private fun parseAvailableBpms(raw: String?): List<Double>? =
             ?.distinct()
     }
 
+/**
+ * Intersection of observed nonempty label sets from eligible copies. Empty or
+ * missing tags do not prove a negative. Agreement between copies is not proof
+ * of independent sources, taxonomy equivalence, or correctness.
+ */
+private class ConservativeTagAgreement {
+    private var common: Set<String>? = null
+    private var incomplete = false
+    private var sawEmpty = false
+    private var disagreed = false
+
+    fun observe(values: List<String>?) {
+        if (values == null || values.size > 128 || values.any { it.isBlank() || it.length > 128 }) {
+            incomplete = true
+            return
+        }
+        if (values.isEmpty()) {
+            sawEmpty = true
+            return
+        }
+        val normalized = values.mapTo(linkedSetOf()) { it.trim().lowercase(java.util.Locale.ROOT) }
+        val previous = common
+        if (previous != null && previous != normalized) disagreed = true
+        common = previous?.intersect(normalized) ?: normalized
+    }
+
+    fun labels(): List<String> = common.orEmpty().sorted()
+    fun uncertain(): Boolean = incomplete || disagreed || (common == null && !sawEmpty) ||
+        (common != null && sawEmpty)
+}
+
 internal class CanonicalLibraryAvailabilityRepository(
     private val store: CanonicalLibraryAvailabilityStore,
     private val providerConfiguration: CanonicalLibraryProviderConfigurationReader,
 ) : CanonicalLibraryAvailabilityReader {
+    override fun openTagReadScope(): CanonicalTagReadScope = openScopedTags(false)
+
+    override fun openConservativeTagReadScope(): CanonicalTagReadScope = openScopedTags(true)
+
+    private fun openScopedTags(conservative: Boolean): CanonicalTagReadScope {
+        val captured = providerConfiguration.configuredProviderKeys().toSet()
+        require(captured.all(String::isNotBlank))
+        return object : CanonicalTagReadScope {
+            private var invalidated = false
+            override fun isCurrent(): Boolean {
+                if (providerConfiguration.configuredProviderKeys() != captured) invalidated = true
+                return !invalidated
+            }
+
+            override suspend fun read(recordingIds: List<String>): List<CanonicalAvailableRecordingTags> {
+                val ids = recordingIds.distinct()
+                require(ids.all(String::isNotBlank))
+                if (!isCurrent()) return ids.map { CanonicalAvailableRecordingTags(it) }
+                val rows = readTagsForScope(ids, captured.toList().sorted(), conservative, ::isCurrent)
+                return if (isCurrent()) rows else ids.map { CanonicalAvailableRecordingTags(it) }
+            }
+        }
+    }
+
     /**
      * Return only tags associated with the currently configured accounts.
      * An unclassified/local asset remains UNKNOWN for genre/mood, but an
@@ -191,8 +260,13 @@ internal class CanonicalLibraryAvailabilityRepository(
         val ids = recordingIds.distinct()
         require(ids.all(String::isNotBlank))
         if (ids.isEmpty()) return emptyList()
-        val configured = providerConfiguration.configuredProviderKeys().toList().sorted()
-        require(configured.all(String::isNotBlank))
+        return openTagReadScope().read(ids)
+    }
+
+    private suspend fun readTagsForScope(
+        ids: List<String>, configured: List<String>, conservative: Boolean,
+        isCurrent: () -> Boolean,
+    ): List<CanonicalAvailableRecordingTags> {
         data class MutableTagEvidence(
             val genres: MutableSet<String> = linkedSetOf(),
             val moods: MutableSet<String> = linkedSetOf(),
@@ -209,17 +283,26 @@ internal class CanonicalLibraryAvailabilityRepository(
             var pathUnknown: Boolean = false,
             var folderUnknown: Boolean = false,
             var hasAsset: Boolean = false,
+            val genreAgreement: ConservativeTagAgreement? = if (conservative) ConservativeTagAgreement() else null,
+            val styleAgreement: ConservativeTagAgreement? = if (conservative) ConservativeTagAgreement() else null,
+            val moodAgreement: ConservativeTagAgreement? = if (conservative) ConservativeTagAgreement() else null,
         )
         val byRecording = ids.associateWith { MutableTagEvidence() }
         for (provider in configured) {
             for (batch in ids.chunked(400)) {
-                for (row in store.tagsForProvider(provider, batch)) {
+                if (!isCurrent()) return ids.map { CanonicalAvailableRecordingTags(it) }
+                val rows = store.tagsForProvider(provider, batch)
+                if (!isCurrent()) return ids.map { CanonicalAvailableRecordingTags(it) }
+                for (row in rows) {
                     val target = byRecording[row.recordingId] ?: continue
                     target.hasAsset = true
                     val genres = parseAvailableTagList(row.genresJson)
                     val moods = parseAvailableTagList(row.moodsJson)
                     val styles = parseAvailableTagList(row.stylesJson)
                     val bpms = parseAvailableBpms(row.bpmsJson)
+                    target.genreAgreement?.observe(genres)
+                    target.styleAgreement?.observe(styles)
+                    target.moodAgreement?.observe(moods)
                     val composers = parseAvailableTagList(row.composersJson)
                     val path = canonicalAssetFilePath(row.assetPath)
                     val folder = canonicalAssetFolderPath(row.assetPath)
@@ -233,21 +316,16 @@ internal class CanonicalLibraryAvailabilityRepository(
                 }
             }
         }
-        // A remote permission/account can change while Room is suspended.
-        // Never publish evidence from the older provider set.
-        if (providerConfiguration.configuredProviderKeys() != configured.toSet()) {
-            return ids.map { CanonicalAvailableRecordingTags(recordingId = it) }
-        }
         return ids.map { id ->
             val value = byRecording.getValue(id)
             CanonicalAvailableRecordingTags(
                 recordingId = id,
-                genres = value.genres.toList(),
-                moods = value.moods.toList(),
-                genreEvidenceUnknown = !value.hasAsset || value.genreUnknown,
-                moodEvidenceUnknown = !value.hasAsset || value.moodUnknown,
-                styles = value.styles.toList(),
-                styleEvidenceUnknown = !value.hasAsset || value.styleUnknown,
+                genres = value.genreAgreement?.labels() ?: value.genres.toList(),
+                moods = value.moodAgreement?.labels() ?: value.moods.toList(),
+                genreEvidenceUnknown = !value.hasAsset || (value.genreAgreement?.uncertain() ?: value.genreUnknown),
+                moodEvidenceUnknown = !value.hasAsset || (value.moodAgreement?.uncertain() ?: value.moodUnknown),
+                styles = value.styleAgreement?.labels() ?: value.styles.toList(),
+                styleEvidenceUnknown = !value.hasAsset || (value.styleAgreement?.uncertain() ?: value.styleUnknown),
                 bpms = value.bpms.toList(),
                 bpmEvidenceUnknown = !value.hasAsset || value.bpmUnknown,
                 composers = value.composers.toList(),

@@ -1,0 +1,83 @@
+name: Recommendation acoustic corpus metadata preflight
+on:
+  push:
+    branches:
+      - lab/recommendation-corpus-preflight-20261201
+    paths:
+      - .github/workflows/recommendation-acoustic-corpus-preflight.yml
+      - scripts/recommendation/**
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/recommendation-acoustic-corpus-preflight.yml
+      - scripts/recommendation/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/recommendation-v2-20261201')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test offline planner
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_*acoustic*.py'
+      - name: Test offline replay matrix report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_manual_replay.py'
+      - name: Test offline discovery matrix report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_discovery_replay.py'
+      - name: Test offline FMA audit contracts
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_audit_fma_metadata.py'
+      - name: Test offline matched discovery factor report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_discovery_factor.py'
+      - name: Test offline FMA feature benchmark contracts
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_benchmark_fma_features.py'
+      - name: Test offline personal session report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sessions.py'
+      - name: Test offline personal context and lane report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_context.py'
+      - name: Test offline personal discovery priority report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_priority.py'
+      - name: Test offline sparse personal-library report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sparse_library.py'
+      - name: Verify sparse V2 metadata robustness report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sparse_noise.py'
+      - name: Verify sparse V2 full rank depth report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sparse_depth.py'
+      - name: Verify sparse V2 offered exposure report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_sparse_exposure.py'
+      - name: Verify capped polarity replay report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_polarity.py'
+      - name: Verify Android recommendation evidence reader
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_android_ci.py'
+      - name: Verify discovery opportunity projection report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_opportunity.py'
+      - name: Verify independent opportunity calibration report
+        run: python3 -m unittest discover -s scripts/recommendation -p 'test_report_personal_opportunity_calibration.py'
+      - name: Fetch pinned public metadata only
+        run: |
+          mkdir -p "$RUNNER_TEMP/aria-corpus"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 --max-filesize 4194304 'https://huggingface.co/datasets/gclef-cmu/freetzan/resolve/a272f55063e6ead720fc41656f45c11cb150505c/metadata.csv' -o "$RUNNER_TEMP/aria-corpus/metadata.csv"
+      - name: Candidate-only license preflight
+        run: |
+          python3 scripts/recommendation/plan_acoustic_corpus.py "$RUNNER_TEMP/aria-corpus/metadata.csv" "$RUNNER_TEMP/aria-corpus/candidates.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          plan = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "aria-corpus/candidates.json").read_text())
+          assert plan["review_required"] and plan["status"] == "CANDIDATES_ONLY"
+          assert all(x["rights_review"] == "REQUIRED" for x in plan["candidates"])
+          summary = {k: plan[k] for k in ("expected_revision", "revision_verified", "metadata_sha256", "status", "counts", "excluded")}
+          print("ARIA_CORPUS_PREFLIGHT " + json.dumps(summary, sort_keys=True))
+          PY
+      - name: Produce candidate readiness and review tasks (not authorization)
+        run: python3 scripts/recommendation/report_acoustic_readiness.py "$RUNNER_TEMP/aria-corpus/candidates.json" "$RUNNER_TEMP/aria-corpus/review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-acoustic-candidate-review
+          path: ${{ runner.temp }}/aria-corpus/review.json
+          if-no-files-found: error
+          retention-days: 7

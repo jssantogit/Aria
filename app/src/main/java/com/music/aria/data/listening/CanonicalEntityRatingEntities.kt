@@ -37,6 +37,13 @@ internal interface CanonicalEntityRatingDao {
     """)
     suspend fun current(entityType: String, entityId: String): CanonicalEntityRatingEntity?
 
+    /** Recommendation evidence: exact typed keys, never a display name or cross-provider alias. */
+    @Query("""
+        SELECT * FROM canonical_entity_rating
+        WHERE entityType = :entityType AND entityId IN (:entityIds)
+    """)
+    suspend fun currentForIds(entityType: String, entityIds: List<String>): List<CanonicalEntityRatingEntity>
+
     @Upsert
     suspend fun upsert(value: CanonicalEntityRatingEntity)
 

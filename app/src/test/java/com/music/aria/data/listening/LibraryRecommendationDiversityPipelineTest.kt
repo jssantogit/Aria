@@ -152,6 +152,11 @@ class LibraryRecommendationDiversityPipelineTest {
         override suspend fun session(sessionId: String): ListeningSession? = null
         override suspend fun eventsForSession(sessionId: String): List<ListeningEvent> = emptyList()
         override suspend fun recentEventsForRecording(recordingId: String, limit: Int): List<ListeningEvent> = emptyList()
+        override suspend fun recentEventsForRecordingAtOrBefore(
+            recordingId: String,
+            cutoffEpochMs: Long,
+            limit: Int,
+        ): List<ListeningEvent> = emptyList()
         override suspend fun behaviorSummary(recordingId: String): RecordingBehaviorSummary {
             summaryReads += 1
             return RecordingBehaviorSummary(

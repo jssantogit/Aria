@@ -108,6 +108,11 @@ internal data class RecordingBehaviorSummary(
     val lastEventAtEpochMs: Long?,
 )
 
+internal data class TemporalRecordingBehaviorSummary(
+    val summary: RecordingBehaviorSummary,
+    val hasFutureEvents: Boolean,
+)
+
 internal fun interface ListeningClock {
     fun nowEpochMs(): Long
 }
